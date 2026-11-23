@@ -2,9 +2,23 @@
 
 The start of the native App Store version of Dossier. The web app in `src/` stays the live version until this ships.
 
-> **Status: unbuilt and untested.** This was written on a Windows PC with no Swift toolchain, so none of the Swift
-> here has been compiled, and none of the tests have run. Expect a round of compile fixes on the Mac. The first job
-> there is `swift test` in `ios/DossierCore` (see below) until it passes.
+> **Status (23 Nov 2026).** `DossierCore` and `DossierStore` build and pass all 95 tests with Swift 6.4.3 on
+> Windows, including the fixture tests against the real log (with the log absent, those 23 skip and the rest pass).
+> The SwiftUI app in `ios/Dossier` needs UIKit and SwiftUI, which exist only on Apple platforms, so it has **not
+> been compiled**: expect a round of compile fixes there on the Mac.
+
+### Running the core tests on Windows
+
+Swift for Windows is installed (`winget install Swift.Toolchain`, with Visual Studio 2022 Build Tools: C++ x64
+tools and the Windows 11 SDK). Swift needs the MSVC environment, so run it from an "x64 Native Tools Command
+Prompt for VS 2022", or load `vcvars64.bat` first:
+
+```
+cmd /c "\"C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat\" && cd ios\DossierCore && swift test"
+```
+
+The first run may warn that it cannot create the `.build\debug` symlink (Windows needs Developer Mode for
+symlinks); the build and tests are unaffected.
 
 ## What is here
 
@@ -105,8 +119,8 @@ What is stubbed or missing (each is a TODO for the Mac):
    cd ios/DossierCore
    swift test
    ```
-   Or open `ios/DossierCore/Package.swift` in Xcode and press Cmd-U. Fix compile errors until every test passes
-   (the fixture tests too, with `tests/fixtures/gym-2026.txt` in place).
+   Or open `ios/DossierCore/Package.swift` in Xcode and press Cmd-U. These pass on Windows; on the Mac they
+   confirm Apple's Foundation behaves the same (the fixture tests too, with `tests/fixtures/gym-2026.txt` in place).
 3. Generate and open the app project:
    ```
    cd ios/Dossier
@@ -117,7 +131,7 @@ What is stubbed or missing (each is a TODO for the Mac):
 
 ### Needs the Mac
 
-- **Xcode, the simulator, and a device run.** Nothing above has been compiled.
+- **Xcode, the simulator, and a device run.** The app target has not been compiled yet.
 - **Signing**: set `DEVELOPMENT_TEAM` and a real bundle id in `project.yml` (the current one is a placeholder).
 - **Inline ghost text with TextKit 2.** Draw the ghost after the caret without putting it in the text storage
   (for example a custom `NSTextLayoutFragment`, or a label positioned at `caretRect(for:)`). Do not insert
