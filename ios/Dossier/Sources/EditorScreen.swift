@@ -204,7 +204,7 @@ struct LogEditor: UIViewRepresentable {
         context.coordinator.view = view
         editor.view = view
         let coordinator = context.coordinator
-        Task { @MainActor in
+        Task { @MainActor [weak coordinator] in
             // Set after this update pass: SwiftUI state must not change while a view is being made.
             acceptGhost = { [weak coordinator] in coordinator?.accept() }
         }
