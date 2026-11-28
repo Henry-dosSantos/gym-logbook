@@ -164,6 +164,36 @@ private func nameFromNote(_ text: String) -> String {
     return P.trailingDashSpace.replace(head, with: "").jsTrim()
 }
 
+/// Results of the per-line steps, keyed by the line's text. Each step depends on that text alone, and between two
+/// keystrokes only the edited line changes, so a long log is not re-read line by line on every keystroke (a two-year
+/// log took about 26 ms per parse without this, more than a frame). Everything that looks across lines (entries,
+/// dates, flags) is still worked out on every parse. Cleared when it grows past `limit` entries.
+private final class LineMemo<Value>: @unchecked Sendable {
+    private var store: [String: Value] = [:]
+    private let lock = NSLock()
+    private let limit = 20_000
+
+    func value(_ key: String, _ make: () -> Value) -> Value {
+        lock.lock()
+        if let hit = store[key] {
+            lock.unlock()
+            return hit
+        }
+        lock.unlock()
+        let made = make()
+        lock.lock()
+        if store.count >= limit { store.removeAll(keepingCapacity: true) }
+        store[key] = made
+        lock.unlock()
+        return made
+    }
+}
+
+private let normMemo = LineMemo<String>()
+private let dateMemo = LineMemo<ParsedDate?>()
+private let exerciseMemo = LineMemo<ExerciseShape?>()
+private let setsMemo = LineMemo<ParsedSets>()
+
 public func parseDoc(_ text: String) -> Doc {
     var lines: [Line] = []
     var norms: [String] = []
@@ -171,7 +201,7 @@ public func parseDoc(_ text: String) -> Doc {
     for (i, raw) in text.jsSplit("\n").enumerated() {
         let length = raw.jsLength
         lines.append(Line(n: i + 1, from: from, to: from + length, text: raw))
-        norms.append(normalizeDashes(raw))
+        norms.append(normMemo.value(raw) { normalizeDashes(raw) })
         from += length + 1
     }
 
@@ -183,7 +213,7 @@ public func parseDoc(_ text: String) -> Doc {
             line.kind = .blank
             continue
         }
-        let date = parseDate(norm)
+        let date = dateMemo.value(norm) { parseDate(norm) }
         if i == 0 && date == nil, let y = P.headerYear.exec(norm), let value = Int(y[1] ?? "") {
             line.kind = .header
             year = value
@@ -201,7 +231,7 @@ public func parseDoc(_ text: String) -> Doc {
             line.kind = .superset
             continue
         }
-        if let shape = findExercise(norm) {
+        if let shape = exerciseMemo.value(norm, { findExercise(norm) }) {
             line.kind = .exercise
             shapes[i] = shape
         }
@@ -269,7 +299,7 @@ public func parseDoc(_ text: String) -> Doc {
 
     for (i, line) in lines.enumerated() {
         guard let shape = shapes[i], line.kind == .exercise else { continue }
-        let parsed = parseSets(shape.sets)
+        let parsed = setsMemo.value(shape.sets) { parseSets(shape.sets) }
         line.sets = parsed.sets
         line.shorthand = parsed.shorthand
         line.setsText = parsed.setsText

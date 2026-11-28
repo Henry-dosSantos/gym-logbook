@@ -146,8 +146,9 @@ What is still missing:
 - **Long-press Paste** with the inline ghost showing, and Paste from another app (iOS asks permission; the
   simulator refuses to show that prompt).
 - **Haptics**: the simulator has none, so check the light taps on accept, the bar and chart scrubbing.
-- **Speed**: the parser runs on every keystroke on the main thread. Profile with the full log in Instruments; if
-  typing lags, parse off the main thread or reparse only the edited entry.
+- **Speed**: parsing runs on every keystroke on the main thread. On a synthetic two-year log (330 sessions,
+  2,600 lines) one keystroke took 53 ms on an M1 Mac; it now takes about 5 ms (trims that skip copying when there
+  is nothing to trim, and per-line results cached by line text). Check it with the real log on the phone.
 - **Real iOS behaviour** that the simulator does not prove: keyboard Enter, long-press Paste, safe areas and the
   Dynamic Island, Home Screen launch, offline use.
 
