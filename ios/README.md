@@ -142,7 +142,7 @@ What is still missing:
 ### Still needs a device
 
 - **A device run.** Everything above has run in the simulator only.
-- **Signing**: set `DEVELOPMENT_TEAM` and a real bundle id in `project.yml` (the current one is a placeholder).
+- **Signing**: set `DEVELOPMENT_TEAM` in `project.yml` (the bundle id is `com.henrydossantos.dossier`).
 - **Long-press Paste** with the inline ghost showing, and Paste from another app (iOS asks permission; the
   simulator refuses to show that prompt).
 - **Haptics**: the simulator has none, so check the light taps on accept, the bar and chart scrubbing.
@@ -174,9 +174,8 @@ Done:
 Needs Henry:
 
 - [ ] Join the **Apple Developer Program** (USD 99 a year, as an individual). Enrolment can take a day or two.
-- [ ] Choose the **bundle id** (a reverse domain you control, e.g. `com.<domain>.dossier`), put it in
-      `project.yml` (`bundleIdPrefix` and `PRODUCT_BUNDLE_IDENTIFIER`), and register the App ID in the
-      developer portal.
+- [ ] Register the App ID **`com.henrydossantos.dossier`** in the developer portal (Certificates, IDs &
+      Profiles > Identifiers). It is already set in `project.yml`; bundle ids only need to be unique.
 - [ ] Set `DEVELOPMENT_TEAM` in `project.yml`; use automatic signing.
 - [ ] **Run it on your iPhone** (Xcode, Run with the phone plugged in) and check the items under "Still needs a
       device" above.
