@@ -1,10 +1,11 @@
 # Dossier for iOS (native, SwiftUI)
 
-The start of the native App Store version of Dossier. The web app in `src/` stays the live version until this ships.
+The native App Store version of Dossier. The web app in `src/` stays the live version until this ships.
 
-> **Status: unbuilt and untested.** This was written on a Windows PC with no Swift toolchain, so none of the Swift
-> here has been compiled, and none of the tests have run. Expect a round of compile fixes on the Mac. The first job
-> there is `swift test` in `ios/DossierCore` (see below) until it passes.
+> **Status: feature-complete in the simulator, not yet run on a device.** Built with Xcode 27.2 on an M1 Mac
+> (iOS 27.2 simulator, iPhone 17). `swift test` in `ios/DossierCore` passes (the fixture tests skip without
+> `tests/fixtures/gym-2026.txt`). The editor with inline suggestions, the bar, Lint, Dashboard and Settings all
+> work in the simulator. Still to do before the App Store: a device run, signing, and the checklist at the end.
 
 ## What is here
 
@@ -77,9 +78,12 @@ Small on purpose. What it does:
 
 - **Editor**: the whole log in a `UITextView`, IBM Plex Mono 17 pt with 1.5 line height, white on black. Autocorrect,
   smart quotes, smart dashes, spell check and inline prediction are all off, so iOS never changes what is typed.
-- **Suggestions**: on every edit and cursor move it parses the text and calls `suggest`. Enter accepts the ghost
-  (else breaks the line), Space accepts ghosts marked `space`, Backspace on an empty line hides the ghost: the same
-  keys as the web editor. Accepting inserts the text as if typed, so Undo removes it.
+- **Suggestions**: on every edit and cursor move it parses the text and calls `suggest`. The ghost is drawn faintly
+  after the end of the cursor's line, as on the web: a label laid over the text view, never in the text (a widget in
+  the text broke long-press Paste on the web). Enter accepts it (else breaks the line), Space accepts ghosts marked
+  `space`, Backspace on an empty line hides it: the same keys as the web editor. Accepting inserts the text as if
+  typed, so Undo removes it, with a light haptic and the web's brief fade-in on the accepted text. The strip of the
+  last two sessions rides above the keyboard; with VoiceOver on, the suggestion is there too as a button.
 - **Storage**: `Application Support/Dossier/text.txt` (UTF-8, atomic writes), saved 0.4 s after the last edit and
   whenever the app leaves the foreground. Settings come from `settings.json` beside it, else the defaults.
 - **Bar** (`TabBar.swift`): the frosted bar at the bottom with Dashboard, Copy day, Copy all, Paste, Lint (with
@@ -107,11 +111,9 @@ Small on purpose. What it does:
 - **Intro**: the D's halves glide in and lock, driven by `introAt`, then fade over 0.24 s with
   `cubic-bezier(0.32, 0.72, 0, 1)`. Under Reduce Motion the finished mark shows for 0.4 s. It never blocks taps.
 
-What is stubbed or missing (each is a TODO for the Mac):
+What is still missing:
 
-- **Inline ghost text.** For now the ghost shows in a bar above the keyboard (tap to accept), with the strip of the
-  last two sessions under it. See "Needs the Mac" for the inline version.
-- No keyboard accessory bar, no "accepted" highlight. Haptics are in for accepting a ghost and the bar.
+- No keyboard accessory bar (`inputAccessoryView`); the strip sits above the keyboard as a SwiftUI inset instead.
 - IBM Plex Mono is not bundled yet: it falls back to the system monospaced font. Add `IBMPlexMono-Regular.ttf` and
   `IBMPlexMono-SemiBold.ttf` (from github.com/IBM/plex, SIL Open Font License) to `Dossier/Resources/`; any
   `.ttf` there is registered at launch. Credit the licence in the app's acknowledgements.
@@ -119,7 +121,8 @@ What is stubbed or missing (each is a TODO for the Mac):
 
 ## On the Mac
 
-1. Install Xcode (from the App Store) and XcodeGen: `brew install xcodegen`.
+1. Install Xcode (from the App Store) and XcodeGen: `brew install xcodegen`, or download a release of
+   github.com/yonaskolb/XcodeGen and run its `bin/xcodegen` (Henry's Mac keeps it in `~/Developer/tools`).
 2. Build and test the core first:
    ```
    cd ios/DossierCore
@@ -135,17 +138,13 @@ What is stubbed or missing (each is a TODO for the Mac):
    ```
    Run it on an iPhone 15/16 simulator, then on Henry's iPhone (needs signing, below).
 
-### Needs the Mac
+### Still needs a device
 
-- **Xcode, the simulator, and a device run.** Nothing above has been compiled.
+- **A device run.** Everything above has run in the simulator only.
 - **Signing**: set `DEVELOPMENT_TEAM` and a real bundle id in `project.yml` (the current one is a placeholder).
-- **Inline ghost text with TextKit 2.** Draw the ghost after the caret without putting it in the text storage
-  (for example a custom `NSTextLayoutFragment`, or a label positioned at `caretRect(for:)`). Do not insert
-  placeholder text into the document: on the web, a widget in the text broke native long-press Paste, which is why
-  the web ghost is a CSS `::after`. Check long-press Paste on a device after this change.
-- **Keyboard accessory bar** (`inputAccessoryView`) for the suggestion bar and the lint and stats buttons, and its
-  frosted glass look (`.ultraThinMaterial` is the closest native match to the web's `.glass`).
-- **Haptics** (`UIImpactFeedbackGenerator`) on accepting a ghost; iOS Safari never allowed these on the web.
+- **Long-press Paste** with the inline ghost showing, and Paste from another app (iOS asks permission; the
+  simulator refuses to show that prompt).
+- **Haptics**: the simulator has none, so check the light taps on accept, the bar and chart scrubbing.
 - **Speed**: the parser runs on every keystroke on the main thread. Profile with the full log in Instruments; if
   typing lags, parse off the main thread or reparse only the edited entry.
 - **Real iOS behaviour** that the simulator does not prove: keyboard Enter, long-press Paste, safe areas and the

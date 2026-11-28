@@ -239,10 +239,52 @@ struct LogEditor: UIViewRepresentable {
         func textViewDidBeginEditing(_ view: UITextView) {
             editor.hasFocused = true
             log.isEditing = true
+            updateGhost()
         }
 
         func textViewDidEndEditing(_ view: UITextView) {
             log.isEditing = false
+            updateGhost()
+        }
+
+        // MARK: Ghost text
+
+        /// The suggestion, drawn faintly after the end of the cursor's line as on the web (a CSS ::after there).
+        /// It is a label laid over the text view, never part of the text: putting it in the text broke long-press
+        /// Paste on the web. VoiceOver reads the suggestion from the bar above the keyboard instead.
+        private lazy var ghostLabel: UILabel = {
+            let label = UILabel()
+            label.isUserInteractionEnabled = false
+            label.isAccessibilityElement = false
+            label.numberOfLines = 1
+            return label
+        }()
+
+        func updateGhost() {
+            guard let view else { return }
+            guard view.isFirstResponder, view.markedTextRange == nil, view.selectedRange.length == 0,
+                  let ghost = log.suggestion.ghost, !ghost.text.contains("\n") else {
+                ghostLabel.isHidden = true
+                return
+            }
+            if ghostLabel.superview !== view { view.addSubview(ghostLabel) }
+            let ns = view.text as NSString
+            let caret = min(view.selectedRange.location, ns.length)
+            let next = ns.range(of: "\n", range: NSRange(location: caret, length: ns.length - caret))
+            let lineEnd = next.location == NSNotFound ? ns.length : next.location
+            guard let end = view.position(from: view.beginningOfDocument, offset: lineEnd) else {
+                ghostLabel.isHidden = true
+                return
+            }
+            let rect = view.caretRect(for: end)
+            ghostLabel.attributedText = NSAttributedString(
+                string: ghost.text,
+                attributes: [.font: Theme.mono(Theme.editorSize), .foregroundColor: Theme.uiGhost]
+            )
+            ghostLabel.sizeToFit()
+            // Bottom-aligned with the caret, so the ghost sits on the line's baseline.
+            ghostLabel.frame.origin = CGPoint(x: rect.maxX + 1, y: rect.maxY - ghostLabel.bounds.height)
+            ghostLabel.isHidden = false
         }
 
         private func cursor(_ view: UITextView) -> (head: Int, empty: Bool) {
@@ -253,11 +295,13 @@ struct LogEditor: UIViewRepresentable {
         func textViewDidChange(_ view: UITextView) {
             let c = cursor(view)
             log.textDidChange(view.text, cursor: c.head, selectionEmpty: c.empty)
+            updateGhost()
         }
 
         func textViewDidChangeSelection(_ view: UITextView) {
             let c = cursor(view)
             log.selectionDidChange(cursor: c.head, selectionEmpty: c.empty)
+            updateGhost()
         }
 
         /// Enter accepts the ghost (else breaks the line), Space accepts ghosts marked `space`, and Backspace on
@@ -276,7 +320,10 @@ struct LogEditor: UIViewRepresentable {
                 let ns = view.text as NSString
                 let line = ns.lineRange(for: NSRange(location: caret, length: 0))
                 let lineText = ns.substring(with: line).trimmingCharacters(in: .newlines)
-                if lineText.isEmpty && log.dismissGhost(lineIsEmpty: true) { return false }
+                if lineText.isEmpty && log.dismissGhost(lineIsEmpty: true) {
+                    updateGhost()
+                    return false
+                }
             }
             return true
         }
@@ -284,28 +331,50 @@ struct LogEditor: UIViewRepresentable {
         /// Inserts the ghost at the cursor as if typed, so Undo removes it in one step.
         func accept() {
             guard let view, let ghost = log.suggestion.ghost, view.selectedRange.length == 0 else { return }
+            let start = view.selectedRange.location
             accepting = true
             view.insertText(ghost.text)
             accepting = false
             Haptics.tap()
-            // TODO(Mac): the brief "accepted" highlight the web editor shows (.cm-accepted).
+            flashAccepted(NSRange(location: start, length: (ghost.text as NSString).length))
+        }
+
+        /// The web's .cm-accepted: the accepted text starts at the ghost's faintness and comes up to full white
+        /// over 120 ms. Display attributes only; the text and Undo are untouched.
+        private func flashAccepted(_ range: NSRange) {
+            guard let view, !UIAccessibility.isReduceMotionEnabled,
+                  NSMaxRange(range) <= view.textStorage.length else { return }
+            let storage = view.textStorage
+            storage.addAttribute(.foregroundColor, value: Theme.uiGhost, range: range)
+            Task { @MainActor [weak view] in
+                try? await Task.sleep(for: .milliseconds(60))
+                guard let view, NSMaxRange(range) <= view.textStorage.length else { return }
+                view.textStorage.addAttribute(.foregroundColor, value: Theme.uiText.withAlphaComponent(0.65), range: range)
+                try? await Task.sleep(for: .milliseconds(60))
+                guard NSMaxRange(range) <= view.textStorage.length else { return }
+                view.textStorage.addAttribute(.foregroundColor, value: Theme.uiText, range: range)
+            }
         }
     }
 }
 
-/// Above the keyboard: the ghost (tap to accept) and the last two sessions of the exercise on this line.
-/// A stand-in for the web's inline ghost text, which needs TextKit work on the Mac (see ios/README.md).
+/// Above the keyboard: the last two sessions of the exercise on this line. The suggestion itself is drawn
+/// inline after the line; with VoiceOver on it shows here too, as a button, since the inline one is not read.
 struct SuggestionBar: View {
     let suggestion: Suggestion
     let saveError: String?
     let accept: () -> Void
+
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+
+    private var ghost: Ghost? { voiceOver ? suggestion.ghost : nil }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             if let saveError {
                 Text(saveError).foregroundStyle(Theme.text)
             }
-            if let ghost = suggestion.ghost {
+            if let ghost {
                 Button(action: accept) {
                     Text(ghost.text)
                         .foregroundStyle(Theme.ghost)
@@ -325,11 +394,11 @@ struct SuggestionBar: View {
         .font(Theme.monoFont(13))
         .lineLimit(1)
         .padding(.horizontal, 20)
-        .padding(.vertical, suggestion.ghost == nil && suggestion.strip.isEmpty && saveError == nil ? 0 : 8)
+        .padding(.vertical, ghost == nil && suggestion.strip.isEmpty && saveError == nil ? 0 : 8)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.background.opacity(0.6))
         .overlay(alignment: .top) {
-            if suggestion.ghost != nil || !suggestion.strip.isEmpty { Theme.hairline.frame(height: 0.5) }
+            if ghost != nil || !suggestion.strip.isEmpty { Theme.hairline.frame(height: 0.5) }
         }
     }
 }
