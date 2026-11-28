@@ -15,7 +15,8 @@ final class LogModel: ObservableObject {
     /// True while the log has the keyboard. The bar hides then, and the suggestion bar shows instead.
     @Published var isEditing = false
 
-    private var doc: Doc
+    /// The parsed log. Republished through `text`, which changes whenever this does.
+    private(set) var doc: Doc
     private let store: TextStore?
     private var saveTask: Task<Void, Never>?
     private var dirty = false
@@ -37,6 +38,17 @@ final class LogModel: ObservableObject {
         self.settings = settings
         doc = parseDoc(text ?? "")
         flagCount = doc.flags.count
+    }
+
+    /// The suggested replacement for flagged line `n` (1-based), or nil when there is no confident fix.
+    func fix(forLine n: Int) -> String? {
+        guard n >= 1, n <= doc.lines.count else { return nil }
+        return suggestFix(doc, doc.lines[n - 1], settings.aliases)
+    }
+
+    /// The text of line `n` (1-based), or "" when there is no such line.
+    func lineText(_ n: Int) -> String {
+        n >= 1 && n <= doc.lines.count ? doc.lines[n - 1].text : ""
     }
 
     /// Today's entry, else the latest one, for Copy day. Nil when the log has no entries.

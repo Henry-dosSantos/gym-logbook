@@ -38,7 +38,30 @@ struct EditorScreen: View {
                 .animation(Theme.ease(0.22), value: log.isEditing)
             }
             .background(Theme.background)
-            .sheet(item: $sheet) { PlaceholderSheet(tab: $0) }
+            .sheet(item: $sheet, onDismiss: sheetClosed) { tab in
+                if tab == .lint {
+                    LintPanel(editor: editor) { line in
+                        editAfterClose = line
+                        sheet = nil
+                    }
+                } else {
+                    PlaceholderSheet(tab: tab)
+                }
+            }
+            // Tapping into the log means editing it: an open sheet gets out of the way, as on the web.
+            .onChange(of: log.isEditing) { _, editing in
+                if editing { sheet = nil }
+            }
+    }
+
+    @State private var editAfterClose: Int?
+
+    private func sheetClosed() {
+        editor.clearFocus()
+        if let line = editAfterClose {
+            editAfterClose = nil
+            editor.edit(line: line)
+        }
     }
 
     /// Runs a bar button. True when it finished a copy or paste, so the button shows its check mark.
@@ -86,6 +109,65 @@ final class EditorHandle {
         view.replace(range, withText: text)
         // Make sure the model sees the change even if UIKit does not report this programmatic edit.
         view.delegate?.textViewDidChange?(view)
+        view.scrollRangeToVisible(view.selectedRange)
+    }
+
+    // MARK: Lint
+
+    /// The UTF-16 range of line `n` (1-based) in the text view, without its line break.
+    private func lineRange(_ n: Int) -> NSRange? {
+        guard let view else { return nil }
+        let ns = view.text as NSString
+        var start = 0
+        for _ in 1..<max(n, 1) {
+            let r = ns.range(of: "\n", range: NSRange(location: start, length: ns.length - start))
+            if r.location == NSNotFound { return nil }
+            start = r.location + 1
+        }
+        let end = ns.range(of: "\n", range: NSRange(location: start, length: ns.length - start))
+        return NSRange(location: start, length: (end.location == NSNotFound ? ns.length : end.location) - start)
+    }
+
+    /// Replaces line `n` with `text` as one edit, so a single Undo brings the old line back.
+    func replaceLine(_ n: Int, with text: String) {
+        guard let view, let range = lineRange(n),
+              let start = view.position(from: view.beginningOfDocument, offset: range.location),
+              let end = view.position(from: start, offset: range.length),
+              let textRange = view.textRange(from: start, to: end) else { return }
+        view.replace(textRange, withText: text)
+        view.delegate?.textViewDidChange?(view)
+    }
+
+    /// Highlights line `n` and scrolls it near the top of the log with a few lines of context above it, so it
+    /// shows above the Lint panel. Only display attributes change: the text, and Undo, are untouched.
+    func focusLine(_ n: Int) {
+        guard let view, let range = lineRange(n) else { return }
+        clearFocus()
+        let storage = view.textStorage
+        storage.addAttributes([.backgroundColor: Theme.uiFocus, .foregroundColor: UIColor.white], range: range)
+        view.layoutIfNeeded()
+        guard let start = view.position(from: view.beginningOfDocument, offset: range.location),
+              let textRange = view.textRange(from: start, to: start) else { return }
+        let caret = view.firstRect(for: textRange)
+        guard caret.minY.isFinite else { return }
+        let maxY = max(0, view.contentSize.height - view.bounds.height + view.adjustedContentInset.bottom)
+        let y = min(max(caret.minY - 112, -view.adjustedContentInset.top), maxY)
+        view.setContentOffset(CGPoint(x: 0, y: y), animated: true)
+    }
+
+    /// Removes the Lint highlight.
+    func clearFocus() {
+        guard let view else { return }
+        let all = NSRange(location: 0, length: view.textStorage.length)
+        view.textStorage.removeAttribute(.backgroundColor, range: all)
+        view.textStorage.addAttribute(.foregroundColor, value: Theme.uiText, range: all)
+    }
+
+    /// Puts the cursor at the end of line `n` and brings up the keyboard (Lint's Edit).
+    func edit(line n: Int) {
+        guard let view, let range = lineRange(n) else { return }
+        view.becomeFirstResponder()
+        view.selectedRange = NSRange(location: range.location + range.length, length: 0)
         view.scrollRangeToVisible(view.selectedRange)
     }
 }

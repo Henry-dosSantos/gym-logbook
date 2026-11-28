@@ -16,6 +16,8 @@ enum Theme {
 
     static let uiBackground = UIColor.black
     static let uiText = UIColor(red: 242 / 255, green: 242 / 255, blue: 242 / 255, alpha: 1)
+    /// The Lint panel's highlight on the line being looked at (the web's .cm-l-focus, the hairline grey).
+    static let uiFocus = UIColor(red: 38 / 255, green: 38 / 255, blue: 38 / 255, alpha: 1)
 
     /// Sizes 10 / 13 / 15 / 17 pt, 34 pt readout.
     static let editorSize: CGFloat = 17
