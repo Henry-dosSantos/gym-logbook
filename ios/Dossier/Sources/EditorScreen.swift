@@ -6,13 +6,87 @@ import UIKit
 struct EditorScreen: View {
     @EnvironmentObject private var log: LogModel
     @State private var acceptGhost: (@MainActor () -> Void)?
+    @State private var editor = EditorHandle()
+    @State private var sheet: TabBar.Tab?
 
     var body: some View {
-        LogEditor(log: log, acceptGhost: $acceptGhost)
+        LogEditor(log: log, editor: editor, acceptGhost: $acceptGhost)
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                SuggestionBar(suggestion: log.suggestion, saveError: log.saveError) { acceptGhost?() }
+                // The suggestion bar rides above the keyboard; with the keyboard down the tab bar takes over.
+                if log.isEditing {
+                    SuggestionBar(suggestion: log.suggestion, saveError: log.saveError) { acceptGhost?() }
+                }
+            }
+            .overlay(alignment: .bottom) {
+                GeometryReader { geo in
+                    VStack {
+                        Spacer()
+                        if let saveError = log.saveError {
+                            Text(saveError).font(Theme.monoFont(13)).foregroundStyle(Theme.text)
+                        }
+                        TabBar(flagCount: log.flagCount, perform: perform)
+                            .padding(.horizontal, 12)
+                            // As on the web: a little into the home indicator's area, at least 6 pt from the edge.
+                            .padding(.bottom, max(6, geo.safeAreaInsets.bottom - 24))
+                    }
+                    .frame(maxWidth: .infinity)
+                    .ignoresSafeArea(edges: .bottom)
+                }
+                .ignoresSafeArea(.keyboard)
+                .opacity(log.isEditing ? 0 : 1)
+                .allowsHitTesting(!log.isEditing)
+                .animation(Theme.ease(0.22), value: log.isEditing)
             }
             .background(Theme.background)
+            .sheet(item: $sheet) { PlaceholderSheet(tab: $0) }
+    }
+
+    /// Runs a bar button. True when it finished a copy or paste, so the button shows its check mark.
+    private func perform(_ tab: TabBar.Tab) -> Bool {
+        switch tab {
+        case .dashboard, .lint, .settings:
+            sheet = tab
+            return false
+        case .copyDay:
+            guard let text = log.todayEntryText() else { return false }
+            UIPasteboard.general.string = text
+            return true
+        case .copyAll:
+            UIPasteboard.general.string = log.text
+            log.saveNow()
+            return true
+        case .paste:
+            // iOS asks the first time whether Dossier may paste from other apps.
+            guard let text = UIPasteboard.general.string, !text.isEmpty else { return false }
+            editor.paste(text)
+            log.saveNow()
+            return true
+        }
+    }
+}
+
+/// Lets the bar act on the text view: Paste inserts at the cursor through UIKit, so Undo removes it.
+@MainActor
+final class EditorHandle {
+    weak var view: UITextView?
+    /// Set once the log has had the keyboard this launch. Before that, the cursor sits at the start of the log
+    /// only because nothing has placed it, so Paste adds to the end instead.
+    var hasFocused = false
+
+    func paste(_ text: String) {
+        guard let view else { return }
+        var text = text.replacingOccurrences(of: "\r\n", with: "\n")
+        if !hasFocused {
+            let end = view.endOfDocument
+            view.selectedTextRange = view.textRange(from: end, to: end)
+            // Added to the end, the paste starts on a line of its own rather than joining the last line.
+            if let last = view.text.last, last != "\n", text.first != "\n" { text = "\n" + text }
+        }
+        guard let range = view.selectedTextRange else { return }
+        view.replace(range, withText: text)
+        // Make sure the model sees the change even if UIKit does not report this programmatic edit.
+        view.delegate?.textViewDidChange?(view)
+        view.scrollRangeToVisible(view.selectedRange)
     }
 }
 
@@ -20,6 +94,7 @@ struct EditorScreen: View {
 /// quotes and dashes, spell checking): the text is the source of truth and the app never rewrites it.
 struct LogEditor: UIViewRepresentable {
     let log: LogModel
+    let editor: EditorHandle
     @Binding var acceptGhost: (@MainActor () -> Void)?
 
     func makeUIView(context: Context) -> UITextView {
@@ -43,6 +118,7 @@ struct LogEditor: UIViewRepresentable {
         view.typingAttributes = Coordinator.attributes
         view.attributedText = NSAttributedString(string: log.text, attributes: Coordinator.attributes)
         context.coordinator.view = view
+        editor.view = view
         let coordinator = context.coordinator
         Task { @MainActor in
             // Set after this update pass: SwiftUI state must not change while a view is being made.
@@ -55,7 +131,7 @@ struct LogEditor: UIViewRepresentable {
         // The text view owns the text while editing; the model only mirrors it. Nothing to push back here.
     }
 
-    func makeCoordinator() -> Coordinator { Coordinator(log: log) }
+    func makeCoordinator() -> Coordinator { Coordinator(log: log, editor: editor) }
 
     @MainActor
     final class Coordinator: NSObject, UITextViewDelegate {
@@ -66,10 +142,24 @@ struct LogEditor: UIViewRepresentable {
         }()
 
         let log: LogModel
+        let editor: EditorHandle
         weak var view: UITextView?
         private var accepting = false
 
-        init(log: LogModel) { self.log = log }
+        init(log: LogModel, editor: EditorHandle) {
+            self.log = log
+            self.editor = editor
+        }
+
+        // Called as the text view takes focus, before the keyboard rises, so the bar hides first, as on the web.
+        func textViewDidBeginEditing(_ view: UITextView) {
+            editor.hasFocused = true
+            log.isEditing = true
+        }
+
+        func textViewDidEndEditing(_ view: UITextView) {
+            log.isEditing = false
+        }
 
         private func cursor(_ view: UITextView) -> (head: Int, empty: Bool) {
             let r = view.selectedRange
@@ -113,8 +203,8 @@ struct LogEditor: UIViewRepresentable {
             accepting = true
             view.insertText(ghost.text)
             accepting = false
-            // TODO(Mac): a light haptic here (UIImpactFeedbackGenerator), and the brief "accepted" highlight the
-            // web editor shows (.cm-accepted).
+            Haptics.tap()
+            // TODO(Mac): the brief "accepted" highlight the web editor shows (.cm-accepted).
         }
     }
 }

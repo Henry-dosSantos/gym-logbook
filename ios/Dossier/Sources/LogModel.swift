@@ -10,6 +10,10 @@ final class LogModel: ObservableObject {
     @Published private(set) var suggestion = Suggestion(ghost: nil, strip: [])
     @Published private(set) var settings: Settings
     @Published private(set) var saveError: String?
+    /// How many lint flags the log has, for the badge on the bar's Lint button.
+    @Published private(set) var flagCount = 0
+    /// True while the log has the keyboard. The bar hides then, and the suggestion bar shows instead.
+    @Published var isEditing = false
 
     private var doc: Doc
     private let store: TextStore?
@@ -32,6 +36,12 @@ final class LogModel: ObservableObject {
         }
         self.settings = settings
         doc = parseDoc(text ?? "")
+        flagCount = doc.flags.count
+    }
+
+    /// Today's entry, else the latest one, for Copy day. Nil when the log has no entries.
+    func todayEntryText() -> String? {
+        todayText(doc, Date())
     }
 
     // MARK: Editing
@@ -40,6 +50,7 @@ final class LogModel: ObservableObject {
     func textDidChange(_ newText: String, cursor: Int, selectionEmpty: Bool) {
         text = newText
         doc = parseDoc(newText)
+        flagCount = doc.flags.count
         dirty = true
         dismissedAt = nil
         scheduleSave()

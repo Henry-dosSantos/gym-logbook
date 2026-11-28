@@ -82,6 +82,12 @@ Small on purpose. What it does:
   keys as the web editor. Accepting inserts the text as if typed, so Undo removes it.
 - **Storage**: `Application Support/Dossier/text.txt` (UTF-8, atomic writes), saved 0.4 s after the last edit and
   whenever the app leaves the foreground. Settings come from `settings.json` beside it, else the defaults.
+- **Bar** (`TabBar.swift`): the frosted bar at the bottom with Dashboard, Copy day, Copy all, Paste, Lint (with
+  the flag count) and Settings, and the same slide-to-pick as the web. It hides while the log has the keyboard
+  (the suggestion bar shows then) and comes back when it goes. Copy and Paste show a check mark and a light
+  haptic. Paste inserts at the cursor so Undo removes it; before the log has been tapped it adds to the end on
+  a new line. iOS asks before Dossier reads text copied in another app (the simulator refuses that prompt, so
+  test Paste there with text copied inside Dossier). Dashboard, Lint and Settings open placeholder sheets.
 - **Intro**: the D's halves glide in and lock, driven by `introAt`, then fade over 0.24 s with
   `cubic-bezier(0.32, 0.72, 0, 1)`. Under Reduce Motion the finished mark shows for 0.4 s. It never blocks taps.
 
@@ -90,8 +96,8 @@ What is stubbed or missing (each is a TODO for the Mac):
 - **Inline ghost text.** For now the ghost shows in a bar above the keyboard (tap to accept), with the strip of the
   last two sessions under it. See "Needs the Mac" for the inline version.
 - No lint panel (the core's `doc.flags` and `suggestFix` are ready), no stats or dashboard screen (`dashboardItems`,
-  `exerciseSeries`, `chartGeometry` are ready), no settings sheet, no export or share.
-- No haptics, no keyboard accessory bar, no "accepted" highlight.
+  `exerciseSeries`, `chartGeometry` are ready), no settings sheet: the bar opens placeholders for these.
+- No keyboard accessory bar, no "accepted" highlight. Haptics are in for accepting a ghost and the bar.
 - IBM Plex Mono is not bundled yet: it falls back to the system monospaced font. Add `IBMPlexMono-Regular.ttf` and
   `IBMPlexMono-SemiBold.ttf` (from github.com/IBM/plex, SIL Open Font License) to `Dossier/Resources/`; any
   `.ttf` there is registered at launch. Credit the licence in the app's acknowledgements.
