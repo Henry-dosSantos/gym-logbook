@@ -153,25 +153,36 @@ What is still missing:
 
 ## App Store checklist
 
-- [ ] Join the **Apple Developer Program** (USD 99 a year, as an individual).
-- [ ] Choose the **bundle id** (a reverse domain Henry controls, e.g. `com.<domain>.dossier`), put it in
-      `project.yml`, and register the App ID in the developer portal.
+Listing text, URLs, privacy answers, reviewer notes and screenshots are drafted in [`AppStore.md`](AppStore.md).
+
+Done:
+
+- [x] **Icon**: `Resources/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png`, rendered from
+      `design/dossier-mark` (white D on black, opaque). Rerun `python ios/scripts/make_icon.py` if the mark
+      changes. Xcode makes the smaller sizes; the Release build includes them.
+- [x] **Privacy manifest**: `Resources/PrivacyInfo.xcprivacy` declares no tracking, no collected data and no
+      required-reason APIs (none are used). If code later uses `UserDefaults`, file timestamps or similar, add
+      the required-reason entry.
+- [x] **Export compliance**: `ITSAppUsesNonExemptEncryption = NO` is set.
+- [x] **Minimum functionality** (guideline 4.2): the lint panel, dashboard and settings are ported.
+- [x] **Privacy policy and support pages**: `public/privacy.html` and `public/support.html`, published by the
+      Pages deploy once merged to `main`.
+- [x] **Screenshots**: five 6.9-inch shots (1320 x 2868) in `AppStore/images/`, from a made-up log.
+- [x] **Release build**: builds for devices with no warnings (unsigned until signing is set up).
+
+Needs Henry:
+
+- [ ] Join the **Apple Developer Program** (USD 99 a year, as an individual). Enrolment can take a day or two.
+- [ ] Choose the **bundle id** (a reverse domain you control, e.g. `com.<domain>.dossier`), put it in
+      `project.yml` (`bundleIdPrefix` and `PRODUCT_BUNDLE_IDENTIFIER`), and register the App ID in the
+      developer portal.
 - [ ] Set `DEVELOPMENT_TEAM` in `project.yml`; use automatic signing.
-- [ ] In App Store Connect, create the app with the name **"Dossier"**. If that name is taken, use the fallback
-      **"Dossier: Gym Log"**; the home-screen name stays "Dossier" (`CFBundleDisplayName`). Category: Health &
-      Fitness.
-- [ ] **Icon**: `Resources/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png` is already rendered from
-      `design/dossier-mark` (white D on black, opaque, same layout as the web icons). Rerun
-      `python ios/scripts/make_icon.py` if the mark changes. Xcode makes the smaller sizes.
-- [ ] **Privacy**: `Resources/PrivacyInfo.xcprivacy` declares no tracking, no tracking domains, no collected data
-      and no required-reason APIs. If code later uses `UserDefaults`, file timestamps or similar, add the
-      required-reason entry. In App Store Connect, answer the App Privacy questions as "Data Not Collected".
-- [ ] **Privacy policy URL**: required even when nothing is collected. A one-paragraph page ("Dossier stores your
-      log only on your device; nothing is sent anywhere") on GitHub Pages is enough.
-- [ ] **Export compliance**: `ITSAppUsesNonExemptEncryption = NO` is already set (the app uses no encryption of
-      its own).
-- [ ] Screenshots for the iPhone sizes App Store Connect asks for (currently the 6.9-inch display), description,
-      keywords, support URL, age rating questionnaire.
-- [ ] Upload a build, test it through **TestFlight** on Henry's iPhone, then submit for review.
-- [ ] Before review, port the lint panel and stats screen: a bare text editor risks rejection under guideline 4.2
-      (minimum functionality).
+- [ ] **Run it on your iPhone** (Xcode, Run with the phone plugged in) and check the items under "Still needs a
+      device" above.
+- [ ] Merge to `main` so the privacy and support pages go live; check both URLs open. Turn on GitHub Issues if
+      they are off, since the support page points there.
+- [ ] In App Store Connect, create the app with the name **"Dossier"** (fallback **"Dossier: Gym Log"**; the
+      home-screen name stays "Dossier"). Paste in the listing from `AppStore.md` and answer App Privacy as
+      "Data Not Collected".
+- [ ] Archive and upload a build (Xcode, Product > Archive > Distribute App), test it through **TestFlight**,
+      then submit for review.
