@@ -17,6 +17,12 @@ describe('suggestFix synthetic', () => {
     expect(suggestFix(doc, doc.lines[3])).toBe('9/12 push at 11 pm');
   });
 
+  it('puts the missing dash straight after the name, without a space', () => {
+    const doc = parseDoc('1/1\nPull\nPulldown 160-10/');
+    expect(doc.flags.map(f => [f.line, f.code])).toEqual([[3, 'missing-dash']]);
+    expect(suggestFix(doc, doc.lines[2])).toBe('Pulldown-160-10/');
+  });
+
   it('offers nothing when no history matches', () => {
     const doc = parseDoc('1/1\nPush\nBench-225-5/\n\n1/2\nPush\n999-8/');
     expect(doc.flags.some(f => f.code === 'no-name')).toBe(true);
