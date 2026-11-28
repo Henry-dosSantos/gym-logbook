@@ -44,6 +44,8 @@ struct EditorScreen: View {
                         editAfterClose = line
                         sheet = nil
                     }
+                } else if tab == .dashboard {
+                    DashboardView(doc: log.doc, aliases: log.settings.aliases)
                 } else {
                     PlaceholderSheet(tab: tab)
                 }

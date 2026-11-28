@@ -87,7 +87,13 @@ Small on purpose. What it does:
   (the suggestion bar shows then) and comes back when it goes. Copy and Paste show a check mark and a light
   haptic. Paste inserts at the cursor so Undo removes it; before the log has been tapped it adds to the end on
   a new line. iOS asks before Dossier reads text copied in another app (the simulator refuses that prompt, so
-  test Paste there with text copied inside Dossier). Dashboard and Settings open placeholder sheets.
+  test Paste there with text copied inside Dossier). Settings opens a placeholder sheet.
+- **Dashboard** (`DashboardView.swift`, `ChartViews.swift`): every exercise logged at least twice, with a
+  sparkline and its latest set 1. Tapping one pushes its page: a big readout, Weight and Reps charts (or one 1RM
+  chart), Best / Latest / Sessions and the last eight sessions. Drag across the charts to read any session, with
+  a haptic per session. The Weight × reps / 1RM toggle applies to the list and every page, with the Wathan
+  formula shown in 1RM mode. Points come from DossierCore's `chartGeometry`, so they sit where the web puts
+  them. The scrub starts on touch, so a vertical drag that starts on the charts does not scroll the page.
 - **Lint** (`LintPanel.swift`): a half-height sheet that leaves the log visible and usable above it. It shows one
   flag at a time (line, message, the line now, the suggested change), highlights that line in the log and
   scrolls it into view. Fix replaces the line as one edit (one Undo brings it back) and moves to the next flag;
@@ -101,8 +107,7 @@ What is stubbed or missing (each is a TODO for the Mac):
 
 - **Inline ghost text.** For now the ghost shows in a bar above the keyboard (tap to accept), with the strip of the
   last two sessions under it. See "Needs the Mac" for the inline version.
-- No stats or dashboard screen (`dashboardItems`, `exerciseSeries`, `chartGeometry` are ready), no settings
-  sheet: the bar opens placeholders for these.
+- No settings sheet: the bar opens a placeholder for it.
 - No keyboard accessory bar, no "accepted" highlight. Haptics are in for accepting a ghost and the bar.
 - IBM Plex Mono is not bundled yet: it falls back to the system monospaced font. Add `IBMPlexMono-Regular.ttf` and
   `IBMPlexMono-SemiBold.ttf` (from github.com/IBM/plex, SIL Open Font License) to `Dossier/Resources/`; any
