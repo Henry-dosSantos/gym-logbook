@@ -98,10 +98,11 @@ Small on purpose. What it does:
   to `settings.json` in the web app's format and refresh the suggestion at the cursor.
 - **Dashboard** (`DashboardView.swift`, `ChartViews.swift`): every exercise logged at least twice, with a
   sparkline and its latest set 1. Tapping one pushes its page: a big readout, Weight and Reps charts (or one 1RM
-  chart), Best / Latest / Sessions and the last eight sessions. Drag across the charts to read any session, with
-  a haptic per session. The Weight × reps / 1RM toggle applies to the list and every page, with the Wathan
-  formula shown in 1RM mode. Points come from DossierCore's `chartGeometry`, so they sit where the web puts
-  them. The scrub starts on touch, so a vertical drag that starts on the charts does not scroll the page.
+  chart), Best / Latest / Sessions and the last eight sessions. Drag sideways across the charts, or hold a
+  finger on them, to read any session, with a haptic per session; an up-or-down drag scrolls the page instead
+  (a UIKit pan that only begins sideways, since a SwiftUI drag there blocked scrolling). The Weight × reps / 1RM
+  toggle applies to the list and every page, with the Wathan formula shown in 1RM mode. Points come from
+  DossierCore's `chartGeometry`, so they sit where the web puts them.
 - **Lint** (`LintPanel.swift`): a half-height sheet that leaves the log visible and usable above it. It shows one
   flag at a time (line, message, the line now, the suggested change), highlights that line in the log and
   scrolls it into view. Fix replaces the line as one edit (one Undo brings it back) and moves to the next flag;

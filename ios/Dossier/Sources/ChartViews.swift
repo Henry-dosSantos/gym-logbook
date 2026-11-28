@@ -102,6 +102,65 @@ struct LineChart: View {
     }
 }
 
+/// Reads a session under the finger without stopping the page from scrolling, which a SwiftUI drag over the charts
+/// does. A pan begins only when the finger moves mostly sideways, so an up-or-down drag falls through to the scroll
+/// view; holding still for a moment also starts reading (the web reads on touch, which a native scroll view cannot
+/// allow). `onMove` gets the x position and the overlay's width; `onEnd` runs when the finger lifts.
+struct ScrubOverlay: UIViewRepresentable {
+    let onMove: (CGFloat, CGFloat) -> Void
+    let onEnd: () -> Void
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.backgroundColor = .clear
+        let pan = UIPanGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.track(_:)))
+        pan.delegate = context.coordinator
+        let hold = UILongPressGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.track(_:)))
+        hold.minimumPressDuration = 0.2
+        hold.allowableMovement = .greatestFiniteMagnitude
+        hold.delegate = context.coordinator
+        view.addGestureRecognizer(pan)
+        view.addGestureRecognizer(hold)
+        return view
+    }
+
+    func updateUIView(_ view: UIView, context: Context) {
+        context.coordinator.parent = self
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var parent: ScrubOverlay
+
+        init(parent: ScrubOverlay) { self.parent = parent }
+
+        @objc func track(_ g: UIGestureRecognizer) {
+            guard let view = g.view else { return }
+            switch g.state {
+            case .began, .changed:
+                parent.onMove(g.location(in: view).x, view.bounds.width)
+            case .ended, .cancelled, .failed:
+                parent.onEnd()
+            default:
+                break
+            }
+        }
+
+        func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
+            guard let pan = g as? UIPanGestureRecognizer else { return true }
+            let v = pan.velocity(in: pan.view)
+            return abs(v.x) > abs(v.y)
+        }
+
+        // The pan and the hold may run together; the page's own scrolling is never blocked by them.
+        func gestureRecognizer(_ g: UIGestureRecognizer,
+                               shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+            other.view === g.view
+        }
+    }
+}
+
 /// Index of the slot nearest to x in an n-long series laid out across `width`; slots marked absent in `present`
 /// are skipped (the web's slotAt).
 func slotAt(_ n: Int, width: Double, x: Double, present: [Bool]? = nil) -> Int {

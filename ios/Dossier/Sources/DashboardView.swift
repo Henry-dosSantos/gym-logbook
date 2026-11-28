@@ -213,8 +213,7 @@ struct ExerciseDetail: View {
                                   lineWidth: spec.lineWidth, scrub: scrub)
                     }
                 }
-                .contentShape(Rectangle())
-                .gesture(scrubbing(width: geo.size.width))
+                .overlay { ScrubOverlay(onMove: read, onEnd: endReading) }
             }
             .frame(height: list.reduce(0) { $0 + $1.height + ($1.label == nil ? 0 : 22) })
             .accessibilityElement(children: .ignore)
@@ -232,18 +231,19 @@ struct ExerciseDetail: View {
         }
     }
 
-    /// Drag across the charts to read any session; letting go goes back to the latest.
-    private func scrubbing(width: CGFloat) -> some Gesture {
-        DragGesture(minimumDistance: 0)
-            .onChanged { value in
-                let i = mode == .oneRm
-                    ? slotAt(series.count, width: width, x: value.location.x, present: oneRms.map { $0 != nil })
-                    : slotAt(series.count, width: width, x: value.location.x)
-                guard i >= 0, i != scrub else { return }
-                scrub = i
-                Haptics.tap()
-            }
-            .onEnded { _ in scrub = nil }
+    /// Reads the session nearest to x across the charts (from ScrubOverlay), with a haptic per new session.
+    private func read(_ x: CGFloat, _ width: CGFloat) {
+        let i = mode == .oneRm
+            ? slotAt(series.count, width: width, x: x, present: oneRms.map { $0 != nil })
+            : slotAt(series.count, width: width, x: x)
+        guard i >= 0, i != scrub else { return }
+        scrub = i
+        Haptics.tap()
+    }
+
+    /// Letting go goes back to the latest session.
+    private func endReading() {
+        scrub = nil
     }
 
     // MARK: Stats and recent sessions
