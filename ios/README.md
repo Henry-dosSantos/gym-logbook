@@ -87,7 +87,11 @@ Small on purpose. What it does:
   (the suggestion bar shows then) and comes back when it goes. Copy and Paste show a check mark and a light
   haptic. Paste inserts at the cursor so Undo removes it; before the log has been tapped it adds to the end on
   a new line. iOS asks before Dossier reads text copied in another app (the simulator refuses that prompt, so
-  test Paste there with text copied inside Dossier). Settings opens a placeholder sheet.
+  test Paste there with text copied inside Dossier).
+- **Settings** (`SettingsView.swift`): Progression (reps to hit, how much to add), Custom rules per exercise
+  (with Reset to default and Reset all, behind a confirm), and Merged names (new group, add a name from the log,
+  remove one; a group is saved once it has two names and removed when it drops below two). Changes save at once
+  to `settings.json` in the web app's format and refresh the suggestion at the cursor.
 - **Dashboard** (`DashboardView.swift`, `ChartViews.swift`): every exercise logged at least twice, with a
   sparkline and its latest set 1. Tapping one pushes its page: a big readout, Weight and Reps charts (or one 1RM
   chart), Best / Latest / Sessions and the last eight sessions. Drag across the charts to read any session, with
@@ -107,7 +111,6 @@ What is stubbed or missing (each is a TODO for the Mac):
 
 - **Inline ghost text.** For now the ghost shows in a bar above the keyboard (tap to accept), with the strip of the
   last two sessions under it. See "Needs the Mac" for the inline version.
-- No settings sheet: the bar opens a placeholder for it.
 - No keyboard accessory bar, no "accepted" highlight. Haptics are in for accepting a ghost and the bar.
 - IBM Plex Mono is not bundled yet: it falls back to the system monospaced font. Add `IBMPlexMono-Regular.ttf` and
   `IBMPlexMono-SemiBold.ttf` (from github.com/IBM/plex, SIL Open Font License) to `Dossier/Resources/`; any

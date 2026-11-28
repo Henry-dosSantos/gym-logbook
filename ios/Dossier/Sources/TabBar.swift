@@ -152,23 +152,3 @@ enum Haptics {
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
     }
 }
-
-/// Stand-in for the Dashboard, Lint and Settings screens until they are ported (see ios/README.md).
-struct PlaceholderSheet: View {
-    let tab: TabBar.Tab
-
-    var body: some View {
-        VStack(spacing: 12) {
-            Image(systemName: tab.symbol).font(.system(size: 28))
-            Text(tab.label).font(Theme.monoFont(17, weight: .semibold))
-            Text("Not built yet in the iPhone app.")
-                .font(Theme.monoFont(13))
-                .foregroundStyle(Theme.secondary)
-        }
-        .foregroundStyle(Theme.text)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
-        .presentationBackground(Theme.sheet)
-    }
-}

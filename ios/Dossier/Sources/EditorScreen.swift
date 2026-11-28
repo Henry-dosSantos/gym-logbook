@@ -47,7 +47,7 @@ struct EditorScreen: View {
                 } else if tab == .dashboard {
                     DashboardView(doc: log.doc, aliases: log.settings.aliases)
                 } else {
-                    PlaceholderSheet(tab: tab)
+                    SettingsView()
                 }
             }
             // Tapping into the log means editing it: an open sheet gets out of the way, as on the web.
