@@ -115,9 +115,9 @@ Small on purpose. What it does:
 What is still missing:
 
 - No keyboard accessory bar (`inputAccessoryView`); the strip sits above the keyboard as a SwiftUI inset instead.
-- IBM Plex Mono is not bundled yet: it falls back to the system monospaced font. Add `IBMPlexMono-Regular.ttf` and
-  `IBMPlexMono-SemiBold.ttf` (from github.com/IBM/plex, SIL Open Font License) to `Dossier/Resources/`; any
-  `.ttf` there is registered at launch. Credit the licence in the app's acknowledgements.
+- IBM Plex Mono 2.5.0 is bundled (`Resources/IBMPlexMono-Regular.ttf`, `IBMPlexMono-SemiBold.ttf`, from
+  github.com/IBM/plex, SIL Open Font License; the licence ships in the app as `IBMPlexMono-LICENSE.txt`). Its
+  faces are named `IBMPlexMono` and `IBMPlexMono-SmBld`; `Theme.mono` also accepts the 1.x names.
 - First launch starts with an empty log. To move the log over, copy it from the web app and paste it in.
 
 ## On the Mac
