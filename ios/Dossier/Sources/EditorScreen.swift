@@ -283,7 +283,8 @@ struct LogEditor: UIViewRepresentable {
             )
             ghostLabel.sizeToFit()
             // Bottom-aligned with the caret, so the ghost sits on the line's baseline.
-            ghostLabel.frame.origin = CGPoint(x: rect.maxX + 1, y: rect.maxY - ghostLabel.bounds.height)
+            // Starts where the next character would, so it never looks like a space was typed.
+            ghostLabel.frame.origin = CGPoint(x: rect.minX, y: rect.maxY - ghostLabel.bounds.height)
             ghostLabel.isHidden = false
         }
 
