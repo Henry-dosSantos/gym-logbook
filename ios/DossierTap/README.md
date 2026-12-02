@@ -204,6 +204,27 @@ per-`Doc` results (sessions per exercise, spellings), so a tap's questions share
 
 The remaining cost is the parser; a log tap is about 2.5 frames, the rest of a tap is under 7 ms.
 
+## Backup
+
+Three layers, so a log is never lost:
+
+1. **Files.** The log is `Dossier log.txt` in the app's Documents folder, shown in the Files app under On My iPhone > Dossier (Settings > Backup > Show in Files). Earlier builds kept it in Application Support; it is copied over once at launch, never overwriting.
+2. **Snapshots** in Documents/Backups (`DossierStore/Backups.swift`, tested): the first change of each day saves the log as the day started (last 30 days kept), and an import, a restore or an iCloud copy always saves the current log first (last 10 kept). Settings > Backup > Snapshots lists them and puts one back. Both folders are in the device's normal iCloud backup.
+3. **iCloud Drive** (`CloudSync.swift`): when the app has the iCloud capability, the log is mirrored to the app's iCloud container after every save. On launch and on return to the foreground the newer copy wins; the other is saved as a snapshot first, and iCloud conflict versions are saved as snapshots too. A new phone with the same Apple Account gets the log back from the welcome screen without doing anything. Without the capability this stays off (Settings shows "iCloud Drive: Off") and layers 1 and 2 still work.
+
+To turn on iCloud Drive (on the Mac, once): Xcode > DossierTap target > Signing & Capabilities > + Capability > iCloud > tick iCloud Documents > add a container (e.g. `iCloud.com.yourname.dossier`). Then add it to `project.yml` so `xcodegen generate` keeps it:
+
+```yaml
+    entitlements:
+      path: Resources/DossierTap.entitlements
+      properties:
+        com.apple.developer.icloud-container-identifiers: [iCloud.com.yourname.dossier]
+        com.apple.developer.icloud-services: [CloudDocuments]
+        com.apple.developer.ubiquity-container-identifiers: [iCloud.com.yourname.dossier]
+```
+
+The developer team: an app shipped from a friend's team lists the friend (or their company) as the seller on the App Store. Fine for TestFlight; for a public release under your own name, use your own Apple Developer Program membership (apps can be transferred later, with some steps).
+
 ## Before the App Store
 
 Same checklist as `ios/README.md` (developer account, bundle id, signing, privacy policy URL, screenshots,
