@@ -223,7 +223,7 @@ private struct PlanCard: View {
 
 // MARK: - Options
 
-/// Effort as a native segmented picker in a grouped tile.
+/// Effort as a native segmented picker, straight under the plan card: a box around one control only adds clutter.
 private struct OptionsGroup: View {
     @EnvironmentObject private var model: AppModel
 
@@ -247,10 +247,7 @@ private struct OptionsGroup: View {
             .frame(minHeight: Theme.tap)
             .sensoryFeedback(.selection, trigger: model.effort)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.tile, in: Theme.squircle)
         .animation(Theme.spring, value: model.effortReason)
     }
 }

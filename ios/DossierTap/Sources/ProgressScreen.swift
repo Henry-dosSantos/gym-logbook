@@ -30,8 +30,7 @@ struct ProgressScreen: View {
                                 NavigationLink(value: item.key) {
                                     row(item, since: since, sinceName: sinceName)
                                 }
-                                .buttonStyle(.plain)
-                                .fluid()
+                                .buttonStyle(.fluid)
                             }
                         }
                         .background(Theme.tile, in: Theme.squircle)
@@ -395,8 +394,7 @@ struct ExerciseDetail: View {
     private var goalSection: some View {
         if let goal {
             Button { showGoal = true } label: { goalCard(goal) }
-                .buttonStyle(.plain)
-                .fluid()
+                .buttonStyle(.fluid)
                 .accessibilityHint("Edit the goal")
         } else {
             Button { showGoal = true } label: { Label("Set a goal", systemImage: "target") }

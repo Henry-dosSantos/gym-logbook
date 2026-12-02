@@ -131,9 +131,10 @@ Black and white only, Dark Mode only (like Apple's Fitness app). SF Pro Rounded 
 - **Grid**: 20 pt margins, 24 between sections, 12 within a group, 44 pt minimum tap targets.
 - **Fluid buttons.** Every button should feel like liquid that follows the finger, stretches and bounces back, even
   on a tap. Glass controls get this from `.interactive()` glass; the primary button is interactive glass tinted solid
-  with a black label. Tappable things that are not glass (number values, set and list rows, cards) use `.fluid()`
-  from `Theme.swift`: a rubber-banded offset, a slight stretch along the drag and a bouncy spring back (not with
-  Reduce Motion). Never both on one view.
+  with a black label. Tappable things that are not glass (number values, list rows, cards) use `.buttonStyle(.fluid)`
+  from `Theme.swift`: they give under the finger and spring back past their size before settling (not with Reduce
+  Motion). It is driven by the press state, not a drag gesture, because a drag gesture on a row inside a ScrollView
+  steals the scroll.
 - One spring for every change, numbers roll (`numericText`), haptics on every set, step and selection.
 
 ### Haptics
@@ -161,7 +162,7 @@ Black and white only, Dark Mode only (like Apple's Fitness app). SF Pro Rounded 
 | `ProgressScreen.swift`  | Trends and per-exercise charts (Swift Charts)                           |
 | `SettingsScreen.swift`  | Settings and the log                                                    |
 | `SummarySheet.swift`    | After Finish                                                            |
-| `Theme.swift`           | Colours (and the one green), radii, springs, button styles, `.fluid()`, press haptics |
+| `Theme.swift`           | Colours (and the one green), radii, springs, button styles, `.fluid` press style, press haptics |
 | `RestTimer.swift`       | Rest ring, big timer sheet, clock format                                |
 | `RestNotifications.swift` | The local notification for the end of a rest                          |
 | `Haptics.swift`         | The finish reward's UIKit haptics                                       |

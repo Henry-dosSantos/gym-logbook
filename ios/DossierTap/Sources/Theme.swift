@@ -151,45 +151,25 @@ extension ButtonStyle where Self == GlassCapsuleStyle {
     static var glassCapsule: GlassCapsuleStyle { GlassCapsuleStyle() }
 }
 
-// MARK: - Fluid drag
+// MARK: - Fluid press
 
-/// For tappable things that are not glass: the view follows the finger like a liquid, rubber-banded (it moves a
-/// little, then resists), stretches along the drag, and springs back with a bounce on release, even for a tap.
-/// The gesture is simultaneous, so the button's own tap still fires. Reduce Motion: no offset, no stretch.
-struct FluidDrag: ViewModifier {
+/// Fluid press for tappable content that is not glass (rows, cards, the big numbers): it gives under the finger
+/// and springs back past its size before settling, like Apple's own controls. It is driven by the button's press
+/// state, not a drag gesture, so it never steals a scroll from the ScrollView it sits in. Glass buttons get the
+/// stretch toward the finger natively from `.interactive()`.
+struct FluidButtonStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var drag: CGSize = .zero
 
-    /// Rubber band: d = c * (1 - 1 / (|x| / c + 1)), sign kept.
-    private static let reach: CGFloat = 14
-
-    static func band(_ x: CGFloat) -> CGFloat {
-        let c = reach
-        let d = c * (1 - 1 / (abs(x) / c + 1))
-        return x < 0 ? -d : d
-    }
-
-    func body(content: Content) -> some View {
-        let horizontal = abs(drag.width) >= abs(drag.height)
-        let stretch = min(max(abs(drag.width), abs(drag.height)), 60) / 600
-        let along = 1 + stretch
-        let across = 1 - stretch / 2
-        content
-            .scaleEffect(x: horizontal ? along : across, y: horizontal ? across : along)
-            .offset(x: Self.band(drag.width), y: Self.band(drag.height))
-            .simultaneousGesture(
-                DragGesture(minimumDistance: 0)
-                    .onChanged { value in
-                        if !reduceMotion { drag = value.translation }
-                    }
-                    .onEnded { _ in
-                        withAnimation(.spring(response: 0.38, dampingFraction: 0.55)) { drag = .zero }
-                    }
-            )
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.965 : 1)
+            .animation(configuration.isPressed ? .spring(duration: 0.18, bounce: 0)
+                                               : .spring(response: 0.38, dampingFraction: 0.5),
+                       value: configuration.isPressed)
+            .modifier(PressHaptic(feedback: .impact(weight: .light), isPressed: configuration.isPressed))
     }
 }
 
-extension View {
-    /// Fluid, stretchy drag for tappable non-glass views. Never on views that already have interactive glass.
-    func fluid() -> some View { modifier(FluidDrag()) }
+extension ButtonStyle where Self == FluidButtonStyle {
+    static var fluid: FluidButtonStyle { FluidButtonStyle() }
 }

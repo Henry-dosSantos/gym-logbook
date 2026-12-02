@@ -187,8 +187,7 @@ struct WorkoutView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
-            .fluid()
+            .buttonStyle(.fluid)
             .id(model.current)
             .transition(.push(from: .trailing))
             .accessibilityHint("Choose another exercise")
@@ -328,8 +327,7 @@ struct WorkoutView: View {
                         .background(Theme.tile, in: Theme.squircleSmall)
                         .contentShape(Theme.squircleSmall)
                     }
-                    .buttonStyle(.plain)
-                    .fluid()
+                    .buttonStyle(.fluid)
                 }
             }
         }
@@ -437,8 +435,7 @@ struct ValueTile: View {
                     .frame(maxWidth: .infinity, minHeight: numberHeight)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
-            .fluid()
+            .buttonStyle(.fluid)
             .accessibilityLabel("\(label) \(value)")
             .accessibilityHint("Opens a wheel to pick the value")
 
