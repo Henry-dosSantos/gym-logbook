@@ -231,7 +231,8 @@ final class AppModel: ObservableObject {
         // Only the rows Home shows get a set; the rest are just counted.
         let items = names.enumerated().map { i, name in
             PlanItem(name: name, set: i < Self.planShown
-                ? prefill(doc, settings, name, today: [], now, effort: effort, apartment: apartment) : nil)
+                ? prefill(doc, settings, name, today: [], now, effort: effort, apartment: apartment,
+                          units: prefs.units) : nil)
         }
         planCache[day.key] = items
         return items
@@ -454,7 +455,12 @@ final class AppModel: ObservableObject {
         refreshAll()
     }
 
-    func setUnits(_ units: String) { setPrefs { $0.units = units } }
+    /// Changing units changes the default step (2.5 in kg, 5 in lb), so the plan and the buttons are worked out again.
+    func setUnits(_ units: String) {
+        guard units != prefs.units else { return }
+        setPrefs { $0.units = units }
+        refreshAll()
+    }
 
     /// Replaces the whole log (an import, from the welcome screen or Settings).
     func replaceLog(_ new: String) {
@@ -517,7 +523,7 @@ final class AppModel: ObservableObject {
     /// The next set for `name` at today's effort, remembered as the suggestion.
     private func fill(_ name: String) -> SetInput {
         let set = prefill(doc, settings, name, today: currentSets, now, effort: todayEffort,
-                       apartment: apartment)
+                          apartment: apartment, units: prefs.units)
         suggested = set
         return set
     }
@@ -576,7 +582,7 @@ final class AppModel: ObservableObject {
         }
         last = lastTime(doc, settings, current, now, apartment: apartment)
         target = targetSets(doc, settings, current, now, effort: todayEffort, apartment: apartment)
-        step = weightStep(doc, settings, current)
+        step = weightStep(doc, settings, current, units: prefs.units)
         cueText = prefs.showCues ? cue(for: current) : nil
     }
 

@@ -90,6 +90,21 @@ struct ProgressScreen: View {
         .padding(.vertical, 14)
         .frame(maxWidth: .infinity, minHeight: Theme.tap)
         .contentShape(Rectangle())
+        // One element: "Bench, est. one rep max 316 lb, up 18 since Sep".
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(rowLabel(item, line: line, units: units, hasGoal: goals.goals[item.key] != nil))
+    }
+
+    private func rowLabel(_ item: ExerciseProgress, line: String?, units: String, hasGoal: Bool) -> String {
+        var parts = [item.name]
+        if let latest = item.latest {
+            parts.append("est. one rep max \(jsNumber(latest.oneRm.rounded())) \(units)")
+        } else if let set = item.latestSets.last {
+            parts.append(Format.set(set, units: units))
+        }
+        if let line { parts.append(Format.spokenChange(line)) }
+        if hasGoal { parts.append("has a goal") }
+        return parts.joined(separator: ", ")
     }
 }
 
@@ -353,7 +368,24 @@ struct ExerciseDetail: View {
         .chartXSelection(value: $selectedDate)
         .frame(height: 250)
         .animation(reduceMotion ? nil : Theme.spring, value: range)
-        .accessibilityLabel("\(name) estimated one rep max")
+        .accessibilityLabel(chartSummary)
+    }
+
+    /// What the chart shows, in a sentence: sessions and dates, the latest value, the change, the goal.
+    private var chartSummary: String {
+        guard let first = visible.first, let last = visible.last else {
+            return "\(name) estimated one rep max chart, no sessions in this range"
+        }
+        var text = "\(name) estimated one rep max chart, "
+        text += visible.count == 1 ? "1 session on \(first.dayLabel)" : "\(visible.count) sessions from \(first.dayLabel) to \(last.dayLabel)"
+        text += ". Latest \(jsNumber(last.oneRm.rounded())) \(units)"
+        if let value = change(points, since: start) {
+            text += abs(value) < 1 ? ", holding steady" : ", \(value > 0 ? "up" : "down") \(jsNumber(abs(value).rounded())) \(units)"
+        }
+        if let goal {
+            text += ". Goal \(Format.set(SetInput(weight: .number(goal.weight), reps: goal.reps), units: units))"
+        }
+        return text
     }
 
     private var axisLabels: some View {
@@ -437,6 +469,19 @@ struct ExerciseDetail: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.tile, in: Theme.squircle)
         .contentShape(Theme.squircle)
+        // One element: "Goal: 315 lb for 3 reps by Dec 31. Reached."
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Goal: \(Format.set(goalSet, units: units)) by \(goal.date.formatted(.dateTime.month(.wide).day())). \(statusSentence(status))")
+    }
+
+    private func statusSentence(_ status: GoalStatus) -> String {
+        switch status {
+        case .reached: return "Reached."
+        case .onPace: return "On pace."
+        case let .behind(perWeek):
+            return "Behind, \(jsNumber(max(1, perWeek.rounded(.up)))) \(units) a week needed."
+        case .noTrend: return "Not enough data yet."
+        }
     }
 
     @ViewBuilder

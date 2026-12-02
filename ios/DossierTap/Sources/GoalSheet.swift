@@ -17,7 +17,7 @@ struct GoalSheet: View {
     @State private var date = Date()
     @State private var loaded = false
 
-    private var step: Double { max(0.5, weightStep(model.doc, model.settings, name)) }
+    private var step: Double { max(0.5, weightStep(model.doc, model.settings, name, units: model.prefs.units)) }
     private var maxIndex: Int { Int((1000 / step).rounded(.down)) }
     private var weight: Double { Double(weightIndex) * step }
     private var existing: Goal? { goals.goals[key] }

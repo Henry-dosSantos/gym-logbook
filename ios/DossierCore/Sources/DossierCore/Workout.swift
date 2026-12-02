@@ -171,14 +171,24 @@ public struct TodayState: Equatable, Sendable {
     public var setCount: Int { exercises.reduce(0) { $0 + $1.sets.count } }
 }
 
+extension Entry {
+    /// Whether the entry is dated `date`'s day: the same month and day, and the same year when the date line
+    /// has one (an older "12/2" has none, so it matches that day in any year).
+    func isOn(_ date: Date, _ calendar: Calendar) -> Bool {
+        let c = calendar.dateComponents([.year, .month, .day], from: date)
+        guard month == c.month, day == c.day else { return false }
+        if let year, let current = c.year { return year == current }
+        return true
+    }
+}
+
 /// The entry being logged today: the last entry, when it is dated today (or yesterday, before 4 am).
 public func todayEntry(_ doc: Doc, _ now: Date, calendar: Calendar = .current) -> Entry? {
     guard let last = doc.entries.last else { return nil }
-    let (month, day) = calendar.monthDay(now)
-    if last.month == month && last.day == day { return last }
-    if calendar.component(.hour, from: now) < 4, let y = calendar.date(byAdding: .day, value: -1, to: now) {
-        let (ym, yd) = calendar.monthDay(y)
-        if last.month == ym && last.day == yd { return last }
+    if last.isOn(now, calendar) { return last }
+    if calendar.component(.hour, from: now) < 4, let y = calendar.date(byAdding: .day, value: -1, to: now),
+       last.isOn(y, calendar) {
+        return last
     }
     return nil
 }
@@ -430,21 +440,22 @@ private func parseWeight(_ s: String) -> (Weight, Bool)? {
 /// so straight sets stay straight and a pyramid keeps its shape from wherever today started. Reps follow the
 /// reference's set, else the set just logged. With no history, `fallback` (bodyweight, 8 reps).
 ///
-/// `apartment` builds from the apartment gym's own sessions first (see `referenceSessions`).
+/// `apartment` builds from the apartment gym's own sessions first (see `referenceSessions`). `units` only picks
+/// the default step when no setting gives one: 2.5 for "kg", else 5.
 ///
 /// Maintain: set 1 repeats the reference's weight, no progression. Light: every set is the reference's weight at
 /// 85%, rounded to the weight step. Whatever the effort, falling two or more reps short of the reference's
 /// previous set drops the next weight by one step.
 public func prefill(_ doc: Doc, _ settings: Settings, _ name: String, today: [SetInput], _ now: Date,
                     fallback: SetInput = SetInput(weight: nil, reps: 8), effort: Effort = .full,
-                    apartment: Bool = false, calendar: Calendar = .current) -> SetInput {
+                    apartment: Bool = false, units: String = "lb", calendar: Calendar = .current) -> SetInput {
     let key = exerciseKey(name, settings.aliases)
     let sessions = referenceSessions(doc, key, beforeIndex(doc, now, calendar), settings.aliases,
                                      apartment: apartment)
     let n = today.count + 1
     let hist = sessions.last.map { $0.sets.compactMap(SetInput.init) } ?? []
     let reps = n - 1 < hist.count ? hist[n - 1].reps : (today.last?.reps ?? hist.last?.reps ?? fallback.reps)
-    let step = weightStep(doc, settings, name)
+    let step = weightStep(doc, settings, name, units: units)
 
     var out: SetInput
     if let prev = today.last {
@@ -469,7 +480,7 @@ public func prefill(_ doc: Doc, _ settings: Settings, _ name: String, today: [Se
     let rule = settings.exercises[key] ?? ExerciseSetting()
     switch effort {
     case .full:
-        if let s = suggestWeight(sessions, 1, rule, settings.defaults), let (w, pair) = parseWeight(s) {
+        if let s = suggestWeight(sessions, 1, rule, settings.defaults, units: units), let (w, pair) = parseWeight(s) {
             return SetInput(weight: w, pair: pair, reps: reps)
         }
         if let first = hist.first { return SetInput(weight: first.weight, pair: first.pair, reps: reps) }
@@ -511,8 +522,8 @@ public func missedBadly(suggested: SetInput, logged: SetInput) -> Bool {
 
 // MARK: - Breaks
 
-/// Whole days from the last entry before today to today. The log has no years, so the last entry is placed in the
-/// current year, or the one before when that would be in the future. Nil with no earlier entry.
+/// Whole days from the last entry before today to today. An entry without a written year is placed in the current
+/// year, or the one before when that would be in the future. Nil with no earlier entry.
 public func daysOff(_ doc: Doc, _ now: Date, calendar: Calendar = .current) -> Int? {
     let before = beforeIndex(doc, now, calendar)
     guard before > 0, before <= doc.entries.count else { return nil }
@@ -520,6 +531,10 @@ public func daysOff(_ doc: Doc, _ now: Date, calendar: Calendar = .current) -> I
     let today = calendar.startOfDay(for: now)
     let year = calendar.component(.year, from: today)
     func date(_ y: Int) -> Date? { calendar.date(from: DateComponents(year: y, month: last.month, day: last.day)) }
+    if let written = last.year {
+        guard let then = date(written) else { return nil }
+        return calendar.dateComponents([.day], from: calendar.startOfDay(for: then), to: today).day
+    }
     guard var then = date(year) else { return nil }
     if then > today, let earlier = date(year - 1) { then = earlier }
     return calendar.dateComponents([.day], from: calendar.startOfDay(for: then), to: today).day
@@ -550,8 +565,9 @@ public func startingEffort(_ doc: Doc, remembered: Effort, _ now: Date, bjjDays:
 }
 
 /// The step for the weight buttons: the exercise's own increment, else the most common jump between the weights
-/// used for it (cable stacks go in 7.5s, dumbbells in 5s), else the global increment.
-public func weightStep(_ doc: Doc, _ settings: Settings, _ name: String) -> Double {
+/// used for it (cable stacks go in 7.5s, dumbbells in 5s), else the global increment (2.5 in kg, 5 in lb, unless
+/// the settings say otherwise).
+public func weightStep(_ doc: Doc, _ settings: Settings, _ name: String, units: String = "lb") -> Double {
     let key = exerciseKey(name, settings.aliases)
     if let own = settings.exercises[key]?.increment { return own }
     let weights = Set(sessionsOf(doc, key, doc.entries.count, settings.aliases, true)
@@ -564,7 +580,7 @@ public func weightStep(_ doc: Doc, _ settings: Settings, _ name: String) -> Doub
     if let best = jumps.max(by: { $0.value != $1.value ? $0.value < $1.value : $0.key > $1.key }), best.value >= 2 {
         return best.key
     }
-    return globalRule(settings).increment
+    return globalRule(settings, units: units).increment
 }
 
 /// The heaviest numeric weight logged for `name` (to step down from Max).
@@ -625,17 +641,19 @@ private func replace(_ text: String, _ from: Int, _ to: Int, _ with: String) -> 
     text.jsSlice(0, from) + with + text.jsSlice(to)
 }
 
-/// Starts today's entry with `day` as its day type, tagged "(light)", "(maintain)" and/or "(apartment)" in one
+/// Starts today's entry, dated with its year ("12/2/26"), with `day` as its day type, tagged "(light)", "(maintain)" and/or "(apartment)" in one
 /// group. Does nothing when today's entry already exists.
 public func startDay(_ text: String, _ day: String, _ now: Date, effort: Effort = .full, apartment: Bool = false,
                      calendar: Calendar = .current) -> String {
     let doc = parseDoc(text)
     if todayEntry(doc, now, calendar: calendar) != nil { return text }
-    let (month, d) = calendar.monthDay(now)
+    let c = calendar.dateComponents([.year, .month, .day], from: now)
+    let yy = (c.year ?? 0) % 100
+    let date = "\(c.month ?? 0)/\(c.day ?? 0)/" + (yy < 10 ? "0\(yy)" : "\(yy)")
     let body = text.jsTrimEnd()
     let name = day.trimmingCharacters(in: .whitespacesAndNewlines)
     let dayLine = name.isEmpty ? "" : "\n" + name + tagText(DayTags(effort: effort, apartment: apartment))
-    return (body.isEmpty ? "" : body + "\n\n") + "\(month)/\(d)" + dayLine + "\n"
+    return (body.isEmpty ? "" : body + "\n\n") + date + dayLine + "\n"
 }
 
 /// Logs one set of `name` in today's entry: onto the end of its line when the line ends in a slash, else on a
@@ -681,7 +699,9 @@ public func setDay(_ text: String, _ day: String, _ now: Date, calendar: Calenda
     let name = day.trimmingCharacters(in: .whitespacesAndNewlines) + tagText(tagsOf(entry))
     if let line = entry.dayLine, line !== entry.dateLine { return replace(text, line.from, line.to, name) }
     if entry.dayLine === entry.dateLine {
-        let date = "\(entry.month)/\(entry.day)"
+        // The date as written, with its year when it has one.
+        let date = entry.dateLine.text.split(whereSeparator: { $0.isWhitespace }).first.map(String.init)
+            ?? "\(entry.month)/\(entry.day)"
         return replace(text, entry.dateLine.from, entry.dateLine.to, date + " " + name)
     }
     return replace(text, entry.dateLine.to, entry.dateLine.to, "\n" + name)

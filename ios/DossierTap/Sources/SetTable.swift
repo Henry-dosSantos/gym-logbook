@@ -24,10 +24,21 @@ struct SetTable: View {
                             .lineLimit(1)
                     }
                 }
+                // One element: "December 2, Push, Light".
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(headerLabel)
+                .accessibilityAddTraits(.isHeader)
             }
             SetRows(sets: sets, units: units)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var headerLabel: String {
+        var parts: [String] = []
+        if let title { parts.append(Format.spokenDate(title)) }
+        if let detail { parts.append(detail.replacingOccurrences(of: " \u{00B7} ", with: ", ")) }
+        return parts.joined(separator: ", ")
     }
 
     /// "Push · Light · Apartment"; nil when there is nothing to say.
@@ -62,9 +73,9 @@ struct SetRows: View {
 
     var body: some View {
         let best = bestIndex
-        Grid(alignment: .center, horizontalSpacing: Theme.group, verticalSpacing: Theme.group) {
+        VStack(alignment: .leading, spacing: Theme.group) {
             ForEach(Array(sets.enumerated()), id: \.offset) { i, set in
-                GridRow {
+                HStack(alignment: .center, spacing: Theme.group) {
                     Text("\(i + 1)")
                         .font(.footnote.bold())
                         .monospacedDigit()
@@ -76,25 +87,23 @@ struct SetRows: View {
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
                         .frame(width: weightWidth, alignment: .trailing)
-                        .gridColumnAlignment(.trailing)
-                    Color.clear
-                        .frame(maxWidth: .infinity)
-                        .gridCellUnsizedAxes(.vertical)
+                    Spacer(minLength: 0)
                     Text(Self.reps(set))
                         .font(.body)
                         .monospacedDigit()
-                        .gridColumnAlignment(.trailing)
                     Group {
                         if best == i {
                             Image(systemName: "star.fill")
                                 .font(.footnote)
-                                .accessibilityLabel("Best set")
                         } else {
                             Color.clear
                         }
                     }
                     .frame(width: 18, height: 18)
                 }
+                // One element per row: "Set 1, 290 lb for 4 reps, best set".
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Set \(i + 1), \(Format.set(set, units: units))\(best == i ? ", best set" : "")")
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

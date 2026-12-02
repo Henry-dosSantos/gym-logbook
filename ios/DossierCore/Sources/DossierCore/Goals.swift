@@ -212,3 +212,39 @@ public func recentSessions(_ doc: Doc, _ settings: Settings, _ key: String, _ no
                       sets: setInputs($0.sets), day: $0.entry.dayRaw, tags: tagsOf($0.entry))
     }
 }
+
+// MARK: - Reached today
+
+/// An exercise whose goal today's workout has reached.
+public struct ReachedGoal: Equatable, Sendable {
+    public let key: String
+    /// The exercise as written in today's entry.
+    public let name: String
+    public let goal: Goal
+
+    public init(key: String, name: String, goal: Goal) {
+        self.key = key
+        self.name = name
+        self.goal = goal
+    }
+}
+
+/// The exercises done today whose goal is reached by today's session: the latest point of the exercise is today's
+/// and `goalStatus` is `.reached`. In the order they were done today. `skipping` holds the keys already celebrated.
+public func goalsReachedToday(_ doc: Doc, _ settings: Settings, _ goals: [String: Goal], _ now: Date,
+                              skipping: Set<String> = [], calendar: Calendar = .current) -> [ReachedGoal] {
+    guard !goals.isEmpty, let today = todayEntry(doc, now, calendar: calendar) else { return [] }
+    let dates = entryDates(doc, now, calendar: calendar)
+    guard dates.indices.contains(today.index) else { return [] }
+    let todayDate = dates[today.index]
+    var out: [ReachedGoal] = []
+    for ex in todayState(doc, settings, now, calendar: calendar).exercises {
+        guard let goal = goals[ex.key], !skipping.contains(ex.key) else { continue }
+        let points = progressPoints(doc, settings, ex.key, now, calendar: calendar)
+        guard let latest = points.last, latest.date == todayDate, goalStatus(goal, points, now) == .reached else {
+            continue
+        }
+        out.append(ReachedGoal(key: ex.key, name: ex.name, goal: goal))
+    }
+    return out
+}

@@ -127,6 +127,9 @@ public final class Entry {
     /// Every line of the entry, date line first, up to the line before the next date line.
     public internal(set) var lines: [Line]
 
+    /// The year written on the date line as four digits ("12/2/26" is 2026), nil for the older "12/2".
+    public var year: Int? { dateLine.year.map { $0 < 100 ? 2000 + $0 : $0 } }
+
     init(index: Int, dateLine: Line, month: Int, day: Int) {
         self.index = index
         self.dateLine = dateLine

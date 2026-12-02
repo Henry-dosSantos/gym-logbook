@@ -198,6 +198,9 @@ private struct PlanCard: View {
                         }
                     }
                     .transition(.opacity)
+                    // "Rows, 185 lb".
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(planLabel(item))
                 }
                 if items.count > shown {
                     Text("\(items.count - shown) more")
@@ -211,6 +214,11 @@ private struct PlanCard: View {
         .animation(Theme.spring, value: items.map(\.name))
     }
 
+    private func planLabel(_ item: PlanItem) -> String {
+        guard let set = item.set, let weight = Format.weight(set, units: units) else { return item.name }
+        return "\(item.name), \(weight)"
+    }
+
     /// Where you train today: it changes the plan, so it lives here. Tap to switch.
     private var placeButton: some View {
         Button {
@@ -222,7 +230,7 @@ private struct PlanCard: View {
                 Label("Gym", systemImage: "dumbbell.fill")
             }
         }
-        .buttonStyle(GlassCapsuleStyle(height: 36))
+        .buttonStyle(GlassCapsuleStyle())
         .accessibilityLabel(model.apartment ? "Place: Apartment" : "Place: Gym")
         .accessibilityHint("Switches between the gym and the apartment gym")
     }
@@ -303,6 +311,17 @@ private struct FinishedCard: View {
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.tile, in: Theme.squircle)
+        // One element: "Push, done. 5 exercises, 17 sets. Bench 4 sets. ..."
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(summaryLabel)
+    }
+
+    private var summaryLabel: String {
+        var parts = ["\(model.today.day ?? "Workout"), done",
+                     "\(countText(model.today.exercises.count, "exercise")), \(countText(model.today.setCount, "set"))"]
+        parts += model.today.exercises.map { "\($0.name), \(Format.setCount($0.sets.count))" }
+        if let note = model.note { parts.append("Note: \(note)") }
+        return parts.joined(separator: ". ")
     }
 
     private func countText(_ n: Int, _ word: String) -> String { n == 1 ? "1 \(word)" : "\(n) \(word)s" }
@@ -364,6 +383,23 @@ enum Format {
         case .max: return "Max"
         case let .number(n): return "\(jsNumber(n)) \(units)\(s.pair ? " each" : "")"
         }
+    }
+
+    private static let monthNames = ["January", "February", "March", "April", "May", "June", "July", "August",
+                                     "September", "October", "November", "December"]
+
+    /// "Dec 2" -> "December 2", for VoiceOver. Anything else comes back as it was.
+    static func spokenDate(_ short: String) -> String {
+        let parts = short.split(separator: " ", maxSplits: 1).map(String.init)
+        guard parts.count == 2,
+              let month = monthNames.first(where: { $0.lowercased().hasPrefix(parts[0].lowercased()) && parts[0].count == 3 })
+        else { return short }
+        return "\(month) \(parts[1])"
+    }
+
+    /// "↑ 18 since Sep" -> "up 18 since Sep", for VoiceOver.
+    static func spokenChange(_ text: String) -> String {
+        text.replacingOccurrences(of: "\u{2191} ", with: "up ").replacingOccurrences(of: "\u{2193} ", with: "down ")
     }
 
     /// "3 sets".

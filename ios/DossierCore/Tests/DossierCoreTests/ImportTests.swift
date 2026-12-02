@@ -85,3 +85,200 @@ final class ImportTests: XCTestCase {
         XCTAssertEqual(summarize(cleanImportedText(data)!, now, calendar: cal).workouts, 3)
     }
 }
+
+// MARK: - CSV from other apps
+
+private let strongCSV = """
+Date,Workout Name,Duration,Exercise Name,Set Order,Weight,Reps,Distance,Seconds,Notes,Workout Notes,RPE
+2026-01-15 18:00:00,Push Day,1h 5m,Bench Press (Barbell),1,135,10,0,0,,"Felt strong
+new belt",
+2026-01-15 18:00:00,Push Day,1h 5m,Bench Press (Barbell),2,185,5,0,0,,,
+2026-01-15 18:00:00,Push Day,1h 5m,Bench Press (Barbell),3,185,5,0,0,,,
+2026-01-15 18:00:00,Push Day,1h 5m,Overhead Press (Barbell),1,95,8,0,0,,,
+2026-01-15 18:00:00,Push Day,1h 5m,Pull Up,1,0,12,0,0,,,
+2026-01-17 09:30:00,Leg Day,50m,Squat (Barbell),W,95,5,0,0,,,
+2026-01-17 09:30:00,Leg Day,50m,Squat (Barbell),1,225,5,0,0,,,
+2026-01-17 09:30:00,Leg Day,50m,Squat (Barbell),2,102.5,5,0,0,,,
+2026-01-17 09:30:00,Leg Day,50m,Plank,1,0,0,0,60,,,
+"""
+
+private let hevyCSV = """
+title,start_time,end_time,description,exercise_title,superset_id,exercise_notes,set_index,set_type,weight_lbs,reps,distance_miles,duration_seconds,rpe
+"Pull Day","15 Jan 2026, 18:00","15 Jan 2026, 19:10","Good session, short rest",Lat Pulldown (Cable),,,0,warmup,50,12,,,
+"Pull Day","15 Jan 2026, 18:00","15 Jan 2026, 19:10","Good session, short rest",Lat Pulldown (Cable),,,1,normal,100,10,,,
+"Pull Day","15 Jan 2026, 18:00","15 Jan 2026, 19:10","Good session, short rest",Lat Pulldown (Cable),,,2,normal,110,8,,,
+"Pull Day","15 Jan 2026, 18:00","15 Jan 2026, 19:10","Good session, short rest",Barbell Row,,,0,normal,135,8,,,
+"Arms","3 Feb 2026, 07:15","3 Feb 2026, 08:00","",Barbell Curl,,,0,normal,65,10,,,
+"""
+
+/// The exercise lines of an entry as (name, sets).
+private func exercises(_ entry: Entry) -> [(String, [SetInput])] {
+    countingLines(entry).map { ($0.name!, setInputs($0.sets ?? [])) }
+}
+
+final class CSVImportTests: XCTestCase {
+    func testStrongExport() throws {
+        let csv = try XCTUnwrap(convertCSV(strongCSV, units: "lb"))
+        XCTAssertEqual(csv.source, "Strong")
+        XCTAssertEqual(csv.units, "lb")
+        XCTAssertEqual(csv.workouts, 2)
+        XCTAssertEqual(csv.skippedRows, 0)
+        XCTAssertEqual(csv.log, """
+        1/15/26
+        Push Day
+        Bench Press (Barbell)-135-10/185-5/185-5/
+        Overhead Press (Barbell)-95-8/
+        Pull Up-12/
+        Note: Felt strong new belt
+
+        1/17/26
+        Leg Day
+        Squat (Barbell)-225-5/102.5-5/
+
+        """)
+
+        let doc = parseDoc(csv.log)
+        XCTAssertTrue(doc.flags.isEmpty, "\(doc.flags)")
+        XCTAssertEqual(doc.entries.count, 2)
+        XCTAssertEqual(doc.entries.map(\.dayRaw), ["Push Day", "Leg Day"])
+        // The parser ignores the parenthetical, so the exercise is "Bench Press".
+        let push = exercises(doc.entries[0])
+        XCTAssertEqual(push.map(\.0), ["Bench Press", "Overhead Press", "Pull Up"])
+        XCTAssertEqual(push[0].1, [SetInput(weight: .number(135), reps: 10), SetInput(weight: .number(185), reps: 5),
+                                   SetInput(weight: .number(185), reps: 5)])
+        XCTAssertEqual(push[2].1, [SetInput(weight: nil, reps: 12)], "weight 0 is bodyweight")
+        XCTAssertTrue(doc.entries[0].lines.contains { $0.kind == .note && $0.text == "Note: Felt strong new belt" })
+        XCTAssertEqual(exercises(doc.entries[1]).map(\.0), ["Squat"])
+        XCTAssertEqual(exercises(doc.entries[1])[0].1, [SetInput(weight: .number(225), reps: 5),
+                                                         SetInput(weight: .number(102.5), reps: 5)])
+
+        let summary = summarize(csv.log, now, calendar: cal)
+        XCTAssertEqual(summary.workouts, 2)
+        XCTAssertEqual(summary.first, local(2026, 1, 15))
+        XCTAssertEqual(summary.last, local(2026, 1, 17))
+        XCTAssertEqual(summary.exercises, 4)
+    }
+
+    func testHevyExport() throws {
+        let csv = try XCTUnwrap(convertCSV(hevyCSV, units: "kg"))
+        XCTAssertEqual(csv.source, "Hevy")
+        XCTAssertEqual(csv.units, "lb", "weight_lbs says pounds whatever the preference was")
+        XCTAssertEqual(csv.workouts, 2)
+        XCTAssertEqual(csv.skippedRows, 0)
+        XCTAssertEqual(csv.log, """
+        1/15/26
+        Pull Day
+        Lat Pulldown (Cable)-100-10/110-8/
+        Barbell Row-135-8/
+        Note: Good session, short rest
+
+        2/3/26
+        Arms
+        Barbell Curl-65-10/
+
+        """)
+        let doc = parseDoc(csv.log)
+        XCTAssertTrue(doc.flags.isEmpty, "\(doc.flags)")
+        XCTAssertEqual(exercises(doc.entries[0]).map(\.0), ["Lat Pulldown", "Barbell Row"])
+        XCTAssertEqual(exercises(doc.entries[0])[0].1, [SetInput(weight: .number(100), reps: 10),
+                                                        SetInput(weight: .number(110), reps: 8)],
+                       "the warm-up set is left out")
+        XCTAssertEqual(summarize(csv.log, now, calendar: cal).workouts, 2)
+    }
+
+    func testSemicolonDelimiterAndDecimalComma() throws {
+        let text = "Date;Workout;Exercise;Weight;Reps\n2026-02-01;Upper;Bench Press;102,5;5\n2026-02-01;Upper;Bench Press;100;6\n"
+        let csv = try XCTUnwrap(convertCSV(text, units: "kg"))
+        XCTAssertEqual(csv.source, "CSV")
+        XCTAssertEqual(csv.units, "kg", "no unit in the header: the preference")
+        XCTAssertEqual(csv.log, "2/1/26\nUpper\nBench Press-102.5-5/100-6/\n")
+        XCTAssertEqual(csv.workouts, 1)
+    }
+
+    func testQuotedFieldsBOMAndCRLF() throws {
+        let text = "\u{FEFF}Date,Workout Name,Exercise Name,Weight,Reps,Workout Notes\r\n"
+            + "2026-03-02,\"Push, heavy\",\"Curl, Dumbbell\",30,10,\"Said \"\"nice\"\", twice\r\nnext line\"\r\n"
+            + "2026-03-02,\"Push, heavy\",\"Curl, Dumbbell\",30,9,\r\n"
+        let csv = try XCTUnwrap(convertCSV(text, units: "lb"))
+        XCTAssertEqual(csv.workouts, 1)
+        XCTAssertEqual(csv.skippedRows, 0)
+        XCTAssertEqual(csv.log, "3/2/26\nPush, heavy\nCurl, Dumbbell-30-10/30-9/\nNote: Said \"nice\", twice next line\n")
+        let doc = parseDoc(csv.log)
+        XCTAssertEqual(doc.entries[0].dayRaw, "Push")
+        XCTAssertEqual(exercises(doc.entries[0]).map(\.0), ["Curl, Dumbbell"])
+        XCTAssertEqual(exercises(doc.entries[0])[0].1.count, 2)
+    }
+
+    func testKgColumnSetsUnits() throws {
+        let text = "Date,Workout Name,Exercise Name,Weight (kg),Reps\n2026-02-10,Pull,Row,80,8\n"
+        let csv = try XCTUnwrap(convertCSV(text, units: "lb"))
+        XCTAssertEqual(csv.units, "kg")
+        XCTAssertEqual(csv.log, "2/10/26\nPull\nRow-80-8/\n")
+    }
+
+    func testBadDatesAreSkippedAndCounted() throws {
+        let text = """
+        Date,Exercise,Weight,Reps
+        not a date,Bench,100,5
+        13/45/2026,Bench,100,5
+        2026-02-30,Bench,100,5
+        01/15/2026,Bench,100,5
+        15/01/2026,Bench,105,5
+        """
+        let csv = try XCTUnwrap(convertCSV(text, units: "lb"))
+        XCTAssertEqual(csv.skippedRows, 3)
+        XCTAssertEqual(csv.workouts, 1)
+        XCTAssertEqual(csv.log, "1/15/26\nBench-100-5/105-5/\n", "month first, then day first when the month is above 12")
+        let doc = parseDoc(csv.log)
+        XCTAssertEqual(doc.entries.count, 1)
+        XCTAssertEqual(exercises(doc.entries[0])[0].1.count, 2)
+    }
+
+    func testOtherDateFormats() throws {
+        let text = """
+        Date,Exercise,Weight,Reps
+        2026-04-01,A lift,100,5
+        2026-04-02 07:30,B lift,100,5
+        "Apr 3, 2026, 6:05 PM",C lift,100,5
+        4 Apr 2026,D lift,100,5
+        2026-04-05T08:00:00Z,E lift,100,5
+        """
+        let csv = try XCTUnwrap(convertCSV(text, units: "lb"))
+        XCTAssertEqual(csv.skippedRows, 0)
+        XCTAssertEqual(csv.workouts, 5)
+        XCTAssertEqual(parseDoc(csv.log).entries.map { "\($0.month)/\($0.day)" }, ["4/1", "4/2", "4/3", "4/4", "4/5"])
+    }
+
+    func testWorkoutsAreChronologicalAndGroupedByDayAndName() throws {
+        let text = """
+        Date,Workout Name,Exercise Name,Weight,Reps
+        2026-01-17 09:00:00,Weekend,Squat,200,5
+        2026-01-15 19:00:00,Evening,Bench,100,5
+        2026-01-15 07:00:00,Morning,Row,90,8
+        2026-01-15 19:00:00,Evening,Bench,100,4
+        """
+        let csv = try XCTUnwrap(convertCSV(text, units: "lb"))
+        XCTAssertEqual(csv.workouts, 3)
+        XCTAssertEqual(csv.log, "1/15/26\nMorning\nRow-90-8/\n\n1/15/26\nEvening\nBench-100-5/100-4/\n\n1/17/26\nWeekend\nSquat-200-5/\n")
+    }
+
+    func testWorkoutNamedLikeItsExerciseStillCountsForHistory() throws {
+        let text = "Date,Workout Name,Exercise Name,Weight,Reps\n2026-01-01,Squat,Squat (Barbell),200,5\n2026-01-08,Squat,Squat (Barbell),205,5\n"
+        let csv = try XCTUnwrap(convertCSV(text, units: "lb"))
+        XCTAssertEqual(csv.log, "1/1/26\nSquat day\nSquat (Barbell)-200-5/\n\n1/8/26\nSquat day\nSquat (Barbell)-205-5/\n")
+        let doc = parseDoc(csv.log)
+        XCTAssertEqual(sessionsOf(doc, "squat", doc.entries.count, defaultSettings.aliases, true).count, 2)
+    }
+
+    func testNotACSV() {
+        XCTAssertNil(convertCSV(log, units: "lb"))
+        XCTAssertNil(convertCSV("", units: "lb"))
+        XCTAssertNil(convertCSV("a,b,c\n1,2,3\n", units: "lb"))
+    }
+
+    func testHeaderOnlyHasNoWorkouts() throws {
+        let csv = try XCTUnwrap(convertCSV("Date,Exercise,Weight,Reps\n", units: "lb"))
+        XCTAssertEqual(csv.workouts, 0)
+        XCTAssertEqual(csv.log, "")
+    }
+}

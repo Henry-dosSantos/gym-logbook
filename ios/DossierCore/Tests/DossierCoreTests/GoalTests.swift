@@ -101,3 +101,41 @@ final class GoalTests: XCTestCase {
         XCTAssertEqual(goal.oneRm, estimate1RM(315, 3)!, accuracy: 0.0001)
     }
 }
+
+final class ReachedTodayTests: XCTestCase {
+    private let today = local(2026, 12, 2, 18)
+    private let goals = ["bench": Goal(weight: 315, reps: 3, date: local(2026, 12, 31))]
+
+    private func text(_ todaySets: String) -> String {
+        "11/24\nPush\nBench-285-4/270-5/245-9/\n\n11/30\nPush\nBench-300-3/\n\n12/2/26\nPush\nSquat-300-5/\nBench-\(todaySets)/\n"
+    }
+
+    func testReachedByTodaysSession() {
+        let doc = parseDoc(text("315-3"))
+        let reached = goalsReachedToday(doc, s, goals, today)
+        XCTAssertEqual(reached.map(\.name), ["Bench"])
+        XCTAssertEqual(reached.first?.goal, goals["bench"])
+    }
+
+    func testAlreadyCelebratedIsLeftOut() {
+        XCTAssertEqual(goalsReachedToday(parseDoc(text("315-3")), s, goals, today, skipping: ["bench"]), [])
+    }
+
+    func testNotReachedToday() {
+        XCTAssertEqual(goalsReachedToday(parseDoc(text("305-3")), s, goals, today), [])
+    }
+
+    func testNothingWithoutAnEntryToday() {
+        let doc = parseDoc("11/30\nPush\nBench-330-3/\n")
+        XCTAssertEqual(goalsReachedToday(doc, s, goals, today), [])
+    }
+
+    func testReachedEarlierButTodayLighterIsLeftOut() {
+        let doc = parseDoc("11/30\nPush\nBench-330-3/\n\n12/2/26\nPush\nBench-200-5/\n")
+        XCTAssertEqual(goalsReachedToday(doc, s, goals, today), [])
+    }
+
+    func testExercisesWithoutAGoalAreLeftOut() {
+        XCTAssertEqual(goalsReachedToday(parseDoc(text("315-3")), s, [:], today), [])
+    }
+}

@@ -5,11 +5,12 @@ import Foundation
 
 // MARK: - Dates
 
-/// The date of every entry (index for index). The log has month and day only, so the year is worked out from the
-/// end: the newest entry is in now's year, or the one before when that would be in the future, and each step back
-/// that jumps from an early month to a late one (a Jan entry, then Dec before it) crosses into the previous year.
-/// "Jumps" means six months or more, as in the parser's backwards-date check, so one mistyped date cannot shift
-/// every older year.
+/// The date of every entry (index for index). An entry written with a year ("12/2/26") has it. For the others the
+/// year is worked out from the end: the newest entry is in now's year, or the one before when that would be in
+/// the future, and each step back that jumps from an early month to a late one (a Jan entry, then Dec before it)
+/// crosses into the previous year. "Jumps" means six months or more, as in the parser's backwards-date check, so
+/// one mistyped date cannot shift every older year. An entry without a year right before one with a year is placed
+/// on or before it: in that entry's year, or the one before when its month and day are later.
 ///
 /// The header year is not used: the walk already puts the newest entry in the latest year that is not in the
 /// future, so anchoring the oldest run to a header year could only move entries later, into the future, or (when
@@ -23,10 +24,20 @@ public func entryDates(_ doc: Doc, _ now: Date, calendar: Calendar = .current) -
 
     // Years per entry, newest to oldest.
     var years = [Int](repeating: nowYear, count: entries.count)
-    var year = (newest.month, newest.day) > (nowMonth, nowDay) ? nowYear - 1 : nowYear
     for i in stride(from: entries.count - 1, through: 0, by: -1) {
-        if i < entries.count - 1, entries[i].month - entries[i + 1].month >= 6 { year -= 1 }
-        years[i] = year
+        let entry = entries[i]
+        if let written = entry.year {
+            years[i] = written
+        } else if entry === newest {
+            years[i] = (entry.month, entry.day) > (nowMonth, nowDay) ? nowYear - 1 : nowYear
+        } else {
+            let next = entries[i + 1]
+            if next.year != nil {
+                years[i] = (entry.month, entry.day) > (next.month, next.day) ? years[i + 1] - 1 : years[i + 1]
+            } else {
+                years[i] = entry.month - next.month >= 6 ? years[i + 1] - 1 : years[i + 1]
+            }
+        }
     }
 
     func date(_ i: Int) -> Date? {

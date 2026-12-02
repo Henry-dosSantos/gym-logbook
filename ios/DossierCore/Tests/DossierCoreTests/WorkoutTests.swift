@@ -46,14 +46,14 @@ final class WorkoutTodayTests: XCTestCase {
 
     func testStartDayThenLogSets() {
         var text = startDay(log, "Pull", now)
-        XCTAssertTrue(text.hasSuffix("Db lat raises-35-10/\n\n12/2\nPull\n"))
+        XCTAssertTrue(text.hasSuffix("Db lat raises-35-10/\n\n12/2/26\nPull\n"))
         XCTAssertEqual(startDay(text, "Legs", now), text, "a second start does nothing")
 
         text = logSet(text, "Rows", SetInput(weight: .number(185), reps: 8), s, now)
         text = logSet(text, "Rows", SetInput(weight: .number(185), reps: 7), s, now)
         text = logSet(text, "Pull ups", SetInput(weight: nil, reps: 11), s, now)
         text = logSet(text, "Curls", SetInput(weight: .number(30), pair: true, reps: 12), s, now)
-        XCTAssertTrue(text.hasSuffix("12/2\nPull\nRows-185-8/185-7/\nPull ups-11/\nCurls-30s-12/\n"), text)
+        XCTAssertTrue(text.hasSuffix("12/2/26\nPull\nRows-185-8/185-7/\nPull ups-11/\nCurls-30s-12/\n"), text)
 
         let t = todayState(parseDoc(text), s, now)
         XCTAssertTrue(t.started)
@@ -67,9 +67,9 @@ final class WorkoutTodayTests: XCTestCase {
     }
 
     func testStartOnEmptyLog() {
-        XCTAssertEqual(startDay("", "Push", now), "12/2\nPush\n")
+        XCTAssertEqual(startDay("", "Push", now), "12/2/26\nPush\n")
         let text = logSet(startDay("", "Push", now), "Bench", SetInput(weight: .number(135), reps: 5), s, now)
-        XCTAssertEqual(text, "12/2\nPush\nBench-135-5/\n")
+        XCTAssertEqual(text, "12/2/26\nPush\nBench-135-5/\n")
     }
 
     func testUndo() {
@@ -103,7 +103,7 @@ final class WorkoutTodayTests: XCTestCase {
 
     func testSetDay() {
         let text = startDay(log, "Push", now)
-        XCTAssertTrue(setDay(text, "Heavy push", now).hasSuffix("12/2\nHeavy push\n"))
+        XCTAssertTrue(setDay(text, "Heavy push", now).hasSuffix("12/2/26\nHeavy push\n"))
         let bare = log + "\n\n12/2\n"
         XCTAssertTrue(setDay(bare, "Legs", now).hasSuffix("12/2\nLegs\n"))
     }
@@ -225,7 +225,7 @@ final class WorkoutEffortTests: XCTestCase {
 
     func testTagRoundTripAndDayKeyUnaffected() {
         let text = startDay(log, "Push", now, effort: .light)
-        XCTAssertTrue(text.hasSuffix("12/2\nPush (light)\n"), text)
+        XCTAssertTrue(text.hasSuffix("12/2/26\nPush (light)\n"), text)
         let doc = parseDoc(text)
         XCTAssertEqual(effortOf(todayEntry(doc, now)!), .light)
         XCTAssertEqual(todayEntry(doc, now)?.dayKey, "push")
@@ -249,9 +249,9 @@ final class WorkoutEffortTests: XCTestCase {
     func testSetEffortAddReplaceRemove() {
         let base = startDay(log, "Push", now)
         let light = setEffort(base, .light, now)
-        XCTAssertTrue(light.hasSuffix("12/2\nPush (light)\n"), light)
+        XCTAssertTrue(light.hasSuffix("12/2/26\nPush (light)\n"), light)
         let maintain = setEffort(light, .maintain, now)
-        XCTAssertTrue(maintain.hasSuffix("12/2\nPush (maintain)\n"), maintain)
+        XCTAssertTrue(maintain.hasSuffix("12/2/26\nPush (maintain)\n"), maintain)
         XCTAssertEqual(setEffort(maintain, .full, now), base)
         XCTAssertEqual(setEffort(base, .full, now), base)
         XCTAssertEqual(setEffort(log, .light, now), log, "no entry today")
@@ -261,12 +261,12 @@ final class WorkoutEffortTests: XCTestCase {
         XCTAssertTrue(setEffort(inline, .light, now).contains("12/2 Pull (light)\nRows"))
         // Earlier entries and sets are untouched.
         let withSets = logSet(light, "Bench", SetInput(weight: .number(200), reps: 5), s, now)
-        XCTAssertTrue(setEffort(withSets, .full, now).hasSuffix("12/2\nPush\nBench-200-5/\n"))
+        XCTAssertTrue(setEffort(withSets, .full, now).hasSuffix("12/2/26\nPush\nBench-200-5/\n"))
     }
 
     func testSetDayKeepsTheTag() {
         let light = startDay(log, "Push", now, effort: .light)
-        XCTAssertTrue(setDay(light, "Heavy push", now).hasSuffix("12/2\nHeavy push (light)\n"))
+        XCTAssertTrue(setDay(light, "Heavy push", now).hasSuffix("12/2/26\nHeavy push (light)\n"))
         let inline = log + "\n\n12/2 Pull (maintain)\n"
         XCTAssertTrue(setDay(inline, "Legs", now).hasSuffix("12/2 Legs (maintain)\n"))
     }
@@ -441,18 +441,18 @@ final class WorkoutTagTests: XCTestCase {
     }
 
     func testStartDayWritesOneGroup() {
-        XCTAssertTrue(startDay(log, "Push", now, apartment: true).hasSuffix("12/2\nPush (apartment)\n"))
-        XCTAssertTrue(startDay(log, "Push", now, effort: .light, apartment: true).hasSuffix("12/2\nPush (light, apartment)\n"))
-        XCTAssertTrue(startDay(log, "Push", now, effort: .maintain).hasSuffix("12/2\nPush (maintain)\n"))
+        XCTAssertTrue(startDay(log, "Push", now, apartment: true).hasSuffix("12/2/26\nPush (apartment)\n"))
+        XCTAssertTrue(startDay(log, "Push", now, effort: .light, apartment: true).hasSuffix("12/2/26\nPush (light, apartment)\n"))
+        XCTAssertTrue(startDay(log, "Push", now, effort: .maintain).hasSuffix("12/2/26\nPush (maintain)\n"))
         XCTAssertEqual(startDay(log, "Push", now), startDay(log, "Push", now, effort: .full, apartment: false))
     }
 
     func testSetTagsAddReplaceRemoveAndKeepOtherNotes() {
         let base = startDay(log, "Push", now)
         let both = setTags(base, DayTags(effort: .light, apartment: true), now)
-        XCTAssertTrue(both.hasSuffix("12/2\nPush (light, apartment)\n"), both)
+        XCTAssertTrue(both.hasSuffix("12/2/26\nPush (light, apartment)\n"), both)
         let apt = setTags(both, DayTags(apartment: true), now)
-        XCTAssertTrue(apt.hasSuffix("12/2\nPush (apartment)\n"), apt)
+        XCTAssertTrue(apt.hasSuffix("12/2/26\nPush (apartment)\n"), apt)
         XCTAssertEqual(setTags(apt, DayTags(), now), base)
         XCTAssertEqual(setTags(base, DayTags(), now), base)
         XCTAssertEqual(setTags(log, DayTags(apartment: true), now), log, "no entry today")
@@ -469,7 +469,7 @@ final class WorkoutTagTests: XCTestCase {
         XCTAssertTrue(setEffort(both, .full, now).hasSuffix("Push (apartment)\n"))
         let apt = startDay(log, "Push", now, apartment: true)
         XCTAssertTrue(setEffort(apt, .light, now).hasSuffix("Push (light, apartment)\n"))
-        XCTAssertTrue(setDay(both, "Legs", now).hasSuffix("12/2\nLegs (light, apartment)\n"))
+        XCTAssertTrue(setDay(both, "Legs", now).hasSuffix("12/2/26\nLegs (light, apartment)\n"))
     }
 
     func testApartmentReferencesStayApart() {
@@ -663,5 +663,160 @@ final class WorkoutNoteTests: XCTestCase {
 
     func testNoEntryTodayChangesNothing() {
         XCTAssertEqual(setWorkoutNote(log, "hi", now), log)
+    }
+}
+
+// MARK: - kg
+
+final class KgStepTests: XCTestCase {
+    func testDefaultStepByUnits() {
+        let doc = parseDoc(log)
+        XCTAssertEqual(weightStep(doc, s, "Bench"), 5)
+        XCTAssertEqual(weightStep(doc, s, "Bench", units: "lb"), 5)
+        XCTAssertEqual(weightStep(doc, s, "Bench", units: "kg"), 2.5)
+        XCTAssertEqual(defaultIncrement(units: "kg"), 2.5)
+        XCTAssertEqual(defaultIncrement(units: "lb"), 5)
+    }
+
+    func testTheUsualJumpInTheHistoryStillWins() {
+        let doc = parseDoc("1/1\nPush\nCable fly-30-8/37.5-8/45-8/\n\n1/3\nPush\nCable fly-52.5-8/\nBench-135-5/\n")
+        XCTAssertEqual(weightStep(doc, s, "Cable fly", units: "kg"), 7.5)
+    }
+
+    func testExplicitSettingsWin() {
+        let doc = parseDoc(log)
+        let global = setGlobal(s, .increment, 10, units: "kg")
+        XCTAssertEqual(weightStep(doc, global, "Bench", units: "kg"), 10)
+        XCTAssertEqual(weightStep(doc, global, "Bench", units: "lb"), 10)
+        let own = setExerciseRule(s, "bench", .increment, 4, units: "kg")
+        XCTAssertEqual(weightStep(doc, own, "Bench", units: "kg"), 4)
+        // 5 is not the kg default, so it is kept as a setting; 2.5 is, so it is not stored.
+        XCTAssertEqual(setGlobal(s, .increment, 5, units: "kg").defaults?.increment, 5)
+        XCTAssertEqual(weightStep(doc, setGlobal(s, .increment, 5, units: "kg"), "Bench", units: "kg"), 5)
+        XCTAssertNil(setGlobal(s, .increment, 2.5, units: "kg").defaults)
+        XCTAssertNil(setGlobal(s, .increment, 5).defaults)
+    }
+
+    func testRules() {
+        XCTAssertEqual(globalRule(s, units: "kg"), Rule(target: 4, increment: 2.5))
+        XCTAssertEqual(globalRule(s), Rule(target: 4, increment: 5))
+        XCTAssertEqual(exerciseRule(s, "bench", units: "kg"), ExerciseRule(target: 4, increment: 2.5, custom: false))
+    }
+
+    func testProgressionAddsTheUnitsStep() {
+        let doc = parseDoc("11/20\nPush\nBench-100-5/\n\n11/24\nPush\nBench-100-5/\n")
+        XCTAssertEqual(prefill(doc, s, "Bench", today: [], now), SetInput(weight: .number(105), reps: 5))
+        XCTAssertEqual(prefill(doc, s, "Bench", today: [], now, units: "lb"), SetInput(weight: .number(105), reps: 5))
+        XCTAssertEqual(prefill(doc, s, "Bench", today: [], now, units: "kg"), SetInput(weight: .number(102.5), reps: 5))
+        let explicit = setGlobal(s, .increment, 5, units: "kg")
+        XCTAssertEqual(prefill(doc, explicit, "Bench", today: [], now, units: "kg"), SetInput(weight: .number(105), reps: 5))
+    }
+}
+
+// MARK: - Years in new entries
+
+final class EntryYearTests: XCTestCase {
+    func testStartDayWritesTheYear() {
+        XCTAssertEqual(startDay("", "Push", now), "12/2/26\nPush\n")
+        XCTAssertEqual(startDay("", "Push", local(2009, 3, 4, 18)), "3/4/09\nPush\n")
+        XCTAssertTrue(startDay(log, "Pull", now).hasSuffix("Db lat raises-35-10/\n\n12/2/26\nPull\n"))
+    }
+
+    func testTheParserReadsTheYear() {
+        let doc = parseDoc("12/2\nPush\n\n12/3/26\nPush\n\n12/4/2027\nPush\n")
+        XCTAssertEqual(doc.entries.map(\.year), [nil, 2026, 2027])
+    }
+
+    func testTodayNeedsTheSameYearWhenWritten() {
+        let lastYear = "12/2/25\nPush\nBench-200-5/\n"
+        XCTAssertNil(todayEntry(parseDoc(lastYear), now))
+        XCTAssertNotNil(todayEntry(parseDoc("12/2/26\nPush\n"), now))
+        XCTAssertNotNil(todayEntry(parseDoc("12/2/2026\nPush\n"), now))
+        XCTAssertNotNil(todayEntry(parseDoc("12/2\nPush\n"), now), "an entry without a year still matches")
+        // A new day is started after last year's entry of the same date.
+        let started = startDay(lastYear, "Pull", now)
+        XCTAssertEqual(started, lastYear + "\n12/2/26\nPull\n")
+        XCTAssertEqual(todayEntry(parseDoc(started), now)?.dayRaw, "Pull")
+        // Before 4 am yesterday's entry is still today's.
+        let early = local(2026, 12, 3, 2)
+        XCTAssertNotNil(todayEntry(parseDoc("12/2/26\nPush\n"), early))
+        XCTAssertNil(todayEntry(parseDoc("12/2/25\nPush\n"), early))
+    }
+
+    func testEditsKeepWorkingOnADatedEntry() {
+        var text = startDay(log, "Push", now)
+        text = logSet(text, "Bench", SetInput(weight: .number(290), reps: 4), s, now)
+        text = setEffort(text, .light, now)
+        XCTAssertTrue(text.hasSuffix("12/2/26\nPush (light)\nBench-290-4/\n"), text)
+        XCTAssertEqual(undoSet(text, "Bench", s, now), startDay(log, "Push", now, effort: .light))
+        let noted = setWorkoutNote(text, "Felt good", now)
+        XCTAssertEqual(workoutNote(parseDoc(noted), now), "Felt good")
+        let inline = log + "\n\n12/2/26 Pull\nRows-180-8/\n"
+        XCTAssertTrue(setDay(inline, "Legs", now).contains("12/2/26 Legs\nRows"))
+        XCTAssertEqual(todayState(parseDoc(text), s, now).setCount, 1)
+    }
+
+    func testDaysOffUsesTheWrittenYear() {
+        XCTAssertEqual(daysOff(parseDoc("11/20/26\nPush\n"), now), 12)
+        XCTAssertEqual(daysOff(parseDoc("12/2/25\nPush\n"), now), 365)
+    }
+
+    func testMixedLogDatesEveryEntry() {
+        // Old entries have no year; new ones do. The last gap is longer than six months, and the log crosses
+        // two year boundaries.
+        let text = """
+        11/20
+        Push
+        Bench-200-5/
+
+        12/28
+        Pull
+        Rows-100-8/
+
+        1/5
+        Legs
+        Squat-200-5/
+
+        9/14/26
+        Push
+        Bench-205-5/
+
+        12/2/26
+        Pull
+        Rows-105-8/
+
+        3/1/27
+        Legs
+        Squat-205-5/
+        """
+        let doc = parseDoc(text)
+        let dates = entryDates(doc, local(2027, 3, 2), calendar: Calendar.current)
+        XCTAssertEqual(dates, [local(2025, 11, 20), local(2025, 12, 28), local(2026, 1, 5), local(2026, 9, 14),
+                               local(2026, 12, 2), local(2027, 3, 1)])
+        XCTAssertEqual(summarize(text, local(2027, 3, 2), calendar: Calendar.current).first, local(2025, 11, 20))
+    }
+
+    func testAYearlessEntryBeforeADatedOneIsOnOrBeforeIt() {
+        // 12/20 is last year's, though it would be this year's from December.
+        XCTAssertEqual(entryDates(parseDoc("12/20\nPush\n\n3/1/27\nPull\n"), local(2027, 3, 2)),
+                       [local(2026, 12, 20), local(2027, 3, 1)])
+        // 5/1 is later in the year than 3/1/26, so it is the year before.
+        XCTAssertEqual(entryDates(parseDoc("5/1\nPush\n\n3/1/26\nPull\n"), local(2026, 3, 2)),
+                       [local(2025, 5, 1), local(2026, 3, 1)])
+        // Same day or earlier in the year: the same year.
+        XCTAssertEqual(entryDates(parseDoc("3/1\nPush\n\n3/1/26\nPull\n"), local(2026, 3, 2)),
+                       [local(2026, 3, 1), local(2026, 3, 1)])
+    }
+
+    func testAllYearlessLogsDateAsBefore() {
+        let doc = parseDoc("12/28\nPush\n\n1/2\nPull\n")
+        XCTAssertEqual(entryDates(doc, local(2026, 1, 15)), [local(2025, 12, 28), local(2026, 1, 2)])
+        // The newest entry is in the future this year: last year's.
+        XCTAssertEqual(entryDates(parseDoc("12/20\nPush\n"), local(2026, 1, 3)), [local(2025, 12, 20)])
+    }
+
+    func testAWrittenYearIsUsedWhateverNowIs() {
+        XCTAssertEqual(entryDates(parseDoc("6/1/24\nPush\n"), now), [local(2024, 6, 1)])
+        XCTAssertEqual(entryDates(parseDoc("6/1/2024\nPush\n"), now), [local(2024, 6, 1)])
     }
 }

@@ -2,8 +2,9 @@ import DossierCore
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Bring a plain-text log in: paste it or choose a file, see what is in it, then import. One view for the welcome
-/// screen and for Settings (as a sheet). Importing over a log that already has workouts asks first.
+/// Bring a history in: a Dossier log, or a CSV from Strong, Hevy or similar, pasted or chosen as a file. See what is
+/// in it, then import. One view for the welcome screen and for Settings (as a sheet). Importing over a log that
+/// already has workouts asks first.
 struct ImportFlow: View {
     @EnvironmentObject private var model: AppModel
     /// Leave without importing (the "Back" on the first step).
@@ -11,9 +12,24 @@ struct ImportFlow: View {
     /// The log was replaced.
     let onImported: () -> Void
 
+    /// What a CSV import adds to the preview.
+    private struct CSVInfo: Equatable {
+        let source: String
+        let skipped: Int
+        let units: String
+
+        var line: String {
+            switch source {
+            case "Strong": return "From Strong"
+            case "Hevy": return "From Hevy"
+            default: return "From a CSV file"
+            }
+        }
+    }
+
     private enum Stage: Equatable {
         case source
-        case preview(String, LogSummary)
+        case preview(String, LogSummary, CSVInfo?)
         case empty
     }
 
@@ -25,7 +41,7 @@ struct ImportFlow: View {
         VStack(alignment: .leading, spacing: Theme.section) {
             switch stage {
             case .source: source
-            case let .preview(_, summary): preview(summary)
+            case let .preview(_, summary, csv): preview(summary, csv)
             case .empty: empty
             }
             Spacer(minLength: 0)
@@ -56,11 +72,23 @@ struct ImportFlow: View {
                 .fontDesign(.rounded)
             Text("Paste it, or choose a file.")
                 .font(.title3.weight(.semibold))
+            Text("A Dossier log, or a CSV from Strong or Hevy.")
+                .font(.body.weight(.semibold))
         }
     }
 
-    private func preview(_ s: LogSummary) -> some View {
+    private func preview(_ s: LogSummary, _ csv: CSVInfo?) -> some View {
         VStack(alignment: .leading, spacing: Theme.group) {
+            if let csv {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(csv.line)
+                        .font(.headline)
+                    if csv.skipped > 0 {
+                        Text(csv.skipped == 1 ? "1 row skipped" : "\(csv.skipped) rows skipped")
+                            .font(.subheadline.weight(.semibold))
+                    }
+                }
+            }
             Text(s.workouts == 1 ? "1 workout" : "\(s.workouts) workouts")
                 .font(.largeTitle.bold())
                 .fontDesign(.rounded)
@@ -114,7 +142,7 @@ struct ImportFlow: View {
                 Button("Choose a file") { choosing = true }
                     .buttonStyle(GlassSquircleStyle(height: 60, radius: 22))
                 back("Back", to: nil)
-            case let .preview(text, _):
+            case let .preview(text, _, _):
                 Button("Import") {
                     if model.text.isEmpty { commit(text) } else { confirming = true }
                 }
@@ -136,21 +164,34 @@ struct ImportFlow: View {
         .buttonStyle(GlassCapsuleStyle())
     }
 
+    /// A CSV (its first line is a header with an exercise column) is converted to a log first; anything else is
+    /// taken as a Dossier log.
     private func show(_ text: String) {
+        if let csv = convertCSV(text, units: model.prefs.units) {
+            let summary = summarize(csv.log, Date())
+            withAnimation(Theme.spring) {
+                stage = csv.workouts == 0
+                    ? .empty
+                    : .preview(csv.log, summary, CSVInfo(source: csv.source, skipped: csv.skippedRows, units: csv.units))
+            }
+            return
+        }
         let summary = summarize(text, Date())
         withAnimation(Theme.spring) {
-            stage = summary.workouts == 0 ? .empty : .preview(text, summary)
+            stage = summary.workouts == 0 ? .empty : .preview(text, summary, nil)
         }
     }
 
     private func commit(_ text: String? = nil) {
         guard let text = text ?? previewText else { return }
         model.replaceLog(text)
+        // A CSV says which units its weights are in.
+        if case let .preview(_, _, csv) = stage, let csv { model.setUnits(csv.units) }
         onImported()
     }
 
     private var previewText: String? {
-        if case let .preview(text, _) = stage { return text }
+        if case let .preview(text, _, _) = stage { return text }
         return nil
     }
 
@@ -163,7 +204,7 @@ struct ImportFlow: View {
 
     // MARK: Helpers
 
-    private static let fileTypes: [UTType] = [.plainText, .text] + (UTType(filenameExtension: "md").map { [$0] } ?? [])
+    private static let fileTypes: [UTType] = [.plainText, .text, .commaSeparatedText] + (UTType(filenameExtension: "md").map { [$0] } ?? [])
 
     /// "Mar 3, 2025".
     private static func day(_ date: Date) -> String {
@@ -177,13 +218,6 @@ struct WelcomeView: View {
     @State private var importing = false
 
     var body: some View {
-        welcome
-            // A new phone with iCloud set up gets its log back here, before the user does anything.
-            .task { await CloudSync.shared.attach(model) }
-    }
-
-    @ViewBuilder
-    private var welcome: some View {
         ZStack {
             if importing {
                 ImportFlow(onCancel: { importing = false }, onImported: {})
@@ -195,6 +229,8 @@ struct WelcomeView: View {
         }
         .animation(Theme.spring, value: importing)
         .background(Theme.background)
+        // A new phone with iCloud set up gets its log back here, before the user does anything.
+        .task { await CloudSync.shared.attach(model) }
     }
 
     private var welcome: some View {
@@ -214,7 +250,7 @@ struct WelcomeView: View {
                     withAnimation(Theme.spring) { model.completeOnboarding() }
                 }
                 .buttonStyle(PrimaryButtonStyle(height: 60, radius: 22))
-                Button("I have a Dossier log") { importing = true }
+                Button("Import my history") { importing = true }
                     .buttonStyle(GlassCapsuleStyle())
             }
             .padding(.horizontal, Theme.margin)

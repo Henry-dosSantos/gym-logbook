@@ -32,19 +32,19 @@ struct SettingsScreen: View {
     }
 
     var body: some View {
-        let rule = globalRule(model.settings)
+        let rule = globalRule(model.settings, units: model.prefs.units)
         NavigationStack {
             Form {
                 Section {
                     Stepper(value: Binding(
                         get: { rule.target },
-                        set: { model.updateSettings(setGlobal(model.settings, .target, $0)) }
+                        set: { model.updateSettings(setGlobal(model.settings, .target, $0, units: model.prefs.units)) }
                     ), in: 1...30) {
                         LabeledContent("Reps to move up", value: jsNumber(rule.target))
                     }
                     Stepper(value: Binding(
                         get: { rule.increment },
-                        set: { model.updateSettings(setGlobal(model.settings, .increment, $0)) }
+                        set: { model.updateSettings(setGlobal(model.settings, .increment, $0, units: model.prefs.units)) }
                     ), in: 0.5...50, step: 2.5) {
                         LabeledContent("Add", value: "\(jsNumber(rule.increment)) \(model.prefs.units)")
                     }

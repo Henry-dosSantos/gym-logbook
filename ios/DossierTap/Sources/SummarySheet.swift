@@ -1,15 +1,21 @@
 import DossierCore
 import SwiftUI
 
-/// After Finish: a ring that draws itself, a green check that pops in, then the day's numbers and any new bests.
-/// The whole thing is one `phase` stepped from `.task`, about 1.2 seconds, every element on its own spring.
+/// After Finish: a ring that draws itself, a green check that pops in, then the day's numbers, any new bests and
+/// any goal the workout reached. The whole thing is one `phase` stepped from `.task`, about 1.2 seconds, every
+/// element on its own spring.
 struct SummarySheet: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// 0 empty, 1 ring draws, 2 disc fills and check draws, 3 title and numbers, 4 + i: new-best row i.
+    /// 0 empty, 1 ring draws, 2 disc fills and check draws, 3 title and numbers, 4 + i: row i, the new bests first
+    /// and then the goals reached.
     @State private var phase = 0
+    /// The goals this workout reached, worked out once when the sheet opens (marking them celebrated would
+    /// otherwise empty the list while it is on screen).
+    @State private var reached: [ReachedGoal] = []
+    @ScaledMetric(relativeTo: .body) private var disc: CGFloat = 24
 
     private var bests: [Best] { newBests(model.doc, model.settings, model.now) }
 
@@ -21,51 +27,74 @@ struct SummarySheet: View {
     var body: some View {
         let bests = bests
         VStack(spacing: 24) {
-            badge
-                .padding(.top, 36)
+            VStack(spacing: 24) {
+                badge
+                    .padding(.top, 36)
 
-            Text(model.today.day ?? "Workout")
-                .font(.largeTitle.bold())
-                .fontDesign(.rounded)
-            .opacity(phase >= 3 ? 1 : 0)
-            .offset(y: phase >= 3 || reduceMotion ? 0 : 14)
-            .animation(motion(Theme.spring), value: phase)
-
-            HStack(spacing: 40) {
-                Stat(value: "\(phase >= 3 ? model.today.exercises.count : 0)", label: "Exercises",
-                     number: Double(phase >= 3 ? model.today.exercises.count : 0))
-                Stat(value: "\(phase >= 3 ? model.today.setCount : 0)", label: "Sets",
-                     number: Double(phase >= 3 ? model.today.setCount : 0))
-            }
-            .opacity(phase >= 3 ? 1 : 0)
-            .offset(y: phase >= 3 || reduceMotion ? 0 : 14)
-            .animation(motion(Theme.spring), value: phase)
-
-            if let note = model.note {
-                Text(note)
-                    .font(.body)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                Text(model.today.day ?? "Workout")
+                    .font(.largeTitle.bold())
+                    .fontDesign(.rounded)
                     .opacity(phase >= 3 ? 1 : 0)
+                    .offset(y: phase >= 3 || reduceMotion ? 0 : 14)
                     .animation(motion(Theme.spring), value: phase)
-            }
 
-            if !bests.isEmpty {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("New best")
-                        .font(.headline)
-                    ForEach(Array(bests.enumerated()), id: \.element.name) { i, best in
-                        bestRow(best)
-                            .opacity(phase >= 4 + i ? 1 : 0)
-                            .offset(y: phase >= 4 + i || reduceMotion ? 0 : 10)
-                            .animation(motion(Theme.spring), value: phase)
-                    }
+                HStack(spacing: 40) {
+                    Stat(value: "\(phase >= 3 ? model.today.exercises.count : 0)", label: "Exercises",
+                         number: Double(phase >= 3 ? model.today.exercises.count : 0))
+                    Stat(value: "\(phase >= 3 ? model.today.setCount : 0)", label: "Sets",
+                         number: Double(phase >= 3 ? model.today.setCount : 0))
                 }
-                .padding(20)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Theme.tile, in: Theme.squircle)
-                .opacity(phase >= 4 ? 1 : 0)
+                .opacity(phase >= 3 ? 1 : 0)
+                .offset(y: phase >= 3 || reduceMotion ? 0 : 14)
                 .animation(motion(Theme.spring), value: phase)
+
+                if let note = model.note {
+                    Text(note)
+                        .font(.body)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .opacity(phase >= 3 ? 1 : 0)
+                        .animation(motion(Theme.spring), value: phase)
+                }
+
+                if !bests.isEmpty {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("New best")
+                            .font(.headline)
+                        ForEach(Array(bests.enumerated()), id: \.element.name) { i, best in
+                            bestRow(best)
+                                .opacity(phase >= 4 + i ? 1 : 0)
+                                .offset(y: phase >= 4 + i || reduceMotion ? 0 : 10)
+                                .animation(motion(Theme.spring), value: phase)
+                        }
+                    }
+                    .padding(20)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Theme.tile, in: Theme.squircle)
+                    .opacity(phase >= 4 ? 1 : 0)
+                    .animation(motion(Theme.spring), value: phase)
+                }
+
+                if !reached.isEmpty {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Goal reached")
+                            .font(.headline)
+                        ForEach(Array(reached.enumerated()), id: \.element.key) { i, goal in
+                            goalRow(goal)
+                                .opacity(phase >= 4 + bests.count + i ? 1 : 0)
+                                .offset(y: phase >= 4 + bests.count + i || reduceMotion ? 0 : 10)
+                                .animation(motion(Theme.spring), value: phase)
+                        }
+                    }
+                    .padding(20)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Theme.tile, in: Theme.squircle)
+                    .opacity(phase >= 4 + bests.count ? 1 : 0)
+                    .animation(motion(Theme.spring), value: phase)
+                }
             }
+            // One element for VoiceOver, whatever has appeared so far.
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(summaryLabel(bests))
 
             Spacer()
 
@@ -76,6 +105,28 @@ struct SummarySheet: View {
         .padding(.bottom, 8)
         .presentationDetents([.large])
         .task { await play() }
+    }
+
+    /// "Workout done. Push, 5 exercises, 17 sets. Note: ... New best: Bench, 290 lb for 4 reps. Goal reached: ..."
+    private func summaryLabel(_ bests: [Best]) -> String {
+        let units = model.prefs.units
+        let n = model.today.exercises.count
+        let exerciseText = n == 1 ? "1 exercise" : "\(n) exercises"
+        var parts = ["Workout done",
+                     "\(model.today.day ?? "Workout"), \(exerciseText), \(Format.setCount(model.today.setCount))"]
+        if let note = model.note { parts.append("Note: \(note)") }
+        if !bests.isEmpty {
+            parts.append("New best: " + bests.map { "\($0.name), \(Format.set($0.set, units: units))" }.joined(separator: "; "))
+        }
+        if !reached.isEmpty {
+            parts.append("Goal reached: " + reached.map { "\($0.name), \(goalText($0))" }.joined(separator: "; "))
+        }
+        return parts.joined(separator: ". ")
+    }
+
+    /// "315 lb for 3 reps".
+    private func goalText(_ item: ReachedGoal) -> String {
+        Format.set(SetInput(weight: .number(item.goal.weight), reps: item.goal.reps), units: model.prefs.units)
     }
 
     // MARK: Pieces
@@ -122,6 +173,22 @@ struct SummarySheet: View {
         }
     }
 
+    /// A green filled check disc and "Bench: 315 lb for 3 reps".
+    private func goalRow(_ goal: ReachedGoal) -> some View {
+        HStack(spacing: 10) {
+            Circle()
+                .fill(Theme.reward)
+                .frame(width: disc, height: disc)
+                .overlay {
+                    Image(systemName: "checkmark")
+                        .font(.footnote.weight(.heavy))
+                        .foregroundStyle(.white)
+                }
+            Text("\(goal.name): \(goalText(goal))")
+                .font(.body.weight(.semibold))
+        }
+    }
+
     // MARK: Choreography
 
     private func pause(_ milliseconds: Int) async {
@@ -129,11 +196,17 @@ struct SummarySheet: View {
     }
 
     /// Steps `phase` and fires the haptics in time with it: three rising taps while the ring draws, success as the
-    /// check lands, a light tap per new best.
+    /// check lands, a light tap per new best and a success per goal reached.
     @MainActor
     private func play() async {
         Haptics.prepare()
-        let count = bests.count
+        let bestCount = bests.count
+        // Worked out and marked once: a goal is celebrated here or on its Progress page, never twice.
+        let store = GoalStore.shared
+        reached = goalsReachedToday(model.doc, model.settings, store.goals, model.now,
+                                    skipping: Set(store.celebrated.filter { $0.value }.keys))
+        for goal in reached { store.markCelebrated(goal.key) }
+        let count = bestCount + reached.count
         if reduceMotion {
             phase = 4 + count
             Haptics.success()
@@ -158,8 +231,8 @@ struct SummarySheet: View {
         for i in 0..<count {
             guard !Task.isCancelled else { return }
             phase = 4 + i
-            Haptics.row()
-            await pause(80)
+            if i < bestCount { Haptics.row() } else { Haptics.success() }
+            await pause(i < bestCount ? 80 : 200)
         }
         phase = 4 + count
     }

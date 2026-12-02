@@ -251,8 +251,7 @@ public func nextInRotation(_ doc: Doc, _ beforeEntry: Int, _ prefix: String) -> 
 /// The text of the entry dated today, else of the last entry, without trailing blank lines.
 public func todayText(_ doc: Doc, _ today: Date, calendar: Calendar = .current) -> String? {
     guard var entry = doc.entries.last else { return nil }
-    let (month, day) = calendar.monthDay(today)
-    for e in doc.entries.reversed() where e.month == month && e.day == day {
+    for e in doc.entries.reversed() where e.isOn(today, calendar) {
         entry = e
         break
     }

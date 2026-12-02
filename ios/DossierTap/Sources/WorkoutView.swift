@@ -283,7 +283,9 @@ struct WorkoutView: View {
                 labelAction: { withAnimation(Theme.snappy) { model.togglePair() } },
                 tap: { wheel = .weight },
                 minus: { withAnimation(Theme.snappy) { model.weightDown() } },
-                plus: { withAnimation(Theme.snappy) { model.weightUp() } }
+                plus: { withAnimation(Theme.snappy) { model.weightUp() } },
+                noun: "weight",
+                spoken: spokenWeight
             )
             ValueTile(
                 label: "reps",
@@ -292,10 +294,21 @@ struct WorkoutView: View {
                 labelAction: nil,
                 tap: { wheel = .reps },
                 minus: { withAnimation(Theme.snappy) { model.repsDown() } },
-                plus: { withAnimation(Theme.snappy) { model.repsUp() } }
+                plus: { withAnimation(Theme.snappy) { model.repsUp() } },
+                noun: "reps",
+                spoken: model.draft.reps == 1 ? "1 rep" : "\(model.draft.reps) reps"
             )
         }
         .sensoryFeedback(.selection, trigger: model.draft)
+    }
+
+    /// "135 lb", "60 lb each", "Max", "Bodyweight": the weight tile's value for VoiceOver.
+    private var spokenWeight: String {
+        switch model.draft.weight {
+        case nil: return "Bodyweight"
+        case .max: return "Max"
+        case let .number(n): return "\(jsNumber(n)) \(model.prefs.units)\(model.draft.pair ? " each" : "")"
+        }
     }
 
     // MARK: Sets so far
@@ -423,6 +436,10 @@ struct ValueTile: View {
     let tap: () -> Void
     let minus: () -> Void
     let plus: () -> Void
+    /// "weight" or "reps", for the stepper labels: "Increase weight".
+    var noun = "value"
+    /// The value as VoiceOver says it ("135 lb"); the plain value when nil.
+    var spoken: String?
 
     /// The giant number scales with Dynamic Type.
     @ScaledMetric(relativeTo: .largeTitle) private var numberSize: CGFloat = 60
@@ -458,8 +475,17 @@ struct ValueTile: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.fluid)
-            .accessibilityLabel("\(label) \(value)")
+            // Swipe up and down to change it; double tap opens the wheel.
+            .accessibilityLabel(noun.capitalized)
+            .accessibilityValue(spoken ?? value)
             .accessibilityHint("Opens a wheel to pick the value")
+            .accessibilityAdjustableAction { direction in
+                switch direction {
+                case .increment: plus()
+                case .decrement: minus()
+                @unknown default: break
+                }
+            }
 
             GlassEffectContainer(spacing: 8) {
                 HStack(spacing: 8) {
@@ -480,7 +506,7 @@ struct ValueTile: View {
         // No press haptic: the draft's selection tick already fires once per value, and holding repeats it.
         .buttonStyle(GlassSquircleStyle(height: 58, radius: Theme.radiusSmall + 6, haptic: nil))
         .buttonRepeatBehavior(.enabled)
-        .accessibilityLabel(symbol == "plus" ? "More" : "Less")
+        .accessibilityLabel("\(symbol == "plus" ? "Increase" : "Decrease") \(noun)")
     }
 }
 
