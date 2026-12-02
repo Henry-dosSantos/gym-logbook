@@ -241,7 +241,33 @@ private func csvNote(_ raw: String) -> String {
     return words.replacingOccurrences(of: " ,", with: ",")
 }
 
-/// A name without its parentheticals ("Bench Press (Barbell)" is "bench press"), as the parser reads it.
+/// Words that name equipment or a variation: moved in front of the name so the variant stays its own exercise.
+private let csvEquipment: Set<String> = [
+    "barbell", "dumbbell", "machine", "cable", "smith machine", "kettlebell", "band", "ez bar", "ez-bar", "trap bar",
+    "hex bar", "plate loaded", "weighted", "assisted", "landmine", "single arm", "single leg",
+]
+/// Parentheticals that add nothing to tell lifts apart.
+private let csvDropped: Set<String> = ["bodyweight", "other", "none"]
+
+/// The exercise name as the app keeps it. Strong and Hevy put the equipment in parentheses ("Bench Press (Barbell)")
+/// and the parser ignores parentheses, which would merge barbell and dumbbell bench into one exercise. So the
+/// parenthetical becomes part of the name: equipment in front ("Barbell Bench Press", "Dumbbell Bench Press"),
+/// anything else after ("Lat Pulldown Wide Grip"), "(Bodyweight)" and "(Other)" dropped.
+func csvExerciseName(_ raw: String) -> String {
+    var front: [String] = []
+    var back: [String] = []
+    var base = raw
+    while let open = base.lastIndex(of: "("), let close = base[open...].firstIndex(of: ")") {
+        let inner = base[base.index(after: open)..<close].trimmingCharacters(in: .whitespaces)
+        base.removeSubrange(open...close)
+        let key = inner.lowercased()
+        if inner.isEmpty || csvDropped.contains(key) { continue }
+        if csvEquipment.contains(key) { front.insert(inner, at: 0) } else { back.insert(inner, at: 0) }
+    }
+    return cleanExerciseName((front + [base] + back).joined(separator: " "))
+}
+
+/// The name as the parser will read it, lowercased, for comparing with the workout name.
 private func csvBareName(_ name: String) -> String {
     parenthetical.replace(name, all: true, with: "").trimmingCharacters(in: .whitespaces).collapsingJSSpaces().lowercased()
 }
@@ -267,8 +293,8 @@ private struct CSVWorkout {
 /// only). Warm-up sets, rows with no exercise and rows without reps are left out; rows with an unreadable date are
 /// counted in `skippedRows`.
 ///
-/// Exercise names keep their parenthetical ("Bench Press (Barbell)"), which the parser then ignores when it reads
-/// the line, so the exercise is "Bench Press" in the app. A workout named like one of its exercises gets " day"
+/// Exercise names take their equipment into the name ("Bench Press (Barbell)" becomes "Barbell Bench Press"), so
+/// barbell and dumbbell variants stay separate exercises (see `csvExerciseName`). A workout named like one of its exercises gets " day"
 /// added: the parser would otherwise take every such exercise line for a day name and leave it out of the history.
 public func convertCSV(_ text: String, units: String) -> CSVImport? {
     let clean = normalizeImportedText(text)
@@ -310,7 +336,7 @@ public func convertCSV(_ text: String, units: String) -> CSVImport? {
     var skipped = 0
     for row in csvRows(clean, delimiter: delimiter).dropFirst() {
         if row.allSatisfy({ $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) { continue }
-        let exercise = cleanExerciseName(cell(row, exerciseColumn))
+        let exercise = csvExerciseName(cell(row, exerciseColumn))
         if exercise.isEmpty { continue }
         if csvWarmups.contains(cell(row, typeColumn).lowercased()) || cell(row, orderColumn).lowercased() == "w" { continue }
         // A set needs reps; no weight, or 0, is a bodyweight set.

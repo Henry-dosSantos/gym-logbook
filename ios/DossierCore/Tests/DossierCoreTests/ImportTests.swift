@@ -126,14 +126,14 @@ final class CSVImportTests: XCTestCase {
         XCTAssertEqual(csv.log, """
         1/15/26
         Push Day
-        Bench Press (Barbell)-135-10/185-5/185-5/
-        Overhead Press (Barbell)-95-8/
+        Barbell Bench Press-135-10/185-5/185-5/
+        Barbell Overhead Press-95-8/
         Pull Up-12/
         Note: Felt strong new belt
 
         1/17/26
         Leg Day
-        Squat (Barbell)-225-5/102.5-5/
+        Barbell Squat-225-5/102.5-5/
 
         """)
 
@@ -141,14 +141,14 @@ final class CSVImportTests: XCTestCase {
         XCTAssertTrue(doc.flags.isEmpty, "\(doc.flags)")
         XCTAssertEqual(doc.entries.count, 2)
         XCTAssertEqual(doc.entries.map(\.dayRaw), ["Push Day", "Leg Day"])
-        // The parser ignores the parenthetical, so the exercise is "Bench Press".
+        // The equipment moves into the name, so variants stay separate exercises.
         let push = exercises(doc.entries[0])
-        XCTAssertEqual(push.map(\.0), ["Bench Press", "Overhead Press", "Pull Up"])
+        XCTAssertEqual(push.map(\.0), ["Barbell Bench Press", "Barbell Overhead Press", "Pull Up"])
         XCTAssertEqual(push[0].1, [SetInput(weight: .number(135), reps: 10), SetInput(weight: .number(185), reps: 5),
                                    SetInput(weight: .number(185), reps: 5)])
         XCTAssertEqual(push[2].1, [SetInput(weight: nil, reps: 12)], "weight 0 is bodyweight")
         XCTAssertTrue(doc.entries[0].lines.contains { $0.kind == .note && $0.text == "Note: Felt strong new belt" })
-        XCTAssertEqual(exercises(doc.entries[1]).map(\.0), ["Squat"])
+        XCTAssertEqual(exercises(doc.entries[1]).map(\.0), ["Barbell Squat"])
         XCTAssertEqual(exercises(doc.entries[1])[0].1, [SetInput(weight: .number(225), reps: 5),
                                                          SetInput(weight: .number(102.5), reps: 5)])
 
@@ -168,7 +168,7 @@ final class CSVImportTests: XCTestCase {
         XCTAssertEqual(csv.log, """
         1/15/26
         Pull Day
-        Lat Pulldown (Cable)-100-10/110-8/
+        Cable Lat Pulldown-100-10/110-8/
         Barbell Row-135-8/
         Note: Good session, short rest
 
@@ -179,7 +179,7 @@ final class CSVImportTests: XCTestCase {
         """)
         let doc = parseDoc(csv.log)
         XCTAssertTrue(doc.flags.isEmpty, "\(doc.flags)")
-        XCTAssertEqual(exercises(doc.entries[0]).map(\.0), ["Lat Pulldown", "Barbell Row"])
+        XCTAssertEqual(exercises(doc.entries[0]).map(\.0), ["Cable Lat Pulldown", "Barbell Row"])
         XCTAssertEqual(exercises(doc.entries[0])[0].1, [SetInput(weight: .number(100), reps: 10),
                                                         SetInput(weight: .number(110), reps: 8)],
                        "the warm-up set is left out")
@@ -263,9 +263,9 @@ final class CSVImportTests: XCTestCase {
     }
 
     func testWorkoutNamedLikeItsExerciseStillCountsForHistory() throws {
-        let text = "Date,Workout Name,Exercise Name,Weight,Reps\n2026-01-01,Squat,Squat (Barbell),200,5\n2026-01-08,Squat,Squat (Barbell),205,5\n"
+        let text = "Date,Workout Name,Exercise Name,Weight,Reps\n2026-01-01,Squat,Squat,200,5\n2026-01-08,Squat,Squat,205,5\n"
         let csv = try XCTUnwrap(convertCSV(text, units: "lb"))
-        XCTAssertEqual(csv.log, "1/1/26\nSquat day\nSquat (Barbell)-200-5/\n\n1/8/26\nSquat day\nSquat (Barbell)-205-5/\n")
+        XCTAssertEqual(csv.log, "1/1/26\nSquat day\nSquat-200-5/\n\n1/8/26\nSquat day\nSquat-205-5/\n")
         let doc = parseDoc(csv.log)
         XCTAssertEqual(sessionsOf(doc, "squat", doc.entries.count, defaultSettings.aliases, true).count, 2)
     }
@@ -280,5 +280,19 @@ final class CSVImportTests: XCTestCase {
         let csv = try XCTUnwrap(convertCSV("Date,Exercise,Weight,Reps\n", units: "lb"))
         XCTAssertEqual(csv.workouts, 0)
         XCTAssertEqual(csv.log, "")
+    }
+
+    func testEquipmentVariantsStaySeparateExercises() {
+        XCTAssertEqual(csvExerciseName("Bench Press (Barbell)"), "Barbell Bench Press")
+        XCTAssertEqual(csvExerciseName("Bench Press (Dumbbell)"), "Dumbbell Bench Press")
+        XCTAssertEqual(csvExerciseName("Pull Up (Weighted)"), "Weighted Pull Up")
+        XCTAssertEqual(csvExerciseName("Pull Up (Bodyweight)"), "Pull Up")
+        XCTAssertEqual(csvExerciseName("Lat Pulldown (Wide Grip)"), "Lat Pulldown Wide Grip")
+        XCTAssertEqual(csvExerciseName("Row (Smith Machine)"), "Smith Machine Row")
+        let text = "Date,Workout Name,Exercise Name,Weight,Reps\n"
+            + "2026-01-01,Push,Bench Press (Barbell),225,5\n2026-01-01,Push,Bench Press (Dumbbell),80,8\n"
+        let doc = parseDoc(convertCSV(text, units: "lb")!.log)
+        XCTAssertEqual(exerciseList(doc, defaultSettings.aliases).map(\.name).sorted(),
+                       ["Barbell Bench Press", "Dumbbell Bench Press"])
     }
 }
