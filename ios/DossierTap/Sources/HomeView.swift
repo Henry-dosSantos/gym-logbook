@@ -153,7 +153,7 @@ private struct PlanCard: View {
     let items: [PlanItem]
     let units: String
 
-    private let shown = 6
+    private let shown = AppModel.planShown
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.group) {
@@ -181,8 +181,8 @@ private struct PlanCard: View {
                             .font(.body.weight(.semibold))
                             .lineLimit(1)
                         Spacer(minLength: 8)
-                        if let set = item.set {
-                            Text(Format.set(set, units: units))
+                        if let set = item.set, let weight = Format.weight(set, units: units) {
+                            Text(weight)
                                 .font(.body)
                                 .monospacedDigit()
                                 .lineLimit(1)
@@ -347,6 +347,15 @@ enum Format {
         case nil: return reps
         case .max: return "Max for \(reps)"
         case let .number(n): return "\(jsNumber(n)) \(units)\(s.pair ? " each" : "") for \(reps)"
+        }
+    }
+
+    /// Only the weight a set starts at, for Home: "185 lb", "35 lb each" for a pair, "Max"; nil for bodyweight.
+    static func weight(_ s: SetInput, units: String = "lb") -> String? {
+        switch s.weight {
+        case nil: return nil
+        case .max: return "Max"
+        case let .number(n): return "\(jsNumber(n)) \(units)\(s.pair ? " each" : "")"
         }
     }
 

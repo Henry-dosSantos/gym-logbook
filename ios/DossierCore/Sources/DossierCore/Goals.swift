@@ -77,8 +77,11 @@ public func progressPoints(_ doc: Doc, _ settings: Settings, _ key: String, _ no
                            calendar: Calendar = .current) -> [ProgressPoint] {
     let sessions = sessionsOf(doc, key, doc.entries.count, settings.aliases, true)
     guard !sessions.isEmpty else { return [] }
-    let dates = entryDates(doc, now, calendar: calendar)
-    let label = dayFormatter(calendar)
+    return progressPoints(sessions, entryDates(doc, now, calendar: calendar), dayFormatter(calendar))
+}
+
+/// The same from sessions, dates and a formatter worked out once (`progressList` does it for every exercise).
+private func progressPoints(_ sessions: [Session], _ dates: [Date], _ label: DateFormatter) -> [ProgressPoint] {
     var all: [(point: ProgressPoint, plain: Bool)] = []
     for s in sessions {
         guard let best = bestEstimate(s.sets), dates.indices.contains(s.entry.index) else { continue }
@@ -171,9 +174,12 @@ public struct ExerciseProgress: Equatable, Sendable {
 /// Every exercise with at least one session, most sessions first.
 public func progressList(_ doc: Doc, _ settings: Settings, _ now: Date,
                          calendar: Calendar = .current) -> [ExerciseProgress] {
-    exerciseList(doc, settings.aliases).map { ex in
-        let points = progressPoints(doc, settings, ex.key, now, calendar: calendar)
-        let last = sessionsOf(doc, ex.key, doc.entries.count, settings.aliases, true).last
+    let dates = entryDates(doc, now, calendar: calendar)
+    let label = dayFormatter(calendar)
+    return exerciseList(doc, settings.aliases).map { ex in
+        let sessions = sessionsOf(doc, ex.key, doc.entries.count, settings.aliases, true)
+        let points = progressPoints(sessions, dates, label)
+        let last = sessions.last
         return ExerciseProgress(key: ex.key, name: ex.name, latest: points.last,
                                 spark: points.suffix(12).map(\.oneRm), latestSets: setInputs(last?.sets ?? []))
     }

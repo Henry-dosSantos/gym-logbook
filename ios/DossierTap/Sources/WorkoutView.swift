@@ -197,8 +197,23 @@ struct WorkoutView: View {
                     .font(.headline)
                     .contentTransition(.numericText(value: Double(model.currentSets.count)))
                     .animation(Theme.spring, value: model.currentSets.count)
+                if let cue = model.cueText {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Image(systemName: "quote.opening")
+                        Text(cue)
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(Theme.text)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .id(cue)
+                    .transition(.opacity.combined(with: .move(edge: .trailing)))
+                    .padding(.top, 4)
+                }
             }
         }
+        .animation(Theme.spring, value: model.cueText)
     }
 
     /// "Set 2 of 3", or "3 sets done" once there are as many as last time.

@@ -3,7 +3,7 @@
 The App Store version of Dossier, rebuilt around buttons instead of typing. `ios/Dossier` (the text editor) is the
 untouched original it was copied from.
 
-> **Status:** the logic in `ios/DossierCore` is compiled and tested (171 tests, Swift 6.1 on Linux). The SwiftUI
+> **Status:** the logic in `ios/DossierCore` is compiled and tested (Swift 6.1 on Linux). The SwiftUI
 > app in `Sources/` is syntax-checked and its model type-checks against the core, but it has **never been built
 > against the iOS SDK**: there was no Mac. Expect a short round of compile fixes in Xcode.
 
@@ -28,7 +28,7 @@ Settings is the one gear button on Home.
 
 **Home.** Top to bottom: the weekday as a large title; a row of day capsules (the predicted day first and selected,
 the other days, then "+" for a new day; selecting only selects); the plan card (the selected day, how many exercises,
-and the first set of each, as the app predicts it with the chosen effort and place; a Gym / Apartment capsule on the
+and the weight each starts at, as the app predicts it with the chosen effort and place, no reps ("185 lb", "35 lb each", "Max", nothing for bodyweight); a Gym / Apartment capsule on the
 card switches place and the plan re-flows); a Full / Maintain / Light segmented picker (with the reason when the
 app chose for you); and, pinned at the bottom, the one big Start button. After Finish the same screen shows a summary
 card and a glass "Keep going".
@@ -113,8 +113,20 @@ or edit a goal) and the last three sessions as set tables.
 right, then a row per set (number in a circle, weight, reps, a star on the session's best estimated 1RM). Used for
 Recent on the Progress detail and for the workout's sets so far.
 
-**Settings**: progression (reps to move up, weight to add), lb/kg label, export, copy, paste in a log, view the
-raw log.
+**Settings**: progression (reps to move up, weight to add), lb/kg label, Form cues, export, copy, Import log, view
+the raw log.
+
+**First launch.** With an empty log and nothing marked done, a full-screen welcome comes before Home: "Dossier",
+"Log a workout in a few taps.", a 60 pt "Get started" (Home on an empty log) and a small glass "I have a Dossier log".
+That opens `ImportFlow`, also used by Settings > Log > Import log (as a sheet): a native `PasteButton` (no paste
+permission prompt) and "Choose a file" (`.fileImporter`, plain text and .md). The text is decoded (UTF-8, then
+UTF-16, then Latin 1), a BOM is dropped and line endings become `\n` (`cleanImportedText`, `normalizeImportedText`),
+then a preview card shows the workout count, date range, exercise count and the three most-done exercises
+(`summarize`). "Import" replaces the log, asking first ("Replace your log?") when it already has workouts. A log that
+already has workouts counts as onboarded, so existing users never see the welcome (`Prefs.onboarded`).
+
+**Form cues.** Under "Set 2 of 3" the workout shows one line of technique for the exercise (`cue(for:)`, a static
+table), when the name matches. Settings > Workout > Form cues turns it off (`Prefs.showCues`).
 
 ## Design
 
@@ -161,6 +173,7 @@ Black and white only, Dark Mode only (like Apple's Fitness app). SF Pro Rounded 
 | `ExercisePicker.swift`  | Choose or add an exercise                                               |
 | `ProgressScreen.swift`  | Trends and per-exercise charts (Swift Charts)                           |
 | `SettingsScreen.swift`  | Settings and the log                                                    |
+| `ImportFlow.swift`      | Welcome screen and the paste / file / preview import flow               |
 | `SummarySheet.swift`    | After Finish                                                            |
 | `Theme.swift`           | Colours (and the one green), radii, springs, button styles, `.fluid` press style, press haptics |
 | `RestTimer.swift`       | Rest ring, big timer sheet, clock format                                |
@@ -171,6 +184,25 @@ Black and white only, Dark Mode only (like Apple's Fitness app). SF Pro Rounded 
 The logic lives in `ios/DossierCore/Sources/DossierCore/Workout.swift` with tests in `WorkoutTests.swift`:
 `todayState`, `dayChoices`, `upNext`, `prefill`, `targetSets`, `weightStep`, `newBests`, `effortOf`, `missedBadly`,
 `daysOff`, `startingEffort`, and the edits `startDay`, `logSet`, `undoSet`, `setDay`, `setEffort`.
+
+## Lightweight
+
+No third-party dependencies, no network, no analytics; every asset is an SF Symbol or a system font. Storage is two
+small files.
+
+One tap that changes the log re-parses the text once (`AppModel.apply`) and works out each derived value once
+(`refreshAll`); taps that do not change the text (steppers, picking an exercise) do not parse. The core caches
+per-`Doc` results (sessions per exercise, spellings), so a tap's questions share one pass over the log.
+`PerformanceTests` times it on a synthetic 3-year log (624 workouts, 127 KB, 5100 lines); run
+`swift test -c release --filter PerformanceTests`. Measured on a Linux x86 container (a phone differs):
+
+| One tap (parse + everything)   | Before | After |
+| ------------------------------ | ------ | ----- |
+| Release                        | 205 ms | 39 ms (parse 33 ms) |
+| Debug                          | 271 ms | 142 ms |
+| Progress tab, `progressList`   | 54 ms  | 8 ms (release) |
+
+The remaining cost is the parser; a log tap is about 2.5 frames, the rest of a tap is under 7 ms.
 
 ## Before the App Store
 

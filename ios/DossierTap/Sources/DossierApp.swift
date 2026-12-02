@@ -26,13 +26,19 @@ struct RootView: View {
 
     var body: some View {
         ZStack {
-            TabView {
-                Tab("Today", systemImage: "figure.strengthtraining.traditional") {
-                    today
+            if model.showWelcome {
+                WelcomeView()
+                    .transition(.opacity)
+            } else {
+                TabView {
+                    Tab("Today", systemImage: "figure.strengthtraining.traditional") {
+                        today
+                    }
+                    Tab("Progress", systemImage: "chart.line.uptrend.xyaxis") {
+                        ProgressScreen()
+                    }
                 }
-                Tab("Progress", systemImage: "chart.line.uptrend.xyaxis") {
-                    ProgressScreen()
-                }
+                .transition(.opacity)
             }
 
             if showIntro {
@@ -41,6 +47,7 @@ struct RootView: View {
                     .allowsHitTesting(false)
             }
         }
+        .animation(Theme.spring, value: model.showWelcome)
         // The rest's end as a local notification, so it still buzzes with the screen off.
         .onChange(of: model.restEnds) { _, end in
             if let end, end.timeIntervalSinceNow > 1 {

@@ -28,6 +28,10 @@ struct Prefs: Codable, Equatable {
     /// Rest timer: off by default.
     var restTimer = false
     var restSeconds = 120
+    /// The welcome screen has been dealt with (started fresh or imported), or the log already had workouts.
+    var onboarded = false
+    /// Show a one-line form cue under "Set 2 of 3".
+    var showCues = true
 
     init() {}
 
@@ -51,11 +55,13 @@ struct Prefs: Codable, Equatable {
         customSplit = try c.decodeIfPresent([String].self, forKey: .customSplit) ?? []
         restTimer = try c.decodeIfPresent(Bool.self, forKey: .restTimer) ?? false
         restSeconds = try c.decodeIfPresent(Int.self, forKey: .restSeconds) ?? 120
+        onboarded = try c.decodeIfPresent(Bool.self, forKey: .onboarded) ?? false
+        showCues = try c.decodeIfPresent(Bool.self, forKey: .showCues) ?? true
     }
 
     private enum CodingKeys: String, CodingKey {
         case finished, units, effort, lightPromptDismissed, sportName, sportDays, sportEffort, apartmentDate, apartmentUnavailable
-        case split, customSplit, restTimer, restSeconds
+        case split, customSplit, restTimer, restSeconds, onboarded, showCues
     }
 
     private enum LegacyKeys: String, CodingKey {
@@ -85,6 +91,12 @@ final class AppModel: ObservableObject {
     @Published private(set) var next: [String] = []
     @Published private(set) var last: LastTime?
     @Published private(set) var target = 3
+    /// Worked out together with `today` after each change, so views read them without scanning the log again.
+    @Published private(set) var todayEffort: Effort = .full
+    @Published private(set) var apartment = false
+    @Published private(set) var note: String?
+    /// The form cue for `current`, or nil (no match, or cues are off).
+    @Published private(set) var cueText: String?
 
     /// The exercise on screen, and the set the buttons are building.
     @Published private(set) var current: String?
@@ -112,6 +124,10 @@ final class AppModel: ObservableObject {
     private var suggested: SetInput?
 
     private(set) var doc: Doc
+    /// Home's plan per day key, until something it depends on changes.
+    private var planCache: [String: [PlanItem]] = [:]
+    /// How many plan rows get a starting weight (Home shows this many).
+    static let planShown = 6
     private let store: TextStore?
     private var saveTask: Task<Void, Never>?
 
@@ -129,6 +145,8 @@ final class AppModel: ObservableObject {
            let saved = try? JSONDecoder().decode(Prefs.self, from: data) {
             prefs = saved
         }
+        // A log that already has workouts means the welcome screen has nothing to offer.
+        if !text.isEmpty { prefs.onboarded = true }
         self.text = text
         self.settings = settings
         self.prefs = prefs
@@ -147,8 +165,8 @@ final class AppModel: ObservableObject {
     /// Today's workout is underway (started and not finished).
     var inWorkout: Bool { today.started && prefs.finished != today.date }
 
-    /// Today's effort once the day is started, as written in the log.
-    var todayEffort: Effort { todayEntry(doc, now).map(effortOf) ?? .full }
+    /// First launch with nothing to show yet: the welcome screen.
+    var showWelcome: Bool { !prefs.onboarded }
 
     var currentSets: [SetInput] {
         guard let current else { return [] }
@@ -159,18 +177,9 @@ final class AppModel: ObservableObject {
     /// Enough sets of the current exercise for today (as many as last time).
     var currentDone: Bool { current != nil && currentSets.count >= target }
 
-    /// Today's note, kept in the log as a "Note: ..." line.
-    var note: String? { workoutNote(doc, now) }
-
     func saveNote(_ new: String) { apply(setWorkoutNote(text, new, now)) }
 
     var allNames: [String] { allExercises(doc, settings) }
-
-    /// Apartment mode: today's tag once the day is started, else the switch on Home (only valid on the day it was set).
-    var apartment: Bool {
-        if let entry = todayEntry(doc, now) { return tagsOf(entry).apartment }
-        return prefs.apartmentDate == today.date
-    }
 
     /// Exercise keys the apartment gym cannot do.
     var unavailable: Set<String> { Set(prefs.apartmentUnavailable) }
@@ -201,11 +210,16 @@ final class AppModel: ObservableObject {
     /// The "reads your mind" preview for Home: the exercises of `day` in order, each with the set it would start
     /// with at the effort and apartment setting picked now.
     func plan(for day: DayChoice) -> [PlanItem] {
-        upNext(doc, settings, now, dayKey: day.key, apartment: apartment, unavailable: unavailable, limit: 50)
-            .map { name in
-                PlanItem(name: name, set: prefill(doc, settings, name, today: [], now, effort: effort,
-                                                  apartment: apartment))
-            }
+        if let hit = planCache[day.key] { return hit }
+        let now = self.now
+        let names = upNext(doc, settings, now, dayKey: day.key, apartment: apartment, unavailable: unavailable, limit: 50)
+        // Only the rows Home shows get a set; the rest are just counted.
+        let items = names.enumerated().map { i, name in
+            PlanItem(name: name, set: i < Self.planShown
+                ? prefill(doc, settings, name, today: [], now, effort: effort, apartment: apartment) : nil)
+        }
+        planCache[day.key] = items
+        return items
     }
 
     func start(_ day: String) {
@@ -219,7 +233,7 @@ final class AppModel: ObservableObject {
     func chooseEffort(_ new: Effort) {
         effort = new
         effortReason = nil
-        setPrefs { $0.effort = new }
+        setPrefs { $0.effort = new }  // also drops the cached plan
     }
 
     /// Switches today's effort mid-workout and fills the current set again to match.
@@ -245,8 +259,7 @@ final class AppModel: ObservableObject {
             if let current { draft = fill(current) }
         } else {
             setPrefs { $0.apartmentDate = on ? today.date : nil }
-            refresh()
-            refreshCurrent()
+            refreshAll()
         }
     }
 
@@ -257,8 +270,7 @@ final class AppModel: ObservableObject {
             $0.apartmentUnavailable.removeAll { $0 == k }
             if unavailable { $0.apartmentUnavailable.append(k) }
         }
-        refresh()
-        refreshCurrent()
+        refreshAll()
     }
 
     func setSportName(_ name: String) {
@@ -292,6 +304,14 @@ final class AppModel: ObservableObject {
     }
 
     func setRestSeconds(_ seconds: Int) { setPrefs { $0.restSeconds = seconds } }
+
+    func setShowCues(_ on: Bool) {
+        setPrefs { $0.showCues = on }
+        cueText = on ? current.flatMap { cue(for: $0) } : nil
+    }
+
+    /// "Get started": the welcome screen is done and Home opens on an empty log.
+    func completeOnboarding() { setPrefs { $0.onboarded = true } }
 
     // MARK: Rest timer
 
@@ -416,15 +436,15 @@ final class AppModel: ObservableObject {
     func updateSettings(_ new: Settings) {
         settings = new
         if let data = try? JSONEncoder().encode(new) { try? store?.saveData("settings", data) }
-        refresh()
-        refreshCurrent()
+        refreshAll()
     }
 
     func setUnits(_ units: String) { setPrefs { $0.units = units } }
 
-    /// Replaces the whole log (Paste in Settings).
+    /// Replaces the whole log (an import, from the welcome screen or Settings).
     func replaceLog(_ new: String) {
-        apply(new.replacingOccurrences(of: "\r\n", with: "\n"))
+        apply(normalizeImportedText(new))
+        setPrefs { $0.onboarded = true }
         pickCurrent()
     }
 
@@ -445,6 +465,7 @@ final class AppModel: ObservableObject {
                                       bjjEffort: prefs.sportEffort, sportName: prefs.sportName)
         effort = starting.effort
         effortReason = starting.reason
+        planCache.removeAll()
     }
 
     /// The next set for `name` at today's effort, remembered as the suggestion.
@@ -460,33 +481,55 @@ final class AppModel: ObservableObject {
     private func apply(_ new: String) {
         guard new != text else { return }
         text = new
-        doc = parseDoc(new)
-        refresh()
-        refreshCurrent()
+        doc = parseDoc(new)  // the one parse of a tap
+        refreshAll()
         scheduleSave()
     }
 
+    /// Everything derived from the log, each value once: today, the day flags, the day choices, up next, and the
+    /// values for the current exercise.
+    private func refreshAll() {
+        refresh()
+        refreshCurrentValues(now)
+    }
+
+    /// Today, its flags, the day choices and up next.
     private func refresh() {
+        let now = self.now
+        planCache.removeAll()
         today = todayState(doc, settings, now)
+        let entry = todayEntry(doc, now)
+        let tags = entry.map(tagsOf)
+        todayEffort = tags?.effort ?? .full
+        apartment = tags?.apartment ?? (prefs.apartmentDate == today.date)
+        note = workoutNote(doc, now)
         choices = dayChoices(doc, split: splitDays)
-        refreshNext()
+        next = nextUp(now)
     }
 
-    private func refreshNext() {
-        next = upNext(doc, settings, now, current: current, dayKey: today.started ? nil : choices.first?.key,
-                      apartment: apartment, unavailable: unavailable)
+    private func nextUp(_ now: Date) -> [String] {
+        upNext(doc, settings, now, current: current, dayKey: today.started ? nil : choices.first?.key,
+               apartment: apartment, unavailable: unavailable)
     }
 
+    /// After the exercise on screen changed: up next and the values for it.
     private func refreshCurrent() {
-        refreshNext()
+        let now = self.now
+        next = nextUp(now)
+        refreshCurrentValues(now)
+    }
+
+    private func refreshCurrentValues(_ now: Date) {
         guard let current else {
             last = nil
             target = 3
+            cueText = nil
             return
         }
         last = lastTime(doc, settings, current, now, apartment: apartment)
         target = targetSets(doc, settings, current, now, effort: todayEffort, apartment: apartment)
         step = weightStep(doc, settings, current)
+        cueText = prefs.showCues ? cue(for: current) : nil
     }
 
     /// The exercise to show on opening: the last one touched today if it still needs sets, else the next one.
@@ -504,6 +547,7 @@ final class AppModel: ObservableObject {
 
     private func setPrefs(_ change: (inout Prefs) -> Void) {
         change(&prefs)
+        planCache.removeAll()
         if let data = try? JSONEncoder().encode(prefs) { try? store?.saveData("prefs", data) }
     }
 

@@ -6,7 +6,7 @@ import UIKit
 struct SettingsScreen: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
-    @State private var pasted: String?
+    @State private var importing = false
     @State private var copied = false
     @State private var copiedForAI = false
     @State private var exportText = ""
@@ -47,6 +47,13 @@ struct SettingsScreen: View {
                 splitSections
                 restSection
 
+                Section("Workout") {
+                    Toggle("Form cues", isOn: Binding(
+                        get: { model.prefs.showCues },
+                        set: { model.setShowCues($0) }
+                    ))
+                }
+
                 Section {
                     ShareLink(item: model.text, preview: SharePreview("Dossier log")) {
                         Label("Export log", systemImage: "square.and.arrow.up")
@@ -57,9 +64,10 @@ struct SettingsScreen: View {
                     } label: {
                         Label(copied ? "Copied" : "Copy log", systemImage: copied ? "checkmark" : "doc.on.doc")
                     }
-                    PasteButton(payloadType: String.self) { strings in
-                        let text = strings.joined(separator: "\n")
-                        Task { @MainActor in pasted = text }
+                    Button {
+                        importing = true
+                    } label: {
+                        Label("Import log", systemImage: "square.and.arrow.down")
                     }
                     NavigationLink {
                         LogText(text: model.text)
@@ -89,18 +97,9 @@ struct SettingsScreen: View {
                     Button("Close", systemImage: "xmark") { dismiss() }
                 }
             }
-            .confirmationDialog(
-                "Replace your log with the pasted text?",
-                isPresented: Binding(get: { pasted != nil }, set: { if !$0 { pasted = nil } }),
-                titleVisibility: .visible
-            ) {
-                Button("Replace log", role: .destructive) {
-                    if let pasted { model.replaceLog(pasted) }
-                    pasted = nil
-                }
-                Button("Cancel", role: .cancel) { pasted = nil }
-            } message: {
-                Text("Export your current log first if you want to keep it.")
+            .sheet(isPresented: $importing) {
+                ImportFlow(onCancel: { importing = false }, onImported: { importing = false })
+                    .environmentObject(model)
             }
             .sensoryFeedback(.success, trigger: copied)
             .sensoryFeedback(.success, trigger: copiedForAI)

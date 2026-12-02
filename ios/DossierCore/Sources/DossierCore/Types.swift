@@ -154,6 +154,9 @@ public struct Doc {
     public let entries: [Entry]
     public let year: Int?
     public let flags: [LintFlag]
+    /// What has been worked out from this text already (sessions per exercise, spellings), so the many questions one
+    /// tap asks of the same Doc share one pass over the log.
+    let cache = DocCache()
     /// UTF-16 length of the text.
     public var length: Int { lines[lines.count - 1].to }
 }
