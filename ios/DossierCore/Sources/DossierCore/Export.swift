@@ -185,7 +185,11 @@ public func readableExport(_ doc: Doc, _ settings: Settings, _ now: Date, units:
                 if i + 1 < entry.lines.count, entry.lines[i + 1].kind == .exercise, entry.lines[i + 1].inherited {
                     continue
                 }
-                let text = line.text.trimmingCharacters(in: .whitespaces)
+                var text = line.text.trimmingCharacters(in: .whitespaces)
+                // The app writes its workout note as "Note: …"; drop that so the export doesn't say it twice.
+                if text.lowercased().hasPrefix("note:") {
+                    text = String(text.dropFirst(5)).trimmingCharacters(in: .whitespaces)
+                }
                 if !text.isEmpty { notes.append(text) }
             default:
                 break

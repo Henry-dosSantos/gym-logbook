@@ -113,4 +113,11 @@ final class ExportTextTests: XCTestCase {
         XCTAssertEqual(readableExport(parseDoc(""), s, now),
                        "# Training log\n\nExported Mon, Jan 5, 2026 · weights in lb\n\nNo workouts yet.\n")
     }
+
+    func testAppWrittenNoteIsNotDoubled() {
+        let text = "12/1\nPush\nBench-200-5/\nNote: Slower negatives\n"
+        let out = readableExport(parseDoc(text), defaultSettings, local(2026, 12, 2))
+        XCTAssertTrue(out.contains("- Note: Slower negatives\n"), out)
+        XCTAssertFalse(out.contains("Note: Note:"), out)
+    }
 }
