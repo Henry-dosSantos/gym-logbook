@@ -27,9 +27,16 @@ struct WorkoutView: View {
             }
             .scrollBounceBehavior(.basedOnSize)
 
-            actions
-                .padding(.horizontal, 20)
-                .padding(.bottom, 8)
+            VStack(spacing: 10) {
+                if model.showLightPrompt {
+                    lightPrompt
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+                actions
+            }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 8)
+            .animation(Theme.spring, value: model.showLightPrompt)
         }
         .sheet(isPresented: $picking) {
             ExercisePicker()
@@ -51,6 +58,10 @@ struct WorkoutView: View {
             new > old ? SensoryFeedback.success : SensoryFeedback.impact(weight: .light)
         }
         .sensoryFeedback(.selection, trigger: model.current)
+        .sensoryFeedback(.impact(weight: .light), trigger: picking) { _, new in new }
+        .sensoryFeedback(.impact(weight: .light), trigger: wheel) { _, new in new != nil }
+        // A gentle tap when the "Tough day?" banner springs in.
+        .sensoryFeedback(.impact(weight: .light), trigger: model.showLightPrompt) { _, new in new }
     }
 
     // MARK: Header
@@ -58,16 +69,32 @@ struct WorkoutView: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 10) {
-                Button {
-                    newDay = model.today.day ?? ""
-                    renaming = true
+                Menu {
+                    ForEach(Effort.allCases, id: \.self) { effort in
+                        Button {
+                            withAnimation(Theme.spring) { model.changeEffort(effort) }
+                        } label: {
+                            if model.todayEffort == effort {
+                                Label(effort.title, systemImage: "checkmark")
+                            } else {
+                                Text(effort.title)
+                            }
+                        }
+                    }
+                    Divider()
+                    Button("Rename day", systemImage: "pencil") {
+                        newDay = model.today.day ?? ""
+                        renaming = true
+                    }
                 } label: {
-                    Text((model.today.day ?? "Workout").uppercased())
+                    Text(dayLabel)
                         .font(.footnote.weight(.bold))
                         .tracking(1.2)
                         .foregroundStyle(.secondary)
+                        .contentTransition(.interpolate)
+                        .animation(Theme.spring, value: dayLabel)
                 }
-                .buttonStyle(.plain)
+                .accessibilityLabel("Day and effort")
 
                 if let at = model.lastSetAt {
                     Text(at, style: .timer)
@@ -99,6 +126,36 @@ struct WorkoutView: View {
             .accessibilityHint("Choose another exercise")
         }
         .padding(.top, 4)
+    }
+
+    /// "PUSH", or "PUSH · LIGHT" on an easier day.
+    private var dayLabel: String {
+        let day = (model.today.day ?? "Workout").uppercased()
+        let effort = model.todayEffort
+        return effort == .full ? day : day + " · " + effort.title.uppercased()
+    }
+
+    /// Offered after a set falls well short on a full day: switch the rest of the day to Light.
+    private var lightPrompt: some View {
+        HStack(spacing: 12) {
+            Text("Tough day?")
+                .font(.system(size: 17, weight: .semibold, design: .rounded))
+                .padding(.leading, 10)
+            Spacer(minLength: 8)
+            Button("Go light") {
+                withAnimation(Theme.spring) { model.acceptLight() }
+            }
+            .buttonStyle(PrimaryButtonStyle(height: 44, fullWidth: false, fontSize: 16))
+            Button {
+                withAnimation(Theme.spring) { model.dismissLightPrompt() }
+            } label: {
+                Image(systemName: "xmark")
+            }
+            .buttonStyle(GlassCircleStyle(size: 44))
+            .accessibilityLabel("Dismiss")
+        }
+        .padding(8)
+        .glassEffect(.regular, in: Theme.squircle)
     }
 
     @ViewBuilder
@@ -259,6 +316,12 @@ struct WorkoutView: View {
                         Text("Log set")
                     }
                     .buttonStyle(.primary)
+                    // A brief settle after each logged set: dips to 0.97, springs back to 1.
+                    .phaseAnimator([false, true], trigger: model.today.setCount) { content, dipped in
+                        content.scaleEffect(dipped ? 0.97 : 1)
+                    } animation: { dipped in
+                        dipped ? .easeOut(duration: 0.08) : .spring(duration: 0.35, bounce: 0.5)
+                    }
                     .transition(.blurReplace)
 
                     if let nextName {
@@ -340,7 +403,8 @@ struct ValueTile: View {
         Button(action: action) {
             Image(systemName: symbol)
         }
-        .buttonStyle(GlassSquircleStyle(height: 58, radius: Theme.radiusSmall + 6))
+        // No press haptic: the draft's selection tick already fires once per value, and holding repeats it.
+        .buttonStyle(GlassSquircleStyle(height: 58, radius: Theme.radiusSmall + 6, haptic: nil))
         .buttonRepeatBehavior(.enabled)
         .accessibilityLabel(symbol == "plus" ? "More" : "Less")
     }

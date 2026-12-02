@@ -51,19 +51,23 @@ struct HomeView: View {
                 VStack(spacing: 6) {
                     Text(first.name)
                         .font(Theme.number(46))
+                    // "Light · Last Nov 26": the mode first, for anything but a full day.
+                    let mode = model.effort == .full ? "" : model.effort.title + " · "
                     if let last = first.last {
-                        Text("Last \(Format.date(last)) · \(first.exerciseCount) exercises")
+                        Text("\(mode)Last \(Format.date(last)) · \(first.exerciseCount) exercises")
                             .font(.subheadline.weight(.medium))
                             .opacity(0.6)
                     } else {
-                        Text("Tap to start")
+                        Text("\(mode)Tap to start")
                             .font(.subheadline.weight(.medium))
                             .opacity(0.6)
                     }
                 }
             }
             .buttonStyle(PrimaryButtonStyle(height: 168))
-            .sensoryFeedback(.impact(weight: .medium), trigger: model.today.started)
+
+            EffortPicker()
+                .padding(.top, 14)
 
             GlassEffectContainer(spacing: 10) {
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)],
@@ -84,6 +88,77 @@ struct HomeView: View {
             }
             .padding(.top, 10)
         }
+    }
+}
+
+extension Effort {
+    var title: String {
+        switch self {
+        case .full: return "Full"
+        case .maintain: return "Maintain"
+        case .light: return "Light"
+        }
+    }
+
+    /// One line under the picker saying what the mode does.
+    var caption: String {
+        switch self {
+        case .full: return "Adds weight when you've earned it"
+        case .maintain: return "Same weights, one fewer set"
+        case .light: return "About 85%, one fewer set"
+        }
+    }
+}
+
+/// Full / Maintain / Light: three equal glass segments with a highlight that slides to the chosen one.
+private struct EffortPicker: View {
+    @EnvironmentObject private var model: AppModel
+    @Namespace private var highlight
+
+    var body: some View {
+        VStack(spacing: 10) {
+            GlassEffectContainer(spacing: 0) {
+                HStack(spacing: 0) {
+                    ForEach(Effort.allCases, id: \.self) { effort in
+                        segment(effort)
+                    }
+                }
+                .padding(4)
+                .glassEffect(.regular, in: Theme.squircle)
+            }
+            Text(model.effortReason ?? model.effort.caption)
+                .font(.footnote.weight(.medium))
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
+                .id(model.effortReason ?? model.effort.caption)
+                .transition(.opacity)
+        }
+        .animation(Theme.spring, value: model.effort)
+        .sensoryFeedback(.selection, trigger: model.effort)
+    }
+
+    private func segment(_ effort: Effort) -> some View {
+        let selected = model.effort == effort
+        let shape = RoundedRectangle(cornerRadius: Theme.radius - 4, style: .continuous)
+        return Button {
+            withAnimation(Theme.spring) { model.chooseEffort(effort) }
+        } label: {
+            Text(effort.title)
+                .font(.system(size: 16, weight: .semibold, design: .rounded))
+                .foregroundStyle(selected ? Theme.text : Color.secondary)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background {
+                    if selected {
+                        shape
+                            .fill(Theme.text.opacity(0.16))
+                            .matchedGeometryEffect(id: "highlight", in: highlight)
+                    }
+                }
+                .contentShape(shape)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
@@ -108,9 +183,20 @@ private struct FinishedCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Label("Done", systemImage: "checkmark.circle.fill")
-                .font(.headline)
-                .foregroundStyle(.secondary)
+            HStack(spacing: 8) {
+                // Matches the finish reward: a small green disc with a white check.
+                Circle()
+                    .fill(Theme.reward)
+                    .frame(width: 22, height: 22)
+                    .overlay {
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 11, weight: .heavy))
+                            .foregroundStyle(.white)
+                    }
+                Text("Done")
+                    .font(.headline)
+                    .foregroundStyle(.secondary)
+            }
             Text(model.today.day ?? "Workout")
                 .font(Theme.number(46))
             HStack(spacing: 28) {
@@ -145,13 +231,19 @@ private struct FinishedCard: View {
 struct Stat: View {
     let value: String
     let label: String
+    /// The number behind `value`, so digits roll in the right direction.
+    var number: Double?
+
+    private var transition: ContentTransition {
+        number.map { ContentTransition.numericText(value: $0) } ?? .numericText()
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(value)
                 .font(Theme.number(34))
                 .monospacedDigit()
-                .contentTransition(.numericText())
+                .contentTransition(transition)
             Text(label)
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(.secondary)

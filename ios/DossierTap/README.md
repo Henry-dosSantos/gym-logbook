@@ -3,7 +3,7 @@
 The App Store version of Dossier, rebuilt around buttons instead of typing. `ios/Dossier` (the text editor) is the
 untouched original it was copied from.
 
-> **Status:** the logic in `ios/DossierCore` is compiled and tested (116 tests, Swift 6.1 on Linux). The SwiftUI
+> **Status:** the logic in `ios/DossierCore` is compiled and tested (129 tests, Swift 6.1 on Linux). The SwiftUI
 > app in `Sources/` is syntax-checked and its model type-checks against the core, but it has **never been built
 > against the iOS SDK**: there was no Mac. Expect a short round of compile fixes in Xcode.
 
@@ -43,6 +43,32 @@ you did longest ago, else what usually follows your last day). The other days si
 - Tap the day name to rename the day. The timer next to it is rest since the last set.
 - Finish shows the summary and any new best (estimated 1RM above every earlier session).
 
+**Effort.** Home has a Full / Maintain / Light picker under the day button (remembered for next time):
+
+| Mode     | What changes                                                                                      |
+| -------- | ------------------------------------------------------------------------------------------------- |
+| Full     | Everything above, including progression                                                          |
+| Maintain | Set 1 repeats the reference weight (no progression); one fewer set                                |
+| Light    | Every set at about 85% of the reference, rounded to the step (never below one step); one fewer set |
+
+- It is written in the log as a note on the day line, `Push (light)` or `Push (maintain)`, which the parser already
+  ignores, so the day type and the push/pull/legs rotation are unchanged and the text still works in the web app.
+  Tap the day name in a workout to switch mode or rename the day.
+- **Reference session.** Predictions (weights, reps, set count, "Last ...") come from the last Full session of an
+  exercise, so a bad day never drags the next one down. Progression only sees Full sessions. With no Full session
+  yet, all sessions are used.
+- **Break rule.** After 14 or more days since the last entry the picker starts on Light, with "N days off. Easing
+  back in." under it.
+- **Missed reps** (any mode). If the set before fell 2 or more reps short of the reference's same set, the next
+  prefilled weight drops one step.
+- **"Tough day?"** On a Full day, a set at or above the suggested weight that comes in 3+ reps short (or at half the
+  reps or less) shows a banner with Go light and a dismiss button. Dismissing hides it for the rest of the day.
+
+**Finish.** The summary is a short reward, about 1.2 seconds: a green ring draws, fills and pops, a white check
+draws itself, then the title and counts roll in and each new best appears in turn. Reduce Motion shows the final
+state with a plain fade. The green (`Theme.reward`) is the one deliberate exception to black and white; it appears
+only here and on the small check on Home's finished card.
+
 **Progress** (Home, chart button): every exercise with a trend line; tap for a chart of weight, reps or 1RM and
 every session.
 
@@ -56,6 +82,19 @@ Black and white only, Dark Mode only (like Apple's Fitness app). SF Pro Rounded 
 main action is a solid white squircle. One spring for every change, numbers roll (`numericText`), haptics on
 every set, step and selection.
 
+### Haptics
+
+| Where                                              | Feel                                                     |
+| -------------------------------------------------- | -------------------------------------------------------- |
+| Primary buttons (Log set, day, Close)              | Medium impact on touch-down                              |
+| Glass buttons (Skip to, Undo, Other, banner)       | Light impact on touch-down                               |
+| + / − steppers                                     | None on press; one selection tick per value change       |
+| Toolbar buttons, exercise name, number tile        | Light impact when the sheet opens                        |
+| Effort picker, exercise switch, draft changes      | Selection tick                                           |
+| A set logged                                       | Success, after the press impact                          |
+| "Tough day?" banner                                | Light impact as it springs in                            |
+| Finish reward                                      | Three rising soft taps, success on the check, a tap per new best (`Haptics.swift`) |
+
 ## Files
 
 | File                    | What                                                                    |
@@ -67,12 +106,13 @@ every set, step and selection.
 | `ProgressScreen.swift`  | Trends and per-exercise charts (Swift Charts)                           |
 | `SettingsScreen.swift`  | Settings and the log                                                    |
 | `SummarySheet.swift`    | After Finish                                                            |
-| `Theme.swift`           | Colours, radii, springs, button styles                                  |
+| `Theme.swift`           | Colours (and the one green), radii, springs, button styles, press haptics |
+| `Haptics.swift`         | The finish reward's UIKit haptics                                       |
 | `IntroView.swift`       | The D intro, unchanged                                                  |
 
 The logic lives in `ios/DossierCore/Sources/DossierCore/Workout.swift` with tests in `WorkoutTests.swift`:
-`todayState`, `dayChoices`, `upNext`, `prefill`, `weightStep`, `newBests`, and the edits `startDay`, `logSet`,
-`undoSet`, `setDay`.
+`todayState`, `dayChoices`, `upNext`, `prefill`, `targetSets`, `weightStep`, `newBests`, `effortOf`, `missedBadly`,
+`daysOff`, `startingEffort`, and the edits `startDay`, `logSet`, `undoSet`, `setDay`, `setEffort`.
 
 ## Before the App Store
 

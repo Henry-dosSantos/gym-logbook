@@ -49,6 +49,8 @@ struct RootView: View {
                     .allowsHitTesting(false)
             }
         }
+        // The toolbar buttons are system-styled, so tick when one of them opens a sheet.
+        .sensoryFeedback(.impact(weight: .light), trigger: sheet) { _, new in new != nil }
         .sheet(item: $sheet) { which in
             Group {
                 switch which {

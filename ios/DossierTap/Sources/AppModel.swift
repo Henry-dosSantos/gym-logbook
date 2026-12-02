@@ -9,6 +9,25 @@ struct Prefs: Codable, Equatable {
     var finished: String?
     /// Label only: the log has no units.
     var units: String = "lb"
+    /// The effort last chosen on Home, offered again next time.
+    var effort: Effort = .full
+    /// The date ("12/2") the "Tough day?" prompt was dismissed, so it stays away for the rest of the day.
+    var lightPromptDismissed: String?
+
+    init() {}
+
+    /// Tolerant of older files: every key is optional, so a prefs file from before a key existed still loads.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        finished = try c.decodeIfPresent(String.self, forKey: .finished)
+        units = try c.decodeIfPresent(String.self, forKey: .units) ?? "lb"
+        effort = try c.decodeIfPresent(Effort.self, forKey: .effort) ?? .full
+        lightPromptDismissed = try c.decodeIfPresent(String.self, forKey: .lightPromptDismissed)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case finished, units, effort, lightPromptDismissed
+    }
 }
 
 /// Holds the log text (the source of truth, same format as the web app), and everything the screens show,
@@ -34,6 +53,14 @@ final class AppModel: ObservableObject {
     /// When the last set was logged, for the rest timer.
     @Published private(set) var lastSetAt: Date?
 
+    /// The effort picked on Home for the day about to start, and why it was chosen for you (a long break).
+    @Published private(set) var effort: Effort = .full
+    @Published private(set) var effortReason: String?
+    /// "Tough day?" is on screen: the last set fell well short of the suggestion on a full day.
+    @Published private(set) var showLightPrompt = false
+    /// The set the buttons were prefilled with, to compare with what was logged.
+    private var suggested: SetInput?
+
     private(set) var doc: Doc
     private let store: TextStore?
     private var saveTask: Task<Void, Never>?
@@ -57,6 +84,9 @@ final class AppModel: ObservableObject {
         self.prefs = prefs
         doc = parseDoc(text)
         today = todayState(doc, settings, Date())
+        let starting = startingEffort(doc, remembered: prefs.effort, Date())
+        effort = starting.effort
+        effortReason = starting.reason
         refresh()
         pickCurrent()
     }
@@ -65,6 +95,9 @@ final class AppModel: ObservableObject {
 
     /// Today's workout is underway (started and not finished).
     var inWorkout: Bool { today.started && prefs.finished != today.date }
+
+    /// Today's effort once the day is started, as written in the log.
+    var todayEffort: Effort { todayEntry(doc, now).map(effortOf) ?? .full }
 
     var currentSets: [SetInput] {
         guard let current else { return [] }
@@ -80,22 +113,46 @@ final class AppModel: ObservableObject {
     // MARK: Actions
 
     func start(_ day: String) {
-        apply(startDay(text, day, now))
+        apply(startDay(text, day, now, effort: effort))
         setPrefs { $0.finished = nil }
         pickCurrent()
     }
 
+    /// The effort picked on Home: remembered for next time, and no longer "chosen for you".
+    func chooseEffort(_ new: Effort) {
+        effort = new
+        effortReason = nil
+        setPrefs { $0.effort = new }
+    }
+
+    /// Switches today's effort mid-workout and fills the current set again to match.
+    func changeEffort(_ new: Effort) {
+        apply(setEffort(text, new, now))
+        showLightPrompt = false
+        if let current { draft = fill(current) }
+    }
+
+    func acceptLight() { changeEffort(.light) }
+
+    func dismissLightPrompt() {
+        showLightPrompt = false
+        setPrefs { $0.lightPromptDismissed = today.date }
+    }
+
     func select(_ name: String) {
         current = name
+        showLightPrompt = false
         refreshCurrent()
-        draft = prefill(doc, settings, name, today: currentSets, now)
+        draft = fill(name)
     }
 
     func logDraft() {
         guard let current else { return }
+        let missed = todayEffort == .full && suggested.map { missedBadly(suggested: $0, logged: draft) } == true
         apply(logSet(text, current, draft, settings, now))
         lastSetAt = now
-        draft = prefill(doc, settings, current, today: currentSets, now)
+        draft = fill(current)
+        if missed && prefs.lightPromptDismissed != today.date { showLightPrompt = true }
     }
 
     func undo() {
@@ -103,6 +160,8 @@ final class AppModel: ObservableObject {
         apply(undoSet(text, current, settings, now))
         // Back to the set that was taken back, ready to fix and log again.
         draft = removed
+        suggested = nil
+        showLightPrompt = false
         if currentSets.isEmpty { lastSetAt = nil }
     }
 
@@ -161,10 +220,22 @@ final class AppModel: ObservableObject {
     /// The day may have changed while the app was away.
     func wake() {
         refresh()
+        if !today.started {
+            let starting = startingEffort(doc, remembered: prefs.effort, now)
+            effort = starting.effort
+            effortReason = starting.reason
+        }
         if current == nil || !today.started { pickCurrent() }
     }
 
     // MARK: Internals
+
+    /// The next set for `name` at today's effort, remembered as the suggestion.
+    private func fill(_ name: String) -> SetInput {
+        let set = prefill(doc, settings, name, today: currentSets, now, effort: todayEffort)
+        suggested = set
+        return set
+    }
 
     private func snap(_ w: Double) -> Double { (w * 100).rounded() / 100 }
 
@@ -191,14 +262,14 @@ final class AppModel: ObservableObject {
             return
         }
         last = lastTime(doc, settings, current, now)
-        target = targetSets(doc, settings, current, now)
+        target = targetSets(doc, settings, current, now, effort: todayEffort)
         step = weightStep(doc, settings, current)
     }
 
     /// The exercise to show on opening: the last one touched today if it still needs sets, else the next one.
     private func pickCurrent() {
         if let latest = today.exercises.last,
-           latest.sets.count < targetSets(doc, settings, latest.name, now) {
+           latest.sets.count < targetSets(doc, settings, latest.name, now, effort: todayEffort) {
             select(latest.name)
         } else if today.started, let name = upNext(doc, settings, now).first {
             select(name)
