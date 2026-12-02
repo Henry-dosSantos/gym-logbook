@@ -26,10 +26,11 @@ final class GoalTests: XCTestCase {
         XCTAssertEqual(pts[1].best, SetInput(weight: .number(205), reps: 5))
     }
 
-    func testBestSetIsHighestEstimateAndTiesGoHeavier() {
+    func testBestSetIsHighestEstimateNotHeaviestWeight() {
+        // Wathan: 200 x 5 estimates about 233, which beats a 225 single.
         let doc = parseDoc("1/2\nPush\nBench-200-5/225-1/\n")
         let pts = progressPoints(doc, s, "bench", local(2026, 1, 5))
-        XCTAssertEqual(pts[0].best, SetInput(weight: .number(225), reps: 1))
+        XCTAssertEqual(pts[0].best, SetInput(weight: .number(200), reps: 5))
         XCTAssertEqual(pts[0].setsText, "200-5/225-1")
         XCTAssertEqual(pts[0].sets, [SetInput(weight: .number(200), reps: 5), SetInput(weight: .number(225), reps: 1)])
     }
