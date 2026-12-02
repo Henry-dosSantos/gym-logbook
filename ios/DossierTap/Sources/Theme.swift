@@ -1,53 +1,96 @@
-import CoreText
 import SwiftUI
 import UIKit
 
-/// The design tokens from the top of the web app's src/styles.css. Monochrome only: no accent colours,
-/// gradients, shadows or glows.
+/// Black and white only. Semantic system colours, so the app is white on black in Dark Mode and black on white in
+/// Light Mode, like Apple's own apps. No accent colour, gradients or shadows: depth comes from Liquid Glass.
 enum Theme {
-    static let background = Color(hex: 0x000000)
-    static let text = Color(hex: 0xF2F2F2)
-    static let date = Color(hex: 0xFFFFFF)
-    static let secondary = Color(hex: 0x8A8A8A)
-    static let ghost = Color(red: 242 / 255, green: 242 / 255, blue: 242 / 255, opacity: 0.30)
-    static let hairline = Color(hex: 0x262626)
-    static let pressed = Color(hex: 0x161616)
-    static let sheet = Color(hex: 0x0A0A0A)
+    static let background = Color(uiColor: .systemBackground)
+    static let text = Color.primary
+    /// Grouped tiles behind the numbers (#1C1C1E in Dark Mode).
+    static let tile = Color(uiColor: .secondarySystemBackground)
 
-    static let uiBackground = UIColor.black
-    static let uiText = UIColor(red: 242 / 255, green: 242 / 255, blue: 242 / 255, alpha: 1)
+    /// Corner radii, all continuous (squircles).
+    static let radiusLarge: CGFloat = 36
+    static let radius: CGFloat = 26
+    static let radiusSmall: CGFloat = 18
 
-    /// Sizes 10 / 13 / 15 / 17 pt, 34 pt readout.
-    static let editorSize: CGFloat = 17
-    static let lineHeightMultiple: CGFloat = 1.5
+    static let squircle = RoundedRectangle(cornerRadius: radius, style: .continuous)
+    static let squircleLarge = RoundedRectangle(cornerRadius: radiusLarge, style: .continuous)
+    static let squircleSmall = RoundedRectangle(cornerRadius: radiusSmall, style: .continuous)
 
-    /// iOS's spring-like curve, cubic-bezier(0.32, 0.72, 0, 1).
+    /// The one spring every change rides on.
+    static let spring = Animation.spring(duration: 0.42, bounce: 0.22)
+    static let snappy = Animation.snappy(duration: 0.28)
+
+    /// iOS's spring-like curve, cubic-bezier(0.32, 0.72, 0, 1), for the intro fade.
     static func ease(_ duration: Double) -> Animation { .timingCurve(0.32, 0.72, 0, 1, duration: duration) }
 
-    /// IBM Plex Mono when its .ttf files are bundled (see ios/README.md), else the system monospaced font.
-    static func mono(_ size: CGFloat, weight: UIFont.Weight = .regular) -> UIFont {
-        let name = weight == .semibold ? "IBMPlexMono-SemiBold" : "IBMPlexMono-Regular"
-        return UIFont(name: name, size: size) ?? .monospacedSystemFont(ofSize: size, weight: weight)
-    }
+    static func number(_ size: CGFloat) -> Font { .system(size: size, weight: .bold, design: .rounded) }
+}
 
-    static func monoFont(_ size: CGFloat, weight: UIFont.Weight = .regular) -> Font { Font(mono(size, weight: weight)) }
+// MARK: - Buttons
 
-    /// Registers any .ttf / .otf files bundled with the app, so they need no Info.plist list.
-    static func registerFonts() {
-        for ext in ["ttf", "otf"] {
-            for url in Bundle.main.urls(forResourcesWithExtension: ext, subdirectory: nil) ?? [] {
-                CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
-            }
-        }
+/// The main action: a solid squircle in the text colour (white in Dark Mode) with the label knocked out.
+struct PrimaryButtonStyle: ButtonStyle {
+    var height: CGFloat = 76
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 21, weight: .semibold, design: .rounded))
+            .foregroundStyle(Theme.background)
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            .padding(.horizontal, 20)
+            .frame(maxWidth: .infinity, minHeight: height)
+            .background(Theme.text, in: Theme.squircle)
+            .contentShape(Theme.squircle)
+            .scaleEffect(configuration.isPressed ? 0.965 : 1)
+            .opacity(configuration.isPressed ? 0.85 : 1)
+            .animation(.spring(duration: 0.25, bounce: 0.35), value: configuration.isPressed)
     }
 }
 
-extension Color {
-    init(hex: UInt32) {
-        self.init(
-            red: Double((hex >> 16) & 0xFF) / 255,
-            green: Double((hex >> 8) & 0xFF) / 255,
-            blue: Double(hex & 0xFF) / 255
-        )
+/// Everything else: Liquid Glass in a squircle that lights up and squishes under the finger.
+struct GlassSquircleStyle: ButtonStyle {
+    var height: CGFloat = 60
+    var radius: CGFloat = Theme.radius
+
+    func makeBody(configuration: Configuration) -> some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        configuration.label
+            .font(.system(size: 17, weight: .semibold, design: .rounded))
+            .foregroundStyle(Theme.text)
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            .padding(.horizontal, 16)
+            .frame(maxWidth: .infinity, minHeight: height)
+            .contentShape(shape)
+            .glassEffect(.regular.interactive(), in: shape)
+            .scaleEffect(configuration.isPressed ? 0.96 : 1)
+            .animation(.spring(duration: 0.25, bounce: 0.35), value: configuration.isPressed)
     }
+}
+
+/// A round glass button for an icon.
+struct GlassCircleStyle: ButtonStyle {
+    var size: CGFloat = 44
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: size * 0.4, weight: .semibold))
+            .foregroundStyle(Theme.text)
+            .frame(width: size, height: size)
+            .contentShape(Circle())
+            .glassEffect(.regular.interactive(), in: Circle())
+            .scaleEffect(configuration.isPressed ? 0.92 : 1)
+            .animation(.spring(duration: 0.25, bounce: 0.4), value: configuration.isPressed)
+    }
+}
+
+extension ButtonStyle where Self == PrimaryButtonStyle {
+    static var primary: PrimaryButtonStyle { PrimaryButtonStyle() }
+}
+
+extension ButtonStyle where Self == GlassSquircleStyle {
+    static var glassSquircle: GlassSquircleStyle { GlassSquircleStyle() }
 }
