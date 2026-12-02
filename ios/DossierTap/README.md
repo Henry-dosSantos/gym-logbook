@@ -22,8 +22,9 @@ open DossierTap.xcodeproj
 The log is still the same plain text as the web app (`11/21`, `Push`, `Bench-290-3/270-5/`). Every tap is one
 edit to that text, so a log moves between the web app and this one by copy and paste, and nothing is lost.
 
-**Home.** Today's date, and one big button: the day the app thinks you are doing (whichever of Push, Pull and Legs
-you did longest ago, else what usually follows your last day). The other days sit under it, plus Other.
+**Home.** The weekday, and one big button with the day the app thinks you are doing (with a split chosen: the day
+after your last one; else whichever of Push, Pull and Legs you did longest ago, or what usually follows). The other
+days sit under it, plus Other. The apartment button (top left) switches on apartment mode for today.
 
 **Workout.** One exercise at a time, the next set already filled in:
 
@@ -40,7 +41,10 @@ you did longest ago, else what usually follows your last day). The other days si
 - Tap the `LB` label to switch to a dumbbell pair (`LB × 2`, written `60s`). Bodyweight is `BW` (written reps only).
 - Undo takes back the last set and puts it back in the boxes to fix.
 - Tap the exercise name to pick another (Up next, then everything; type only to add a new one).
-- Tap the day name to rename the day. The timer next to it is rest since the last set.
+- Tap the day name for effort, Apartment, or to rename the day. The timer next to it is rest since the last set.
+- The note button (top right) writes one note for the workout, kept in the log as a `Note: ...` line. It shows on
+  the workout, the summary and the finished card.
+- Sets read as words everywhere: "290 lb for 4 reps", "60 lb each for 10 reps", "Max for 6 reps" (`Format.set`).
 - Finish shows the summary and any new best (estimated 1RM above every earlier session).
 
 **Effort.** Home has a Full / Maintain / Light picker under the day button (remembered for next time):
@@ -63,6 +67,26 @@ you did longest ago, else what usually follows your last day). The other days si
   prefilled weight drops one step.
 - **"Tough day?"** On a Full day, a set at or above the suggested weight that comes in 3+ reps short (or at half the
   reps or less) shows a banner with Go light and a dismiss button. Dismissing hides it for the rest of the day.
+
+**BJJ days.** Settings > BJJ: pick the weekdays you train and whether those days start on Maintain or Light (never
+heavier than what you last chose). The Home picker then shows why ("BJJ today. Keeping it light.").
+
+**Apartment.** On for today only (it resets each day), or tagged on the day line as `(apartment)`. Suggestions,
+"Last time" and set counts then come from your apartment sessions first. In the exercise picker: Up next, At the
+apartment, All exercises; swipe a row for "Not here" to hide equipment the apartment lacks from Up next.
+
+**Splits.** Settings > Split: learn from the log (default), Push / Pull / Legs, Upper / Lower (A/B), Full body, or
+your own ordered list. The day after the one you did most recently comes first.
+
+**Rest timer** (off by default, Settings > Rest timer). Logging a set starts it; a glass capsule with a ring and
+the seconds replaces the elapsed time, tap it for the big timer (-15 / Skip / +15). Ticks at 3, 2, 1 and a success
+haptic at zero, and a local notification so it buzzes with the screen off (permission asked when you turn it on).
+
+**Export for AI** (Settings > Log): a Markdown file (`Dossier log.md`) via the share sheet, or Copy for AI.
+
+**No faint text.** Every piece of text is either there for a reason at full `Theme.text` colour, or it is deleted:
+no `.secondary`, no dimmed labels, no captions or Form footers. The only message under the effort picker is the
+reason the app chose a mode for you.
 
 **Finish.** The summary is a short reward, about 1.2 seconds: a green ring draws, fills and pops, a white check
 draws itself, then the title and counts roll in and each new best appears in turn. Reduce Motion shows the final
@@ -107,6 +131,8 @@ every set, step and selection.
 | `SettingsScreen.swift`  | Settings and the log                                                    |
 | `SummarySheet.swift`    | After Finish                                                            |
 | `Theme.swift`           | Colours (and the one green), radii, springs, button styles, press haptics |
+| `RestTimer.swift`       | Rest ring, big timer sheet, clock format                                |
+| `RestNotifications.swift` | The local notification for the end of a rest                          |
 | `Haptics.swift`         | The finish reward's UIKit haptics                                       |
 | `IntroView.swift`       | The D intro, unchanged                                                  |
 

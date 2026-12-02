@@ -24,13 +24,8 @@ struct SummarySheet: View {
             badge
                 .padding(.top, 36)
 
-            VStack(spacing: 4) {
-                Text(model.today.day ?? "Workout")
-                    .font(Theme.number(34))
-                Text("Done")
-                    .font(.title3.weight(.medium))
-                    .foregroundStyle(.secondary)
-            }
+            Text(model.today.day ?? "Workout")
+                .font(Theme.number(34))
             .opacity(phase >= 3 ? 1 : 0)
             .offset(y: phase >= 3 || reduceMotion ? 0 : 14)
             .animation(motion(Theme.spring), value: phase)
@@ -45,11 +40,18 @@ struct SummarySheet: View {
             .offset(y: phase >= 3 || reduceMotion ? 0 : 14)
             .animation(motion(Theme.spring), value: phase)
 
+            if let note = model.note {
+                Text(note)
+                    .font(.system(size: 17))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .opacity(phase >= 3 ? 1 : 0)
+                    .animation(motion(Theme.spring), value: phase)
+            }
+
             if !bests.isEmpty {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("New best")
                         .font(.footnote.weight(.bold))
-                        .foregroundStyle(.secondary)
                     ForEach(Array(bests.enumerated()), id: \.element.name) { i, best in
                         bestRow(best)
                             .opacity(phase >= 4 + i ? 1 : 0)
@@ -112,9 +114,8 @@ struct SummarySheet: View {
                 .foregroundStyle(Theme.reward)
             Text(best.name).font(.body.weight(.semibold))
             Spacer()
-            Text(Format.set(best.set))
+            Text(Format.set(best.set, units: model.prefs.units))
                 .font(.body.monospacedDigit())
-                .foregroundStyle(.secondary)
         }
     }
 

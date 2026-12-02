@@ -8,6 +8,11 @@ struct SettingsScreen: View {
     @Environment(\.dismiss) private var dismiss
     @State private var pasted: String?
     @State private var copied = false
+    @State private var copiedForAI = false
+    @State private var exportText = ""
+    @State private var exportURL: URL?
+    @State private var addingDay = false
+    @State private var newDay = ""
 
     var body: some View {
         let rule = globalRule(model.settings)
@@ -28,8 +33,6 @@ struct SettingsScreen: View {
                     }
                 } header: {
                     Text("Progression")
-                } footer: {
-                    Text("When set 1 hits this many reps two sessions in a row, the next session starts heavier.")
                 }
 
                 Section("Units") {
@@ -39,6 +42,10 @@ struct SettingsScreen: View {
                     }
                     .pickerStyle(.segmented)
                 }
+
+                bjjSection
+                splitSections
+                restSection
 
                 Section {
                     ShareLink(item: model.text, preview: SharePreview("Dossier log")) {
@@ -59,10 +66,19 @@ struct SettingsScreen: View {
                     } label: {
                         Label("View log", systemImage: "text.alignleft")
                     }
+                    if let exportURL {
+                        ShareLink(item: exportURL) {
+                            Label("Export for AI", systemImage: "square.and.arrow.up")
+                        }
+                    }
+                    Button {
+                        UIPasteboard.general.string = exportText
+                        copiedForAI = true
+                    } label: {
+                        Label(copiedForAI ? "Copied" : "Copy for AI", systemImage: copiedForAI ? "checkmark" : "doc.on.doc")
+                    }
                 } header: {
                     Text("Log")
-                } footer: {
-                    Text("Your log is plain text that stays on this iPhone. Paste a log from the Dossier web app to bring your history over.")
                 }
             }
             .tint(Theme.text)
@@ -87,7 +103,156 @@ struct SettingsScreen: View {
                 Text("Export your current log first if you want to keep it.")
             }
             .sensoryFeedback(.success, trigger: copied)
+            .sensoryFeedback(.success, trigger: copiedForAI)
+            .onAppear(perform: prepareExport)
+            .onChange(of: model.text) { _, _ in prepareExport() }
+            .alert("New day", isPresented: $addingDay) {
+                TextField("Name", text: $newDay)
+                Button("Add") {
+                    let day = newDay.trimmingCharacters(in: .whitespaces)
+                    if !day.isEmpty {
+                        withAnimation(Theme.spring) { model.setCustomSplit(model.prefs.customSplit + [day]) }
+                    }
+                    newDay = ""
+                }
+                Button("Cancel", role: .cancel) { newDay = "" }
+            }
         }
+    }
+}
+
+// MARK: - Sections
+
+extension SettingsScreen {
+    /// The readable Markdown export, written to a temporary file for the share sheet.
+    fileprivate func prepareExport() {
+        let text = readableExport(model.doc, model.settings, model.now, units: model.prefs.units)
+        exportText = text
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("Dossier log.md")
+        do {
+            try text.write(to: url, atomically: true, encoding: .utf8)
+            exportURL = url
+        } catch {
+            exportURL = nil
+        }
+    }
+
+    @ViewBuilder
+    fileprivate var bjjSection: some View {
+        let days = Set(model.prefs.bjjDays)
+        Section("BJJ") {
+            HStack(spacing: 6) {
+                ForEach(0..<7, id: \.self) { i in
+                    let weekday = i + 1
+                    let on = days.contains(weekday)
+                    Button {
+                        var next = days
+                        if on { next.remove(weekday) } else { next.insert(weekday) }
+                        withAnimation(Theme.spring) { model.setBJJDays(Array(next)) }
+                    } label: {
+                        Text(["S", "M", "T", "W", "T", "F", "S"][i])
+                    }
+                    .buttonStyle(DayToggleStyle(selected: on))
+                    .frame(maxWidth: .infinity)
+                    .accessibilityLabel(Calendar.current.weekdaySymbols[i])
+                    .accessibilityAddTraits(on ? .isSelected : [])
+                }
+            }
+            .padding(.vertical, 4)
+
+            VStack(alignment: .leading, spacing: 10) {
+                Text("On BJJ days")
+                Picker("On BJJ days", selection: Binding(
+                    get: { model.prefs.bjjEffort },
+                    set: { model.setBJJEffort($0) }
+                )) {
+                    Text("Maintain").tag(Effort.maintain)
+                    Text("Light").tag(Effort.light)
+                }
+                .pickerStyle(.segmented)
+            }
+            .padding(.vertical, 4)
+        }
+    }
+
+    @ViewBuilder
+    fileprivate var splitSections: some View {
+        Section("Split") {
+            Picker("Split", selection: Binding(
+                get: { model.prefs.split },
+                set: { model.setSplit($0) }
+            )) {
+                ForEach(SplitPreset.allCases, id: \.self) { preset in
+                    Text(preset.title).tag(preset)
+                }
+            }
+            .pickerStyle(.navigationLink)
+        }
+        if model.prefs.split == .custom {
+            Section("Days") {
+                ForEach(Array(model.prefs.customSplit.enumerated()), id: \.offset) { _, day in
+                    Text(day)
+                }
+                .onDelete { offsets in
+                    var days = model.prefs.customSplit
+                    days.remove(atOffsets: offsets)
+                    withAnimation(Theme.spring) { model.setCustomSplit(days) }
+                }
+                .onMove { from, to in
+                    var days = model.prefs.customSplit
+                    days.move(fromOffsets: from, toOffset: to)
+                    withAnimation(Theme.spring) { model.setCustomSplit(days) }
+                }
+            }
+            .environment(\.editMode, .constant(.active))
+            Section {
+                Button {
+                    addingDay = true
+                } label: {
+                    Label("Add day", systemImage: "plus")
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    fileprivate var restSection: some View {
+        Section("Rest timer") {
+            Toggle("Rest timer", isOn: Binding(
+                get: { model.prefs.restTimer },
+                set: { on in
+                    if on { RestNotifications.requestPermission() }
+                    withAnimation(Theme.spring) { model.setRestTimer(on) }
+                }
+            ))
+            if model.prefs.restTimer {
+                Picker("Rest", selection: Binding(
+                    get: { model.prefs.restSeconds },
+                    set: { model.setRestSeconds($0) }
+                )) {
+                    ForEach([60, 90, 120, 150, 180, 240, 300], id: \.self) { seconds in
+                        Text(RestFormat.clock(seconds)).tag(seconds)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A round weekday toggle: glass when off, a solid disc in the text colour with a knocked-out letter when on.
+private struct DayToggleStyle: ButtonStyle {
+    let selected: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 15, weight: .bold, design: .rounded))
+            .foregroundStyle(selected ? Theme.background : Theme.text)
+            .frame(width: 40, height: 40)
+            .background { if selected { Circle().fill(Theme.text) } }
+            .glassEffect(.regular.interactive(), in: Circle())
+            .contentShape(Circle())
+            .scaleEffect(configuration.isPressed ? 0.92 : 1)
+            .animation(.spring(duration: 0.25, bounce: 0.4), value: configuration.isPressed)
     }
 }
 

@@ -699,3 +699,54 @@ public func setEffort(_ text: String, _ effort: Effort, _ now: Date, calendar: C
     guard let entry = todayEntry(doc, now, calendar: calendar) else { return text }
     return setTags(text, DayTags(effort: effort, apartment: tagsOf(entry).apartment), now, calendar: calendar)
 }
+
+// MARK: - Workout note
+
+private let notePrefix = "Note:"
+
+private func isNoteLine(_ line: Line) -> Bool {
+    line.kind == .note && line.text.trimmingCharacters(in: .whitespaces).lowercased().hasPrefix("note:")
+}
+
+/// Today's note: the text after "Note: " on a note line of today's entry (the last one if there are several).
+public func workoutNote(_ doc: Doc, _ now: Date, calendar: Calendar = .current) -> String? {
+    guard let entry = todayEntry(doc, now, calendar: calendar),
+          let line = entry.lines.last(where: isNoteLine) else { return nil }
+    let trimmed = line.text.trimmingCharacters(in: .whitespaces)
+    let body = String(trimmed.dropFirst(notePrefix.count)).trimmingCharacters(in: .whitespaces)
+    return body.isEmpty ? nil : body
+}
+
+/// Writes today's note as a single line `Note: ...` at the end of today's entry, replacing an existing note line;
+/// an empty note removes it. Newlines become spaces. The line must still parse as a note (not a date, exercise,
+/// superset or day line), so if the text trips the parser the separators `- – — / :` are softened to commas.
+public func setWorkoutNote(_ text: String, _ note: String, _ now: Date, calendar: Calendar = .current) -> String {
+    let doc = parseDoc(text)
+    guard let entry = todayEntry(doc, now, calendar: calendar) else { return text }
+    var base = text
+    for line in entry.lines.reversed() where isNoteLine(line) {
+        base = replace(base, line.from > 0 ? line.from - 1 : line.from, line.to, "")
+    }
+    let clean = note.split(whereSeparator: { $0.isNewline || $0.isWhitespace })
+        .joined(separator: " ")
+    if clean.isEmpty { return base }
+
+    var soft = ""
+    for ch in clean {
+        if "-–—/:".contains(ch) { soft += "," } else { soft.append(ch) }
+    }
+    let softened = soft.split(separator: " ").joined(separator: " ")
+        .replacingOccurrences(of: " ,", with: ",")
+    let baseDoc = parseDoc(base)
+    guard let baseEntry = todayEntry(baseDoc, now, calendar: calendar) else { return text }
+    let end = baseEntry.lines.last(where: { $0.kind != .blank }) ?? baseEntry.dateLine
+    for body in [clean, softened] {
+        let line = notePrefix + " " + body
+        let candidate = replace(base, end.to, end.to, "\n" + line)
+        guard let parsed = todayEntry(parseDoc(candidate), now, calendar: calendar),
+              parsed.lines.contains(where: { $0.kind == .note && $0.text == line }),
+              parsed.dayRaw == baseEntry.dayRaw else { continue }
+        return candidate
+    }
+    return text
+}

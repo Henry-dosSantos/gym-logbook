@@ -13,6 +13,19 @@ struct Prefs: Codable, Equatable {
     var effort: Effort = .full
     /// The date ("12/2") the "Tough day?" prompt was dismissed, so it stays away for the rest of the day.
     var lightPromptDismissed: String?
+    /// Weekday numbers (1 Sunday ... 7 Saturday) of the days you train BJJ, and the effort to lift at on them.
+    var bjjDays: [Int] = []
+    var bjjEffort: Effort = .maintain
+    /// The date ("12/2") apartment mode was switched on. It only counts on that date, so it resets every day.
+    var apartmentDate: String?
+    /// Exercise keys the apartment gym cannot do.
+    var apartmentUnavailable: [String] = []
+    /// How day types cycle, and the user's own list for `.custom`.
+    var split: SplitPreset = .auto
+    var customSplit: [String] = []
+    /// Rest timer: off by default.
+    var restTimer = false
+    var restSeconds = 120
 
     init() {}
 
@@ -23,10 +36,19 @@ struct Prefs: Codable, Equatable {
         units = try c.decodeIfPresent(String.self, forKey: .units) ?? "lb"
         effort = try c.decodeIfPresent(Effort.self, forKey: .effort) ?? .full
         lightPromptDismissed = try c.decodeIfPresent(String.self, forKey: .lightPromptDismissed)
+        bjjDays = try c.decodeIfPresent([Int].self, forKey: .bjjDays) ?? []
+        bjjEffort = try c.decodeIfPresent(Effort.self, forKey: .bjjEffort) ?? .maintain
+        apartmentDate = try c.decodeIfPresent(String.self, forKey: .apartmentDate)
+        apartmentUnavailable = try c.decodeIfPresent([String].self, forKey: .apartmentUnavailable) ?? []
+        split = try c.decodeIfPresent(SplitPreset.self, forKey: .split) ?? .auto
+        customSplit = try c.decodeIfPresent([String].self, forKey: .customSplit) ?? []
+        restTimer = try c.decodeIfPresent(Bool.self, forKey: .restTimer) ?? false
+        restSeconds = try c.decodeIfPresent(Int.self, forKey: .restSeconds) ?? 120
     }
 
     private enum CodingKeys: String, CodingKey {
-        case finished, units, effort, lightPromptDismissed
+        case finished, units, effort, lightPromptDismissed, bjjDays, bjjEffort, apartmentDate, apartmentUnavailable
+        case split, customSplit, restTimer, restSeconds
     }
 }
 
@@ -56,6 +78,14 @@ final class AppModel: ObservableObject {
     /// The effort picked on Home for the day about to start, and why it was chosen for you (a long break).
     @Published private(set) var effort: Effort = .full
     @Published private(set) var effortReason: String?
+    /// The rest timer: when it ends (nil when not running), how long it was, the whole seconds left, and a count
+    /// that goes up each time it runs out (for the finish haptic). Only the model's own loop changes them.
+    @Published private(set) var restEnds: Date?
+    @Published private(set) var restTotal: TimeInterval = 0
+    @Published private(set) var restRemaining = 0
+    @Published private(set) var restFinished = 0
+    private var restTask: Task<Void, Never>?
+
     /// "Tough day?" is on screen: the last set fell well short of the suggestion on a full day.
     @Published private(set) var showLightPrompt = false
     /// The set the buttons were prefilled with, to compare with what was logged.
@@ -84,7 +114,8 @@ final class AppModel: ObservableObject {
         self.prefs = prefs
         doc = parseDoc(text)
         today = todayState(doc, settings, Date())
-        let starting = startingEffort(doc, remembered: prefs.effort, Date())
+        let starting = startingEffort(doc, remembered: prefs.effort, Date(), bjjDays: Set(prefs.bjjDays),
+                                      bjjEffort: prefs.bjjEffort)
         effort = starting.effort
         effortReason = starting.reason
         refresh()
@@ -108,12 +139,40 @@ final class AppModel: ObservableObject {
     /// Enough sets of the current exercise for today (as many as last time).
     var currentDone: Bool { current != nil && currentSets.count >= target }
 
+    /// Today's note, kept in the log as a "Note: ..." line.
+    var note: String? { workoutNote(doc, now) }
+
+    func saveNote(_ new: String) { apply(setWorkoutNote(text, new, now)) }
+
     var allNames: [String] { allExercises(doc, settings) }
+
+    /// Apartment mode: today's tag once the day is started, else the switch on Home (only valid on the day it was set).
+    var apartment: Bool {
+        if let entry = todayEntry(doc, now) { return tagsOf(entry).apartment }
+        return prefs.apartmentDate == today.date
+    }
+
+    /// Exercise keys the apartment gym cannot do.
+    var unavailable: Set<String> { Set(prefs.apartmentUnavailable) }
+
+    /// Exercises done in apartment sessions, for the picker.
+    var apartmentNames: [String] { apartmentExercises(doc, settings) }
+
+    func key(_ name: String) -> String { exerciseKey(name, settings.aliases) }
+
+    /// The days of the chosen split; nil to learn the rotation from the log.
+    private var splitDays: [String]? {
+        switch prefs.split {
+        case .auto: return nil
+        case .custom: return prefs.customSplit.isEmpty ? nil : prefs.customSplit
+        default: return prefs.split.days
+        }
+    }
 
     // MARK: Actions
 
     func start(_ day: String) {
-        apply(startDay(text, day, now, effort: effort))
+        apply(startDay(text, day, now, effort: effort, apartment: apartment))
         setPrefs { $0.finished = nil }
         pickCurrent()
     }
@@ -139,6 +198,113 @@ final class AppModel: ObservableObject {
         setPrefs { $0.lightPromptDismissed = today.date }
     }
 
+    /// Home's apartment switch before the day starts; the day menu's toggle once it has.
+    func toggleApartment() { setApartment(!apartment) }
+
+    func setApartment(_ on: Bool) {
+        if today.started {
+            apply(setTags(text, DayTags(effort: todayEffort, apartment: on), now))
+            if let current { draft = fill(current) }
+        } else {
+            setPrefs { $0.apartmentDate = on ? today.date : nil }
+            refresh()
+            refreshCurrent()
+        }
+    }
+
+    /// Marks an exercise as not possible at the apartment gym (or possible again).
+    func setUnavailable(_ name: String, _ unavailable: Bool) {
+        let k = key(name)
+        setPrefs {
+            $0.apartmentUnavailable.removeAll { $0 == k }
+            if unavailable { $0.apartmentUnavailable.append(k) }
+        }
+        refresh()
+        refreshCurrent()
+    }
+
+    func setBJJDays(_ days: [Int]) {
+        setPrefs { $0.bjjDays = days.sorted() }
+        rerunStartingEffort()
+    }
+
+    func setBJJEffort(_ new: Effort) {
+        setPrefs { $0.bjjEffort = new }
+        rerunStartingEffort()
+    }
+
+    func setSplit(_ new: SplitPreset) {
+        setPrefs { $0.split = new }
+        refresh()
+    }
+
+    func setCustomSplit(_ days: [String]) {
+        setPrefs { $0.customSplit = days }
+        refresh()
+    }
+
+    func setRestTimer(_ on: Bool) {
+        setPrefs { $0.restTimer = on }
+        if !on { skipRest() }
+    }
+
+    func setRestSeconds(_ seconds: Int) { setPrefs { $0.restSeconds = seconds } }
+
+    // MARK: Rest timer
+
+    func startRest() {
+        let seconds = TimeInterval(prefs.restSeconds)
+        restTotal = seconds
+        restEnds = now.addingTimeInterval(seconds)
+        restRemaining = prefs.restSeconds
+        runRestLoop()
+    }
+
+    /// Moves the end by `seconds` (negative to shorten); never below now.
+    func addRest(_ seconds: Int) {
+        guard let end = restEnds else { return }
+        let old = max(0, end.timeIntervalSince(now))
+        let new = max(0, old + TimeInterval(seconds))
+        restEnds = now.addingTimeInterval(new)
+        restTotal = max(1, restTotal + (new - old))
+        restRemaining = Int(new.rounded(.up))
+    }
+
+    /// Stops the timer without the finish haptic.
+    func skipRest() {
+        restTask?.cancel()
+        restTask = nil
+        restEnds = nil
+        restRemaining = 0
+    }
+
+    private func runRestLoop() {
+        restTask?.cancel()
+        restTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(250))
+                guard !Task.isCancelled, let self else { return }
+                if !self.tickRest() { return }
+            }
+        }
+    }
+
+    /// Returns false once the timer is over.
+    @discardableResult
+    private func tickRest() -> Bool {
+        guard let end = restEnds else { return false }
+        let left = end.timeIntervalSince(now)
+        if left <= 0 {
+            restEnds = nil
+            restRemaining = 0
+            restFinished += 1
+            return false
+        }
+        let whole = Int(left.rounded(.up))
+        if whole != restRemaining { restRemaining = whole }
+        return true
+    }
+
     func select(_ name: String) {
         current = name
         showLightPrompt = false
@@ -152,6 +318,7 @@ final class AppModel: ObservableObject {
         apply(logSet(text, current, draft, settings, now))
         lastSetAt = now
         draft = fill(current)
+        if prefs.restTimer { startRest() }
         if missed && prefs.lightPromptDismissed != today.date { showLightPrompt = true }
     }
 
@@ -162,6 +329,7 @@ final class AppModel: ObservableObject {
         draft = removed
         suggested = nil
         showLightPrompt = false
+        skipRest()
         if currentSets.isEmpty { lastSetAt = nil }
     }
 
@@ -220,19 +388,26 @@ final class AppModel: ObservableObject {
     /// The day may have changed while the app was away.
     func wake() {
         refresh()
-        if !today.started {
-            let starting = startingEffort(doc, remembered: prefs.effort, now)
-            effort = starting.effort
-            effortReason = starting.reason
-        }
+        rerunStartingEffort()
+        tickRest()
         if current == nil || !today.started { pickCurrent() }
     }
 
     // MARK: Internals
 
+    /// Works out Home's effort again (a new day, or the BJJ settings changed) while today is not started.
+    private func rerunStartingEffort() {
+        guard !today.started else { return }
+        let starting = startingEffort(doc, remembered: prefs.effort, now, bjjDays: Set(prefs.bjjDays),
+                                      bjjEffort: prefs.bjjEffort)
+        effort = starting.effort
+        effortReason = starting.reason
+    }
+
     /// The next set for `name` at today's effort, remembered as the suggestion.
     private func fill(_ name: String) -> SetInput {
-        let set = prefill(doc, settings, name, today: currentSets, now, effort: todayEffort)
+        let set = prefill(doc, settings, name, today: currentSets, now, effort: todayEffort,
+                       apartment: apartment)
         suggested = set
         return set
     }
@@ -250,28 +425,33 @@ final class AppModel: ObservableObject {
 
     private func refresh() {
         today = todayState(doc, settings, now)
-        choices = dayChoices(doc)
-        next = upNext(doc, settings, now, current: current, dayKey: today.started ? nil : choices.first?.key)
+        choices = dayChoices(doc, split: splitDays)
+        refreshNext()
+    }
+
+    private func refreshNext() {
+        next = upNext(doc, settings, now, current: current, dayKey: today.started ? nil : choices.first?.key,
+                      apartment: apartment, unavailable: unavailable)
     }
 
     private func refreshCurrent() {
-        next = upNext(doc, settings, now, current: current, dayKey: today.started ? nil : choices.first?.key)
+        refreshNext()
         guard let current else {
             last = nil
             target = 3
             return
         }
-        last = lastTime(doc, settings, current, now)
-        target = targetSets(doc, settings, current, now, effort: todayEffort)
+        last = lastTime(doc, settings, current, now, apartment: apartment)
+        target = targetSets(doc, settings, current, now, effort: todayEffort, apartment: apartment)
         step = weightStep(doc, settings, current)
     }
 
     /// The exercise to show on opening: the last one touched today if it still needs sets, else the next one.
     private func pickCurrent() {
         if let latest = today.exercises.last,
-           latest.sets.count < targetSets(doc, settings, latest.name, now, effort: todayEffort) {
+           latest.sets.count < targetSets(doc, settings, latest.name, now, effort: todayEffort, apartment: apartment) {
             select(latest.name)
-        } else if today.started, let name = upNext(doc, settings, now).first {
+        } else if today.started, let name = upNext(doc, settings, now, apartment: apartment, unavailable: unavailable).first {
             select(name)
         } else {
             current = nil

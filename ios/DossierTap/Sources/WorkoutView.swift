@@ -9,6 +9,7 @@ struct WorkoutView: View {
     @State private var wheel: WheelTarget?
     @State private var renaming = false
     @State private var newDay = ""
+    @State private var restSheet = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -21,6 +22,11 @@ struct WorkoutView: View {
                         todaysSets
                     }
                     doneToday
+                    if let note = model.note {
+                        Text(note)
+                            .font(.system(size: 17))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
                 }
                 .padding(.horizontal, 20)
                 .padding(.bottom, 24)
@@ -46,6 +52,10 @@ struct WorkoutView: View {
             WheelSheet(target: target)
                 .environmentObject(model)
         }
+        .sheet(isPresented: $restSheet) {
+            RestTimerSheet()
+                .environmentObject(model)
+        }
         .alert("Rename day", isPresented: $renaming) {
             TextField("Name", text: $newDay)
             Button("Save") {
@@ -58,6 +68,11 @@ struct WorkoutView: View {
             new > old ? SensoryFeedback.success : SensoryFeedback.impact(weight: .light)
         }
         .sensoryFeedback(.selection, trigger: model.current)
+        // A light tick at 3, 2, 1 and a success when the rest is over.
+        .sensoryFeedback(.impact(weight: .light), trigger: model.restRemaining) { old, new in
+            (1...3).contains(new) && new < old
+        }
+        .sensoryFeedback(.success, trigger: model.restFinished)
         .sensoryFeedback(.impact(weight: .light), trigger: picking) { _, new in new }
         .sensoryFeedback(.impact(weight: .light), trigger: wheel) { _, new in new != nil }
         // A gentle tap when the "Tough day?" banner springs in.
@@ -82,6 +97,15 @@ struct WorkoutView: View {
                         }
                     }
                     Divider()
+                    Button {
+                        withAnimation(Theme.spring) { model.setApartment(!model.apartment) }
+                    } label: {
+                        if model.apartment {
+                            Label("Apartment", systemImage: "checkmark")
+                        } else {
+                            Text("Apartment")
+                        }
+                    }
                     Button("Rename day", systemImage: "pencil") {
                         newDay = model.today.day ?? ""
                         renaming = true
@@ -90,19 +114,23 @@ struct WorkoutView: View {
                     Text(dayLabel)
                         .font(.footnote.weight(.bold))
                         .tracking(1.2)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.text)
                         .contentTransition(.interpolate)
                         .animation(Theme.spring, value: dayLabel)
                 }
                 .accessibilityLabel("Day and effort")
 
-                if let at = model.lastSetAt {
+                if model.prefs.restTimer, model.restEnds != nil {
+                    restCapsule
+                        .transition(.scale(scale: 0.8).combined(with: .opacity))
+                } else if let at = model.lastSetAt {
                     Text(at, style: .timer)
                         .font(.footnote.weight(.semibold).monospacedDigit())
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.text)
                         .transition(.opacity)
                 }
             }
+            .animation(Theme.spring, value: model.restEnds != nil)
 
             Button {
                 picking = true
@@ -115,7 +143,7 @@ struct WorkoutView: View {
                         .minimumScaleFactor(0.6)
                     Image(systemName: "chevron.down")
                         .font(.system(size: 17, weight: .bold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.text)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
@@ -128,11 +156,34 @@ struct WorkoutView: View {
         .padding(.top, 4)
     }
 
-    /// "PUSH", or "PUSH · LIGHT" on an easier day.
+    /// "PUSH", "PUSH · LIGHT", "PUSH · LIGHT · APT": parts that are the default are left out.
     private var dayLabel: String {
-        let day = (model.today.day ?? "Workout").uppercased()
-        let effort = model.todayEffort
-        return effort == .full ? day : day + " · " + effort.title.uppercased()
+        var parts = [(model.today.day ?? "Workout").uppercased()]
+        if model.todayEffort != .full { parts.append(model.todayEffort.title.uppercased()) }
+        if model.apartment { parts.append("APT") }
+        return parts.joined(separator: " · ")
+    }
+
+    /// A small ring and the seconds left; tap for the big timer.
+    private var restCapsule: some View {
+        Button {
+            restSheet = true
+        } label: {
+            HStack(spacing: 8) {
+                RestRing(size: 16, lineWidth: 2.5, track: Theme.text.opacity(0.3))
+                Text(RestFormat.clock(model.restRemaining))
+                    .font(Theme.number(17))
+                    .monospacedDigit()
+                    .contentTransition(.numericText(countsDown: true))
+            }
+            .foregroundStyle(Theme.text)
+            .padding(.horizontal, 12)
+            .frame(height: 32)
+            .glassEffect(.regular.interactive(), in: Capsule())
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Rest timer")
     }
 
     /// Offered after a set falls well short on a full day: switch the rest of the day to Light.
@@ -158,25 +209,24 @@ struct WorkoutView: View {
         .glassEffect(.regular, in: Theme.squircle)
     }
 
+    /// "Set 2" over what the same set was last time, the number to lift against.
     @ViewBuilder
     private var lastTime: some View {
         let setNumber = model.currentSets.count + 1
-        HStack(spacing: 6) {
+        VStack(alignment: .leading, spacing: 2) {
             Text("Set \(setNumber)")
-                .foregroundStyle(Theme.text)
                 .contentTransition(.numericText(value: Double(setNumber)))
             if let last = model.last {
-                Text("·")
-                Text("Last \(Format.date(last.date))  \(Format.sets(last.sets))")
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-            } else {
-                Text("·")
-                Text("First time")
+                if setNumber <= last.sets.count {
+                    Text("Last time: \(Format.set(last.sets[setNumber - 1], units: model.prefs.units))")
+                } else {
+                    Text("Last time: \(Format.setCount(last.sets.count))")
+                }
             }
         }
-        .font(.subheadline.weight(.semibold).monospacedDigit())
-        .foregroundStyle(.secondary)
+        .font(.system(size: 17, weight: .semibold, design: .rounded).monospacedDigit())
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .animation(Theme.spring, value: setNumber)
     }
 
     // MARK: Numbers
@@ -184,7 +234,7 @@ struct WorkoutView: View {
     private var tiles: some View {
         HStack(spacing: 12) {
             ValueTile(
-                label: model.draft.pair ? "\(model.prefs.units) × 2" : model.prefs.units,
+                label: model.draft.pair ? "\(model.prefs.units) each" : model.prefs.units,
                 value: Format.weight(model.draft.weight),
                 numeric: model.draft.weight?.value ?? 0,
                 labelAction: { withAnimation(Theme.snappy) { model.togglePair() } },
@@ -215,13 +265,13 @@ struct WorkoutView: View {
                 ScrollView(.horizontal) {
                     HStack(spacing: 8) {
                         ForEach(Array(sets.enumerated()), id: \.offset) { i, set in
-                            Text(Format.set(set))
+                            Text(Format.set(set, units: model.prefs.units))
                                 .font(.subheadline.weight(.semibold).monospacedDigit())
                                 .padding(.horizontal, 14)
                                 .frame(height: 40)
                                 .background(Theme.tile, in: Capsule())
                                 .transition(.scale(scale: 0.5).combined(with: .opacity))
-                                .accessibilityLabel("Set \(i + 1), \(Format.set(set))")
+                                .accessibilityLabel("Set \(i + 1), \(Format.set(set, units: model.prefs.units))")
                         }
                     }
                 }
@@ -247,7 +297,6 @@ struct WorkoutView: View {
             VStack(alignment: .leading, spacing: 10) {
                 Text("Today")
                     .font(.footnote.weight(.bold))
-                    .foregroundStyle(.secondary)
                     .padding(.top, 8)
                 ForEach(others, id: \.key) { ex in
                     Button {
@@ -256,9 +305,8 @@ struct WorkoutView: View {
                         HStack(alignment: .firstTextBaseline) {
                             Text(ex.name).font(.body.weight(.semibold))
                             Spacer()
-                            Text(Format.sets(ex.sets))
+                            Text(Format.setCount(ex.sets.count))
                                 .font(.subheadline.monospacedDigit())
-                                .foregroundStyle(.secondary)
                                 .lineLimit(1)
                         }
                         .padding(.horizontal, 18)
@@ -296,9 +344,7 @@ struct WorkoutView: View {
                         withAnimation(Theme.spring) { model.goNext() }
                     } label: {
                         HStack(spacing: 10) {
-                            Text("Next")
-                                .opacity(0.6)
-                            Text(nextName)
+                            Text("Next \(nextName)")
                             Image(systemName: "arrow.right")
                         }
                     }
@@ -328,11 +374,7 @@ struct WorkoutView: View {
                         Button {
                             withAnimation(Theme.spring) { model.goNext() }
                         } label: {
-                            HStack(spacing: 8) {
-                                Text("Skip to")
-                                    .foregroundStyle(.secondary)
-                                Text(nextName)
-                            }
+                            Text("Skip to \(nextName)")
                         }
                         .buttonStyle(.glassSquircle)
                     }
@@ -370,7 +412,7 @@ struct ValueTile: View {
             }
             .font(.footnote.weight(.bold))
             .textCase(.uppercase)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Theme.text)
             .padding(.top, 14)
 
             Button(action: tap) {
@@ -476,6 +518,45 @@ struct WheelSheet: View {
             case .reps: model.draft.reps = Int(value)
             case .weight: model.draft.weight = value == 0 ? nil : .number(value)
             }
+        }
+    }
+}
+
+// MARK: - Note
+
+/// One note for the workout, kept in the log as a "Note: ..." line.
+struct NoteSheet: View {
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var text = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        NavigationStack {
+            TextEditor(text: $text)
+                .font(.system(size: 17))
+                .focused($focused)
+                .scrollContentBackground(.hidden)
+                .padding(12)
+                .background(Theme.tile, in: Theme.squircle)
+                .padding(.horizontal, 20)
+                .padding(.bottom, 12)
+                .navigationTitle("Note")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done", systemImage: "checkmark") {
+                            withAnimation(Theme.spring) { model.saveNote(text) }
+                            dismiss()
+                        }
+                    }
+                }
+        }
+        .presentationDetents([.medium])
+        .presentationDragIndicator(.visible)
+        .onAppear {
+            text = model.note ?? ""
+            focused = true
         }
     }
 }

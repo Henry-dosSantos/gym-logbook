@@ -13,8 +13,15 @@ struct ExercisePicker: View {
         query.isEmpty ? model.next : model.next.filter { $0.lowercased().contains(query) }
     }
 
-    private var rest: [String] {
+    /// Apartment mode: exercises done in apartment sessions, minus what is already under Up next.
+    private var atApartment: [String] {
+        guard model.apartment else { return [] }
         let shown = Set(suggested)
+        return model.apartmentNames.filter { !shown.contains($0) && (query.isEmpty || $0.lowercased().contains(query)) }
+    }
+
+    private var rest: [String] {
+        let shown = Set(suggested + atApartment)
         return model.allNames.filter { !shown.contains($0) && (query.isEmpty || $0.lowercased().contains(query)) }
     }
 
@@ -38,6 +45,11 @@ struct ExercisePicker: View {
                         ForEach(suggested, id: \.self) { row($0) }
                     }
                 }
+                if !atApartment.isEmpty {
+                    Section("At the apartment") {
+                        ForEach(atApartment, id: \.self) { row($0) }
+                    }
+                }
                 if !rest.isEmpty {
                     Section("All exercises") {
                         ForEach(rest, id: \.self) { row($0) }
@@ -55,7 +67,7 @@ struct ExercisePicker: View {
                 }
             }
             .overlay {
-                if suggested.isEmpty && rest.isEmpty && newName == nil {
+                if suggested.isEmpty && atApartment.isEmpty && rest.isEmpty && newName == nil {
                     ContentUnavailableView("No exercises yet", systemImage: "dumbbell",
                                            description: Text("Type a name above to add one."))
                 }
@@ -65,7 +77,21 @@ struct ExercisePicker: View {
         .presentationDragIndicator(.visible)
     }
 
+    @ViewBuilder
     private func row(_ name: String, icon: String? = nil) -> some View {
+        let gone = model.apartment && model.unavailable.contains(model.key(name))
+        rowButton(name, icon: gone ? "slash.circle" : icon)
+            .swipeActions(edge: .trailing) {
+                if model.apartment && icon == nil {
+                    Button(gone ? "Available" : "Not here") {
+                        withAnimation(Theme.spring) { model.setUnavailable(name, !gone) }
+                    }
+                    .tint(Theme.tile)
+                }
+            }
+    }
+
+    private func rowButton(_ name: String, icon: String?) -> some View {
         Button {
             withAnimation(Theme.spring) { model.select(name) }
             dismiss()

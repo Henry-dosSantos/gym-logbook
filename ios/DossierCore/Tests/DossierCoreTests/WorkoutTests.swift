@@ -614,3 +614,46 @@ final class WorkoutBJJTests: XCTestCase {
         XCTAssertEqual(r.reason, "22 days off. Easing back in.")
     }
 }
+
+
+final class WorkoutNoteTests: XCTestCase {
+    private func started() -> String {
+        logSet(startDay(log, "Push", now), "Bench", SetInput(weight: .number(290), reps: 4), s, now)
+    }
+
+    func testRoundTripReplaceRemove() {
+        let t = started()
+        XCTAssertNil(workoutNote(parseDoc(t), now))
+        let a = setWorkoutNote(t, "Felt strong\nsecond line", now)
+        XCTAssertEqual(workoutNote(parseDoc(a), now), "Felt strong second line")
+        let b = setWorkoutNote(a, "Tired", now)
+        XCTAssertEqual(workoutNote(parseDoc(b), now), "Tired")
+        XCTAssertEqual(b.components(separatedBy: "Note:").count, 2)
+        let c = setWorkoutNote(b, "", now)
+        XCTAssertNil(workoutNote(parseDoc(c), now))
+        XCTAssertEqual(c, t)
+    }
+
+    func testTrickyNoteStaysANoteAndEntryIsUnaffected() {
+        let t = started()
+        let a = setWorkoutNote(t, "rows - 3x8 felt good 8/12", now)
+        let doc = parseDoc(a)
+        let entry = todayEntry(doc, now)!
+        XCTAssertEqual(entry.dayRaw, "Push")
+        XCTAssertEqual(todayState(doc, s, now).exercises.map(\.name), ["Bench"])
+        XCTAssertEqual(entry.lines.filter { $0.kind == .note }.count, 1)
+        XCTAssertNotNil(workoutNote(doc, now))
+        XCTAssertEqual(doc.entries.count, parseDoc(t).entries.count)
+    }
+
+    func testLoggingAfterANoteStillWorks() {
+        let a = setWorkoutNote(started(), "Good day", now)
+        let b = logSet(a, "Bench", SetInput(weight: .number(270), reps: 5), s, now)
+        XCTAssertEqual(todayState(parseDoc(b), s, now).exercises[0].sets.count, 2)
+        XCTAssertEqual(workoutNote(parseDoc(b), now), "Good day")
+    }
+
+    func testNoEntryTodayChangesNothing() {
+        XCTAssertEqual(setWorkoutNote(log, "hi", now), log)
+    }
+}

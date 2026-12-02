@@ -51,12 +51,22 @@ struct RootView: View {
         }
         // The toolbar buttons are system-styled, so tick when one of them opens a sheet.
         .sensoryFeedback(.impact(weight: .light), trigger: sheet) { _, new in new != nil }
+        .sensoryFeedback(.impact(weight: .light), trigger: model.apartment)
+        // The rest's end as a local notification, so it still buzzes with the screen off.
+        .onChange(of: model.restEnds) { _, end in
+            if let end, end.timeIntervalSinceNow > 1 {
+                RestNotifications.schedule(at: end, body: "Rest done \u{00B7} " + (model.restNextText ?? "next set"))
+            } else {
+                RestNotifications.cancel()
+            }
+        }
         .sheet(item: $sheet) { which in
             Group {
                 switch which {
                 case .progress: ProgressScreen()
                 case .settings: SettingsScreen()
                 case .summary: SummarySheet()
+                case .note: NoteSheet()
                 }
             }
             .environmentObject(model)
@@ -77,6 +87,10 @@ struct RootView: View {
     private var toolbar: some ToolbarContent {
         if model.inWorkout {
             ToolbarItem(placement: .topBarTrailing) {
+                Button("Note", systemImage: "note.text") { sheet = .note }
+                    .symbolVariant(model.note == nil ? .none : .fill)
+            }
+            ToolbarItem(placement: .topBarTrailing) {
                 Button("Finish") {
                     model.finish()
                     sheet = .summary
@@ -84,6 +98,11 @@ struct RootView: View {
                 .fontWeight(.semibold)
             }
         } else {
+            ToolbarItem(placement: .topBarLeading) {
+                Button("Apartment", systemImage: model.apartment ? "house.fill" : "house") {
+                    withAnimation(Theme.spring) { model.toggleApartment() }
+                }
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Button("Progress", systemImage: "chart.line.uptrend.xyaxis") { sheet = .progress }
             }
@@ -95,6 +114,6 @@ struct RootView: View {
 }
 
 enum RootSheet: String, Identifiable {
-    case progress, settings, summary
+    case progress, settings, summary, note
     var id: String { rawValue }
 }

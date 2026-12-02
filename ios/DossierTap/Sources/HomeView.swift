@@ -13,6 +13,13 @@ struct HomeView: View {
             DateHeader()
                 .padding(.top, 8)
 
+            if model.apartment {
+                Label("Apartment gym", systemImage: "house.fill")
+                    .font(.system(size: 17, weight: .semibold, design: .rounded))
+                    .padding(.top, 6)
+                    .transition(.opacity)
+            }
+
             Spacer(minLength: 24)
 
             if model.today.started {
@@ -23,6 +30,7 @@ struct HomeView: View {
         }
         .padding(.horizontal, 20)
         .padding(.bottom, 12)
+        .animation(Theme.spring, value: model.apartment)
         .alert("New day", isPresented: $naming) {
             TextField("Name", text: $newDay)
             Button("Start") {
@@ -40,29 +48,11 @@ struct HomeView: View {
     private var startButtons: some View {
         let choices = model.choices
         if let first = choices.first {
-            Text("Today")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .padding(.bottom, 10)
-
             Button {
                 withAnimation(Theme.spring) { model.start(first.name) }
             } label: {
-                VStack(spacing: 6) {
-                    Text(first.name)
-                        .font(Theme.number(46))
-                    // "Light · Last Nov 26": the mode first, for anything but a full day.
-                    let mode = model.effort == .full ? "" : model.effort.title + " · "
-                    if let last = first.last {
-                        Text("\(mode)Last \(Format.date(last)) · \(first.exerciseCount) exercises")
-                            .font(.subheadline.weight(.medium))
-                            .opacity(0.6)
-                    } else {
-                        Text("\(mode)Tap to start")
-                            .font(.subheadline.weight(.medium))
-                            .opacity(0.6)
-                    }
-                }
+                Text(first.name)
+                    .font(Theme.number(46))
             }
             .buttonStyle(PrimaryButtonStyle(height: 168))
 
@@ -99,15 +89,6 @@ extension Effort {
         case .light: return "Light"
         }
     }
-
-    /// One line under the picker saying what the mode does.
-    var caption: String {
-        switch self {
-        case .full: return "Adds weight when you've earned it"
-        case .maintain: return "Same weights, one fewer set"
-        case .light: return "About 85%, one fewer set"
-        }
-    }
 }
 
 /// Full / Maintain / Light: three equal glass segments with a highlight that slides to the chosen one.
@@ -126,13 +107,14 @@ private struct EffortPicker: View {
                 .padding(4)
                 .glassEffect(.regular, in: Theme.squircle)
             }
-            Text(model.effortReason ?? model.effort.caption)
-                .font(.footnote.weight(.medium))
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: .infinity)
-                .id(model.effortReason ?? model.effort.caption)
-                .transition(.opacity)
+            // Only when the app chose the mode for you (a long break, a BJJ day): that is why it differs.
+            if let reason = model.effortReason {
+                Text(reason)
+                    .font(.system(size: 16, weight: .semibold, design: .rounded))
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity)
+                    .transition(.opacity)
+            }
         }
         .animation(Theme.spring, value: model.effort)
         .sensoryFeedback(.selection, trigger: model.effort)
@@ -146,7 +128,7 @@ private struct EffortPicker: View {
         } label: {
             Text(effort.title)
                 .font(.system(size: 16, weight: .semibold, design: .rounded))
-                .foregroundStyle(selected ? Theme.text : Color.secondary)
+                .foregroundStyle(Theme.text)
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .background {
                     if selected {
@@ -162,17 +144,12 @@ private struct EffortPicker: View {
     }
 }
 
-/// "Wednesday" over "December 2", in the style of the Fitness and Weather headers.
+/// "Wednesday", in the style of the Fitness and Weather headers.
 struct DateHeader: View {
     var body: some View {
         TimelineView(.everyMinute) { context in
-            VStack(alignment: .leading, spacing: 2) {
-                Text(context.date.formatted(.dateTime.weekday(.wide)))
-                    .font(.system(size: 40, weight: .bold, design: .rounded))
-                Text(context.date.formatted(.dateTime.month(.wide).day()))
-                    .font(.title3.weight(.medium))
-                    .foregroundStyle(.secondary)
-            }
+            Text(context.date.formatted(.dateTime.weekday(.wide)))
+                .font(.system(size: 40, weight: .bold, design: .rounded))
         }
     }
 }
@@ -193,10 +170,9 @@ private struct FinishedCard: View {
                             .font(.system(size: 11, weight: .heavy))
                             .foregroundStyle(.white)
                     }
-                Text("Done")
-                    .font(.headline)
-                    .foregroundStyle(.secondary)
             }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Done")
             Text(model.today.day ?? "Workout")
                 .font(Theme.number(46))
             HStack(spacing: 28) {
@@ -208,15 +184,20 @@ private struct FinishedCard: View {
                     HStack(alignment: .firstTextBaseline) {
                         Text(ex.name).font(.body.weight(.medium))
                         Spacer()
-                        Text(Format.sets(ex.sets))
-                            .font(.subheadline.monospacedDigit())
-                            .foregroundStyle(.secondary)
+                        Text(Format.setCount(ex.sets.count))
+                            .font(.body.monospacedDigit())
                             .lineLimit(1)
                     }
                 }
             }
             .padding(18)
             .background(Theme.tile, in: Theme.squircle)
+
+            if let note = model.note {
+                Text(note)
+                    .font(.system(size: 17))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
 
             Button {
                 withAnimation(Theme.spring) { model.resume() }
@@ -246,7 +227,6 @@ struct Stat: View {
                 .contentTransition(transition)
             Text(label)
                 .font(.footnote.weight(.semibold))
-                .foregroundStyle(.secondary)
         }
     }
 }
@@ -267,14 +247,16 @@ enum Format {
         }
     }
 
-    /// "135 × 8".
-    static func set(_ s: SetInput) -> String {
-        s.weight == nil ? "\(s.reps) reps" : "\(weight(s.weight)) × \(s.reps)"
+    /// "290 lb for 4 reps", "60 lb each for 10 reps", "Max for 6 reps", "10 reps", "315 lb for 1 rep".
+    static func set(_ s: SetInput, units: String = "lb") -> String {
+        let reps = s.reps == 1 ? "1 rep" : "\(s.reps) reps"
+        switch s.weight {
+        case nil: return reps
+        case .max: return "Max for \(reps)"
+        case let .number(n): return "\(jsNumber(n)) \(units)\(s.pair ? " each" : "") for \(reps)"
+        }
     }
 
-    /// "135×8  135×8  135×6".
-    static func sets(_ sets: [SetInput]) -> String {
-        sets.map { $0.weight == nil ? "\($0.reps)" : "\(weight($0.weight))×\($0.reps)" }
-            .joined(separator: "  ")
-    }
+    /// "3 sets".
+    static func setCount(_ n: Int) -> String { n == 1 ? "1 set" : "\(n) sets" }
 }
