@@ -204,6 +204,14 @@ per-`Doc` results (sessions per exercise, spellings), so a tap's questions share
 
 The remaining cost is the parser; a log tap is about 2.5 frames, the rest of a tap is under 7 ms.
 
+## Import, dates, units, accessibility
+
+- **Import.** The welcome screen's "Import my history" and Settings > Log > Import log take a Dossier log or a Strong / Hevy CSV export (a `.csv` file or pasted text). CSV columns are found by header name; warm-up sets are dropped; the preview says where it came from and how many rows were skipped, and the units preference follows the CSV. Equipment suffixes like "(Barbell)" stay in the text but are ignored for matching, so variants merge in history.
+- **Dates.** New entries are written with the year (`12/2/26`). Older year-less entries still work: their year is inferred from the written years around them and from today.
+- **Units.** lb or kg. With kg and no custom setting, the step and the progression increment are 2.5.
+- **Accessibility.** Each set row reads as one sentence ("Set 1, 290 lb for 4 reps, best set"); the weight and reps tiles are adjustable (swipe up or down); the steppers say "Increase weight" and so on; the finish summary, the finished card and the goal card each read as one element.
+- **Goals on the finish screen.** A goal reached in today's workout shows as "Goal reached" after the new bests, with the green check and a success haptic, once.
+
 ## Backup
 
 Three layers, so a log is never lost:
