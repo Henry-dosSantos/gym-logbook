@@ -13,9 +13,11 @@ struct Prefs: Codable, Equatable {
     var effort: Effort = .full
     /// The date ("12/2") the "Tough day?" prompt was dismissed, so it stays away for the rest of the day.
     var lightPromptDismissed: String?
-    /// Weekday numbers (1 Sunday ... 7 Saturday) of the days you train BJJ, and the effort to lift at on them.
-    var bjjDays: [Int] = []
-    var bjjEffort: Effort = .maintain
+    /// The user's other sport (their own word, e.g. "BJJ"), the weekday numbers (1 Sunday ... 7 Saturday) they
+    /// train it, and the effort to lift at on those days.
+    var sportName: String = ""
+    var sportDays: [Int] = []
+    var sportEffort: Effort = .maintain
     /// The date ("12/2") apartment mode was switched on. It only counts on that date, so it resets every day.
     var apartmentDate: String?
     /// Exercise keys the apartment gym cannot do.
@@ -36,8 +38,13 @@ struct Prefs: Codable, Equatable {
         units = try c.decodeIfPresent(String.self, forKey: .units) ?? "lb"
         effort = try c.decodeIfPresent(Effort.self, forKey: .effort) ?? .full
         lightPromptDismissed = try c.decodeIfPresent(String.self, forKey: .lightPromptDismissed)
-        bjjDays = try c.decodeIfPresent([Int].self, forKey: .bjjDays) ?? []
-        bjjEffort = try c.decodeIfPresent(Effort.self, forKey: .bjjEffort) ?? .maintain
+        // Older files called these bjjDays and bjjEffort.
+        let old = try decoder.container(keyedBy: LegacyKeys.self)
+        sportName = try c.decodeIfPresent(String.self, forKey: .sportName) ?? ""
+        sportDays = try c.decodeIfPresent([Int].self, forKey: .sportDays)
+            ?? old.decodeIfPresent([Int].self, forKey: .bjjDays) ?? []
+        sportEffort = try c.decodeIfPresent(Effort.self, forKey: .sportEffort)
+            ?? old.decodeIfPresent(Effort.self, forKey: .bjjEffort) ?? .maintain
         apartmentDate = try c.decodeIfPresent(String.self, forKey: .apartmentDate)
         apartmentUnavailable = try c.decodeIfPresent([String].self, forKey: .apartmentUnavailable) ?? []
         split = try c.decodeIfPresent(SplitPreset.self, forKey: .split) ?? .auto
@@ -47,9 +54,20 @@ struct Prefs: Codable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case finished, units, effort, lightPromptDismissed, bjjDays, bjjEffort, apartmentDate, apartmentUnavailable
+        case finished, units, effort, lightPromptDismissed, sportName, sportDays, sportEffort, apartmentDate, apartmentUnavailable
         case split, customSplit, restTimer, restSeconds
     }
+
+    private enum LegacyKeys: String, CodingKey {
+        case bjjDays, bjjEffort
+    }
+}
+
+/// One line of Home's plan: an exercise and the set the app expects to start it with.
+struct PlanItem: Identifiable {
+    let name: String
+    let set: SetInput?
+    var id: String { name }
 }
 
 /// Holds the log text (the source of truth, same format as the web app), and everything the screens show,
@@ -78,6 +96,8 @@ final class AppModel: ObservableObject {
     /// The effort picked on Home for the day about to start, and why it was chosen for you (a long break).
     @Published private(set) var effort: Effort = .full
     @Published private(set) var effortReason: String?
+    /// The day picked on Home (its key); nil means the predicted one, the first choice.
+    @Published private(set) var selectedDayKey: String?
     /// The rest timer: when it ends (nil when not running), how long it was, the whole seconds left, and a count
     /// that goes up each time it runs out (for the finish haptic). Only the model's own loop changes them.
     @Published private(set) var restEnds: Date?
@@ -114,8 +134,8 @@ final class AppModel: ObservableObject {
         self.prefs = prefs
         doc = parseDoc(text)
         today = todayState(doc, settings, Date())
-        let starting = startingEffort(doc, remembered: prefs.effort, Date(), bjjDays: Set(prefs.bjjDays),
-                                      bjjEffort: prefs.bjjEffort)
+        let starting = startingEffort(doc, remembered: prefs.effort, Date(), bjjDays: Set(prefs.sportDays),
+                                      bjjEffort: prefs.sportEffort, sportName: prefs.sportName)
         effort = starting.effort
         effortReason = starting.reason
         refresh()
@@ -171,7 +191,25 @@ final class AppModel: ObservableObject {
 
     // MARK: Actions
 
+    /// The day Home would start: the one picked, else the predicted one.
+    var selectedChoice: DayChoice? {
+        choices.first(where: { $0.key == selectedDayKey }) ?? choices.first
+    }
+
+    func selectDay(_ key: String) { selectedDayKey = key }
+
+    /// The "reads your mind" preview for Home: the exercises of `day` in order, each with the set it would start
+    /// with at the effort and apartment setting picked now.
+    func plan(for day: DayChoice) -> [PlanItem] {
+        upNext(doc, settings, now, dayKey: day.key, apartment: apartment, unavailable: unavailable, limit: 50)
+            .map { name in
+                PlanItem(name: name, set: prefill(doc, settings, name, today: [], now, effort: effort,
+                                                  apartment: apartment))
+            }
+    }
+
     func start(_ day: String) {
+        selectedDayKey = nil
         apply(startDay(text, day, now, effort: effort, apartment: apartment))
         setPrefs { $0.finished = nil }
         pickCurrent()
@@ -223,13 +261,18 @@ final class AppModel: ObservableObject {
         refreshCurrent()
     }
 
-    func setBJJDays(_ days: [Int]) {
-        setPrefs { $0.bjjDays = days.sorted() }
+    func setSportName(_ name: String) {
+        setPrefs { $0.sportName = name }
         rerunStartingEffort()
     }
 
-    func setBJJEffort(_ new: Effort) {
-        setPrefs { $0.bjjEffort = new }
+    func setSportDays(_ days: [Int]) {
+        setPrefs { $0.sportDays = days.sorted() }
+        rerunStartingEffort()
+    }
+
+    func setSportEffort(_ new: Effort) {
+        setPrefs { $0.sportEffort = new }
         rerunStartingEffort()
     }
 
@@ -395,11 +438,11 @@ final class AppModel: ObservableObject {
 
     // MARK: Internals
 
-    /// Works out Home's effort again (a new day, or the BJJ settings changed) while today is not started.
+    /// Works out Home's effort again (a new day, or the sport settings changed) while today is not started.
     private func rerunStartingEffort() {
         guard !today.started else { return }
-        let starting = startingEffort(doc, remembered: prefs.effort, now, bjjDays: Set(prefs.bjjDays),
-                                      bjjEffort: prefs.bjjEffort)
+        let starting = startingEffort(doc, remembered: prefs.effort, now, bjjDays: Set(prefs.sportDays),
+                                      bjjEffort: prefs.sportEffort, sportName: prefs.sportName)
         effort = starting.effort
         effortReason = starting.reason
     }

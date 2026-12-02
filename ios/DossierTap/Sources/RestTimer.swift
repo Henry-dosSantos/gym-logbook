@@ -49,18 +49,20 @@ struct RestRing: View {
     }
 }
 
-/// The big timer: ring, seconds, the set coming next, and -15 / Skip / +15.
+/// The big timer: the ring is the content. Under it the set coming next, then -15 / Skip / +15 as small glass
+/// capsules. No primary button here.
 struct RestTimerSheet: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ScaledMetric(relativeTo: .largeTitle) private var clockSize: CGFloat = 64
 
     var body: some View {
-        VStack(spacing: 18) {
+        VStack(spacing: Theme.section) {
             ZStack {
                 RestRing(size: 240, lineWidth: 14)
                 Text(RestFormat.clock(model.restRemaining))
-                    .font(Theme.number(64))
+                    .font(Theme.number(clockSize))
                     .monospacedDigit()
                     .contentTransition(.numericText(countsDown: true))
             }
@@ -68,39 +70,39 @@ struct RestTimerSheet: View {
 
             if let next = model.restNextText {
                 Text(next)
-                    .font(.system(size: 17, weight: .semibold, design: .rounded))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
+                    .font(.headline)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.center)
             }
 
-            GlassEffectContainer(spacing: 16) {
-                HStack(spacing: 16) {
+            GlassEffectContainer(spacing: Theme.group) {
+                HStack(spacing: Theme.group) {
                     Button {
                         withAnimation(Theme.spring) { model.addRest(-15) }
                     } label: {
                         Text("\u{2212}15")
                     }
-                    .buttonStyle(GlassCircleStyle(size: 64))
+                    .buttonStyle(.glassCapsule)
                     .accessibilityLabel("15 seconds less")
 
                     Button("Skip") {
                         model.skipRest()
                         dismiss()
                     }
-                    .buttonStyle(PrimaryButtonStyle(height: 64, fullWidth: false))
+                    .buttonStyle(.glassCapsule)
 
                     Button {
                         withAnimation(Theme.spring) { model.addRest(15) }
                     } label: {
                         Text("+15")
                     }
-                    .buttonStyle(GlassCircleStyle(size: 64))
+                    .buttonStyle(.glassCapsule)
                     .accessibilityLabel("15 seconds more")
                 }
             }
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 20)
+        .padding(.horizontal, Theme.margin)
         .animation(reduceMotion ? nil : Theme.spring, value: model.restRemaining)
         .presentationDetents([.medium])
         .presentationDragIndicator(.visible)

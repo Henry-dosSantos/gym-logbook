@@ -180,12 +180,19 @@ public func progressList(_ doc: Doc, _ settings: Settings, _ now: Date,
 }
 
 public struct RecentSession: Equatable, Sendable {
+    /// "Nov 17".
     public let dayLabel: String
     public let sets: [SetInput]
+    /// The day type as written, e.g. "Push"; nil when the entry had none.
+    public let day: String?
+    /// Light, Maintain and apartment, as tagged on the day line.
+    public let tags: DayTags
 
-    public init(dayLabel: String, sets: [SetInput]) {
+    public init(dayLabel: String, sets: [SetInput], day: String? = nil, tags: DayTags = DayTags()) {
         self.dayLabel = dayLabel
         self.sets = sets
+        self.day = day
+        self.tags = tags
     }
 }
 
@@ -196,6 +203,6 @@ public func recentSessions(_ doc: Doc, _ settings: Settings, _ key: String, _ no
     let label = dayFormatter(calendar)
     return sessionsOf(doc, key, doc.entries.count, settings.aliases, true).suffix(limit).reversed().map {
         RecentSession(dayLabel: dates.indices.contains($0.entry.index) ? label.string(from: dates[$0.entry.index]) : "",
-                      sets: setInputs($0.sets))
+                      sets: setInputs($0.sets), day: $0.entry.dayRaw, tags: tagsOf($0.entry))
     }
 }

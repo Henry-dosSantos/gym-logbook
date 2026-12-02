@@ -43,7 +43,7 @@ struct SettingsScreen: View {
                     .pickerStyle(.segmented)
                 }
 
-                bjjSection
+                sportSection
                 splitSections
                 restSection
 
@@ -138,9 +138,15 @@ extension SettingsScreen {
     }
 
     @ViewBuilder
-    fileprivate var bjjSection: some View {
-        let days = Set(model.prefs.bjjDays)
-        Section("BJJ") {
+    fileprivate var sportSection: some View {
+        let days = Set(model.prefs.sportDays)
+        Section("Other training") {
+            TextField("Sport", text: Binding(
+                get: { model.prefs.sportName },
+                set: { model.setSportName($0) }
+            ), prompt: Text("e.g. BJJ, soccer, running"))
+            .textInputAutocapitalization(.words)
+
             HStack(spacing: 6) {
                 ForEach(0..<7, id: \.self) { i in
                     let weekday = i + 1
@@ -148,7 +154,7 @@ extension SettingsScreen {
                     Button {
                         var next = days
                         if on { next.remove(weekday) } else { next.insert(weekday) }
-                        withAnimation(Theme.spring) { model.setBJJDays(Array(next)) }
+                        withAnimation(Theme.spring) { model.setSportDays(Array(next)) }
                     } label: {
                         Text(["S", "M", "T", "W", "T", "F", "S"][i])
                     }
@@ -161,10 +167,10 @@ extension SettingsScreen {
             .padding(.vertical, 4)
 
             VStack(alignment: .leading, spacing: 10) {
-                Text("On BJJ days")
-                Picker("On BJJ days", selection: Binding(
-                    get: { model.prefs.bjjEffort },
-                    set: { model.setBJJEffort($0) }
+                Text("On those days")
+                Picker("On those days", selection: Binding(
+                    get: { model.prefs.sportEffort },
+                    set: { model.setSportEffort($0) }
                 )) {
                     Text("Maintain").tag(Effort.maintain)
                     Text("Light").tag(Effort.light)
@@ -239,20 +245,18 @@ extension SettingsScreen {
     }
 }
 
-/// A round weekday toggle: glass when off, a solid disc in the text colour with a knocked-out letter when on.
+/// A round weekday toggle: interactive glass when off, tinted solid in the text colour with a black letter when on.
 private struct DayToggleStyle: ButtonStyle {
     let selected: Bool
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 15, weight: .bold, design: .rounded))
-            .foregroundStyle(selected ? Theme.background : Theme.text)
+            .font(.subheadline.bold())
+            .fontDesign(.rounded)
+            .foregroundStyle(selected ? Color.black : Theme.text)
             .frame(width: 40, height: 40)
-            .background { if selected { Circle().fill(Theme.text) } }
-            .glassEffect(.regular.interactive(), in: Circle())
             .contentShape(Circle())
-            .scaleEffect(configuration.isPressed ? 0.92 : 1)
-            .animation(.spring(duration: 0.25, bounce: 0.4), value: configuration.isPressed)
+            .glassEffect(selected ? .regular.tint(Theme.text).interactive() : .regular.interactive(), in: Circle())
     }
 }
 

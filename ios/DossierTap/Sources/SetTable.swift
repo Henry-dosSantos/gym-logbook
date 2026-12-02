@@ -1,0 +1,114 @@
+import DossierCore
+import SwiftUI
+
+/// One session of sets as a table: a header (date left, day and tags right), then a row per set:
+/// number in a circle, the weight, the reps, and a star on the session's best set.
+/// Used wherever a list of sets appears, so they all read the same.
+struct SetTable: View {
+    /// "Dec 2". Nil for no header at all.
+    var title: String?
+    /// "Push · Light", in full colour on the right of the header.
+    var detail: String?
+    let sets: [SetInput]
+    let units: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.group) {
+            if title != nil || detail != nil {
+                HStack(alignment: .firstTextBaseline) {
+                    if let title { Text(title).font(.headline) }
+                    Spacer(minLength: 8)
+                    if let detail {
+                        Text(detail)
+                            .font(.subheadline.weight(.semibold))
+                            .lineLimit(1)
+                    }
+                }
+            }
+            SetRows(sets: sets, units: units)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// "Push · Light · Apartment"; nil when there is nothing to say.
+    static func detail(day: String?, tags: DayTags) -> String? {
+        var parts: [String] = []
+        if let day, !day.isEmpty { parts.append(day) }
+        if tags.effort != .full { parts.append(tags.effort.title) }
+        if tags.apartment { parts.append("Apartment") }
+        return parts.isEmpty ? nil : parts.joined(separator: " \u{00B7} ")
+    }
+}
+
+/// The rows alone, for a screen that draws its own header (the workout's "Sets" with Undo).
+struct SetRows: View {
+    let sets: [SetInput]
+    let units: String
+
+    /// Wide enough for "1000 lb each" at the current Dynamic Type size.
+    @ScaledMetric(relativeTo: .body) private var weightWidth: CGFloat = 124
+    @ScaledMetric(relativeTo: .footnote) private var circle: CGFloat = 26
+
+    /// The set with the highest estimated 1RM (the first one on a tie). Only marked when there is a choice.
+    private var bestIndex: Int? {
+        guard sets.count > 1 else { return nil }
+        var best: (index: Int, value: Double)?
+        for (i, set) in sets.enumerated() {
+            guard case let .number(w)? = set.weight, let e = estimate1RM(w, Double(set.reps)) else { continue }
+            if best == nil || e > best!.value { best = (i, e) }
+        }
+        return best?.index
+    }
+
+    var body: some View {
+        let best = bestIndex
+        Grid(alignment: .center, horizontalSpacing: Theme.group, verticalSpacing: Theme.group) {
+            ForEach(Array(sets.enumerated()), id: \.offset) { i, set in
+                GridRow {
+                    Text("\(i + 1)")
+                        .font(.footnote.bold())
+                        .monospacedDigit()
+                        .frame(width: circle, height: circle)
+                        .background(Theme.text.opacity(0.12), in: Circle())
+                    Text(Self.weight(set, units: units))
+                        .font(.body.weight(.semibold))
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .frame(width: weightWidth, alignment: .trailing)
+                        .gridColumnAlignment(.trailing)
+                    Color.clear
+                        .frame(maxWidth: .infinity)
+                        .gridCellUnsizedAxes(.vertical)
+                    Text(Self.reps(set))
+                        .font(.body)
+                        .monospacedDigit()
+                        .gridColumnAlignment(.trailing)
+                    Group {
+                        if best == i {
+                            Image(systemName: "star.fill")
+                                .font(.footnote)
+                                .accessibilityLabel("Best set")
+                        } else {
+                            Color.clear
+                        }
+                    }
+                    .frame(width: 18, height: 18)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// "290 lb", "60 lb each", "Max", "Bodyweight".
+    static func weight(_ set: SetInput, units: String) -> String {
+        switch set.weight {
+        case nil: return "Bodyweight"
+        case .max: return "Max"
+        case let .number(n): return "\(jsNumber(n)) \(units)\(set.pair ? " each" : "")"
+        }
+    }
+
+    /// "4 reps", "1 rep".
+    static func reps(_ set: SetInput) -> String { set.reps == 1 ? "1 rep" : "\(set.reps) reps" }
+}

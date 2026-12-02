@@ -86,6 +86,14 @@ final class GoalTests: XCTestCase {
         XCTAssertEqual(recentSessions(doc, s, "bench", local(2026, 11, 20), limit: 2).map(\.dayLabel), ["Nov 17", "Nov 10"])
     }
 
+    func testRecentSessionsCarryDayAndTags() {
+        let doc = parseDoc("11/10\nPush\nBench-205-1/\n\n11/17\nPush (light, apartment)\nBench-150-5/\n")
+        let recent = recentSessions(doc, s, "bench", local(2026, 11, 20))
+        XCTAssertEqual(recent.map(\.day), ["Push", "Push"])
+        XCTAssertEqual(recent[0].tags, DayTags(effort: .light, apartment: true))
+        XCTAssertEqual(recent[1].tags, DayTags())
+    }
+
     func testGoalCodableRoundTrip() throws {
         let goal = Goal(weight: 315, reps: 3, date: local(2027, 5, 1))
         let back = try JSONDecoder().decode(Goal.self, from: JSONEncoder().encode(goal))

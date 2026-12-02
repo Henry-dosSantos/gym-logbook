@@ -8,7 +8,6 @@ import SwiftUI
 /// check of a reached goal.
 struct ProgressScreen: View {
     @EnvironmentObject private var model: AppModel
-    @Environment(\.dismiss) private var dismiss
     @ObservedObject private var goals = GoalStore.shared
 
     var body: some View {
@@ -20,9 +19,9 @@ struct ProgressScreen: View {
                 VStack(spacing: 0) {
                     if items.isEmpty {
                         Text("Nothing yet")
-                            .font(.system(size: 17, weight: .semibold))
+                            .font(.body.weight(.semibold))
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(18)
+                            .padding(20)
                             .background(Theme.tile, in: Theme.squircle)
                     } else {
                         VStack(spacing: 0) {
@@ -32,16 +31,18 @@ struct ProgressScreen: View {
                                     row(item, since: since, sinceName: sinceName)
                                 }
                                 .buttonStyle(.plain)
+                                .fluid()
                             }
                         }
                         .background(Theme.tile, in: Theme.squircle)
                     }
                 }
-                .padding(.horizontal, 20)
-                .padding(.bottom, 20)
+                .padding(.horizontal, Theme.margin)
+                .padding(.bottom, Theme.margin)
             }
             .background(Theme.background)
             .navigationTitle("Progress")
+            .navigationBarTitleDisplayMode(.large)
             .navigationDestination(for: String.self) { key in
                 ExerciseDetail(
                     key: key,
@@ -49,11 +50,6 @@ struct ProgressScreen: View {
                     points: progressPoints(model.doc, model.settings, key, model.now),
                     recent: recentSessions(model.doc, model.settings, key, model.now)
                 )
-            }
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Close", systemImage: "xmark") { dismiss() }
-                }
             }
         }
     }
@@ -65,10 +61,10 @@ struct ProgressScreen: View {
         return HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.name)
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(.body.weight(.semibold))
                     .lineLimit(1)
                 if let line {
-                    Text(line).font(.system(size: 15, weight: .semibold))
+                    Text(line).font(.subheadline.weight(.semibold))
                 }
             }
             Spacer(minLength: 8)
@@ -77,22 +73,23 @@ struct ProgressScreen: View {
                     .frame(width: 70, height: 26)
                 HStack(spacing: 6) {
                     if goals.goals[item.key] != nil {
-                        Image(systemName: "target").font(.system(size: 15, weight: .semibold))
+                        Image(systemName: "target").font(.subheadline.weight(.semibold))
                     }
                     Text(jsNumber(latest.oneRm.rounded()))
-                        .font(Theme.number(20))
+                        .font(.title3.bold())
+                        .fontDesign(.rounded)
                         .monospacedDigit()
                 }
             } else if let set = item.latestSets.last {
                 Text(Format.set(set, units: units))
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(.body.weight(.semibold))
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
             }
         }
-        .padding(.horizontal, 18)
+        .padding(.horizontal, 20)
         .padding(.vertical, 14)
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: .infinity, minHeight: Theme.tap)
         .contentShape(Rectangle())
     }
 }
@@ -189,6 +186,7 @@ struct ExerciseDetail: View {
     @State private var range: ChartRange
     @State private var selectedDate: Date?
     @State private var showGoal = false
+    @ScaledMetric(relativeTo: .largeTitle) private var readoutSize: CGFloat = 60
     /// 0 nothing, 1 ring draws, 2 disc fills and check draws. Nil: settled (already celebrated or not reached).
     @State private var badgePhase: Int?
 
@@ -221,30 +219,24 @@ struct ExerciseDetail: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: Theme.section) {
                 if !points.isEmpty {
                     readout
-                    chart
-                    axisLabels
+                    VStack(alignment: .leading, spacing: Theme.group) {
+                        chart
+                        axisLabels
+                    }
                     rangeButtons
                     goalSection
                 }
                 recentTile
             }
-            .padding(.horizontal, 20)
-            .padding(.bottom, 20)
+            .padding(.horizontal, Theme.margin)
+            .padding(.bottom, Theme.margin)
         }
         .background(Theme.background)
         .navigationTitle(name)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            if !points.isEmpty {
-                ToolbarItem(placement: .primaryAction) {
-                    Button { showGoal = true } label: { Image(systemName: "target") }
-                        .accessibilityLabel("Goal")
-                }
-            }
-        }
         .sheet(isPresented: $showGoal) {
             GoalSheet(key: key, name: name, latest: points.last)
                 .environmentObject(model)
@@ -260,14 +252,14 @@ struct ExerciseDetail: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(jsNumber((shown?.oneRm ?? 0).rounded()))
-                    .font(Theme.number(60))
+                    .font(Theme.number(readoutSize))
                     .monospacedDigit()
                     .contentTransition(.numericText(value: shown?.oneRm ?? 0))
                 Text("\(units) est. 1RM")
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(.headline)
             }
             Text(secondLine)
-                .font(.system(size: 17, weight: .semibold))
+                .font(.headline)
                 .contentTransition(.numericText())
                 .frame(minHeight: 22, alignment: .leading)
         }
@@ -375,7 +367,7 @@ struct ExerciseDetail: View {
                 Text(goal.date.formatted(.dateTime.month(.abbreviated).day()))
             }
         }
-        .font(.system(size: 14, weight: .semibold))
+        .font(.footnote.weight(.semibold))
         .padding(.horizontal, 8)
     }
 
@@ -404,9 +396,11 @@ struct ExerciseDetail: View {
         if let goal {
             Button { showGoal = true } label: { goalCard(goal) }
                 .buttonStyle(.plain)
+                .fluid()
+                .accessibilityHint("Edit the goal")
         } else {
-            Button("Set a goal") { showGoal = true }
-                .buttonStyle(.glassSquircle)
+            Button { showGoal = true } label: { Label("Set a goal", systemImage: "target") }
+                .buttonStyle(GlassSquircleStyle(height: 60, radius: 22))
         }
     }
 
@@ -426,7 +420,7 @@ struct ExerciseDetail: View {
                 Spacer(minLength: 8)
                 Text(goal.date.formatted(.dateTime.month(.abbreviated).day()))
             }
-            .font(.system(size: 17, weight: .semibold))
+            .font(.headline)
 
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
@@ -439,9 +433,9 @@ struct ExerciseDetail: View {
             .animation(reduceMotion ? nil : Theme.spring, value: progress)
 
             statusLine(status)
-                .font(.system(size: 17, weight: .semibold))
+                .font(.headline)
         }
-        .padding(18)
+        .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.tile, in: Theme.squircle)
         .contentShape(Theme.squircle)
@@ -469,22 +463,16 @@ struct ExerciseDetail: View {
     @ViewBuilder
     private var recentTile: some View {
         if !recent.isEmpty {
-            VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: Theme.group) {
                 ForEach(Array(recent.enumerated()), id: \.offset) { i, session in
                     if i > 0 { Divider() }
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(session.dayLabel)
-                            .font(.system(size: 17, weight: .semibold))
-                        ForEach(Array(session.sets.enumerated()), id: \.offset) { _, set in
-                            Text(Format.set(set, units: units))
-                                .font(.system(size: 16).monospacedDigit())
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.vertical, 14)
+                    SetTable(title: session.dayLabel,
+                             detail: SetTable.detail(day: session.day, tags: session.tags),
+                             sets: session.sets, units: units)
                 }
             }
-            .padding(.horizontal, 18)
+            .padding(20)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .background(Theme.tile, in: Theme.squircle)
         }
     }
@@ -525,21 +513,13 @@ private struct RangeLabel: ViewModifier {
     let selected: Bool
 
     func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
-        if selected {
-            content
-                .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(Theme.background)
-                .frame(maxWidth: .infinity, minHeight: 40)
-                .background(Theme.text, in: shape)
-        } else {
-            content
-                .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(Theme.text)
-                .frame(maxWidth: .infinity, minHeight: 40)
-                .contentShape(shape)
-                .glassEffect(.regular.interactive(), in: shape)
-        }
+        let shape = Capsule()
+        content
+            .font(.headline)
+            .foregroundStyle(selected ? Color.black : Theme.text)
+            .frame(maxWidth: .infinity, minHeight: Theme.tap)
+            .contentShape(shape)
+            .glassEffect(selected ? .regular.tint(Theme.text).interactive() : .regular.interactive(), in: shape)
     }
 }
 

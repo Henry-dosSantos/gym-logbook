@@ -25,7 +25,8 @@ struct SummarySheet: View {
                 .padding(.top, 36)
 
             Text(model.today.day ?? "Workout")
-                .font(Theme.number(34))
+                .font(.largeTitle.bold())
+                .fontDesign(.rounded)
             .opacity(phase >= 3 ? 1 : 0)
             .offset(y: phase >= 3 || reduceMotion ? 0 : 14)
             .animation(motion(Theme.spring), value: phase)
@@ -42,7 +43,7 @@ struct SummarySheet: View {
 
             if let note = model.note {
                 Text(note)
-                    .font(.system(size: 17))
+                    .font(.body)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .opacity(phase >= 3 ? 1 : 0)
                     .animation(motion(Theme.spring), value: phase)
@@ -51,7 +52,7 @@ struct SummarySheet: View {
             if !bests.isEmpty {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("New best")
-                        .font(.footnote.weight(.bold))
+                        .font(.headline)
                     ForEach(Array(bests.enumerated()), id: \.element.name) { i, best in
                         bestRow(best)
                             .opacity(phase >= 4 + i ? 1 : 0)
@@ -59,7 +60,7 @@ struct SummarySheet: View {
                             .animation(motion(Theme.spring), value: phase)
                     }
                 }
-                .padding(18)
+                .padding(20)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Theme.tile, in: Theme.squircle)
                 .opacity(phase >= 4 ? 1 : 0)
@@ -69,7 +70,7 @@ struct SummarySheet: View {
             Spacer()
 
             Button("Close") { dismiss() }
-                .buttonStyle(.primary)
+                .buttonStyle(PrimaryButtonStyle(height: 60, radius: 22))
         }
         .padding(.horizontal, 20)
         .padding(.bottom, 8)
@@ -113,9 +114,11 @@ struct SummarySheet: View {
                 .fontWeight(.bold)
                 .foregroundStyle(Theme.reward)
             Text(best.name).font(.body.weight(.semibold))
-            Spacer()
+            Spacer(minLength: 8)
             Text(Format.set(best.set, units: model.prefs.units))
                 .font(.body.monospacedDigit())
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
         }
     }
 

@@ -44,7 +44,7 @@ struct GoalSheet: View {
                     .frame(height: 150)
 
                     Text(summary)
-                        .font(.system(size: 17, weight: .semibold))
+                        .font(.headline)
                         .foregroundStyle(Theme.text)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .contentTransition(.numericText())

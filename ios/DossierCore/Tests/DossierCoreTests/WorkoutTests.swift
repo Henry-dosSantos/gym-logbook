@@ -591,25 +591,33 @@ final class WorkoutBJJTests: XCTestCase {
     }
 
     func testBJJDayLightensToTheLighterOfTheTwo() {
-        var r = startingEffort(doc, remembered: .full, now, bjjDays: [4])
+        var r = startingEffort(doc, remembered: .full, now, bjjDays: [4], sportName: "BJJ")
         XCTAssertEqual(r.effort, .maintain)
         XCTAssertEqual(r.reason, "BJJ today. Maintaining.")
-        r = startingEffort(doc, remembered: .light, now, bjjDays: [4])
+        r = startingEffort(doc, remembered: .light, now, bjjDays: [4], sportName: "BJJ")
         XCTAssertEqual(r.effort, .light, "already lighter than maintain")
         XCTAssertEqual(r.reason, "BJJ today. Keeping it light.")
-        r = startingEffort(doc, remembered: .maintain, now, bjjDays: [4, 5], bjjEffort: .light)
+        r = startingEffort(doc, remembered: .maintain, now, bjjDays: [4, 5], bjjEffort: .light, sportName: "BJJ")
         XCTAssertEqual(r.effort, .light)
         XCTAssertEqual(r.reason, "BJJ today. Keeping it light.")
-        r = startingEffort(doc, remembered: .full, now, bjjDays: [4], bjjEffort: .light)
+        r = startingEffort(doc, remembered: .full, now, bjjDays: [4], bjjEffort: .light, sportName: "BJJ")
         XCTAssertEqual(r.effort, .light)
         r = startingEffort(doc, remembered: .full, now, bjjDays: [4], bjjEffort: .full)
         XCTAssertEqual(r.effort, .full)
         XCTAssertNil(r.reason)
     }
 
+    func testSportNameIsTheUsersOwn() {
+        XCTAssertEqual(startingEffort(doc, remembered: .full, now, bjjDays: [4], sportName: "Soccer").reason,
+                       "Soccer today. Maintaining.")
+        XCTAssertEqual(startingEffort(doc, remembered: .full, now, bjjDays: [4], bjjEffort: .light, sportName: "  ").reason,
+                       "Training today. Keeping it light.")
+        XCTAssertEqual(startingEffort(doc, remembered: .full, now, bjjDays: [4]).reason, "Training today. Maintaining.")
+    }
+
     func testLongBreakWinsOverBJJ() {
         let old = parseDoc("11/10\nPush\nBench-200-5/\n")
-        let r = startingEffort(old, remembered: .full, now, bjjDays: [4])
+        let r = startingEffort(old, remembered: .full, now, bjjDays: [4], sportName: "BJJ")
         XCTAssertEqual(r.effort, .light)
         XCTAssertEqual(r.reason, "22 days off. Easing back in.")
     }

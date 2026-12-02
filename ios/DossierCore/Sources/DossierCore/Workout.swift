@@ -525,11 +525,12 @@ public func daysOff(_ doc: Doc, _ now: Date, calendar: Calendar = .current) -> I
     return calendar.dateComponents([.day], from: calendar.startOfDay(for: then), to: today).day
 }
 
-/// The effort to start on: Light after two weeks away; on a BJJ day the lighter of `bjjEffort` and what was
-/// chosen last, since the lift should not take anything from the mat; else whatever was chosen last.
-/// `bjjDays` are `Calendar` weekday numbers (1 Sunday ... 7 Saturday).
+/// The effort to start on: Light after two weeks away; on a day of another sport (`bjjDays`, whatever the sport)
+/// the lighter of `bjjEffort` and what was chosen last, since the lift should not take anything from the training;
+/// else whatever was chosen last. `bjjDays` are `Calendar` weekday numbers (1 Sunday ... 7 Saturday).
+/// `sportName` is the user's own word for it ("BJJ", "Soccer"); "Training" when empty.
 public func startingEffort(_ doc: Doc, remembered: Effort, _ now: Date, bjjDays: Set<Int> = [],
-                           bjjEffort: Effort = .maintain,
+                           bjjEffort: Effort = .maintain, sportName: String = "",
                            calendar: Calendar = .current) -> (effort: Effort, reason: String?) {
     if let n = daysOff(doc, now, calendar: calendar), n >= 14 {
         return (.light, "\(n) days off. Easing back in.")
@@ -537,9 +538,11 @@ public func startingEffort(_ doc: Doc, remembered: Effort, _ now: Date, bjjDays:
     if bjjDays.contains(calendar.component(.weekday, from: now)) {
         func rank(_ e: Effort) -> Int { e == .light ? 0 : e == .maintain ? 1 : 2 }
         let effort = rank(bjjEffort) <= rank(remembered) ? bjjEffort : remembered
+        let name = sportName.trimmingCharacters(in: .whitespaces)
+        let label = name.isEmpty ? "Training" : name
         switch effort {
-        case .light: return (.light, "BJJ today. Keeping it light.")
-        case .maintain: return (.maintain, "BJJ today. Maintaining.")
+        case .light: return (.light, "\(label) today. Keeping it light.")
+        case .maintain: return (.maintain, "\(label) today. Maintaining.")
         case .full: return (.full, nil)
         }
     }

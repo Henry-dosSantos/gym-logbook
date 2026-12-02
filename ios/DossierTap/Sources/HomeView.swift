@@ -1,35 +1,47 @@
 import DossierCore
 import SwiftUI
 
-/// Before a workout: one big button for the day the app thinks you are doing, the other days beside it.
+/// Before a workout: what the app expects today to be (day, plan, options) and one dominant Start button.
 /// After Finish: today's summary and a way back in.
 struct HomeView: View {
     @EnvironmentObject private var model: AppModel
     @State private var naming = false
     @State private var newDay = ""
+    @State private var showSettings = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            DateHeader()
-                .padding(.top, 8)
-
-            if model.apartment {
-                Label("Apartment gym", systemImage: "house.fill")
-                    .font(.system(size: 17, weight: .semibold, design: .rounded))
-                    .padding(.top, 6)
-                    .transition(.opacity)
+        ScrollView {
+            VStack(alignment: .leading, spacing: Theme.section) {
+                if model.today.started {
+                    FinishedCard()
+                        .padding(.horizontal, Theme.margin)
+                } else if let selected = model.selectedChoice {
+                    DaySelector(selectedKey: selected.key, naming: $naming)
+                    PlanCard(day: selected, items: model.plan(for: selected), units: model.prefs.units)
+                        .padding(.horizontal, Theme.margin)
+                    OptionsGroup()
+                        .padding(.horizontal, Theme.margin)
+                }
             }
-
-            Spacer(minLength: 24)
-
-            if model.today.started {
-                FinishedCard()
-            } else {
-                startButtons
+            .padding(.top, 8)
+            .padding(.bottom, Theme.section)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .background(Theme.background)
+        .navigationTitle(model.now.formatted(.dateTime.weekday(.wide)))
+        .navigationBarTitleDisplayMode(.large)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("Settings", systemImage: "gearshape") { showSettings = true }
             }
         }
-        .padding(.horizontal, 20)
-        .padding(.bottom, 12)
+        .safeAreaInset(edge: .bottom) { bottomAction }
+        .sheet(isPresented: $showSettings) {
+            SettingsScreen()
+                .environmentObject(model)
+        }
+        .sensoryFeedback(.impact(weight: .light), trigger: showSettings) { _, new in new }
+        .sensoryFeedback(.impact(weight: .light), trigger: model.apartment)
         .animation(Theme.spring, value: model.apartment)
         .alert("New day", isPresented: $naming) {
             TextField("Name", text: $newDay)
@@ -40,44 +52,32 @@ struct HomeView: View {
             }
             Button("Cancel", role: .cancel) { newDay = "" }
         } message: {
-            Text("Upper, Arms, Full body…")
+            Text("Upper, Arms, Full body\u{2026}")
         }
     }
 
+    /// The one dominant element: Start (or, after Finish, a quiet Keep going).
     @ViewBuilder
-    private var startButtons: some View {
-        let choices = model.choices
-        if let first = choices.first {
-            Button {
-                withAnimation(Theme.spring) { model.start(first.name) }
-            } label: {
-                Text(first.name)
-                    .font(Theme.number(46))
-            }
-            .buttonStyle(PrimaryButtonStyle(height: 168))
-
-            EffortPicker()
-                .padding(.top, 14)
-
-            GlassEffectContainer(spacing: 10) {
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)],
-                          spacing: 10) {
-                    ForEach(choices.dropFirst(), id: \.key) { choice in
-                        Button(choice.name) {
-                            withAnimation(Theme.spring) { model.start(choice.name) }
-                        }
-                        .buttonStyle(GlassSquircleStyle(height: 64))
-                    }
-                    Button {
-                        naming = true
-                    } label: {
-                        Label("Other", systemImage: "plus")
-                    }
-                    .buttonStyle(GlassSquircleStyle(height: 64))
+    private var bottomAction: some View {
+        Group {
+            if model.today.started {
+                Button {
+                    withAnimation(Theme.spring) { model.resume() }
+                } label: {
+                    Label("Keep going", systemImage: "arrow.uturn.backward")
                 }
+                .buttonStyle(GlassSquircleStyle(height: 60, radius: 22))
+            } else if let selected = model.selectedChoice {
+                Button {
+                    withAnimation(Theme.spring) { model.start(selected.name) }
+                } label: {
+                    Text("Start \(selected.name)")
+                }
+                .buttonStyle(PrimaryButtonStyle(height: 60, radius: 22))
             }
-            .padding(.top, 10)
         }
+        .padding(.horizontal, Theme.margin)
+        .padding(.bottom, 8)
     }
 }
 
@@ -91,122 +91,217 @@ extension Effort {
     }
 }
 
-/// Full / Maintain / Light: three equal glass segments with a highlight that slides to the chosen one.
-private struct EffortPicker: View {
+// MARK: - Day selector
+
+/// The predicted day first (selected), the other days after it, then "+". Selecting only selects.
+private struct DaySelector: View {
     @EnvironmentObject private var model: AppModel
-    @Namespace private var highlight
+    let selectedKey: String
+    @Binding var naming: Bool
 
     var body: some View {
-        VStack(spacing: 10) {
-            GlassEffectContainer(spacing: 0) {
-                HStack(spacing: 0) {
-                    ForEach(Effort.allCases, id: \.self) { effort in
-                        segment(effort)
+        ScrollView(.horizontal) {
+            GlassEffectContainer(spacing: 8) {
+                HStack(spacing: 8) {
+                    ForEach(model.choices, id: \.key) { choice in
+                        Button(choice.name) {
+                            withAnimation(Theme.spring) { model.selectDay(choice.key) }
+                        }
+                        .buttonStyle(DayChipStyle(selected: choice.key == selectedKey))
+                        .accessibilityAddTraits(choice.key == selectedKey ? .isSelected : [])
+                    }
+                    Button {
+                        naming = true
+                    } label: {
+                        Image(systemName: "plus")
+                    }
+                    .buttonStyle(GlassCapsuleStyle())
+                    .accessibilityLabel("New day")
+                }
+            }
+        }
+        .scrollIndicators(.hidden)
+        .scrollClipDisabled()
+        .contentMargins(.horizontal, Theme.margin, for: .scrollContent)
+        .sensoryFeedback(.selection, trigger: selectedKey)
+    }
+}
+
+/// A day capsule: interactive glass; the selected one is tinted solid with a black label.
+private struct DayChipStyle: ButtonStyle {
+    let selected: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.headline)
+            .fontDesign(.rounded)
+            .foregroundStyle(selected ? Color.black : Theme.text)
+            .lineLimit(1)
+            .padding(.horizontal, 18)
+            .frame(minHeight: Theme.tap)
+            .contentShape(Capsule())
+            .glassEffect(selected ? .regular.tint(Theme.text).interactive() : .regular.interactive(), in: Capsule())
+    }
+}
+
+// MARK: - Plan
+
+/// "Reads your mind": the day and where, how many exercises, and the first set of each, as the app predicts them.
+private struct PlanCard: View {
+    @EnvironmentObject private var model: AppModel
+    let day: DayChoice
+    let items: [PlanItem]
+    let units: String
+
+    private let shown = 6
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.group) {
+            HStack(alignment: .center) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(day.name)
+                        .font(.title2.bold())
+                        .fontDesign(.rounded)
+                        .lineLimit(1)
+                    if !items.isEmpty {
+                        Text(items.count == 1 ? "1 exercise" : "\(items.count) exercises")
+                            .font(.headline)
                     }
                 }
-                .padding(4)
-                .glassEffect(.regular, in: Theme.squircle)
+                Spacer(minLength: 8)
+                placeButton
             }
-            // Only when the app chose the mode for you (a long break, a BJJ day): that is why it differs.
+            if items.isEmpty {
+                Text("Pick exercises as you go")
+                    .font(.body.weight(.semibold))
+            } else {
+                ForEach(items.prefix(shown)) { item in
+                    HStack(alignment: .firstTextBaseline, spacing: Theme.group) {
+                        Text(item.name)
+                            .font(.body.weight(.semibold))
+                            .lineLimit(1)
+                        Spacer(minLength: 8)
+                        if let set = item.set {
+                            Text(Format.set(set, units: units))
+                                .font(.body)
+                                .monospacedDigit()
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.7)
+                                .layoutPriority(1)
+                        }
+                    }
+                    .transition(.opacity)
+                }
+                if items.count > shown {
+                    Text("\(items.count - shown) more")
+                        .font(.body.weight(.semibold))
+                }
+            }
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.tile, in: Theme.squircle)
+        .animation(Theme.spring, value: items.map(\.name))
+    }
+
+    /// Where you train today: it changes the plan, so it lives here. Tap to switch.
+    private var placeButton: some View {
+        Button {
+            withAnimation(Theme.spring) { model.setApartment(!model.apartment) }
+        } label: {
+            if model.apartment {
+                Label("Apartment", systemImage: "house.fill")
+            } else {
+                Label("Gym", systemImage: "dumbbell.fill")
+            }
+        }
+        .buttonStyle(GlassCapsuleStyle(height: 36))
+        .accessibilityLabel(model.apartment ? "Place: Apartment" : "Place: Gym")
+        .accessibilityHint("Switches between the gym and the apartment gym")
+    }
+}
+
+// MARK: - Options
+
+/// Effort as a native segmented picker in a grouped tile.
+private struct OptionsGroup: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.group) {
+            // Only when the app chose the mode for you (a long break, a sport day): that is why it differs.
             if let reason = model.effortReason {
                 Text(reason)
-                    .font(.system(size: 16, weight: .semibold, design: .rounded))
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: .infinity)
+                    .font(.subheadline.weight(.semibold))
                     .transition(.opacity)
             }
-        }
-        .animation(Theme.spring, value: model.effort)
-        .sensoryFeedback(.selection, trigger: model.effort)
-    }
-
-    private func segment(_ effort: Effort) -> some View {
-        let selected = model.effort == effort
-        let shape = RoundedRectangle(cornerRadius: Theme.radius - 4, style: .continuous)
-        return Button {
-            withAnimation(Theme.spring) { model.chooseEffort(effort) }
-        } label: {
-            Text(effort.title)
-                .font(.system(size: 16, weight: .semibold, design: .rounded))
-                .foregroundStyle(Theme.text)
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .background {
-                    if selected {
-                        shape
-                            .fill(Theme.text.opacity(0.16))
-                            .matchedGeometryEffect(id: "highlight", in: highlight)
-                    }
+            Picker("Effort", selection: Binding(
+                get: { model.effort },
+                set: { new in withAnimation(Theme.spring) { model.chooseEffort(new) } }
+            )) {
+                ForEach(Effort.allCases, id: \.self) { effort in
+                    Text(effort.title).tag(effort)
                 }
-                .contentShape(shape)
+            }
+            .pickerStyle(.segmented)
+            .frame(minHeight: Theme.tap)
+            .sensoryFeedback(.selection, trigger: model.effort)
         }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(selected ? .isSelected : [])
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.tile, in: Theme.squircle)
+        .animation(Theme.spring, value: model.effortReason)
     }
 }
 
-/// "Wednesday", in the style of the Fitness and Weather headers.
-struct DateHeader: View {
-    var body: some View {
-        TimelineView(.everyMinute) { context in
-            Text(context.date.formatted(.dateTime.weekday(.wide)))
-                .font(.system(size: 40, weight: .bold, design: .rounded))
-        }
-    }
-}
+// MARK: - Finished
 
 /// Shown after Finish: what today added up to.
 private struct FinishedCard: View {
     @EnvironmentObject private var model: AppModel
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: Theme.group) {
+            HStack(spacing: Theme.group) {
                 // Matches the finish reward: a small green disc with a white check.
                 Circle()
                     .fill(Theme.reward)
-                    .frame(width: 22, height: 22)
+                    .frame(width: 28, height: 28)
                     .overlay {
                         Image(systemName: "checkmark")
-                            .font(.system(size: 11, weight: .heavy))
+                            .font(.footnote.weight(.heavy))
                             .foregroundStyle(.white)
                     }
+                    .accessibilityHidden(true)
+                Text(model.today.day ?? "Workout")
+                    .font(.title2.bold())
+                    .fontDesign(.rounded)
             }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Done")
-            Text(model.today.day ?? "Workout")
-                .font(Theme.number(46))
-            HStack(spacing: 28) {
-                Stat(value: "\(model.today.exercises.count)", label: "Exercises")
-                Stat(value: "\(model.today.setCount)", label: "Sets")
-            }
-            VStack(alignment: .leading, spacing: 8) {
-                ForEach(model.today.exercises, id: \.key) { ex in
-                    HStack(alignment: .firstTextBaseline) {
-                        Text(ex.name).font(.body.weight(.medium))
-                        Spacer()
-                        Text(Format.setCount(ex.sets.count))
-                            .font(.body.monospacedDigit())
-                            .lineLimit(1)
-                    }
+            Text("\(countText(model.today.exercises.count, "exercise")) \u{00B7} \(countText(model.today.setCount, "set"))")
+                .font(.headline)
+            ForEach(model.today.exercises, id: \.key) { ex in
+                HStack(alignment: .firstTextBaseline) {
+                    Text(ex.name).font(.body.weight(.semibold))
+                    Spacer(minLength: 8)
+                    Text(Format.setCount(ex.sets.count))
+                        .font(.body)
+                        .monospacedDigit()
+                        .lineLimit(1)
                 }
             }
-            .padding(18)
-            .background(Theme.tile, in: Theme.squircle)
-
             if let note = model.note {
                 Text(note)
-                    .font(.system(size: 17))
+                    .font(.body)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-
-            Button {
-                withAnimation(Theme.spring) { model.resume() }
-            } label: {
-                Label("Keep going", systemImage: "arrow.uturn.backward")
-            }
-            .buttonStyle(.glassSquircle)
         }
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.tile, in: Theme.squircle)
     }
+
+    private func countText(_ n: Int, _ word: String) -> String { n == 1 ? "1 \(word)" : "\(n) \(word)s" }
 }
 
 struct Stat: View {
@@ -222,7 +317,8 @@ struct Stat: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(value)
-                .font(Theme.number(34))
+                .font(.largeTitle.bold())
+                .fontDesign(.rounded)
                 .monospacedDigit()
                 .contentTransition(transition)
             Text(label)

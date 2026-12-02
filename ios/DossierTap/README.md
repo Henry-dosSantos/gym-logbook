@@ -3,7 +3,7 @@
 The App Store version of Dossier, rebuilt around buttons instead of typing. `ios/Dossier` (the text editor) is the
 untouched original it was copied from.
 
-> **Status:** the logic in `ios/DossierCore` is compiled and tested (129 tests, Swift 6.1 on Linux). The SwiftUI
+> **Status:** the logic in `ios/DossierCore` is compiled and tested (171 tests, Swift 6.1 on Linux). The SwiftUI
 > app in `Sources/` is syntax-checked and its model type-checks against the core, but it has **never been built
 > against the iOS SDK**: there was no Mac. Expect a short round of compile fixes in Xcode.
 
@@ -22,9 +22,16 @@ open DossierTap.xcodeproj
 The log is still the same plain text as the web app (`11/21`, `Push`, `Bench-290-3/270-5/`). Every tap is one
 edit to that text, so a log moves between the web app and this one by copy and paste, and nothing is lost.
 
-**Home.** The weekday, and one big button with the day the app thinks you are doing (with a split chosen: the day
-after your last one; else whichever of Push, Pull and Legs you did longest ago, or what usually follows). The other
-days sit under it, plus Other. The apartment button (top left) switches on apartment mode for today.
+**Structure.** A native `TabView` (floating glass tab bar) with two tabs. **Today** is a `NavigationStack`: Home
+until you start, then the Workout with the tab bar hidden so it has the whole screen. **Progress** has its own stack.
+Settings is the one gear button on Home.
+
+**Home.** Top to bottom: the weekday as a large title; a row of day capsules (the predicted day first and selected,
+the other days, then "+" for a new day; selecting only selects); the plan card (the selected day, how many exercises,
+and the first set of each, as the app predicts it with the chosen effort and place; a Gym / Apartment capsule on the
+card switches place and the plan re-flows); a Full / Maintain / Light segmented picker (with the reason when the
+app chose for you); and, pinned at the bottom, the one big Start button. After Finish the same screen shows a summary
+card and a glass "Keep going".
 
 **Workout.** One exercise at a time, the next set already filled in:
 
@@ -41,7 +48,10 @@ days sit under it, plus Other. The apartment button (top left) switches on apart
 - Tap the `LB` label to switch to a dumbbell pair (`LB × 2`, written `60s`). Bodyweight is `BW` (written reps only).
 - Undo takes back the last set and puts it back in the boxes to fix.
 - Tap the exercise name to pick another (Up next, then everything; type only to add a new one).
-- Tap the day name for effort, Apartment, or to rename the day. The timer next to it is rest since the last set.
+- Tap the title (the day) for effort, Apartment, or to rename the day. The rest timer capsule sits at the top left
+  while it runs.
+- The primary button is "Log set"; the small capsule under it is "Skip to ..." (and "One more set" once the
+  exercise is done, when the primary becomes "Next: ...").
 - The note button (top right) writes one note for the workout, kept in the log as a `Note: ...` line. It shows on
   the workout, the summary and the finished card.
 - Sets read as words everywhere: "290 lb for 4 reps", "60 lb each for 10 reps", "Max for 6 reps" (`Format.set`).
@@ -68,8 +78,10 @@ days sit under it, plus Other. The apartment button (top left) switches on apart
 - **"Tough day?"** On a Full day, a set at or above the suggested weight that comes in 3+ reps short (or at half the
   reps or less) shows a banner with Go light and a dismiss button. Dismissing hides it for the rest of the day.
 
-**BJJ days.** Settings > BJJ: pick the weekdays you train and whether those days start on Maintain or Light (never
-heavier than what you last chose). The Home picker then shows why ("BJJ today. Keeping it light.").
+**Other sport.** Settings > Other training: type your sport (any word; nothing says BJJ unless you typed it), pick the
+weekdays you train it and whether those days start on Maintain or Light (never heavier than what you last chose).
+Home then shows why ("Soccer today. Keeping it light."; "Training today..." with no name). Older files with
+`bjjDays` / `bjjEffort` still load.
 
 **Apartment.** On for today only (it resets each day), or tagged on the day line as `(apartment)`. Suggestions,
 "Last time" and set counts then come from your apartment sessions first. In the exercise picker: Up next, At the
@@ -78,8 +90,9 @@ apartment, All exercises; swipe a row for "Not here" to hide equipment the apart
 **Splits.** Settings > Split: learn from the log (default), Push / Pull / Legs, Upper / Lower (A/B), Full body, or
 your own ordered list. The day after the one you did most recently comes first.
 
-**Rest timer** (off by default, Settings > Rest timer). Logging a set starts it; a glass capsule with a ring and
-the seconds replaces the elapsed time, tap it for the big timer (-15 / Skip / +15). Ticks at 3, 2, 1 and a success
+**Rest timer** (off by default, Settings > Rest timer). Logging a set starts it; a capsule with a ring and
+the seconds appears at the top left, tap it for the big timer (a 240 pt ring, the next set, and three small glass
+capsules: -15 / Skip / +15). Ticks at 3, 2, 1 and a success
 haptic at zero, and a local notification so it buzzes with the screen off (permission asked when you turn it on).
 
 **Export for AI** (Settings > Log): a Markdown file (`Dossier log.md`) via the share sheet, or Copy for AI.
@@ -93,8 +106,12 @@ draws itself, then the title and counts roll in and each new best appears in tur
 state with a plain fade. The green (`Theme.reward`) is the one deliberate exception to black and white; it appears
 only here and on the small check on Home's finished card.
 
-**Progress** (Home, chart button): every exercise with a trend line; tap for a chart of weight, reps or 1RM and
-every session.
+**Progress** (its own tab): every exercise with a trend line; tap for a chart, the goal card (the only way to set
+or edit a goal) and the last three sessions as set tables.
+
+**Set tables.** `SetTable.swift` is the one view for a list of sets: date left and day plus tags ("Push · Light")
+right, then a row per set (number in a circle, weight, reps, a star on the session's best estimated 1RM). Used for
+Recent on the Progress detail and for the workout's sets so far.
 
 **Settings**: progression (reps to move up, weight to add), lb/kg label, export, copy, paste in a log, view the
 raw log.
@@ -102,19 +119,32 @@ raw log.
 ## Design
 
 Black and white only, Dark Mode only (like Apple's Fitness app). SF Pro Rounded for numbers. Squircles everywhere
-(`RoundedRectangle(style: .continuous)`). Liquid Glass on controls (steppers, secondary buttons, toolbar); the
-main action is a solid white squircle. One spring for every change, numbers roll (`numericText`), haptics on
-every set, step and selection.
+(`RoundedRectangle(style: .continuous)`).
+
+- **One primary action per screen**, at the bottom in thumb reach (60 pt, radius 22): Start, Log set, Close.
+  Everything else is visibly secondary: small glass capsules and circles.
+- **Liquid Glass is the functional layer** (tab bar, toolbars, the bottom action area, steppers, day capsules).
+  Content (plan card, options, set tables, list rows) is solid `Theme.tile` squircles.
+- **Native controls first**: segmented `Picker`, `TabView`, toolbar items, `toolbarTitleMenu`.
+- **Dynamic Type**: text styles with `.fontDesign(.rounded)`; the only fixed sizes are the giant numbers (weight
+  and reps, the timer, the 1RM readout), all `@ScaledMetric`.
+- **Grid**: 20 pt margins, 24 between sections, 12 within a group, 44 pt minimum tap targets.
+- **Fluid buttons.** Every button should feel like liquid that follows the finger, stretches and bounces back, even
+  on a tap. Glass controls get this from `.interactive()` glass; the primary button is interactive glass tinted solid
+  with a black label. Tappable things that are not glass (number values, set and list rows, cards) use `.fluid()`
+  from `Theme.swift`: a rubber-banded offset, a slight stretch along the drag and a bouncy spring back (not with
+  Reduce Motion). Never both on one view.
+- One spring for every change, numbers roll (`numericText`), haptics on every set, step and selection.
 
 ### Haptics
 
 | Where                                              | Feel                                                     |
 | -------------------------------------------------- | -------------------------------------------------------- |
-| Primary buttons (Log set, day, Close)              | Medium impact on touch-down                              |
-| Glass buttons (Skip to, Undo, Other, banner)       | Light impact on touch-down                               |
+| Primary buttons (Start, Log set, Close)              | Medium impact on touch-down                              |
+| Glass buttons (Skip to, Undo, day capsules, banner)       | Light impact on touch-down                               |
 | + / − steppers                                     | None on press; one selection tick per value change       |
 | Toolbar buttons, exercise name, number tile        | Light impact when the sheet opens                        |
-| Effort picker, exercise switch, draft changes      | Selection tick                                           |
+| Effort picker, day capsules, exercise switch, draft changes | Selection tick                                  |
 | A set logged                                       | Success, after the press impact                          |
 | "Tough day?" banner                                | Light impact as it springs in                            |
 | Finish reward                                      | Three rising soft taps, success on the check, a tap per new best (`Haptics.swift`) |
@@ -124,13 +154,14 @@ every set, step and selection.
 | File                    | What                                                                    |
 | ----------------------- | ----------------------------------------------------------------------- |
 | `AppModel.swift`        | The log text, everything derived from it, every action                  |
-| `HomeView.swift`        | Day picker, finished card, date header, formatting                      |
+| `HomeView.swift`        | Day capsules, plan card, effort picker, finished card, `Format`         |
+| `SetTable.swift`        | The table of sets used everywhere sets are listed                       |
 | `WorkoutView.swift`     | The workout screen, number tiles, wheel                                 |
 | `ExercisePicker.swift`  | Choose or add an exercise                                               |
 | `ProgressScreen.swift`  | Trends and per-exercise charts (Swift Charts)                           |
 | `SettingsScreen.swift`  | Settings and the log                                                    |
 | `SummarySheet.swift`    | After Finish                                                            |
-| `Theme.swift`           | Colours (and the one green), radii, springs, button styles, press haptics |
+| `Theme.swift`           | Colours (and the one green), radii, springs, button styles, `.fluid()`, press haptics |
 | `RestTimer.swift`       | Rest ring, big timer sheet, clock format                                |
 | `RestNotifications.swift` | The local notification for the end of a rest                          |
 | `Haptics.swift`         | The finish reward's UIKit haptics                                       |
