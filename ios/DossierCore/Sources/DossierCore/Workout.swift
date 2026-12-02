@@ -45,6 +45,43 @@ extension SetInput {
     }
 }
 
+// MARK: - Effort
+
+/// How hard today is meant to be. Full is the normal day; Maintain and Light are easier days that never drag the
+/// next full day's targets down.
+public enum Effort: String, Codable, CaseIterable, Sendable {
+    case full, maintain, light
+}
+
+/// The tag as written after the day name: " (light)", " (maintain)", nothing for full.
+private func effortTag(_ effort: Effort) -> String {
+    effort == .full ? "" : " (\(effort.rawValue))"
+}
+
+/// `text` without any effort tag (and the space before it).
+private func strippingEffortTag(_ text: String) -> String {
+    text.replacingOccurrences(of: "\\s*\\((light|maintain)\\)", with: "",
+                              options: [.regularExpression, .caseInsensitive])
+}
+
+/// The effort an entry was logged at, read from a "(light)" or "(maintain)" note in its day line. The parser cuts
+/// the day name at "(", so the tag never changes the day type. Full when there is no tag.
+public func effortOf(_ entry: Entry) -> Effort {
+    guard let line = entry.dayLine else { return .full }
+    let text = (line === entry.dateLine ? entry.dateLine.rest ?? "" : line.text).lowercased()
+    if text.contains("(light)") { return .light }
+    if text.contains("(maintain)") { return .maintain }
+    return .full
+}
+
+/// The sessions of `key` that targets should be built from: full-effort ones, so an easy day never drags the next
+/// one down. Every session when none was full.
+private func referenceSessions(_ doc: Doc, _ key: String, _ before: Int, _ aliases: [[String]]) -> [Session] {
+    let all = sessionsOf(doc, key, before, aliases, true)
+    let full = all.filter { effortOf($0.entry) == .full }
+    return full.isEmpty ? all : full
+}
+
 // MARK: - Today
 
 /// An exercise in today's entry, with every set logged so far (lines with the same exercise are merged).
@@ -206,7 +243,7 @@ public struct LastTime: Equatable, Sendable {
 public func lastTime(_ doc: Doc, _ settings: Settings, _ name: String, _ now: Date,
                      calendar: Calendar = .current) -> LastTime? {
     let key = exerciseKey(name, settings.aliases)
-    guard let s = sessionsOf(doc, key, beforeIndex(doc, now, calendar), settings.aliases, true).last else {
+    guard let s = referenceSessions(doc, key, beforeIndex(doc, now, calendar), settings.aliases).last else {
         return nil
     }
     let sets = s.sets.compactMap(SetInput.init)
@@ -220,41 +257,113 @@ private func parseWeight(_ s: String) -> (Weight, Bool)? {
     return (.number(w), pair)
 }
 
-/// The set to show for set `setNumber` (1-based) of `name`, given the sets already logged today.
+/// The set to show for set `setNumber` (1-based) of `name`, given the sets already logged today. Built from the
+/// last full-effort session, the reference.
 ///
-/// Set 1: last session's set 1, with the weight raised when the progression rule says so (`suggestWeight`).
-/// Later sets: the set just logged, moved by however much last session's weights moved between the same two sets,
-/// so straight sets stay straight and a pyramid keeps its shape from wherever today started. Reps follow last
-/// session's set, else the set just logged. With no history, `fallback` (bodyweight, 8 reps).
+/// Set 1: the reference's set 1, with the weight raised when the progression rule says so (`suggestWeight`).
+/// Later sets: the set just logged, moved by however much the reference's weights moved between the same two sets,
+/// so straight sets stay straight and a pyramid keeps its shape from wherever today started. Reps follow the
+/// reference's set, else the set just logged. With no history, `fallback` (bodyweight, 8 reps).
+///
+/// Maintain: set 1 repeats the reference's weight, no progression. Light: every set is the reference's weight at
+/// 85%, rounded to the weight step. Whatever the effort, falling two or more reps short of the reference's
+/// previous set drops the next weight by one step.
 public func prefill(_ doc: Doc, _ settings: Settings, _ name: String, today: [SetInput], _ now: Date,
-                    fallback: SetInput = SetInput(weight: nil, reps: 8),
+                    fallback: SetInput = SetInput(weight: nil, reps: 8), effort: Effort = .full,
                     calendar: Calendar = .current) -> SetInput {
     let key = exerciseKey(name, settings.aliases)
-    let sessions = sessionsOf(doc, key, beforeIndex(doc, now, calendar), settings.aliases, true)
+    let sessions = referenceSessions(doc, key, beforeIndex(doc, now, calendar), settings.aliases)
     let n = today.count + 1
     let hist = sessions.last.map { $0.sets.compactMap(SetInput.init) } ?? []
     let reps = n - 1 < hist.count ? hist[n - 1].reps : (today.last?.reps ?? hist.last?.reps ?? fallback.reps)
+    let step = weightStep(doc, settings, name)
 
-    guard let prev = today.last else {
-        let rule = settings.exercises[key] ?? ExerciseSetting()
+    var out: SetInput
+    if let prev = today.last {
+        var weight = prev.weight
+        var pair = prev.pair
+        if effort == .light, n - 1 < hist.count {
+            let ref = hist[n - 1]
+            weight = lighter(ref.weight, step)
+            pair = ref.pair
+        } else if n - 1 < hist.count, case let .number(p)? = prev.weight,
+                  case let .number(a)? = hist[n - 2].weight, case let .number(b)? = hist[n - 1].weight {
+            weight = .number(max(0, p + (b - a)))
+        }
+        out = SetInput(weight: weight, pair: pair, reps: reps)
+        // Fell well short of the reference's last set: ease the weight rather than grind.
+        if n - 2 < hist.count, prev.reps <= hist[n - 2].reps - 2, case let .number(w)? = out.weight {
+            out.weight = .number(snapWeight(max(step, w - step)))
+        }
+        return out
+    }
+
+    let rule = settings.exercises[key] ?? ExerciseSetting()
+    switch effort {
+    case .full:
         if let s = suggestWeight(sessions, 1, rule, settings.defaults), let (w, pair) = parseWeight(s) {
             return SetInput(weight: w, pair: pair, reps: reps)
         }
         if let first = hist.first { return SetInput(weight: first.weight, pair: first.pair, reps: reps) }
-        return SetInput(weight: fallback.weight, pair: fallback.pair, reps: reps)
+    case .maintain:
+        if let first = hist.first { return SetInput(weight: first.weight, pair: first.pair, reps: reps) }
+    case .light:
+        if let first = hist.first { return SetInput(weight: lighter(first.weight, step), pair: first.pair, reps: reps) }
     }
-    var weight = prev.weight
-    if n - 1 < hist.count, case let .number(p)? = prev.weight,
-       case let .number(a)? = hist[n - 2].weight, case let .number(b)? = hist[n - 1].weight {
-        weight = .number(max(0, p + (b - a)))
-    }
-    return SetInput(weight: weight, pair: prev.pair, reps: reps)
+    return SetInput(weight: fallback.weight, pair: fallback.pair, reps: reps)
 }
 
-/// How many sets `name` usually gets: last session's count, else 3.
-public func targetSets(_ doc: Doc, _ settings: Settings, _ name: String, _ now: Date,
+private func snapWeight(_ w: Double) -> Double { (w * 100).rounded() / 100 }
+
+/// 85% of a numeric weight, to the nearest step and never below one step. Bodyweight and Max stay as they are.
+private func lighter(_ weight: Weight?, _ step: Double) -> Weight? {
+    guard case let .number(w)? = weight, step > 0 else { return weight }
+    return .number(snapWeight(max(step, (w * 0.85 / step).rounded() * step)))
+}
+
+/// How many sets `name` usually gets: the reference session's count, else 3. One fewer on Maintain and Light days.
+public func targetSets(_ doc: Doc, _ settings: Settings, _ name: String, _ now: Date, effort: Effort = .full,
                        calendar: Calendar = .current) -> Int {
-    lastTime(doc, settings, name, now, calendar: calendar)?.sets.count ?? 3
+    let usual = lastTime(doc, settings, name, now, calendar: calendar)?.sets.count ?? 3
+    return effort == .full ? usual : max(1, usual - 1)
+}
+
+/// Whether a logged set fell far short of the one suggested at the same or a higher weight: three or more reps
+/// under, or half the reps or fewer. The cue to offer a lighter day.
+public func missedBadly(suggested: SetInput, logged: SetInput) -> Bool {
+    let weightHeld: Bool
+    switch (suggested.weight, logged.weight) {
+    case let (.number(s)?, .number(l)?): weightHeld = l >= s
+    case (.number?, _): weightHeld = false
+    default: weightHeld = true
+    }
+    guard weightHeld else { return false }
+    return logged.reps <= suggested.reps - 3 || logged.reps * 2 <= suggested.reps
+}
+
+// MARK: - Breaks
+
+/// Whole days from the last entry before today to today. The log has no years, so the last entry is placed in the
+/// current year, or the one before when that would be in the future. Nil with no earlier entry.
+public func daysOff(_ doc: Doc, _ now: Date, calendar: Calendar = .current) -> Int? {
+    let before = beforeIndex(doc, now, calendar)
+    guard before > 0, before <= doc.entries.count else { return nil }
+    let last = doc.entries[before - 1]
+    let today = calendar.startOfDay(for: now)
+    let year = calendar.component(.year, from: today)
+    func date(_ y: Int) -> Date? { calendar.date(from: DateComponents(year: y, month: last.month, day: last.day)) }
+    guard var then = date(year) else { return nil }
+    if then > today, let earlier = date(year - 1) { then = earlier }
+    return calendar.dateComponents([.day], from: calendar.startOfDay(for: then), to: today).day
+}
+
+/// The effort to start on: Light after two weeks away, else whatever was chosen last.
+public func startingEffort(_ doc: Doc, remembered: Effort, _ now: Date,
+                           calendar: Calendar = .current) -> (effort: Effort, reason: String?) {
+    if let n = daysOff(doc, now, calendar: calendar), n >= 14 {
+        return (.light, "\(n) days off. Easing back in.")
+    }
+    return (remembered, nil)
 }
 
 /// The step for the weight buttons: the exercise's own increment, else the most common jump between the weights
@@ -333,14 +442,16 @@ private func replace(_ text: String, _ from: Int, _ to: Int, _ with: String) -> 
     text.jsSlice(0, from) + with + text.jsSlice(to)
 }
 
-/// Starts today's entry with `day` as its day type. Does nothing when today's entry already exists.
-public func startDay(_ text: String, _ day: String, _ now: Date, calendar: Calendar = .current) -> String {
+/// Starts today's entry with `day` as its day type, tagged "(light)" or "(maintain)" for an easier day. Does
+/// nothing when today's entry already exists.
+public func startDay(_ text: String, _ day: String, _ now: Date, effort: Effort = .full,
+                     calendar: Calendar = .current) -> String {
     let doc = parseDoc(text)
     if todayEntry(doc, now, calendar: calendar) != nil { return text }
     let (month, d) = calendar.monthDay(now)
     let body = text.jsTrimEnd()
     let name = day.trimmingCharacters(in: .whitespacesAndNewlines)
-    let dayLine = name.isEmpty ? "" : "\n" + name
+    let dayLine = name.isEmpty ? "" : "\n" + name + effortTag(effort)
     return (body.isEmpty ? "" : body + "\n\n") + "\(month)/\(d)" + dayLine + "\n"
 }
 
@@ -380,15 +491,24 @@ public func undoSet(_ text: String, _ name: String, _ settings: Settings, _ now:
     return replace(text, line.from, line.to, body.jsSlice(0, cut + 1))
 }
 
-/// Renames today's day type (or adds one when the entry has none).
+/// Renames today's day type (or adds one when the entry has none). An effort tag stays.
 public func setDay(_ text: String, _ day: String, _ now: Date, calendar: Calendar = .current) -> String {
     let doc = parseDoc(text)
     guard let entry = todayEntry(doc, now, calendar: calendar) else { return text }
-    let name = day.trimmingCharacters(in: .whitespacesAndNewlines)
+    let name = day.trimmingCharacters(in: .whitespacesAndNewlines) + effortTag(effortOf(entry))
     if let line = entry.dayLine, line !== entry.dateLine { return replace(text, line.from, line.to, name) }
     if entry.dayLine === entry.dateLine {
         let date = "\(entry.month)/\(entry.day)"
         return replace(text, entry.dateLine.from, entry.dateLine.to, date + " " + name)
     }
     return replace(text, entry.dateLine.to, entry.dateLine.to, "\n" + name)
+}
+
+/// Sets today's effort: adds, replaces or removes the "(light)" / "(maintain)" tag on the day line, leaving the
+/// day name as it is. Does nothing without an entry today or a day to tag.
+public func setEffort(_ text: String, _ effort: Effort, _ now: Date, calendar: Calendar = .current) -> String {
+    let doc = parseDoc(text)
+    guard let entry = todayEntry(doc, now, calendar: calendar), let line = entry.dayLine else { return text }
+    let new = strippingEffortTag(line.text.jsTrimEnd()) + effortTag(effort)
+    return new == line.text ? text : replace(text, line.from, line.to, new)
 }

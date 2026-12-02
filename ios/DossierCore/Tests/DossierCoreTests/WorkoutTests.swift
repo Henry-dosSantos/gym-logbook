@@ -198,3 +198,202 @@ final class WorkoutPredictionTests: XCTestCase {
         XCTAssertEqual(SetInput(weight: nil, reps: 12).logText, "12")
     }
 }
+
+// MARK: - Effort
+
+/// Two full push days, then a light one, so the reference must skip the light day.
+private let effortLog = """
+11/20
+Push
+Bench-200-5/200-5/195-8/
+
+11/23
+Push
+Bench-200-5/200-5/195-8/
+Squat-95-3/
+
+11/26
+Push (light)
+Bench-170-5/170-5/
+Squat-135-3/
+"""
+
+final class WorkoutEffortTests: XCTestCase {
+    private func today(_ effort: Effort = .full) -> Doc {
+        parseDoc(startDay(effortLog, "Push", now, effort: effort))
+    }
+
+    func testTagRoundTripAndDayKeyUnaffected() {
+        let text = startDay(log, "Push", now, effort: .light)
+        XCTAssertTrue(text.hasSuffix("12/2\nPush (light)\n"), text)
+        let doc = parseDoc(text)
+        XCTAssertEqual(effortOf(todayEntry(doc, now)!), .light)
+        XCTAssertEqual(todayEntry(doc, now)?.dayKey, "push")
+        XCTAssertEqual(todayState(doc, s, now).day, "Push")
+        XCTAssertEqual(startDay(log, "Push", now, effort: .full), startDay(log, "Push", now))
+        XCTAssertTrue(startDay(log, "Push", now, effort: .maintain).hasSuffix("Push (maintain)\n"))
+        // Rotation ignores the tag: a light Push still counts as Push.
+        let rotated = parseDoc(log + "\n\n12/1\nPush (Light)\nBench-200-5/\n")
+        XCTAssertEqual(effortOf(rotated.entries.last!), .light, "case-insensitive")
+        XCTAssertEqual(rotated.entries.last?.dayKey, "push")
+        XCTAssertEqual(dayChoices(rotated).first?.name, "Pull")
+        XCTAssertEqual(effortOf(parseDoc(log).entries[0]), .full)
+    }
+
+    func testTagOnTheDateLine() {
+        let doc = parseDoc("12/1 Push (maintain)\nBench-200-5/\n")
+        XCTAssertEqual(effortOf(doc.entries[0]), .maintain)
+        XCTAssertEqual(doc.entries[0].dayKey, "push")
+    }
+
+    func testSetEffortAddReplaceRemove() {
+        let base = startDay(log, "Push", now)
+        let light = setEffort(base, .light, now)
+        XCTAssertTrue(light.hasSuffix("12/2\nPush (light)\n"), light)
+        let maintain = setEffort(light, .maintain, now)
+        XCTAssertTrue(maintain.hasSuffix("12/2\nPush (maintain)\n"), maintain)
+        XCTAssertEqual(setEffort(maintain, .full, now), base)
+        XCTAssertEqual(setEffort(base, .full, now), base)
+        XCTAssertEqual(setEffort(log, .light, now), log, "no entry today")
+        XCTAssertEqual(setEffort(log + "\n\n12/2\n", .light, now), log + "\n\n12/2\n", "no day to tag")
+        // Day on the date line.
+        let inline = log + "\n\n12/2 Pull\nRows-180-8/\n"
+        XCTAssertTrue(setEffort(inline, .light, now).contains("12/2 Pull (light)\nRows"))
+        // Earlier entries and sets are untouched.
+        let withSets = logSet(light, "Bench", SetInput(weight: .number(200), reps: 5), s, now)
+        XCTAssertTrue(setEffort(withSets, .full, now).hasSuffix("12/2\nPush\nBench-200-5/\n"))
+    }
+
+    func testSetDayKeepsTheTag() {
+        let light = startDay(log, "Push", now, effort: .light)
+        XCTAssertTrue(setDay(light, "Heavy push", now).hasSuffix("12/2\nHeavy push (light)\n"))
+        let inline = log + "\n\n12/2 Pull (maintain)\n"
+        XCTAssertTrue(setDay(inline, "Legs", now).hasSuffix("12/2 Legs (maintain)\n"))
+    }
+
+    func testReferenceSkipsLightSessions() {
+        let doc = today()
+        XCTAssertEqual(lastTime(doc, s, "Bench", now)?.date, "11/23")
+        // Squat: the only full session had 95; the light one's 135 is ignored.
+        XCTAssertEqual(prefill(doc, s, "Squat", today: [], now), SetInput(weight: .number(95), reps: 3))
+        // Bench was 200x5 on both full days (target 5 met twice): progresses from the full session, not 170.
+        XCTAssertEqual(prefill(doc, s, "Bench", today: [], now), SetInput(weight: .number(205), reps: 5))
+    }
+
+    func testOnlyLightSessionsFallBackToAll() {
+        let doc = parseDoc("11/26\nPush (light)\nBench-170-5/\n\n12/2\nPush\n")
+        XCTAssertEqual(prefill(doc, s, "Bench", today: [], now), SetInput(weight: .number(170), reps: 5))
+    }
+
+    func testMaintainPrefill() {
+        let doc = today(.maintain)
+        let first = prefill(doc, s, "Bench", today: [], now, effort: .maintain)
+        XCTAssertEqual(first, SetInput(weight: .number(200), reps: 5), "no progression")
+        let second = prefill(doc, s, "Bench", today: [first], now, effort: .maintain)
+        XCTAssertEqual(second, SetInput(weight: .number(200), reps: 5))
+        let third = prefill(doc, s, "Bench", today: [first, second], now, effort: .maintain)
+        XCTAssertEqual(third, SetInput(weight: .number(195), reps: 8), "later sets move like the reference")
+    }
+
+    func testLightPrefillRoundsToTheStep() {
+        let doc = today(.light)
+        // 200 x 0.85 = 170, step 5. 195 x 0.85 = 165.75 -> 165.
+        let first = prefill(doc, s, "Bench", today: [], now, effort: .light)
+        XCTAssertEqual(first, SetInput(weight: .number(170), reps: 5))
+        let second = prefill(doc, s, "Bench", today: [first], now, effort: .light)
+        XCTAssertEqual(second, SetInput(weight: .number(170), reps: 5))
+        let third = prefill(doc, s, "Bench", today: [first, second], now, effort: .light)
+        XCTAssertEqual(third, SetInput(weight: .number(165), reps: 8))
+        // Past the reference's count: repeat today's previous weight.
+        let fourth = prefill(doc, s, "Bench", today: [first, second, third], now, effort: .light)
+        XCTAssertEqual(fourth, SetInput(weight: .number(165), reps: 8))
+    }
+
+    func testLightKeepsPairBodyweightMaxAndFloorsAtOneStep() {
+        let doc = parseDoc("""
+        11/30
+        Push
+        Incline db-100s-6/
+        Pull ups-10/
+        Shrugs-max-6/
+        Curls-5-10/
+
+        12/2
+        Push
+
+        """)
+        XCTAssertEqual(prefill(doc, s, "Incline db", today: [], now, effort: .light),
+                       SetInput(weight: .number(85), pair: true, reps: 6))
+        XCTAssertEqual(prefill(doc, s, "Pull ups", today: [], now, effort: .light), SetInput(weight: nil, reps: 10))
+        XCTAssertEqual(prefill(doc, s, "Shrugs", today: [], now, effort: .light), SetInput(weight: .max, reps: 6))
+        XCTAssertEqual(prefill(doc, s, "Curls", today: [], now, effort: .light),
+                       SetInput(weight: .number(5), reps: 10), "never below one step")
+        // Odd step: 7.5. 100 x 0.85 = 85 -> 12 steps = 90? 85 / 7.5 = 11.33 -> 11 steps = 82.5.
+        let cable = parseDoc("1/1\nPush\nCable-30-8/37.5-8/45-8/\n\n1/3\nPush\nCable-100-8/\n\n1/5\nPush\n")
+        XCTAssertEqual(prefill(cable, s, "Cable", today: [], local(2026, 1, 5, 18), effort: .light),
+                       SetInput(weight: .number(82.5), reps: 8))
+    }
+
+    func testMissedRepsStepsTheWeightDown() {
+        let doc = parseDoc(startDay(log, "Push", now))
+        // Reference set 1 was 4 reps; 2 short is 2 reps. Set 2 would be 275 (290 - 15); one step down is 270.
+        let short = SetInput(weight: .number(290), reps: 2)
+        XCTAssertEqual(prefill(doc, s, "Bench", today: [short], now), SetInput(weight: .number(270), reps: 5))
+        // One short is fine.
+        let close = SetInput(weight: .number(290), reps: 3)
+        XCTAssertEqual(prefill(doc, s, "Bench", today: [close], now), SetInput(weight: .number(275), reps: 5))
+        // Applies on light days too: 270 x 0.85 = 229.5 -> 230, then one step down.
+        XCTAssertEqual(prefill(doc, s, "Bench", today: [short], now, effort: .light),
+                       SetInput(weight: .number(225), reps: 5))
+    }
+
+    func testTargetSetsPerEffort() {
+        let doc = parseDoc(startDay(log, "Push", now))
+        XCTAssertEqual(targetSets(doc, s, "Bench", now), 3)
+        XCTAssertEqual(targetSets(doc, s, "Bench", now, effort: .maintain), 2)
+        XCTAssertEqual(targetSets(doc, s, "Bench", now, effort: .light), 2)
+        XCTAssertEqual(targetSets(doc, s, "Db lat raises", now, effort: .light), 1, "never below one")
+        XCTAssertEqual(targetSets(doc, s, "Unknown", now, effort: .light), 2)
+    }
+
+    func testMissedBadly() {
+        let sug = SetInput(weight: .number(200), reps: 8)
+        XCTAssertTrue(missedBadly(suggested: sug, logged: SetInput(weight: .number(200), reps: 5)))
+        XCTAssertTrue(missedBadly(suggested: sug, logged: SetInput(weight: .number(205), reps: 4)))
+        XCTAssertFalse(missedBadly(suggested: sug, logged: SetInput(weight: .number(200), reps: 6)))
+        XCTAssertFalse(missedBadly(suggested: sug, logged: SetInput(weight: .number(180), reps: 3)),
+                       "lowering the weight is already a response")
+        XCTAssertTrue(missedBadly(suggested: SetInput(weight: .number(100), reps: 4),
+                                  logged: SetInput(weight: .number(100), reps: 2)), "half the reps")
+        XCTAssertFalse(missedBadly(suggested: SetInput(weight: .number(100), reps: 4),
+                                   logged: SetInput(weight: .number(100), reps: 3)))
+        XCTAssertTrue(missedBadly(suggested: SetInput(weight: nil, reps: 12), logged: SetInput(weight: nil, reps: 8)))
+        XCTAssertFalse(missedBadly(suggested: SetInput(weight: nil, reps: 12), logged: SetInput(weight: nil, reps: 10)))
+        XCTAssertFalse(missedBadly(suggested: sug, logged: SetInput(weight: nil, reps: 1)))
+    }
+
+    func testDaysOffAndStartingEffort() {
+        let doc = parseDoc(log) // last entry 11/30
+        XCTAssertEqual(daysOff(doc, now), 2)
+        XCTAssertEqual(startingEffort(doc, remembered: .maintain, now).effort, .maintain)
+        XCTAssertNil(startingEffort(doc, remembered: .maintain, now).reason)
+
+        let away = local(2026, 12, 14, 9)
+        XCTAssertEqual(daysOff(doc, away), 14)
+        let back = startingEffort(doc, remembered: .full, away)
+        XCTAssertEqual(back.effort, .light)
+        XCTAssertEqual(back.reason, "14 days off. Easing back in.")
+        XCTAssertEqual(startingEffort(doc, remembered: .full, local(2026, 12, 13, 9)).effort, .full)
+
+        // The log has no years: 12/20 seen from January is last year's.
+        let yearEnd = parseDoc("12/20\nPush\nBench-200-5/\n")
+        XCTAssertEqual(daysOff(yearEnd, local(2027, 1, 3, 18)), 14)
+        XCTAssertEqual(startingEffort(yearEnd, remembered: .full, local(2027, 1, 3, 18)).effort, .light)
+
+        // Today's own entry is not the break.
+        let started = parseDoc(startDay(log, "Push", now))
+        XCTAssertEqual(daysOff(started, now), 2)
+        XCTAssertNil(daysOff(parseDoc(""), now))
+        XCTAssertNil(daysOff(parseDoc("12/2\nPush\n"), now))
+    }
+}
