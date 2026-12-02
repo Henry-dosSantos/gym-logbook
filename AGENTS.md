@@ -1,9 +1,16 @@
 # Agent notes
 
-Commands: `npm run dev`, `npm test`, `npm run typecheck`, `npm run build`, `npm run e2e`.
+Dossier is an iPhone app (SwiftUI, iOS 26). The web app was retired; it is in git history before this note.
 
-- `tests/fixtures/gym-2026.txt` is private and gitignored. Never commit or modify it.
+- `ios/DossierCore`: the pure logic (parse, history, suggestions, effort/tags, goals, export, import, cues). Foundation only, no UIKit or SwiftUI. Tested on Linux: `cd ios/DossierCore && swift test` (or the `swift:6.1-noble` Docker image).
+- `ios/DossierTap`: the app. Generate the project on a Mac with `cd ios/DossierTap && xcodegen generate`.
+- `ios/Dossier`: the earlier text-editor app, kept for reference.
+- `tests/fixtures/gym-2026.txt` is private and gitignored. Never commit or modify it. Fixture tests skip without it.
 - Use LF line endings.
-- Modules in `src/core` are pure: no DOM, no browser globals.
-- Use only the design tokens listed at the top of `src/styles.css`. Frosted glass only via the `glass` class; no gradients, shadows or glows.
-- Browser storage, clipboard, share and haptics calls live only in `src/platform/web.ts`; everything else goes through `platform` (enforced by tests/unit/platform-boundary.test.ts).
+- Run tests and checks once per batch of changes, not after every edit.
+
+Design rules for `ios/DossierTap` (see its README):
+- Black and white, Dark Mode; `Theme.reward` green only for rewards.
+- No faint text: every text is full colour or not there.
+- Sets read "290 lb for 4 reps" via `Format.set(_:units:)`, never "290×4".
+- One primary action per screen, at the bottom; Liquid Glass only on controls.
