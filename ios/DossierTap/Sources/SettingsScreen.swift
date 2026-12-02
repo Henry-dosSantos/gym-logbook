@@ -13,6 +13,23 @@ struct SettingsScreen: View {
     @State private var exportURL: URL?
     @State private var addingDay = false
     @State private var newDay = ""
+    @ObservedObject private var cloud = CloudSync.shared
+
+    private var cloudStatus: String {
+        switch cloud.status {
+        case .on: return "On"
+        case .starting: return "Checking"
+        case .unavailable: return "Off"
+        }
+    }
+
+    /// Opens the Files app on this app's folder, where the log and the Backups folder are.
+    private func openInFiles() {
+        guard let path = model.logURL?.deletingLastPathComponent().path,
+              let encoded = path.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
+              let url = URL(string: "shareddocuments://" + encoded) else { return }
+        UIApplication.shared.open(url)
+    }
 
     var body: some View {
         let rule = globalRule(model.settings)
@@ -87,6 +104,22 @@ struct SettingsScreen: View {
                     }
                 } header: {
                     Text("Log")
+                }
+
+                Section {
+                    LabeledContent("iCloud Drive", value: cloudStatus)
+                    NavigationLink {
+                        SnapshotList()
+                    } label: {
+                        Label("Snapshots", systemImage: "clock.arrow.circlepath")
+                    }
+                    Button {
+                        openInFiles()
+                    } label: {
+                        Label("Show in Files", systemImage: "folder")
+                    }
+                } header: {
+                    Text("Backup")
                 }
             }
             .tint(Theme.text)
@@ -273,5 +306,70 @@ private struct LogText: View {
         .defaultScrollAnchor(.bottom)
         .navigationTitle("Log")
         .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// Every snapshot of the log, newest first; tapping one offers to put it back.
+private struct SnapshotList: View {
+    @EnvironmentObject private var model: AppModel
+    @State private var picked: Snapshot?
+    @State private var restored = false
+
+    var body: some View {
+        let snapshots = model.snapshots
+        List {
+            if snapshots.isEmpty {
+                Text("The first snapshot is saved the first time the log changes on a new day.")
+                    .font(.body)
+            }
+            ForEach(snapshots, id: \.url) { snapshot in
+                Button {
+                    picked = snapshot
+                } label: {
+                    HStack {
+                        Text(title(snapshot)).font(.body.weight(.semibold))
+                        Spacer()
+                        Text(detail(snapshot)).font(.body)
+                    }
+                    .foregroundStyle(Theme.text)
+                    .frame(minHeight: Theme.tap)
+                }
+            }
+        }
+        .navigationTitle("Snapshots")
+        .navigationBarTitleDisplayMode(.inline)
+        .confirmationDialog(
+            "Put this snapshot back?",
+            isPresented: Binding(get: { picked != nil }, set: { if !$0 { picked = nil } }),
+            titleVisibility: .visible
+        ) {
+            Button("Restore", role: .destructive) {
+                if let picked { model.restore(picked) }
+                picked = nil
+                restored = true
+            }
+            Button("Cancel", role: .cancel) { picked = nil }
+        } message: {
+            Text("Your current log is saved as a snapshot first.")
+        }
+        .sensoryFeedback(.success, trigger: restored)
+    }
+
+    private func title(_ s: Snapshot) -> String {
+        s.date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day().year())
+    }
+
+    private func detail(_ s: Snapshot) -> String {
+        switch s.kind {
+        case .daily: return "Start of day"
+        case .before:
+            switch s.reason {
+            case "import": return "Before import"
+            case "restore": return "Before restore"
+            case "icloud": return "Before iCloud copy"
+            case "icloud conflict": return "iCloud conflict"
+            default: return "Before change"
+            }
+        }
     }
 }

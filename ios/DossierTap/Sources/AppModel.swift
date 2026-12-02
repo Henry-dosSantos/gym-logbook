@@ -129,12 +129,27 @@ final class AppModel: ObservableObject {
     /// How many plan rows get a starting weight (Home shows this many).
     static let planShown = 6
     private let store: TextStore?
+    /// The log itself: Documents/"Dossier log.txt", visible in the Files app and in the device's iCloud backup.
+    private let logStore: TextStore?
+    /// Dated copies of the log in Documents/Backups.
+    let backups: BackupStore?
     private var saveTask: Task<Void, Never>?
+
+    /// Set by the iCloud Drive mirror (CloudSync, app layer): called with the text after every local save.
+    var onSaved: ((String) -> Void)?
+    /// Set by the iCloud Drive mirror: called when the app comes back to the foreground.
+    var onWake: (() -> Void)?
 
     init() {
         let store = try? TextStore.applicationSupport()
         self.store = store
-        let text = ((try? store?.load("text")) ?? nil) ?? ""
+        let logStore = try? LogLocation.documents()
+        self.logStore = logStore
+        backups = try? BackupStore.documents()
+        // Earlier builds kept the log in Application Support as "text"; copy it once (never overwriting).
+        if let store, let logStore { _ = try? LogLocation.migrate(from: store, to: logStore) }
+        let text = ((try? logStore?.load(logFileName)) ?? nil)
+            ?? ((try? store?.load("text")) ?? nil) ?? ""
         var settings = defaultSettings
         if let data = (try? store?.loadData("settings")) ?? nil,
            let saved = try? JSONDecoder().decode(Settings.self, from: data) {
@@ -443,13 +458,44 @@ final class AppModel: ObservableObject {
 
     /// Replaces the whole log (an import, from the welcome screen or Settings).
     func replaceLog(_ new: String) {
+        _ = try? backups?.snapshotBefore("import", text, now)
         apply(normalizeImportedText(new))
         setPrefs { $0.onboarded = true }
         pickCurrent()
     }
 
+    // MARK: Backups
+
+    /// Snapshots, newest first (for Settings).
+    var snapshots: [Snapshot] { backups?.list() ?? [] }
+
+    /// Puts a snapshot back as the log, after saving the current log as a snapshot of its own.
+    func restore(_ snapshot: Snapshot) {
+        guard let backups, let restored = try? backups.read(snapshot) else { return }
+        _ = try? backups.snapshotBefore("restore", text, now)
+        apply(restored)
+        pickCurrent()
+        saveNow()
+    }
+
+    /// The iCloud copy is newer than this device's (edited on another device): keep this device's log as a
+    /// snapshot and take the iCloud one. Not pushed back to iCloud, since that is where it came from.
+    func adoptFromCloud(_ cloudText: String) {
+        guard cloudText != text else { return }
+        _ = try? backups?.snapshotBefore("icloud", text, now)
+        apply(cloudText)
+        setPrefs { $0.onboarded = true }
+        pickCurrent()
+        saveTask?.cancel()
+        try? logStore?.save(logFileName, text)
+    }
+
+    /// The log file in Documents, for comparing modification dates with the iCloud copy.
+    var logURL: URL? { logStore?.url(for: logFileName) }
+
     /// The day may have changed while the app was away.
     func wake() {
+        onWake?()
         refresh()
         rerunStartingEffort()
         tickRest()
@@ -480,6 +526,8 @@ final class AppModel: ObservableObject {
 
     private func apply(_ new: String) {
         guard new != text else { return }
+        // The first change of each day keeps the log as the day started, so any day can be gone back to.
+        _ = try? backups?.snapshotBeforeFirstChangeToday(text, now)
         text = new
         doc = parseDoc(new)  // the one parse of a tap
         refreshAll()
@@ -561,10 +609,11 @@ final class AppModel: ObservableObject {
     }
 
     func saveNow() {
-        guard let store else { return }
+        guard let logStore else { return }
         do {
-            try store.save("text", text)
+            try logStore.save(logFileName, text)
             saveError = nil
+            onSaved?(text)
         } catch {
             saveError = "Could not save: \(error.localizedDescription)"
         }

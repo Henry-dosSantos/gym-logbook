@@ -10,6 +10,13 @@ struct HomeView: View {
     @State private var showSettings = false
 
     var body: some View {
+        content
+            // Start the iCloud Drive mirror (once; it does nothing without the iCloud capability).
+            .task { await CloudSync.shared.attach(model) }
+    }
+
+    @ViewBuilder
+    private var content: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.section) {
                 if model.today.started {

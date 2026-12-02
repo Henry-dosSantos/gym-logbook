@@ -177,6 +177,13 @@ struct WelcomeView: View {
     @State private var importing = false
 
     var body: some View {
+        welcome
+            // A new phone with iCloud set up gets its log back here, before the user does anything.
+            .task { await CloudSync.shared.attach(model) }
+    }
+
+    @ViewBuilder
+    private var welcome: some View {
         ZStack {
             if importing {
                 ImportFlow(onCancel: { importing = false }, onImported: {})
