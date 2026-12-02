@@ -8,6 +8,10 @@ struct HomeView: View {
     @State private var naming = false
     @State private var newDay = ""
     @State private var showSettings = false
+    @Environment(\.horizontalSizeClass) private var hSize
+    @Environment(\.verticalSizeClass) private var vSize
+
+    private var screen: ScreenSize { ScreenSize(horizontal: hSize, vertical: vSize) }
 
     var body: some View {
         content
@@ -17,23 +21,15 @@ struct HomeView: View {
 
     @ViewBuilder
     private var content: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Theme.section) {
-                if model.today.started {
-                    FinishedCard()
-                        .padding(.horizontal, Theme.margin)
-                } else if let selected = model.selectedChoice {
-                    DaySelector(selectedKey: selected.key, naming: $naming)
-                    PlanCard(day: selected, items: model.plan(for: selected), units: model.prefs.units)
-                        .padding(.horizontal, Theme.margin)
-                    OptionsGroup()
-                        .padding(.horizontal, Theme.margin)
-                }
+        GeometryReader { geo in
+            if model.today.started {
+                finishedLayout(geo.size)
+            } else if let selected = model.selectedChoice {
+                planLayout(selected, geo.size)
+            } else {
+                Color.clear
             }
-            .padding(.top, 8)
-            .padding(.bottom, Theme.section)
         }
-        .scrollBounceBehavior(.basedOnSize)
         .background(Theme.background)
         .navigationTitle(model.now.formatted(.dateTime.weekday(.wide)))
         .navigationBarTitleDisplayMode(.large)
@@ -42,7 +38,14 @@ struct HomeView: View {
                 Button("Settings", systemImage: "gearshape") { showSettings = true }
             }
         }
-        .safeAreaInset(edge: .bottom) { bottomAction }
+        .safeAreaInset(edge: .bottom) {
+            // Two columns carry Start in the right-hand column; Keep going always spans the bottom.
+            if model.today.started || !screen.columns {
+                bottomAction
+                    .padding(.horizontal, screen.margin)
+                    .padding(.bottom, 8)
+            }
+        }
         .sheet(isPresented: $showSettings) {
             SettingsScreen()
                 .environmentObject(model)
@@ -63,28 +66,89 @@ struct HomeView: View {
         }
     }
 
-    /// The one dominant element: Start (or, after Finish, a quiet Keep going).
-    @ViewBuilder
-    private var bottomAction: some View {
-        Group {
-            if model.today.started {
-                Button {
-                    withAnimation(Theme.spring) { model.resume() }
-                } label: {
-                    Label("Keep going", systemImage: "arrow.uturn.backward")
+    // MARK: Layouts
+
+    /// Not started. One column: the days, the plan card taking all the height that is left (as many rows as fit),
+    /// the effort picker. Two columns (wide or short): the days and plan on the left, the options at the top of
+    /// the right column and Start at its bottom, in the thumb zone.
+    private func planLayout(_ selected: DayChoice, _ size: CGSize) -> some View {
+        let m = screen.margin
+        let plan = PlanCard(day: selected, items: model.plan(for: selected), units: model.prefs.units)
+        return Group {
+            if screen.columns {
+                HStack(alignment: .top, spacing: 0) {
+                    VStack(spacing: Theme.section) {
+                        DaySelector(selectedKey: selected.key, naming: $naming, margin: m)
+                        plan
+                            .padding(.leading, m)
+                            .padding(.trailing, 12)
+                    }
+                    .frame(width: size.width * 0.6)
+                    VStack(spacing: Theme.section) {
+                        OptionsGroup()
+                        Spacer(minLength: 0)
+                        bottomAction
+                    }
+                    .padding(.leading, 12)
+                    .padding(.trailing, m)
+                    .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(GlassSquircleStyle(height: 60, radius: 22))
-            } else if let selected = model.selectedChoice {
-                Button {
-                    withAnimation(Theme.spring) { model.start(selected.name) }
-                } label: {
-                    Text("Start \(selected.name)")
+                .padding(.top, 8)
+                .padding(.bottom, 8)
+                .fillingScroll(height: size.height, minHeight: 300)
+            } else {
+                VStack(spacing: Theme.section) {
+                    DaySelector(selectedKey: selected.key, naming: $naming, margin: m)
+                    plan.padding(.horizontal, m)
+                    OptionsGroup().padding(.horizontal, m)
                 }
-                .buttonStyle(PrimaryButtonStyle(height: 60, radius: 22))
+                .padding(.top, 8)
+                .padding(.bottom, Theme.group)
+                .fillingScroll(height: size.height, minHeight: 440)
             }
         }
-        .padding(.horizontal, Theme.margin)
-        .padding(.bottom, 8)
+    }
+
+    /// Finished. The summary card fills the height; wide or short: the summary left, the exercises right.
+    private func finishedLayout(_ size: CGSize) -> some View {
+        let m = screen.margin
+        let cardHeight = max(0, size.height - 8 - Theme.group)
+        return ScrollView {
+            Group {
+                if screen.columns {
+                    HStack(alignment: .top, spacing: Theme.group) {
+                        FinishedCard(part: .summary, minHeight: cardHeight)
+                        FinishedCard(part: .list, minHeight: cardHeight)
+                    }
+                } else {
+                    FinishedCard(part: .all, minHeight: cardHeight)
+                }
+            }
+            .padding(.horizontal, m)
+            .padding(.top, 8)
+            .padding(.bottom, Theme.group)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+    }
+
+    /// The one dominant element: Start (or, after Finish, a quiet Keep going). Unpadded; the caller places it.
+    @ViewBuilder
+    private var bottomAction: some View {
+        if model.today.started {
+            Button {
+                withAnimation(Theme.spring) { model.resume() }
+            } label: {
+                Label("Keep going", systemImage: "arrow.uturn.backward")
+            }
+            .buttonStyle(GlassSquircleStyle(height: 60, radius: 22))
+        } else if let selected = model.selectedChoice {
+            Button {
+                withAnimation(Theme.spring) { model.start(selected.name) }
+            } label: {
+                Text("Start \(selected.name)")
+            }
+            .buttonStyle(PrimaryButtonStyle(height: 60, radius: 22))
+        }
     }
 }
 
@@ -105,6 +169,7 @@ private struct DaySelector: View {
     @EnvironmentObject private var model: AppModel
     let selectedKey: String
     @Binding var naming: Bool
+    var margin: CGFloat = Theme.margin
 
     var body: some View {
         ScrollView(.horizontal) {
@@ -129,7 +194,7 @@ private struct DaySelector: View {
         }
         .scrollIndicators(.hidden)
         .scrollClipDisabled()
-        .contentMargins(.horizontal, Theme.margin, for: .scrollContent)
+        .contentMargins(.horizontal, margin, for: .scrollContent)
         .sensoryFeedback(.selection, trigger: selectedKey)
     }
 }
@@ -161,6 +226,8 @@ private struct PlanCard: View {
     let units: String
 
     private let shown = AppModel.planShown
+    /// One plan row, 44 pt at the default text size.
+    @ScaledMetric(relativeTo: .body) private var rowHeight: CGFloat = 44
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.group) {
@@ -181,35 +248,48 @@ private struct PlanCard: View {
             if items.isEmpty {
                 Text("Pick exercises as you go")
                     .font(.body.weight(.semibold))
+                Spacer(minLength: 0)
             } else {
-                ForEach(items.prefix(shown)) { item in
-                    HStack(alignment: .firstTextBaseline, spacing: Theme.group) {
-                        Text(item.name)
-                            .font(.body.weight(.semibold))
-                            .lineLimit(1)
-                        Spacer(minLength: 8)
-                        if let set = item.set, let weight = Format.weight(set, units: units) {
-                            Text(weight)
-                                .font(.body)
-                                .monospacedDigit()
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.7)
-                                .layoutPriority(1)
+                // As many rows as the card has height for (about 44 pt each), the rest counted on the last line.
+                GeometryReader { geo in
+                    let fit = max(1, Int(geo.size.height / rowHeight))
+                    let count = items.count
+                    let rows = count <= fit && count <= shown ? count : max(1, min(shown, fit - 1))
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(items.prefix(rows)) { item in
+                            HStack(alignment: .firstTextBaseline, spacing: Theme.group) {
+                                Text(item.name)
+                                    .font(.body.weight(.semibold))
+                                    .lineLimit(1)
+                                Spacer(minLength: 8)
+                                if let set = item.set, let weight = Format.weight(set, units: units) {
+                                    Text(weight)
+                                        .font(.body)
+                                        .monospacedDigit()
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.7)
+                                        .layoutPriority(1)
+                                }
+                            }
+                            .frame(height: rowHeight)
+                            .transition(.opacity)
+                            // "Rows, 185 lb".
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel(planLabel(item))
+                        }
+                        if count > rows {
+                            Text("\(count - rows) more")
+                                .font(.body.weight(.semibold))
+                                .frame(height: rowHeight, alignment: .leading)
                         }
                     }
-                    .transition(.opacity)
-                    // "Rows, 185 lb".
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(planLabel(item))
+                    .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
                 }
-                if items.count > shown {
-                    Text("\(items.count - shown) more")
-                        .font(.body.weight(.semibold))
-                }
+                .frame(maxHeight: .infinity)
             }
         }
         .padding(20)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Theme.tile, in: Theme.squircle)
         .animation(Theme.spring, value: items.map(\.name))
     }
@@ -269,57 +349,76 @@ private struct OptionsGroup: View {
 
 // MARK: - Finished
 
-/// Shown after Finish: what today added up to.
+/// Shown after Finish: what today added up to. One card, or on a wide screen two: the summary and the exercises.
 private struct FinishedCard: View {
+    enum Part { case all, summary, list }
+
     @EnvironmentObject private var model: AppModel
+    let part: Part
+    /// The card is at least this tall, so it fills the screen.
+    let minHeight: CGFloat
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.group) {
-            HStack(spacing: Theme.group) {
-                // Matches the finish reward: a small green disc with a white check.
-                Circle()
-                    .fill(Theme.reward)
-                    .frame(width: 28, height: 28)
-                    .overlay {
-                        Image(systemName: "checkmark")
-                            .font(.footnote.weight(.heavy))
-                            .foregroundStyle(.white)
-                    }
-                    .accessibilityHidden(true)
-                Text(model.today.day ?? "Workout")
-                    .font(.title2.bold())
-                    .fontDesign(.rounded)
-            }
-            Text("\(countText(model.today.exercises.count, "exercise")) \u{00B7} \(countText(model.today.setCount, "set"))")
-                .font(.headline)
-            ForEach(model.today.exercises, id: \.key) { ex in
-                HStack(alignment: .firstTextBaseline) {
-                    Text(ex.name).font(.body.weight(.semibold))
-                    Spacer(minLength: 8)
-                    Text(Format.setCount(ex.sets.count))
-                        .font(.body)
-                        .monospacedDigit()
-                        .lineLimit(1)
-                }
-            }
-            if let note = model.note {
+            if part != .list { summary }
+            if part != .summary { exercises }
+            if part != .list, let note = model.note {
                 Text(note)
                     .font(.body)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .padding(20)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: minHeight, alignment: .topLeading)
         .background(Theme.tile, in: Theme.squircle)
-        // One element: "Push, done. 5 exercises, 17 sets. Bench 4 sets. ..."
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(summaryLabel)
+        // One element: "Push, done. 5 exercises, 17 sets. Bench 4 sets. ..." The list card keeps its rows.
+        .accessibilityElement(children: part == .list ? .contain : .ignore)
+        .accessibilityLabel(part == .list ? "" : summaryLabel)
+    }
+
+    @ViewBuilder
+    private var summary: some View {
+        HStack(spacing: Theme.group) {
+            // Matches the finish reward: a small green disc with a white check.
+            Circle()
+                .fill(Theme.reward)
+                .frame(width: 28, height: 28)
+                .overlay {
+                    Image(systemName: "checkmark")
+                        .font(.footnote.weight(.heavy))
+                        .foregroundStyle(.white)
+                }
+                .accessibilityHidden(true)
+            Text(model.today.day ?? "Workout")
+                .font(.title2.bold())
+                .fontDesign(.rounded)
+        }
+        Text("\(countText(model.today.exercises.count, "exercise")) \u{00B7} \(countText(model.today.setCount, "set"))")
+            .font(.headline)
+    }
+
+    @ViewBuilder
+    private var exercises: some View {
+        ForEach(model.today.exercises, id: \.key) { ex in
+            HStack(alignment: .firstTextBaseline) {
+                Text(ex.name).font(.body.weight(.semibold))
+                Spacer(minLength: 8)
+                Text(Format.setCount(ex.sets.count))
+                    .font(.body)
+                    .monospacedDigit()
+                    .lineLimit(1)
+            }
+            .frame(minHeight: Theme.tap)
+            .accessibilityElement(children: .combine)
+        }
     }
 
     private var summaryLabel: String {
         var parts = ["\(model.today.day ?? "Workout"), done",
                      "\(countText(model.today.exercises.count, "exercise")), \(countText(model.today.setCount, "set"))"]
-        parts += model.today.exercises.map { "\($0.name), \(Format.setCount($0.sets.count))" }
+        if part == .all {
+            parts += model.today.exercises.map { "\($0.name), \(Format.setCount($0.sets.count))" }
+        }
         if let note = model.note { parts.append("Note: \(note)") }
         return parts.joined(separator: ". ")
     }

@@ -150,6 +150,7 @@ struct SettingsScreen: View {
                 Button("Cancel", role: .cancel) { newDay = "" }
             }
         }
+        .presentationSizing(.form)
     }
 }
 

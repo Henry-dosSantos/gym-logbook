@@ -10,10 +10,27 @@ struct ProgressScreen: View {
     @EnvironmentObject private var model: AppModel
     @ObservedObject private var goals = GoalStore.shared
 
+    @Environment(\.horizontalSizeClass) private var hSize
+    @Environment(\.verticalSizeClass) private var vSize
+    /// Wide: the exercise shown in the detail column.
+    @State private var selection: String?
+    @State private var columnVisibility = NavigationSplitViewVisibility.all
+
+    private var screen: ScreenSize { ScreenSize(horizontal: hSize, vertical: vSize) }
+
     var body: some View {
         let since = Calendar.current.date(byAdding: .month, value: -3, to: model.now) ?? model.now
         let items = progressList(model.doc, model.settings, model.now)
         let sinceName = since.formatted(.dateTime.month(.abbreviated))
+        if screen.wide {
+            split(items, since: since, sinceName: sinceName)
+        } else {
+            stack(items, since: since, sinceName: sinceName)
+        }
+    }
+
+    /// Compact: the list, and a push to the detail.
+    private func stack(_ items: [ExerciseProgress], since: Date, sinceName: String) -> some View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 0) {
@@ -36,21 +53,51 @@ struct ProgressScreen: View {
                         .background(Theme.tile, in: Theme.squircle)
                     }
                 }
-                .padding(.horizontal, Theme.margin)
-                .padding(.bottom, Theme.margin)
+                .padding(.horizontal, screen.margin)
+                .padding(.bottom, screen.margin)
             }
             .background(Theme.background)
             .navigationTitle("Progress")
             .navigationBarTitleDisplayMode(.large)
             .navigationDestination(for: String.self) { key in
-                ExerciseDetail(
-                    key: key,
-                    name: items.first(where: { $0.key == key })?.name ?? key,
-                    points: progressPoints(model.doc, model.settings, key, model.now),
-                    recent: recentSessions(model.doc, model.settings, key, model.now)
-                )
+                detail(key, items)
             }
         }
+    }
+
+    /// Wide: the exercises in the sidebar, the chart and goal in the content column (the first one by default).
+    private func split(_ items: [ExerciseProgress], since: Date, sinceName: String) -> some View {
+        NavigationSplitView(columnVisibility: $columnVisibility) {
+            List(items, id: \.key, selection: $selection) { item in
+                row(item, since: since, sinceName: sinceName)
+                    .tag(item.key)
+                    .listRowInsets(EdgeInsets())
+            }
+            .listStyle(.sidebar)
+            .overlay {
+                if items.isEmpty {
+                    Text("Nothing yet").font(.body.weight(.semibold))
+                }
+            }
+            .navigationTitle("Progress")
+        } detail: {
+            if let key = selection ?? items.first?.key {
+                detail(key, items)
+                    .id(key)
+            } else {
+                Color.clear
+            }
+        }
+        .onAppear { if selection == nil { selection = items.first?.key } }
+    }
+
+    private func detail(_ key: String, _ items: [ExerciseProgress]) -> some View {
+        ExerciseDetail(
+            key: key,
+            name: items.first(where: { $0.key == key })?.name ?? key,
+            points: progressPoints(model.doc, model.settings, key, model.now),
+            recent: recentSessions(model.doc, model.settings, key, model.now, limit: 6)
+        )
     }
 
     private func row(_ item: ExerciseProgress, since: Date, sinceName: String) -> some View {
@@ -196,6 +243,8 @@ struct ExerciseDetail: View {
     @EnvironmentObject private var model: AppModel
     @ObservedObject private var goals = GoalStore.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.horizontalSizeClass) private var hSize
+    @Environment(\.verticalSizeClass) private var vSize
 
     @State private var range: ChartRange
     @State private var selectedDate: Date?
@@ -212,6 +261,19 @@ struct ExerciseDetail: View {
         let now = Date()
         let start = rangeStart(.threeMonths, points, now)
         _range = State(initialValue: points.filter { $0.date >= start }.count >= 2 ? .threeMonths : .all)
+    }
+
+    private var screen: ScreenSize { ScreenSize(horizontal: hSize, vertical: vSize) }
+
+    /// 250 pt on compact width; wide: 40% of the available height, at least 250.
+    private func chartHeight(_ available: CGFloat) -> CGFloat {
+        screen.wide ? max(250, available * 0.4) : 250
+    }
+
+    /// Wide: as many of the recent sessions as the room under the chart holds, 3 to 6 (about 190 pt each).
+    private func recentCount(_ available: CGFloat) -> Int {
+        let room = available - chartHeight(available) - 300
+        return max(3, min(6, Int(room / 190)))
     }
 
     private var now: Date { model.now }
@@ -232,21 +294,32 @@ struct ExerciseDetail: View {
     private var shown: ProgressPoint? { snappedIndex.map { visible[$0] } ?? points.last }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Theme.section) {
-                if !points.isEmpty {
-                    readout
-                    VStack(alignment: .leading, spacing: Theme.group) {
-                        chart
-                        axisLabels
+        GeometryReader { geo in
+            ScrollView {
+                VStack(alignment: .leading, spacing: Theme.section) {
+                    if !points.isEmpty {
+                        readout
+                        VStack(alignment: .leading, spacing: Theme.group) {
+                            chart(height: chartHeight(geo.size.height))
+                            axisLabels
+                        }
+                        rangeButtons
+                        if screen.wide {
+                            HStack(alignment: .top, spacing: Theme.section) {
+                                goalSection(fill: true)
+                                recentTile(count: recentCount(geo.size.height))
+                            }
+                        } else {
+                            goalSection(fill: false)
+                            recentTile(count: 3)
+                        }
+                    } else {
+                        recentTile(count: screen.wide ? 6 : 3)
                     }
-                    rangeButtons
-                    goalSection
                 }
-                recentTile
+                .padding(.horizontal, screen.margin)
+                .padding(.bottom, screen.margin)
             }
-            .padding(.horizontal, Theme.margin)
-            .padding(.bottom, Theme.margin)
         }
         .background(Theme.background)
         .navigationTitle(name)
@@ -312,7 +385,7 @@ struct ExerciseDetail: View {
         return (lo - pad)...(hi + pad)
     }
 
-    private var chart: some View {
+    private func chart(height: CGFloat) -> some View {
         let yRange = yDomain
         let latest = points.last
         let projected: Double? = goal.flatMap { g in
@@ -366,7 +439,7 @@ struct ExerciseDetail: View {
         .chartYAxis(.hidden)
         .chartPlotStyle { $0.padding(.horizontal, 8) }
         .chartXSelection(value: $selectedDate)
-        .frame(height: 250)
+        .frame(height: height)
         .animation(reduceMotion ? nil : Theme.spring, value: range)
         .accessibilityLabel(chartSummary)
     }
@@ -423,9 +496,9 @@ struct ExerciseDetail: View {
     // MARK: Goal
 
     @ViewBuilder
-    private var goalSection: some View {
+    private func goalSection(fill: Bool) -> some View {
         if let goal {
-            Button { showGoal = true } label: { goalCard(goal) }
+            Button { showGoal = true } label: { goalCard(goal, fill: fill) }
                 .buttonStyle(.fluid)
                 .accessibilityHint("Edit the goal")
         } else {
@@ -434,7 +507,7 @@ struct ExerciseDetail: View {
         }
     }
 
-    private func goalCard(_ goal: Goal) -> some View {
+    private func goalCard(_ goal: Goal, fill: Bool) -> some View {
         let status = goalStatus(goal, points, now)
         let latest = points.last?.oneRm ?? 0
         let since = Calendar.current.date(byAdding: .month, value: -3, to: now) ?? now
@@ -466,7 +539,7 @@ struct ExerciseDetail: View {
                 .font(.headline)
         }
         .padding(20)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: fill ? .infinity : nil, alignment: .topLeading)
         .background(Theme.tile, in: Theme.squircle)
         .contentShape(Theme.squircle)
         // One element: "Goal: 315 lb for 3 reps by Dec 31. Reached."
@@ -504,10 +577,10 @@ struct ExerciseDetail: View {
     // MARK: Recent
 
     @ViewBuilder
-    private var recentTile: some View {
+    private func recentTile(count: Int) -> some View {
         if !recent.isEmpty {
             VStack(alignment: .leading, spacing: Theme.group) {
-                ForEach(Array(recent.enumerated()), id: \.offset) { i, session in
+                ForEach(Array(recent.prefix(count).enumerated()), id: \.offset) { i, session in
                     if i > 0 { Divider() }
                     SetTable(title: session.dayLabel,
                              detail: SetTable.detail(day: session.day, tags: session.tags),

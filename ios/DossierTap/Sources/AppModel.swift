@@ -127,7 +127,7 @@ final class AppModel: ObservableObject {
     /// Home's plan per day key, until something it depends on changes.
     private var planCache: [String: [PlanItem]] = [:]
     /// How many plan rows get a starting weight (Home shows this many).
-    static let planShown = 6
+    static let planShown = 14
     private let store: TextStore?
     /// The log itself: Documents/"Dossier log.txt", visible in the Files app and in the device's iCloud backup.
     private let logStore: TextStore?

@@ -36,19 +36,24 @@ struct ImportFlow: View {
     @State private var stage = Stage.source
     @State private var choosing = false
     @State private var confirming = false
+    @Environment(\.horizontalSizeClass) private var hSize
+
+    private var margin: CGFloat { hSize == .regular ? 32 : 20 }
+    /// A focused single-task screen: on a wide window the column stays 640 pt, centred (as in Apple's setup screens).
+    private var columnWidth: CGFloat { hSize == .regular ? 640 : .infinity }
 
     var body: some View {
+        // Centred in the height that is left above the buttons.
         VStack(alignment: .leading, spacing: Theme.section) {
             switch stage {
             case .source: source
             case let .preview(_, summary, csv): preview(summary, csv)
             case .empty: empty
             }
-            Spacer(minLength: 0)
         }
-        .padding(.horizontal, Theme.margin)
-        .padding(.top, 24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .frame(maxWidth: columnWidth, alignment: .leading)
+        .padding(.horizontal, margin)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
         .background(Theme.background)
         .safeAreaInset(edge: .bottom) { actions }
         .animation(Theme.spring, value: stage)
@@ -152,7 +157,8 @@ struct ImportFlow: View {
                 back("Back", to: .source)
             }
         }
-        .padding(.horizontal, Theme.margin)
+        .frame(maxWidth: columnWidth)
+        .padding(.horizontal, margin)
         .padding(.bottom, 8)
     }
 
@@ -216,6 +222,10 @@ struct ImportFlow: View {
 struct WelcomeView: View {
     @EnvironmentObject private var model: AppModel
     @State private var importing = false
+    @Environment(\.horizontalSizeClass) private var hSize
+
+    private var margin: CGFloat { hSize == .regular ? 32 : 20 }
+    private var columnWidth: CGFloat { hSize == .regular ? 640 : .infinity }
 
     var body: some View {
         ZStack {
@@ -242,8 +252,9 @@ struct WelcomeView: View {
                 .font(.title3.weight(.semibold))
             Spacer()
         }
-        .padding(.horizontal, Theme.margin)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .frame(maxWidth: columnWidth, alignment: .leading)
+        .padding(.horizontal, margin)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: Theme.group) {
                 Button("Get started") {
@@ -253,7 +264,8 @@ struct WelcomeView: View {
                 Button("Import my history") { importing = true }
                     .buttonStyle(GlassCapsuleStyle())
             }
-            .padding(.horizontal, Theme.margin)
+            .frame(maxWidth: columnWidth)
+            .padding(.horizontal, margin)
             .padding(.bottom, 8)
         }
     }

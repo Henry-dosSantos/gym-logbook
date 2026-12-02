@@ -75,6 +75,7 @@ struct ExercisePicker: View {
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
+        .presentationSizing(.form)
     }
 
     @ViewBuilder

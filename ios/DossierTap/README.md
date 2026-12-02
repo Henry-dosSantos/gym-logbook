@@ -107,10 +107,10 @@ state with a plain fade. The green (`Theme.reward`) is the one deliberate except
 only here and on the small check on Home's finished card.
 
 **Progress** (its own tab): every exercise with a trend line; tap for a chart, the goal card (the only way to set
-or edit a goal) and the last three sessions as set tables.
+or edit a goal) and the last three sessions as set tables (up to six on a tall wide screen).
 
 **Set tables.** `SetTable.swift` is the one view for a list of sets: date left and day plus tags ("Push · Light")
-right, then a row per set (number in a circle, weight, reps, a star on the session's best estimated 1RM). Used for
+right, then a row per set (number in a circle, 12 pt, the weight right after it, reps at the trailing edge, a star on the session's best estimated 1RM). Used for
 Recent on the Progress detail and for the workout's sets so far.
 
 **Settings**: progression (reps to move up, weight to add), lb/kg label, Form cues, export, copy, Import log, view
@@ -140,13 +140,27 @@ Black and white only, Dark Mode only (like Apple's Fitness app). SF Pro Rounded 
 - **Native controls first**: segmented `Picker`, `TabView`, toolbar items, `toolbarTitleMenu`.
 - **Dynamic Type**: text styles with `.fontDesign(.rounded)`; the only fixed sizes are the giant numbers (weight
   and reps, the timer, the 1RM readout), all `@ScaledMetric`.
-- **Grid**: 20 pt margins, 24 between sections, 12 within a group, 44 pt minimum tap targets.
+- **Grid**: 20 pt margins (32 pt on regular width), 24 between sections, 12 within a group, 44 pt minimum tap targets.
 - **Fluid buttons.** Every button should feel like liquid that follows the finger, stretches and bounces back, even
   on a tap. Glass controls get this from `.interactive()` glass; the primary button is interactive glass tinted solid
   with a black label. Tappable things that are not glass (number values, list rows, cards) use `.buttonStyle(.fluid)`
   from `Theme.swift`: they give under the finger and spring back past their size before settling (not with Reduce
   Motion). It is driven by the press state, not a drag gesture, because a drag gesture on a row inside a ScrollView
   steals the scroll.
+- **Every size.** iPhone (portrait and landscape), the foldable Duo's small and near-square screens, and iPad, from
+  size classes and the real available size, never a device check: regular width is `wide`, compact height is
+  `short` (`Layout.swift`); margins are 20 pt, or 32 pt when wide; nothing is capped to a narrow column except
+  the single-task Welcome and Import screens (640 pt, centred). **Home**: portrait is one column with the plan card
+  taking the height that is left and as many 44 pt rows as fit; wide or short is two columns, days and plan on the
+  left (60%), the effort picker on the right with Start at the bottom of that column, in the thumb zone; after Finish
+  the summary card fills the height (wide: summary left, exercises right). **Workout**: portrait tiles share the height
+  between the header and the buttons and the numbers grow with them (it scrolls when the content is taller); wide or
+  short is two columns, exercise, cue, last time and the large tiles on the left, sets, note, the Tough day banner
+  and the Log set / Next buttons at the bottom of the right. **Progress**: wide is a `NavigationSplitView` (exercises
+  in the sidebar, the first selected), with a chart 40% of the height, the goal and Recent side by side under it;
+  compact pushes. **Finish** is centred in its height (wide: check and counts left, bests and goals right, Close
+  across the bottom). The timer ring is 60% of the smaller side. Settings, picker, goal and note are form sheets on
+  iPad (`presentationSizing(.form)`), sheets with detents on iPhone. The tab bar is `.sidebarAdaptable`.
 - One spring for every change, numbers roll (`numericText`), haptics on every set, step and selection.
 
 ### Haptics
@@ -169,6 +183,7 @@ Black and white only, Dark Mode only (like Apple's Fitness app). SF Pro Rounded 
 | `AppModel.swift`        | The log text, everything derived from it, every action                  |
 | `HomeView.swift`        | Day capsules, plan card, effort picker, finished card, `Format`         |
 | `SetTable.swift`        | The table of sets used everywhere sets are listed                       |
+| `Layout.swift`          | Size classes (`ScreenSize`), `fillingScroll`, `FillOrScroll`            |
 | `WorkoutView.swift`     | The workout screen, number tiles, wheel                                 |
 | `ExercisePicker.swift`  | Choose or add an exercise                                               |
 | `ProgressScreen.swift`  | Trends and per-exercise charts (Swift Charts)                           |

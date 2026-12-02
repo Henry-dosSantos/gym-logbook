@@ -39,6 +39,8 @@ struct RootView: View {
                         ProgressScreen()
                     }
                 }
+                // iPad: the bar sits at the top and turns into a sidebar when there is room.
+                .tabViewStyle(.sidebarAdaptable)
                 .transition(.opacity)
             }
 

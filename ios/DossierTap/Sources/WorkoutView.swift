@@ -14,6 +14,10 @@ struct WorkoutView: View {
     @State private var newDay = ""
     @State private var restSheet = false
     @State private var noteSheet = false
+    @Environment(\.horizontalSizeClass) private var hSize
+    @Environment(\.verticalSizeClass) private var vSize
+
+    private var screen: ScreenSize { ScreenSize(horizontal: hSize, vertical: vSize) }
 
     var body: some View {
         content
@@ -23,39 +27,20 @@ struct WorkoutView: View {
 
     @ViewBuilder
     private var content: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Theme.section) {
-                header
-                if model.current != nil {
-                    lastTime
-                    tiles
-                    todaysSets
-                }
-                doneToday
-                if let note = model.note {
-                    Text(note)
-                        .font(.body)
-                        .padding(16)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Theme.tile, in: Theme.squircleSmall)
-                }
+        Group {
+            if screen.columns {
+                twoColumns
+            } else {
+                oneColumn
             }
-            .padding(.horizontal, Theme.margin)
-            .padding(.top, 8)
-            .padding(.bottom, Theme.section)
         }
-        .scrollBounceBehavior(.basedOnSize)
         .safeAreaInset(edge: .bottom) {
-            VStack(spacing: Theme.group) {
-                if model.showLightPrompt {
-                    lightPrompt
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
-                }
-                actions
+            // Two columns keep the action area at the bottom of the right-hand column.
+            if !screen.columns {
+                bottomArea
+                    .padding(.horizontal, screen.margin)
+                    .padding(.bottom, 8)
             }
-            .padding(.horizontal, Theme.margin)
-            .padding(.bottom, 8)
-            .animation(Theme.spring, value: model.showLightPrompt)
         }
         .navigationTitle(titleText)
         .navigationBarTitleDisplayMode(.inline)
@@ -114,6 +99,90 @@ struct WorkoutView: View {
         .sensoryFeedback(.impact(weight: .light), trigger: noteSheet) { _, new in new }
         // A gentle tap when the "Tough day?" banner springs in.
         .sensoryFeedback(.impact(weight: .light), trigger: model.showLightPrompt) { _, new in new }
+    }
+
+    // MARK: Layouts
+
+    /// Compact width, portrait: header, last time, the tiles taking the height that is left, the sets. Scrolls
+    /// when it does not fit.
+    private var oneColumn: some View {
+        FillOrScroll { fill in
+            VStack(alignment: .leading, spacing: Theme.section) {
+                header
+                if model.current != nil {
+                    lastTime
+                    tiles(grows: fill)
+                    todaysSets
+                }
+                doneToday
+                noteCard
+            }
+            .padding(.horizontal, screen.margin)
+            .padding(.top, 8)
+            .padding(.bottom, Theme.section)
+        }
+    }
+
+    /// Wide or short: the exercise, cue, last time and the large tiles on the left; the sets, today's list, the
+    /// note, the Tough day banner and the action area on the right, the buttons at its bottom.
+    private var twoColumns: some View {
+        GeometryReader { geo in
+            HStack(alignment: .top, spacing: Theme.group) {
+                FillOrScroll { fill in
+                    VStack(alignment: .leading, spacing: Theme.section) {
+                        header
+                        if model.current != nil {
+                            lastTime
+                            tiles(grows: fill)
+                        }
+                    }
+                    .padding(.leading, screen.margin)
+                    .padding(.top, 8)
+                    .padding(.bottom, Theme.group)
+                }
+                .frame(width: (geo.size.width - Theme.group) * 0.56)
+
+                VStack(spacing: Theme.group) {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: Theme.section) {
+                            todaysSets
+                            doneToday
+                            noteCard
+                        }
+                        .padding(.top, 8)
+                    }
+                    .scrollBounceBehavior(.basedOnSize)
+                    .frame(maxHeight: .infinity)
+                    bottomArea
+                        .padding(.bottom, 8)
+                }
+                .padding(.trailing, screen.margin)
+                .frame(maxWidth: .infinity)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var noteCard: some View {
+        if let note = model.note {
+            Text(note)
+                .font(.body)
+                .padding(16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Theme.tile, in: Theme.squircleSmall)
+        }
+    }
+
+    /// The Tough day banner (when offered) above the action buttons.
+    private var bottomArea: some View {
+        VStack(spacing: Theme.group) {
+            if model.showLightPrompt {
+                lightPrompt
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+            actions
+        }
+        .animation(Theme.spring, value: model.showLightPrompt)
     }
 
     // MARK: Navigation
@@ -274,7 +343,7 @@ struct WorkoutView: View {
 
     // MARK: Numbers
 
-    private var tiles: some View {
+    private func tiles(grows: Bool) -> some View {
         HStack(spacing: Theme.group) {
             ValueTile(
                 label: model.draft.pair ? "\(model.prefs.units) each" : model.prefs.units,
@@ -285,7 +354,9 @@ struct WorkoutView: View {
                 minus: { withAnimation(Theme.snappy) { model.weightDown() } },
                 plus: { withAnimation(Theme.snappy) { model.weightUp() } },
                 noun: "weight",
-                spoken: spokenWeight
+                spoken: spokenWeight,
+                grows: grows,
+                boost: screen.wide ? 1.5 : 1
             )
             ValueTile(
                 label: "reps",
@@ -296,9 +367,12 @@ struct WorkoutView: View {
                 minus: { withAnimation(Theme.snappy) { model.repsDown() } },
                 plus: { withAnimation(Theme.snappy) { model.repsUp() } },
                 noun: "reps",
-                spoken: model.draft.reps == 1 ? "1 rep" : "\(model.draft.reps) reps"
+                spoken: model.draft.reps == 1 ? "1 rep" : "\(model.draft.reps) reps",
+                grows: grows,
+                boost: screen.wide ? 1.5 : 1
             )
         }
+        .frame(minHeight: 200, maxHeight: grows ? .infinity : nil)
         .sensoryFeedback(.selection, trigger: model.draft)
     }
 
@@ -440,9 +514,14 @@ struct ValueTile: View {
     var noun = "value"
     /// The value as VoiceOver says it ("135 lb"); the plain value when nil.
     var spoken: String?
+    /// True when the tile may take all the height it is given; the number then grows with it.
+    var grows = false
+    /// Scales the largest number size (1.5 on wide screens).
+    var boost: CGFloat = 1
 
-    /// The giant number scales with Dynamic Type.
-    @ScaledMetric(relativeTo: .largeTitle) private var numberSize: CGFloat = 60
+    /// The giant number: up to 96 pt (more when `boost` says so), scaled with Dynamic Type, never taller than
+    /// 80% of the room it has. In a tile that does not grow it ends up at the old 60 pt.
+    @ScaledMetric(relativeTo: .largeTitle) private var numberSize: CGFloat = 96
     @ScaledMetric(relativeTo: .largeTitle) private var numberHeight: CGFloat = 76
 
     var body: some View {
@@ -464,28 +543,31 @@ struct ValueTile: View {
             .frame(minHeight: Theme.tap)
             .padding(.top, 4)
 
-            Button(action: tap) {
-                Text(value)
-                    .font(Theme.number(numberSize))
-                    .monospacedDigit()
-                    .contentTransition(.numericText(value: numeric))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.5)
-                    .frame(maxWidth: .infinity, minHeight: numberHeight)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.fluid)
-            // Swipe up and down to change it; double tap opens the wheel.
-            .accessibilityLabel(noun.capitalized)
-            .accessibilityValue(spoken ?? value)
-            .accessibilityHint("Opens a wheel to pick the value")
-            .accessibilityAdjustableAction { direction in
-                switch direction {
-                case .increment: plus()
-                case .decrement: minus()
-                @unknown default: break
+            GeometryReader { geo in
+                Button(action: tap) {
+                    Text(value)
+                        .font(Theme.number(min(numberSize * boost, geo.size.height * 0.8)))
+                        .monospacedDigit()
+                        .contentTransition(.numericText(value: numeric))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.4)
+                        .frame(width: geo.size.width, height: geo.size.height)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.fluid)
+                // Swipe up and down to change it; double tap opens the wheel.
+                .accessibilityLabel(noun.capitalized)
+                .accessibilityValue(spoken ?? value)
+                .accessibilityHint("Opens a wheel to pick the value")
+                .accessibilityAdjustableAction { direction in
+                    switch direction {
+                    case .increment: plus()
+                    case .decrement: minus()
+                    @unknown default: break
+                    }
                 }
             }
+            .frame(minHeight: numberHeight, maxHeight: grows ? .infinity : numberHeight)
 
             GlassEffectContainer(spacing: 8) {
                 HStack(spacing: 8) {
@@ -495,7 +577,7 @@ struct ValueTile: View {
             }
             .padding([.horizontal, .bottom], 10)
         }
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: .infinity, maxHeight: grows ? .infinity : nil)
         .background(Theme.tile, in: Theme.squircleLarge)
     }
 
@@ -613,6 +695,7 @@ struct NoteSheet: View {
         }
         .presentationDetents([.medium])
         .presentationDragIndicator(.visible)
+        .presentationSizing(.form)
         .onAppear {
             text = model.note ?? ""
             focused = true

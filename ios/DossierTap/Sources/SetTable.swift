@@ -56,8 +56,6 @@ struct SetRows: View {
     let sets: [SetInput]
     let units: String
 
-    /// Wide enough for "1000 lb each" at the current Dynamic Type size.
-    @ScaledMetric(relativeTo: .body) private var weightWidth: CGFloat = 124
     @ScaledMetric(relativeTo: .footnote) private var circle: CGFloat = 26
 
     /// The set with the highest estimated 1RM (the first one on a tie). Only marked when there is a choice.
@@ -75,19 +73,20 @@ struct SetRows: View {
         let best = bestIndex
         VStack(alignment: .leading, spacing: Theme.group) {
             ForEach(Array(sets.enumerated()), id: \.offset) { i, set in
-                HStack(alignment: .center, spacing: Theme.group) {
+                // Circle, 12 pt, the weight right after it, then the reps and the star slot at the trailing edge.
+                HStack(alignment: .center, spacing: 0) {
                     Text("\(i + 1)")
                         .font(.footnote.bold())
                         .monospacedDigit()
                         .frame(width: circle, height: circle)
                         .background(Theme.text.opacity(0.12), in: Circle())
+                        .padding(.trailing, Theme.group)
                     Text(Self.weight(set, units: units))
                         .font(.body.weight(.semibold))
                         .monospacedDigit()
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
-                        .frame(width: weightWidth, alignment: .trailing)
-                    Spacer(minLength: 0)
+                    Spacer(minLength: 8)
                     Text(Self.reps(set))
                         .font(.body)
                         .monospacedDigit()
@@ -100,6 +99,7 @@ struct SetRows: View {
                         }
                     }
                     .frame(width: 18, height: 18)
+                    .padding(.leading, 8)
                 }
                 // One element per row: "Set 1, 290 lb for 4 reps, best set".
                 .accessibilityElement(children: .ignore)

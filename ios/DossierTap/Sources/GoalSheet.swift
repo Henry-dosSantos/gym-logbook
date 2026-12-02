@@ -41,31 +41,26 @@ struct GoalSheet: View {
                         }
                         .pickerStyle(.wheel)
                     }
-                    .frame(height: 150)
 
                     Text(summary)
                         .font(.headline)
-                        .foregroundStyle(Theme.text)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .contentTransition(.numericText())
 
                     DatePicker("Date", selection: $date, in: tomorrow..., displayedComponents: .date)
                         .datePickerStyle(.graphical)
-                        .labelsHidden()
-                        .tint(Theme.text)
 
                     if existing != nil {
                         Button("Remove goal", role: .destructive) {
                             GoalStore.shared.remove(for: key)
                             dismiss()
                         }
-                        .buttonStyle(.glassSquircle)
+                        .buttonStyle(.bordered)
                     }
                 }
                 .padding(.horizontal, 20)
                 .padding(.bottom, 20)
             }
-            .background(Theme.background)
             .navigationTitle("Goal")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -78,6 +73,7 @@ struct GoalSheet: View {
             }
         }
         .presentationDetents([.medium, .large])
+        .presentationSizing(.form)
         .onAppear(perform: load)
     }
 

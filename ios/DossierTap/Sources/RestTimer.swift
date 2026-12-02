@@ -58,11 +58,29 @@ struct RestTimerSheet: View {
     @ScaledMetric(relativeTo: .largeTitle) private var clockSize: CGFloat = 64
 
     var body: some View {
+        GeometryReader { geo in
+            content(ring: min(max(min(geo.size.width, geo.size.height) * 0.6, 200), 360))
+        }
+        .padding(.horizontal, Theme.margin)
+        .animation(reduceMotion ? nil : Theme.spring, value: model.restRemaining)
+        .presentationDetents([.medium])
+        .presentationDragIndicator(.visible)
+        // The ring has run out: let it sit empty for a moment, then close.
+        .onChange(of: model.restFinished) { _, _ in
+            Task {
+                try? await Task.sleep(for: .milliseconds(600))
+                dismiss()
+            }
+        }
+    }
+
+    /// The ring is 60% of the smaller side (200 to 360 pt) and the digits scale with it.
+    private func content(ring: CGFloat) -> some View {
         VStack(spacing: Theme.section) {
             ZStack {
-                RestRing(size: 240, lineWidth: 14)
+                RestRing(size: ring, lineWidth: 14 * ring / 240)
                 Text(RestFormat.clock(model.restRemaining))
-                    .font(Theme.number(clockSize))
+                    .font(Theme.number(clockSize * ring / 240))
                     .monospacedDigit()
                     .contentTransition(.numericText(countsDown: true))
             }
@@ -101,17 +119,6 @@ struct RestTimerSheet: View {
                 }
             }
             Spacer(minLength: 0)
-        }
-        .padding(.horizontal, Theme.margin)
-        .animation(reduceMotion ? nil : Theme.spring, value: model.restRemaining)
-        .presentationDetents([.medium])
-        .presentationDragIndicator(.visible)
-        // The ring has run out: let it sit empty for a moment, then close.
-        .onChange(of: model.restFinished) { _, _ in
-            Task {
-                try? await Task.sleep(for: .milliseconds(600))
-                dismiss()
-            }
         }
     }
 }

@@ -16,6 +16,10 @@ struct SummarySheet: View {
     /// otherwise empty the list while it is on screen).
     @State private var reached: [ReachedGoal] = []
     @ScaledMetric(relativeTo: .body) private var disc: CGFloat = 24
+    @Environment(\.horizontalSizeClass) private var hSize
+    @Environment(\.verticalSizeClass) private var vSize
+
+    private var screen: ScreenSize { ScreenSize(horizontal: hSize, vertical: vSize) }
 
     private var bests: [Best] { newBests(model.doc, model.settings, model.now) }
 
@@ -27,84 +31,108 @@ struct SummarySheet: View {
     var body: some View {
         let bests = bests
         VStack(spacing: 24) {
-            VStack(spacing: 24) {
-                badge
-                    .padding(.top, 36)
-
-                Text(model.today.day ?? "Workout")
-                    .font(.largeTitle.bold())
-                    .fontDesign(.rounded)
-                    .opacity(phase >= 3 ? 1 : 0)
-                    .offset(y: phase >= 3 || reduceMotion ? 0 : 14)
-                    .animation(motion(Theme.spring), value: phase)
-
-                HStack(spacing: 40) {
-                    Stat(value: "\(phase >= 3 ? model.today.exercises.count : 0)", label: "Exercises",
-                         number: Double(phase >= 3 ? model.today.exercises.count : 0))
-                    Stat(value: "\(phase >= 3 ? model.today.setCount : 0)", label: "Sets",
-                         number: Double(phase >= 3 ? model.today.setCount : 0))
-                }
-                .opacity(phase >= 3 ? 1 : 0)
-                .offset(y: phase >= 3 || reduceMotion ? 0 : 14)
-                .animation(motion(Theme.spring), value: phase)
-
-                if let note = model.note {
-                    Text(note)
-                        .font(.body)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .opacity(phase >= 3 ? 1 : 0)
-                        .animation(motion(Theme.spring), value: phase)
-                }
-
-                if !bests.isEmpty {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("New best")
-                            .font(.headline)
-                        ForEach(Array(bests.enumerated()), id: \.element.name) { i, best in
-                            bestRow(best)
-                                .opacity(phase >= 4 + i ? 1 : 0)
-                                .offset(y: phase >= 4 + i || reduceMotion ? 0 : 10)
-                                .animation(motion(Theme.spring), value: phase)
+            // Centred in the room above Close. Wide: the check, title and numbers left, the rest right.
+            FillOrScroll(alignment: .center) { _ in
+                Group {
+                    if screen.wide {
+                        HStack(alignment: .center, spacing: 48) {
+                            VStack(spacing: 24) { headline }
+                                .frame(maxWidth: .infinity)
+                            VStack(spacing: 24) { details(bests) }
+                                .frame(maxWidth: .infinity)
+                        }
+                    } else {
+                        VStack(spacing: 24) {
+                            headline
+                            details(bests)
                         }
                     }
-                    .padding(20)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Theme.tile, in: Theme.squircle)
-                    .opacity(phase >= 4 ? 1 : 0)
-                    .animation(motion(Theme.spring), value: phase)
                 }
-
-                if !reached.isEmpty {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("Goal reached")
-                            .font(.headline)
-                        ForEach(Array(reached.enumerated()), id: \.element.key) { i, goal in
-                            goalRow(goal)
-                                .opacity(phase >= 4 + bests.count + i ? 1 : 0)
-                                .offset(y: phase >= 4 + bests.count + i || reduceMotion ? 0 : 10)
-                                .animation(motion(Theme.spring), value: phase)
-                        }
-                    }
-                    .padding(20)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Theme.tile, in: Theme.squircle)
-                    .opacity(phase >= 4 + bests.count ? 1 : 0)
-                    .animation(motion(Theme.spring), value: phase)
-                }
+                .frame(maxWidth: .infinity)
+                // One element for VoiceOver, whatever has appeared so far.
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(summaryLabel(bests))
             }
-            // One element for VoiceOver, whatever has appeared so far.
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(summaryLabel(bests))
-
-            Spacer()
 
             Button("Close") { dismiss() }
                 .buttonStyle(PrimaryButtonStyle(height: 60, radius: 22))
         }
-        .padding(.horizontal, 20)
+        .padding(.horizontal, screen.margin)
+        .padding(.top, 8)
         .padding(.bottom, 8)
         .presentationDetents([.large])
         .task { await play() }
+    }
+
+    /// The check, the title and the two counts.
+    @ViewBuilder
+    private var headline: some View {
+        badge
+
+        Text(model.today.day ?? "Workout")
+            .font(.largeTitle.bold())
+            .fontDesign(.rounded)
+            .opacity(phase >= 3 ? 1 : 0)
+            .offset(y: phase >= 3 || reduceMotion ? 0 : 14)
+            .animation(motion(Theme.spring), value: phase)
+
+        HStack(spacing: 40) {
+            Stat(value: "\(phase >= 3 ? model.today.exercises.count : 0)", label: "Exercises",
+                 number: Double(phase >= 3 ? model.today.exercises.count : 0))
+            Stat(value: "\(phase >= 3 ? model.today.setCount : 0)", label: "Sets",
+                 number: Double(phase >= 3 ? model.today.setCount : 0))
+        }
+        .opacity(phase >= 3 ? 1 : 0)
+        .offset(y: phase >= 3 || reduceMotion ? 0 : 14)
+        .animation(motion(Theme.spring), value: phase)
+    }
+
+    /// The note, the new bests and the goals reached.
+    @ViewBuilder
+    private func details(_ bests: [Best]) -> some View {
+        if let note = model.note {
+            Text(note)
+                .font(.body)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .opacity(phase >= 3 ? 1 : 0)
+                .animation(motion(Theme.spring), value: phase)
+        }
+
+        if !bests.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("New best")
+                    .font(.headline)
+                ForEach(Array(bests.enumerated()), id: \.element.name) { i, best in
+                    bestRow(best)
+                        .opacity(phase >= 4 + i ? 1 : 0)
+                        .offset(y: phase >= 4 + i || reduceMotion ? 0 : 10)
+                        .animation(motion(Theme.spring), value: phase)
+                }
+            }
+            .padding(20)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.tile, in: Theme.squircle)
+            .opacity(phase >= 4 ? 1 : 0)
+            .animation(motion(Theme.spring), value: phase)
+        }
+
+        if !reached.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Goal reached")
+                    .font(.headline)
+                ForEach(Array(reached.enumerated()), id: \.element.key) { i, goal in
+                    goalRow(goal)
+                        .opacity(phase >= 4 + bests.count + i ? 1 : 0)
+                        .offset(y: phase >= 4 + bests.count + i || reduceMotion ? 0 : 10)
+                        .animation(motion(Theme.spring), value: phase)
+                }
+            }
+            .padding(20)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.tile, in: Theme.squircle)
+            .opacity(phase >= 4 + bests.count ? 1 : 0)
+            .animation(motion(Theme.spring), value: phase)
+        }
     }
 
     /// "Workout done. Push, 5 exercises, 17 sets. Note: ... New best: Bench, 290 lb for 4 reps. Goal reached: ..."
