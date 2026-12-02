@@ -1,0 +1,94 @@
+import XCTest
+@testable import DossierCore
+
+private let s = defaultSettings
+
+private func point(_ date: Date, _ oneRm: Double) -> ProgressPoint {
+    ProgressPoint(date: date, oneRm: oneRm, best: SetInput(weight: .number(oneRm), reps: 1), setsText: "", dayLabel: "")
+}
+
+/// Weekly singles 200, 205, 210, 215 ending Nov 24.
+private let weekly: [ProgressPoint] = [
+    point(local(2026, 11, 3), 200), point(local(2026, 11, 10), 205),
+    point(local(2026, 11, 17), 210), point(local(2026, 11, 24), 215),
+]
+private let now = local(2026, 12, 1)
+
+final class GoalTests: XCTestCase {
+    func testPointsAcrossAYearBoundary() {
+        let doc = parseDoc("12/20\nPush\nBench-200-5/\n\n1/2\nPush\nBench-205-5/\n")
+        let pts = progressPoints(doc, s, "bench", local(2026, 1, 5))
+        XCTAssertEqual(pts.count, 2)
+        XCTAssertEqual(pts[0].date, local(2025, 12, 20))
+        XCTAssertEqual(pts[1].date, local(2026, 1, 2))
+        XCTAssertEqual(pts[0].dayLabel, "Dec 20")
+        XCTAssertEqual(pts[0].oneRm, estimate1RM(200, 5)!, accuracy: 0.0001)
+        XCTAssertEqual(pts[1].best, SetInput(weight: .number(205), reps: 5))
+    }
+
+    func testBestSetIsHighestEstimateAndTiesGoHeavier() {
+        let doc = parseDoc("1/2\nPush\nBench-200-5/225-1/\n")
+        let pts = progressPoints(doc, s, "bench", local(2026, 1, 5))
+        XCTAssertEqual(pts[0].best, SetInput(weight: .number(225), reps: 1))
+        XCTAssertEqual(pts[0].setsText, "200-5/225-1")
+        XCTAssertEqual(pts[0].sets, [SetInput(weight: .number(200), reps: 5), SetInput(weight: .number(225), reps: 1)])
+    }
+
+    func testLightAndApartmentSessionsAreLeftOutWhenFullOnesExist() {
+        let doc = parseDoc("12/1\nPush\nBench-200-5/\n\n12/8\nPush (light)\nBench-170-5/\n\n12/15\nPush (apartment)\nBench-150-5/\n")
+        XCTAssertEqual(progressPoints(doc, s, "bench", local(2026, 12, 20)).map(\.dayLabel), ["Dec 1"])
+        let onlyLight = parseDoc("12/8\nPush (light)\nBench-170-5/\n")
+        XCTAssertEqual(progressPoints(onlyLight, s, "bench", local(2026, 12, 20)).count, 1)
+    }
+
+    func testBodyweightHasNoPoints() {
+        let doc = parseDoc("12/1\nPull\nPlank-60s/\nPull ups-10/9/\n")
+        XCTAssertEqual(progressPoints(doc, s, "pull ups", local(2026, 12, 20)), [])
+    }
+
+    func testTrendOnACleanLine() throws {
+        XCTAssertEqual(try XCTUnwrap(trendPerWeek(weekly)), 5, accuracy: 0.01)
+        XCTAssertNil(trendPerWeek(Array(weekly.prefix(2))))
+        XCTAssertNil(trendPerWeek([point(local(2026, 11, 20), 200), point(local(2026, 11, 22), 205), point(local(2026, 11, 24), 210)]),
+                     "under 14 days")
+    }
+
+    func testTrendIgnoresPointsOlderThanEightWeeks() throws {
+        let old = point(local(2026, 8, 1), 100)
+        XCTAssertEqual(try XCTUnwrap(trendPerWeek([old] + weekly)), 5, accuracy: 0.01)
+    }
+
+    func testGoalStatus() {
+        XCTAssertEqual(goalStatus(Goal(weight: 210, reps: 1, date: local(2026, 12, 22)), weekly, now), .reached)
+        XCTAssertEqual(goalStatus(Goal(weight: 230, reps: 1, date: local(2026, 12, 22)), weekly, now), .onPace)
+        if case let .behind(needed) = goalStatus(Goal(weight: 300, reps: 1, date: local(2026, 12, 22)), weekly, now) {
+            XCTAssertEqual(needed, 85.0 / 3, accuracy: 0.01)
+        } else { XCTFail("expected behind") }
+        XCTAssertEqual(goalStatus(Goal(weight: 300, reps: 1, date: local(2026, 11, 30)), weekly, now), .behind(perWeekNeeded: 85))
+        XCTAssertEqual(goalStatus(Goal(weight: 300, reps: 1, date: local(2026, 12, 22)), Array(weekly.prefix(2)), now), .noTrend)
+        XCTAssertEqual(goalStatus(Goal(weight: 300, reps: 1, date: local(2026, 12, 22)), [], now), .noTrend)
+    }
+
+    func testChangeSince() {
+        XCTAssertEqual(change(weekly, since: local(2026, 11, 10)), 10)
+        XCTAssertEqual(change(weekly, since: local(2026, 1, 1)), 15)
+        XCTAssertNil(change(weekly, since: local(2026, 11, 24)))
+    }
+
+    func testProgressListAndRecent() {
+        let doc = parseDoc("11/3\nPush\nBench-200-1/\nPull ups-10/\n\n11/10\nPush\nBench-205-1/\nPull ups-12/\n\n11/17\nPush\nBench-210-1/\n")
+        let list = progressList(doc, s, local(2026, 11, 20))
+        XCTAssertEqual(list.map(\.name), ["Bench", "Pull ups"])
+        XCTAssertEqual(list[0].spark, [200, 205, 210])
+        XCTAssertNil(list[1].latest)
+        XCTAssertEqual(list[1].latestSets, [SetInput(weight: nil, reps: 12)])
+        XCTAssertEqual(recentSessions(doc, s, "bench", local(2026, 11, 20), limit: 2).map(\.dayLabel), ["Nov 17", "Nov 10"])
+    }
+
+    func testGoalCodableRoundTrip() throws {
+        let goal = Goal(weight: 315, reps: 3, date: local(2027, 5, 1))
+        let back = try JSONDecoder().decode(Goal.self, from: JSONEncoder().encode(goal))
+        XCTAssertEqual(back, goal)
+        XCTAssertEqual(goal.oneRm, estimate1RM(315, 3)!, accuracy: 0.0001)
+    }
+}

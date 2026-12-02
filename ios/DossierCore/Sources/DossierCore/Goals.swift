@@ -1,0 +1,201 @@
+import Foundation
+
+// Goals and the dated progress behind the Progress screen. Pure: no UIKit, no SwiftUI.
+
+/// A target for one exercise: `weight` for `reps` by `date`.
+public struct Goal: Codable, Equatable, Sendable {
+    public var weight: Double
+    public var reps: Int
+    /// The target date.
+    public var date: Date
+
+    public init(weight: Double, reps: Int, date: Date) {
+        self.weight = weight
+        self.reps = reps
+        self.date = date
+    }
+
+    /// What the goal is worth as an estimated one-rep max, so it can sit on the same chart as the sessions.
+    public var oneRm: Double { estimate1RM(weight, Double(reps)) ?? weight }
+}
+
+/// One session of an exercise: its best set by estimated 1RM, on a real date.
+public struct ProgressPoint: Equatable, Sendable {
+    public let date: Date
+    public let oneRm: Double
+    public let best: SetInput
+    public let setsText: String
+    /// "Nov 16".
+    public let dayLabel: String
+    /// Every set of the session with a number of reps, in order.
+    public let sets: [SetInput]
+
+    public init(date: Date, oneRm: Double, best: SetInput, setsText: String, dayLabel: String,
+                sets: [SetInput] = []) {
+        self.sets = sets
+        self.date = date
+        self.oneRm = oneRm
+        self.best = best
+        self.setsText = setsText
+        self.dayLabel = dayLabel
+    }
+}
+
+private func dayFormatter(_ calendar: Calendar) -> DateFormatter {
+    let f = DateFormatter()
+    f.locale = Locale(identifier: "en_US_POSIX")
+    f.calendar = calendar
+    f.timeZone = calendar.timeZone
+    f.dateFormat = "MMM d"
+    return f
+}
+
+/// The sets of a session as `SetInput`s: those with reps (a duration or empty set is left out).
+public func setInputs(_ sets: [SetEntry]) -> [SetInput] {
+    sets.compactMap { s in
+        guard s.seconds == nil, let reps = s.reps, reps >= 1 else { return nil }
+        let weight: Weight? = s.weight
+        return SetInput(weight: weight, pair: s.pair, reps: Int(reps.rounded()))
+    }
+}
+
+/// The set with the highest estimated 1RM (ties: heavier), or nil when no set can be estimated.
+private func bestEstimate(_ sets: [SetEntry]) -> (set: SetInput, oneRm: Double)? {
+    var best: (SetEntry, Double, Double)?
+    for s in sets {
+        guard let w = s.weight?.value, let r = s.reps, let e = estimate1RM(w, r) else { continue }
+        if let b = best, e < b.1 || (e == b.1 && w <= b.2) { continue }
+        best = (s, e, w)
+    }
+    guard let (set, oneRm, w) = best else { return nil }
+    return (SetInput(weight: .number(w), pair: set.pair, reps: Int((set.reps ?? 1).rounded())), oneRm)
+}
+
+/// One point per session of the exercise that has an estimate, oldest first. Full-effort sessions away from the
+/// apartment gym when there are any (so a light day never looks like a step back), else every session.
+public func progressPoints(_ doc: Doc, _ settings: Settings, _ key: String, _ now: Date,
+                           calendar: Calendar = .current) -> [ProgressPoint] {
+    let sessions = sessionsOf(doc, key, doc.entries.count, settings.aliases, true)
+    guard !sessions.isEmpty else { return [] }
+    let dates = entryDates(doc, now, calendar: calendar)
+    let label = dayFormatter(calendar)
+    var all: [(point: ProgressPoint, plain: Bool)] = []
+    for s in sessions {
+        guard let best = bestEstimate(s.sets), dates.indices.contains(s.entry.index) else { continue }
+        let date = dates[s.entry.index]
+        let tags = tagsOf(s.entry)
+        all.append((ProgressPoint(date: date, oneRm: best.oneRm, best: best.set, setsText: s.setsText,
+                                  dayLabel: label.string(from: date), sets: setInputs(s.sets)),
+                    tags.effort == .full && !tags.apartment))
+    }
+    let plain = all.filter(\.plain)
+    let chosen = (plain.isEmpty ? all : plain).map(\.point)
+    return chosen.enumerated().sorted { a, b in
+        a.element.date != b.element.date ? a.element.date < b.element.date : a.offset < b.offset
+    }.map(\.element)
+}
+
+private let week: TimeInterval = 7 * 86400
+
+/// Least-squares slope of the estimated 1RM, per week, over the points in the 8 weeks before the latest point.
+/// Needs at least 3 points spanning at least 14 days.
+public func trendPerWeek(_ points: [ProgressPoint]) -> Double? {
+    guard let latest = points.last else { return nil }
+    let window = points.filter { $0.date >= latest.date.addingTimeInterval(-8 * week) }
+    guard window.count >= 3, let first = window.first,
+          latest.date.timeIntervalSince(first.date) >= 14 * 86400 else { return nil }
+    let xs = window.map { $0.date.timeIntervalSince(first.date) / week }
+    let ys = window.map(\.oneRm)
+    let n = Double(window.count)
+    let mx = xs.reduce(0, +) / n
+    let my = ys.reduce(0, +) / n
+    var num = 0.0
+    var den = 0.0
+    for (x, y) in zip(xs, ys) {
+        num += (x - mx) * (y - my)
+        den += (x - mx) * (x - mx)
+    }
+    return den > 0 ? num / den : nil
+}
+
+/// Where the trend puts the estimated 1RM on `date`, from the latest point. Nil without a trend.
+public func projectedOneRm(_ points: [ProgressPoint], on date: Date) -> Double? {
+    guard let latest = points.last, let trend = trendPerWeek(points) else { return nil }
+    return latest.oneRm + trend * max(0, date.timeIntervalSince(latest.date)) / week
+}
+
+public enum GoalStatus: Equatable, Sendable {
+    case reached
+    case onPace
+    /// The estimated 1RM to gain each week from now to reach the goal on time.
+    case behind(perWeekNeeded: Double)
+    case noTrend
+}
+
+public func goalStatus(_ goal: Goal, _ points: [ProgressPoint], _ now: Date) -> GoalStatus {
+    guard let latest = points.last else { return .noTrend }
+    if latest.oneRm >= goal.oneRm { return .reached }
+    guard trendPerWeek(points) != nil else { return .noTrend }
+    let gap = goal.oneRm - latest.oneRm
+    let weeksLeft = goal.date.timeIntervalSince(now) / week
+    if weeksLeft <= 0 { return .behind(perWeekNeeded: gap) }
+    if let projected = projectedOneRm(points, on: goal.date), projected >= goal.oneRm { return .onPace }
+    return .behind(perWeekNeeded: gap / weeksLeft)
+}
+
+/// The latest estimate minus the first one on or after `since`. Nil with fewer than 2 points in range.
+public func change(_ points: [ProgressPoint], since: Date) -> Double? {
+    let inRange = points.filter { $0.date >= since }
+    guard inRange.count >= 2, let first = inRange.first, let last = inRange.last else { return nil }
+    return last.oneRm - first.oneRm
+}
+
+public struct ExerciseProgress: Equatable, Sendable {
+    public let key: String
+    public let name: String
+    public let latest: ProgressPoint?
+    /// The estimated 1RM of the last sessions, oldest first. Empty without estimates.
+    public let spark: [Double]
+    /// The last session's sets, for exercises without estimates.
+    public let latestSets: [SetInput]
+
+    public init(key: String, name: String, latest: ProgressPoint?, spark: [Double], latestSets: [SetInput] = []) {
+        self.latestSets = latestSets
+        self.key = key
+        self.name = name
+        self.latest = latest
+        self.spark = spark
+    }
+}
+
+/// Every exercise with at least one session, most sessions first.
+public func progressList(_ doc: Doc, _ settings: Settings, _ now: Date,
+                         calendar: Calendar = .current) -> [ExerciseProgress] {
+    exerciseList(doc, settings.aliases).map { ex in
+        let points = progressPoints(doc, settings, ex.key, now, calendar: calendar)
+        let last = sessionsOf(doc, ex.key, doc.entries.count, settings.aliases, true).last
+        return ExerciseProgress(key: ex.key, name: ex.name, latest: points.last,
+                                spark: points.suffix(12).map(\.oneRm), latestSets: setInputs(last?.sets ?? []))
+    }
+}
+
+public struct RecentSession: Equatable, Sendable {
+    public let dayLabel: String
+    public let sets: [SetInput]
+
+    public init(dayLabel: String, sets: [SetInput]) {
+        self.dayLabel = dayLabel
+        self.sets = sets
+    }
+}
+
+/// The last `limit` sessions of an exercise (every one, whatever its effort), newest first.
+public func recentSessions(_ doc: Doc, _ settings: Settings, _ key: String, _ now: Date, limit: Int = 3,
+                           calendar: Calendar = .current) -> [RecentSession] {
+    let dates = entryDates(doc, now, calendar: calendar)
+    let label = dayFormatter(calendar)
+    return sessionsOf(doc, key, doc.entries.count, settings.aliases, true).suffix(limit).reversed().map {
+        RecentSession(dayLabel: dates.indices.contains($0.entry.index) ? label.string(from: dates[$0.entry.index]) : "",
+                      sets: setInputs($0.sets))
+    }
+}
