@@ -30,6 +30,7 @@ targets:
       - package: DossierCore
         product: DossierStore
       - sdk: Charts.framework
+      - target: DossierTapLive
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.henrydossantos.dossier.tap # placeholder; differs from ios/Dossier so both install side by side
@@ -44,7 +45,28 @@ targets:
         INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
         INFOPLIST_KEY_UIFileSharingEnabled: YES # the log and its snapshots show in the Files app
         INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace: YES
+        INFOPLIST_KEY_NSSupportsLiveActivities: YES # lock screen logging (Live Activity)
         GENERATE_INFOPLIST_FILE: YES
+  DossierTapLive:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: LiveWidget
+      - path: Sources/Live/Shared # the attributes and intents, also compiled into the app
+    info:
+      path: LiveWidget/Info.plist
+      properties:
+        CFBundleDisplayName: Dossier Live
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.henrydossantos.dossier.tap.live # placeholder; must start with the app's id
+        TARGETED_DEVICE_FAMILY: "1"
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: LIVE_EXTENSION # intents are stubs here; the app's copy does the work
+        SKIP_INSTALL: YES
 schemes:
   DossierTap:
     build:

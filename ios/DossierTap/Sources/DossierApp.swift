@@ -2,7 +2,7 @@ import SwiftUI
 
 @main
 struct DossierApp: App {
-    @StateObject private var model = AppModel()
+    @StateObject private var model = AppModel.shared
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
@@ -10,6 +10,7 @@ struct DossierApp: App {
             RootView()
                 .environmentObject(model)
                 .tint(Theme.text)
+                .task { await LiveWorkoutController.shared.attach(model) }
         }
         .onChange(of: scenePhase) { _, phase in
             // Write the log out as soon as the app leaves the foreground; pick up a new day on return.

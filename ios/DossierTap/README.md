@@ -209,3 +209,17 @@ The remaining cost is the parser; a log tap is about 2.5 frames, the rest of a t
 Same checklist as `ios/README.md` (developer account, bundle id, signing, privacy policy URL, screenshots,
 TestFlight). Storage is files in Application Support, no `UserDefaults`, so `PrivacyInfo.xcprivacy` needs no
 required-reason entries.
+
+## Lock screen
+
+A Live Activity (`Sources/Live/`, `LiveWidget/`) lets you log a workout without opening the app: exercise and set,
+the weight, reps with - and +, previous / next exercise, and a white **Log set**. While resting it shows a slim
+countdown that ticks on its own. It also shows in the Dynamic Island. It starts with the workout (or when the app
+opens mid-workout) and ends on Finish.
+
+- The buttons are `LiveActivityIntent`s (`Sources/Live/Shared/WorkoutIntents.swift`). They run in the **app's**
+  process against `AppModel.shared`; the extension target is built with `LIVE_EXTENSION`, where they are stubs.
+- `LiveWorkoutController` watches the model (`objectWillChange`, debounced 0.2 s) and updates the activity.
+- Two targets now: `DossierTap` and the embedded `DossierTapLive` (widget extension). Set the signing team on both;
+  the app needs no extra capability (`NSSupportsLiveActivities` is set), and the extension's bundle id must start with
+  the app's. Not yet built against the iOS SDK, like the rest of the app.
