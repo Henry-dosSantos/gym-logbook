@@ -397,3 +397,220 @@ final class WorkoutEffortTests: XCTestCase {
         XCTAssertNil(daysOff(parseDoc("12/2\nPush\n"), now))
     }
 }
+
+// MARK: - Day tags and the apartment gym
+
+/// Gym Bench at 285, apartment Bench at 185 (and a light apartment day), then a gym day last.
+private let aptLog = """
+11/20
+Push
+Bench-285-5/285-5/
+
+11/23
+Push (apartment)
+Bench-185-8/185-8/
+Incline db-60s-8/60s-8/
+
+11/26
+Push (light, apartment)
+Bench-160-8/
+Cable fly-30-12/
+
+11/28
+Push
+Bench-285-5/
+Overhead press-115-5/
+"""
+
+final class WorkoutTagTests: XCTestCase {
+    func testTagsOfReadsEveryGroupAndWord() {
+        func tags(_ day: String) -> DayTags { tagsOf(parseDoc("12/1\n\(day)\nBench-200-5/\n").entries[0]) }
+        XCTAssertEqual(tags("Push"), DayTags())
+        XCTAssertEqual(tags("Push (light)"), DayTags(effort: .light))
+        XCTAssertEqual(tags("Push (Maintain)"), DayTags(effort: .maintain))
+        XCTAssertEqual(tags("Push (apartment)"), DayTags(apartment: true))
+        XCTAssertEqual(tags("Push (apt)"), DayTags(apartment: true))
+        XCTAssertEqual(tags("Push (light, apartment)"), DayTags(effort: .light, apartment: true))
+        XCTAssertEqual(tags("Push (light apt)"), DayTags(effort: .light, apartment: true))
+        XCTAssertEqual(tags("Push (maintain) (apt)"), DayTags(effort: .maintain, apartment: true))
+        XCTAssertEqual(tags("Push (at 11 pm)"), DayTags(), "other parentheticals are not tags")
+        XCTAssertEqual(tags("Push (light, felt great)"), DayTags(), "a mixed group is the user's own note")
+        XCTAssertEqual(tagsOf(parseDoc("12/1 Pull (apt)\nRows-180-8/\n").entries[0]), DayTags(apartment: true))
+        XCTAssertEqual(tagsOf(parseDoc("12/1\nBench-200-5/\n").entries[0]), DayTags())
+        XCTAssertEqual(parseDoc("12/1\nPush (light, apartment)\n").entries[0].dayKey, "push")
+    }
+
+    func testStartDayWritesOneGroup() {
+        XCTAssertTrue(startDay(log, "Push", now, apartment: true).hasSuffix("12/2\nPush (apartment)\n"))
+        XCTAssertTrue(startDay(log, "Push", now, effort: .light, apartment: true).hasSuffix("12/2\nPush (light, apartment)\n"))
+        XCTAssertTrue(startDay(log, "Push", now, effort: .maintain).hasSuffix("12/2\nPush (maintain)\n"))
+        XCTAssertEqual(startDay(log, "Push", now), startDay(log, "Push", now, effort: .full, apartment: false))
+    }
+
+    func testSetTagsAddReplaceRemoveAndKeepOtherNotes() {
+        let base = startDay(log, "Push", now)
+        let both = setTags(base, DayTags(effort: .light, apartment: true), now)
+        XCTAssertTrue(both.hasSuffix("12/2\nPush (light, apartment)\n"), both)
+        let apt = setTags(both, DayTags(apartment: true), now)
+        XCTAssertTrue(apt.hasSuffix("12/2\nPush (apartment)\n"), apt)
+        XCTAssertEqual(setTags(apt, DayTags(), now), base)
+        XCTAssertEqual(setTags(base, DayTags(), now), base)
+        XCTAssertEqual(setTags(log, DayTags(apartment: true), now), log, "no entry today")
+
+        let noted = log + "\n\n12/2\nPush (at 11 pm) (light)\n"
+        XCTAssertTrue(setTags(noted, DayTags(apartment: true), now).hasSuffix("12/2\nPush (at 11 pm) (apartment)\n"))
+        let inline = log + "\n\n12/2 Pull (light, apt)\nRows-180-8/\n"
+        XCTAssertTrue(setTags(inline, DayTags(effort: .maintain), now).contains("12/2 Pull (maintain)\nRows"))
+    }
+
+    func testSetEffortKeepsApartmentAndSetDayKeepsBothTags() {
+        let both = startDay(log, "Push", now, effort: .light, apartment: true)
+        XCTAssertTrue(setEffort(both, .maintain, now).hasSuffix("Push (maintain, apartment)\n"))
+        XCTAssertTrue(setEffort(both, .full, now).hasSuffix("Push (apartment)\n"))
+        let apt = startDay(log, "Push", now, apartment: true)
+        XCTAssertTrue(setEffort(apt, .light, now).hasSuffix("Push (light, apartment)\n"))
+        XCTAssertTrue(setDay(both, "Legs", now).hasSuffix("12/2\nLegs (light, apartment)\n"))
+    }
+
+    func testApartmentReferencesStayApart() {
+        let doc = parseDoc(aptLog)
+        XCTAssertEqual(lastTime(doc, s, "Bench", now)?.date, "11/28", "gym: the latest full gym session")
+        XCTAssertEqual(lastTime(doc, s, "Bench", now, apartment: true)?.date, "11/23", "apartment: full apartment")
+        XCTAssertEqual(lastTime(doc, s, "Bench", now, apartment: true)?.sets.first?.weight, .number(185))
+        XCTAssertEqual(lastTime(doc, s, "Cable fly", now, apartment: true)?.date, "11/26", "any-effort apartment")
+        XCTAssertEqual(lastTime(doc, s, "Incline db", now)?.date, "11/23", "gym falls back to full sessions anywhere")
+        XCTAssertEqual(lastTime(doc, s, "Overhead press", now, apartment: true)?.date, "11/28", "gym fallback")
+        XCTAssertEqual(targetSets(doc, s, "Bench", now), 1)
+        XCTAssertEqual(targetSets(doc, s, "Bench", now, apartment: true), 2)
+
+        let apt = prefill(doc, s, "Bench", today: [], now, apartment: true)
+        let gym = prefill(doc, s, "Bench", today: [], now)
+        guard case let .number(a)? = apt.weight, case let .number(g)? = gym.weight else { return XCTFail() }
+        XCTAssertLessThan(a, 200)
+        XCTAssertGreaterThanOrEqual(g, 285)
+    }
+
+    func testUpNextApartmentOrderAndUnavailable() {
+        let aptDay = startDay(aptLog + "\n\n", "Push", now, apartment: true)
+        let doc = parseDoc(aptDay)
+        XCTAssertEqual(upNext(doc, s, now, apartment: true), ["Bench", "Cable fly", "Incline db", "Overhead press"])
+        XCTAssertEqual(upNext(doc, s, now), ["Bench", "Overhead press", "Cable fly", "Incline db"])
+        XCTAssertEqual(upNext(doc, s, now, apartment: true, unavailable: ["cable fly", "overhead press"]),
+                       ["Bench", "Incline db"])
+        XCTAssertEqual(upNext(doc, s, now, unavailable: ["cable fly"]), upNext(doc, s, now),
+                       "ignored at the gym")
+    }
+
+    func testApartmentExercises() {
+        XCTAssertEqual(apartmentExercises(parseDoc(aptLog), s), ["Bench", "Cable fly", "Incline db"])
+        XCTAssertEqual(apartmentExercises(parseDoc(log), s), [])
+    }
+}
+
+// MARK: - Splits
+
+final class WorkoutSplitTests: XCTestCase {
+    private let ulab = SplitPreset.upperLowerAB.days
+
+    private func names(_ text: String, _ split: [String]? = nil, limit: Int = 6) -> [String] {
+        dayChoices(parseDoc(text), split: split, limit: limit).map(\.name)
+    }
+
+    func testPresets() {
+        XCTAssertEqual(SplitPreset.pushPullLegs.days, ["Push", "Pull", "Legs"])
+        XCTAssertEqual(ulab, ["Lower A", "Upper A", "Lower B", "Upper B"])
+        XCTAssertEqual(SplitPreset.upperLower.days, ["Upper", "Lower"])
+        XCTAssertEqual(SplitPreset.fullBody.days, ["Full body"])
+        XCTAssertEqual(SplitPreset.auto.days, [])
+        XCTAssertEqual(SplitPreset.custom.days, [])
+        XCTAssertEqual(SplitPreset.upperLowerAB.title, "Upper / Lower A/B")
+        XCTAssertEqual(SplitPreset.auto.title, "Learn from my log")
+        XCTAssertEqual(SplitPreset.allCases.count, 6)
+    }
+
+    func testNilOrEmptySplitIsTheLearnedBehaviour() {
+        let doc = parseDoc(log)
+        XCTAssertEqual(dayChoices(doc, split: nil), dayChoices(doc))
+        XCTAssertEqual(dayChoices(doc, split: []), dayChoices(doc))
+    }
+
+    func testStrictCyclingAndWrapAround() {
+        var text = "11/16\nLower A\nSquat-225-5/\n"
+        XCTAssertEqual(names(text, ulab), ["Upper A", "Lower B", "Upper B", "Lower A"])
+        text += "\n11/18\nUpper A\nBench-135-5/\n"
+        XCTAssertEqual(names(text, ulab).first, "Lower B")
+        text += "\n11/20\nLower B\nSquat-215-5/\n"
+        XCTAssertEqual(names(text, ulab).first, "Upper B")
+        text += "\n11/22\nUpper B\nBench-130-5/\n"
+        XCTAssertEqual(names(text, ulab), ["Lower A", "Upper A", "Lower B", "Upper B"], "wraps to the start")
+    }
+
+    func testSkippingADayMovesOn() {
+        let text = "11/16\nLower A\nSquat-225-5/\n\n11/18\nUpper A\nBench-135-5/\n\n11/20\nLower B\nSquat-215-5/\n"
+        XCTAssertEqual(names(text, ulab).first, "Upper B")
+        let skipped = "11/16\nLower A\nSquat-225-5/\n\n11/20\nLower B\nSquat-215-5/\n"
+        XCTAssertEqual(names(skipped, ulab).first, "Upper B", "Upper A was skipped, the cycle follows what was done")
+    }
+
+    func testTaggedEntriesCountAndLastCountsComeFromTheLatestEntry() {
+        let text = "11/16\nLower A\nSquat-225-5/\n\n11/18\nUpper A (light)\nBench-135-5/\nRows-120-8/\n"
+        let choices = dayChoices(parseDoc(text), split: ulab)
+        XCTAssertEqual(choices.map(\.name), ["Lower B", "Upper B", "Lower A", "Upper A"])
+        XCTAssertEqual(choices[0].last, nil)
+        XCTAssertEqual(choices[0].exerciseCount, 0)
+        XCTAssertEqual(choices[2].last, "11/16")
+        XCTAssertEqual(choices[3].last, "11/18")
+        XCTAssertEqual(choices[3].exerciseCount, 2)
+        XCTAssertEqual(choices[3].key, "upper a")
+    }
+
+    func testCaseInsensitiveAndOtherDaysFollowByRecency() {
+        let text = "11/10\nYoga\nPlank-60s/\n\n11/12\nCardio\nRow-20/\n\n11/16\nlower a\nSquat-225-5/\n"
+        XCTAssertEqual(names(text, ulab), ["Upper A", "Lower B", "Upper B", "Lower A", "Cardio", "Yoga"])
+        XCTAssertEqual(names(text, ulab, limit: 5), ["Upper A", "Lower B", "Upper B", "Lower A", "Cardio"])
+        XCTAssertEqual(dayChoices(parseDoc(text), split: ulab)[3].name, "Lower A", "the split's spelling")
+    }
+
+    func testEmptyLogReturnsTheSplitInOrder() {
+        XCTAssertEqual(names("", ulab), ulab)
+        XCTAssertEqual(names("", ["Push", "Pull", "Legs"]), ["Push", "Pull", "Legs"])
+    }
+}
+
+// MARK: - BJJ days
+
+final class WorkoutBJJTests: XCTestCase {
+    // 12/2/2026 is a Wednesday: weekday 4.
+    private let doc = parseDoc(log)
+
+    func testNoBJJLeavesItAlone() {
+        let r = startingEffort(doc, remembered: .full, now)
+        XCTAssertEqual(r.effort, .full)
+        XCTAssertNil(r.reason)
+        XCTAssertEqual(startingEffort(doc, remembered: .full, now, bjjDays: [2, 6]).effort, .full, "not today")
+    }
+
+    func testBJJDayLightensToTheLighterOfTheTwo() {
+        var r = startingEffort(doc, remembered: .full, now, bjjDays: [4])
+        XCTAssertEqual(r.effort, .maintain)
+        XCTAssertEqual(r.reason, "BJJ today. Maintaining.")
+        r = startingEffort(doc, remembered: .light, now, bjjDays: [4])
+        XCTAssertEqual(r.effort, .light, "already lighter than maintain")
+        XCTAssertEqual(r.reason, "BJJ today. Keeping it light.")
+        r = startingEffort(doc, remembered: .maintain, now, bjjDays: [4, 5], bjjEffort: .light)
+        XCTAssertEqual(r.effort, .light)
+        XCTAssertEqual(r.reason, "BJJ today. Keeping it light.")
+        r = startingEffort(doc, remembered: .full, now, bjjDays: [4], bjjEffort: .light)
+        XCTAssertEqual(r.effort, .light)
+        r = startingEffort(doc, remembered: .full, now, bjjDays: [4], bjjEffort: .full)
+        XCTAssertEqual(r.effort, .full)
+        XCTAssertNil(r.reason)
+    }
+
+    func testLongBreakWinsOverBJJ() {
+        let old = parseDoc("11/10\nPush\nBench-200-5/\n")
+        let r = startingEffort(old, remembered: .full, now, bjjDays: [4])
+        XCTAssertEqual(r.effort, .light)
+        XCTAssertEqual(r.reason, "22 days off. Easing back in.")
+    }
+}
