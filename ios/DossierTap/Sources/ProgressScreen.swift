@@ -96,7 +96,7 @@ struct ProgressScreen: View {
             key: key,
             name: items.first(where: { $0.key == key })?.name ?? key,
             points: progressPoints(model.doc, model.settings, key, model.now),
-            recent: recentSessions(model.doc, model.settings, key, model.now, limit: 6)
+            recent: recentSessions(model.doc, model.settings, key, model.now, limit: 10)
         )
     }
 
@@ -270,10 +270,19 @@ struct ExerciseDetail: View {
         screen.wide ? max(250, available * 0.4) : 250
     }
 
-    /// Wide: as many of the recent sessions as the room under the chart holds, 3 to 6 (about 190 pt each).
+    /// Wide: as many of the recent sessions as the room under the chart holds. A session block is about
+    /// 36 pt of header + 30 pt per set + 16 pt of spacing; at least one is always shown.
     private func recentCount(_ available: CGFloat) -> Int {
-        let room = available - chartHeight(available) - 300
-        return max(3, min(6, Int(room / 190)))
+        let room = available - chartHeight(available) - 300 - 40
+        var used: CGFloat = 0
+        var count = 0
+        for session in recent.prefix(10) {
+            let block = 36 + 30 * CGFloat(session.sets.count) + 16
+            if count > 0 && used + block > room { break }
+            used += block
+            count += 1
+        }
+        return max(1, count)
     }
 
     private var now: Date { model.now }
@@ -314,7 +323,7 @@ struct ExerciseDetail: View {
                             recentTile(count: 3)
                         }
                     } else {
-                        recentTile(count: screen.wide ? 6 : 3)
+                        recentTile(count: screen.wide ? recentCount(geo.size.height) : 3)
                     }
                 }
                 .padding(.horizontal, screen.margin)

@@ -30,6 +30,22 @@ Tricep pushdowns-175-6/175-6/
 Db lat raises-35-10/
 """
 
+final class LastSessionSummaryTests: XCTestCase {
+    func testLastPush() {
+        let r = lastSessionSummary(parseDoc(log), s, dayKey: "push", now)
+        XCTAssertEqual(r?.date, "11/30")
+        XCTAssertEqual(r?.items.map(\.name), ["Bench", "Incline db", "Tricep pushdowns", "Db lat raises"])
+        XCTAssertEqual(r?.items.first?.first, SetInput(weight: .number(285), reps: 4))
+        XCTAssertEqual(r?.items[1].first, SetInput(weight: .number(100), pair: true, reps: 6))
+    }
+
+    func testNeverDoneAndTodayIsSkipped() {
+        XCTAssertNil(lastSessionSummary(parseDoc(log), s, dayKey: "arms", now))
+        let text = startDay(log, "Push", now)
+        XCTAssertEqual(lastSessionSummary(parseDoc(text), s, dayKey: "push", now)?.date, "11/30")
+    }
+}
+
 final class WorkoutTodayTests: XCTestCase {
     func testNoEntryToday() {
         let t = todayState(parseDoc(log), s, now)

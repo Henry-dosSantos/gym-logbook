@@ -89,6 +89,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var today: TodayState
     @Published private(set) var choices: [DayChoice] = []
     @Published private(set) var next: [String] = []
+    /// `next` with the set each would start with at today's effort and place, for the Workout's Up next card.
+    @Published private(set) var upNextPlan: [PlanItem] = []
     @Published private(set) var last: LastTime?
     @Published private(set) var target = 3
     /// Worked out together with `today` after each change, so views read them without scanning the log again.
@@ -126,6 +128,8 @@ final class AppModel: ObservableObject {
     private(set) var doc: Doc
     /// Home's plan per day key, until something it depends on changes.
     private var planCache: [String: [PlanItem]] = [:]
+    /// Home's "Last Pull" card per day key; the log only changes through `refresh()`.
+    private var lastSessionCache: [String: LastSessionSummary?] = [:]
     /// How many plan rows get a starting weight (Home shows this many).
     static let planShown = 14
     private let store: TextStore?
@@ -236,6 +240,14 @@ final class AppModel: ObservableObject {
         }
         planCache[day.key] = items
         return items
+    }
+
+    /// The last session of `day` before today (date and each exercise's first set); nil if never done.
+    func lastSession(for day: DayChoice) -> LastSessionSummary? {
+        if let hit = lastSessionCache[day.key] { return hit }
+        let summary = lastSessionSummary(doc, settings, dayKey: day.key, now)
+        lastSessionCache[day.key] = .some(summary)
+        return summary
     }
 
     func start(_ day: String) {
@@ -551,6 +563,7 @@ final class AppModel: ObservableObject {
     private func refresh() {
         let now = self.now
         planCache.removeAll()
+        lastSessionCache.removeAll()
         today = todayState(doc, settings, now)
         let entry = todayEntry(doc, now)
         let tags = entry.map(tagsOf)
@@ -558,7 +571,16 @@ final class AppModel: ObservableObject {
         apartment = tags?.apartment ?? (prefs.apartmentDate == today.date)
         note = workoutNote(doc, now)
         choices = dayChoices(doc, split: splitDays)
+        refreshNext(now)
+    }
+
+    /// Up next, and the set each of those would start with.
+    private func refreshNext(_ now: Date) {
         next = nextUp(now)
+        upNextPlan = next.map { name in
+            PlanItem(name: name, set: prefill(doc, settings, name, today: [], now, effort: todayEffort,
+                                              apartment: apartment, units: prefs.units))
+        }
     }
 
     private func nextUp(_ now: Date) -> [String] {
@@ -569,7 +591,7 @@ final class AppModel: ObservableObject {
     /// After the exercise on screen changed: up next and the values for it.
     private func refreshCurrent() {
         let now = self.now
-        next = nextUp(now)
+        refreshNext(now)
         refreshCurrentValues(now)
     }
 

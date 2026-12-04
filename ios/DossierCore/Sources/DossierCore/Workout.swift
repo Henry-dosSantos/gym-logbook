@@ -217,6 +217,41 @@ public func todayState(_ doc: Doc, _ settings: Settings, _ now: Date, calendar: 
     )
 }
 
+// MARK: - Last session of a day type
+
+/// The last session of a day type before today, for Home: its date and each exercise with its first set.
+public struct LastSessionSummary: Equatable, Sendable {
+    /// "11/26".
+    public let date: String
+    public let items: [Item]
+
+    public struct Item: Equatable, Sendable {
+        public let name: String
+        public let first: SetInput?
+    }
+}
+
+/// The latest entry before today with `dayKey`: its date and, in order, one item per exercise (aliases merged)
+/// with the first set it had. Nil when that day type was never done (or the entry has no exercises).
+public func lastSessionSummary(_ doc: Doc, _ settings: Settings, dayKey: String, _ now: Date,
+                               calendar: Calendar = .current) -> LastSessionSummary? {
+    guard let entry = latestEntryWithDayKey(doc, beforeIndex(doc, now, calendar), dayKey) else { return nil }
+    var order: [String] = []
+    var names: [String: String] = [:]
+    var first: [String: SetInput] = [:]
+    for line in countingLines(entry) {
+        let key = exerciseKey(line.name!, settings.aliases)
+        if names[key] == nil {
+            order.append(key)
+            names[key] = line.name!
+        }
+        if first[key] == nil, let set = (line.sets ?? []).compactMap(SetInput.init).first { first[key] = set }
+    }
+    guard !order.isEmpty else { return nil }
+    return LastSessionSummary(date: "\(entry.month)/\(entry.day)",
+                              items: order.map { .init(name: names[$0]!, first: first[$0]) })
+}
+
 // MARK: - Day types
 
 public struct DayChoice: Equatable, Hashable, Sendable {

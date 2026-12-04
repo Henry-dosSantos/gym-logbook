@@ -86,7 +86,8 @@ struct HomeView: View {
                     .frame(width: size.width * 0.6)
                     VStack(spacing: Theme.section) {
                         OptionsGroup()
-                        Spacer(minLength: 0)
+                        LastSessionCard(day: selected, summary: model.lastSession(for: selected),
+                                        units: model.prefs.units)
                         bottomAction
                     }
                     .padding(.leading, 12)
@@ -313,6 +314,80 @@ private struct PlanCard: View {
         .buttonStyle(GlassCapsuleStyle())
         .accessibilityLabel(model.apartment ? "Place: Apartment" : "Place: Gym")
         .accessibilityHint("Switches between the gym and the apartment gym")
+    }
+}
+
+// MARK: - Last session
+
+/// Two columns only: what the selected day was last time (its date, each exercise with its first set), filling the
+/// height between the effort picker and Start. "First time doing Pull." when it was never done.
+private struct LastSessionCard: View {
+    let day: DayChoice
+    let summary: LastSessionSummary?
+    let units: String
+
+    /// One row, 44 pt at the default text size.
+    @ScaledMetric(relativeTo: .body) private var rowHeight: CGFloat = 44
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.group) {
+            if let summary {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("Last \(day.name)")
+                        .font(.title3.bold())
+                        .fontDesign(.rounded)
+                        .lineLimit(1)
+                    Spacer(minLength: 8)
+                    Text(Format.date(summary.date))
+                        .font(.headline)
+                        .lineLimit(1)
+                }
+                GeometryReader { geo in
+                    let fit = max(1, Int(geo.size.height / rowHeight))
+                    let count = summary.items.count
+                    let rows = count <= fit ? count : max(1, fit - 1)
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(Array(summary.items.prefix(rows).enumerated()), id: \.offset) { _, item in
+                            HStack(alignment: .firstTextBaseline, spacing: Theme.group) {
+                                Text(item.name)
+                                    .font(.body.weight(.semibold))
+                                    .lineLimit(1)
+                                Spacer(minLength: 8)
+                                if let set = item.first {
+                                    Text(Format.set(set, units: units))
+                                        .font(.body)
+                                        .monospacedDigit()
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.7)
+                                        .layoutPriority(1)
+                                }
+                            }
+                            .frame(height: rowHeight)
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel(label(item))
+                        }
+                        if count > rows {
+                            Text("\(count - rows) more")
+                                .font(.body.weight(.semibold))
+                                .frame(height: rowHeight, alignment: .leading)
+                        }
+                    }
+                    .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
+                }
+                .frame(maxHeight: .infinity)
+            } else {
+                Text("First time doing \(day.name).")
+                    .font(.body.weight(.semibold))
+            }
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Theme.tile, in: Theme.squircle)
+    }
+
+    private func label(_ item: LastSessionSummary.Item) -> String {
+        guard let set = item.first else { return item.name }
+        return "\(item.name), \(Format.set(set, units: units))"
     }
 }
 

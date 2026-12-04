@@ -14,6 +14,8 @@ struct WorkoutView: View {
     @State private var newDay = ""
     @State private var restSheet = false
     @State private var noteSheet = false
+    /// One Up next row, 44 pt at the default text size.
+    @ScaledMetric(relativeTo: .body) private var upNextRow: CGFloat = 44
     @Environment(\.horizontalSizeClass) private var hSize
     @Environment(\.verticalSizeClass) private var vSize
 
@@ -143,15 +145,17 @@ struct WorkoutView: View {
                 .frame(width: (geo.size.width - Theme.group) * 0.56)
 
                 VStack(spacing: Theme.group) {
-                    ScrollView {
+                    FillOrScroll { fill in
                         VStack(alignment: .leading, spacing: Theme.section) {
                             todaysSets
                             doneToday
                             noteCard
+                            if !model.upNextPlan.isEmpty {
+                                upNextCard(fill: fill)
+                            }
                         }
                         .padding(.top, 8)
                     }
-                    .scrollBounceBehavior(.basedOnSize)
                     .frame(maxHeight: .infinity)
                     bottomArea
                         .padding(.bottom, 8)
@@ -161,6 +165,59 @@ struct WorkoutView: View {
             }
         }
     }
+
+    /// Two columns: the exercises after this one, each with the weight it starts at; tap to switch to it. Fills the
+    /// height between the sets and the buttons, as many rows as fit, then "N more".
+    private func upNextCard(fill: Bool) -> some View {
+        let items = model.upNextPlan
+        return VStack(alignment: .leading, spacing: Theme.group) {
+            Text("Up next").font(.headline)
+            GeometryReader { geo in
+                let fit = max(1, Int(geo.size.height / upNextRow))
+                let count = items.count
+                let rows = count <= fit ? count : max(1, fit - 1)
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(items.prefix(rows)) { item in
+                        Button {
+                            withAnimation(Theme.spring) { model.select(item.name) }
+                        } label: {
+                            HStack(alignment: .firstTextBaseline, spacing: Theme.group) {
+                                Text(item.name)
+                                    .font(.body.weight(.semibold))
+                                    .lineLimit(1)
+                                Spacer(minLength: 8)
+                                if let set = item.set, let weight = Format.weight(set, units: model.prefs.units) {
+                                    Text(weight)
+                                        .font(.body)
+                                        .monospacedDigit()
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.7)
+                                        .layoutPriority(1)
+                                }
+                            }
+                            .frame(height: upNextRow)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.fluid)
+                    }
+                    if count > rows {
+                        Text("\(count - rows) more")
+                            .font(.body.weight(.semibold))
+                            .frame(height: upNextRow, alignment: .leading)
+                    }
+                }
+                .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
+            }
+            .frame(maxHeight: .infinity)
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, minHeight: upNextMin, alignment: .topLeading)
+        .frame(maxHeight: fill ? .infinity : upNextMin, alignment: .topLeading)
+        .background(Theme.tile, in: Theme.squircle)
+    }
+
+    /// Room for the header and three rows; below that the column scrolls instead.
+    private var upNextMin: CGFloat { 40 + 40 + 3 * upNextRow }
 
     @ViewBuilder
     private var noteCard: some View {

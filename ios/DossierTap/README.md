@@ -152,12 +152,12 @@ Black and white only, Dark Mode only (like Apple's Fitness app). SF Pro Rounded 
   `short` (`Layout.swift`); margins are 20 pt, or 32 pt when wide; nothing is capped to a narrow column except
   the single-task Welcome and Import screens (640 pt, centred). **Home**: portrait is one column with the plan card
   taking the height that is left and as many 44 pt rows as fit; wide or short is two columns, days and plan on the
-  left (60%), the effort picker on the right with Start at the bottom of that column, in the thumb zone; after Finish
+  left (60%), the effort picker on the right, a "Last Pull" card (date, each exercise's first set, then "N more"; "First time" when never done) filling the space under it, and Start at the bottom of that column, in the thumb zone; after Finish
   the summary card fills the height (wide: summary left, exercises right). **Workout**: portrait tiles share the height
   between the header and the buttons and the numbers grow with them (it scrolls when the content is taller); wide or
-  short is two columns, exercise, cue, last time and the large tiles on the left, sets, note, the Tough day banner
+  short is two columns, exercise, cue, last time and the large tiles on the left, sets, note, an Up next card (tap to switch; starting weights, then "N more") filling the rest, the Tough day banner
   and the Log set / Next buttons at the bottom of the right. **Progress**: wide is a `NavigationSplitView` (exercises
-  in the sidebar, the first selected), with a chart 40% of the height, the goal and Recent side by side under it;
+  in the sidebar, the first selected), with a chart 40% of the height, the goal and Recent side by side under it (Recent shows as many sessions as fit, up to 10);
   compact pushes. **Finish** is centred in its height (wide: check and counts left, bests and goals right, Close
   across the bottom). The timer ring is 60% of the smaller side. Settings, picker, goal and note are form sheets on
   iPad (`presentationSizing(.form)`), sheets with detents on iPhone. The tab bar is `.sidebarAdaptable`.
