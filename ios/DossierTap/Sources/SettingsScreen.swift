@@ -180,21 +180,24 @@ extension SettingsScreen {
             ), prompt: Text("e.g. BJJ, soccer, running"))
             .textInputAutocapitalization(.words)
 
-            HStack(spacing: 6) {
-                ForEach(0..<7, id: \.self) { i in
-                    let weekday = i + 1
-                    let on = days.contains(weekday)
-                    Button {
-                        var next = days
-                        if on { next.remove(weekday) } else { next.insert(weekday) }
-                        withAnimation(Theme.spring) { model.setSportDays(Array(next)) }
-                    } label: {
-                        Text(["S", "M", "T", "W", "T", "F", "S"][i])
+            // Seven glass circles in a row: one container, so they render as one layer.
+            GlassEffectContainer(spacing: 6) {
+                HStack(spacing: 6) {
+                    ForEach(0..<7, id: \.self) { i in
+                        let weekday = i + 1
+                        let on = days.contains(weekday)
+                        Button {
+                            var next = days
+                            if on { next.remove(weekday) } else { next.insert(weekday) }
+                            withAnimation(Theme.spring) { model.setSportDays(Array(next)) }
+                        } label: {
+                            Text(["S", "M", "T", "W", "T", "F", "S"][i])
+                        }
+                        .buttonStyle(DayToggleStyle(selected: on))
+                        .frame(maxWidth: .infinity)
+                        .accessibilityLabel(Calendar.current.weekdaySymbols[i])
+                        .accessibilityAddTraits(on ? .isSelected : [])
                     }
-                    .buttonStyle(DayToggleStyle(selected: on))
-                    .frame(maxWidth: .infinity)
-                    .accessibilityLabel(Calendar.current.weekdaySymbols[i])
-                    .accessibilityAddTraits(on ? .isSelected : [])
                 }
             }
             .padding(.vertical, 4)
@@ -289,7 +292,7 @@ private struct DayToggleStyle: ButtonStyle {
             .foregroundStyle(selected ? Color.black : Theme.text)
             .frame(width: 40, height: 40)
             .contentShape(Circle())
-            .glassEffect(selected ? .regular.tint(Theme.text).interactive() : .regular.interactive(), in: Circle())
+            .glassEffect(.choice(selected: selected), in: Circle())
     }
 }
 

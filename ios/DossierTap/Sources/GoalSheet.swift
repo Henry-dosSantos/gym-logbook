@@ -55,7 +55,7 @@ struct GoalSheet: View {
                             GoalStore.shared.remove(for: key)
                             dismiss()
                         }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(.glass)
                     }
                 }
                 .padding(.horizontal, 20)

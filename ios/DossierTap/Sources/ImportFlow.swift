@@ -36,6 +36,8 @@ struct ImportFlow: View {
     @State private var stage = Stage.source
     @State private var choosing = false
     @State private var confirming = false
+    /// The action buttons morph between stages: Choose a file becomes Import, Back stays Back.
+    @Namespace private var glass
     @Environment(\.horizontalSizeClass) private var hSize
 
     private var margin: CGFloat { hSize == .regular ? 32 : 20 }
@@ -132,29 +134,33 @@ struct ImportFlow: View {
 
     @ViewBuilder
     private var actions: some View {
-        VStack(spacing: Theme.group) {
-            switch stage {
-            case .source:
-                PasteButton(payloadType: String.self) { strings in
-                    let text = normalizeImportedText(strings.joined(separator: "\n"))
-                    Task { @MainActor in show(text) }
+        GlassEffectContainer(spacing: Theme.group) {
+            VStack(spacing: Theme.group) {
+                switch stage {
+                case .source:
+                    PasteButton(payloadType: String.self) { strings in
+                        let text = normalizeImportedText(strings.joined(separator: "\n"))
+                        Task { @MainActor in show(text) }
+                    }
+                    .buttonBorderShape(.roundedRectangle(radius: Theme.radiusButton))
+                    .tint(.white)
+                    .labelStyle(.titleAndIcon)
+                    .controlSize(.large)
+                    .frame(maxWidth: .infinity, minHeight: Theme.actionHeight)
+                    Button("Choose a file") { choosing = true }
+                        .buttonStyle(.glassSquircle)
+                        .glassEffectID("main", in: glass)
+                    back("Back", to: nil)
+                case let .preview(text, _, _):
+                    Button("Import") {
+                        if model.text.isEmpty { commit(text) } else { confirming = true }
+                    }
+                    .buttonStyle(.primary)
+                    .glassEffectID("main", in: glass)
+                    back("Back", to: .source)
+                case .empty:
+                    back("Back", to: .source)
                 }
-                .buttonBorderShape(.roundedRectangle(radius: 22))
-                .tint(.white)
-                .labelStyle(.titleAndIcon)
-                .controlSize(.large)
-                .frame(maxWidth: .infinity, minHeight: 60)
-                Button("Choose a file") { choosing = true }
-                    .buttonStyle(GlassSquircleStyle(height: 60, radius: 22))
-                back("Back", to: nil)
-            case let .preview(text, _, _):
-                Button("Import") {
-                    if model.text.isEmpty { commit(text) } else { confirming = true }
-                }
-                .buttonStyle(PrimaryButtonStyle(height: 60, radius: 22))
-                back("Back", to: .source)
-            case .empty:
-                back("Back", to: .source)
             }
         }
         .frame(maxWidth: columnWidth)
@@ -168,6 +174,7 @@ struct ImportFlow: View {
             if let step { withAnimation(Theme.spring) { stage = step } } else { onCancel() }
         }
         .buttonStyle(GlassCapsuleStyle())
+        .glassEffectID("back", in: glass)
     }
 
     /// A CSV (its first line is a header with an exercise column) is converted to a log first; anything else is
@@ -256,13 +263,15 @@ struct WelcomeView: View {
         .padding(.horizontal, margin)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
         .safeAreaInset(edge: .bottom) {
-            VStack(spacing: Theme.group) {
-                Button("Get started") {
-                    withAnimation(Theme.spring) { model.completeOnboarding() }
+            GlassEffectContainer(spacing: Theme.group) {
+                VStack(spacing: Theme.group) {
+                    Button("Get started") {
+                        withAnimation(Theme.spring) { model.completeOnboarding() }
+                    }
+                    .buttonStyle(.primary)
+                    Button("Import my history") { importing = true }
+                        .buttonStyle(GlassCapsuleStyle())
                 }
-                .buttonStyle(PrimaryButtonStyle(height: 60, radius: 22))
-                Button("Import my history") { importing = true }
-                    .buttonStyle(GlassCapsuleStyle())
             }
             .frame(maxWidth: columnWidth)
             .padding(.horizontal, margin)

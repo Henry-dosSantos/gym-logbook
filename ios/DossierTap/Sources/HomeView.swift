@@ -141,14 +141,14 @@ struct HomeView: View {
             } label: {
                 Label("Keep going", systemImage: "arrow.uturn.backward")
             }
-            .buttonStyle(GlassSquircleStyle(height: 60, radius: 22))
+            .buttonStyle(.glassSquircle)
         } else if let selected = model.selectedChoice {
             Button {
                 withAnimation(Theme.spring) { model.start(selected.name) }
             } label: {
                 Text("Start \(selected.name)")
             }
-            .buttonStyle(PrimaryButtonStyle(height: 60, radius: 22))
+            .buttonStyle(.primary)
         }
     }
 }
@@ -213,7 +213,7 @@ private struct DayChipStyle: ButtonStyle {
             .padding(.horizontal, 18)
             .frame(minHeight: Theme.tap)
             .contentShape(Capsule())
-            .glassEffect(selected ? .regular.tint(Theme.text).interactive() : .regular.interactive(), in: Capsule())
+            .glassEffect(.choice(selected: selected), in: Capsule())
     }
 }
 

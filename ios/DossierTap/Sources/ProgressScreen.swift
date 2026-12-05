@@ -486,18 +486,22 @@ struct ExerciseDetail: View {
 
     // MARK: Range
 
+    /// Several glass capsules side by side: one container, so they render as one layer and blend as the
+    /// selection moves.
     private var rangeButtons: some View {
-        HStack(spacing: 8) {
-            ForEach(ChartRange.allCases, id: \.self) { r in
-                Button {
-                    withAnimation(reduceMotion ? nil : Theme.spring) {
-                        range = r
-                        selectedDate = nil
+        GlassEffectContainer(spacing: 8) {
+            HStack(spacing: 8) {
+                ForEach(ChartRange.allCases, id: \.self) { r in
+                    Button {
+                        withAnimation(reduceMotion ? nil : Theme.spring) {
+                            range = r
+                            selectedDate = nil
+                        }
+                    } label: {
+                        Text(r.title).modifier(RangeLabel(selected: r == range))
                     }
-                } label: {
-                    Text(r.title).modifier(RangeLabel(selected: r == range))
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
             }
         }
     }
@@ -512,7 +516,7 @@ struct ExerciseDetail: View {
                 .accessibilityHint("Edit the goal")
         } else {
             Button { showGoal = true } label: { Label("Set a goal", systemImage: "target") }
-                .buttonStyle(GlassSquircleStyle(height: 60, radius: 22))
+                .buttonStyle(.glassSquircle)
         }
     }
 
@@ -644,7 +648,7 @@ private struct RangeLabel: ViewModifier {
             .foregroundStyle(selected ? Color.black : Theme.text)
             .frame(maxWidth: .infinity, minHeight: Theme.tap)
             .contentShape(shape)
-            .glassEffect(selected ? .regular.tint(Theme.text).interactive() : .regular.interactive(), in: shape)
+            .glassEffect(.choice(selected: selected), in: shape)
     }
 }
 

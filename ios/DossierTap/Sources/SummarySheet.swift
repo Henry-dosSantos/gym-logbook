@@ -55,7 +55,7 @@ struct SummarySheet: View {
             }
 
             Button("Close") { dismiss() }
-                .buttonStyle(PrimaryButtonStyle(height: 60, radius: 22))
+                .buttonStyle(.primary)
         }
         .padding(.horizontal, screen.margin)
         .padding(.top, 8)

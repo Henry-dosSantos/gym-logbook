@@ -69,10 +69,13 @@ struct RootView: View {
                     .font(.footnote.weight(.semibold))
                     .padding(.horizontal, 16)
                     .padding(.vertical, 10)
+                    // Not interactive: it is a message, not a control.
                     .glassEffect(.regular, in: Capsule())
                     .padding(.top, 8)
+                    .transition(.move(edge: .top).combined(with: .opacity))
             }
         }
+        .animation(Theme.spring, value: model.saveError)
     }
 
     /// Not started: Home. In a workout: the workout, with the tab bar hidden so it has the whole screen.

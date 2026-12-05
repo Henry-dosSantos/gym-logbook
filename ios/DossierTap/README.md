@@ -136,7 +136,14 @@ Black and white only, Dark Mode only (like Apple's Fitness app). SF Pro Rounded 
 - **One primary action per screen**, at the bottom in thumb reach (60 pt, radius 22): Start, Log set, Close.
   Everything else is visibly secondary: small glass capsules and circles.
 - **Liquid Glass is the functional layer** (tab bar, toolbars, the bottom action area, steppers, day capsules).
-  Content (plan card, options, set tables, list rows) is solid `Theme.tile` squircles.
+  Content (plan card, options, set tables, list rows) is solid `Theme.tile` squircles. Rules (from the
+  `swiftui-liquid-glass` skill in `.claude/skills`): every row of several glass controls sits in one
+  `GlassEffectContainer` (day capsules, chart ranges, weekday toggles, steppers, rest buttons, the workout's bottom
+  area, Welcome and Import buttons); `.glassEffect` comes last, after layout and appearance; `.interactive()` only on
+  things you can tap (the save-error capsule is plain glass); buttons that replace each other share a
+  `glassEffectID` so the glass morphs (Log set into Next, Skip to into One more set, Choose a file into Import);
+  a selected choice is `Glass.choice(selected:)`; every 60 pt action uses `Theme.actionHeight` and
+  `Theme.radiusButton`. No `#available(iOS 26, *)` fallbacks: the deployment target is iOS 26.
 - **Native controls first**: segmented `Picker`, `TabView`, toolbar items, `toolbarTitleMenu`.
 - **Dynamic Type**: text styles with `.fontDesign(.rounded)`; the only fixed sizes are the giant numbers (weight
   and reps, the timer, the 1RM readout), all `@ScaledMetric`.

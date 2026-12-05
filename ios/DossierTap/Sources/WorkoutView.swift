@@ -14,6 +14,8 @@ struct WorkoutView: View {
     @State private var newDay = ""
     @State private var restSheet = false
     @State private var noteSheet = false
+    /// The bottom buttons morph into each other: Log set into Next, Skip to into One more set, Go light out of them.
+    @Namespace private var glass
     /// One Up next row, 44 pt at the default text size.
     @ScaledMetric(relativeTo: .body) private var upNextRow: CGFloat = 44
     @Environment(\.horizontalSizeClass) private var hSize
@@ -230,16 +232,20 @@ struct WorkoutView: View {
         }
     }
 
-    /// The Tough day banner (when offered) above the action buttons.
+    /// The Tough day banner (when offered) above the action buttons. One glass container for all of it, so the
+    /// banner's buttons and the action buttons render together and morph as they come and go.
     private var bottomArea: some View {
-        VStack(spacing: Theme.group) {
-            if model.showLightPrompt {
-                lightPrompt
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+        GlassEffectContainer(spacing: Theme.group) {
+            VStack(spacing: Theme.group) {
+                if model.showLightPrompt {
+                    lightPrompt
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+                actions
             }
-            actions
         }
         .animation(Theme.spring, value: model.showLightPrompt)
+        .animation(Theme.spring, value: model.currentDone)
     }
 
     // MARK: Navigation
@@ -366,12 +372,14 @@ struct WorkoutView: View {
                 withAnimation(Theme.spring) { model.acceptLight() }
             }
             .buttonStyle(.glassCapsule)
+            .glassEffectID("goLight", in: glass)
             Button {
                 withAnimation(Theme.spring) { model.dismissLightPrompt() }
             } label: {
                 Image(systemName: "xmark")
             }
             .buttonStyle(GlassCircleStyle())
+            .glassEffectID("dismissLight", in: glass)
             .accessibilityLabel("Dismiss")
         }
         .padding(8)
@@ -502,57 +510,59 @@ struct WorkoutView: View {
     // MARK: Actions
 
     /// Log set and Next swap places once the exercise has as many sets as last time. One dominant button; the
-    /// small glass capsule under it is the alternative.
+    /// small glass capsule under it is the alternative. The primary always carries the glass id "primary" and the
+    /// capsule "secondary", so when one becomes the other (Log set to Next, Skip to to One more set) the glass
+    /// morphs in place instead of cross-fading.
     @ViewBuilder
     private var actions: some View {
         let nextName = model.next.first
-        GlassEffectContainer(spacing: Theme.group) {
-            VStack(spacing: Theme.group) {
-                if model.current == nil {
-                    Button {
-                        if nextName != nil {
-                            withAnimation(Theme.spring) { model.goNext() }
-                        } else {
-                            picking = true
-                        }
-                    } label: {
-                        Text(nextName.map { "Start \($0)" } ?? "Choose exercise")
+        VStack(spacing: Theme.group) {
+            if model.current == nil {
+                Button {
+                    if nextName != nil {
+                        withAnimation(Theme.spring) { model.goNext() }
+                    } else {
+                        picking = true
                     }
-                    .buttonStyle(PrimaryButtonStyle(height: 60, radius: 22))
-                } else if model.currentDone, let nextName {
+                } label: {
+                    Text(nextName.map { "Start \($0)" } ?? "Choose exercise")
+                }
+                .buttonStyle(.primary)
+                .glassEffectID("primary", in: glass)
+            } else if model.currentDone, let nextName {
+                Button {
+                    withAnimation(Theme.spring) { model.goNext() }
+                } label: {
+                    Text("Next: \(nextName)")
+                }
+                .buttonStyle(.primary)
+                .glassEffectID("primary", in: glass)
+
+                Button("One more set") {
+                    withAnimation(Theme.spring) { model.logDraft() }
+                }
+                .buttonStyle(.glassCapsule)
+                .glassEffectID("secondary", in: glass)
+            } else {
+                Button {
+                    withAnimation(Theme.spring) { model.logDraft() }
+                } label: {
+                    Text("Log set")
+                }
+                .buttonStyle(.primary)
+                .glassEffectID("primary", in: glass)
+
+                if let nextName {
                     Button {
                         withAnimation(Theme.spring) { model.goNext() }
                     } label: {
-                        Text("Next: \(nextName)")
-                    }
-                    .buttonStyle(PrimaryButtonStyle(height: 60, radius: 22))
-                    .transition(.blurReplace)
-
-                    Button("One more set") {
-                        withAnimation(Theme.spring) { model.logDraft() }
+                        Text("Skip to \(nextName)")
                     }
                     .buttonStyle(.glassCapsule)
-                } else {
-                    Button {
-                        withAnimation(Theme.spring) { model.logDraft() }
-                    } label: {
-                        Text("Log set")
-                    }
-                    .buttonStyle(PrimaryButtonStyle(height: 60, radius: 22))
-                    .transition(.blurReplace)
-
-                    if let nextName {
-                        Button {
-                            withAnimation(Theme.spring) { model.goNext() }
-                        } label: {
-                            Text("Skip to \(nextName)")
-                        }
-                        .buttonStyle(.glassCapsule)
-                    }
+                    .glassEffectID("secondary", in: glass)
                 }
             }
         }
-        .animation(Theme.spring, value: model.currentDone)
     }
 }
 

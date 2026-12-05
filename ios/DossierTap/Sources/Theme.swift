@@ -17,6 +17,9 @@ enum Theme {
     static let radiusLarge: CGFloat = 36
     static let radius: CGFloat = 26
     static let radiusSmall: CGFloat = 18
+    /// Every 60 pt action button (primary and wide secondary) shares this radius, so they morph into each other.
+    static let radiusButton: CGFloat = 22
+    static let actionHeight: CGFloat = 60
 
     static let squircle = RoundedRectangle(cornerRadius: radius, style: .continuous)
     static let squircleLarge = RoundedRectangle(cornerRadius: radiusLarge, style: .continuous)
@@ -39,6 +42,16 @@ enum Theme {
     static let tap: CGFloat = 44
 }
 
+// MARK: - Glass
+
+extension Glass {
+    /// A choice in a row of choices (day capsules, chart ranges, weekdays): plain interactive glass, or tinted solid
+    /// in the text colour when it is the selected one. One definition, so every chooser looks and reacts the same.
+    static func choice(selected: Bool) -> Glass {
+        selected ? .regular.tint(Theme.text).interactive() : .regular.interactive()
+    }
+}
+
 // MARK: - Buttons
 
 /// A haptic on touch-down (isPressed going false to true), the way Apple's own buttons tick. Nil means none.
@@ -59,11 +72,11 @@ private struct PressHaptic: ViewModifier {
 /// The main action: interactive Liquid Glass tinted solid in the text colour (white in Dark Mode) with a black
 /// label. Being interactive glass, it stretches toward the finger and bounces back natively.
 struct PrimaryButtonStyle: ButtonStyle {
-    var height: CGFloat = 60
+    var height: CGFloat = Theme.actionHeight
     var haptic: SensoryFeedback? = .impact(weight: .medium)
     /// False for a compact button that sits beside other things.
     var fullWidth = true
-    var radius: CGFloat = 22
+    var radius: CGFloat = Theme.radiusButton
 
     func makeBody(configuration: Configuration) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
@@ -83,8 +96,8 @@ struct PrimaryButtonStyle: ButtonStyle {
 
 /// A secondary control: interactive glass in a squircle (steppers, wide secondary buttons).
 struct GlassSquircleStyle: ButtonStyle {
-    var height: CGFloat = 60
-    var radius: CGFloat = Theme.radius
+    var height: CGFloat = Theme.actionHeight
+    var radius: CGFloat = Theme.radiusButton
     var haptic: SensoryFeedback? = .impact(weight: .light)
 
     func makeBody(configuration: Configuration) -> some View {
