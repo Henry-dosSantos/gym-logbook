@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dossier support</title>
+  <meta name="color-scheme" content="dark">
+  <style>
+    body { margin: 0; background: #000000; color: #f2f2f2; font: 15px/1.6 'IBM Plex Mono', ui-monospace, Menlo, monospace; }
+    main { max-width: 640px; margin: 0 auto; padding: 48px 20px 64px; }
+    h1 { font-size: 24px; font-weight: 600; margin: 0 0 4px; }
+    h2 { font-size: 17px; font-weight: 600; margin: 32px 0 8px; }
+    .muted { color: #8a8a8a; }
+    a { color: #ffffff; }
+    pre { background: #0a0a0a; border: 1px solid #262626; border-radius: 10px; padding: 12px 16px; overflow-x: auto; }
+    ul { padding-left: 20px; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Dossier support</h1>
+  <p class="muted">A workout log you type, with suggestions from your own history.</p>
+
+  <h2>Get help or report a problem</h2>
+  <p>Open an issue at
+  <a href="https://github.com/henry-dossantos/gym-logbook/issues">github.com/henry-dossantos/gym-logbook/issues</a>.
+  Say what you did, what you expected and what happened instead. Please do not paste your whole log: a few lines
+  that show the problem are enough.</p>
+
+  <h2>Writing your log</h2>
+  <pre>11/21
+Push
+Bench-290-3/270-5/245-9/
+Incline db-100-6/</pre>
+  <ul>
+    <li>A date line starts an entry, the next line is the day type, then one exercise per line.</li>
+    <li>Each exercise is <code>name-weight-reps/weight-reps/</code>. A weight ending in <code>s</code> is a
+    dumbbell pair (<code>60s</code>); <code>max</code> in the weight slot is kept as <code>max</code>.</li>
+    <li>Enter accepts the faint suggestion after your line; Space accepts it while you type numbers. Backspace on
+    an empty line hides it.</li>
+  </ul>
+
+  <h2>Moving your log</h2>
+  <p>To bring a log over from the web app, tap Copy all there, then tap Paste in the iPhone app. To keep a copy
+  elsewhere, tap Copy all and paste it into Notes or a file.</p>
+
+  <h2>Your data</h2>
+  <p>Your log stays on your device. See the <a href="privacy.html">privacy policy</a>.</p>
+</main>
+</body>
+</html>

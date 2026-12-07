@@ -111,14 +111,21 @@ extension String {
 
     func jsTrim() -> String { jsTrimEnd().jsTrimStart() }
 
+    // The parser trims every line, set and token, and almost none have spaces to remove: return the string itself
+    // then, rather than building a copy (this was most of the parse time on a long log).
+
     func jsTrimStart() -> String {
         let scalars = unicodeScalars
+        guard let first = scalars.first else { return self }
+        if !isJSSpace(first.value) { return self }
         guard let a = scalars.firstIndex(where: { !isJSSpace($0.value) }) else { return "" }
         return String(String.UnicodeScalarView(scalars[a...]))
     }
 
     func jsTrimEnd() -> String {
         let scalars = unicodeScalars
+        guard let last = scalars.last else { return self }
+        if !isJSSpace(last.value) { return self }
         guard let b = scalars.lastIndex(where: { !isJSSpace($0.value) }) else { return "" }
         return String(String.UnicodeScalarView(scalars[...b]))
     }

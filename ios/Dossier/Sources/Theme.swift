@@ -16,6 +16,10 @@ enum Theme {
 
     static let uiBackground = UIColor.black
     static let uiText = UIColor(red: 242 / 255, green: 242 / 255, blue: 242 / 255, alpha: 1)
+    /// Ghost text: the text colour at 30 %.
+    static let uiGhost = UIColor(red: 242 / 255, green: 242 / 255, blue: 242 / 255, alpha: 0.30)
+    /// The Lint panel's highlight on the line being looked at (the web's .cm-l-focus, the hairline grey).
+    static let uiFocus = UIColor(red: 38 / 255, green: 38 / 255, blue: 38 / 255, alpha: 1)
 
     /// Sizes 10 / 13 / 15 / 17 pt, 34 pt readout.
     static let editorSize: CGFloat = 17
@@ -26,8 +30,14 @@ enum Theme {
 
     /// IBM Plex Mono when its .ttf files are bundled (see ios/README.md), else the system monospaced font.
     static func mono(_ size: CGFloat, weight: UIFont.Weight = .regular) -> UIFont {
-        let name = weight == .semibold ? "IBMPlexMono-SemiBold" : "IBMPlexMono-Regular"
-        return UIFont(name: name, size: size) ?? .monospacedSystemFont(ofSize: size, weight: weight)
+        // Plex Mono 2.x (bundled) names its faces "IBMPlexMono" and "IBMPlexMono-SmBld"; 1.x used the longer names.
+        let names = weight == .semibold
+            ? ["IBMPlexMono-SmBld", "IBMPlexMono-SemiBold"]
+            : ["IBMPlexMono", "IBMPlexMono-Regular"]
+        for name in names {
+            if let font = UIFont(name: name, size: size) { return font }
+        }
+        return .monospacedSystemFont(ofSize: size, weight: weight)
     }
 
     static func monoFont(_ size: CGFloat, weight: UIFont.Weight = .regular) -> Font { Font(mono(size, weight: weight)) }

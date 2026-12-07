@@ -89,7 +89,8 @@ public func suggestFix(_ doc: Doc, _ line: Line, _ aliases: [[String]] = default
         let name = line.name ?? ""
         let at = text.jsIndexOf(name)
         guard at >= 0, let match = trailingNumber.exec(name) else { return nil }
-        return text.jsSlice(0, at) + (match[1] ?? "") + "-" + (match[2] ?? "") + text.jsSlice(at + name.jsLength)
+        // "Pulldown 160" becomes "Pulldown-160": no space left before the new dash.
+        return text.jsSlice(0, at) + (match[1] ?? "").jsTrimEnd() + "-" + (match[2] ?? "") + text.jsSlice(at + name.jsLength)
     case .badSet:
         let fixed = threeValues.replace(text) { g in (g[1] ?? "") + "x" + (g[2] ?? "") + "-" + (g[3] ?? "") }
         return fixed == text ? nil : fixed

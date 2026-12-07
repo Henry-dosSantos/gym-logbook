@@ -10,8 +10,13 @@ final class LogModel: ObservableObject {
     @Published private(set) var suggestion = Suggestion(ghost: nil, strip: [])
     @Published private(set) var settings: Settings
     @Published private(set) var saveError: String?
+    /// How many lint flags the log has, for the badge on the bar's Lint button.
+    @Published private(set) var flagCount = 0
+    /// True while the log has the keyboard. The bar hides then, and the suggestion bar shows instead.
+    @Published var isEditing = false
 
-    private var doc: Doc
+    /// The parsed log. Republished through `text`, which changes whenever this does.
+    private(set) var doc: Doc
     private let store: TextStore?
     private var saveTask: Task<Void, Never>?
     private var dirty = false
@@ -32,6 +37,23 @@ final class LogModel: ObservableObject {
         }
         self.settings = settings
         doc = parseDoc(text ?? "")
+        flagCount = doc.flags.count
+    }
+
+    /// The suggested replacement for flagged line `n` (1-based), or nil when there is no confident fix.
+    func fix(forLine n: Int) -> String? {
+        guard n >= 1, n <= doc.lines.count else { return nil }
+        return suggestFix(doc, doc.lines[n - 1], settings.aliases)
+    }
+
+    /// The text of line `n` (1-based), or "" when there is no such line.
+    func lineText(_ n: Int) -> String {
+        n >= 1 && n <= doc.lines.count ? doc.lines[n - 1].text : ""
+    }
+
+    /// Today's entry, else the latest one, for Copy day. Nil when the log has no entries.
+    func todayEntryText() -> String? {
+        todayText(doc, Date())
     }
 
     // MARK: Editing
@@ -40,6 +62,7 @@ final class LogModel: ObservableObject {
     func textDidChange(_ newText: String, cursor: Int, selectionEmpty: Bool) {
         text = newText
         doc = parseDoc(newText)
+        flagCount = doc.flags.count
         dirty = true
         dismissedAt = nil
         scheduleSave()

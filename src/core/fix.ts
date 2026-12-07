@@ -75,7 +75,8 @@ export function suggestFix(doc: Doc, line: Line, aliases: string[][] = DEFAULT_S
       const at = text.indexOf(name);
       const match = /^(.*?)(\d+)$/.exec(name);
       if (at < 0 || !match) return null;
-      return `${text.slice(0, at)}${match[1]}-${match[2]}${text.slice(at + name.length)}`;
+      // "Pulldown 160" becomes "Pulldown-160": no space left before the new dash.
+      return `${text.slice(0, at)}${match[1].trimEnd()}-${match[2]}${text.slice(at + name.length)}`;
     }
     case 'bad-set': {
       const fixed = text.replace(

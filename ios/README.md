@@ -1,11 +1,11 @@
 # Dossier for iOS (native, SwiftUI)
 
-The start of the native App Store version of Dossier. The web app in `src/` stays the live version until this ships.
+The native App Store version of Dossier. The web app in `src/` stays the live version until this ships.
 
-> **Status (23 Nov 2026).** `DossierCore` and `DossierStore` build and pass all 95 tests with Swift 6.4.3 on
-> Windows, including the fixture tests against the real log (with the log absent, those 23 skip and the rest pass).
-> The SwiftUI app in `ios/Dossier` needs UIKit and SwiftUI, which exist only on Apple platforms, so it has **not
-> been compiled**: expect a round of compile fixes there on the Mac.
+> **Status: feature-complete in the simulator, not yet run on a device.** Built with Xcode 27.2 on an M1 Mac
+> (iOS 27.2 simulator, iPhone 17). `swift test` in `ios/DossierCore` passes (the fixture tests skip without
+> `tests/fixtures/gym-2026.txt`). The editor with inline suggestions, the bar, Lint, Dashboard and Settings all
+> work in the simulator. Still to do before the App Store: a device run, signing, and the checklist at the end.
 
 ### Running the core tests on Windows
 
@@ -91,29 +91,52 @@ Small on purpose. What it does:
 
 - **Editor**: the whole log in a `UITextView`, IBM Plex Mono 17 pt with 1.5 line height, white on black. Autocorrect,
   smart quotes, smart dashes, spell check and inline prediction are all off, so iOS never changes what is typed.
-- **Suggestions**: on every edit and cursor move it parses the text and calls `suggest`. Enter accepts the ghost
-  (else breaks the line), Space accepts ghosts marked `space`, Backspace on an empty line hides the ghost: the same
-  keys as the web editor. Accepting inserts the text as if typed, so Undo removes it.
+- **Suggestions**: on every edit and cursor move it parses the text and calls `suggest`. The ghost is drawn faintly
+  after the end of the cursor's line, as on the web: a label laid over the text view, never in the text (a widget in
+  the text broke long-press Paste on the web). Enter accepts it (else breaks the line), Space accepts ghosts marked
+  `space`, Backspace on an empty line hides it: the same keys as the web editor. Accepting inserts the text as if
+  typed, so Undo removes it, with a light haptic and the web's brief fade-in on the accepted text. The strip of the
+  last two sessions rides above the keyboard; with VoiceOver on, the suggestion is there too as a button.
 - **Storage**: `Application Support/Dossier/text.txt` (UTF-8, atomic writes), saved 0.4 s after the last edit and
   whenever the app leaves the foreground. Settings come from `settings.json` beside it, else the defaults.
+- **Bar** (`TabBar.swift`): the frosted bar at the bottom with Dashboard, Copy day, Copy all, Paste, Lint (with
+  the flag count) and Settings, and the same slide-to-pick as the web. It hides while the log has the keyboard
+  (the suggestion bar shows then) and comes back when it goes. Copy and Paste show a check mark and a light
+  haptic. Paste inserts at the cursor so Undo removes it; before the log has been tapped it adds to the end on
+  a new line. iOS asks before Dossier reads text copied in another app (the simulator refuses that prompt, so
+  test Paste there with text copied inside Dossier).
+- **Settings** (`SettingsView.swift`): Progression (reps to hit, how much to add), Custom rules per exercise
+  (with Reset to default and Reset all, behind a confirm), and Merged names (new group, add a name from the log,
+  remove one; a group is saved once it has two names and removed when it drops below two). Changes save at once
+  to `settings.json` in the web app's format and refresh the suggestion at the cursor.
+- **Dashboard** (`DashboardView.swift`, `ChartViews.swift`): every exercise logged at least twice, with a
+  sparkline and its latest set 1. Tapping one pushes its page: a big readout, Weight and Reps charts (or one 1RM
+  chart), Best / Latest / Sessions and the last eight sessions. Drag sideways across the charts, or hold a
+  finger on them, to read any session, with a haptic per session; an up-or-down drag scrolls the page instead
+  (a UIKit pan that only begins sideways, since a SwiftUI drag there blocked scrolling). The Weight × reps / 1RM
+  toggle applies to the list and every page, with the Wathan formula shown in 1RM mode. Points come from
+  DossierCore's `chartGeometry`, so they sit where the web puts them.
+- **Lint** (`LintPanel.swift`): a half-height sheet that leaves the log visible and usable above it. It shows one
+  flag at a time (line, message, the line now, the suggested change), highlights that line in the log and
+  scrolls it into view. Fix replaces the line as one edit (one Undo brings it back) and moves to the next flag;
+  the arrows step through the flags; Edit closes the panel with the cursor at the end of the line. All flags are
+  listed below. Tapping the log closes the panel. Not yet ported: the inline "→ fix" after the highlighted line,
+  and Enter / arrow keys on a hardware keyboard.
 - **Intro**: the D's halves glide in and lock, driven by `introAt`, then fade over 0.24 s with
   `cubic-bezier(0.32, 0.72, 0, 1)`. Under Reduce Motion the finished mark shows for 0.4 s. It never blocks taps.
 
-What is stubbed or missing (each is a TODO for the Mac):
+What is still missing:
 
-- **Inline ghost text.** For now the ghost shows in a bar above the keyboard (tap to accept), with the strip of the
-  last two sessions under it. See "Needs the Mac" for the inline version.
-- No lint panel (the core's `doc.flags` and `suggestFix` are ready), no stats or dashboard screen (`dashboardItems`,
-  `exerciseSeries`, `chartGeometry` are ready), no settings sheet, no export or share.
-- No haptics, no keyboard accessory bar, no "accepted" highlight.
-- IBM Plex Mono is not bundled yet: it falls back to the system monospaced font. Add `IBMPlexMono-Regular.ttf` and
-  `IBMPlexMono-SemiBold.ttf` (from github.com/IBM/plex, SIL Open Font License) to `Dossier/Resources/`; any
-  `.ttf` there is registered at launch. Credit the licence in the app's acknowledgements.
+- No keyboard accessory bar (`inputAccessoryView`); the strip sits above the keyboard as a SwiftUI inset instead.
+- IBM Plex Mono 2.5.0 is bundled (`Resources/IBMPlexMono-Regular.ttf`, `IBMPlexMono-SemiBold.ttf`, from
+  github.com/IBM/plex, SIL Open Font License; the licence ships in the app as `IBMPlexMono-LICENSE.txt`). Its
+  faces are named `IBMPlexMono` and `IBMPlexMono-SmBld`; `Theme.mono` also accepts the 1.x names.
 - First launch starts with an empty log. To move the log over, copy it from the web app and paste it in.
 
 ## On the Mac
 
-1. Install Xcode (from the App Store) and XcodeGen: `brew install xcodegen`.
+1. Install Xcode (from the App Store) and XcodeGen: `brew install xcodegen`, or download a release of
+   github.com/yonaskolb/XcodeGen and run its `bin/xcodegen` (Henry's Mac keeps it in `~/Developer/tools`).
 2. Build and test the core first:
    ```
    cd ios/DossierCore
@@ -129,43 +152,50 @@ What is stubbed or missing (each is a TODO for the Mac):
    ```
    Run it on an iPhone 15/16 simulator, then on Henry's iPhone (needs signing, below).
 
-### Needs the Mac
+### Still needs a device
 
-- **Xcode, the simulator, and a device run.** The app target has not been compiled yet.
-- **Signing**: set `DEVELOPMENT_TEAM` and a real bundle id in `project.yml` (the current one is a placeholder).
-- **Inline ghost text with TextKit 2.** Draw the ghost after the caret without putting it in the text storage
-  (for example a custom `NSTextLayoutFragment`, or a label positioned at `caretRect(for:)`). Do not insert
-  placeholder text into the document: on the web, a widget in the text broke native long-press Paste, which is why
-  the web ghost is a CSS `::after`. Check long-press Paste on a device after this change.
-- **Keyboard accessory bar** (`inputAccessoryView`) for the suggestion bar and the lint and stats buttons, and its
-  frosted glass look (`.ultraThinMaterial` is the closest native match to the web's `.glass`).
-- **Haptics** (`UIImpactFeedbackGenerator`) on accepting a ghost; iOS Safari never allowed these on the web.
-- **Speed**: the parser runs on every keystroke on the main thread. Profile with the full log in Instruments; if
-  typing lags, parse off the main thread or reparse only the edited entry.
+- **A device run.** Everything above has run in the simulator only.
+- **Signing**: set `DEVELOPMENT_TEAM` in `project.yml` (the bundle id is `com.henrydossantos.dossier`).
+- **Long-press Paste** with the inline ghost showing, and Paste from another app (iOS asks permission; the
+  simulator refuses to show that prompt).
+- **Haptics**: the simulator has none, so check the light taps on accept, the bar and chart scrubbing.
+- **Speed**: parsing runs on every keystroke on the main thread. On a synthetic two-year log (330 sessions,
+  2,600 lines) one keystroke took 53 ms on an M1 Mac; it now takes about 5 ms (trims that skip copying when there
+  is nothing to trim, and per-line results cached by line text). Check it with the real log on the phone.
 - **Real iOS behaviour** that the simulator does not prove: keyboard Enter, long-press Paste, safe areas and the
   Dynamic Island, Home Screen launch, offline use.
 
 ## App Store checklist
 
-- [ ] Join the **Apple Developer Program** (USD 99 a year, as an individual).
-- [ ] Choose the **bundle id** (a reverse domain Henry controls, e.g. `com.<domain>.dossier`), put it in
-      `project.yml`, and register the App ID in the developer portal.
+Listing text, URLs, privacy answers, reviewer notes and screenshots are drafted in [`AppStore.md`](AppStore.md).
+
+Done:
+
+- [x] **Icon**: `Resources/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png`, rendered from
+      `design/dossier-mark` (white D on black, opaque). Rerun `python ios/scripts/make_icon.py` if the mark
+      changes. Xcode makes the smaller sizes; the Release build includes them.
+- [x] **Privacy manifest**: `Resources/PrivacyInfo.xcprivacy` declares no tracking, no collected data and no
+      required-reason APIs (none are used). If code later uses `UserDefaults`, file timestamps or similar, add
+      the required-reason entry.
+- [x] **Export compliance**: `ITSAppUsesNonExemptEncryption = NO` is set.
+- [x] **Minimum functionality** (guideline 4.2): the lint panel, dashboard and settings are ported.
+- [x] **Privacy policy and support pages**: `public/privacy.html` and `public/support.html`, published by the
+      Pages deploy once merged to `main`.
+- [x] **Screenshots**: five 6.9-inch shots (1320 x 2868) in `AppStore/images/`, from a made-up log.
+- [x] **Release build**: builds for devices with no warnings (unsigned until signing is set up).
+
+Needs Henry:
+
+- [ ] Join the **Apple Developer Program** (USD 99 a year, as an individual). Enrolment can take a day or two.
+- [ ] Register the App ID **`com.henrydossantos.dossier`** in the developer portal (Certificates, IDs &
+      Profiles > Identifiers). It is already set in `project.yml`; bundle ids only need to be unique.
 - [ ] Set `DEVELOPMENT_TEAM` in `project.yml`; use automatic signing.
-- [ ] In App Store Connect, create the app with the name **"Dossier"**. If that name is taken, use the fallback
-      **"Dossier: Gym Log"**; the home-screen name stays "Dossier" (`CFBundleDisplayName`). Category: Health &
-      Fitness.
-- [ ] **Icon**: `Resources/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png` is already rendered from
-      `design/dossier-mark` (white D on black, opaque, same layout as the web icons). Rerun
-      `python ios/scripts/make_icon.py` if the mark changes. Xcode makes the smaller sizes.
-- [ ] **Privacy**: `Resources/PrivacyInfo.xcprivacy` declares no tracking, no tracking domains, no collected data
-      and no required-reason APIs. If code later uses `UserDefaults`, file timestamps or similar, add the
-      required-reason entry. In App Store Connect, answer the App Privacy questions as "Data Not Collected".
-- [ ] **Privacy policy URL**: required even when nothing is collected. A one-paragraph page ("Dossier stores your
-      log only on your device; nothing is sent anywhere") on GitHub Pages is enough.
-- [ ] **Export compliance**: `ITSAppUsesNonExemptEncryption = NO` is already set (the app uses no encryption of
-      its own).
-- [ ] Screenshots for the iPhone sizes App Store Connect asks for (currently the 6.9-inch display), description,
-      keywords, support URL, age rating questionnaire.
-- [ ] Upload a build, test it through **TestFlight** on Henry's iPhone, then submit for review.
-- [ ] Before review, port the lint panel and stats screen: a bare text editor risks rejection under guideline 4.2
-      (minimum functionality).
+- [ ] **Run it on your iPhone** (Xcode, Run with the phone plugged in) and check the items under "Still needs a
+      device" above.
+- [ ] Merge to `main` so the privacy and support pages go live; check both URLs open. Turn on GitHub Issues if
+      they are off, since the support page points there.
+- [ ] In App Store Connect, create the app with the name **"Dossier"** (fallback **"Dossier: Gym Log"**; the
+      home-screen name stays "Dossier"). Paste in the listing from `AppStore.md` and answer App Privacy as
+      "Data Not Collected".
+- [ ] Archive and upload a build (Xcode, Product > Archive > Distribute App), test it through **TestFlight**,
+      then submit for review.

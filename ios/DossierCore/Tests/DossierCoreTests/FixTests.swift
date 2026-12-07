@@ -16,6 +16,13 @@ final class SuggestFixSyntheticTests: XCTestCase {
         XCTAssertEqual(suggestFix(doc, doc.lines[3]), "9/12 push at 11 pm")
     }
 
+    func testPutsTheMissingDashStraightAfterTheName() {
+        let doc = parseDoc("1/1\nPull\nPulldown 160-10/")
+        XCTAssertEqual(doc.flags.map(\.line), [3])
+        XCTAssertEqual(doc.flags.map(\.code), [.missingDash])
+        XCTAssertEqual(suggestFix(doc, doc.lines[2]), "Pulldown-160-10/")
+    }
+
     func testOffersNothingWhenNoHistoryMatches() {
         let doc = parseDoc("1/1\nPush\nBench-225-5/\n\n1/2\nPush\n999-8/")
         XCTAssertTrue(doc.flags.contains { $0.code == .noName })
