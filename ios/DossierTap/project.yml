@@ -16,7 +16,7 @@ settings:
     SWIFT_VERSION: "5.0"
     MARKETING_VERSION: "1.0.0"
     CURRENT_PROJECT_VERSION: "1"
-    DEVELOPMENT_TEAM: "" # set to the Apple Developer Program team ID
+    DEVELOPMENT_TEAM: R723VG82L9 # Personal Team (free Apple ID); change to the paid team id after enrolling
 targets:
   DossierTap:
     type: application
