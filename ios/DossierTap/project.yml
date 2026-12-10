@@ -37,7 +37,7 @@ targets:
         PRODUCT_NAME: Dossier
         TARGETED_DEVICE_FAMILY: "1,2" # iPhone and iPad
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        INFOPLIST_KEY_CFBundleDisplayName: Dossier
+        INFOPLIST_KEY_CFBundleDisplayName: Dossier Tap
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.healthcare-fitness
         INFOPLIST_KEY_UIUserInterfaceStyle: Dark # black, like Apple's Fitness app
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
