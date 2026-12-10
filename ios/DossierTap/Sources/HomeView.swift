@@ -1,0 +1,581 @@
+import DossierCore
+import SwiftUI
+
+/// Before a workout: what the app expects today to be (day, plan, options) and one dominant Start button.
+/// After Finish: today's summary and a way back in.
+struct HomeView: View {
+    @EnvironmentObject private var model: AppModel
+    @State private var naming = false
+    @State private var newDay = ""
+    @State private var showSettings = false
+    @Environment(\.horizontalSizeClass) private var hSize
+    @Environment(\.verticalSizeClass) private var vSize
+
+    private var screen: ScreenSize { ScreenSize(horizontal: hSize, vertical: vSize) }
+
+    var body: some View {
+        content
+            // Start the iCloud Drive mirror (once; it does nothing without the iCloud capability).
+            .task { await CloudSync.shared.attach(model) }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        GeometryReader { geo in
+            if model.today.started {
+                finishedLayout(geo.size)
+            } else if let selected = model.selectedChoice {
+                planLayout(selected, geo.size)
+            } else {
+                Color.clear
+            }
+        }
+        .background(Theme.background)
+        .navigationTitle(model.now.formatted(.dateTime.weekday(.wide)))
+        .navigationBarTitleDisplayMode(.large)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("Settings", systemImage: "gearshape") { showSettings = true }
+            }
+        }
+        .safeAreaInset(edge: .bottom) {
+            // Two columns carry Start in the right-hand column; Keep going always spans the bottom.
+            if model.today.started || !screen.columns {
+                bottomAction
+                    .padding(.horizontal, screen.margin)
+                    .padding(.bottom, 8)
+            }
+        }
+        .sheet(isPresented: $showSettings) {
+            SettingsScreen()
+                .environmentObject(model)
+        }
+        .sensoryFeedback(.impact(weight: .light), trigger: showSettings) { _, new in new }
+        .sensoryFeedback(.impact(weight: .light), trigger: model.apartment)
+        .animation(Theme.spring, value: model.apartment)
+        .alert("New day", isPresented: $naming) {
+            TextField("Name", text: $newDay)
+            Button("Start") {
+                let day = newDay.trimmingCharacters(in: .whitespaces)
+                if !day.isEmpty { withAnimation(Theme.spring) { model.start(day) } }
+                newDay = ""
+            }
+            Button("Cancel", role: .cancel) { newDay = "" }
+        } message: {
+            Text("Upper, Arms, Full body\u{2026}")
+        }
+    }
+
+    // MARK: Layouts
+
+    /// Not started. One column: the days, the plan card taking all the height that is left (as many rows as fit),
+    /// the effort picker. Two columns (wide or short): the days and plan on the left, the options at the top of
+    /// the right column and Start at its bottom, in the thumb zone.
+    private func planLayout(_ selected: DayChoice, _ size: CGSize) -> some View {
+        let m = screen.margin
+        let plan = PlanCard(day: selected, items: model.plan(for: selected), units: model.prefs.units)
+        return Group {
+            if screen.columns {
+                HStack(alignment: .top, spacing: 0) {
+                    VStack(spacing: Theme.section) {
+                        DaySelector(selectedKey: selected.key, naming: $naming, margin: m)
+                        plan
+                            .padding(.leading, m)
+                            .padding(.trailing, 12)
+                    }
+                    .frame(width: size.width * 0.6)
+                    VStack(spacing: Theme.section) {
+                        OptionsGroup()
+                        LastSessionCard(day: selected, summary: model.lastSession(for: selected),
+                                        units: model.prefs.units)
+                        bottomAction
+                    }
+                    .padding(.leading, 12)
+                    .padding(.trailing, m)
+                    .frame(maxWidth: .infinity)
+                }
+                .padding(.top, 8)
+                .padding(.bottom, 8)
+                .fillingScroll(height: size.height, minHeight: 300)
+            } else {
+                VStack(spacing: Theme.section) {
+                    DaySelector(selectedKey: selected.key, naming: $naming, margin: m)
+                    plan.padding(.horizontal, m)
+                    OptionsGroup().padding(.horizontal, m)
+                }
+                .padding(.top, 8)
+                .padding(.bottom, Theme.group)
+                .fillingScroll(height: size.height, minHeight: 440)
+            }
+        }
+    }
+
+    /// Finished. The summary card fills the height; wide or short: the summary left, the exercises right.
+    private func finishedLayout(_ size: CGSize) -> some View {
+        let m = screen.margin
+        let cardHeight = max(0, size.height - 8 - Theme.group)
+        return ScrollView {
+            Group {
+                if screen.columns {
+                    HStack(alignment: .top, spacing: Theme.group) {
+                        FinishedCard(part: .summary, minHeight: cardHeight)
+                        FinishedCard(part: .list, minHeight: cardHeight)
+                    }
+                } else {
+                    FinishedCard(part: .all, minHeight: cardHeight)
+                }
+            }
+            .padding(.horizontal, m)
+            .padding(.top, 8)
+            .padding(.bottom, Theme.group)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+    }
+
+    /// The one dominant element: Start (or, after Finish, a quiet Keep going). Unpadded; the caller places it.
+    @ViewBuilder
+    private var bottomAction: some View {
+        if model.today.started {
+            Button {
+                withAnimation(Theme.spring) { model.resume() }
+            } label: {
+                Label("Keep going", systemImage: "arrow.uturn.backward")
+            }
+            .buttonStyle(.glassSquircle)
+        } else if let selected = model.selectedChoice {
+            Button {
+                withAnimation(Theme.spring) { model.start(selected.name) }
+            } label: {
+                Text("Start \(selected.name)")
+            }
+            .buttonStyle(.primary)
+        }
+    }
+}
+
+extension Effort {
+    var title: String {
+        switch self {
+        case .full: return "Full"
+        case .maintain: return "Maintain"
+        case .light: return "Light"
+        }
+    }
+}
+
+// MARK: - Day selector
+
+/// The predicted day first (selected), the other days after it, then "+". Selecting only selects.
+private struct DaySelector: View {
+    @EnvironmentObject private var model: AppModel
+    let selectedKey: String
+    @Binding var naming: Bool
+    var margin: CGFloat = Theme.margin
+
+    var body: some View {
+        ScrollView(.horizontal) {
+            GlassEffectContainer(spacing: 8) {
+                HStack(spacing: 8) {
+                    ForEach(model.choices, id: \.key) { choice in
+                        Button(choice.name) {
+                            withAnimation(Theme.spring) { model.selectDay(choice.key) }
+                        }
+                        .buttonStyle(DayChipStyle(selected: choice.key == selectedKey))
+                        .accessibilityAddTraits(choice.key == selectedKey ? .isSelected : [])
+                    }
+                    Button {
+                        naming = true
+                    } label: {
+                        Image(systemName: "plus")
+                    }
+                    .buttonStyle(GlassCapsuleStyle())
+                    .accessibilityLabel("New day")
+                }
+            }
+        }
+        .scrollIndicators(.hidden)
+        .scrollClipDisabled()
+        .contentMargins(.horizontal, margin, for: .scrollContent)
+        .sensoryFeedback(.selection, trigger: selectedKey)
+    }
+}
+
+/// A day capsule: interactive glass; the selected one is tinted solid with a black label.
+private struct DayChipStyle: ButtonStyle {
+    let selected: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.headline)
+            .fontDesign(.rounded)
+            .foregroundStyle(selected ? Color.black : Theme.text)
+            .lineLimit(1)
+            .padding(.horizontal, 18)
+            .frame(minHeight: Theme.tap)
+            .contentShape(Capsule())
+            .glassEffect(.choice(selected: selected), in: Capsule())
+    }
+}
+
+// MARK: - Plan
+
+/// "Reads your mind": the day and where, how many exercises, and the first set of each, as the app predicts them.
+private struct PlanCard: View {
+    @EnvironmentObject private var model: AppModel
+    let day: DayChoice
+    let items: [PlanItem]
+    let units: String
+
+    private let shown = AppModel.planShown
+    /// One plan row, 44 pt at the default text size.
+    @ScaledMetric(relativeTo: .body) private var rowHeight: CGFloat = 44
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.group) {
+            HStack(alignment: .center) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(day.name)
+                        .font(.title2.bold())
+                        .fontDesign(.rounded)
+                        .lineLimit(1)
+                    if !items.isEmpty {
+                        Text(items.count == 1 ? "1 exercise" : "\(items.count) exercises")
+                            .font(.headline)
+                    }
+                }
+                Spacer(minLength: 8)
+                placeButton
+            }
+            if items.isEmpty {
+                Text("Pick exercises as you go")
+                    .font(.body.weight(.semibold))
+                Spacer(minLength: 0)
+            } else {
+                // As many rows as the card has height for (about 44 pt each), the rest counted on the last line.
+                GeometryReader { geo in
+                    let fit = max(1, Int(geo.size.height / rowHeight))
+                    let count = items.count
+                    let rows = count <= fit && count <= shown ? count : max(1, min(shown, fit - 1))
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(items.prefix(rows)) { item in
+                            HStack(alignment: .firstTextBaseline, spacing: Theme.group) {
+                                Text(item.name)
+                                    .font(.body.weight(.semibold))
+                                    .lineLimit(1)
+                                Spacer(minLength: 8)
+                                if let set = item.set, let weight = Format.weight(set, units: units) {
+                                    Text(weight)
+                                        .font(.body)
+                                        .monospacedDigit()
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.7)
+                                        .layoutPriority(1)
+                                }
+                            }
+                            .frame(height: rowHeight)
+                            .transition(.opacity)
+                            // "Rows, 185 lb".
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel(planLabel(item))
+                        }
+                        if count > rows {
+                            Text("\(count - rows) more")
+                                .font(.body.weight(.semibold))
+                                .frame(height: rowHeight, alignment: .leading)
+                        }
+                    }
+                    .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
+                }
+                .frame(maxHeight: .infinity)
+            }
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Theme.tile, in: Theme.squircle)
+        .animation(Theme.spring, value: items.map(\.name))
+    }
+
+    private func planLabel(_ item: PlanItem) -> String {
+        guard let set = item.set, let weight = Format.weight(set, units: units) else { return item.name }
+        return "\(item.name), \(weight)"
+    }
+
+    /// Where you train today: it changes the plan, so it lives here. Tap to switch.
+    private var placeButton: some View {
+        Button {
+            withAnimation(Theme.spring) { model.setApartment(!model.apartment) }
+        } label: {
+            if model.apartment {
+                Label("Apartment", systemImage: "house.fill")
+            } else {
+                Label("Gym", systemImage: "dumbbell.fill")
+            }
+        }
+        .buttonStyle(GlassCapsuleStyle())
+        .accessibilityLabel(model.apartment ? "Place: Apartment" : "Place: Gym")
+        .accessibilityHint("Switches between the gym and the apartment gym")
+    }
+}
+
+// MARK: - Last session
+
+/// Two columns only: what the selected day was last time (its date, each exercise with its first set), filling the
+/// height between the effort picker and Start. "First time doing Pull." when it was never done.
+private struct LastSessionCard: View {
+    let day: DayChoice
+    let summary: LastSessionSummary?
+    let units: String
+
+    /// One row, 44 pt at the default text size.
+    @ScaledMetric(relativeTo: .body) private var rowHeight: CGFloat = 44
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.group) {
+            if let summary {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("Last \(day.name)")
+                        .font(.title3.bold())
+                        .fontDesign(.rounded)
+                        .lineLimit(1)
+                    Spacer(minLength: 8)
+                    Text(Format.date(summary.date))
+                        .font(.headline)
+                        .lineLimit(1)
+                }
+                GeometryReader { geo in
+                    let fit = max(1, Int(geo.size.height / rowHeight))
+                    let count = summary.items.count
+                    let rows = count <= fit ? count : max(1, fit - 1)
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(Array(summary.items.prefix(rows).enumerated()), id: \.offset) { _, item in
+                            HStack(alignment: .firstTextBaseline, spacing: Theme.group) {
+                                Text(item.name)
+                                    .font(.body.weight(.semibold))
+                                    .lineLimit(1)
+                                Spacer(minLength: 8)
+                                if let set = item.first {
+                                    Text(Format.set(set, units: units))
+                                        .font(.body)
+                                        .monospacedDigit()
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.7)
+                                        .layoutPriority(1)
+                                }
+                            }
+                            .frame(height: rowHeight)
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel(label(item))
+                        }
+                        if count > rows {
+                            Text("\(count - rows) more")
+                                .font(.body.weight(.semibold))
+                                .frame(height: rowHeight, alignment: .leading)
+                        }
+                    }
+                    .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
+                }
+                .frame(maxHeight: .infinity)
+            } else {
+                Text("First time doing \(day.name).")
+                    .font(.body.weight(.semibold))
+            }
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Theme.tile, in: Theme.squircle)
+    }
+
+    private func label(_ item: LastSessionSummary.Item) -> String {
+        guard let set = item.first else { return item.name }
+        return "\(item.name), \(Format.set(set, units: units))"
+    }
+}
+
+// MARK: - Options
+
+/// Effort as a native segmented picker, straight under the plan card: a box around one control only adds clutter.
+private struct OptionsGroup: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.group) {
+            // Only when the app chose the mode for you (a long break, a sport day): that is why it differs.
+            if let reason = model.effortReason {
+                Text(reason)
+                    .font(.subheadline.weight(.semibold))
+                    .transition(.opacity)
+            }
+            Picker("Effort", selection: Binding(
+                get: { model.effort },
+                set: { new in withAnimation(Theme.spring) { model.chooseEffort(new) } }
+            )) {
+                ForEach(Effort.allCases, id: \.self) { effort in
+                    Text(effort.title).tag(effort)
+                }
+            }
+            .pickerStyle(.segmented)
+            .frame(minHeight: Theme.tap)
+            .sensoryFeedback(.selection, trigger: model.effort)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .animation(Theme.spring, value: model.effortReason)
+    }
+}
+
+// MARK: - Finished
+
+/// Shown after Finish: what today added up to. One card, or on a wide screen two: the summary and the exercises.
+private struct FinishedCard: View {
+    enum Part { case all, summary, list }
+
+    @EnvironmentObject private var model: AppModel
+    let part: Part
+    /// The card is at least this tall, so it fills the screen.
+    let minHeight: CGFloat
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.group) {
+            if part != .list { summary }
+            if part != .summary { exercises }
+            if part != .list, let note = model.note {
+                Text(note)
+                    .font(.body)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, minHeight: minHeight, alignment: .topLeading)
+        .background(Theme.tile, in: Theme.squircle)
+        // One element: "Push, done. 5 exercises, 17 sets. Bench 4 sets. ..." The list card keeps its rows.
+        .accessibilityElement(children: part == .list ? .contain : .ignore)
+        .accessibilityLabel(part == .list ? "" : summaryLabel)
+    }
+
+    @ViewBuilder
+    private var summary: some View {
+        HStack(spacing: Theme.group) {
+            // Matches the finish reward: a small green disc with a white check.
+            Circle()
+                .fill(Theme.reward)
+                .frame(width: 28, height: 28)
+                .overlay {
+                    Image(systemName: "checkmark")
+                        .font(.footnote.weight(.heavy))
+                        .foregroundStyle(.white)
+                }
+                .accessibilityHidden(true)
+            Text(model.today.day ?? "Workout")
+                .font(.title2.bold())
+                .fontDesign(.rounded)
+        }
+        Text("\(countText(model.today.exercises.count, "exercise")) \u{00B7} \(countText(model.today.setCount, "set"))")
+            .font(.headline)
+    }
+
+    @ViewBuilder
+    private var exercises: some View {
+        ForEach(model.today.exercises, id: \.key) { ex in
+            HStack(alignment: .firstTextBaseline) {
+                Text(ex.name).font(.body.weight(.semibold))
+                Spacer(minLength: 8)
+                Text(Format.setCount(ex.sets.count))
+                    .font(.body)
+                    .monospacedDigit()
+                    .lineLimit(1)
+            }
+            .frame(minHeight: Theme.tap)
+            .accessibilityElement(children: .combine)
+        }
+    }
+
+    private var summaryLabel: String {
+        var parts = ["\(model.today.day ?? "Workout"), done",
+                     "\(countText(model.today.exercises.count, "exercise")), \(countText(model.today.setCount, "set"))"]
+        if part == .all {
+            parts += model.today.exercises.map { "\($0.name), \(Format.setCount($0.sets.count))" }
+        }
+        if let note = model.note { parts.append("Note: \(note)") }
+        return parts.joined(separator: ". ")
+    }
+
+    private func countText(_ n: Int, _ word: String) -> String { n == 1 ? "1 \(word)" : "\(n) \(word)s" }
+}
+
+struct Stat: View {
+    let value: String
+    let label: String
+    /// The number behind `value`, so digits roll in the right direction.
+    var number: Double?
+
+    private var transition: ContentTransition {
+        number.map { ContentTransition.numericText(value: $0) } ?? .numericText()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(value)
+                .font(.largeTitle.bold())
+                .fontDesign(.rounded)
+                .monospacedDigit()
+                .contentTransition(transition)
+            Text(label)
+                .font(.footnote.weight(.semibold))
+        }
+    }
+}
+
+enum Format {
+    /// "11/28" -> "Nov 28".
+    static func date(_ md: String) -> String {
+        let parts = md.split(separator: "/").compactMap { Int($0) }
+        guard parts.count == 2, (1...12).contains(parts[0]) else { return md }
+        return Calendar.current.shortMonthSymbols[parts[0] - 1] + " \(parts[1])"
+    }
+
+    static func weight(_ w: Weight?) -> String {
+        switch w {
+        case nil: return "BW"
+        case .max: return "Max"
+        case let .number(n): return jsNumber(n)
+        }
+    }
+
+    /// "290 lb for 4 reps", "60 lb each for 10 reps", "Max for 6 reps", "10 reps", "315 lb for 1 rep".
+    static func set(_ s: SetInput, units: String = "lb") -> String {
+        let reps = s.reps == 1 ? "1 rep" : "\(s.reps) reps"
+        switch s.weight {
+        case nil: return reps
+        case .max: return "Max for \(reps)"
+        case let .number(n): return "\(jsNumber(n)) \(units)\(s.pair ? " each" : "") for \(reps)"
+        }
+    }
+
+    /// Only the weight a set starts at, for Home: "185 lb", "35 lb each" for a pair, "Max"; nil for bodyweight.
+    static func weight(_ s: SetInput, units: String = "lb") -> String? {
+        switch s.weight {
+        case nil: return nil
+        case .max: return "Max"
+        case let .number(n): return "\(jsNumber(n)) \(units)\(s.pair ? " each" : "")"
+        }
+    }
+
+    private static let monthNames = ["January", "February", "March", "April", "May", "June", "July", "August",
+                                     "September", "October", "November", "December"]
+
+    /// "Dec 2" -> "December 2", for VoiceOver. Anything else comes back as it was.
+    static func spokenDate(_ short: String) -> String {
+        let parts = short.split(separator: " ", maxSplits: 1).map(String.init)
+        guard parts.count == 2,
+              let month = monthNames.first(where: { $0.lowercased().hasPrefix(parts[0].lowercased()) && parts[0].count == 3 })
+        else { return short }
+        return "\(month) \(parts[1])"
+    }
+
+    /// "↑ 18 since Sep" -> "up 18 since Sep", for VoiceOver.
+    static func spokenChange(_ text: String) -> String {
+        text.replacingOccurrences(of: "\u{2191} ", with: "up ").replacingOccurrences(of: "\u{2193} ", with: "down ")
+    }
+
+    /// "3 sets".
+    static func setCount(_ n: Int) -> String { n == 1 ? "1 set" : "\(n) sets" }
+}

@@ -24,7 +24,8 @@ public func suggestWeight(
     _ sessions: [Session],
     _ setNumber: Int,
     _ opts: ExerciseSetting,
-    _ defaults: ExerciseSetting? = nil
+    _ defaults: ExerciseSetting? = nil,
+    units: String = "lb"
 ) -> String? {
     guard let last = sessions.last else { return nil }
     let defaults = defaults ?? ExerciseSetting()
@@ -44,7 +45,7 @@ public func suggestWeight(
         progressed = prevReps >= target && reps >= target
     }
     if !progressed { return formatWeight(first, weight) }
-    let step = defaults.increment ?? 5
+    let step = defaults.increment ?? defaultIncrement(units: units)
     var next = w + step
     if let increment = opts.increment {
         next = w + increment
@@ -184,7 +185,7 @@ private func dateGhost(_ doc: Doc, _ line: Line, _ today: Date, _ calendar: Cale
     }
     let prev = line.n > 1 ? doc.lines[line.n - 2] : nil
     if let prev, prev.kind != .blank, !doc.entries.isEmpty { return nil }
-    if let last = doc.entries.last, last.month == month, last.day == day { return nil }
+    if let last = doc.entries.last, last.isOn(today, calendar) { return nil }
     return Ghost(text: md.jsSlice(typed.jsLength), kind: .date, space: false)
 }
 
@@ -215,11 +216,9 @@ private func dayGhost(_ doc: Doc, _ cur: Entry, _ line: Line) -> DayResult {
 }
 
 private func isActive(_ entry: Entry, _ today: Date, _ calendar: Calendar) -> Bool {
-    let (month, day) = calendar.monthDay(today)
-    if entry.month == month && entry.day == day { return true }
+    if entry.isOn(today, calendar) { return true }
     guard let yesterday = calendar.date(byAdding: .day, value: -1, to: today) else { return false }
-    let (ym, yd) = calendar.monthDay(yesterday)
-    return calendar.component(.hour, from: today) < 4 && entry.month == ym && entry.day == yd
+    return calendar.component(.hour, from: today) < 4 && entry.isOn(yesterday, calendar)
 }
 
 private func doneToday(_ cur: Entry, _ line: Line, _ aliases: [[String]]) -> [String] {

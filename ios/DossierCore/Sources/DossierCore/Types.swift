@@ -127,6 +127,9 @@ public final class Entry {
     /// Every line of the entry, date line first, up to the line before the next date line.
     public internal(set) var lines: [Line]
 
+    /// The year written on the date line as four digits ("12/2/26" is 2026), nil for the older "12/2".
+    public var year: Int? { dateLine.year.map { $0 < 100 ? 2000 + $0 : $0 } }
+
     init(index: Int, dateLine: Line, month: Int, day: Int) {
         self.index = index
         self.dateLine = dateLine
@@ -154,6 +157,9 @@ public struct Doc {
     public let entries: [Entry]
     public let year: Int?
     public let flags: [LintFlag]
+    /// What has been worked out from this text already (sessions per exercise, spellings), so the many questions one
+    /// tap asks of the same Doc share one pass over the log.
+    let cache = DocCache()
     /// UTF-16 length of the text.
     public var length: Int { lines[lines.count - 1].to }
 }

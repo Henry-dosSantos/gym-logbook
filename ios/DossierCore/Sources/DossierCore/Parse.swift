@@ -27,7 +27,9 @@ private let markUnit: UInt16 = 0x01
 
 /// En and em dashes become "-".
 public func normalizeDashes(_ s: String) -> String {
-    s.replacingOccurrences(of: "\u{2013}", with: "-", options: .literal)
+    // Nearly every line has neither dash; skip the two scans then.
+    guard s.utf16.contains(where: { $0 == 0x2013 || $0 == 0x2014 }) else { return s }
+    return s.replacingOccurrences(of: "\u{2013}", with: "-", options: .literal)
         .replacingOccurrences(of: "\u{2014}", with: "-", options: .literal)
 }
 
@@ -39,6 +41,9 @@ private struct ParsedDate {
 }
 
 private func parseDate(_ norm: String) -> ParsedDate? {
+    // A date line starts (after any whitespace) with a digit; most lines do not, so skip the regex for them.
+    guard let firstSignificant = norm.unicodeScalars.first(where: { !isJSSpace($0.value) }),
+          (0x30...0x39).contains(firstSignificant.value) else { return nil }
     guard let m = P.date.exec(norm.jsTrimEnd()),
           let month = Int(m[1] ?? ""), let day = Int(m[2] ?? "")
     else { return nil }
@@ -77,19 +82,108 @@ public struct ExerciseShape: Equatable, Sendable {
 
 /// Where the name ends and the sets begin, if the line looks like an exercise.
 public func findExercise(_ norm: String) -> ExerciseShape? {
-    var p = P.paren.replace(norm.jsTrimEnd(), all: true, with: mark)
+    let trimmed = norm.jsTrimEnd()
+    var p = trimmed.utf16.contains(0x28) ? P.paren.replace(trimmed, all: true, with: mark) : trimmed
     if p.hasSuffixUnit(0x3A) { p = p.jsSlice(0, -1) + "/" }
-    let stripped = p.removingAll(mark).jsTrim()
-    if P.nameless.test(stripped) { return ExerciseShape(name: nil, sets: stripped.droppingLeadingDash()) }
+    let stripped = removingMarks(p).jsTrim()
+    if mightBeNameless(stripped), P.nameless.test(stripped) { return ExerciseShape(name: nil, sets: stripped.droppingLeadingDash()) }
     let units = Array(p.utf16)
     for i in stride(from: 1, to: units.count, by: 1) {
         if units[i] != dash && units[i] != markUnit { continue }
-        let name = p.jsSlice(0, i).removingAll(mark).jsTrim()
+        let name = removingMarks(String(decoding: units[0..<i], as: UTF16.self)).jsTrim()
         if name.isEmpty { continue }
-        let after = p.jsSlice(i + 1)
-        if P.setStart.test(after) { return ExerciseShape(name: name, sets: after.removingAll(mark)) }
+        let after = String(decoding: units[(i + 1)...], as: UTF16.self)
+        if startsLikeSet(after) { return ExerciseShape(name: name, sets: removingMarks(after)) }
     }
     return nil
+}
+
+private func removingMarks(_ s: String) -> String { s.utf16.contains(markUnit) ? s.removingAll(mark) : s }
+
+/// `P.setStart` for ASCII text, without a regular expression: whitespace, then a number (with an optional decimal
+/// part) followed by letters, or "max", or "light", then whitespace and one of "-", "x", "/" or the end. A letter
+/// run after a number may give back an "x" for the terminator, as the regex's backtracking would. Anything not
+/// ASCII goes to the regex, whose case-insensitive matching has a few non-ASCII equivalents of a-z.
+private func startsLikeSet(_ s: String) -> Bool {
+    let u = Array(s.utf8)
+    if u.contains(where: { $0 >= 0x80 }) { return P.setStart.test(s) }
+    let n = u.count
+    func space(_ c: UInt8) -> Bool { c == 0x20 || (0x09...0x0D).contains(c) }
+    func digit(_ c: UInt8) -> Bool { (0x30...0x39).contains(c) }
+    func letter(_ c: UInt8) -> Bool { (0x61...0x7A).contains(c | 0x20) }
+    func terminated(_ j: Int) -> Bool {
+        var k = j
+        while k < n, space(u[k]) { k += 1 }
+        if k == n { return true }
+        return u[k] == 0x2D || u[k] == 0x2F || (u[k] | 0x20) == 0x78
+    }
+    var i = 0
+    while i < n, space(u[i]) { i += 1 }
+    var j = i
+    while j < n, digit(u[j]) { j += 1 }
+    if j > i {
+        if j + 1 < n, u[j] == 0x2E, digit(u[j + 1]) {
+            j += 2
+            while j < n, digit(u[j]) { j += 1 }
+        }
+        var k = j
+        while k < n, letter(u[k]) {
+            if (u[k] | 0x20) == 0x78 { return true }
+            k += 1
+        }
+        return terminated(k)
+    }
+    for word in ["max", "light"] {
+        let w = Array(word.utf8)
+        if i + w.count <= n, u[i..<(i + w.count)].map({ $0 | 0x20 }) == w, terminated(i + w.count) { return true }
+    }
+    return false
+}
+
+/// `P.superset` needs "s" or "S" first (after whitespace).
+private func mightStartWithSuperset(_ s: String) -> Bool {
+    guard let u = s.unicodeScalars.first(where: { !isJSSpace($0.value) }) else { return false }
+    return u == "s" || u == "S" || !u.isASCII
+}
+
+private func mightBeNameless(_ s: String) -> Bool {
+    var sawDash = false
+    for u in s.unicodeScalars {
+        if !sawDash && u == "-" { sawDash = true; continue }
+        if isJSSpace(u.value) { continue }
+        return (0x30...0x39).contains(u.value) || u == "m" || u == "M"
+    }
+    return false
+}
+
+/// /^[0-9]+(\.[0-9]+)?$/ without a regular expression. With `suffix`, the number must end in that unit.
+private func isPlainNumber(_ s: String, suffix: UInt16? = nil) -> Bool {
+    var units = Array(s.utf16)
+    if let suffix {
+        guard units.last == suffix else { return false }
+        units.removeLast()
+    }
+    var i = 0
+    var digits = 0
+    while i < units.count, (0x30...0x39).contains(units[i]) { i += 1; digits += 1 }
+    if digits == 0 { return false }
+    if i == units.count { return true }
+    guard units[i] == 0x2E else { return false }
+    i += 1
+    digits = 0
+    while i < units.count, (0x30...0x39).contains(units[i]) { i += 1; digits += 1 }
+    return digits > 0 && i == units.count
+}
+
+private func isMax(_ s: String) -> Bool {
+    let u = Array(s.utf16)
+    guard u.count == 3 else { return P.max.test(s) }
+    return (u[0] | 0x20) == 0x6D && (u[1] | 0x20) == 0x61 && (u[2] | 0x20) == 0x78
+}
+
+private func startsWithDigit(_ s: String) -> Bool {
+    guard let u = s.utf16.first else { return false }
+    return (0x30...0x39).contains(u)
 }
 
 private struct ParsedSets {
@@ -108,7 +202,11 @@ private func parseSets(_ input: String) -> ParsedSets {
 
     let body = s.hasSuffixUnit(0x2F) ? s.jsSlice(0, -1) : s
     var shorthand: Shorthand?
-    if let m1 = P.shorthandA.exec(body) {
+    // Both shorthand forms need an "x"; a plain set list has none.
+    let hasX = body.utf16.contains(where: { $0 == 0x78 || $0 == 0x58 })
+    if !hasX {
+        // no shorthand
+    } else if let m1 = P.shorthandA.exec(body) {
         let min = m1[2].flatMap { Int($0) }
         shorthand = Shorthand(
             sets: m1[1].flatMap { Int($0) },
@@ -134,22 +232,24 @@ private func parseSets(_ input: String) -> ParsedSets {
         let repsToken = parts.count == 1 ? parts[0] : parts[1]
         if parts.count >= 2 {
             let w = parts[0]
-            if P.number.test(w) {
+            if isPlainNumber(w) {
                 set.weight = Double(w).map { Weight.number($0) }
-            } else if P.pairNumber.test(w) {
+            } else if isPlainNumber(w, suffix: 0x73) {
                 set.weight = Double(w.jsSlice(0, -1)).map { Weight.number($0) }
                 set.pair = true
-            } else if P.max.test(w) {
+            } else if isMax(w) {
                 set.weight = .max
-            } else if P.digitFirst.test(w) {
+            } else if startsWithDigit(w) {
                 flags.append(.badNumber)
             }
         }
-        if P.number.test(repsToken) {
+        if isPlainNumber(repsToken) {
             set.reps = Double(repsToken)
+        } else if !startsWithDigit(repsToken) {
+            // not a number and not a duration (those start with a digit)
         } else if let sec = P.duration.exec(repsToken) {
             set.seconds = sec[1].flatMap { Double($0) }
-        } else if P.digitFirst.test(repsToken) {
+        } else {
             flags.append(.badNumber)
         }
         out.append(set)
@@ -209,7 +309,7 @@ public func parseDoc(_ text: String) -> Doc {
     var shapes: [Int: ExerciseShape] = [:]
     for (i, line) in lines.enumerated() {
         let norm = norms[i]
-        if norm.jsTrim().isEmpty {
+        if norm.unicodeScalars.allSatisfy({ isJSSpace($0.value) }) {
             line.kind = .blank
             continue
         }
@@ -227,7 +327,7 @@ public func parseDoc(_ text: String) -> Doc {
             line.rest = date.rest
             continue
         }
-        if P.superset.test(norm) {
+        if mightStartWithSuperset(norm), P.superset.test(norm) {
             line.kind = .superset
             continue
         }

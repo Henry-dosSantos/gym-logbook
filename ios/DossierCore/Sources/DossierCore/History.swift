@@ -87,6 +87,47 @@ public func countingLines(_ entry: Entry) -> [Line] {
     entry.lines.filter(countsForHistory)
 }
 
+/// Per-Doc memory of answers that only depend on the text and the alias groups. A Doc never changes, so nothing
+/// here ever goes stale; a new text is a new Doc with an empty cache.
+final class DocCache: @unchecked Sendable {
+    struct Group { let entry: Entry; let lines: [Line] }
+    struct SpellingKey: Hashable { let before: Int; let aliases: [[String]] }
+
+    private let lock = NSLock()
+    private var groups: [[[String]]: [String: [Group]]] = [:]
+    private var spellings: [SpellingKey: SpellingIndex] = [:]
+
+    /// Counting lines grouped by exercise key, then by entry, in log order.
+    func groups(_ doc: Doc, _ aliases: [[String]]) -> [String: [Group]] {
+        lock.lock()
+        defer { lock.unlock() }
+        if let hit = groups[aliases] { return hit }
+        let index = aliasIndex(aliases)
+        var out: [String: [Group]] = [:]
+        for entry in doc.entries {
+            var byKey: [String: [Line]] = [:]
+            var order: [String] = []
+            for line in entry.lines where countsForHistory(line) {
+                let key = index.key(line.name!)
+                if byKey[key] == nil { order.append(key) }
+                byKey[key, default: []].append(line)
+            }
+            for key in order { out[key, default: []].append(Group(entry: entry, lines: byKey[key]!)) }
+        }
+        groups[aliases] = out
+        return out
+    }
+
+    func spelling(_ key: SpellingKey, _ make: () -> SpellingIndex) -> SpellingIndex {
+        lock.lock()
+        defer { lock.unlock() }
+        if let hit = spellings[key] { return hit }
+        let made = make()
+        spellings[key] = made
+        return made
+    }
+}
+
 public func sessionsOf(
     _ doc: Doc,
     _ key: String,
@@ -94,13 +135,11 @@ public func sessionsOf(
     _ aliases: [[String]],
     _ usableOnly: Bool
 ) -> [Session] {
-    let index = aliasIndex(aliases)
     var out: [Session] = []
-    for entry in doc.entries {
+    for group in doc.cache.groups(doc, aliases)[key] ?? [] {
+        let entry = group.entry
         if entry.index >= beforeEntry { break }
-        let lines = entry.lines.filter {
-            countsForHistory($0) && index.key($0.name!) == key && (!usableOnly || isUsable($0))
-        }
+        let lines = usableOnly ? group.lines.filter(isUsable) : group.lines
         if lines.isEmpty { continue }
         let sets = lines.flatMap { $0.sets ?? [] }
         if usableOnly && sets.isEmpty { continue }
@@ -110,6 +149,12 @@ public func sessionsOf(
 }
 
 public func spellingIndex(_ doc: Doc, _ beforeEntry: Int, _ aliases: [[String]]) -> SpellingIndex {
+    doc.cache.spelling(DocCache.SpellingKey(before: beforeEntry, aliases: aliases)) {
+        computeSpellingIndex(doc, beforeEntry, aliases)
+    }
+}
+
+private func computeSpellingIndex(_ doc: Doc, _ beforeEntry: Int, _ aliases: [[String]]) -> SpellingIndex {
     let index = aliasIndex(aliases)
     var known = Set<String>()
     var latest: [String: String] = [:]
@@ -206,8 +251,7 @@ public func nextInRotation(_ doc: Doc, _ beforeEntry: Int, _ prefix: String) -> 
 /// The text of the entry dated today, else of the last entry, without trailing blank lines.
 public func todayText(_ doc: Doc, _ today: Date, calendar: Calendar = .current) -> String? {
     guard var entry = doc.entries.last else { return nil }
-    let (month, day) = calendar.monthDay(today)
-    for e in doc.entries.reversed() where e.month == month && e.day == day {
+    for e in doc.entries.reversed() where e.isOn(today, calendar) {
         entry = e
         break
     }

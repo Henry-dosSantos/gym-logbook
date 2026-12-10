@@ -1,0 +1,52 @@
+import DossierCore
+import DossierStore
+import Foundation
+
+/// The goals, one per exercise (keyed by exercise key), kept in `goals.json`, and which of them have already been
+/// celebrated. No UIKit.
+@MainActor
+final class GoalStore: ObservableObject {
+    static let shared = GoalStore()
+
+    @Published private(set) var goals: [String: Goal] = [:]
+    @Published private(set) var celebrated: [String: Bool] = [:]
+
+    private let store: TextStore?
+
+    private struct Saved: Codable {
+        var goals: [String: Goal] = [:]
+        var celebrated: [String: Bool] = [:]
+    }
+
+    init() {
+        store = try? TextStore.applicationSupport()
+        if let data = (try? store?.loadData("goals")) ?? nil,
+           let saved = try? JSONDecoder().decode(Saved.self, from: data) {
+            goals = saved.goals
+            celebrated = saved.celebrated
+        }
+    }
+
+    /// Saves a goal; a new or changed goal can be celebrated again.
+    func set(_ goal: Goal, for key: String) {
+        goals[key] = goal
+        celebrated[key] = false
+        save()
+    }
+
+    func remove(for key: String) {
+        goals[key] = nil
+        celebrated[key] = nil
+        save()
+    }
+
+    func markCelebrated(_ key: String) {
+        celebrated[key] = true
+        save()
+    }
+
+    private func save() {
+        let saved = Saved(goals: goals, celebrated: celebrated)
+        if let data = try? JSONEncoder().encode(saved) { try? store?.saveData("goals", data) }
+    }
+}

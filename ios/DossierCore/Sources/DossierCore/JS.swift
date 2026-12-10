@@ -109,25 +109,33 @@ extension String {
 
     func jsIncludes(_ needle: String) -> Bool { jsIndexOf(needle) >= 0 }
 
-    func jsTrim() -> String { jsTrimEnd().jsTrimStart() }
+    /// Trims by UTF-16 units (every JavaScript space is one unit) and returns self when there is nothing to trim,
+    /// which is nearly always.
+    func jsTrim() -> String {
+        let u = utf16
+        var a = u.startIndex
+        var b = u.endIndex
+        while a < b, isJSSpace(UInt32(u[a])) { a = u.index(after: a) }
+        while b > a, isJSSpace(UInt32(u[u.index(before: b)])) { b = u.index(before: b) }
+        if a == u.startIndex && b == u.endIndex { return self }
+        return String(self[a..<b])
+    }
 
     // The parser trims every line, set and token, and almost none have spaces to remove: return the string itself
     // then, rather than building a copy (this was most of the parse time on a long log).
 
     func jsTrimStart() -> String {
-        let scalars = unicodeScalars
-        guard let first = scalars.first else { return self }
-        if !isJSSpace(first.value) { return self }
-        guard let a = scalars.firstIndex(where: { !isJSSpace($0.value) }) else { return "" }
-        return String(String.UnicodeScalarView(scalars[a...]))
+        let u = utf16
+        var a = u.startIndex
+        while a < u.endIndex, isJSSpace(UInt32(u[a])) { a = u.index(after: a) }
+        return a == u.startIndex ? self : String(self[a...])
     }
 
     func jsTrimEnd() -> String {
-        let scalars = unicodeScalars
-        guard let last = scalars.last else { return self }
-        if !isJSSpace(last.value) { return self }
-        guard let b = scalars.lastIndex(where: { !isJSSpace($0.value) }) else { return "" }
-        return String(String.UnicodeScalarView(scalars[...b]))
+        let u = utf16
+        var b = u.endIndex
+        while b > u.startIndex, isJSSpace(UInt32(u[u.index(before: b)])) { b = u.index(before: b) }
+        return b == u.endIndex ? self : String(self[..<b])
     }
 
     /// /^\s/.test(s)
@@ -165,18 +173,21 @@ extension String {
     /// String.prototype.split on a one-unit ASCII separator. Splits on UTF-16 units, so a "\n" inside "\r\n"
     /// counts (Swift treats "\r\n" as one Character, which Character-based splitting would not break).
     func jsSplit(_ separator: Character) -> [String] {
-        let sep = separator.utf16.first!
+        let sep = separator.utf8.first!
+        let u = utf8
         var parts: [String] = []
-        var current: [UInt16] = []
-        for u in utf16 {
-            if u == sep {
-                parts.append(String(decoding: current, as: UTF16.self))
-                current.removeAll(keepingCapacity: true)
+        var start = u.startIndex
+        var i = start
+        while i < u.endIndex {
+            if u[i] == sep {
+                parts.append(String(self[start..<i]))
+                start = u.index(after: i)
+                i = start
             } else {
-                current.append(u)
+                i = u.index(after: i)
             }
         }
-        parts.append(String(decoding: current, as: UTF16.self))
+        parts.append(String(self[start..<u.endIndex]))
         return parts
     }
 

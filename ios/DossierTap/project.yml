@@ -1,0 +1,75 @@
+# XcodeGen spec for Dossier Tap, the button-first iOS app. On the Mac:
+#   brew install xcodegen
+#   cd ios/DossierTap && xcodegen generate && open DossierTap.xcodeproj
+# DossierTap.xcodeproj is generated: do not commit it or edit it by hand; change this file instead.
+name: DossierTap
+options:
+  bundleIdPrefix: com.henrydossantos # placeholder: use a reverse domain you own before the first upload
+  deploymentTarget:
+    iOS: "26.0" # Liquid Glass (glassEffect, GlassEffectContainer) needs iOS 26
+  createIntermediateGroups: true
+packages:
+  DossierCore:
+    path: ../DossierCore
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    DEVELOPMENT_TEAM: "" # set to the Apple Developer Program team ID
+targets:
+  DossierTap:
+    type: application
+    platform: iOS
+    sources:
+      - path: Sources
+      - path: Resources
+    dependencies:
+      - package: DossierCore
+        product: DossierCore
+      - package: DossierCore
+        product: DossierStore
+      - sdk: Charts.framework
+      - target: DossierTapLive
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.henrydossantos.dossier.tap # placeholder; differs from ios/Dossier so both install side by side
+        PRODUCT_NAME: Dossier
+        TARGETED_DEVICE_FAMILY: "1,2" # iPhone and iPad
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        INFOPLIST_KEY_CFBundleDisplayName: Dossier
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.healthcare-fitness
+        INFOPLIST_KEY_UIUserInterfaceStyle: Dark # black, like Apple's Fitness app
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
+        INFOPLIST_KEY_UIFileSharingEnabled: YES # the log and its snapshots show in the Files app
+        INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace: YES
+        INFOPLIST_KEY_NSSupportsLiveActivities: YES # lock screen logging (Live Activity)
+        GENERATE_INFOPLIST_FILE: YES
+  DossierTapLive:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: LiveWidget
+      - path: Sources/Live/Shared # the attributes and intents, also compiled into the app
+    info:
+      path: LiveWidget/Info.plist
+      properties:
+        CFBundleDisplayName: Dossier Live
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.henrydossantos.dossier.tap.live # placeholder; must start with the app's id
+        TARGETED_DEVICE_FAMILY: "1"
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: LIVE_EXTENSION # intents are stubs here; the app's copy does the work
+        SKIP_INSTALL: YES
+schemes:
+  DossierTap:
+    build:
+      targets:
+        DossierTap: all

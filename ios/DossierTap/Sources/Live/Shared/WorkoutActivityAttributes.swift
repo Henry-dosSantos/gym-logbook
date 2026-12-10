@@ -1,0 +1,28 @@
+import ActivityKit
+import Foundation
+
+/// The Live Activity's data. Compiled into the app and the widget extension (see project.yml).
+struct WorkoutActivityAttributes: ActivityAttributes {
+    struct ContentState: Codable, Hashable {
+        var exercise: String
+        /// The set being built (1-based) and how many there are today.
+        var setNumber: Int
+        var targetSets: Int
+        /// "275 lb", "60 lb each", "Max" or "Bodyweight".
+        var weight: String
+        var reps: Int
+        var previous: String?
+        var next: String?
+        /// When the rest ends (nil when not resting) and how long it was, so the line can show progress.
+        var restEnd: Date?
+        var restTotal: TimeInterval
+        var units: String
+        /// Sets logged so far today.
+        var setsLogged: Int
+        /// True for a moment after a set is logged, to show the check.
+        var justLogged: Bool
+    }
+
+    /// The day, e.g. "Push". Fixed when the activity starts.
+    var day: String
+}

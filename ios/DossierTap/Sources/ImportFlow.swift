@@ -1,0 +1,281 @@
+import DossierCore
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// Bring a history in: a Dossier log, or a CSV from Strong, Hevy or similar, pasted or chosen as a file. See what is
+/// in it, then import. One view for the welcome screen and for Settings (as a sheet). Importing over a log that
+/// already has workouts asks first.
+struct ImportFlow: View {
+    @EnvironmentObject private var model: AppModel
+    /// Leave without importing (the "Back" on the first step).
+    let onCancel: () -> Void
+    /// The log was replaced.
+    let onImported: () -> Void
+
+    /// What a CSV import adds to the preview.
+    private struct CSVInfo: Equatable {
+        let source: String
+        let skipped: Int
+        let units: String
+
+        var line: String {
+            switch source {
+            case "Strong": return "From Strong"
+            case "Hevy": return "From Hevy"
+            default: return "From a CSV file"
+            }
+        }
+    }
+
+    private enum Stage: Equatable {
+        case source
+        case preview(String, LogSummary, CSVInfo?)
+        case empty
+    }
+
+    @State private var stage = Stage.source
+    @State private var choosing = false
+    @State private var confirming = false
+    /// The action buttons morph between stages: Choose a file becomes Import, Back stays Back.
+    @Namespace private var glass
+    @Environment(\.horizontalSizeClass) private var hSize
+
+    private var margin: CGFloat { hSize == .regular ? 32 : 20 }
+    /// A focused single-task screen: on a wide window the column stays 640 pt, centred (as in Apple's setup screens).
+    private var columnWidth: CGFloat { hSize == .regular ? 640 : .infinity }
+
+    var body: some View {
+        // Centred in the height that is left above the buttons.
+        VStack(alignment: .leading, spacing: Theme.section) {
+            switch stage {
+            case .source: source
+            case let .preview(_, summary, csv): preview(summary, csv)
+            case .empty: empty
+            }
+        }
+        .frame(maxWidth: columnWidth, alignment: .leading)
+        .padding(.horizontal, margin)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+        .background(Theme.background)
+        .safeAreaInset(edge: .bottom) { actions }
+        .animation(Theme.spring, value: stage)
+        .fileImporter(isPresented: $choosing, allowedContentTypes: Self.fileTypes, allowsMultipleSelection: false) { result in
+            if case let .success(urls) = result, let url = urls.first { load(url) }
+        }
+        .confirmationDialog("Replace your log?", isPresented: $confirming, titleVisibility: .visible) {
+            Button("Replace log", role: .destructive) { commit() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Export your current log first if you want to keep it.")
+        }
+    }
+
+    // MARK: Stages
+
+    private var source: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Import your log")
+                .font(.largeTitle.bold())
+                .fontDesign(.rounded)
+            Text("Paste it, or choose a file.")
+                .font(.title3.weight(.semibold))
+            Text("A Dossier log, or a CSV from Strong or Hevy.")
+                .font(.body.weight(.semibold))
+        }
+    }
+
+    private func preview(_ s: LogSummary, _ csv: CSVInfo?) -> some View {
+        VStack(alignment: .leading, spacing: Theme.group) {
+            if let csv {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(csv.line)
+                        .font(.headline)
+                    if csv.skipped > 0 {
+                        Text(csv.skipped == 1 ? "1 row skipped" : "\(csv.skipped) rows skipped")
+                            .font(.subheadline.weight(.semibold))
+                    }
+                }
+            }
+            Text(s.workouts == 1 ? "1 workout" : "\(s.workouts) workouts")
+                .font(.largeTitle.bold())
+                .fontDesign(.rounded)
+            VStack(alignment: .leading, spacing: 8) {
+                if let first = s.first, let last = s.last {
+                    Text("\(Self.day(first)) \u{2013} \(Self.day(last))")
+                        .font(.headline)
+                }
+                Text(s.exercises == 1 ? "1 exercise" : "\(s.exercises) exercises")
+                    .font(.headline)
+                ForEach(s.top, id: \.self) { name in
+                    Text(name)
+                        .font(.body.weight(.semibold))
+                        .lineLimit(1)
+                }
+            }
+            .padding(20)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.tile, in: Theme.squircle)
+        }
+    }
+
+    private var empty: some View {
+        VStack(alignment: .leading, spacing: Theme.group) {
+            Text("No workouts found in that text.")
+                .font(.title3.weight(.semibold))
+            Text("11/21\nPush\nBench-290-3/270-5/")
+                .font(.system(.footnote, design: .monospaced))
+                .padding(16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Theme.tile, in: Theme.squircleSmall)
+        }
+    }
+
+    // MARK: Actions
+
+    @ViewBuilder
+    private var actions: some View {
+        GlassEffectContainer(spacing: Theme.group) {
+            VStack(spacing: Theme.group) {
+                switch stage {
+                case .source:
+                    PasteButton(payloadType: String.self) { strings in
+                        let text = normalizeImportedText(strings.joined(separator: "\n"))
+                        Task { @MainActor in show(text) }
+                    }
+                    .buttonBorderShape(.roundedRectangle(radius: Theme.radiusButton))
+                    .tint(.white)
+                    .labelStyle(.titleAndIcon)
+                    .controlSize(.large)
+                    .frame(maxWidth: .infinity, minHeight: Theme.actionHeight)
+                    Button("Choose a file") { choosing = true }
+                        .buttonStyle(.glassSquircle)
+                        .glassEffectID("main", in: glass)
+                    back("Back", to: nil)
+                case let .preview(text, _, _):
+                    Button("Import") {
+                        if model.text.isEmpty { commit(text) } else { confirming = true }
+                    }
+                    .buttonStyle(.primary)
+                    .glassEffectID("main", in: glass)
+                    back("Back", to: .source)
+                case .empty:
+                    back("Back", to: .source)
+                }
+            }
+        }
+        .frame(maxWidth: columnWidth)
+        .padding(.horizontal, margin)
+        .padding(.bottom, 8)
+    }
+
+    /// A small glass capsule: one step back, or out of the flow when `step` is nil.
+    private func back(_ title: String, to step: Stage?) -> some View {
+        Button(title) {
+            if let step { withAnimation(Theme.spring) { stage = step } } else { onCancel() }
+        }
+        .buttonStyle(GlassCapsuleStyle())
+        .glassEffectID("back", in: glass)
+    }
+
+    /// A CSV (its first line is a header with an exercise column) is converted to a log first; anything else is
+    /// taken as a Dossier log.
+    private func show(_ text: String) {
+        if let csv = convertCSV(text, units: model.prefs.units) {
+            let summary = summarize(csv.log, Date())
+            withAnimation(Theme.spring) {
+                stage = csv.workouts == 0
+                    ? .empty
+                    : .preview(csv.log, summary, CSVInfo(source: csv.source, skipped: csv.skippedRows, units: csv.units))
+            }
+            return
+        }
+        let summary = summarize(text, Date())
+        withAnimation(Theme.spring) {
+            stage = summary.workouts == 0 ? .empty : .preview(text, summary, nil)
+        }
+    }
+
+    private func commit(_ text: String? = nil) {
+        guard let text = text ?? previewText else { return }
+        model.replaceLog(text)
+        // A CSV says which units its weights are in.
+        if case let .preview(_, _, csv) = stage, let csv { model.setUnits(csv.units) }
+        onImported()
+    }
+
+    private var previewText: String? {
+        if case let .preview(text, _, _) = stage { return text }
+        return nil
+    }
+
+    private func load(_ url: URL) {
+        let access = url.startAccessingSecurityScopedResource()
+        defer { if access { url.stopAccessingSecurityScopedResource() } }
+        let data = (try? Data(contentsOf: url)) ?? Data()
+        show(cleanImportedText(data) ?? "")
+    }
+
+    // MARK: Helpers
+
+    private static let fileTypes: [UTType] = [.plainText, .text, .commaSeparatedText] + (UTType(filenameExtension: "md").map { [$0] } ?? [])
+
+    /// "Mar 3, 2025".
+    private static func day(_ date: Date) -> String {
+        date.formatted(.dateTime.month(.abbreviated).day().year())
+    }
+}
+
+/// First launch: one big "Get started", and a small way in for someone who already has a Dossier log.
+struct WelcomeView: View {
+    @EnvironmentObject private var model: AppModel
+    @State private var importing = false
+    @Environment(\.horizontalSizeClass) private var hSize
+
+    private var margin: CGFloat { hSize == .regular ? 32 : 20 }
+    private var columnWidth: CGFloat { hSize == .regular ? 640 : .infinity }
+
+    var body: some View {
+        ZStack {
+            if importing {
+                ImportFlow(onCancel: { importing = false }, onImported: {})
+                    .transition(.opacity)
+            } else {
+                welcome
+                    .transition(.opacity)
+            }
+        }
+        .animation(Theme.spring, value: importing)
+        .background(Theme.background)
+        // A new phone with iCloud set up gets its log back here, before the user does anything.
+        .task { await CloudSync.shared.attach(model) }
+    }
+
+    private var welcome: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Spacer()
+            Text("Dossier")
+                .font(.system(.largeTitle, design: .rounded).weight(.bold))
+            Text("Log a workout in a few taps.")
+                .font(.title3.weight(.semibold))
+            Spacer()
+        }
+        .frame(maxWidth: columnWidth, alignment: .leading)
+        .padding(.horizontal, margin)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+        .safeAreaInset(edge: .bottom) {
+            GlassEffectContainer(spacing: Theme.group) {
+                VStack(spacing: Theme.group) {
+                    Button("Get started") {
+                        withAnimation(Theme.spring) { model.completeOnboarding() }
+                    }
+                    .buttonStyle(.primary)
+                    Button("Import my history") { importing = true }
+                        .buttonStyle(GlassCapsuleStyle())
+                }
+            }
+            .frame(maxWidth: columnWidth)
+            .padding(.horizontal, margin)
+            .padding(.bottom, 8)
+        }
+    }
+}

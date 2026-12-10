@@ -47,16 +47,27 @@ public struct ExerciseRule: Equatable, Sendable {
 
 public let builtinRule = Rule(target: 4, increment: 5)
 
-public func globalRule(_ s: Settings) -> Rule {
+/// The weight to add when no setting says otherwise: 2.5 in "kg", 5 in lb (the built-in rule).
+public func defaultIncrement(units: String = "lb") -> Double {
+    units == "kg" ? 2.5 : builtinRule.increment
+}
+
+/// The rule with no setting given, for `units`.
+public func builtinRule(units: String) -> Rule {
+    Rule(target: builtinRule.target, increment: defaultIncrement(units: units))
+}
+
+/// The settings' global rule; where it sets no increment, the default for `units`.
+public func globalRule(_ s: Settings, units: String = "lb") -> Rule {
     Rule(
         target: s.defaults?.target ?? builtinRule.target,
-        increment: s.defaults?.increment ?? builtinRule.increment
+        increment: s.defaults?.increment ?? defaultIncrement(units: units)
     )
 }
 
-public func exerciseRule(_ s: Settings, _ key: String) -> ExerciseRule {
+public func exerciseRule(_ s: Settings, _ key: String, units: String = "lb") -> ExerciseRule {
     let own = s.exercises[key]
-    let base = globalRule(s)
+    let base = globalRule(s, units: units)
     return ExerciseRule(
         target: own?.target ?? base.target,
         increment: own?.increment ?? base.increment,
@@ -64,17 +75,18 @@ public func exerciseRule(_ s: Settings, _ key: String) -> ExerciseRule {
     )
 }
 
-public func setGlobal(_ s: Settings, _ field: RuleField, _ value: Double) -> Settings {
+public func setGlobal(_ s: Settings, _ field: RuleField, _ value: Double, units: String = "lb") -> Settings {
     var defaults = s.defaults ?? ExerciseSetting()
-    defaults[field] = value == builtinRule[field] ? nil : value
+    defaults[field] = value == builtinRule(units: units)[field] ? nil : value
     var out = s
     out.defaults = defaults.isEmpty ? nil : defaults
     return out
 }
 
-public func setExerciseRule(_ s: Settings, _ key: String, _ field: RuleField, _ value: Double) -> Settings {
+public func setExerciseRule(_ s: Settings, _ key: String, _ field: RuleField, _ value: Double,
+                            units: String = "lb") -> Settings {
     var entry = s.exercises[key] ?? ExerciseSetting()
-    entry[field] = value == globalRule(s)[field] ? nil : value
+    entry[field] = value == globalRule(s, units: units)[field] ? nil : value
     var out = s
     out.exercises[key] = entry.isEmpty ? nil : entry
     return out
