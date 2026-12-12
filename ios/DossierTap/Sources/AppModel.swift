@@ -30,8 +30,6 @@ struct Prefs: Codable, Equatable {
     var restSeconds = 120
     /// The welcome screen has been dealt with (started fresh or imported), or the log already had workouts.
     var onboarded = false
-    /// Show a one-line form cue under "Set 2 of 3".
-    var showCues = true
 
     init() {}
 
@@ -56,12 +54,11 @@ struct Prefs: Codable, Equatable {
         restTimer = try c.decodeIfPresent(Bool.self, forKey: .restTimer) ?? false
         restSeconds = try c.decodeIfPresent(Int.self, forKey: .restSeconds) ?? 120
         onboarded = try c.decodeIfPresent(Bool.self, forKey: .onboarded) ?? false
-        showCues = try c.decodeIfPresent(Bool.self, forKey: .showCues) ?? true
     }
 
     private enum CodingKeys: String, CodingKey {
         case finished, units, effort, lightPromptDismissed, sportName, sportDays, sportEffort, apartmentDate, apartmentUnavailable
-        case split, customSplit, restTimer, restSeconds, onboarded, showCues
+        case split, customSplit, restTimer, restSeconds, onboarded
     }
 
     private enum LegacyKeys: String, CodingKey {
@@ -97,13 +94,12 @@ final class AppModel: ObservableObject {
     @Published private(set) var todayEffort: Effort = .full
     @Published private(set) var apartment = false
     @Published private(set) var note: String?
-    /// The form cue for `current`, or nil (no match, or cues are off).
-    @Published private(set) var cueText: String?
 
     /// The exercise on screen, and the set the buttons are building.
     @Published private(set) var current: String?
     @Published var draft = SetInput(weight: nil, reps: 8)
-    @Published private(set) var step: Double = 5
+    /// What − and + move the weight by: 5 lb or 2.5 kg (the smallest plate pair), regardless of the jumps in the history.
+    var step: Double { prefs.units == "kg" ? 2.5 : 5 }
     /// When the last set was logged, for the rest timer.
     @Published private(set) var lastSetAt: Date?
 
@@ -332,11 +328,6 @@ final class AppModel: ObservableObject {
     }
 
     func setRestSeconds(_ seconds: Int) { setPrefs { $0.restSeconds = seconds } }
-
-    func setShowCues(_ on: Bool) {
-        setPrefs { $0.showCues = on }
-        cueText = on ? current.flatMap { cue(for: $0) } : nil
-    }
 
     /// "Get started": the welcome screen is done and Home opens on an empty log.
     func completeOnboarding() { setPrefs { $0.onboarded = true } }
@@ -599,13 +590,10 @@ final class AppModel: ObservableObject {
         guard let current else {
             last = nil
             target = 3
-            cueText = nil
             return
         }
         last = lastTime(doc, settings, current, now, apartment: apartment)
         target = targetSets(doc, settings, current, now, effort: todayEffort, apartment: apartment)
-        step = weightStep(doc, settings, current, units: prefs.units)
-        cueText = prefs.showCues ? cue(for: current) : nil
     }
 
     /// The exercise to show on opening: the last one touched today if it still needs sets, else the next one.

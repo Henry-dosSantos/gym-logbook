@@ -70,8 +70,13 @@ struct WorkoutView: View {
                 .environmentObject(model)
         }
         .sheet(item: $wheel) { target in
-            WheelSheet(target: target)
-                .environmentObject(model)
+            Group {
+                switch target {
+                case .weight: WeightEntrySheet()
+                case .reps: WheelSheet()
+                }
+            }
+            .environmentObject(model)
         }
         .sheet(isPresented: $restSheet) {
             RestTimerSheet()
@@ -107,15 +112,15 @@ struct WorkoutView: View {
 
     // MARK: Layouts
 
-    /// Compact width, portrait: header, last time, the tiles taking the height that is left, the sets. Scrolls
-    /// when it does not fit.
+    /// Compact width, portrait: header, last time, the tiles at their own height, the sets. Scrolls when it does
+    /// not fit.
     private var oneColumn: some View {
-        FillOrScroll { fill in
+        FillOrScroll { _ in
             VStack(alignment: .leading, spacing: Theme.section) {
                 header
                 if model.current != nil {
                     lastTime
-                    tiles(grows: fill)
+                    tiles
                     todaysSets
                 }
                 doneToday
@@ -127,17 +132,17 @@ struct WorkoutView: View {
         }
     }
 
-    /// Wide or short: the exercise, cue, last time and the large tiles on the left; the sets, today's list, the
+    /// Wide or short: the exercise, last time and the large tiles on the left; the sets, today's list, the
     /// note, the Tough day banner and the action area on the right, the buttons at its bottom.
     private var twoColumns: some View {
         GeometryReader { geo in
             HStack(alignment: .top, spacing: Theme.group) {
-                FillOrScroll { fill in
+                FillOrScroll { _ in
                     VStack(alignment: .leading, spacing: Theme.section) {
                         header
                         if model.current != nil {
                             lastTime
-                            tiles(grows: fill)
+                            tiles
                         }
                     }
                     .padding(.leading, screen.margin)
@@ -336,23 +341,8 @@ struct WorkoutView: View {
                     .font(.headline)
                     .contentTransition(.numericText(value: Double(model.currentSets.count)))
                     .animation(Theme.spring, value: model.currentSets.count)
-                if let cue = model.cueText {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Image(systemName: "quote.opening")
-                        Text(cue)
-                            .lineLimit(2)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(Theme.text)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .id(cue)
-                    .transition(.opacity.combined(with: .move(edge: .trailing)))
-                    .padding(.top, 4)
-                }
             }
         }
-        .animation(Theme.spring, value: model.cueText)
     }
 
     /// "Set 2 of 3", or "3 sets done" once there are as many as last time.
@@ -408,7 +398,8 @@ struct WorkoutView: View {
 
     // MARK: Numbers
 
-    private func tiles(grows: Bool) -> some View {
+    /// Both tiles at the height their contents need: no stretching to fill the screen.
+    private var tiles: some View {
         HStack(spacing: Theme.group) {
             ValueTile(
                 label: model.draft.pair ? "\(model.prefs.units) each" : model.prefs.units,
@@ -420,8 +411,7 @@ struct WorkoutView: View {
                 plus: { withAnimation(Theme.snappy) { model.weightUp() } },
                 noun: "weight",
                 spoken: spokenWeight,
-                grows: grows,
-                boost: screen.wide ? 1.5 : 1
+                tapHint: "Type the weight"
             )
             ValueTile(
                 label: "reps",
@@ -432,12 +422,10 @@ struct WorkoutView: View {
                 minus: { withAnimation(Theme.snappy) { model.repsDown() } },
                 plus: { withAnimation(Theme.snappy) { model.repsUp() } },
                 noun: "reps",
-                spoken: model.draft.reps == 1 ? "1 rep" : "\(model.draft.reps) reps",
-                grows: grows,
-                boost: screen.wide ? 1.5 : 1
+                spoken: model.draft.reps == 1 ? "1 rep" : "\(model.draft.reps) reps"
             )
         }
-        .frame(minHeight: 200, maxHeight: grows ? .infinity : nil)
+        .fixedSize(horizontal: false, vertical: true)
         .sensoryFeedback(.selection, trigger: model.draft)
     }
 
@@ -568,7 +556,8 @@ struct WorkoutView: View {
 
 // MARK: - Number tile
 
-/// A number with a minus and a plus under it. Holding a button repeats it; tapping the number opens a wheel.
+/// A number with a minus and a plus under it. Holding a button repeats it; tapping the number opens a keypad
+/// (weight) or a wheel (reps).
 struct ValueTile: View {
     let label: String
     let value: String
@@ -581,13 +570,10 @@ struct ValueTile: View {
     var noun = "value"
     /// The value as VoiceOver says it ("135 lb"); the plain value when nil.
     var spoken: String?
-    /// True when the tile may take all the height it is given; the number then grows with it.
-    var grows = false
-    /// Scales the largest number size (1.5 on wide screens).
-    var boost: CGFloat = 1
+    /// What tapping the number does, for VoiceOver.
+    var tapHint = "Opens a wheel to pick the value"
 
-    /// The giant number: up to 96 pt (more when `boost` says so), scaled with Dynamic Type, never taller than
-    /// 80% of the room it has. In a tile that does not grow it ends up at the old 60 pt.
+    /// The giant number: 80% of its 76 pt row (about 60 pt), scaled with Dynamic Type.
     @ScaledMetric(relativeTo: .largeTitle) private var numberSize: CGFloat = 96
     @ScaledMetric(relativeTo: .largeTitle) private var numberHeight: CGFloat = 76
 
@@ -613,7 +599,7 @@ struct ValueTile: View {
             GeometryReader { geo in
                 Button(action: tap) {
                     Text(value)
-                        .font(Theme.number(min(numberSize * boost, geo.size.height * 0.8)))
+                        .font(Theme.number(min(numberSize, geo.size.height * 0.8)))
                         .monospacedDigit()
                         .contentTransition(.numericText(value: numeric))
                         .lineLimit(1)
@@ -622,10 +608,10 @@ struct ValueTile: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.fluid)
-                // Swipe up and down to change it; double tap opens the wheel.
+                // Swipe up and down to change it; double tap opens the keypad or wheel.
                 .accessibilityLabel(noun.capitalized)
                 .accessibilityValue(spoken ?? value)
-                .accessibilityHint("Opens a wheel to pick the value")
+                .accessibilityHint(tapHint)
                 .accessibilityAdjustableAction { direction in
                     switch direction {
                     case .increment: plus()
@@ -634,7 +620,7 @@ struct ValueTile: View {
                     }
                 }
             }
-            .frame(minHeight: numberHeight, maxHeight: grows ? .infinity : numberHeight)
+            .frame(height: numberHeight)
 
             GlassEffectContainer(spacing: 8) {
                 HStack(spacing: 8) {
@@ -644,7 +630,7 @@ struct ValueTile: View {
             }
             .padding([.horizontal, .bottom], 10)
         }
-        .frame(maxWidth: .infinity, maxHeight: grows ? .infinity : nil)
+        .frame(maxWidth: .infinity)
         .background(Theme.tile, in: Theme.squircleLarge)
     }
 
@@ -659,74 +645,112 @@ struct ValueTile: View {
     }
 }
 
-// MARK: - Wheel
+// MARK: - Wheel and keypad
 
 enum WheelTarget: String, Identifiable {
     case weight, reps
     var id: String { rawValue }
 }
 
-/// A wheel for jumping straight to a number, like the Health app's.
-struct WheelSheet: View {
-    let target: WheelTarget
+/// Type the weight on the number pad. The field opens with the weight as it is; the first key replaces it, as if
+/// it were selected. Empty keeps the weight as it was; 0 means bodyweight.
+struct WeightEntrySheet: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
-    @State private var value: Double = 0
-
-    private var values: [Double] {
-        switch target {
-        case .reps: return (1...100).map(Double.init)
-        case .weight:
-            let step = model.step > 0 ? model.step : 5
-            let count = Int((1000 / step).rounded(.down))
-            return [0] + (1...max(1, count)).map { Double($0) * step }
-        }
-    }
+    @State private var text = ""
+    /// Still showing the starting value, so the next key replaces it.
+    @State private var fresh = true
+    @FocusState private var focused: Bool
 
     var body: some View {
         NavigationStack {
-            Picker(target == .weight ? "Weight" : "Reps", selection: $value) {
-                ForEach(values, id: \.self) { v in
-                    Text(target == .weight && v == 0 ? "Bodyweight" : jsNumber(v))
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                TextField("Weight", text: $text)
+                    .keyboardType(.decimalPad)
+                    .focused($focused)
+                    .font(Theme.number(56))
+                    .monospacedDigit()
+                    .multilineTextAlignment(.trailing)
+                    .onSubmit(save)
+                    .onChange(of: text) { old, new in
+                        // The first change is onAppear filling in the starting value; the one after it is the user.
+                        guard fresh, old == start else { return }
+                        fresh = false
+                        // A typed digit replaces the starting value; Delete clears it.
+                        text = new.hasPrefix(old) && new.count > old.count ? String(new.dropFirst(old.count)) : ""
+                    }
+                    .accessibilityLabel("Weight")
+                Text(model.draft.pair ? "\(model.prefs.units) each" : model.prefs.units)
+                    .font(.title3.weight(.semibold))
+                    .fixedSize()
+            }
+            .padding(.horizontal, 20)
+            .frame(maxHeight: .infinity)
+            .navigationTitle("Weight")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done", systemImage: "checkmark", action: save)
+                }
+            }
+        }
+        .presentationDetents([.height(180)])
+        .onAppear {
+            text = start
+            focused = true
+        }
+    }
+
+    /// The weight now: "135", "Max", "0" for bodyweight.
+    private var start: String {
+        switch model.draft.weight {
+        case nil: return "0"
+        case .max: return "Max"
+        case let .number(n): return jsNumber(n)
+        }
+    }
+
+    private func save() {
+        // A comma keypad (some regions) types "62,5".
+        let typed = text.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")
+        if let w = Double(typed), w.isFinite, w >= 0 {
+            let clamped = (min(w, 2000) * 100).rounded() / 100
+            withAnimation(Theme.snappy) { model.draft.weight = clamped == 0 ? nil : .number(clamped) }
+        }
+        dismiss()
+    }
+}
+
+/// A wheel for jumping straight to a rep count, like the Health app's.
+struct WheelSheet: View {
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var value = 8
+
+    var body: some View {
+        NavigationStack {
+            Picker("Reps", selection: $value) {
+                ForEach(1...100, id: \.self) { v in
+                    Text("\(v)")
                         .font(.title2.bold())
                         .fontDesign(.rounded)
                         .tag(v)
                 }
             }
             .pickerStyle(.wheel)
-            .navigationTitle(target == .weight ? "Weight" : "Reps")
+            .navigationTitle("Reps")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done", systemImage: "checkmark") {
-                        save()
+                        withAnimation(Theme.snappy) { model.draft.reps = value }
                         dismiss()
                     }
                 }
             }
         }
         .presentationDetents([.height(320)])
-        .onAppear { value = nearest(start) }
-    }
-
-    private var start: Double {
-        switch target {
-        case .reps: return Double(model.draft.reps)
-        case .weight: return model.draft.weight?.value ?? (model.draft.weight == .max ? 1000 : 0)
-        }
-    }
-
-    private func nearest(_ x: Double) -> Double {
-        values.min(by: { abs($0 - x) < abs($1 - x) }) ?? 0
-    }
-
-    private func save() {
-        withAnimation(Theme.snappy) {
-            switch target {
-            case .reps: model.draft.reps = Int(value)
-            case .weight: model.draft.weight = value == 0 ? nil : .number(value)
-            }
-        }
+        .onAppear { value = min(100, max(1, model.draft.reps)) }
     }
 }
 
