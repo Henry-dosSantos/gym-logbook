@@ -1,8 +1,9 @@
 import DossierCore
 import SwiftUI
 
-/// Pick the exercise, on its own screen: your exercises (up next first) or a catalogue of common ones, a search
-/// field that also adds a new name, and a gentle "Did you mean" when a new name looks like a typo of one you have.
+/// Add or pick the exercise, on its own screen. Adding is the main thing: a name field at the top, focused when the
+/// screen opens, with Add beside it, and a gentle "Did you mean" under it when a new name looks like a typo of one
+/// you have. Under that, the same text filters your exercises (up next first) or a catalogue of common ones.
 /// Long-press one of yours to rename it; the exercise on screen has its own Rename. A name from the catalogue or
 /// typed by hand that matches one of yours (case and spacing aside) is logged under yours.
 struct ExercisePicker: View {
@@ -61,8 +62,8 @@ struct ExercisePicker: View {
                     if let current = model.current, query.isEmpty {
                         currentCard(current)
                     }
-                    if newName != nil {
-                        addRows
+                    if let didYouMean {
+                        row(didYouMean, icon: "sparkles", prefix: "Did you mean ")
                     }
                     switch tab {
                     case .yours: yours
@@ -76,6 +77,7 @@ struct ExercisePicker: View {
             .scrollDismissesKeyboard(.interactively)
         }
         .background(Theme.background)
+        .onAppear { searching = true }
         .alert("Rename exercise", isPresented: Binding(
             get: { renamingFrom != nil },
             set: { if !$0 { renamingFrom = nil } }
@@ -123,34 +125,50 @@ struct ExercisePicker: View {
         .padding(.bottom, 4)
     }
 
+    /// The name field and Add: the main action. Add takes the typed name as it is; a name you already have (case
+    /// and spacing aside) goes to that exercise instead of making a second one.
     private var searchField: some View {
         HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass")
-                .fontWeight(.semibold)
-                .accessibilityHidden(true)
-            TextField("Find or add", text: $search)
-                .focused($searching)
-                .textInputAutocapitalization(.sentences)
-                .autocorrectionDisabled()
-                .submitLabel(.done)
-                .onSubmit {
-                    if let newName { choose(newName) }
+            HStack(spacing: 8) {
+                Image(systemName: "plus")
+                    .fontWeight(.bold)
+                    .accessibilityHidden(true)
+                TextField("New exercise", text: $search)
+                    .focused($searching)
+                    .textInputAutocapitalization(.sentences)
+                    .autocorrectionDisabled()
+                    .submitLabel(.done)
+                    .onSubmit(add)
+                if !search.isEmpty {
+                    Button {
+                        search = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Clear")
                 }
-            if !search.isEmpty {
-                Button {
-                    search = ""
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Clear")
+            }
+            .font(.title3.weight(.semibold))
+            .foregroundStyle(Theme.text)
+            .padding(.horizontal, 14)
+            .frame(minHeight: Theme.actionHeight)
+            .background(Theme.tile, in: Theme.squircleSmall)
+
+            // Only there once there is a name to add, so it never shows greyed out.
+            if !cleanExerciseName(search).isEmpty {
+                Button("Add", action: add)
+                    .buttonStyle(PrimaryButtonStyle(fullWidth: false))
+                    .accessibilityLabel(newName.map { "Add \($0)" } ?? "Add exercise")
+                    .transition(.scale.combined(with: .opacity))
             }
         }
-        .font(.body.weight(.medium))
-        .foregroundStyle(Theme.text)
-        .padding(.horizontal, 14)
-        .frame(minHeight: Theme.tap + 4)
-        .background(Theme.tile, in: Theme.squircleSmall)
+        .animation(Theme.snappy, value: cleanExerciseName(search).isEmpty)
+    }
+
+    private func add() {
+        let name = cleanExerciseName(search)
+        if !name.isEmpty { choose(name) }
     }
 
     private func tabButton(_ title: String, _ value: Tab) -> some View {
@@ -195,24 +213,12 @@ struct ExercisePicker: View {
         .background(Theme.tile, in: Theme.squircle)
     }
 
-    /// "Did you mean Bench press?" above "Add Bnech press": both a tap away, so a spelling of your own still goes.
-    private var addRows: some View {
-        VStack(spacing: 8) {
-            if let didYouMean {
-                row(didYouMean, icon: "sparkles", prefix: "Did you mean ")
-            }
-            if let newName {
-                row(newName, icon: "plus", prefix: "Add ")
-            }
-        }
-    }
-
     @ViewBuilder
     private var yours: some View {
         if suggested.isEmpty && atApartment.isEmpty && rest.isEmpty {
             if newName == nil {
-                Text(query.isEmpty ? "No exercises yet. Type a name above, or pick one from the catalogue."
-                                   : "None of yours match. Try the catalogue.")
+                Text(query.isEmpty ? "No exercises yet. Type a name above and tap Add."
+                                   : "None of yours match. Tap Add to make it.")
                     .font(.body)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }

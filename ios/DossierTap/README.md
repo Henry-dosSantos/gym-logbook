@@ -49,9 +49,10 @@ card and a glass "Keep going".
 - Undo takes back the last set and puts it back in the boxes to fix. Tap any logged set to fix its weight or reps in
   place, or delete it (`editSet`); the sets after it stay as they are.
 - Tap the exercise name (or **Add exercise** at the end of the screen) for the exercise screen, a full-screen view of
-  its own: Yours (Up next, then everything) or Catalogue (`exerciseCatalogue`), a search field that also adds a new
-  name, and "Did you mean ..." above "Add ..." when a new name is close to an existing one (`closeMatch`; never
-  blocks your own spelling). Names are matched by key (case and spacing aside), so a catalogue pick that is already
+  its own. Adding is the main action: a "New exercise" field at the top, focused on open, with Add beside it, and
+  "Did you mean ..." under it when a new name is close to an existing one (`closeMatch`; never
+  blocks your own spelling). Below, the same text filters Yours (Up next, then everything) or the Catalogue
+  (`exerciseCatalogue`). Names are matched by key (case and spacing aside), so a catalogue pick that is already
   yours logs under yours. Rename the exercise on screen from its card, or any of yours with a long press
   (`renameExercise` rewrites the log; its settings, goal and apartment flag follow; renaming onto another exercise
   joins the two).
