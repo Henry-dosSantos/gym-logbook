@@ -41,18 +41,26 @@ card and a glass "Keep going".
 | Set 1 weight          | Last session's set 1, raised by the progression rule (Settings)                  |
 | Later sets            | The set you just did, moved like last time (straight sets stay straight, pyramids keep their shape) |
 | Reps                  | Last session's reps for that set                                                 |
-| + / − step            | The exercise's own increment, else the usual jump in its history (7.5 for a cable stack), else 5 |
+| + / − step            | Always 5 lb (2.5 kg). Odd jumps such as a 7.5 cable stack are typed in            |
 | How many sets         | As many as last time; then **Log set** turns into **Next: exercise**             |
 
-- Hold + or − to repeat. Tap a number for a wheel.
+- Hold + or − to repeat. Tap the weight to type it on the number pad (0 is bodyweight); tap the reps for a wheel.
 - Tap the `LB` label to switch to a dumbbell pair (`LB × 2`, written `60s`). Bodyweight is `BW` (written reps only).
-- Undo takes back the last set and puts it back in the boxes to fix.
-- Tap the exercise name to pick another (Up next, then everything; type only to add a new one).
+- Undo takes back the last set and puts it back in the boxes to fix. Tap any logged set to fix its weight or reps in
+  place, or delete it (`editSet`); the sets after it stay as they are.
+- Tap the exercise name (or **Add exercise** at the end of the screen) for the exercise screen, a full-screen view of
+  its own. Adding is the main action: a "New exercise" field at the top, focused on open, with Add beside it, and
+  "Did you mean ..." under it when a new name is close to an existing one (`closeMatch`; never
+  blocks your own spelling). Below, the same text filters Yours (Up next, then everything) or the Catalogue
+  (`exerciseCatalogue`). Names are matched by key (case and spacing aside), so a catalogue pick that is already
+  yours logs under yours. Rename the exercise on screen from its card, or any of yours with a long press
+  (`renameExercise` rewrites the log; its settings, goal and apartment flag follow; renaming onto another exercise
+  joins the two).
 - Tap the title (the day) for effort, Apartment, or to rename the day. The rest timer capsule sits at the top left
   while it runs.
 - The primary button is "Log set"; the small capsule under it is "Skip to ..." (and "One more set" once the
   exercise is done, when the primary becomes "Next: ...").
-- The note button (top right) writes one note for the workout, kept in the log as a `Note: ...` line. It shows on
+- Note and Finish sit apart at the top right; Finish is the solid white one. The note button writes one note for the workout, kept in the log as a `Note: ...` line. It shows on
   the workout, the summary and the finished card.
 - Sets read as words everywhere: "290 lb for 4 reps", "60 lb each for 10 reps", "Max for 6 reps" (`Format.set`).
 - Finish shows the summary and any new best (estimated 1RM above every earlier session).
@@ -85,7 +93,7 @@ Home then shows why ("Soccer today. Keeping it light."; "Training today..." with
 
 **Apartment.** On for today only (it resets each day), or tagged on the day line as `(apartment)`. Suggestions,
 "Last time" and set counts then come from your apartment sessions first. In the exercise picker: Up next, At the
-apartment, All exercises; swipe a row for "Not here" to hide equipment the apartment lacks from Up next.
+apartment, All exercises; long-press a row for "Not available here" to hide equipment the apartment lacks from Up next.
 
 **Splits.** Settings > Split: learn from the log (default), Push / Pull / Legs, Upper / Lower (A/B), Full body, or
 your own ordered list. The day after the one you did most recently comes first.
@@ -113,7 +121,7 @@ or edit a goal) and the last three sessions as set tables (up to six on a tall w
 right, then a row per set (number in a circle, 12 pt, the weight right after it, reps at the trailing edge, a star on the session's best estimated 1RM). Used for
 Recent on the Progress detail and for the workout's sets so far.
 
-**Settings**: progression (reps to move up, weight to add), lb/kg label, Form cues, export, copy, Import log, view
+**Settings**: progression (reps to move up, weight to add), lb/kg label, export, copy, Import log, view
 the raw log.
 
 **First launch.** With an empty log and nothing marked done, a full-screen welcome comes before Home: "Dossier",
@@ -124,9 +132,6 @@ UTF-16, then Latin 1), a BOM is dropped and line endings become `\n` (`cleanImpo
 then a preview card shows the workout count, date range, exercise count and the three most-done exercises
 (`summarize`). "Import" replaces the log, asking first ("Replace your log?") when it already has workouts. A log that
 already has workouts counts as onboarded, so existing users never see the welcome (`Prefs.onboarded`).
-
-**Form cues.** Under "Set 2 of 3" the workout shows one line of technique for the exercise (`cue(for:)`, a static
-table), when the name matches. Settings > Workout > Form cues turns it off (`Prefs.showCues`).
 
 ## Design
 
@@ -160,9 +165,9 @@ Black and white only, Dark Mode only (like Apple's Fitness app). SF Pro Rounded 
   the single-task Welcome and Import screens (640 pt, centred). **Home**: portrait is one column with the plan card
   taking the height that is left and as many 44 pt rows as fit; wide or short is two columns, days and plan on the
   left (60%), the effort picker on the right, a "Last Pull" card (date, each exercise's first set, then "N more"; "First time" when never done) filling the space under it, and Start at the bottom of that column, in the thumb zone; after Finish
-  the summary card fills the height (wide: summary left, exercises right). **Workout**: portrait tiles share the height
-  between the header and the buttons and the numbers grow with them (it scrolls when the content is taller); wide or
-  short is two columns, exercise, cue, last time and the large tiles on the left, sets, note, an Up next card (tap to switch; starting weights, then "N more") filling the rest, the Tough day banner
+  the summary card fills the height (wide: summary left, exercises right). **Workout**: the weight and reps tiles are only as tall
+  as their contents (it scrolls when the content is taller); wide or
+  short is two columns, exercise, last time and the large tiles on the left, sets, note, an Up next card (tap to switch; starting weights, then "N more") filling the rest, the Tough day banner
   and the Log set / Next buttons at the bottom of the right. **Progress**: wide is a `NavigationSplitView` (exercises
   in the sidebar, the first selected), with a chart 40% of the height, the goal and Recent side by side under it (Recent shows as many sessions as fit, up to 10);
   compact pushes. **Finish** is centred in its height (wide: check and counts left, bests and goals right, Close
@@ -191,7 +196,7 @@ Black and white only, Dark Mode only (like Apple's Fitness app). SF Pro Rounded 
 | `HomeView.swift`        | Day capsules, plan card, effort picker, finished card, `Format`         |
 | `SetTable.swift`        | The table of sets used everywhere sets are listed                       |
 | `Layout.swift`          | Size classes (`ScreenSize`), `fillingScroll`, `FillOrScroll`            |
-| `WorkoutView.swift`     | The workout screen, number tiles, wheel                                 |
+| `WorkoutView.swift`     | The workout screen, number tiles, weight keypad, reps wheel             |
 | `ExercisePicker.swift`  | Choose or add an exercise                                               |
 | `ProgressScreen.swift`  | Trends and per-exercise charts (Swift Charts)                           |
 | `SettingsScreen.swift`  | Settings and the log                                                    |

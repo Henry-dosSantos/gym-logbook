@@ -2,7 +2,7 @@
 
 Dossier is an iPhone app (SwiftUI, iOS 26). The web app was retired; it is in git history before this note.
 
-- `ios/DossierCore`: the pure logic (parse, history, suggestions, effort/tags, goals, export, import, cues). Foundation only, no UIKit or SwiftUI. Tested on Linux: `cd ios/DossierCore && swift test` (or the `swift:6.1-noble` Docker image).
+- `ios/DossierCore`: the pure logic (parse, history, suggestions, effort/tags, goals, export, import, set edits and renames, the exercise catalogue). Foundation only, no UIKit or SwiftUI. Tested on Linux: `cd ios/DossierCore && swift test` (or the `swift:6.1-noble` Docker image).
 - `ios/DossierTap`: the app. Generate the project on a Mac with `cd ios/DossierTap && xcodegen generate`.
 - `ios/Dossier`: the earlier text-editor app, kept for reference.
 - `tests/fixtures/gym-2026.txt` is private and gitignored. Never commit or modify it. Fixture tests skip without it.

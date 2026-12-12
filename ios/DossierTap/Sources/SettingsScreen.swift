@@ -65,13 +65,6 @@ struct SettingsScreen: View {
                 splitSections
                 restSection
 
-                Section("Workout") {
-                    Toggle("Form cues", isOn: Binding(
-                        get: { model.prefs.showCues },
-                        set: { model.setShowCues($0) }
-                    ))
-                }
-
                 Section {
                     ShareLink(item: model.text, preview: SharePreview("Dossier log")) {
                         Label("Export log", systemImage: "square.and.arrow.up")
