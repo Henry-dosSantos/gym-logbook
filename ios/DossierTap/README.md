@@ -46,13 +46,20 @@ card and a glass "Keep going".
 
 - Hold + or − to repeat. Tap the weight to type it on the number pad (0 is bodyweight); tap the reps for a wheel.
 - Tap the `LB` label to switch to a dumbbell pair (`LB × 2`, written `60s`). Bodyweight is `BW` (written reps only).
-- Undo takes back the last set and puts it back in the boxes to fix.
-- Tap the exercise name to pick another (Up next, then everything; type only to add a new one).
+- Undo takes back the last set and puts it back in the boxes to fix. Tap any logged set to fix its weight or reps in
+  place, or delete it (`editSet`); the sets after it stay as they are.
+- Tap the exercise name (or **Add exercise** at the end of the screen) for the exercise screen, a full-screen view of
+  its own: Yours (Up next, then everything) or Catalogue (`exerciseCatalogue`), a search field that also adds a new
+  name, and "Did you mean ..." above "Add ..." when a new name is close to an existing one (`closeMatch`; never
+  blocks your own spelling). Names are matched by key (case and spacing aside), so a catalogue pick that is already
+  yours logs under yours. Rename the exercise on screen from its card, or any of yours with a long press
+  (`renameExercise` rewrites the log; its settings, goal and apartment flag follow; renaming onto another exercise
+  joins the two).
 - Tap the title (the day) for effort, Apartment, or to rename the day. The rest timer capsule sits at the top left
   while it runs.
 - The primary button is "Log set"; the small capsule under it is "Skip to ..." (and "One more set" once the
   exercise is done, when the primary becomes "Next: ...").
-- The note button (top right) writes one note for the workout, kept in the log as a `Note: ...` line. It shows on
+- Note and Finish sit apart at the top right; Finish is the solid white one. The note button writes one note for the workout, kept in the log as a `Note: ...` line. It shows on
   the workout, the summary and the finished card.
 - Sets read as words everywhere: "290 lb for 4 reps", "60 lb each for 10 reps", "Max for 6 reps" (`Format.set`).
 - Finish shows the summary and any new best (estimated 1RM above every earlier session).
@@ -85,7 +92,7 @@ Home then shows why ("Soccer today. Keeping it light."; "Training today..." with
 
 **Apartment.** On for today only (it resets each day), or tagged on the day line as `(apartment)`. Suggestions,
 "Last time" and set counts then come from your apartment sessions first. In the exercise picker: Up next, At the
-apartment, All exercises; swipe a row for "Not here" to hide equipment the apartment lacks from Up next.
+apartment, All exercises; long-press a row for "Not available here" to hide equipment the apartment lacks from Up next.
 
 **Splits.** Settings > Split: learn from the log (default), Push / Pull / Legs, Upper / Lower (A/B), Full body, or
 your own ordered list. The day after the one you did most recently comes first.

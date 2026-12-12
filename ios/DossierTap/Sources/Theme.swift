@@ -28,6 +28,8 @@ enum Theme {
     /// The one spring every change rides on.
     static let spring = Animation.spring(duration: 0.42, bounce: 0.22)
     static let snappy = Animation.snappy(duration: 0.28)
+    /// The weight and reps numbers rolling on − and +: quick enough to keep up with a held button.
+    static let quick = Animation.snappy(duration: 0.14)
 
     /// iOS's spring-like curve, cubic-bezier(0.32, 0.72, 0, 1), for the intro fade.
     static func ease(_ duration: Double) -> Animation { .timingCurve(0.32, 0.72, 0, 1, duration: duration) }

@@ -10,6 +10,8 @@ struct WorkoutView: View {
 
     @State private var picking = false
     @State private var wheel: WheelTarget?
+    /// A logged set tapped to fix.
+    @State private var editing: SetEdit?
     @State private var renaming = false
     @State private var newDay = ""
     @State private var restSheet = false
@@ -57,16 +59,29 @@ struct WorkoutView: View {
                 Button("Note", systemImage: "note.text") { noteSheet = true }
                     .symbolVariant(model.note == nil ? .none : .fill)
             }
+            // Its own glass, apart from Note, so the two never read as one control.
+            ToolbarSpacer(.fixed, placement: .topBarTrailing)
             ToolbarItem(placement: .topBarTrailing) {
-                Button("Finish") {
+                Button {
                     model.finish()
                     onFinish()
+                } label: {
+                    Label("Finish", systemImage: "flag.checkered")
+                        .labelStyle(.titleAndIcon)
+                        .fontWeight(.bold)
+                        .foregroundStyle(Color.black)
                 }
-                .fontWeight(.semibold)
+                .buttonStyle(.glassProminent)
+                .tint(Theme.text)
+                .accessibilityLabel("Finish workout")
             }
         }
-        .sheet(isPresented: $picking) {
+        .fullScreenCover(isPresented: $picking) {
             ExercisePicker()
+                .environmentObject(model)
+        }
+        .sheet(item: $editing) { edit in
+            SetEditSheet(index: edit.index, original: edit.set)
                 .environmentObject(model)
         }
         .sheet(item: $wheel) { target in
@@ -125,6 +140,7 @@ struct WorkoutView: View {
                 }
                 doneToday
                 noteCard
+                addExercise
             }
             .padding(.horizontal, screen.margin)
             .padding(.top, 8)
@@ -157,6 +173,7 @@ struct WorkoutView: View {
                             todaysSets
                             doneToday
                             noteCard
+                            addExercise
                             if !model.upNextPlan.isEmpty {
                                 upNextCard(fill: fill)
                             }
@@ -225,6 +242,17 @@ struct WorkoutView: View {
 
     /// Room for the header and three rows; below that the column scrolls instead.
     private var upNextMin: CGFloat { 40 + 40 + 3 * upNextRow }
+
+    /// Another exercise, from your list, the catalogue or a new name.
+    private var addExercise: some View {
+        Button {
+            picking = true
+        } label: {
+            Label("Add exercise", systemImage: "plus")
+        }
+        .buttonStyle(.glassCapsule)
+        .frame(maxWidth: .infinity)
+    }
 
     @ViewBuilder
     private var noteCard: some View {
@@ -405,10 +433,10 @@ struct WorkoutView: View {
                 label: model.draft.pair ? "\(model.prefs.units) each" : model.prefs.units,
                 value: Format.weight(model.draft.weight),
                 numeric: model.draft.weight?.value ?? 0,
-                labelAction: { withAnimation(Theme.snappy) { model.togglePair() } },
+                labelAction: { withAnimation(Theme.quick) { model.togglePair() } },
                 tap: { wheel = .weight },
-                minus: { withAnimation(Theme.snappy) { model.weightDown() } },
-                plus: { withAnimation(Theme.snappy) { model.weightUp() } },
+                minus: { withAnimation(Theme.quick) { model.weightDown() } },
+                plus: { withAnimation(Theme.quick) { model.weightUp() } },
                 noun: "weight",
                 spoken: spokenWeight,
                 tapHint: "Type the weight"
@@ -419,8 +447,8 @@ struct WorkoutView: View {
                 numeric: Double(model.draft.reps),
                 labelAction: nil,
                 tap: { wheel = .reps },
-                minus: { withAnimation(Theme.snappy) { model.repsDown() } },
-                plus: { withAnimation(Theme.snappy) { model.repsUp() } },
+                minus: { withAnimation(Theme.quick) { model.repsDown() } },
+                plus: { withAnimation(Theme.quick) { model.repsUp() } },
                 noun: "reps",
                 spoken: model.draft.reps == 1 ? "1 rep" : "\(model.draft.reps) reps"
             )
@@ -456,7 +484,9 @@ struct WorkoutView: View {
                     .buttonStyle(GlassCircleStyle())
                     .accessibilityLabel("Undo last set")
                 }
-                SetRows(sets: sets, units: model.prefs.units)
+                SetRows(sets: sets, units: model.prefs.units) { i in
+                    editing = SetEdit(index: i, set: sets[i])
+                }
             }
             .padding(20)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -652,34 +682,67 @@ enum WheelTarget: String, Identifiable {
     var id: String { rawValue }
 }
 
-/// Type the weight on the number pad. The field opens with the weight as it is; the first key replaces it, as if
-/// it were selected. Empty keeps the weight as it was; 0 means bodyweight.
+/// A big number field for the number pad. It opens showing `start`; the first key replaces it, as if it were
+/// selected, and Delete clears it, so a new number is typed straight in.
+struct NumberField: View {
+    let label: String
+    @Binding var text: String
+    /// The value the field opens with.
+    let start: String
+    var decimal = true
+    var size: CGFloat = 48
+    var onSubmit: () -> Void = {}
+    @State private var fresh = true
+
+    var body: some View {
+        TextField(label, text: $text)
+            .keyboardType(decimal ? .decimalPad : .numberPad)
+            .font(Theme.number(size))
+            .monospacedDigit()
+            .multilineTextAlignment(.trailing)
+            .onSubmit(onSubmit)
+            .onAppear { if text.isEmpty { text = start } }
+            .onChange(of: text) { old, new in
+                // The first change is filling in `start`; the one after it is the user.
+                guard fresh, old == start else { return }
+                fresh = false
+                text = new.hasPrefix(old) && new.count > old.count ? String(new.dropFirst(old.count)) : ""
+            }
+            .accessibilityLabel(label)
+    }
+
+    /// "135" for a weight field: "Max", or "0" for bodyweight.
+    static func weightText(_ weight: Weight?) -> String {
+        switch weight {
+        case nil: return "0"
+        case .max: return "Max"
+        case let .number(n): return jsNumber(n)
+        }
+    }
+
+    /// The weight typed, or nil when nothing usable was typed (keep what was there). 0 is bodyweight; a comma
+    /// keypad's "62,5" works.
+    static func typedWeight(_ text: String) -> Weight?? {
+        let typed = text.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")
+        guard let w = Double(typed), w.isFinite, w >= 0 else { return nil }
+        let clamped = (min(w, 2000) * 100).rounded() / 100
+        return .some(clamped == 0 ? nil : .number(clamped))
+    }
+}
+
+/// Type the weight on the number pad. Empty keeps the weight as it was; 0 means bodyweight.
 struct WeightEntrySheet: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
-    /// Still showing the starting value, so the next key replaces it.
-    @State private var fresh = true
     @FocusState private var focused: Bool
 
     var body: some View {
         NavigationStack {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                TextField("Weight", text: $text)
-                    .keyboardType(.decimalPad)
+                NumberField(label: "Weight", text: $text, start: NumberField.weightText(model.draft.weight),
+                            size: 56, onSubmit: save)
                     .focused($focused)
-                    .font(Theme.number(56))
-                    .monospacedDigit()
-                    .multilineTextAlignment(.trailing)
-                    .onSubmit(save)
-                    .onChange(of: text) { old, new in
-                        // The first change is onAppear filling in the starting value; the one after it is the user.
-                        guard fresh, old == start else { return }
-                        fresh = false
-                        // A typed digit replaces the starting value; Delete clears it.
-                        text = new.hasPrefix(old) && new.count > old.count ? String(new.dropFirst(old.count)) : ""
-                    }
-                    .accessibilityLabel("Weight")
                 Text(model.draft.pair ? "\(model.prefs.units) each" : model.prefs.units)
                     .font(.title3.weight(.semibold))
                     .fixedSize()
@@ -695,27 +758,94 @@ struct WeightEntrySheet: View {
             }
         }
         .presentationDetents([.height(180)])
-        .onAppear {
-            text = start
-            focused = true
-        }
-    }
-
-    /// The weight now: "135", "Max", "0" for bodyweight.
-    private var start: String {
-        switch model.draft.weight {
-        case nil: return "0"
-        case .max: return "Max"
-        case let .number(n): return jsNumber(n)
-        }
+        .onAppear { focused = true }
     }
 
     private func save() {
-        // A comma keypad (some regions) types "62,5".
-        let typed = text.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")
-        if let w = Double(typed), w.isFinite, w >= 0 {
-            let clamped = (min(w, 2000) * 100).rounded() / 100
-            withAnimation(Theme.snappy) { model.draft.weight = clamped == 0 ? nil : .number(clamped) }
+        if let weight = NumberField.typedWeight(text) {
+            withAnimation(Theme.quick) { model.draft.weight = weight }
+        }
+        dismiss()
+    }
+}
+
+/// A logged set to fix, from tapping its row.
+struct SetEdit: Identifiable {
+    let index: Int
+    let set: SetInput
+    var id: Int { index }
+}
+
+/// Fix a set already logged: type the weight and reps, or delete it. The sets after it stay as they are.
+struct SetEditSheet: View {
+    let index: Int
+    let original: SetInput
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var weight = ""
+    @State private var reps = ""
+    @FocusState private var field: Field?
+
+    private enum Field { case weight, reps }
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: Theme.group) {
+                HStack(spacing: Theme.group) {
+                    box(label: original.pair ? "\(model.prefs.units) each" : model.prefs.units) {
+                        NumberField(label: "Weight", text: $weight, start: NumberField.weightText(original.weight),
+                                    onSubmit: { field = .reps })
+                            .focused($field, equals: .weight)
+                    }
+                    box(label: "reps") {
+                        NumberField(label: "Reps", text: $reps, start: "\(original.reps)", decimal: false,
+                                    onSubmit: save)
+                            .focused($field, equals: .reps)
+                    }
+                }
+                Button("Delete set", systemImage: "trash", role: .destructive) {
+                    withAnimation(Theme.spring) { model.editSet(at: index, to: nil) }
+                    dismiss()
+                }
+                .buttonStyle(.glassCapsule)
+            }
+            .padding(.horizontal, 20)
+            .frame(maxHeight: .infinity, alignment: .top)
+            .navigationTitle("Set \(index + 1)")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel", systemImage: "xmark") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save", systemImage: "checkmark", action: save)
+                }
+            }
+        }
+        .presentationDetents([.height(260)])
+        .onAppear { field = .weight }
+    }
+
+    /// A tile with a small label over the number, tapping anywhere in it focuses the number.
+    private func box(label: String, @ViewBuilder _ content: () -> some View) -> some View {
+        VStack(alignment: .trailing, spacing: 2) {
+            Text(label)
+                .font(.footnote.weight(.bold))
+                .textCase(.uppercase)
+            content()
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .background(Theme.tile, in: Theme.squircleSmall)
+    }
+
+    private func save() {
+        var set = original
+        if let w = NumberField.typedWeight(weight) { set.weight = w }
+        if let r = Int(reps.trimmingCharacters(in: .whitespaces)), (1...100).contains(r) { set.reps = r }
+        if set != original {
+            withAnimation(Theme.spring) { model.editSet(at: index, to: set) }
         }
         dismiss()
     }
@@ -743,7 +873,7 @@ struct WheelSheet: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done", systemImage: "checkmark") {
-                        withAnimation(Theme.snappy) { model.draft.reps = value }
+                        withAnimation(Theme.quick) { model.draft.reps = value }
                         dismiss()
                     }
                 }

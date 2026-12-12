@@ -415,6 +415,53 @@ final class AppModel: ObservableObject {
         if currentSets.isEmpty { lastSetAt = nil }
     }
 
+    /// Fixes set `index` of the exercise on screen (nil deletes it). The next set's prefill is worked out again.
+    func editSet(at index: Int, to set: SetInput?) {
+        guard let current else { return }
+        apply(DossierCore.editSet(text, current, index, set, settings, now))
+        draft = fill(current)
+        if currentSets.isEmpty { lastSetAt = nil }
+    }
+
+    /// The name to log under: the spelling already in the log when the key matches (so "bench press" from the
+    /// catalogue and "Bench Press" in the log are one exercise), else the typed name cleaned up.
+    func canonicalName(_ name: String) -> String {
+        let k = key(name)
+        let known = today.exercises.map(\.name) + next + allNames
+        return known.first(where: { key($0) == k }) ?? cleanExerciseName(name)
+    }
+
+    /// Renames an exercise everywhere in the log. Its settings, goal and apartment flag follow it; if the new name
+    /// is another exercise, the two become one.
+    func renameExercise(_ old: String, to new: String) {
+        let name = cleanExerciseName(new)
+        guard !name.isEmpty, name != old else { return }
+        let oldKey = key(old)
+        let newKey = key(name)
+        if oldKey != newKey {
+            var s = settings
+            if let rule = s.exercises[oldKey] {
+                if s.exercises[newKey] == nil { s.exercises[newKey] = rule }
+                s.exercises[oldKey] = nil
+                settings = s
+                if let data = try? JSONEncoder().encode(s) { try? store?.saveData("settings", data) }
+            }
+            GoalStore.shared.move(from: oldKey, to: newKey)
+            if prefs.apartmentUnavailable.contains(oldKey) {
+                setPrefs {
+                    $0.apartmentUnavailable.removeAll { $0 == oldKey }
+                    if !$0.apartmentUnavailable.contains(newKey) { $0.apartmentUnavailable.append(newKey) }
+                }
+            }
+        }
+        let onScreen = current.map { key($0) == oldKey } ?? false
+        apply(DossierCore.renameExercise(text, from: old, to: name, settings))
+        if onScreen {
+            current = canonicalName(name)
+            refreshCurrent()
+        }
+    }
+
     func goNext() {
         if let name = next.first { select(name) }
     }
