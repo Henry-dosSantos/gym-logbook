@@ -52,12 +52,19 @@ struct WorkoutView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbarTitleMenu { dayMenu }
         .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                Button("Home", systemImage: "house") {
+                    withAnimation(Theme.spring) { model.atHome = true }
+                }
+            }
             if model.prefs.restTimer, model.restEnds != nil {
                 ToolbarItem(placement: .topBarLeading) { restCapsule }
             }
             ToolbarItem(placement: .topBarTrailing) {
-                Button("Note", systemImage: "note.text") { noteSheet = true }
-                    .symbolVariant(model.note == nil ? .none : .fill)
+                Button { noteSheet = true } label: {
+                    Label("Note", systemImage: model.note == nil ? "square.and.pencil" : "pencil.line")
+                        .labelStyle(.titleAndIcon)
+                }
             }
             // Its own glass, apart from Note, so the two never read as one control.
             ToolbarSpacer(.fixed, placement: .topBarTrailing)
@@ -81,8 +88,10 @@ struct WorkoutView: View {
                 .environmentObject(model)
         }
         .sheet(item: $editing) { edit in
-            SetEditSheet(index: edit.index, original: edit.set)
-                .environmentObject(model)
+            SetEditSheet(index: edit.index, original: edit.set, allowsBodyweight: model.bodyweightOK) { set in
+                model.editSet(at: edit.index, to: set)
+            }
+            .environmentObject(model)
         }
         .sheet(item: $wheel) { target in
             Group {
@@ -431,7 +440,7 @@ struct WorkoutView: View {
         HStack(spacing: Theme.group) {
             ValueTile(
                 label: model.draft.pair ? "\(model.prefs.units) each" : model.prefs.units,
-                value: Format.weight(model.draft.weight),
+                value: model.needsWeight ? "0" : Format.weight(model.draft.weight),
                 numeric: model.draft.weight?.value ?? 0,
                 labelAction: { withAnimation(Theme.quick) { model.togglePair() } },
                 tap: { wheel = .weight },
@@ -460,7 +469,7 @@ struct WorkoutView: View {
     /// "135 lb", "60 lb each", "Max", "Bodyweight": the weight tile's value for VoiceOver.
     private var spokenWeight: String {
         switch model.draft.weight {
-        case nil: return "Bodyweight"
+        case nil: return model.bodyweightOK ? "Bodyweight" : "No weight yet"
         case .max: return "Max"
         case let .number(n): return "\(jsNumber(n)) \(model.prefs.units)\(model.draft.pair ? " each" : "")"
         }
@@ -557,13 +566,14 @@ struct WorkoutView: View {
                 .glassEffectID("primary", in: glass)
 
                 Button("One more set") {
-                    withAnimation(Theme.spring) { model.logDraft() }
+                    if model.needsWeight { wheel = .weight } else { withAnimation(Theme.spring) { model.logDraft() } }
                 }
                 .buttonStyle(.glassCapsule)
                 .glassEffectID("secondary", in: glass)
             } else {
                 Button {
-                    withAnimation(Theme.spring) { model.logDraft() }
+                    // A lift with no weight yet: ask for it rather than log a bodyweight set it cannot be.
+                    if model.needsWeight { wheel = .weight } else { withAnimation(Theme.spring) { model.logDraft() } }
                 } label: {
                     Text("Log set")
                 }
@@ -762,7 +772,8 @@ struct WeightEntrySheet: View {
     }
 
     private func save() {
-        if let weight = NumberField.typedWeight(text) {
+        // 0 means bodyweight, only for an exercise that can be done that way.
+        if let weight = NumberField.typedWeight(text), weight != nil || model.bodyweightOK {
             withAnimation(Theme.quick) { model.draft.weight = weight }
         }
         dismiss()
@@ -780,6 +791,10 @@ struct SetEdit: Identifiable {
 struct SetEditSheet: View {
     let index: Int
     let original: SetInput
+    /// Typing 0 makes it bodyweight only when the exercise can be done without weight.
+    var allowsBodyweight = true
+    /// The fixed set, or nil to delete it.
+    let onSave: (SetInput?) -> Void
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @State private var weight = ""
@@ -804,7 +819,7 @@ struct SetEditSheet: View {
                     }
                 }
                 Button("Delete set", systemImage: "trash", role: .destructive) {
-                    withAnimation(Theme.spring) { model.editSet(at: index, to: nil) }
+                    withAnimation(Theme.spring) { onSave(nil) }
                     dismiss()
                 }
                 .buttonStyle(.glassCapsule)
@@ -842,10 +857,10 @@ struct SetEditSheet: View {
 
     private func save() {
         var set = original
-        if let w = NumberField.typedWeight(weight) { set.weight = w }
+        if let w = NumberField.typedWeight(weight), w != nil || allowsBodyweight { set.weight = w }
         if let r = Int(reps.trimmingCharacters(in: .whitespaces)), (1...100).contains(r) { set.reps = r }
         if set != original {
-            withAnimation(Theme.spring) { model.editSet(at: index, to: set) }
+            withAnimation(Theme.spring) { onSave(set) }
         }
         dismiss()
     }

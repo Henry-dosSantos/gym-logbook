@@ -82,4 +82,40 @@ final class EditTests: XCTestCase {
         XCTAssertEqual(Set(keys).count, keys.count)
         XCTAssertTrue(exerciseCatalogue.allSatisfy { cleanExerciseName($0) == $0 }, "names the log can hold as is")
     }
+
+    func testProperName() {
+        XCTAssertEqual(properName("bench press"), "Bench Press")
+        XCTAssertEqual(properName("db  row with pause"), "DB Row with Pause")
+        XCTAssertEqual(properName("rdl"), "RDL")
+        XCTAssertEqual(properName("McGill curl up"), "McGill Curl Up")
+        XCTAssertEqual(properName("farmer's carry"), "Farmer's Carry")
+        XCTAssertEqual(normName(properName("tricep PUSHDOWNS")), normName("tricep pushdowns"), "same key")
+        XCTAssertTrue(exerciseCatalogue.contains("Bench Press"))
+    }
+
+    func testBodyweightPossible() {
+        let doc = parseDoc("11/30\nPush\nSissy squat-12/10/\nTricep extension-50-12/\n")
+        XCTAssertTrue(bodyweightPossible(doc, s, "Pull ups"))
+        XCTAssertTrue(bodyweightPossible(doc, s, "Pullups"))
+        XCTAssertTrue(bodyweightPossible(doc, s, "Weighted dips"))
+        XCTAssertTrue(bodyweightPossible(doc, s, "Sissy squat"), "logged without weight before")
+        XCTAssertFalse(bodyweightPossible(doc, s, "Tricep extension"))
+        XCTAssertFalse(bodyweightPossible(doc, s, "Lat pulldown"))
+        XCTAssertFalse(bodyweightPossible(doc, s, "Bench"))
+    }
+
+    func testWorkoutDaysInferYears() {
+        let text = "11/30\nPush\nBench-285-4/\n\n1/3\nPull\nRows-180-8/\n\n2/1/27\nLegs\n\n2/2/27\nLegs\nSquat-315-5/\n"
+        let days = workoutDays(parseDoc(text), s, local(2027, 2, 2, 12))
+        XCTAssertEqual(days.map { "\($0.year)-\($0.month)-\($0.day)" }, ["2026-11-30", "2027-1-3", "2027-2-2"],
+                       "the empty 2/1 entry is left out")
+        XCTAssertEqual(days[1].dayName, "Pull")
+        XCTAssertEqual(days[1].exercises.first?.sets, [SetInput(weight: .number(180), reps: 8)])
+    }
+
+    func testEditSetInAPastWorkout() {
+        let days = workoutDays(parseDoc(log), s, now)
+        let out = editSet(log, entry: days[0].entry, "Bench", 1, a, s)
+        XCTAssertEqual(out, "11/30\nPush\nBench-285-4/135-8/\nFlat bench-245-8/\n")
+    }
 }

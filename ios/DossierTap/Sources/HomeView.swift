@@ -31,7 +31,9 @@ struct HomeView: View {
             }
         }
         .background(Theme.background)
-        .navigationTitle(model.now.formatted(.dateTime.weekday(.wide)))
+        // Finished: "Completed" across the top, so the summary never looks like just another screen.
+        .navigationTitle(model.workoutFinished ? "Completed"
+                         : model.today.started ? "In progress" : model.now.formatted(.dateTime.weekday(.wide)))
         .navigationBarTitleDisplayMode(.large)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -135,7 +137,15 @@ struct HomeView: View {
     /// The one dominant element: Start (or, after Finish, a quiet Keep going). Unpadded; the caller places it.
     @ViewBuilder
     private var bottomAction: some View {
-        if model.today.started {
+        if model.today.started && !model.workoutFinished {
+            // Home in the middle of a workout: straight back to it.
+            Button {
+                withAnimation(Theme.spring) { model.atHome = false }
+            } label: {
+                Text("Back to workout")
+            }
+            .buttonStyle(.primary)
+        } else if model.today.started {
             Button {
                 withAnimation(Theme.spring) { model.resume() }
             } label: {
@@ -454,16 +464,18 @@ private struct FinishedCard: View {
     @ViewBuilder
     private var summary: some View {
         HStack(spacing: Theme.group) {
-            // Matches the finish reward: a small green disc with a white check.
-            Circle()
-                .fill(Theme.reward)
-                .frame(width: 28, height: 28)
-                .overlay {
-                    Image(systemName: "checkmark")
-                        .font(.footnote.weight(.heavy))
-                        .foregroundStyle(.white)
-                }
-                .accessibilityHidden(true)
+            // Matches the finish reward: a small green disc with a white check. Only once it is finished.
+            if model.workoutFinished {
+                Circle()
+                    .fill(Theme.reward)
+                    .frame(width: 28, height: 28)
+                    .overlay {
+                        Image(systemName: "checkmark")
+                            .font(.footnote.weight(.heavy))
+                            .foregroundStyle(.white)
+                    }
+                    .accessibilityHidden(true)
+            }
             Text(model.today.day ?? "Workout")
                 .font(.title2.bold())
                 .fontDesign(.rounded)
@@ -489,7 +501,7 @@ private struct FinishedCard: View {
     }
 
     private var summaryLabel: String {
-        var parts = ["\(model.today.day ?? "Workout"), done",
+        var parts = ["\(model.today.day ?? "Workout"), \(model.workoutFinished ? "done" : "in progress")",
                      "\(countText(model.today.exercises.count, "exercise")), \(countText(model.today.setCount, "set"))"]
         if part == .all {
             parts += model.today.exercises.map { "\($0.name), \(Format.setCount($0.sets.count))" }

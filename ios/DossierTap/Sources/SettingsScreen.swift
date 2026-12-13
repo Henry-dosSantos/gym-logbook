@@ -1,7 +1,9 @@
 import DossierCore
 import DossierStore
 import SwiftUI
+import QuickLook
 import UIKit
+import UniformTypeIdentifiers
 
 /// The few settings there are, and the log itself: export, paste in, read.
 struct SettingsScreen: View {
@@ -24,13 +26,11 @@ struct SettingsScreen: View {
         }
     }
 
-    /// Opens the Files app on this app's folder, where the log and the Backups folder are.
-    private func openInFiles() {
-        guard let path = model.logURL?.deletingLastPathComponent().path,
-              let encoded = path.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
-              let url = URL(string: "shareddocuments://" + encoded) else { return }
-        UIApplication.shared.open(url)
-    }
+    /// The app's folder in Files, where the log and the Backups folder are.
+    private var folderURL: URL? { model.logURL?.deletingLastPathComponent() }
+    /// Browsing that folder (the Files browser, opened right on it), and the file picked there to preview.
+    @State private var browsing = false
+    @State private var preview: URL?
 
     var body: some View {
         let rule = globalRule(model.settings, units: model.prefs.units)
@@ -101,17 +101,22 @@ struct SettingsScreen: View {
                 }
 
                 Section {
-                    LabeledContent("iCloud Drive", value: cloudStatus)
+                    // Only when it is on: the iCloud capability needs a paid developer account, so a Personal Team
+                    // build never has it, and an "Off" row would only raise the question.
+                    if cloud.status == .on {
+                        LabeledContent("iCloud Drive", value: cloudStatus)
+                    }
                     NavigationLink {
                         SnapshotList()
                     } label: {
                         Label("Snapshots", systemImage: "clock.arrow.circlepath")
                     }
                     Button {
-                        openInFiles()
+                        browsing = true
                     } label: {
                         Label("Show in Files", systemImage: "folder")
                     }
+                    .disabled(folderURL == nil)
                 } header: {
                     Text("Backup")
                 }
@@ -124,6 +129,12 @@ struct SettingsScreen: View {
                     Button("Close", systemImage: "xmark") { dismiss() }
                 }
             }
+            .fileImporter(isPresented: $browsing, allowedContentTypes: [.item], allowsMultipleSelection: false) { result in
+                // Picking a file there previews it here (the log, or a snapshot in Backups).
+                if case let .success(urls) = result, let url = urls.first { preview = url }
+            }
+            .fileDialogDefaultDirectory(folderURL)
+            .quickLookPreview($preview)
             .sheet(isPresented: $importing) {
                 ImportFlow(onCancel: { importing = false }, onImported: { importing = false })
                     .environmentObject(model)

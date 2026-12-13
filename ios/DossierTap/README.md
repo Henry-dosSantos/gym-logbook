@@ -44,7 +44,15 @@ card and a glass "Keep going".
 | + / − step            | Always 5 lb (2.5 kg). Odd jumps such as a 7.5 cable stack are typed in            |
 | How many sets         | As many as last time; then **Log set** turns into **Next: exercise**             |
 
-- Hold + or − to repeat. Tap the weight to type it on the number pad (0 is bodyweight); tap the reps for a wheel.
+- Hold + or − to repeat. After a typed weight they snap to the step: 122 goes up to 125 or down to 120. Bodyweight
+  is offered only for exercises that can be done without weight (`bodyweightPossible`); for a lift with no weight
+  yet, Log set opens the keypad.
+- Home (top left) leaves the workout without finishing it; Home then says "In progress" with Back to workout.
+  After Finish its title reads "Completed".
+- Suggested names read in title case (`properName`, "DB Row", "Bench Press"); the key is unchanged.
+- **History** tab: a month calendar of past workouts (filled days); tap one to see every exercise and set, tap a
+  set to fix it (`workoutDays`, `editSet(entry:)`).
+- Tap the weight to type it on the number pad (0 is bodyweight); tap the reps for a wheel.
 - Tap the `LB` label to switch to a dumbbell pair (`LB × 2`, written `60s`). Bodyweight is `BW` (written reps only).
 - Undo takes back the last set and puts it back in the boxes to fix. Tap any logged set to fix its weight or reps in
   place, or delete it (`editSet`); the sets after it stay as they are.

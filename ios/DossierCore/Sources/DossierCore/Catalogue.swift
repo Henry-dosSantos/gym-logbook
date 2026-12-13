@@ -4,8 +4,10 @@ import Foundation
 // compared by their exercise key (case and spacing ignored), so a catalogue name and the same name in the log are
 // one exercise.
 
-/// Common exercises, grouped loosely by body part, in the spelling the app writes.
-public let exerciseCatalogue: [String] = [
+/// Common exercises, grouped loosely by body part, title-cased (`properName`).
+public let exerciseCatalogue: [String] = catalogueSource.map(properName)
+
+private let catalogueSource: [String] = [
     // Chest
     "Bench press", "Incline bench press", "Decline bench press", "Dumbbell bench press", "Incline dumbbell press",
     "Machine chest press", "Cable fly", "Dumbbell fly", "Pec deck", "Push ups", "Dips",
@@ -73,4 +75,48 @@ func editDistance(_ a: [Character], _ b: [Character], cap: Int) -> Int {
         (prev2, prev, row) = (prev, row, prev2)
     }
     return prev[b.count]
+}
+
+// MARK: - Names
+
+private let smallWords: Set<String> = ["a", "an", "and", "at", "in", "of", "on", "or", "per", "the", "to", "vs", "with"]
+private let abbreviations: Set<String> = ["db", "bb", "kb", "ez", "rdl", "ohp", "sldl", "ghr", "jm", "bw", "rfe", "ss"]
+
+/// An exercise name as it should read: each word capitalized ("Bench Press"), short joining words lower case after
+/// the first ("Row with Pause"), gym abbreviations in capitals ("DB Row", "RDL"). A word already written with
+/// capitals inside it ("McGill") or with a digit is left as it is. Spacing is tidied; nothing else changes, so the
+/// exercise key stays the same.
+public func properName(_ name: String) -> String {
+    let words = name.split(whereSeparator: { $0 == " " || $0 == "\t" }).map(String.init)
+    return words.enumerated().map { i, word in
+        if word.dropFirst().contains(where: \.isUppercase) || word.contains(where: \.isNumber) { return word }
+        let lower = word.lowercased()
+        if abbreviations.contains(lower) { return lower.uppercased() }
+        if i > 0, smallWords.contains(lower) { return lower }
+        return lower.prefix(1).uppercased() + lower.dropFirst()
+    }.joined(separator: " ")
+}
+
+// MARK: - Bodyweight
+
+private let bodyweightWords = [
+    "pull up", "pullup", "chin up", "chinup", "push up", "pushup", "press up", "dip", "plank", "sit up", "situp",
+    "crunch", "leg raise", "knee raise", "burpee", "lunge", "air squat", "bodyweight squat", "pistol", "box jump",
+    "jump", "back extension", "hyperextension", "glute bridge", "step up", "inverted row", "muscle up",
+    "mountain climber", "russian twist", "ab wheel", "rollout", "hollow", "v up", "flutter kick", "bird dog",
+    "dead bug", "superman", "calf raise", "nordic", "l sit", "handstand", "bear crawl", "jumping jack", "sprint",
+    "run", "skip", "wall sit", "hanging", "toes to bar", "dragon flag",
+]
+
+/// Whether a set of `name` can be bodyweight (no weight): it has been logged that way before, or the name is a
+/// bodyweight movement ("Pull ups", "Dips", "Plank"). A cable, machine or barbell lift ("Tricep extension") is not.
+public func bodyweightPossible(_ doc: Doc, _ settings: Settings, _ name: String) -> Bool {
+    let key = exerciseKey(name, settings.aliases)
+    let n = " " + key.replacingOccurrences(of: "-", with: " ") + " "
+    let squeezed = key.replacingOccurrences(of: " ", with: "")
+    if bodyweightWords.contains(where: { n.contains(" " + $0) || squeezed.contains($0.replacingOccurrences(of: " ", with: "")) }) {
+        return true
+    }
+    return sessionsOf(doc, key, doc.entries.count, settings.aliases, true)
+        .contains { session in session.sets.contains { $0.reps != nil && $0.weight == nil } }
 }

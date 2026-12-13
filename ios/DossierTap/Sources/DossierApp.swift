@@ -35,6 +35,9 @@ struct RootView: View {
                     Tab("Today", systemImage: "figure.strengthtraining.traditional") {
                         today
                     }
+                    Tab("History", systemImage: "calendar") {
+                        HistoryScreen()
+                    }
                     Tab("Progress", systemImage: "chart.line.uptrend.xyaxis") {
                         ProgressScreen()
                     }

@@ -178,7 +178,22 @@ final class AppModel: ObservableObject {
     var now: Date { Date() }
 
     /// Today's workout is underway (started and not finished).
-    var inWorkout: Bool { today.started && prefs.finished != today.date }
+    var inWorkout: Bool { today.started && prefs.finished != today.date && !atHome }
+
+    /// Today's workout is done (Finish was tapped).
+    var workoutFinished: Bool { today.started && prefs.finished == today.date }
+
+    /// Home was tapped mid-workout: Home shows, the workout waits. Not saved; reopening the app goes back in.
+    @Published var atHome = false
+
+    /// Every past workout, oldest first, for the calendar.
+    var history: [WorkoutDay] { workoutDays(doc, settings, now) }
+
+    /// Fixes set `index` of `name` in any workout (nil deletes it), from the calendar.
+    func editSet(entry: Int, _ name: String, at index: Int, to set: SetInput?) {
+        apply(DossierCore.editSet(text, entry: entry, name, index, set, settings))
+        if let current { draft = fill(current) }
+    }
 
     /// First launch with nothing to show yet: the welcome screen.
     var showWelcome: Bool { !prefs.onboarded }
@@ -194,13 +209,13 @@ final class AppModel: ObservableObject {
 
     func saveNote(_ new: String) { apply(setWorkoutNote(text, new, now)) }
 
-    var allNames: [String] { allExercises(doc, settings) }
+    var allNames: [String] { allExercises(doc, settings).map(properName) }
 
     /// Exercise keys the apartment gym cannot do.
     var unavailable: Set<String> { Set(prefs.apartmentUnavailable) }
 
     /// Exercises done in apartment sessions, for the picker.
-    var apartmentNames: [String] { apartmentExercises(doc, settings) }
+    var apartmentNames: [String] { apartmentExercises(doc, settings).map(properName) }
 
     func key(_ name: String) -> String { exerciseKey(name, settings.aliases) }
 
@@ -228,6 +243,7 @@ final class AppModel: ObservableObject {
         if let hit = planCache[day.key] { return hit }
         let now = self.now
         let names = upNext(doc, settings, now, dayKey: day.key, apartment: apartment, unavailable: unavailable, limit: 50)
+            .map(properName)
         // Only the rows Home shows get a set; the rest are just counted.
         let items = names.enumerated().map { i, name in
             PlanItem(name: name, set: i < Self.planShown
@@ -388,7 +404,7 @@ final class AppModel: ObservableObject {
     }
 
     func select(_ name: String) {
-        current = name
+        current = properName(name)
         showLightPrompt = false
         refreshCurrent()
         draft = fill(name)
@@ -428,7 +444,7 @@ final class AppModel: ObservableObject {
     func canonicalName(_ name: String) -> String {
         let k = key(name)
         let known = today.exercises.map(\.name) + next + allNames
-        return known.first(where: { key($0) == k }) ?? cleanExerciseName(name)
+        return properName(known.first(where: { key($0) == k }) ?? cleanExerciseName(name))
     }
 
     /// Renames an exercise everywhere in the log. Its settings, goal and apartment flag follow it; if the new name
@@ -468,30 +484,49 @@ final class AppModel: ObservableObject {
 
     func rename(_ day: String) { apply(setDay(text, day, now)) }
 
-    func finish() { setPrefs { $0.finished = today.date } }
+    func finish() {
+        atHome = false
+        setPrefs { $0.finished = today.date }
+    }
 
     func resume() {
+        atHome = false
         setPrefs { $0.finished = nil }
         pickCurrent()
     }
 
     // Weight and reps buttons.
 
+    /// Up to the next multiple of the step: 122 goes to 125, 125 to 130.
     func weightUp() {
         switch draft.weight {
         case nil: draft.weight = .number(step)
-        case let .number(w): draft.weight = .number(snap(w + step))
+        case let .number(w): draft.weight = .number(snap((steps(w).rounded(.down) + 1) * step))
         case .max: break
         }
     }
 
+    /// Down to the previous multiple of the step: 122 goes to 120, 120 to 115. Below one step it becomes
+    /// bodyweight only for an exercise that can be done without weight; otherwise it stays at one step.
     func weightDown() {
         switch draft.weight {
         case nil: break
-        case let .number(w): draft.weight = w - step <= 0 ? nil : .number(snap(w - step))
+        case let .number(w):
+            let next = snap((steps(w).rounded(.up) - 1) * step)
+            if next > 0 { draft.weight = .number(next) }
+            else { draft.weight = bodyweightOK ? nil : .number(step) }
         case .max: draft.weight = .number(heaviest(doc, settings, current ?? "") ?? 100)
         }
     }
+
+    /// `w` in steps, with float noise taken off (137.5 / 2.5 is exactly 55, not 54.999...).
+    private func steps(_ w: Double) -> Double { (w / step * 1000).rounded() / 1000 }
+
+    /// The exercise on screen can be done without weight ("Pull ups", "Dips"), so Bodyweight is offered.
+    @Published private(set) var bodyweightOK = true
+
+    /// No weight set on an exercise that needs one: Log set asks for the weight first.
+    var needsWeight: Bool { current != nil && draft.weight == nil && !bodyweightOK }
 
     func repsUp() { draft.reps = min(draft.reps + 1, 100) }
     func repsDown() { draft.reps = max(draft.reps - 1, 1) }
@@ -623,7 +658,7 @@ final class AppModel: ObservableObject {
 
     private func nextUp(_ now: Date) -> [String] {
         upNext(doc, settings, now, current: current, dayKey: today.started ? nil : choices.first?.key,
-               apartment: apartment, unavailable: unavailable)
+               apartment: apartment, unavailable: unavailable).map(properName)
     }
 
     /// After the exercise on screen changed: up next and the values for it.
@@ -639,6 +674,7 @@ final class AppModel: ObservableObject {
             target = 3
             return
         }
+        bodyweightOK = bodyweightPossible(doc, settings, current)
         last = lastTime(doc, settings, current, now, apartment: apartment)
         target = targetSets(doc, settings, current, now, effort: todayEffort, apartment: apartment)
     }
