@@ -5,11 +5,21 @@ struct DossierApp: App {
     @StateObject private var model = AppModel.shared
     @Environment(\.scenePhase) private var scenePhase
 
+    private var scheme: ColorScheme? {
+        switch model.prefs.appearance {
+        case "light": return .light
+        case "system": return nil
+        default: return .dark
+        }
+    }
+
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environmentObject(model)
                 .tint(Theme.text)
+                // Dark by default, like Apple's Fitness app; Light or the system setting in Settings > Appearance.
+                .preferredColorScheme(scheme)
                 .task { await LiveWorkoutController.shared.attach(model) }
         }
         .onChange(of: scenePhase) { _, phase in
@@ -24,6 +34,7 @@ struct RootView: View {
     @EnvironmentObject private var model: AppModel
     @State private var showIntro = true
     @State private var showSummary = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ZStack {
@@ -79,6 +90,10 @@ struct RootView: View {
             }
         }
         .animation(Theme.spring, value: model.saveError)
+        // The save error is a message VoiceOver users would otherwise never hear.
+        .onChange(of: model.saveError) { _, error in
+            if let error { AccessibilityNotification.Announcement(error).post() }
+        }
     }
 
     /// Not started: Home. In a workout: the workout, with the tab bar hidden so it has the whole screen.
@@ -87,11 +102,11 @@ struct RootView: View {
             Group {
                 if model.inWorkout {
                     WorkoutView(onFinish: { showSummary = true })
-                        .transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity),
-                                                removal: .opacity))
+                        .transition(reduceMotion ? .opacity
+                            : .asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity), removal: .opacity))
                 } else {
                     HomeView()
-                        .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                        .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.96)))
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)

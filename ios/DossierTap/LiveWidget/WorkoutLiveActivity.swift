@@ -40,6 +40,7 @@ struct WorkoutLiveActivity: Widget {
                                 .font(.system(size: 22, weight: .semibold, design: .rounded))
                                 .monospacedDigit()
                                 .frame(minWidth: 30)
+                                .accessibilityLabel("\(state.reps) reps")
                             StepButton(intent: RepsUpIntent(), symbol: "plus", enabled: true)
                             LogButton(height: 44)
                             StepButton(intent: NextExerciseIntent(), symbol: "chevron.right",
@@ -103,6 +104,7 @@ private struct LockScreenView: View {
                         .font(.system(size: 28, weight: .semibold, design: .rounded))
                         .monospacedDigit()
                         .frame(minWidth: 40)
+                        .accessibilityLabel("\(state.reps) reps")
                     StepButton(intent: RepsUpIntent(), symbol: "plus", enabled: true)
                 }
             }
@@ -163,6 +165,19 @@ private struct StepButton<I: AppIntent>: View {
         .buttonStyle(.plain)
         .disabled(!enabled)
         .opacity(enabled ? 1 : 0)
+        .accessibilityLabel(spoken)
+        .accessibilityHidden(!enabled)
+    }
+
+    /// What VoiceOver says for each symbol (it would otherwise read the symbol's name, or nothing).
+    private var spoken: String {
+        switch symbol {
+        case "minus": return "Fewer reps"
+        case "plus": return "More reps"
+        case "chevron.left": return "Previous exercise"
+        case "chevron.right": return "Next exercise"
+        default: return symbol
+        }
     }
 }
 

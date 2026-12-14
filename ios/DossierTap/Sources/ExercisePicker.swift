@@ -13,25 +13,37 @@ struct ExercisePicker: View {
     @State private var tab: Tab = .yours
     @State private var renamingFrom: String?
     @State private var renameText = ""
+    /// A rename whose new name is another exercise: confirm before the two become one.
+    @State private var merging: Merge?
     @FocusState private var searching: Bool
+
+    private struct Merge {
+        let from: String
+        let into: String
+    }
 
     private enum Tab { case yours, catalogue }
 
     private var query: String { search.trimmingCharacters(in: .whitespaces).lowercased() }
     private func matches(_ name: String) -> Bool { query.isEmpty || name.lowercased().contains(query) }
 
-    private var suggested: [String] { model.next.filter(matches) }
+    /// Hidden exercises stay out of the lists until a search names them.
+    private func listed(_ name: String) -> Bool {
+        matches(name) && (!query.isEmpty || !model.hidden.contains(model.key(name)))
+    }
+
+    private var suggested: [String] { model.next.filter(listed) }
 
     /// Apartment mode: exercises done in apartment sessions, minus what is already under Up next.
     private var atApartment: [String] {
         guard model.apartment else { return [] }
         let shown = Set(suggested.map { model.key($0) })
-        return model.apartmentNames.filter { !shown.contains(model.key($0)) && matches($0) }
+        return model.apartmentNames.filter { !shown.contains(model.key($0)) && listed($0) }
     }
 
     private var rest: [String] {
         let shown = Set((suggested + atApartment).map { model.key($0) })
-        return model.allNames.filter { !shown.contains(model.key($0)) && matches($0) }
+        return model.allNames.filter { !shown.contains(model.key($0)) && listed($0) }
     }
 
     /// Every name you have, for "Did you mean" and to fold catalogue names into yours.
@@ -77,21 +89,52 @@ struct ExercisePicker: View {
             .scrollDismissesKeyboard(.interactively)
         }
         .background(Theme.background)
-        .onAppear { searching = true }
+        // Mid-workout this screen is mostly for picking one you have, so the keyboard only comes up by itself
+        // when there is nothing to pick yet.
+        .onAppear { if yourNames.isEmpty { searching = true } }
         .alert("Rename exercise", isPresented: Binding(
             get: { renamingFrom != nil },
             set: { if !$0 { renamingFrom = nil } }
         )) {
             TextField("Name", text: $renameText)
             Button("Save") {
-                if let from = renamingFrom {
-                    withAnimation(Theme.spring) { model.renameExercise(from, to: renameText) }
-                }
+                if let from = renamingFrom { rename(from, to: renameText) }
                 renamingFrom = nil
             }
             Button("Cancel", role: .cancel) { renamingFrom = nil }
         } message: {
-            Text("Every set logged under this name moves with it. Using the name of another exercise joins the two.")
+            Text("Every set logged under this name moves with it.")
+        }
+        .confirmationDialog(
+            merging.map { "Merge \($0.from) into \($0.into)?" } ?? "",
+            isPresented: Binding(get: { merging != nil }, set: { if !$0 { merging = nil } }),
+            titleVisibility: .visible
+        ) {
+            Button("Merge", role: .destructive) {
+                if let merging {
+                    withAnimation(Theme.spring) { model.renameExercise(merging.from, to: merging.into) }
+                }
+                merging = nil
+            }
+            Button("Cancel", role: .cancel) { merging = nil }
+        } message: {
+            Text("Every set of the first moves into the second and they become one exercise. Only a snapshot in Settings can split them again.")
+        }
+    }
+
+    /// Renames, or asks first when the new name is another exercise you have (the two would become one).
+    private func rename(_ from: String, to raw: String) {
+        let name = cleanExerciseName(raw)
+        guard !name.isEmpty else { return }
+        let k = model.key(name)
+        if k != model.key(from), let other = yourNames.first(where: { model.key($0) == k }) {
+            // After the rename alert has gone, so the two presentations never overlap.
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(400))
+                merging = Merge(from: from, into: other)
+            }
+        } else {
+            withAnimation(Theme.spring) { model.renameExercise(from, to: name) }
         }
     }
 
@@ -133,12 +176,12 @@ struct ExercisePicker: View {
                 Image(systemName: "plus")
                     .fontWeight(.bold)
                     .accessibilityHidden(true)
-                TextField("New exercise", text: $search)
+                TextField("Search or add", text: $search)
                     .focused($searching)
                     .textInputAutocapitalization(.sentences)
                     .autocorrectionDisabled()
-                    .submitLabel(.done)
-                    .onSubmit(add)
+                    .submitLabel(.go)
+                    .onSubmit(submit)
                 if !search.isEmpty {
                     Button {
                         search = ""
@@ -171,6 +214,26 @@ struct ExercisePicker: View {
         if !name.isEmpty { choose(name) }
     }
 
+    /// Return on the keyboard: the top match in the list on screen when there is one ("ben" picks Bench Press),
+    /// else the typed name as a new exercise. Only the Add button always takes the name exactly as typed.
+    private func submit() {
+        guard !cleanExerciseName(search).isEmpty else { return }
+        if newName != nil, let top = topMatch {
+            choose(top)
+        } else {
+            add()  // an exact name you have, one from the catalogue, or nothing matches
+        }
+    }
+
+    /// The first row of the list on screen for the typed text.
+    private var topMatch: String? {
+        let mine = suggested + atApartment + rest
+        switch tab {
+        case .yours: return mine.first ?? catalogue.first
+        case .catalogue: return catalogue.first ?? mine.first
+        }
+    }
+
     private func tabButton(_ title: String, _ value: Tab) -> some View {
         let selected = tab == value
         return Button {
@@ -179,7 +242,7 @@ struct ExercisePicker: View {
             Text(title)
                 .font(.headline)
                 .fontDesign(.rounded)
-                .foregroundStyle(selected ? Color.black : Theme.text)
+                .foregroundStyle(selected ? Theme.onText : Theme.text)
                 .frame(maxWidth: .infinity, minHeight: Theme.tap)
                 .contentShape(Capsule())
                 .glassEffect(.choice(selected: selected), in: Capsule())
@@ -271,7 +334,10 @@ struct ExercisePicker: View {
         } label: {
             HStack(spacing: Theme.group) {
                 if let icon {
-                    Image(systemName: icon).fontWeight(.semibold)
+                    Image(systemName: icon)
+                        .fontWeight(.semibold)
+                        .accessibilityLabel(icon == "slash.circle" ? "Not available here" : "")
+                        .accessibilityHidden(icon != "slash.circle")
                 }
                 Text("\(prefix)\(Text(name).fontWeight(.semibold))")
                     .font(.body)
@@ -292,6 +358,11 @@ struct ExercisePicker: View {
         .contextMenu {
             if owned {
                 Button("Rename", systemImage: "pencil") { startRename(name) }
+                let hidden = model.hidden.contains(model.key(name))
+                Button(hidden ? "Show in list" : "Hide from list",
+                       systemImage: hidden ? "eye" : "eye.slash") {
+                    withAnimation(Theme.spring) { model.setHidden(name, !hidden) }
+                }
                 if model.apartment {
                     let gone = unavailable(name)
                     Button(gone ? "Available here" : "Not available here",

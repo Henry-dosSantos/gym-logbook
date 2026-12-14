@@ -73,7 +73,8 @@ struct SetRows: View {
 
     var body: some View {
         let best = bestIndex
-        VStack(alignment: .leading, spacing: Theme.group) {
+        // Rows are 44 pt (tap a set to fix it), so no extra spacing between them.
+        VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(sets.enumerated()), id: \.offset) { i, set in
                 if let onTap {
                     Button { onTap(i) } label: { row(i, set, best: best).contentShape(Rectangle()) }
@@ -116,6 +117,7 @@ struct SetRows: View {
             .frame(width: 18, height: 18)
             .padding(.leading, 8)
         }
+        .frame(minHeight: Theme.tap)
         // One element per row: "Set 1, 290 lb for 4 reps, best set".
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Set \(i + 1), \(Format.set(set, units: units))\(best == i ? ", best set" : "")")

@@ -25,11 +25,15 @@ struct Prefs: Codable, Equatable {
     /// How day types cycle, and the user's own list for `.custom`.
     var split: SplitPreset = .auto
     var customSplit: [String] = []
-    /// Rest timer: off by default.
-    var restTimer = false
+    /// Rest timer: on by default (it can be turned off in Settings or the workout's title menu).
+    var restTimer = true
     var restSeconds = 120
     /// The welcome screen has been dealt with (started fresh or imported), or the log already had workouts.
     var onboarded = false
+    /// Exercise keys hidden from the picker's lists (a typo, one you no longer do). Searching still finds them.
+    var hiddenExercises: [String] = []
+    /// "dark" (the default), "light" or "system".
+    var appearance: String = "dark"
 
     init() {}
 
@@ -51,14 +55,16 @@ struct Prefs: Codable, Equatable {
         apartmentUnavailable = try c.decodeIfPresent([String].self, forKey: .apartmentUnavailable) ?? []
         split = try c.decodeIfPresent(SplitPreset.self, forKey: .split) ?? .auto
         customSplit = try c.decodeIfPresent([String].self, forKey: .customSplit) ?? []
-        restTimer = try c.decodeIfPresent(Bool.self, forKey: .restTimer) ?? false
+        restTimer = try c.decodeIfPresent(Bool.self, forKey: .restTimer) ?? true
         restSeconds = try c.decodeIfPresent(Int.self, forKey: .restSeconds) ?? 120
         onboarded = try c.decodeIfPresent(Bool.self, forKey: .onboarded) ?? false
+        hiddenExercises = try c.decodeIfPresent([String].self, forKey: .hiddenExercises) ?? []
+        appearance = try c.decodeIfPresent(String.self, forKey: .appearance) ?? "dark"
     }
 
     private enum CodingKeys: String, CodingKey {
         case finished, units, effort, lightPromptDismissed, sportName, sportDays, sportEffort, apartmentDate, apartmentUnavailable
-        case split, customSplit, restTimer, restSeconds, onboarded
+        case split, customSplit, restTimer, restSeconds, onboarded, hiddenExercises, appearance
     }
 
     private enum LegacyKeys: String, CodingKey {
@@ -269,6 +275,12 @@ final class AppModel: ObservableObject {
         pickCurrent()
     }
 
+    /// Starts the day on a chosen exercise instead of the predicted first one (a tap on a Home plan row).
+    func start(_ day: String, first name: String) {
+        start(day)
+        select(name)
+    }
+
     /// The effort picked on Home: remembered for next time, and no longer "chosen for you".
     func chooseEffort(_ new: Effort) {
         effort = new
@@ -341,6 +353,25 @@ final class AppModel: ObservableObject {
     func setRestTimer(_ on: Bool) {
         setPrefs { $0.restTimer = on }
         if !on { skipRest() }
+    }
+
+    /// Hidden from the picker's lists (still found by search).
+    var hidden: Set<String> { Set(prefs.hiddenExercises) }
+
+    func setHidden(_ name: String, _ hide: Bool) {
+        let k = key(name)
+        setPrefs {
+            $0.hiddenExercises.removeAll { $0 == k }
+            if hide { $0.hiddenExercises.append(k) }
+        }
+    }
+
+    func setAppearance(_ value: String) { setPrefs { $0.appearance = value } }
+
+    /// Removes a whole past workout, from the calendar.
+    func deleteWorkout(entry: Int) {
+        apply(DossierCore.deleteWorkout(text, entry: entry))
+        if let current { draft = fill(current) }
     }
 
     func setRestSeconds(_ seconds: Int) { setPrefs { $0.restSeconds = seconds } }

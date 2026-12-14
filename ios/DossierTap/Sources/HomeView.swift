@@ -34,7 +34,8 @@ struct HomeView: View {
         // Finished: "Completed" across the top, so the summary never looks like just another screen.
         .navigationTitle(model.workoutFinished ? "Completed"
                          : model.today.started ? "In progress" : model.now.formatted(.dateTime.weekday(.wide)))
-        .navigationBarTitleDisplayMode(.large)
+        // Inline: a large title would spend about 50 pt saying the weekday.
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button("Settings", systemImage: "gearshape") { showSettings = true }
@@ -62,6 +63,7 @@ struct HomeView: View {
                 if !day.isEmpty { withAnimation(Theme.spring) { model.start(day) } }
                 newDay = ""
             }
+            .disabled(newDay.trimmingCharacters(in: .whitespaces).isEmpty)
             Button("Cancel", role: .cancel) { newDay = "" }
         } message: {
             Text("Upper, Arms, Full body\u{2026}")
@@ -218,7 +220,7 @@ private struct DayChipStyle: ButtonStyle {
         configuration.label
             .font(.headline)
             .fontDesign(.rounded)
-            .foregroundStyle(selected ? Color.black : Theme.text)
+            .foregroundStyle(selected ? Theme.onText : Theme.text)
             .lineLimit(1)
             .padding(.horizontal, 18)
             .frame(minHeight: Theme.tap)
@@ -239,6 +241,8 @@ private struct PlanCard: View {
     private let shown = AppModel.planShown
     /// One plan row, 44 pt at the default text size.
     @ScaledMetric(relativeTo: .body) private var rowHeight: CGFloat = 44
+    /// "N more" was tapped: the whole plan in a sheet.
+    @State private var showAll = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.group) {
@@ -268,30 +272,26 @@ private struct PlanCard: View {
                     let rows = count <= fit && count <= shown ? count : max(1, min(shown, fit - 1))
                     VStack(alignment: .leading, spacing: 0) {
                         ForEach(items.prefix(rows)) { item in
-                            HStack(alignment: .firstTextBaseline, spacing: Theme.group) {
-                                Text(item.name)
-                                    .font(.body.weight(.semibold))
-                                    .lineLimit(1)
-                                Spacer(minLength: 8)
-                                if let set = item.set, let weight = Format.weight(set, units: units) {
-                                    Text(weight)
-                                        .font(.body)
-                                        .monospacedDigit()
-                                        .lineLimit(1)
-                                        .minimumScaleFactor(0.7)
-                                        .layoutPriority(1)
-                                }
-                            }
-                            .frame(height: rowHeight)
-                            .transition(.opacity)
-                            // "Rows, 185 lb".
-                            .accessibilityElement(children: .ignore)
-                            .accessibilityLabel(planLabel(item))
+                            planRow(item)
+                                .frame(height: rowHeight)
+                                .transition(.opacity)
                         }
                         if count > rows {
-                            Text("\(count - rows) more")
+                            Button {
+                                showAll = true
+                            } label: {
+                                HStack(spacing: 6) {
+                                    Text("\(count - rows) more")
+                                    Image(systemName: "chevron.right")
+                                        .font(.footnote.weight(.bold))
+                                        .accessibilityHidden(true)
+                                }
                                 .font(.body.weight(.semibold))
                                 .frame(height: rowHeight, alignment: .leading)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.fluid)
+                            .accessibilityHint("Shows the whole plan")
                         }
                     }
                     .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
@@ -303,6 +303,58 @@ private struct PlanCard: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Theme.tile, in: Theme.squircle)
         .animation(Theme.spring, value: items.map(\.name))
+        .sheet(isPresented: $showAll) {
+            NavigationStack {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(items) { item in
+                            planRow(item)
+                                .frame(minHeight: rowHeight)
+                                .simultaneousGesture(TapGesture().onEnded { showAll = false })
+                        }
+                    }
+                    .padding(.horizontal, Theme.margin)
+                }
+                .navigationTitle(day.name)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Close", systemImage: "xmark") { showAll = false }
+                    }
+                }
+            }
+            .presentationDetents([.medium, .large])
+        }
+    }
+
+    /// A row is a button: tap it to start the day on that exercise instead of the first one.
+    private func planRow(_ item: PlanItem) -> some View {
+        Button {
+            withAnimation(Theme.spring) { model.start(day.name, first: item.name) }
+        } label: {
+            HStack(alignment: .firstTextBaseline, spacing: Theme.group) {
+                Text(item.name)
+                    .font(.body.weight(.semibold))
+                    .lineLimit(1)
+                Spacer(minLength: 8)
+                if let set = item.set, let weight = Format.weight(set, units: units) {
+                    Text(weight)
+                        .font(.body)
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                        .layoutPriority(1)
+                }
+            }
+            .frame(maxHeight: .infinity)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.fluid)
+        // "Rows, 185 lb".
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(planLabel(item))
+        .accessibilityAddTraits(.isButton)
+        .accessibilityHint("Starts \(day.name) with this exercise")
     }
 
     private func planLabel(_ item: PlanItem) -> String {

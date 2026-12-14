@@ -66,7 +66,7 @@ struct ImportFlow: View {
             Button("Replace log", role: .destructive) { commit() }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Export your current log first if you want to keep it.")
+            Text("Your current log is saved as a snapshot first (Settings > Snapshots).")
         }
     }
 
@@ -226,6 +226,40 @@ struct ImportFlow: View {
 }
 
 /// First launch: one big "Get started", and a small way in for someone who already has a Dossier log.
+/// The two choices that change what you see from the first set: units and how your days cycle.
+private struct WelcomeSetup: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.group) {
+            HStack {
+                Text("Units").font(.headline)
+                Spacer(minLength: 8)
+                Picker("Units", selection: Binding(get: { model.prefs.units }, set: { model.setUnits($0) })) {
+                    Text("lb").tag("lb")
+                    Text("kg").tag("kg")
+                }
+                .pickerStyle(.segmented)
+                .frame(maxWidth: 160)
+            }
+            .frame(minHeight: Theme.tap)
+            HStack {
+                Text("Split").font(.headline)
+                Spacer(minLength: 8)
+                Picker("Split", selection: Binding(get: { model.prefs.split }, set: { model.setSplit($0) })) {
+                    ForEach(SplitPreset.allCases, id: \.self) { preset in
+                        Text(preset.title).tag(preset)
+                    }
+                }
+                .pickerStyle(.menu)
+            }
+            .frame(minHeight: Theme.tap)
+        }
+        .padding(16)
+        .background(Theme.tile, in: Theme.squircle)
+    }
+}
+
 struct WelcomeView: View {
     @EnvironmentObject private var model: AppModel
     @State private var importing = false
@@ -250,6 +284,8 @@ struct WelcomeView: View {
         .task { await CloudSync.shared.attach(model) }
     }
 
+    private var setup: some View { WelcomeSetup() }
+
     private var welcome: some View {
         VStack(alignment: .leading, spacing: 8) {
             Spacer()
@@ -257,6 +293,8 @@ struct WelcomeView: View {
                 .font(.system(.largeTitle, design: .rounded).weight(.bold))
             Text("Log a workout in a few taps.")
                 .font(.title3.weight(.semibold))
+            Spacer()
+            setup
             Spacer()
         }
         .frame(maxWidth: columnWidth, alignment: .leading)

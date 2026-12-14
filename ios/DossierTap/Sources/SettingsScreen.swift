@@ -11,11 +11,12 @@ struct SettingsScreen: View {
     @Environment(\.dismiss) private var dismiss
     @State private var importing = false
     @State private var copied = false
-    @State private var copiedForAI = false
     @State private var exportText = ""
     @State private var exportURL: URL?
     @State private var addingDay = false
     @State private var newDay = ""
+    /// Units tapped in the picker, waiting for the confirm (switching only relabels the numbers).
+    @State private var pendingUnits: String?
     @ObservedObject private var cloud = CloudSync.shared
 
     private var cloudStatus: String {
@@ -41,22 +42,35 @@ struct SettingsScreen: View {
                         get: { rule.target },
                         set: { model.updateSettings(setGlobal(model.settings, .target, $0, units: model.prefs.units)) }
                     ), in: 1...30) {
-                        LabeledContent("Reps to move up", value: jsNumber(rule.target))
+                        LabeledContent("Add weight after", value: "\(jsNumber(rule.target)) reps")
                     }
+                    // The same step as the workout's − and +: 5 lb or 2.5 kg.
                     Stepper(value: Binding(
                         get: { rule.increment },
                         set: { model.updateSettings(setGlobal(model.settings, .increment, $0, units: model.prefs.units)) }
-                    ), in: 0.5...50, step: 2.5) {
-                        LabeledContent("Add", value: "\(jsNumber(rule.increment)) \(model.prefs.units)")
+                    ), in: model.step...50, step: model.step) {
+                        LabeledContent("Add each time", value: "\(jsNumber(rule.increment)) \(model.prefs.units)")
                     }
                 } header: {
                     Text("Progression")
+                } footer: {
+                    Text("When your sets reach \(jsNumber(rule.target)) reps, the next workout adds \(jsNumber(rule.increment)) \(model.prefs.units).")
                 }
 
                 Section("Units") {
-                    Picker("Units", selection: Binding(get: { model.prefs.units }, set: { model.setUnits($0) })) {
+                    Picker("Units", selection: Binding(get: { model.prefs.units }, set: { pendingUnits = $0 })) {
                         Text("lb").tag("lb")
                         Text("kg").tag("kg")
+                    }
+                    .pickerStyle(.segmented)
+                }
+
+                Section("Appearance") {
+                    Picker("Appearance", selection: Binding(get: { model.prefs.appearance },
+                                                            set: { model.setAppearance($0) })) {
+                        Text("Dark").tag("dark")
+                        Text("Light").tag("light")
+                        Text("System").tag("system")
                     }
                     .pickerStyle(.segmented)
                 }
@@ -66,14 +80,31 @@ struct SettingsScreen: View {
                 restSection
 
                 Section {
-                    ShareLink(item: model.text, preview: SharePreview("Dossier log")) {
-                        Label("Export log", systemImage: "square.and.arrow.up")
-                    }
-                    Button {
-                        UIPasteboard.general.string = model.text
-                        copied = true
+                    // One row for the four ways out: share or copy, the log as written or the readable version.
+                    Menu {
+                        ShareLink(item: model.text, preview: SharePreview("Dossier log")) {
+                            Label("Share log", systemImage: "square.and.arrow.up")
+                        }
+                        Button {
+                            UIPasteboard.general.string = model.text
+                            copied = true
+                        } label: {
+                            Label("Copy log", systemImage: "doc.on.doc")
+                        }
+                        Divider()
+                        if let exportURL {
+                            ShareLink(item: exportURL) {
+                                Label("Share for AI", systemImage: "square.and.arrow.up")
+                            }
+                        }
+                        Button {
+                            UIPasteboard.general.string = exportText
+                            copied = true
+                        } label: {
+                            Label("Copy for AI", systemImage: "doc.on.doc")
+                        }
                     } label: {
-                        Label(copied ? "Copied" : "Copy log", systemImage: copied ? "checkmark" : "doc.on.doc")
+                        Label(copied ? "Copied" : "Export", systemImage: copied ? "checkmark" : "square.and.arrow.up")
                     }
                     Button {
                         importing = true
@@ -84,17 +115,6 @@ struct SettingsScreen: View {
                         LogText(text: model.text)
                     } label: {
                         Label("View log", systemImage: "text.alignleft")
-                    }
-                    if let exportURL {
-                        ShareLink(item: exportURL) {
-                            Label("Export for AI", systemImage: "square.and.arrow.up")
-                        }
-                    }
-                    Button {
-                        UIPasteboard.general.string = exportText
-                        copiedForAI = true
-                    } label: {
-                        Label(copiedForAI ? "Copied" : "Copy for AI", systemImage: copiedForAI ? "checkmark" : "doc.on.doc")
                     }
                 } header: {
                     Text("Log")
@@ -139,8 +159,24 @@ struct SettingsScreen: View {
                 ImportFlow(onCancel: { importing = false }, onImported: { importing = false })
                     .environmentObject(model)
             }
-            .sensoryFeedback(.success, trigger: copied)
-            .sensoryFeedback(.success, trigger: copiedForAI)
+            .sensoryFeedback(.success, trigger: copied) { _, new in new }
+            // "Copied" goes back to "Export" after a moment.
+            .task(id: copied) {
+                guard copied else { return }
+                try? await Task.sleep(for: .seconds(2))
+                copied = false
+            }
+            .confirmationDialog(pendingUnits.map { "Switch to \($0)?" } ?? "",
+                                isPresented: Binding(get: { pendingUnits != nil }, set: { if !$0 { pendingUnits = nil } }),
+                                titleVisibility: .visible) {
+                Button("Switch label to \(pendingUnits ?? "")") {
+                    if let units = pendingUnits { model.setUnits(units) }
+                    pendingUnits = nil
+                }
+                Button("Cancel", role: .cancel) { pendingUnits = nil }
+            } message: {
+                Text("Your logged numbers stay as they are; only the label changes, so 225 \(model.prefs.units) shows as 225 \(pendingUnits ?? ""). Use this if the numbers were \(pendingUnits ?? "") all along.")
+            }
             .onAppear(perform: prepareExport)
             .onChange(of: model.text) { _, _ in prepareExport() }
             .alert("New day", isPresented: $addingDay) {
@@ -188,19 +224,20 @@ extension SettingsScreen {
             // Seven glass circles in a row: one container, so they render as one layer.
             GlassEffectContainer(spacing: 6) {
                 HStack(spacing: 6) {
+                    // In the locale's week order (Monday first where that is the custom).
                     ForEach(0..<7, id: \.self) { i in
-                        let weekday = i + 1
+                        let weekday = (i + Calendar.current.firstWeekday - 1) % 7 + 1
                         let on = days.contains(weekday)
                         Button {
                             var next = days
                             if on { next.remove(weekday) } else { next.insert(weekday) }
                             withAnimation(Theme.spring) { model.setSportDays(Array(next)) }
                         } label: {
-                            Text(["S", "M", "T", "W", "T", "F", "S"][i])
+                            Text(Calendar.current.veryShortStandaloneWeekdaySymbols[weekday - 1])
                         }
                         .buttonStyle(DayToggleStyle(selected: on))
                         .frame(maxWidth: .infinity)
-                        .accessibilityLabel(Calendar.current.weekdaySymbols[i])
+                        .accessibilityLabel(Calendar.current.weekdaySymbols[weekday - 1])
                         .accessibilityAddTraits(on ? .isSelected : [])
                     }
                 }
@@ -294,9 +331,10 @@ private struct DayToggleStyle: ButtonStyle {
         configuration.label
             .font(.subheadline.bold())
             .fontDesign(.rounded)
-            .foregroundStyle(selected ? Color.black : Theme.text)
-            .frame(width: 40, height: 40)
-            .contentShape(Circle())
+            .foregroundStyle(selected ? Theme.onText : Theme.text)
+            // 44 pt tall to tap; as wide as seven fit across the row (up to 44), the glass a circle inside.
+            .frame(minWidth: 32, maxWidth: Theme.tap, minHeight: Theme.tap)
+            .contentShape(Rectangle())
             .glassEffect(.choice(selected: selected), in: Circle())
     }
 }
