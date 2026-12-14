@@ -210,6 +210,45 @@ final class AppModel: ObservableObject {
         return today.exercises.first(where: { $0.key == key })?.sets ?? []
     }
 
+    /// The exercise on screen as logged today (its sets and notes); nil before its first set.
+    var currentExercise: TodayExercise? {
+        guard let current else { return nil }
+        let key = exerciseKey(current, settings.aliases)
+        return today.exercises.first(where: { $0.key == key })
+    }
+
+    /// Today's entry, by its position in the log.
+    private var todayIndex: Int? { todayEntry(doc, now)?.index }
+
+    /// Takes `name` out of today's workout: every set and note of it. If it was on screen, the next exercise comes up.
+    func deleteExercise(_ name: String) {
+        guard let entry = todayIndex else { return }
+        let gone = key(name)
+        apply(DossierCore.deleteExercise(text, entry: entry, name, settings))
+        if let current, key(current) == gone {
+            skipRest()
+            lastSetAt = nil
+            showLightPrompt = false
+            self.current = nil
+            pickCurrent()
+        }
+    }
+
+    /// The note on `name` itself for today; empty removes it.
+    func setExerciseNote(_ name: String, _ note: String) {
+        guard let entry = todayIndex else { return }
+        apply(DossierCore.setExerciseNote(text, entry: entry, name, note, settings))
+    }
+
+    /// The note on set `index` of the exercise on screen; empty removes it.
+    func setSetNote(at index: Int, _ note: String) {
+        guard let current, let entry = todayIndex else { return }
+        apply(DossierCore.setSetNote(text, entry: entry, current, index, note, settings))
+    }
+
+    /// The whole stack: written "max" in the log.
+    func setMax() { draft.weight = .max }
+
     /// Enough sets of the current exercise for today (as many as last time).
     var currentDone: Bool { current != nil && currentSets.count >= target }
 

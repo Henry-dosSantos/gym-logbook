@@ -20,6 +20,10 @@ struct WorkoutView: View {
     /// Finish was tapped while the exercise on screen is part-way through: asked once before finishing.
     @State private var confirmingFinish = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// An exercise to take out of today, waiting for "Yes".
+    @State private var deleting: ExerciseRef?
+    /// The exercise or set whose note is being written.
+    @State private var noting: NoteTarget?
     /// The bottom buttons morph into each other: Log set into Next, Skip to into One more set, Go light out of them.
     @Namespace private var glass
     /// One Up next row, 44 pt at the default text size.
@@ -105,7 +109,9 @@ struct WorkoutView: View {
                 .environmentObject(model)
         }
         .sheet(item: $editing) { edit in
-            SetEditSheet(index: edit.index, original: edit.set, allowsBodyweight: model.bodyweightOK) { set in
+            SetEditSheet(index: edit.index, original: edit.set, allowsBodyweight: model.bodyweightOK,
+                         note: model.currentExercise?.setNote(edit.index),
+                         onNote: { model.setSetNote(at: edit.index, $0) }) { set in
                 model.editSet(at: edit.index, to: set)
             }
             .environmentObject(model)
@@ -127,6 +133,21 @@ struct WorkoutView: View {
         .sheet(isPresented: $noteSheet) {
             NoteSheet()
                 .environmentObject(model)
+        }
+        .sheet(item: $deleting) { ref in
+            DeleteExerciseSheet(name: ref.name, sets: ref.sets) {
+                withAnimation(Theme.spring) { model.deleteExercise(ref.name) }
+            }
+        }
+        .sheet(item: $noting) { target in
+            TextNoteSheet(title: target.title, initial: target.initial) { text in
+                withAnimation(Theme.spring) {
+                    switch target {
+                    case let .exercise(name, _): model.setExerciseNote(name, text)
+                    case let .set(index, _): model.setSetNote(at: index, text)
+                    }
+                }
+            }
         }
         .alert("Rename day", isPresented: $renaming) {
             TextField("Name", text: $newDay)
@@ -414,26 +435,39 @@ struct WorkoutView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Button {
-                picking = true
-            } label: {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(model.current ?? "Choose exercise")
-                        .font(.largeTitle.bold())
-                        .fontDesign(.rounded)
-                        .multilineTextAlignment(.leading)
-                        .lineLimit(2)
-                        .minimumScaleFactor(0.6)
-                    Image(systemName: "chevron.down")
-                        .font(.headline)
+            HStack(alignment: .center, spacing: Theme.group) {
+                Button {
+                    picking = true
+                } label: {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(model.current ?? "Choose exercise")
+                            .font(.largeTitle.bold())
+                            .fontDesign(.rounded)
+                            .multilineTextAlignment(.leading)
+                            .lineLimit(2)
+                            .minimumScaleFactor(0.6)
+                        Image(systemName: "chevron.down")
+                            .font(.headline)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
+                .buttonStyle(.fluid)
+                .id(model.current)
+                .transition(reduceMotion ? .opacity : .push(from: .trailing))
+                .accessibilityHint("Choose another exercise")
+
+                // Take this exercise out of today (asks first).
+                if let name = model.current {
+                    Button {
+                        deleting = ExerciseRef(name: name, sets: model.currentSets.count)
+                    } label: {
+                        Image(systemName: "trash")
+                    }
+                    .buttonStyle(GlassCircleStyle())
+                    .accessibilityLabel("Delete \(name) from today")
+                }
             }
-            .buttonStyle(.fluid)
-            .id(model.current)
-            .transition(reduceMotion ? .opacity : .push(from: .trailing))
-            .accessibilityHint("Choose another exercise")
 
             if model.current != nil {
                 Text(setLine)
@@ -551,11 +585,20 @@ struct WorkoutView: View {
     @ViewBuilder
     private var todaysSets: some View {
         let sets = model.currentSets
-        if !sets.isEmpty {
+        if !sets.isEmpty, let name = model.current {
+            let exercise = model.currentExercise
             VStack(alignment: .leading, spacing: Theme.group) {
-                HStack {
+                HStack(spacing: 8) {
                     Text("Sets").font(.headline)
                     Spacer()
+                    // A note on the exercise itself (sets get theirs from tapping the set).
+                    Button {
+                        noting = .exercise(name, exercise?.note)
+                    } label: {
+                        Image(systemName: exercise?.note == nil ? "square.and.pencil" : "pencil.line")
+                    }
+                    .buttonStyle(GlassCircleStyle())
+                    .accessibilityLabel(exercise?.note == nil ? "Add a note to \(name)" : "Edit the note on \(name)")
                     Button {
                         withAnimation(Theme.spring) { model.undo() }
                     } label: {
@@ -564,7 +607,21 @@ struct WorkoutView: View {
                     .buttonStyle(GlassCircleStyle())
                     .accessibilityLabel("Undo last set")
                 }
-                SetRows(sets: sets, units: model.prefs.units) { i in
+                if let note = exercise?.note {
+                    Button {
+                        noting = .exercise(name, note)
+                    } label: {
+                        Text(note)
+                            .font(.body)
+                            .multilineTextAlignment(.leading)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.fluid)
+                    .accessibilityLabel("Note: \(note)")
+                    .accessibilityHint("Edit the note")
+                }
+                SetRows(sets: sets, units: model.prefs.units, notes: exercise?.setNotes ?? []) { i in
                     editing = SetEdit(index: i, set: sets[i])
                 }
             }
@@ -574,35 +631,63 @@ struct WorkoutView: View {
         }
     }
 
-    /// The other exercises done today; tap one to go back to it.
+    /// Every exercise of today in the order done, the one on screen highlighted (solid, like a selected choice),
+    /// including one just picked with no sets yet. Tap another to go back to it; hold one for Note and Delete.
     @ViewBuilder
     private var doneToday: some View {
-        let others = model.today.exercises.filter { $0.name != model.current }
-        if !others.isEmpty {
+        let rows = todayRows
+        if rows.count > 1 || (rows.count == 1 && !rows[0].isCurrent) {
             VStack(alignment: .leading, spacing: Theme.group) {
                 Text("Today")
                     .font(.headline)
-                ForEach(others, id: \.key) { ex in
+                ForEach(rows) { row in
                     Button {
-                        withAnimation(Theme.spring) { model.select(ex.name) }
+                        guard !row.isCurrent else { return }
+                        withAnimation(Theme.spring) { model.select(row.name) }
                     } label: {
                         HStack(alignment: .firstTextBaseline) {
-                            Text(ex.name).font(.body.weight(.semibold))
+                            Text(row.name).font(.body.weight(.semibold))
                             Spacer()
-                            Text(Format.setCount(ex.sets.count))
+                            Text(row.sets == 0 ? "Now" : Format.setCount(row.sets))
                                 .font(.body)
                                 .monospacedDigit()
                                 .lineLimit(1)
                         }
+                        .foregroundStyle(row.isCurrent ? Color.black : Theme.text)
                         .padding(.horizontal, 16)
                         .frame(minHeight: 54)
-                        .background(Theme.tile, in: Theme.squircleSmall)
+                        .background(row.isCurrent ? Theme.text : Theme.tile, in: Theme.squircleSmall)
                         .contentShape(Theme.squircleSmall)
                     }
                     .buttonStyle(.fluid)
+                    .accessibilityAddTraits(row.isCurrent ? .isSelected : [])
+                    .contextMenu {
+                        if row.sets > 0 {
+                            Button(row.note == nil ? "Add note" : "Edit note", systemImage: "square.and.pencil") {
+                                noting = .exercise(row.name, row.note)
+                            }
+                        }
+                        Button("Delete", systemImage: "trash", role: .destructive) {
+                            deleting = ExerciseRef(name: row.name, sets: row.sets)
+                        }
+                    }
                 }
             }
+            .animation(Theme.spring, value: model.current)
         }
+    }
+
+    /// Today's exercises for the Today list, with the one on screen marked (and added at the end before its
+    /// first set).
+    private var todayRows: [TodayRow] {
+        let currentKey = model.current.map(model.key)
+        var rows = model.today.exercises.map {
+            TodayRow(key: $0.key, name: $0.name, sets: $0.sets.count, note: $0.note, isCurrent: $0.key == currentKey)
+        }
+        if let name = model.current, let currentKey, !rows.contains(where: { $0.key == currentKey }) {
+            rows.append(TodayRow(key: currentKey, name: name, sets: 0, note: nil, isCurrent: true))
+        }
+        return rows
     }
 
     // MARK: Actions
@@ -661,6 +746,50 @@ struct WorkoutView: View {
                     .glassEffectID("secondary", in: glass)
                 }
             }
+        }
+    }
+}
+
+/// One row of the workout's Today list.
+private struct TodayRow: Identifiable {
+    let key: String
+    let name: String
+    let sets: Int
+    let note: String?
+    let isCurrent: Bool
+    var id: String { key }
+}
+
+/// An exercise to delete, with how many sets go with it (for the question).
+struct ExerciseRef: Identifiable {
+    let name: String
+    let sets: Int
+    var id: String { name }
+}
+
+/// Whose note is being written: an exercise (by name) or a set of the one on screen (by index), with the note
+/// it has now.
+enum NoteTarget: Identifiable {
+    case exercise(String, String?)
+    case set(Int, String?)
+
+    var id: String {
+        switch self {
+        case let .exercise(name, _): return "exercise-" + name
+        case let .set(i, _): return "set-\(i)"
+        }
+    }
+
+    var title: String {
+        switch self {
+        case let .exercise(name, _): return name
+        case let .set(i, _): return "Set \(i + 1)"
+        }
+    }
+
+    var initial: String {
+        switch self {
+        case let .exercise(_, note), let .set(_, note): return note ?? ""
         }
     }
 }
@@ -875,6 +1004,15 @@ struct WeightEntrySheet: View {
             }
             .padding(.horizontal, 20)
             .frame(maxHeight: .infinity)
+            .toolbar {
+                // The whole stack, for a machine maxed out: logged as "max".
+                ToolbarItem(placement: .cancellationAction) {
+                    MaxButton(selected: model.draft.weight == .max, compact: true) {
+                        withAnimation(Theme.quick) { model.setMax() }
+                        dismiss()
+                    }
+                }
+            }
             .navigationTitle("Weight")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -941,6 +1079,51 @@ struct RepsEntrySheet: View {
     }
 }
 
+/// "Max": the weight is the whole stack (a machine maxed out), written "max" in the log and shown as "Max".
+/// Solid when it is the weight now.
+struct MaxButton: View {
+    var selected: Bool
+    /// In a toolbar, which gives it its own glass.
+    var compact = false
+    let action: () -> Void
+
+    var body: some View {
+        if compact {
+            Button(action: action) {
+                Label("Max", systemImage: selected ? "checkmark" : "arrow.up.to.line")
+                    .labelStyle(.titleAndIcon)
+                    .fontWeight(.semibold)
+            }
+            .accessibilityHint("Logs the whole stack")
+        } else {
+            Button(action: action) {
+                Label("Max", systemImage: selected ? "checkmark" : "arrow.up.to.line")
+                    .foregroundStyle(selected ? Color.black : Theme.text)
+            }
+            .buttonStyle(MaxCapsuleStyle(selected: selected))
+            .accessibilityHint("Logs the whole stack")
+            .accessibilityAddTraits(selected ? .isSelected : [])
+        }
+    }
+}
+
+/// A glass capsule like `.glassCapsule`, tinted solid when selected (`Glass.choice`).
+private struct MaxCapsuleStyle: ButtonStyle {
+    let selected: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.subheadline.weight(.semibold))
+            .fontDesign(.rounded)
+            .lineLimit(1)
+            .padding(.horizontal, 16)
+            .frame(minHeight: Theme.tap)
+            .contentShape(Capsule())
+            .glassEffect(.choice(selected: selected), in: Capsule())
+            .sensoryFeedback(.impact(weight: .light), trigger: configuration.isPressed) { old, new in !old && new }
+    }
+}
+
 /// A logged set to fix, from tapping its row.
 struct SetEdit: Identifiable {
     let index: Int
@@ -955,6 +1138,9 @@ struct SetEditSheet: View {
     let original: SetInput
     /// Typing 0 makes it bodyweight only when the exercise can be done without weight.
     var allowsBodyweight = true
+    /// The set's note now, and where a changed note goes. No note field when `onNote` is nil.
+    var note: String? = nil
+    var onNote: ((String) -> Void)? = nil
     /// The fixed set, or nil to delete it.
     let onSave: (SetInput?) -> Void
     @EnvironmentObject private var model: AppModel
@@ -962,10 +1148,13 @@ struct SetEditSheet: View {
     @State private var weight = ""
     @State private var reps = ""
     @State private var confirmingDelete = false
+    @State private var noteText = ""
+    /// Max (the whole stack) was tapped.
+    @State private var useMax = false
     @FocusState private var field: Field?
     @ScaledMetric(relativeTo: .body) private var height: CGFloat = 260
 
-    private enum Field { case weight, reps }
+    private enum Field { case weight, reps, note }
 
     var body: some View {
         NavigationStack {
@@ -982,10 +1171,29 @@ struct SetEditSheet: View {
                             .focused($field, equals: .reps)
                     }
                 }
-                Button("Delete set", systemImage: "trash", role: .destructive) {
-                    confirmingDelete = true
+                if onNote != nil {
+                    TextField("Note for this set", text: $noteText, axis: .vertical)
+                        .font(.body)
+                        .lineLimit(1...3)
+                        .focused($field, equals: .note)
+                        .submitLabel(.done)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 12)
+                        .background(Theme.tile, in: Theme.squircleSmall)
                 }
-                .buttonStyle(.glassCapsule)
+                GlassEffectContainer(spacing: Theme.group) {
+                    HStack(spacing: Theme.group) {
+                        // Saves straight away with the reps as typed, like Done.
+                        MaxButton(selected: original.weight == .max) {
+                            useMax = true
+                            save()
+                        }
+                        Button("Delete set", systemImage: "trash", role: .destructive) {
+                            confirmingDelete = true
+                        }
+                        .buttonStyle(.glassCapsule)
+                    }
+                }
             }
             .padding(.horizontal, 20)
             .frame(maxHeight: .infinity, alignment: .top)
@@ -1014,8 +1222,11 @@ struct SetEditSheet: View {
                 Text(Format.set(original, units: model.prefs.units))
             }
         }
-        .presentationDetents([.height(height)])
-        .onAppear { field = .weight }
+        .presentationDetents([.height(onNote == nil ? height : height + 70)])
+        .onAppear {
+            noteText = note ?? ""
+            field = .weight
+        }
     }
 
     /// A tile with a small label over the number; tapping anywhere in it focuses the number.
@@ -1037,11 +1248,16 @@ struct SetEditSheet: View {
 
     private func save() {
         var set = original
-        if let w = NumberField.typedWeight(weight), w != nil || allowsBodyweight { set.weight = w }
+        if useMax {
+            set.weight = .max
+        } else if let w = NumberField.typedWeight(weight), w != nil || allowsBodyweight {
+            set.weight = w
+        }
         if let r = NumberField.typedReps(reps) { set.reps = r }
         if set != original {
             withAnimation(Theme.spring) { onSave(set) }
         }
+        if let onNote, cleanNote(noteText) != cleanNote(note ?? "") { onNote(noteText) }
         dismiss()
     }
 }
@@ -1083,5 +1299,91 @@ struct NoteSheet: View {
             text = model.note ?? ""
             focused = true
         }
+    }
+}
+
+/// A note on one exercise or one set, kept in brackets on its line in the log. Empty removes it.
+struct TextNoteSheet: View {
+    let title: String
+    let initial: String
+    let onSave: (String) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var text = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        NavigationStack {
+            TextField("Note", text: $text, axis: .vertical)
+                .font(.body)
+                .lineLimit(3...8)
+                .focused($focused)
+                .padding(16)
+                .background(Theme.tile, in: Theme.squircle)
+                .padding(.horizontal, 20)
+                .frame(maxHeight: .infinity, alignment: .top)
+                .navigationTitle(title)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Cancel", systemImage: "xmark") { dismiss() }
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done", systemImage: "checkmark") {
+                            if text != initial { onSave(text) }
+                            dismiss()
+                        }
+                    }
+                }
+        }
+        .presentationDetents([.medium])
+        .presentationSizing(.form)
+        .onAppear {
+            text = initial
+            focused = true
+        }
+    }
+}
+
+/// "Delete Bench?": the app's own question, not a system alert. Yes is the solid button at the bottom, in thumb
+/// reach; Cancel and a swipe down leave everything as it was.
+struct DeleteExerciseSheet: View {
+    let name: String
+    let sets: Int
+    let onConfirm: () -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(spacing: Theme.group) {
+            Image(systemName: "trash")
+                .font(.title2.weight(.semibold))
+                .frame(width: 56, height: 56)
+                .background(Theme.tile, in: Circle())
+                .padding(.top, 24)
+                .accessibilityHidden(true)
+            Text("Delete \(name)?")
+                .font(.title2.bold())
+                .fontDesign(.rounded)
+                .multilineTextAlignment(.center)
+            Text(sets == 0 ? "It comes off today's workout."
+                 : "\(Format.setCount(sets)) from today will be deleted.")
+                .font(.body)
+                .multilineTextAlignment(.center)
+            Spacer(minLength: Theme.group)
+            GlassEffectContainer(spacing: Theme.group) {
+                VStack(spacing: Theme.group) {
+                    Button("Yes, delete") {
+                        onConfirm()
+                        dismiss()
+                    }
+                    .buttonStyle(.primary)
+                    Button("Cancel") { dismiss() }
+                        .buttonStyle(.glassCapsule)
+                }
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.bottom, 8)
+        .presentationDetents([.height(340)])
+        .presentationDragIndicator(.visible)
     }
 }

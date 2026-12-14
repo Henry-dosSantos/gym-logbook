@@ -64,6 +64,19 @@ card and a glass "Keep going".
   yours logs under yours. Rename the exercise on screen from its card, or any of yours with a long press
   (`renameExercise` rewrites the log; its settings, goal and apartment flag follow; renaming onto another exercise
   joins the two).
+- **Today list.** Every exercise of the workout in order, the one on screen solid white (also one just picked, as
+  "Now"). Tap another to go back to it; hold one for Note or Delete.
+- **Delete an exercise.** The trash circle beside the exercise name, or Delete on a Today row, or (after Finish) hold a
+  row on the Completed card for its trash button. Each asks first on the app's own sheet ("Delete Bench?", Yes,
+  delete / Cancel) and removes every set and note of it from today (`deleteExercise`).
+- **Max.** The weight keypad and the set editor have a Max button: the whole stack, for a machine you have maxed
+  out. Logged as `max-8`, shown as "Max".
+- **Notes.** A note on the exercise (the pencil in the Sets card, or Note on a Today row) and on any set (tap the
+  set; the note field is under the numbers). They are kept in brackets on the exercise's line, which the parser
+  already ignores: `Bench (felt heavy)-290-3 (paused)/270-5/` (`lineNotes`, `setExerciseNote`, `setSetNote`).
+  Brackets and slashes typed in a note become `[ ]` and spaces so the line still reads the same.
+- **Variants.** Up next never offers a variant of something already done today: plurals and equipment or position
+  words are set aside, so after Calf raises it will not suggest Calf raise machine or Seated calf raises (`related`).
 - Tap the title (the day) for effort, Apartment, or to rename the day. The rest timer capsule sits at the top left
   while it runs.
 - The primary button is "Log set"; the small capsule under it is "Skip to ..." (and "One more set" once the

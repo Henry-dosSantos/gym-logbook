@@ -55,6 +55,8 @@ struct SetTable: View {
 struct SetRows: View {
     let sets: [SetInput]
     let units: String
+    /// The note on each set (same order as `sets`), shown under its row; empty for none.
+    var notes: [String?] = []
     /// When set, each row is a button: tap a set to fix it.
     var onTap: ((Int) -> Void)? = nil
 
@@ -88,7 +90,26 @@ struct SetRows: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    private func note(_ i: Int) -> String? { notes.indices.contains(i) ? notes[i] : nil }
+
     private func row(_ i: Int, _ set: SetInput, best: Int?) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            line(i, set, best: best)
+            // The set's note, lined up with the weight.
+            if let note = note(i) {
+                Text(note)
+                    .font(.subheadline)
+                    .padding(.leading, circle + Theme.group)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        // One element per row: "Set 1, 290 lb for 4 reps, best set, note: paused".
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Set \(i + 1), \(Format.set(set, units: units))\(best == i ? ", best set" : "")"
+            + (note(i).map { ", note: \($0)" } ?? ""))
+    }
+
+    private func line(_ i: Int, _ set: SetInput, best: Int?) -> some View {
         // Circle, 12 pt, the weight right after it, then the reps and the star slot at the trailing edge.
         HStack(alignment: .center, spacing: 0) {
             Text("\(i + 1)")
@@ -118,9 +139,6 @@ struct SetRows: View {
             .padding(.leading, 8)
         }
         .frame(minHeight: Theme.tap)
-        // One element per row: "Set 1, 290 lb for 4 reps, best set".
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Set \(i + 1), \(Format.set(set, units: units))\(best == i ? ", best set" : "")")
     }
 
     /// "290 lb", "60 lb each", "Max", "Bodyweight".
