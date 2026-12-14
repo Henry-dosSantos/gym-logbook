@@ -403,7 +403,7 @@ private struct LastSessionCard: View {
 
 // MARK: - Options
 
-/// Effort as a native segmented picker, straight under the plan card: a box around one control only adds clutter.
+/// Effort as the app's own choice bar, straight under the plan card: a box around one control only adds clutter.
 private struct OptionsGroup: View {
     @EnvironmentObject private var model: AppModel
 
@@ -415,17 +415,11 @@ private struct OptionsGroup: View {
                     .font(.subheadline.weight(.semibold))
                     .transition(.opacity)
             }
-            Picker("Effort", selection: Binding(
+            ChoiceBar(options: Effort.allCases.map { ($0.title, $0) }, selection: Binding(
                 get: { model.effort },
                 set: { new in withAnimation(Theme.spring) { model.chooseEffort(new) } }
-            )) {
-                ForEach(Effort.allCases, id: \.self) { effort in
-                    Text(effort.title).tag(effort)
-                }
-            }
-            .pickerStyle(.segmented)
+            ))
             .frame(minHeight: Theme.tap)
-            .sensoryFeedback(.selection, trigger: model.effort)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .animation(Theme.spring, value: model.effortReason)

@@ -30,6 +30,9 @@ struct Prefs: Codable, Equatable {
     var restSeconds = 120
     /// The welcome screen has been dealt with (started fresh or imported), or the log already had workouts.
     var onboarded = false
+    /// The first-run walkthrough has been finished or skipped. Missing in older files, so people who set up before the
+    /// tutorial existed see it once too.
+    var tutorialSeen = false
 
     init() {}
 
@@ -54,11 +57,12 @@ struct Prefs: Codable, Equatable {
         restTimer = try c.decodeIfPresent(Bool.self, forKey: .restTimer) ?? false
         restSeconds = try c.decodeIfPresent(Int.self, forKey: .restSeconds) ?? 120
         onboarded = try c.decodeIfPresent(Bool.self, forKey: .onboarded) ?? false
+        tutorialSeen = try c.decodeIfPresent(Bool.self, forKey: .tutorialSeen) ?? false
     }
 
     private enum CodingKeys: String, CodingKey {
         case finished, units, effort, lightPromptDismissed, sportName, sportDays, sportEffort, apartmentDate, apartmentUnavailable
-        case split, customSplit, restTimer, restSeconds, onboarded
+        case split, customSplit, restTimer, restSeconds, onboarded, tutorialSeen
     }
 
     private enum LegacyKeys: String, CodingKey {
@@ -347,6 +351,11 @@ final class AppModel: ObservableObject {
 
     /// "Get started": the welcome screen is done and Home opens on an empty log.
     func completeOnboarding() { setPrefs { $0.onboarded = true } }
+
+    /// The walkthrough shows after the welcome screen, once, and never over a workout in progress.
+    var showTutorial: Bool { prefs.onboarded && !prefs.tutorialSeen && !inWorkout }
+
+    func finishTutorial() { setPrefs { $0.tutorialSeen = true } }
 
     // MARK: Rest timer
 

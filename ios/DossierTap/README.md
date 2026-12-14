@@ -111,7 +111,7 @@ the seconds appears at the top left, tap it for the big timer (a 240 pt ring, th
 capsules: -15 / Skip / +15). Ticks at 3, 2, 1 and a success
 haptic at zero, and a local notification so it buzzes with the screen off (permission asked when you turn it on).
 
-**Export for AI** (Settings > Log): a Markdown file (`Dossier log.md`) via the share sheet, or Copy for AI.
+**Export for AI** (Settings > Your log): a Markdown file (`Dossier log.md`) via the share sheet (which has Copy).
 
 **No faint text.** Every piece of text is either there for a reason at full `Theme.text` colour, or it is deleted:
 no `.secondary`, no dimmed labels, no captions or Form footers. The only message under the effort picker is the
@@ -129,17 +129,27 @@ or edit a goal) and the last three sessions as set tables (up to six on a tall w
 right, then a row per set (number in a circle, 12 pt, the weight right after it, reps at the trailing edge, a star on the session's best estimated 1RM). Used for
 Recent on the Progress detail and for the workout's sets so far.
 
-**Settings**: progression (reps to move up, weight to add), lb/kg label, export, copy, Import log, view
-the raw log.
+**Settings**: the app's own cards (`SettingsCard`, `Controls.swift`), not a stock `Form`. Every card has a
+plain-words line under it saying what it does. "How Dossier works" replays the tutorial; then progression (reps to
+move up, weight to add), lb/kg, Other training, Split, Rest timer, Your log (Import, Export, Export for AI, View log;
+Copy log and Copy for AI were dropped because the share sheet already has Copy) and Backups (Earlier versions, which
+are the snapshots; "Show in Files" was dropped since the folder already shows in the Files app).
+
+**Tutorial.** After the welcome screen (and once for people who set up before it existed: `Prefs.tutorialSeen`
+is missing in their file) a full-screen, seven-page walkthrough of one workout: plan, the filled-in set, − / + and
+typing, Log set and rest, Next, "Done? Tap here to finish", the summary. Skip on every page (`TutorialView.swift`).
 
 **First launch.** With an empty log and nothing marked done, a full-screen welcome comes before Home: "Dossier",
 "Log a workout in a few taps.", a 60 pt "Get started" (Home on an empty log) and a small glass "I have a Dossier log".
-That opens `ImportFlow`, also used by Settings > Log > Import log (as a sheet): a native `PasteButton` (no paste
+That opens `ImportFlow`, also used by Settings > Your log > Import (as a sheet): a native `PasteButton` (no paste
 permission prompt) and "Choose a file" (`.fileImporter`, plain text and .md). The text is decoded (UTF-8, then
 UTF-16, then Latin 1), a BOM is dropped and line endings become `\n` (`cleanImportedText`, `normalizeImportedText`),
 then a preview card shows the workout count, date range, exercise count and the three most-done exercises
 (`summarize`). "Import" replaces the log, asking first ("Replace your log?") when it already has workouts. A log that
-already has workouts counts as onboarded, so existing users never see the welcome (`Prefs.onboarded`).
+already has workouts counts as onboarded, so existing users never see the welcome (`Prefs.onboarded`). The welcome
+says what the import is for (Dossier learns the split, exercises and weights and fills every workout in), and the
+import screen promises to keep everything it can read and say what it could not: the preview lists every line the
+parser flagged (`importIssues`), which is still imported as written, and CSV rows left out for an unreadable date.
 
 ## Design
 
@@ -157,7 +167,9 @@ Black and white only, Dark Mode only (like Apple's Fitness app). SF Pro Rounded 
   `glassEffectID` so the glass morphs (Log set into Next, Skip to into One more set, Choose a file into Import);
   a selected choice is `Glass.choice(selected:)`; every 60 pt action uses `Theme.actionHeight` and
   `Theme.radiusButton`. No `#available(iOS 26, *)` fallbacks: the deployment target is iOS 26.
-- **Native controls first**: segmented `Picker`, `TabView`, toolbar items, `toolbarTitleMenu`.
+- **The app's own controls over stock ones** where Apple's would look generic: `ChoiceBar` (glass capsules) for
+  segmented choices, `DossierToggleStyle` (white track, black knob when on) for switches, `StepperRow` for steppers.
+  System structure stays native: `TabView`, toolbar items, `toolbarTitleMenu`, sheets.
 - **Dynamic Type**: text styles with `.fontDesign(.rounded)`; the only fixed sizes are the giant numbers (weight
   and reps, the timer, the 1RM readout), all `@ScaledMetric`.
 - **Grid**: 20 pt margins (32 pt on regular width), 24 between sections, 12 within a group, 44 pt minimum tap targets.
@@ -241,7 +253,7 @@ The remaining cost is the parser; a log tap is about 2.5 frames, the rest of a t
 
 ## Import, dates, units, accessibility
 
-- **Import.** The welcome screen's "Import my history" and Settings > Log > Import log take a Dossier log or a Strong / Hevy CSV export (a `.csv` file or pasted text). CSV columns are found by header name; warm-up sets are dropped; the preview says where it came from and how many rows were skipped, and the units preference follows the CSV. Equipment moves into the name ("Bench Press (Barbell)" becomes "Barbell Bench Press"), so barbell, dumbbell and machine variants stay separate exercises.
+- **Import.** The welcome screen's "Import my history" and Settings > Your log > Import take a Dossier log or a Strong / Hevy CSV export (a `.csv` file or pasted text). CSV columns are found by header name; warm-up sets are dropped; the preview says where it came from and how many rows were skipped, and the units preference follows the CSV. Equipment moves into the name ("Bench Press (Barbell)" becomes "Barbell Bench Press"), so barbell, dumbbell and machine variants stay separate exercises.
 - **Dates.** New entries are written with the year (`12/2/26`). Older year-less entries still work: their year is inferred from the written years around them and from today.
 - **Units.** lb or kg. With kg and no custom setting, the step and the progression increment are 2.5.
 - **Accessibility.** Each set row reads as one sentence ("Set 1, 290 lb for 4 reps, best set"); the weight and reps tiles are adjustable (swipe up or down); the steppers say "Increase weight" and so on; the finish summary, the finished card and the goal card each read as one element.
@@ -251,8 +263,8 @@ The remaining cost is the parser; a log tap is about 2.5 frames, the rest of a t
 
 Three layers, so a log is never lost:
 
-1. **Files.** The log is `Dossier log.txt` in the app's Documents folder, shown in the Files app under On My iPhone > Dossier (Settings > Backup > Show in Files). Earlier builds kept it in Application Support; it is copied over once at launch, never overwriting.
-2. **Snapshots** in Documents/Backups (`DossierStore/Backups.swift`, tested): the first change of each day saves the log as the day started (last 30 days kept), and an import, a restore or an iCloud copy always saves the current log first (last 10 kept). Settings > Backup > Snapshots lists them and puts one back. Both folders are in the device's normal iCloud backup.
+1. **Files.** The log is `Dossier log.txt` in the app's Documents folder, shown in the Files app under On My iPhone > Dossier (Settings > Backups explains where). Earlier builds kept it in Application Support; it is copied over once at launch, never overwriting.
+2. **Snapshots** in Documents/Backups (`DossierStore/Backups.swift`, tested): the first change of each day saves the log as the day started (last 30 days kept), and an import, a restore or an iCloud copy always saves the current log first (last 10 kept). Settings > Backups > Earlier versions lists them and puts one back. Both folders are in the device's normal iCloud backup.
 3. **iCloud Drive** (`CloudSync.swift`): when the app has the iCloud capability, the log is mirrored to the app's iCloud container after every save. On launch and on return to the foreground the newer copy wins; the other is saved as a snapshot first, and iCloud conflict versions are saved as snapshots too. A new phone with the same Apple Account gets the log back from the welcome screen without doing anything. Without the capability this stays off (Settings shows "iCloud Drive: Off") and layers 1 and 2 still work.
 
 To turn on iCloud Drive (on the Mac, once): Xcode > DossierTap target > Signing & Capabilities > + Capability > iCloud > tick iCloud Documents > add a container (e.g. `iCloud.com.yourname.dossier`). Then add it to `project.yml` so `xcodegen generate` keeps it:
