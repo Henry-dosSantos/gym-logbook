@@ -10,6 +10,8 @@ enum Theme {
     /// Apple's Dark Mode systemGreen. The deliberate single exception to black and white: it appears only in the
     /// finish reward (ring, check, new-best arrows) and the small check on Home's finished card.
     static let reward = Color(red: 48 / 255, green: 209 / 255, blue: 88 / 255)
+    /// The rest timer's orange (the Clock app's), the second exception: only on the rest ring and its Live Activity.
+    static let timer = LivePalette.timer
     /// Grouped tiles behind the numbers (#1C1C1E in Dark Mode).
     static let tile = Color(uiColor: .secondarySystemBackground)
 
@@ -187,4 +189,43 @@ struct FluidButtonStyle: ButtonStyle {
 
 extension ButtonStyle where Self == FluidButtonStyle {
     static var fluid: FluidButtonStyle { FluidButtonStyle() }
+}
+
+// MARK: - Switch
+
+/// The app's own switch, in place of the system one (which, tinted with the text colour, turned into a white pill
+/// with a white knob in Dark Mode). On: a solid track in the text colour with a knob in the background colour, so
+/// the knob always shows. Off: a grey track with a white knob. The whole row toggles, and the knob springs across.
+struct DossierToggleStyle: ToggleStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        Button {
+            withAnimation(reduceMotion ? nil : .spring(duration: 0.3, bounce: 0.25)) { configuration.isOn.toggle() }
+        } label: {
+            HStack {
+                configuration.label
+                    .foregroundStyle(Theme.text)
+                Spacer(minLength: 12)
+                ZStack(alignment: configuration.isOn ? .trailing : .leading) {
+                    Capsule()
+                        .fill(configuration.isOn ? Theme.text : Color(uiColor: .systemGray4))
+                    Circle()
+                        .fill(configuration.isOn ? Theme.background : Color.white)
+                        .padding(3)
+                }
+                .frame(width: 52, height: 32)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .sensoryFeedback(.selection, trigger: configuration.isOn)
+        .accessibilityRepresentation {
+            Toggle(isOn: configuration.$isOn) { configuration.label }
+        }
+    }
+}
+
+extension ToggleStyle where Self == DossierToggleStyle {
+    static var dossier: DossierToggleStyle { DossierToggleStyle() }
 }

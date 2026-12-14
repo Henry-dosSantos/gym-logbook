@@ -9,7 +9,7 @@ struct RepsUpIntent: LiveActivityIntent {
     init() {}
     func perform() async throws -> some IntentResult {
         #if !LIVE_EXTENSION
-        await LiveWorkoutController.run { $0.repsUp() }
+        await LiveWorkoutController.run(saves: false) { $0.repsUp() }
         #endif
         return .result()
     }
@@ -20,7 +20,7 @@ struct RepsDownIntent: LiveActivityIntent {
     init() {}
     func perform() async throws -> some IntentResult {
         #if !LIVE_EXTENSION
-        await LiveWorkoutController.run { $0.repsDown() }
+        await LiveWorkoutController.run(saves: false) { $0.repsDown() }
         #endif
         return .result()
     }
@@ -54,6 +54,17 @@ struct PreviousExerciseIntent: LiveActivityIntent {
     func perform() async throws -> some IntentResult {
         #if !LIVE_EXTENSION
         await LiveWorkoutController.run { $0.goPrevious() }
+        #endif
+        return .result()
+    }
+}
+
+struct AddRestIntent: LiveActivityIntent {
+    static var title: LocalizedStringResource = "Add 30 seconds of rest"
+    init() {}
+    func perform() async throws -> some IntentResult {
+        #if !LIVE_EXTENSION
+        await LiveWorkoutController.run(saves: false) { $0.addRest(30) }
         #endif
         return .result()
     }

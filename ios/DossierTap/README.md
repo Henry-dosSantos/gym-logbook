@@ -276,14 +276,36 @@ required-reason entries.
 
 ## Lock screen
 
-A Live Activity (`Sources/Live/`, `LiveWidget/`) lets you log a workout without opening the app: exercise and set,
-the weight, reps with - and +, previous / next exercise, and a white **Log set**. While resting it shows a slim
-countdown that ticks on its own. It also shows in the Dynamic Island. It starts with the workout (or when the app
-opens mid-workout) and ends on Finish.
+A Live Activity (`Sources/Live/`, `LiveWidget/`) lets you log a workout without opening the app. It is laid out like
+the system Now Playing card: a tile (dumbbell, or a green check just after a set) with the exercise and "Set 2 of 3"
+("Set 4 · extra" past the plan) and the weight; while resting, a thin line in the Clock app's orange (#FF9F0A,
+Dark Mode systemOrange) with time elapsed and time left, and **+30**; when the rest runs out, a green "Rest done";
+then one row of glyphs: previous exercise, − reps +, a white round **Log set**, next exercise. The background is a
+translucent tint over the system blur. It also shows in the Dynamic Island, and ends on Finish.
 
 - The buttons are `LiveActivityIntent`s (`Sources/Live/Shared/WorkoutIntents.swift`). They run in the **app's**
   process against `AppModel.shared`; the extension target is built with `LIVE_EXTENSION`, where they are stubs.
-- `LiveWorkoutController` watches the model (`objectWillChange`, debounced 0.2 s) and updates the activity.
-- Two targets now: `DossierTap` and the embedded `DossierTapLive` (widget extension). Set the signing team on both;
-  the app needs no extra capability (`NSSupportsLiveActivities` is set), and the extension's bundle id must start with
-  the app's. Not yet built against the iOS SDK, like the rest of the app.
+- `LiveWorkoutController.run` updates the activity straight after the change and writes the log after that (reps
+  and rest changes skip the write). It also watches the model (`objectWillChange`, debounced 80 ms).
+- "Rest done" with the app asleep: the activity's `staleDate` is the rest's end, and a stale activity draws the check.
+- Limits of the platform: a Live Activity cannot animate on its own, so a long exercise name shrinks and then
+  truncates instead of scrolling; and taps on the lock screen do not reset Auto-Lock (the app cannot keep the screen
+  on there; `isIdleTimerDisabled` only works while the app is open).
+- The rest notification (`RestNotifications.observe`) follows `restEnds` through Combine, so a rest started or
+  stretched from the lock screen is covered; Settings > Rest timer > Notify when rest ends turns it off.
+
+## Widgets and shortcuts
+
+- **Workout** widget (small, medium, large, Lock Screen rectangular and inline): the next day and its plan with
+  starting weights, or today's progress mid-workout, or "Done today"; the week as seven dots. Tapping starts or
+  resumes the workout.
+- **This week** widget (small, Lock Screen circular and rectangular): workouts this week, streak, the week's dots.
+  Opens History.
+- The app writes `WidgetSnapshot` (`Sources/Live/Shared/`) to the App Group `group.com.henrydossantos.dossier.tap`
+  a second after changes (`WidgetPublisher`) and reloads the widgets. Both targets carry the App Group entitlement
+  (project.yml). Without it the widgets say "Open Dossier once to fill this in."
+- Home Screen quick actions (long press on the icon): Start workout, History, Progress (static items in Info.plist,
+  handled by `AppRoute`). The same three are App Shortcuts in the Shortcuts app, from where each can be added to
+  the Home Screen as its own icon. Links are `dossier://start|today|history|progress`.
+- Two targets: `DossierTap` and the embedded `DossierTapLive` (widget extension). Set the signing team on both; the
+  extension's bundle id must start with the app's.

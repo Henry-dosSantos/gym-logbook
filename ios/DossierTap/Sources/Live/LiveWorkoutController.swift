@@ -15,24 +15,31 @@ final class LiveWorkoutController {
     private var lastLoggedAt: Date?
     private var flash = false
     private var flashTask: Task<Void, Never>?
+    /// The end of the last rest the activity showed, so it can say "Rest done" once it has passed.
+    private var lastRestEnd: Date?
 
-    /// Called by the intents: do the change on the model, save it, and refresh the activity at once.
-    static func run(_ action: @MainActor (AppModel) -> Void) async {
+    /// Called by the intents: do the change on the model and refresh the activity at once, before anything else, so
+    /// a tap on the lock screen shows up as fast as the system allows. The log is written after the update, and only
+    /// for changes that touch it (reps and the rest timer live in memory, not in the log).
+    static func run(saves: Bool = true, _ action: @MainActor (AppModel) -> Void) async {
         let model = AppModel.shared
         await shared.attach(model)
         action(model)
-        model.saveNow()
         await shared.sync()
+        if saves { model.saveNow() }
     }
 
     /// Idempotent: starts watching `model` (and adopts an activity left from an earlier launch).
     func attach(_ model: AppModel) async {
         guard self.model !== model else { return }
         self.model = model
+        // An intent can launch the app in the background with no window, so the rest notification is hooked up
+        // here as well as in the app's scene.
+        RestNotifications.observe(model)
         lastLoggedAt = model.lastSetAt
         activity = Activity<WorkoutActivityAttributes>.activities.first
         cancellable = model.objectWillChange
-            .debounce(for: .milliseconds(200), scheduler: DispatchQueue.main)
+            .debounce(for: .milliseconds(80), scheduler: DispatchQueue.main)
             .sink { [weak self] _ in
                 Task { @MainActor in await self?.sync() }
             }
@@ -58,9 +65,21 @@ final class LiveWorkoutController {
             }
         }
         state.justLogged = flash
+        if let end = state.restEnd {
+            lastRestEnd = end
+        } else if let end = lastRestEnd {
+            let since = Date.now.timeIntervalSince(end)
+            if since >= -1 && since < 120 {
+                state.restDone = true
+            } else {
+                lastRestEnd = nil
+            }
+        }
         guard state != lastSent else { return }
         lastSent = state
-        let content = ActivityContent(state: state, staleDate: nil)
+        // The activity turns stale when the rest ends, which redraws it with the green check even though the app is
+        // asleep by then.
+        let content = ActivityContent(state: state, staleDate: state.restEnd)
         if let activity {
             await activity.update(content)
         } else if ActivityAuthorizationInfo().areActivitiesEnabled {
@@ -75,6 +94,7 @@ final class LiveWorkoutController {
         flashTask?.cancel()
         flash = false
         lastSent = nil
+        lastRestEnd = nil
         for running in Activity<WorkoutActivityAttributes>.activities {
             await running.end(nil, dismissalPolicy: .immediate)
         }

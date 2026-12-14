@@ -42,7 +42,7 @@ struct RestRing: View {
             Circle().stroke(track, lineWidth: lineWidth)
             Circle()
                 .trim(from: 0, to: fraction)
-                .stroke(Theme.text, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+                .stroke(Theme.timer, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
                 .rotationEffect(.degrees(-90))
         }
         .frame(width: size, height: size)

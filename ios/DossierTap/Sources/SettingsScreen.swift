@@ -272,7 +272,16 @@ extension SettingsScreen {
                     withAnimation(Theme.spring) { model.setRestTimer(on) }
                 }
             ))
+            .toggleStyle(.dossier)
             if model.prefs.restTimer {
+                Toggle("Notify when rest ends", isOn: Binding(
+                    get: { model.prefs.restNotify },
+                    set: { on in
+                        if on { RestNotifications.requestPermission() }
+                        model.setRestNotify(on)
+                    }
+                ))
+                .toggleStyle(.dossier)
                 Picker("Rest", selection: Binding(
                     get: { model.prefs.restSeconds },
                     set: { model.setRestSeconds($0) }
