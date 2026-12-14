@@ -157,6 +157,13 @@ public struct TodayExercise: Equatable, Sendable {
     public let key: String
     public let name: String
     public let sets: [SetInput]
+    /// The exercise's own notes (bracketed on its lines), joined with "; ". Nil when there are none.
+    public var note: String? = nil
+    /// One per set, the note written on it; empty when no set has one.
+    public var setNotes: [String?] = []
+
+    /// The note on set `index`, if any.
+    public func setNote(_ index: Int) -> String? { setNotes.indices.contains(index) ? setNotes[index] : nil }
 }
 
 public struct TodayState: Equatable, Sendable {
@@ -198,22 +205,11 @@ public func todayState(_ doc: Doc, _ settings: Settings, _ now: Date, calendar: 
     guard let entry = todayEntry(doc, now, calendar: calendar) else {
         return TodayState(started: false, day: nil, date: "\(month)/\(day)", exercises: [])
     }
-    var order: [String] = []
-    var names: [String: String] = [:]
-    var sets: [String: [SetInput]] = [:]
-    for line in countingLines(entry) {
-        let key = exerciseKey(line.name!, settings.aliases)
-        if names[key] == nil {
-            order.append(key)
-            names[key] = line.name!
-        }
-        sets[key, default: []] += (line.sets ?? []).compactMap(SetInput.init)
-    }
     return TodayState(
         started: true,
         day: entry.dayRaw,
         date: "\(entry.month)/\(entry.day)",
-        exercises: order.map { TodayExercise(key: $0, name: names[$0]!, sets: sets[$0]!) }
+        exercises: exercisesOf(entry, settings)
     )
 }
 

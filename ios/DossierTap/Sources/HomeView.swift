@@ -442,6 +442,10 @@ private struct FinishedCard: View {
     let part: Part
     /// The card is at least this tall, so it fills the screen.
     let minHeight: CGFloat
+    /// The exercise held down: its row shows a trash button instead of the set count.
+    @State private var revealed: String?
+    /// The exercise whose trash button was tapped, waiting for "Yes".
+    @State private var deleting: ExerciseRef?
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.group) {
@@ -459,6 +463,23 @@ private struct FinishedCard: View {
         // One element: "Push, done. 5 exercises, 17 sets. Bench 4 sets. ..." The list card keeps its rows.
         .accessibilityElement(children: part == .list ? .contain : .ignore)
         .accessibilityLabel(part == .list ? "" : summaryLabel)
+        // The card is one element when it holds the list, so deleting is offered as its actions.
+        .accessibilityActions {
+            if part == .all {
+                ForEach(model.today.exercises, id: \.key) { ex in
+                    Button("Delete \(ex.name)") { deleting = ExerciseRef(name: ex.name, sets: ex.sets.count) }
+                }
+            }
+        }
+        .sheet(item: $deleting) { ref in
+            DeleteExerciseSheet(name: ref.name, sets: ref.sets) {
+                withAnimation(Theme.spring) {
+                    model.deleteExercise(ref.name)
+                    revealed = nil
+                }
+            }
+        }
+        .sensoryFeedback(.impact(weight: .medium), trigger: revealed) { _, new in new != nil }
     }
 
     @ViewBuilder
@@ -486,16 +507,37 @@ private struct FinishedCard: View {
 
     @ViewBuilder
     private var exercises: some View {
+        // Hold a row to show its trash button; tap the row again (or another) to hide it.
         ForEach(model.today.exercises, id: \.key) { ex in
-            HStack(alignment: .firstTextBaseline) {
+            HStack(alignment: .center) {
                 Text(ex.name).font(.body.weight(.semibold))
                 Spacer(minLength: 8)
-                Text(Format.setCount(ex.sets.count))
-                    .font(.body)
-                    .monospacedDigit()
-                    .lineLimit(1)
+                if revealed == ex.key {
+                    Button {
+                        deleting = ExerciseRef(name: ex.name, sets: ex.sets.count)
+                    } label: {
+                        Image(systemName: "trash")
+                            .foregroundStyle(.red)
+                    }
+                    .buttonStyle(GlassCircleStyle())
+                    .accessibilityLabel("Delete \(ex.name)")
+                    .transition(.scale.combined(with: .opacity))
+                } else {
+                    Text(Format.setCount(ex.sets.count))
+                        .font(.body)
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .transition(.opacity)
+                }
             }
             .frame(minHeight: Theme.tap)
+            .contentShape(Rectangle())
+            .onTapGesture {
+                if revealed != nil { withAnimation(Theme.spring) { revealed = nil } }
+            }
+            .onLongPressGesture(minimumDuration: 0.4) {
+                withAnimation(Theme.spring) { revealed = ex.key }
+            }
             .accessibilityElement(children: .combine)
         }
     }

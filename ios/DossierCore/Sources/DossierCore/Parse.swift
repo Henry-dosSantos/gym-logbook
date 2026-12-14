@@ -454,3 +454,98 @@ public func parseDoc(_ text: String) -> Doc {
 
     return Doc(text: text, lines: lines, entries: entries, year: year, flags: flags)
 }
+
+// MARK: - Notes in exercise lines
+
+/// The notes written in brackets on an exercise line. The parser already ignores bracketed text on an exercise
+/// line, so notes never change the name or the sets: `Bench (felt heavy)-290-3 (paused)/270-5/` is Bench, two
+/// sets, with "felt heavy" on the exercise and "paused" on set 1.
+public struct LineNotes: Equatable, Sendable {
+    /// Brackets in the name, or standing on their own between or after the sets.
+    public var exercise: [String] = []
+    /// One per entry of `Line.sets`, in order: the brackets written inside that set, joined with "; ".
+    public var sets: [String?] = []
+
+    public init(exercise: [String] = [], sets: [String?] = []) {
+        self.exercise = exercise
+        self.sets = sets
+    }
+}
+
+/// The notes on an exercise line, read the same way `findExercise` and `parseSets` read its name and sets, so
+/// `sets` lines up with `Line.sets`. Nil when the line is not an exercise.
+public func lineNotes(_ raw: String) -> LineNotes? {
+    let trimmed = normalizeDashes(raw).jsTrimEnd()
+    var found: [String] = []
+    var p = trimmed
+    if trimmed.utf16.contains(0x28) {
+        p = P.paren.replace(trimmed, all: true) { m in
+            let whole = m[0] ?? "()"
+            found.append(whole.jsSlice(1, -1).jsTrim())
+            return mark
+        }
+    }
+    if p.hasSuffixUnit(0x3A) { p = p.jsSlice(0, -1) + "/" }
+    var next = 0
+    /// The notes of the marks in `s`, in order.
+    func take(_ s: String) -> [String] {
+        let n = s.utf16.filter { $0 == markUnit }.count
+        defer { next += n }
+        return Array(found[min(next, found.count)..<min(next + n, found.count)])
+    }
+
+    var notes = LineNotes()
+    let stripped = removingMarks(p).jsTrim()
+    var setsPart: String
+    if mightBeNameless(stripped), P.nameless.test(stripped) {
+        setsPart = p
+    } else {
+        let units = Array(p.utf16)
+        var cut: Int?
+        for i in stride(from: 1, to: units.count, by: 1) {
+            if units[i] != dash && units[i] != markUnit { continue }
+            let name = removingMarks(String(decoding: units[0..<i], as: UTF16.self)).jsTrim()
+            if name.isEmpty { continue }
+            if startsLikeSet(String(decoding: units[(i + 1)...], as: UTF16.self)) {
+                cut = i
+                break
+            }
+        }
+        guard let cut else { return nil }
+        notes.exercise += take(String(decoding: units[0...cut], as: UTF16.self))
+        setsPart = String(decoding: units[(cut + 1)...], as: UTF16.self)
+    }
+
+    let parsed = parseSets(removingMarks(setsPart))
+    let shorthand = parsed.shorthand != nil
+    for seg in setsPart.jsSplit("/") {
+        let own = take(seg)
+        let body = removingMarks(seg).jsTrim()
+        if body.isEmpty || body == "-" || shorthand {
+            notes.exercise += own
+        } else {
+            notes.sets.append(own.isEmpty ? nil : own.joined(separator: "; "))
+        }
+    }
+    notes.exercise = notes.exercise.filter { !$0.isEmpty }
+    // Keep the two lists in step with what the parser made of the sets, whatever happened above.
+    if notes.sets.count != parsed.sets.count {
+        notes.exercise += notes.sets.compactMap { $0 }
+        notes.sets = Array(repeating: nil, count: parsed.sets.count)
+    }
+    return notes
+}
+
+/// Text safe to write inside brackets on a line: one line, no brackets or slashes, single spaces.
+public func cleanNote(_ raw: String) -> String {
+    var s = ""
+    for ch in raw {
+        switch ch {
+        case "(": s.append("[")
+        case ")": s.append("]")
+        case "/": s.append(" ")
+        default: s.append(ch.isNewline ? " " : ch)
+        }
+    }
+    return s.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+}
