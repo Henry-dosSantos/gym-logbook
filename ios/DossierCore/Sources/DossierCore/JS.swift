@@ -221,7 +221,7 @@ func jsRound(_ d: Double) -> Double { (d + 0.5).rounded(.down) }
 
 /// A sort that keeps equal elements in their original order, like Array.prototype.sort.
 extension Array {
-    func stableSorted(by areInIncreasingOrder: (Element, Element) -> Bool) -> [Element] {
+    public func stableSorted(by areInIncreasingOrder: (Element, Element) -> Bool) -> [Element] {
         enumerated()
             .sorted { a, b in
                 if areInIncreasingOrder(a.element, b.element) { return true }

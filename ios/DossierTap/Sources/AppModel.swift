@@ -625,6 +625,37 @@ final class AppModel: ObservableObject {
         refreshAll()
     }
 
+    /// Makes `others` the same exercise as `primary` without rewriting the log: they become one alias group, so
+    /// their history, chart and suggestions are shared, and ungrouping later gives each its own history back. A
+    /// rule, goal or apartment flag of a grouped exercise moves to the primary when the primary has none.
+    func groupExercises(primary: String, others: [String]) {
+        let primaryKey = key(primary)
+        var s = settings
+        for other in others {
+            let k = key(other)
+            guard k != primaryKey else { continue }
+            if let rule = s.exercises[k] {
+                if s.exercises[primaryKey] == nil { s.exercises[primaryKey] = rule }
+                s.exercises[k] = nil
+            }
+            GoalStore.shared.move(from: k, to: primaryKey)
+            if prefs.apartmentUnavailable.contains(k) {
+                setPrefs {
+                    $0.apartmentUnavailable.removeAll { $0 == k }
+                    if !$0.apartmentUnavailable.contains(primaryKey) { $0.apartmentUnavailable.append(primaryKey) }
+                }
+            }
+        }
+        planCache.removeAll()
+        updateSettings(DossierCore.groupExercises(s, primary: primary, others: others))
+    }
+
+    /// Takes one name back out of its group; it is its own exercise again, with its own history.
+    func ungroupExercise(_ member: String) {
+        planCache.removeAll()
+        updateSettings(DossierCore.ungroupExercise(settings, member))
+    }
+
     /// Changing units changes the default step (2.5 in kg, 5 in lb), so the plan and the buttons are worked out again.
     func setUnits(_ units: String) {
         guard units != prefs.units else { return }

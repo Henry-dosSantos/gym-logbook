@@ -145,7 +145,7 @@ struct DayEditor: View {
                                 Button(choice.name) { pickDay(choice.name) }
                                     .font(.subheadline.weight(.semibold))
                                     .fontDesign(.rounded)
-                                    .foregroundStyle(on ? Color.black : Theme.text)
+                                    .foregroundStyle(on ? Theme.onText : Theme.text)
                                     .padding(.horizontal, 16)
                                     .frame(minHeight: Theme.tap)
                                     .glassEffect(.choice(selected: on), in: Capsule())
