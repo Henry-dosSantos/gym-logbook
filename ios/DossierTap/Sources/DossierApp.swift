@@ -2,7 +2,9 @@ import SwiftUI
 
 @main
 struct DossierApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var model = AppModel.shared
+    @StateObject private var route = AppRoute.shared
     @Environment(\.scenePhase) private var scenePhase
 
     private var scheme: ColorScheme? {
@@ -17,14 +19,25 @@ struct DossierApp: App {
         WindowGroup {
             RootView()
                 .environmentObject(model)
+                .environmentObject(route)
                 .tint(Theme.text)
                 // Dark by default, like Apple's Fitness app; Light or the system setting in Settings > Appearance.
                 .preferredColorScheme(scheme)
-                .task { await LiveWorkoutController.shared.attach(model) }
+                // Widgets link in with dossier:// (see AppRoute).
+                .onOpenURL { route.open($0) }
+                .task {
+                    // The rest's end as a local notification, so it still buzzes with the screen off.
+                    RestNotifications.observe(model)
+                    WidgetPublisher.shared.attach(model)
+                    await LiveWorkoutController.shared.attach(model)
+                }
         }
         .onChange(of: scenePhase) { _, phase in
             // Write the log out as soon as the app leaves the foreground; pick up a new day on return.
-            if phase != .active { model.saveNow() }
+            if phase != .active {
+                model.saveNow()
+                WidgetPublisher.shared.publish(model)
+            }
             if phase == .active { model.wake() }
         }
     }
@@ -32,6 +45,7 @@ struct DossierApp: App {
 
 struct RootView: View {
     @EnvironmentObject private var model: AppModel
+    @EnvironmentObject private var route: AppRoute
     @State private var showIntro = true
     @State private var showSummary = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -42,14 +56,14 @@ struct RootView: View {
                 WelcomeView()
                     .transition(.opacity)
             } else {
-                TabView {
-                    Tab("Today", systemImage: "figure.strengthtraining.traditional") {
+                TabView(selection: $route.tab) {
+                    Tab("Today", systemImage: "figure.strengthtraining.traditional", value: AppTab.today) {
                         today
                     }
-                    Tab("History", systemImage: "calendar") {
+                    Tab("History", systemImage: "calendar", value: AppTab.history) {
                         HistoryScreen()
                     }
-                    Tab("Progress", systemImage: "chart.line.uptrend.xyaxis") {
+                    Tab("Progress", systemImage: "chart.line.uptrend.xyaxis", value: AppTab.progress) {
                         ProgressScreen()
                     }
                 }
@@ -65,14 +79,6 @@ struct RootView: View {
             }
         }
         .animation(Theme.spring, value: model.showWelcome)
-        // The rest's end as a local notification, so it still buzzes with the screen off.
-        .onChange(of: model.restEnds) { _, end in
-            if let end, end.timeIntervalSinceNow > 1 {
-                RestNotifications.schedule(at: end, body: "Rest done \u{00B7} " + (model.restNextText ?? "next set"))
-            } else {
-                RestNotifications.cancel()
-            }
-        }
         .fullScreenCover(isPresented: Binding(
             get: { model.showTutorial && !showIntro },
             set: { if !$0 { model.finishTutorial() } }

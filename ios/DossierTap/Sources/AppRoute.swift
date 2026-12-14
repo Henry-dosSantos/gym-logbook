@@ -1,0 +1,134 @@
+import AppIntents
+import SwiftUI
+import UIKit
+
+/// The app's three tabs, as the tab bar, widgets, quick actions and Shortcuts name them.
+enum AppTab: String, Hashable {
+    case today, history, progress
+}
+
+/// Where the app should be: the selected tab, set by the tab bar and by everything that opens the app at a place
+/// (a widget's `dossier://` link, a quick action on the Home Screen icon, a Shortcut).
+@MainActor
+final class AppRoute: ObservableObject {
+    static let shared = AppRoute()
+
+    @Published var tab: AppTab = .today
+
+    /// `dossier://today`, `dossier://start`, `dossier://history`, `dossier://progress`. Unknown links are ignored.
+    func open(_ url: URL) {
+        guard url.scheme == "dossier" else { return }
+        switch url.host() ?? "" {
+        case "start": startWorkout()
+        case "today": tab = .today
+        case "history": tab = .history
+        case "progress": tab = .progress
+        default: break
+        }
+    }
+
+    /// Today, in the workout: back into it when one is going, otherwise start the day Home suggests. After Finish
+    /// it only shows Today (Home has Keep going).
+    func startWorkout() {
+        tab = .today
+        let model = AppModel.shared
+        guard model.prefs.onboarded else { return }
+        if model.today.started {
+            if !model.workoutFinished { withAnimation(Theme.spring) { model.atHome = false } }
+        } else if let day = model.selectedChoice {
+            withAnimation(Theme.spring) { model.start(day.name) }
+        }
+    }
+
+    /// A Home Screen quick action (long press on the icon); its type is the link's host ("start", "history", ...).
+    func perform(_ item: UIApplicationShortcutItem) {
+        if let url = URL(string: "dossier://" + item.type) { open(url) }
+    }
+}
+
+// MARK: - Home Screen quick actions
+
+/// Hands quick actions to `AppRoute`, both on a cold launch and when the app was already running. The items are
+/// static, in Info.plist (project.yml), so they show before the app is first opened.
+final class AppDelegate: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication, configurationForConnecting session: UISceneSession,
+                     options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+        if let item = options.shortcutItem {
+            // Wait for the model and views to exist before moving.
+            Task { @MainActor in AppRoute.shared.perform(item) }
+        }
+        let config = UISceneConfiguration(name: nil, sessionRole: session.role)
+        config.delegateClass = QuickActionSceneDelegate.self
+        return config
+    }
+}
+
+final class QuickActionSceneDelegate: NSObject, UIWindowSceneDelegate {
+    func windowScene(_ windowScene: UIWindowScene, performActionFor shortcutItem: UIApplicationShortcutItem,
+                     completionHandler: @escaping (Bool) -> Void) {
+        Task { @MainActor in
+            AppRoute.shared.perform(shortcutItem)
+            completionHandler(true)
+        }
+    }
+}
+
+// MARK: - Shortcuts app (and Siri, Spotlight, the Action button)
+
+struct StartWorkoutIntent: AppIntent {
+    static var title: LocalizedStringResource = "Start workout"
+    static var description = IntentDescription("Opens Dossier on today's workout, starting the suggested day.")
+    static var openAppWhenRun = true
+    init() {}
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        AppRoute.shared.startWorkout()
+        return .result()
+    }
+}
+
+struct OpenHistoryIntent: AppIntent {
+    static var title: LocalizedStringResource = "Open history"
+    static var description = IntentDescription("Opens Dossier on the workout calendar.")
+    static var openAppWhenRun = true
+    init() {}
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        AppRoute.shared.tab = .history
+        return .result()
+    }
+}
+
+struct OpenProgressIntent: AppIntent {
+    static var title: LocalizedStringResource = "Open progress"
+    static var description = IntentDescription("Opens Dossier on your progress charts.")
+    static var openAppWhenRun = true
+    init() {}
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        AppRoute.shared.tab = .progress
+        return .result()
+    }
+}
+
+/// Ready-made in the Shortcuts app with no setup, so each can be added to the Home Screen as its own icon
+/// (Shortcuts > Dossier Tap > long press > Add to Home Screen).
+struct DossierShortcuts: AppShortcutsProvider {
+    static var appShortcuts: [AppShortcut] {
+        AppShortcut(intent: StartWorkoutIntent(),
+                    phrases: ["Start a workout in \(.applicationName)", "Start my \(.applicationName) workout"],
+                    shortTitle: "Start workout",
+                    systemImageName: "figure.strengthtraining.traditional")
+        AppShortcut(intent: OpenHistoryIntent(),
+                    phrases: ["Open my \(.applicationName) history"],
+                    shortTitle: "History",
+                    systemImageName: "calendar")
+        AppShortcut(intent: OpenProgressIntent(),
+                    phrases: ["Show my \(.applicationName) progress"],
+                    shortTitle: "Progress",
+                    systemImageName: "chart.line.uptrend.xyaxis")
+    }
+}

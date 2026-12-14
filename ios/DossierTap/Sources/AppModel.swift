@@ -28,6 +28,9 @@ struct Prefs: Codable, Equatable {
     /// Rest timer: on by default (it can be turned off in Settings or the workout's title menu).
     var restTimer = true
     var restSeconds = 120
+    /// A notification when the rest ends (with the rest timer on). On by default: it is how the phone buzzes with
+    /// the screen off.
+    var restNotify = true
     /// The welcome screen has been dealt with (started fresh or imported), or the log already had workouts.
     var onboarded = false
     /// Exercise keys hidden from the picker's lists (a typo, one you no longer do). Searching still finds them.
@@ -60,6 +63,7 @@ struct Prefs: Codable, Equatable {
         customSplit = try c.decodeIfPresent([String].self, forKey: .customSplit) ?? []
         restTimer = try c.decodeIfPresent(Bool.self, forKey: .restTimer) ?? true
         restSeconds = try c.decodeIfPresent(Int.self, forKey: .restSeconds) ?? 120
+        restNotify = try c.decodeIfPresent(Bool.self, forKey: .restNotify) ?? true
         onboarded = try c.decodeIfPresent(Bool.self, forKey: .onboarded) ?? false
         hiddenExercises = try c.decodeIfPresent([String].self, forKey: .hiddenExercises) ?? []
         appearance = try c.decodeIfPresent(String.self, forKey: .appearance) ?? "dark"
@@ -68,7 +72,7 @@ struct Prefs: Codable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case finished, units, effort, lightPromptDismissed, sportName, sportDays, sportEffort, apartmentDate, apartmentUnavailable
-        case split, customSplit, restTimer, restSeconds, onboarded, hiddenExercises, appearance, tutorialSeen
+        case split, customSplit, restTimer, restSeconds, restNotify, onboarded, hiddenExercises, appearance, tutorialSeen
     }
 
     private enum LegacyKeys: String, CodingKey {
@@ -424,6 +428,8 @@ final class AppModel: ObservableObject {
     }
 
     func setRestSeconds(_ seconds: Int) { setPrefs { $0.restSeconds = seconds } }
+
+    func setRestNotify(_ on: Bool) { setPrefs { $0.restNotify = on } }
 
     /// "Get started": the welcome screen is done and Home opens on an empty log.
     func completeOnboarding() { setPrefs { $0.onboarded = true } }

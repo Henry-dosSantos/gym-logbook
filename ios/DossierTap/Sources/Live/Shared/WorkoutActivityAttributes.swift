@@ -21,6 +21,9 @@ struct WorkoutActivityAttributes: ActivityAttributes {
         var setsLogged: Int
         /// True for a moment after a set is logged, to show the check.
         var justLogged: Bool
+        /// The rest has just run out (it ran out within the last two minutes and no new one started): the green check.
+        /// A rest that runs out while the app sleeps shows the same check through the activity going stale.
+        var restDone: Bool = false
     }
 
     /// The day, e.g. "Push". Fixed when the activity starts.

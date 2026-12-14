@@ -275,6 +275,14 @@ extension SettingsScreen {
             ))
             .toggleStyle(.dossier)
             if model.prefs.restTimer {
+                Toggle("Notify when rest ends", isOn: Binding(
+                    get: { model.prefs.restNotify },
+                    set: { on in
+                        if on { RestNotifications.requestPermission() }
+                        model.setRestNotify(on)
+                    }
+                ))
+                .toggleStyle(.dossier)
                 Divider()
                 StepperRow(title: "Rest between sets", value: RestFormat.clock(seconds),
                            canDecrease: index > 0, canIncrease: index < choices.count - 1,

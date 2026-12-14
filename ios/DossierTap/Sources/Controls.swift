@@ -8,9 +8,11 @@ import SwiftUI
 /// A switch in the app's style. On: a solid white track with a black knob, so it never reads as "all white" the way
 /// the stock switch does when tinted the text colour. Off: a dark track with a grey knob.
 struct DossierToggleStyle: ToggleStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     func makeBody(configuration: Configuration) -> some View {
         Button {
-            withAnimation(Theme.snappy) { configuration.isOn.toggle() }
+            withAnimation(reduceMotion ? nil : Theme.snappy) { configuration.isOn.toggle() }
         } label: {
             HStack(spacing: Theme.group) {
                 configuration.label
