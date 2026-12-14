@@ -50,8 +50,22 @@ card and a glass "Keep going".
 - Home (top left) leaves the workout without finishing it; Home then says "In progress" with Back to workout.
   After Finish its title reads "Completed".
 - Suggested names read in title case (`properName`, "DB Row", "Bench Press"); the key is unchanged.
-- **History** tab: a month calendar of past workouts (filled days); tap one to see every exercise and set, tap a
-  set to fix it (`workoutDays`, `editSet(entry:)`).
+- **History** tab (`HistoryScreen.swift`): a month calendar from the first logged month to two years ahead (chevrons,
+  a sideways swipe, Today in the toolbar). Filled day: a workout; ring: planned; dashed ring: suggested; dot: today.
+  Every day can be tapped. A workout shows every exercise and set (tap a set to fix it, `editSet(entry:)`) and, on a
+  past day, Add exercise. A past day with nothing reads "Nothing logged." with Add workout, to fill in a missed day
+  (`insertWorkout` writes it where it belongs by date, with its year). Today with nothing reads "Nothing yet today.";
+  a coming day reads "Nothing planned." with Plan workout.
+- **Plans** (`DayEditor.swift`, `PlanStore.swift`, `plans.json`): a day type, exercises in order (Move up / down /
+  Remove in each card's menu), and sets (tap to change, Add set). An added exercise starts with the sets the
+  workout screen would offer; picking a usual day type on an empty plan fills that day's whole workout. Plans live
+  apart from the log, so a plan never counts as a workout; past plans drop off on launch. Today's plan steers Home
+  (its day first, its exercises on the plan card) and the workout (planned order, sets and set count).
+- **Suggestions** (`trainingPattern`, `suggestedDays`, `suggestedWorkout` in `Plans.swift`): once the last eight
+  weeks show a rhythm (4+ workouts over 3+ weeks; a weekday trained in at least half the weeks), coming training
+  days get a dashed ring and a suggested workout: Plan it saves it as is, Edit changes it first. Each training
+  weekday keeps its own day type when it has one (Push on Mondays); otherwise day types rotate from the last
+  workout, in the Split setting's order or the log's own.
 - Tap the weight to type it on the number pad (0 is bodyweight); tap the reps for a wheel.
 - Tap the `LB` label to switch to a dumbbell pair (`LB × 2`, written `60s`). Bodyweight is `BW` (written reps only).
 - Undo takes back the last set and puts it back in the boxes to fix. Tap any logged set to fix its weight or reps in

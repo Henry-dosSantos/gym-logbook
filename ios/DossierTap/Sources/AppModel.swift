@@ -241,6 +241,12 @@ final class AppModel: ObservableObject {
     /// with at the effort and apartment setting picked now.
     func plan(for day: DayChoice) -> [PlanItem] {
         if let hit = planCache[day.key] { return hit }
+        // A plan made on the calendar for today wins over the prediction.
+        if let planned = todayPlan, normalizeDay(planned.dayName).key == day.key {
+            let items = planned.exercises.map { PlanItem(name: $0.name, set: $0.sets.first) }
+            planCache[day.key] = items
+            return items
+        }
         let now = self.now
         let names = upNext(doc, settings, now, dayKey: day.key, apartment: apartment, unavailable: unavailable, limit: 50)
             .map(properName)
@@ -607,15 +613,21 @@ final class AppModel: ObservableObject {
 
     /// The next set for `name` at today's effort, remembered as the suggestion.
     private func fill(_ name: String) -> SetInput {
-        let set = prefill(doc, settings, name, today: currentSets, now, effort: todayEffort,
+        let done = currentSets
+        let set: SetInput
+        if let planned = plannedSets(name), done.count < planned.count {
+            set = planned[done.count]
+        } else {
+            set = prefill(doc, settings, name, today: done, now, effort: todayEffort,
                           apartment: apartment, units: prefs.units)
+        }
         suggested = set
         return set
     }
 
     private func snap(_ w: Double) -> Double { (w * 100).rounded() / 100 }
 
-    private func apply(_ new: String) {
+    func apply(_ new: String) {
         guard new != text else { return }
         // The first change of each day keeps the log as the day started, so any day can be gone back to.
         _ = try? backups?.snapshotBeforeFirstChangeToday(text, now)
@@ -627,7 +639,7 @@ final class AppModel: ObservableObject {
 
     /// Everything derived from the log, each value once: today, the day flags, the day choices, up next, and the
     /// values for the current exercise.
-    private func refreshAll() {
+    func refreshAll() {
         refresh()
         refreshCurrentValues(now)
     }
@@ -644,6 +656,7 @@ final class AppModel: ObservableObject {
         apartment = tags?.apartment ?? (prefs.apartmentDate == today.date)
         note = workoutNote(doc, now)
         choices = dayChoices(doc, split: splitDays)
+        if !today.started, let planned = todayPlan { choices = planFirst(choices, planned) }
         refreshNext(now)
     }
 
@@ -657,8 +670,8 @@ final class AppModel: ObservableObject {
     }
 
     private func nextUp(_ now: Date) -> [String] {
-        upNext(doc, settings, now, current: current, dayKey: today.started ? nil : choices.first?.key,
-               apartment: apartment, unavailable: unavailable).map(properName)
+        planOrdered(upNext(doc, settings, now, current: current, dayKey: today.started ? nil : choices.first?.key,
+                            apartment: apartment, unavailable: unavailable).map(properName), excluding: current)
     }
 
     /// After the exercise on screen changed: up next and the values for it.
@@ -676,15 +689,19 @@ final class AppModel: ObservableObject {
         }
         bodyweightOK = bodyweightPossible(doc, settings, current)
         last = lastTime(doc, settings, current, now, apartment: apartment)
-        target = targetSets(doc, settings, current, now, effort: todayEffort, apartment: apartment)
+        target = plannedSets(current)?.count
+            ?? targetSets(doc, settings, current, now, effort: todayEffort, apartment: apartment)
     }
 
     /// The exercise to show on opening: the last one touched today if it still needs sets, else the next one.
     private func pickCurrent() {
         if let latest = today.exercises.last,
-           latest.sets.count < targetSets(doc, settings, latest.name, now, effort: todayEffort, apartment: apartment) {
+           latest.sets.count < (plannedSets(latest.name)?.count
+               ?? targetSets(doc, settings, latest.name, now, effort: todayEffort, apartment: apartment)) {
             select(latest.name)
-        } else if today.started, let name = upNext(doc, settings, now, apartment: apartment, unavailable: unavailable).first {
+        } else if today.started,
+                  let name = planOrdered(upNext(doc, settings, now, apartment: apartment, unavailable: unavailable),
+                                         excluding: nil).first {
             select(name)
         } else {
             current = nil

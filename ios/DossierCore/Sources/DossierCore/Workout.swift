@@ -262,6 +262,13 @@ public struct DayChoice: Equatable, Hashable, Sendable {
     public let last: String?
     /// Exercises done that day.
     public let exerciseCount: Int
+
+    public init(key: String, name: String, last: String?, exerciseCount: Int) {
+        self.key = key
+        self.name = name
+        self.last = last
+        self.exerciseCount = exerciseCount
+    }
 }
 
 /// A way of cycling through day types.

@@ -7,6 +7,8 @@ import SwiftUI
 /// Long-press one of yours to rename it; the exercise on screen has its own Rename. A name from the catalogue or
 /// typed by hand that matches one of yours (case and spacing aside) is logged under yours.
 struct ExercisePicker: View {
+    /// When set (planning a day on the calendar), a pick goes here instead of onto the workout screen.
+    var onPick: ((String) -> Void)? = nil
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @State private var search = ""
@@ -59,7 +61,7 @@ struct ExercisePicker: View {
             header
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: Theme.section) {
-                    if let current = model.current, query.isEmpty {
+                    if onPick == nil, let current = model.current, query.isEmpty {
                         currentCard(current)
                     }
                     if let didYouMean {
@@ -278,7 +280,7 @@ struct ExercisePicker: View {
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
                 Spacer(minLength: 8)
-                if let current = model.current, model.key(current) == model.key(name) {
+                if onPick == nil, let current = model.current, model.key(current) == model.key(name) {
                     Image(systemName: "checkmark").fontWeight(.semibold)
                 }
             }
@@ -311,7 +313,11 @@ struct ExercisePicker: View {
     private func choose(_ name: String) {
         let pick = model.canonicalName(name)
         guard !pick.isEmpty else { return }
-        withAnimation(Theme.spring) { model.select(pick) }
+        if let onPick {
+            onPick(pick)
+        } else {
+            withAnimation(Theme.spring) { model.select(pick) }
+        }
         dismiss()
     }
 }
