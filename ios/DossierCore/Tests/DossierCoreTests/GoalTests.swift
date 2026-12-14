@@ -47,6 +47,14 @@ final class GoalTests: XCTestCase {
         XCTAssertEqual(progressPoints(doc, s, "pull ups", local(2026, 12, 20)), [])
     }
 
+    func testRepsPointsForBodyweight() {
+        let doc = parseDoc("12/1\nPull\nPull ups-10/9/\n\n12/8\nPull\nPull ups-12/8/\nRows-135-8/\n")
+        let pts = repsPoints(doc, s, "pull ups", local(2026, 12, 20))
+        XCTAssertEqual(pts.map(\.reps), [10, 12])
+        XCTAssertEqual(pts.map(\.dayLabel), ["Dec 1", "Dec 8"])
+        XCTAssertEqual(repsPoints(doc, s, "rows", local(2026, 12, 20)), [])
+    }
+
     func testTrendOnACleanLine() throws {
         XCTAssertEqual(try XCTUnwrap(trendPerWeek(weekly)), 5, accuracy: 0.01)
         XCTAssertNil(trendPerWeek(Array(weekly.prefix(2))))

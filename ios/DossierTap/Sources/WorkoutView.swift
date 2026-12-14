@@ -16,6 +16,10 @@ struct WorkoutView: View {
     @State private var newDay = ""
     @State private var restSheet = false
     @State private var noteSheet = false
+    @State private var showSettings = false
+    /// Finish was tapped while the exercise on screen is part-way through: asked once before finishing.
+    @State private var confirmingFinish = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The bottom buttons morph into each other: Log set into Next, Skip to into One more set, Go light out of them.
     @Namespace private var glass
     /// One Up next row, 44 pt at the default text size.
@@ -29,6 +33,8 @@ struct WorkoutView: View {
         content
             // Start the iCloud Drive mirror (once; it does nothing without the iCloud capability).
             .task { await CloudSync.shared.attach(model) }
+            // The rest timer is on by default: ask for the notification it ends with (iOS asks only once).
+            .onAppear { if model.prefs.restTimer { RestNotifications.requestPermission() } }
     }
 
     @ViewBuilder
@@ -61,27 +67,38 @@ struct WorkoutView: View {
                 ToolbarItem(placement: .topBarLeading) { restCapsule }
             }
             ToolbarItem(placement: .topBarTrailing) {
+                // Icon only, so a long day title keeps its room.
                 Button { noteSheet = true } label: {
                     Label("Note", systemImage: model.note == nil ? "square.and.pencil" : "pencil.line")
-                        .labelStyle(.titleAndIcon)
+                        .labelStyle(.iconOnly)
                 }
+                .accessibilityLabel(model.note == nil ? "Add note" : "Edit note")
             }
             // Its own glass, apart from Note, so the two never read as one control.
             ToolbarSpacer(.fixed, placement: .topBarTrailing)
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
-                    model.finish()
-                    onFinish()
+                    if finishNeedsConfirm { confirmingFinish = true } else { finish() }
                 } label: {
                     Label("Finish", systemImage: "flag.checkered")
                         .labelStyle(.titleAndIcon)
                         .fontWeight(.bold)
-                        .foregroundStyle(Color.black)
+                        .foregroundStyle(Theme.onText)
                 }
                 .buttonStyle(.glassProminent)
                 .tint(Theme.text)
                 .accessibilityLabel("Finish workout")
             }
+        }
+        .confirmationDialog(finishTitle, isPresented: $confirmingFinish, titleVisibility: .visible) {
+            Button("Finish workout") { finish() }
+            Button("Keep going", role: .cancel) {}
+        } message: {
+            Text(finishMessage)
+        }
+        .sheet(isPresented: $showSettings) {
+            SettingsScreen()
+                .environmentObject(model)
         }
         .fullScreenCover(isPresented: $picking) {
             ExercisePicker()
@@ -97,7 +114,8 @@ struct WorkoutView: View {
             Group {
                 switch target {
                 case .weight: WeightEntrySheet()
-                case .reps: WheelSheet()
+                case .weightThenLog: WeightEntrySheet(logAfter: true)
+                case .reps: RepsEntrySheet()
                 }
             }
             .environmentObject(model)
@@ -130,6 +148,7 @@ struct WorkoutView: View {
         .sensoryFeedback(.impact(weight: .light), trigger: picking) { _, new in new }
         .sensoryFeedback(.impact(weight: .light), trigger: wheel) { _, new in new != nil }
         .sensoryFeedback(.impact(weight: .light), trigger: noteSheet) { _, new in new }
+        .sensoryFeedback(.warning, trigger: confirmingFinish) { _, new in new }
         // A gentle tap when the "Tough day?" banner springs in.
         .sensoryFeedback(.impact(weight: .light), trigger: model.showLightPrompt) { _, new in new }
     }
@@ -266,11 +285,21 @@ struct WorkoutView: View {
     @ViewBuilder
     private var noteCard: some View {
         if let note = model.note {
-            Text(note)
-                .font(.body)
-                .padding(16)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Theme.tile, in: Theme.squircleSmall)
+            Button {
+                noteSheet = true
+            } label: {
+                Text(note)
+                    .font(.body)
+                    .foregroundStyle(Theme.text)
+                    .multilineTextAlignment(.leading)
+                    .padding(16)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Theme.tile, in: Theme.squircleSmall)
+                    .contentShape(Theme.squircleSmall)
+            }
+            .buttonStyle(.fluid)
+            .accessibilityLabel("Note: \(note)")
+            .accessibilityHint("Edit the note")
         }
     }
 
@@ -300,7 +329,25 @@ struct WorkoutView: View {
         return parts.joined(separator: " \u{00B7} ")
     }
 
-    /// Tap the title: effort, Apartment, rename.
+    private func finish() {
+        model.finish()
+        onFinish()
+    }
+
+    /// Asked only when it looks like a slip: nothing logged today, or the exercise on screen is part-way through.
+    private var finishNeedsConfirm: Bool {
+        model.today.setCount == 0 || (1..<max(model.target, 1)).contains(model.currentSets.count)
+    }
+
+    private var finishTitle: String { "Finish \(model.today.day ?? "workout")?" }
+
+    private var finishMessage: String {
+        if model.today.setCount == 0 { return "Nothing is logged yet today." }
+        let name = model.current ?? "This exercise"
+        return "\(name) has \(model.currentSets.count) of \(model.target) sets."
+    }
+
+    /// Tap the title: effort, Apartment, rest timer, rename, settings.
     @ViewBuilder
     private var dayMenu: some View {
         ForEach(Effort.allCases, id: \.self) { effort in
@@ -324,10 +371,23 @@ struct WorkoutView: View {
                 Text("Apartment")
             }
         }
+        Button {
+            withAnimation(Theme.spring) { model.setRestTimer(!model.prefs.restTimer) }
+            if !model.prefs.restTimer { return }
+            RestNotifications.requestPermission()
+        } label: {
+            if model.prefs.restTimer {
+                Label("Rest timer", systemImage: "checkmark")
+            } else {
+                Text("Rest timer")
+            }
+        }
         Button("Rename day", systemImage: "pencil") {
             newDay = model.today.day ?? ""
             renaming = true
         }
+        Divider()
+        Button("Settings", systemImage: "gearshape") { showSettings = true }
     }
 
     /// A small ring and the seconds left; tap for the big timer. The toolbar gives it its glass.
@@ -346,6 +406,8 @@ struct WorkoutView: View {
             .foregroundStyle(Theme.text)
         }
         .accessibilityLabel("Rest timer")
+        .accessibilityValue("\(RestFormat.spoken(model.restRemaining)) left")
+        .accessibilityHint("Opens the timer")
     }
 
     // MARK: Header
@@ -370,7 +432,7 @@ struct WorkoutView: View {
             }
             .buttonStyle(.fluid)
             .id(model.current)
-            .transition(.push(from: .trailing))
+            .transition(reduceMotion ? .opacity : .push(from: .trailing))
             .accessibilityHint("Choose another exercise")
 
             if model.current != nil {
@@ -391,9 +453,16 @@ struct WorkoutView: View {
     /// Offered after a set falls well short on a full day: switch the rest of the day to Light.
     private var lightPrompt: some View {
         HStack(spacing: Theme.group) {
-            Text("Tough day?")
-                .font(.headline)
-                .padding(.leading, 8)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Tough day?")
+                    .font(.headline)
+                // What Go light does, in one line: an outcome, not a tip.
+                Text("Lighter weights for the rest of today")
+                    .font(.footnote.weight(.semibold))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.leading, 8)
+            .accessibilityElement(children: .combine)
             Spacer(minLength: 8)
             Button("Go light") {
                 withAnimation(Theme.spring) { model.acceptLight() }
@@ -440,7 +509,8 @@ struct WorkoutView: View {
         HStack(spacing: Theme.group) {
             ValueTile(
                 label: model.draft.pair ? "\(model.prefs.units) each" : model.prefs.units,
-                value: model.needsWeight ? "0" : Format.weight(model.draft.weight),
+                // A lift with no weight yet shows a dash, not a "0" that reads like a real value.
+                value: model.needsWeight ? "\u{2013}" : Format.weight(model.draft.weight),
                 numeric: model.draft.weight?.value ?? 0,
                 labelAction: { withAnimation(Theme.quick) { model.togglePair() } },
                 tap: { wheel = .weight },
@@ -459,7 +529,8 @@ struct WorkoutView: View {
                 minus: { withAnimation(Theme.quick) { model.repsDown() } },
                 plus: { withAnimation(Theme.quick) { model.repsUp() } },
                 noun: "reps",
-                spoken: model.draft.reps == 1 ? "1 rep" : "\(model.draft.reps) reps"
+                spoken: model.draft.reps == 1 ? "1 rep" : "\(model.draft.reps) reps",
+                tapHint: "Type the reps"
             )
         }
         .fixedSize(horizontal: false, vertical: true)
@@ -566,14 +637,14 @@ struct WorkoutView: View {
                 .glassEffectID("primary", in: glass)
 
                 Button("One more set") {
-                    if model.needsWeight { wheel = .weight } else { withAnimation(Theme.spring) { model.logDraft() } }
+                    if model.needsWeight { wheel = .weightThenLog } else { withAnimation(Theme.spring) { model.logDraft() } }
                 }
                 .buttonStyle(.glassCapsule)
                 .glassEffectID("secondary", in: glass)
             } else {
                 Button {
-                    // A lift with no weight yet: ask for it rather than log a bodyweight set it cannot be.
-                    if model.needsWeight { wheel = .weight } else { withAnimation(Theme.spring) { model.logDraft() } }
+                    // A lift with no weight yet: ask for it, then log the set as soon as it is typed.
+                    if model.needsWeight { wheel = .weightThenLog } else { withAnimation(Theme.spring) { model.logDraft() } }
                 } label: {
                     Text("Log set")
                 }
@@ -611,7 +682,7 @@ struct ValueTile: View {
     /// The value as VoiceOver says it ("135 lb"); the plain value when nil.
     var spoken: String?
     /// What tapping the number does, for VoiceOver.
-    var tapHint = "Opens a wheel to pick the value"
+    var tapHint = "Type the value"
 
     /// The giant number: 80% of its 76 pt row (about 60 pt), scaled with Dynamic Type.
     @ScaledMetric(relativeTo: .largeTitle) private var numberSize: CGFloat = 96
@@ -621,10 +692,20 @@ struct ValueTile: View {
         VStack(spacing: 6) {
             Group {
                 if let labelAction {
+                    // A swap icon so it reads as a switch, not a caption: the only way to log a dumbbell pair.
                     Button(action: labelAction) {
-                        Text(label)
+                        HStack(spacing: 4) {
+                            Text(label)
+                            Image(systemName: "arrow.left.arrow.right")
+                                .font(.caption2.weight(.bold))
+                                .accessibilityHidden(true)
+                        }
+                        .padding(.horizontal, 12)
+                        .frame(minHeight: Theme.tap)
+                        .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel(label)
                     .accessibilityHint("Switches between one weight and a pair of dumbbells")
                 } else {
                     Text(label)
@@ -688,12 +769,13 @@ struct ValueTile: View {
 // MARK: - Wheel and keypad
 
 enum WheelTarget: String, Identifiable {
-    case weight, reps
+    /// `weightThenLog`: Log set was tapped on a lift with no weight; Done types it and logs the set.
+    case weight, weightThenLog, reps
     var id: String { rawValue }
 }
 
 /// A big number field for the number pad. It opens showing `start`; the first key replaces it, as if it were
-/// selected, and Delete clears it, so a new number is typed straight in.
+/// selected, and Delete clears it, so a new number is typed straight in. The digits scale with Dynamic Type.
 struct NumberField: View {
     let label: String
     @Binding var text: String
@@ -703,13 +785,15 @@ struct NumberField: View {
     var size: CGFloat = 48
     var onSubmit: () -> Void = {}
     @State private var fresh = true
+    @ScaledMetric(relativeTo: .largeTitle) private var scale: CGFloat = 1
 
     var body: some View {
         TextField(label, text: $text)
             .keyboardType(decimal ? .decimalPad : .numberPad)
-            .font(Theme.number(size))
+            .font(Theme.number(size * min(scale, 1.6)))
             .monospacedDigit()
             .multilineTextAlignment(.trailing)
+            .minimumScaleFactor(0.5)
             .onSubmit(onSubmit)
             .onAppear { if text.isEmpty { text = start } }
             .onChange(of: text) { old, new in
@@ -738,14 +822,46 @@ struct NumberField: View {
         let clamped = (min(w, 2000) * 100).rounded() / 100
         return .some(clamped == 0 ? nil : .number(clamped))
     }
+
+    /// The reps typed, 1 to 100, or nil to keep what was there.
+    static func typedReps(_ text: String) -> Int? {
+        guard let r = Int(text.trimmingCharacters(in: .whitespaces)), (1...100).contains(r) else { return nil }
+        return r
+    }
 }
 
-/// Type the weight on the number pad. Empty keeps the weight as it was; 0 means bodyweight.
+/// The number pad has no Return key: this bar above it carries the action, where the thumb already is.
+private struct KeypadBar: ViewModifier {
+    let title: String
+    let action: () -> Void
+
+    func body(content: Content) -> some View {
+        content.toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button(title, action: action)
+                    .font(.headline)
+                    .fontDesign(.rounded)
+            }
+        }
+    }
+}
+
+extension View {
+    fileprivate func keypadBar(_ title: String, action: @escaping () -> Void) -> some View {
+        modifier(KeypadBar(title: title, action: action))
+    }
+}
+
+/// Type the weight on the number pad. Empty keeps the weight as it was; 0 means bodyweight. With `logAfter`
+/// (Log set tapped on a lift with no weight yet), Done also logs the set.
 struct WeightEntrySheet: View {
+    var logAfter = false
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
     @FocusState private var focused: Bool
+    @ScaledMetric(relativeTo: .body) private var height: CGFloat = 180
 
     var body: some View {
         NavigationStack {
@@ -763,11 +879,12 @@ struct WeightEntrySheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done", systemImage: "checkmark", action: save)
+                    Button(logAfter ? "Log set" : "Done", systemImage: "checkmark", action: save)
                 }
             }
+            .keypadBar(logAfter ? "Log set" : "Done", action: save)
         }
-        .presentationDetents([.height(180)])
+        .presentationDetents([.height(height)])
         .onAppear { focused = true }
     }
 
@@ -775,6 +892,50 @@ struct WeightEntrySheet: View {
         // 0 means bodyweight, only for an exercise that can be done that way.
         if let weight = NumberField.typedWeight(text), weight != nil || model.bodyweightOK {
             withAnimation(Theme.quick) { model.draft.weight = weight }
+        }
+        if logAfter, !model.needsWeight {
+            withAnimation(Theme.spring) { model.logDraft() }
+        }
+        dismiss()
+    }
+}
+
+/// Type the reps on the number pad, the same way as the weight.
+struct RepsEntrySheet: View {
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var text = ""
+    @FocusState private var focused: Bool
+    @ScaledMetric(relativeTo: .body) private var height: CGFloat = 180
+
+    var body: some View {
+        NavigationStack {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                NumberField(label: "Reps", text: $text, start: "\(model.draft.reps)", decimal: false,
+                            size: 56, onSubmit: save)
+                    .focused($focused)
+                Text("reps")
+                    .font(.title3.weight(.semibold))
+                    .fixedSize()
+            }
+            .padding(.horizontal, 20)
+            .frame(maxHeight: .infinity)
+            .navigationTitle("Reps")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done", systemImage: "checkmark", action: save)
+                }
+            }
+            .keypadBar("Done", action: save)
+        }
+        .presentationDetents([.height(height)])
+        .onAppear { focused = true }
+    }
+
+    private func save() {
+        if let reps = NumberField.typedReps(text) {
+            withAnimation(Theme.quick) { model.draft.reps = reps }
         }
         dismiss()
     }
@@ -787,7 +948,8 @@ struct SetEdit: Identifiable {
     var id: Int { index }
 }
 
-/// Fix a set already logged: type the weight and reps, or delete it. The sets after it stay as they are.
+/// Fix a set already logged: type the weight and reps, or delete it (asked first). The sets after it stay as
+/// they are.
 struct SetEditSheet: View {
     let index: Int
     let original: SetInput
@@ -799,7 +961,9 @@ struct SetEditSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var weight = ""
     @State private var reps = ""
+    @State private var confirmingDelete = false
     @FocusState private var field: Field?
+    @ScaledMetric(relativeTo: .body) private var height: CGFloat = 260
 
     private enum Field { case weight, reps }
 
@@ -807,20 +971,19 @@ struct SetEditSheet: View {
         NavigationStack {
             VStack(spacing: Theme.group) {
                 HStack(spacing: Theme.group) {
-                    box(label: original.pair ? "\(model.prefs.units) each" : model.prefs.units) {
+                    box(label: original.pair ? "\(model.prefs.units) each" : model.prefs.units, focus: .weight) {
                         NumberField(label: "Weight", text: $weight, start: NumberField.weightText(original.weight),
                                     onSubmit: { field = .reps })
                             .focused($field, equals: .weight)
                     }
-                    box(label: "reps") {
+                    box(label: "reps", focus: .reps) {
                         NumberField(label: "Reps", text: $reps, start: "\(original.reps)", decimal: false,
                                     onSubmit: save)
                             .focused($field, equals: .reps)
                     }
                 }
                 Button("Delete set", systemImage: "trash", role: .destructive) {
-                    withAnimation(Theme.spring) { onSave(nil) }
-                    dismiss()
+                    confirmingDelete = true
                 }
                 .buttonStyle(.glassCapsule)
             }
@@ -836,66 +999,50 @@ struct SetEditSheet: View {
                     Button("Save", systemImage: "checkmark", action: save)
                 }
             }
+            // Weight first, then Next to the reps, then Save.
+            .keypadBar(field == .weight ? "Next" : "Save") {
+                if field == .weight { field = .reps } else { save() }
+            }
+            .confirmationDialog("Delete set \(index + 1)?", isPresented: $confirmingDelete,
+                                titleVisibility: .visible) {
+                Button("Delete set", role: .destructive) {
+                    withAnimation(Theme.spring) { onSave(nil) }
+                    dismiss()
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text(Format.set(original, units: model.prefs.units))
+            }
         }
-        .presentationDetents([.height(260)])
+        .presentationDetents([.height(height)])
         .onAppear { field = .weight }
     }
 
-    /// A tile with a small label over the number, tapping anywhere in it focuses the number.
-    private func box(label: String, @ViewBuilder _ content: () -> some View) -> some View {
+    /// A tile with a small label over the number; tapping anywhere in it focuses the number.
+    private func box(label: String, focus: Field, @ViewBuilder _ content: () -> some View) -> some View {
         VStack(alignment: .trailing, spacing: 2) {
             Text(label)
                 .font(.footnote.weight(.bold))
                 .textCase(.uppercase)
+                .accessibilityHidden(true)
             content()
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .trailing)
         .background(Theme.tile, in: Theme.squircleSmall)
+        .contentShape(Theme.squircleSmall)
+        .onTapGesture { field = focus }
     }
 
     private func save() {
         var set = original
         if let w = NumberField.typedWeight(weight), w != nil || allowsBodyweight { set.weight = w }
-        if let r = Int(reps.trimmingCharacters(in: .whitespaces)), (1...100).contains(r) { set.reps = r }
+        if let r = NumberField.typedReps(reps) { set.reps = r }
         if set != original {
             withAnimation(Theme.spring) { onSave(set) }
         }
         dismiss()
-    }
-}
-
-/// A wheel for jumping straight to a rep count, like the Health app's.
-struct WheelSheet: View {
-    @EnvironmentObject private var model: AppModel
-    @Environment(\.dismiss) private var dismiss
-    @State private var value = 8
-
-    var body: some View {
-        NavigationStack {
-            Picker("Reps", selection: $value) {
-                ForEach(1...100, id: \.self) { v in
-                    Text("\(v)")
-                        .font(.title2.bold())
-                        .fontDesign(.rounded)
-                        .tag(v)
-                }
-            }
-            .pickerStyle(.wheel)
-            .navigationTitle("Reps")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done", systemImage: "checkmark") {
-                        withAnimation(Theme.quick) { model.draft.reps = value }
-                        dismiss()
-                    }
-                }
-            }
-        }
-        .presentationDetents([.height(320)])
-        .onAppear { value = min(100, max(1, model.draft.reps)) }
     }
 }
 

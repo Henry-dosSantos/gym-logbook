@@ -2,11 +2,14 @@ import SwiftUI
 import UIKit
 
 /// Black and white only. Semantic system colours, so the app is white on black in Dark Mode and black on white in
-/// Light Mode, like Apple's own apps. No accent colour, gradients or shadows: depth comes from Liquid Glass.
+/// Light Mode (Settings > Appearance; Dark by default), like Apple's own apps. No accent colour, gradients or shadows: depth comes from Liquid Glass.
 /// The one exception is `reward`.
 enum Theme {
     static let background = Color(uiColor: .systemBackground)
     static let text = Color.primary
+    /// The label on something filled with `text` (a selected chip, the primary button): black in Dark Mode,
+    /// white in Light Mode.
+    static let onText = Color(uiColor: .systemBackground)
     /// Apple's Dark Mode systemGreen. The deliberate single exception to black and white: it appears only in the
     /// finish reward (ring, check, new-best arrows) and the small check on Home's finished card.
     static let reward = Color(red: 48 / 255, green: 209 / 255, blue: 88 / 255)
@@ -56,6 +59,20 @@ extension Glass {
 
 // MARK: - Buttons
 
+/// Under Increase Contrast, a hairline in the text colour around glass controls: glass on black can be faint.
+struct ContrastEdge<S: InsettableShape>: ViewModifier {
+    let shape: S
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    func body(content: Content) -> some View {
+        content.overlay {
+            if contrast == .increased {
+                shape.strokeBorder(Theme.text.opacity(0.6), lineWidth: 1)
+            }
+        }
+    }
+}
+
 /// A haptic on touch-down (isPressed going false to true), the way Apple's own buttons tick. Nil means none.
 private struct PressHaptic: ViewModifier {
     let feedback: SensoryFeedback?
@@ -85,10 +102,13 @@ struct PrimaryButtonStyle: ButtonStyle {
         configuration.label
             .font(.title3.weight(.semibold))
             .fontDesign(.rounded)
-            .foregroundStyle(Color.black)
-            .lineLimit(1)
-            .minimumScaleFactor(0.7)
+            .foregroundStyle(Theme.onText)
+            // Two lines before shrinking, so "Next: Romanian Deadlift" stays readable at large text sizes.
+            .lineLimit(2)
+            .multilineTextAlignment(.center)
+            .minimumScaleFactor(0.85)
             .padding(.horizontal, 20)
+            .padding(.vertical, 8)
             .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: height)
             .contentShape(shape)
             .glassEffect(.regular.tint(Theme.text).interactive(), in: shape)
@@ -114,6 +134,7 @@ struct GlassSquircleStyle: ButtonStyle {
             .frame(maxWidth: .infinity, minHeight: height)
             .contentShape(shape)
             .glassEffect(.regular.interactive(), in: shape)
+            .modifier(ContrastEdge(shape: shape))
             .modifier(PressHaptic(feedback: haptic, isPressed: configuration.isPressed))
     }
 }
@@ -134,6 +155,7 @@ struct GlassCapsuleStyle: ButtonStyle {
             .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: height)
             .contentShape(Capsule())
             .glassEffect(.regular.interactive(), in: Capsule())
+            .modifier(ContrastEdge(shape: Capsule()))
             .modifier(PressHaptic(feedback: haptic, isPressed: configuration.isPressed))
     }
 }
@@ -150,6 +172,7 @@ struct GlassCircleStyle: ButtonStyle {
             .frame(width: size, height: size)
             .contentShape(Circle())
             .glassEffect(.regular.interactive(), in: Circle())
+            .modifier(ContrastEdge(shape: Circle()))
             .modifier(PressHaptic(feedback: haptic, isPressed: configuration.isPressed))
     }
 }

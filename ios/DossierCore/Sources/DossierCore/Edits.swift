@@ -67,6 +67,18 @@ public func renameExercise(_ text: String, from: String, to: String, _ settings:
     return out
 }
 
+/// Removes a whole workout: its date line and every line up to the next date line. Returns the text unchanged when
+/// there is no such entry.
+public func deleteWorkout(_ text: String, entry entryIndex: Int) -> String {
+    let doc = parseDoc(text)
+    guard doc.entries.indices.contains(entryIndex) else { return text }
+    let entry = doc.entries[entryIndex]
+    let from = entry.dateLine.from
+    let last = entry.lines.last ?? entry.dateLine
+    let to = min(last.to + 1, text.jsLength)
+    return splice(text, from, to, "")
+}
+
 // MARK: - Past workouts
 
 /// One workout in the log, for the calendar: its date (the year worked out when the date line has none), day type,

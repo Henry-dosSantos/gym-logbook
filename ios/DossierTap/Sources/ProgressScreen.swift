@@ -1,3 +1,4 @@
+import Accessibility
 import Charts
 import DossierCore
 import SwiftUI
@@ -96,13 +97,14 @@ struct ProgressScreen: View {
             key: key,
             name: items.first(where: { $0.key == key })?.name ?? key,
             points: progressPoints(model.doc, model.settings, key, model.now),
-            recent: recentSessions(model.doc, model.settings, key, model.now, limit: 10)
+            recent: recentSessions(model.doc, model.settings, key, model.now, limit: 10),
+            reps: repsPoints(model.doc, model.settings, key, model.now)
         )
     }
 
     private func row(_ item: ExerciseProgress, since: Date, sinceName: String) -> some View {
         let points = progressPoints(model.doc, model.settings, item.key, model.now)
-        let line = changeText(change(points, since: since), "since \(sinceName)")
+        let line = changeText(change(points, since: since), "since \(sinceName)", units: model.prefs.units)
         let units = model.prefs.units
         return HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
@@ -121,10 +123,16 @@ struct ProgressScreen: View {
                     if goals.goals[item.key] != nil {
                         Image(systemName: "target").font(.subheadline.weight(.semibold))
                     }
-                    Text(jsNumber(latest.oneRm.rounded()))
-                        .font(.title3.bold())
-                        .fontDesign(.rounded)
-                        .monospacedDigit()
+                    // The number is the estimated 1RM: say so, small, under it.
+                    VStack(alignment: .trailing, spacing: 0) {
+                        Text(jsNumber(latest.oneRm.rounded()))
+                            .font(.title3.bold())
+                            .fontDesign(.rounded)
+                            .monospacedDigit()
+                        Text("\(units) 1RM")
+                            .font(.caption2.weight(.bold))
+                            .textCase(.uppercase)
+                    }
                 }
             } else if let set = item.latestSets.last {
                 Text(Format.set(set, units: units))
@@ -155,11 +163,11 @@ struct ProgressScreen: View {
     }
 }
 
-/// "↑ 18 since Sep", "↓ 5 since Sep", "Holding steady", or nil without a change.
-private func changeText(_ change: Double?, _ tail: String) -> String? {
+/// "↑ 18 lb since Sep", "↓ 5 lb since Sep", "Holding steady", or nil without a change.
+private func changeText(_ change: Double?, _ tail: String, units: String) -> String? {
     guard let change else { return nil }
     if abs(change) < 1 { return "Holding steady" }
-    return "\(change > 0 ? "↑" : "↓") \(jsNumber(abs(change).rounded())) \(tail)"
+    return "\(change > 0 ? "↑" : "↓") \(jsNumber(abs(change).rounded())) \(units) \(tail)"
 }
 
 struct Sparkline: View {
@@ -217,6 +225,15 @@ private enum ChartRange: CaseIterable, Hashable {
         }
     }
 
+    var spoken: String {
+        switch self {
+        case .threeMonths: return "3 months"
+        case .sixMonths: return "6 months"
+        case .year: return "1 year"
+        case .all: return "All time"
+        }
+    }
+
     var phrase: String {
         switch self {
         case .threeMonths: return "in 3 months"
@@ -239,6 +256,8 @@ struct ExerciseDetail: View {
     let name: String
     let points: [ProgressPoint]
     let recent: [RecentSession]
+    /// Bodyweight exercises (no 1RM): the most reps in a set per session, charted instead.
+    let reps: [RepsPoint]
 
     @EnvironmentObject private var model: AppModel
     @ObservedObject private var goals = GoalStore.shared
@@ -253,11 +272,12 @@ struct ExerciseDetail: View {
     /// 0 nothing, 1 ring draws, 2 disc fills and check draws. Nil: settled (already celebrated or not reached).
     @State private var badgePhase: Int?
 
-    init(key: String, name: String, points: [ProgressPoint], recent: [RecentSession]) {
+    init(key: String, name: String, points: [ProgressPoint], recent: [RecentSession], reps: [RepsPoint] = []) {
         self.key = key
         self.name = name
         self.points = points
         self.recent = recent
+        self.reps = reps
         let now = Date()
         let start = rangeStart(.threeMonths, points, now)
         _range = State(initialValue: points.filter { $0.date >= start }.count >= 2 ? .threeMonths : .all)
@@ -308,10 +328,7 @@ struct ExerciseDetail: View {
                 VStack(alignment: .leading, spacing: Theme.section) {
                     if !points.isEmpty {
                         readout
-                        VStack(alignment: .leading, spacing: Theme.group) {
-                            chart(height: chartHeight(geo.size.height))
-                            axisLabels
-                        }
+                        chart(height: chartHeight(geo.size.height))
                         rangeButtons
                         if screen.wide {
                             HStack(alignment: .top, spacing: Theme.section) {
@@ -323,6 +340,7 @@ struct ExerciseDetail: View {
                             recentTile(count: 3)
                         }
                     } else {
+                        if !reps.isEmpty { repsChart }
                         recentTile(count: screen.wide ? recentCount(geo.size.height) : 3)
                     }
                 }
@@ -340,6 +358,59 @@ struct ExerciseDetail: View {
         .sensoryFeedback(.selection, trigger: snappedIndex) { _, new in new != nil }
         .sensoryFeedback(.impact(weight: .light), trigger: range)
         .onAppear(perform: startCelebration)
+    }
+
+    // MARK: Bodyweight
+
+    /// Pull ups, dips: no 1RM, so the most reps in a set, per session.
+    private var repsChart: some View {
+        let latest = reps.last
+        let first = reps.first
+        return VStack(alignment: .leading, spacing: Theme.group) {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text("\(latest?.reps ?? 0)")
+                        .font(Theme.number(readoutSize))
+                        .monospacedDigit()
+                    Text("best reps")
+                        .font(.headline)
+                }
+                if let latest, let first, reps.count > 1 {
+                    let delta = latest.reps - first.reps
+                    Text(delta == 0 ? "Holding steady"
+                         : "\(delta > 0 ? "↑" : "↓") \(abs(delta)) since \(first.dayLabel)")
+                        .font(.headline)
+                }
+            }
+            Chart {
+                ForEach(Array(reps.enumerated()), id: \.offset) { _, p in
+                    LineMark(x: .value("Date", p.date), y: .value("Reps", p.reps))
+                        .interpolationMethod(.monotone)
+                        .lineStyle(StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
+                        .foregroundStyle(Theme.text)
+                    PointMark(x: .value("Date", p.date), y: .value("Reps", p.reps))
+                        .symbolSize(40)
+                        .foregroundStyle(Theme.text)
+                }
+            }
+            .chartYScale(domain: .automatic(includesZero: false))
+            .chartXAxis(.hidden)
+            .chartYAxis {
+                AxisMarks(position: .leading) { _ in
+                    AxisValueLabel().font(.footnote.weight(.semibold)).foregroundStyle(Theme.text)
+                }
+            }
+            .frame(height: 200)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(repsSummary)
+        }
+    }
+
+    private var repsSummary: String {
+        guard let first = reps.first, let last = reps.last else { return "" }
+        let sessions = reps.count == 1 ? "1 session on \(first.dayLabel)"
+            : "\(reps.count) sessions from \(first.dayLabel) to \(last.dayLabel)"
+        return "\(name) best reps chart, \(sessions). Latest \(last.reps) reps"
     }
 
     // MARK: Readout
@@ -372,9 +443,9 @@ struct ExerciseDetail: View {
             guard let first = points.first, let value else { return "" }
             if abs(value) < 1 { return "Holding steady" }
             let since = first.date.formatted(.dateTime.month(.abbreviated).year())
-            return "\(value > 0 ? "↑" : "↓") \(jsNumber(abs(value).rounded())) since \(since)"
+            return "\(value > 0 ? "↑" : "↓") \(jsNumber(abs(value).rounded())) \(units) since \(since)"
         }
-        return changeText(value, range.phrase) ?? ""
+        return changeText(value, range.phrase, units: units) ?? ""
     }
 
     // MARK: Chart
@@ -444,13 +515,45 @@ struct ExerciseDetail: View {
         }
         .chartXScale(domain: xDomain)
         .chartYScale(domain: yRange)
-        .chartXAxis(.hidden)
+        // Labels sit at their real dates (the range start, today, the goal date), not spread evenly.
+        .chartXAxis {
+            AxisMarks(values: axisDates) { value in
+                AxisValueLabel(anchor: axisAnchor(value.as(Date.self))) {
+                    if let date = value.as(Date.self) {
+                        Text(axisLabel(date))
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(Theme.text)
+                    }
+                }
+            }
+        }
         .chartYAxis(.hidden)
         .chartPlotStyle { $0.padding(.horizontal, 8) }
         .chartXSelection(value: $selectedDate)
         .frame(height: height)
         .animation(reduceMotion ? nil : Theme.spring, value: range)
         .accessibilityLabel(chartSummary)
+        .accessibilityChartDescriptor(OneRMChartDescriptor(name: name, units: units, points: visible))
+    }
+
+    private var axisDates: [Date] {
+        var dates = [start, now]
+        if let goal, goalIsAhead { dates.append(goal.date) }
+        return dates
+    }
+
+    private func axisLabel(_ date: Date) -> String {
+        if Calendar.current.isDate(date, inSameDayAs: now) { return "Today" }
+        if date == start { return start.formatted(.dateTime.month(.abbreviated)) }
+        return date.formatted(.dateTime.month(.abbreviated).day())
+    }
+
+    /// The first label hangs right of its date and the last left of it, so neither is cut off at the edge.
+    private func axisAnchor(_ date: Date?) -> UnitPoint {
+        guard let date else { return .top }
+        if date == axisDates.first { return .topLeading }
+        if date == axisDates.last { return .topTrailing }
+        return .top
     }
 
     /// What the chart shows, in a sentence: sessions and dates, the latest value, the change, the goal.
@@ -470,20 +573,6 @@ struct ExerciseDetail: View {
         return text
     }
 
-    private var axisLabels: some View {
-        HStack {
-            Text(start.formatted(.dateTime.month(.abbreviated)))
-            Spacer()
-            Text("Today")
-            if let goal, goalIsAhead {
-                Spacer()
-                Text(goal.date.formatted(.dateTime.month(.abbreviated).day()))
-            }
-        }
-        .font(.footnote.weight(.semibold))
-        .padding(.horizontal, 8)
-    }
-
     // MARK: Range
 
     /// Several glass capsules side by side: one container, so they render as one layer and blend as the
@@ -501,6 +590,8 @@ struct ExerciseDetail: View {
                         Text(r.title).modifier(RangeLabel(selected: r == range))
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel(r.spoken)
+                    .accessibilityAddTraits(r == range ? .isSelected : [])
                 }
             }
         }
@@ -637,6 +728,28 @@ struct ExerciseDetail: View {
     }
 }
 
+/// The 1RM chart as data, so VoiceOver can play it as an Audio Graph and step through the sessions.
+private struct OneRMChartDescriptor: AXChartDescriptorRepresentable {
+    let name: String
+    let units: String
+    let points: [ProgressPoint]
+
+    func makeChartDescriptor() -> AXChartDescriptor {
+        let values = points.map(\.oneRm)
+        let lo = values.min() ?? 0
+        let hi = max(values.max() ?? 1, lo + 1)
+        let x = AXCategoricalDataAxisDescriptor(title: "Session", categoryOrder: points.map(\.dayLabel))
+        let y = AXNumericDataAxisDescriptor(title: "Estimated 1RM (\(units))", range: lo...hi, gridlinePositions: []) {
+            "\(jsNumber($0.rounded())) \(units)"
+        }
+        let series = AXDataSeriesDescriptor(name: name, isContinuous: true, dataPoints: points.map {
+            AXDataPoint(x: $0.dayLabel, y: $0.oneRm.rounded(), label: Format.set($0.best, units: units))
+        })
+        return AXChartDescriptor(title: "\(name) estimated 1RM", summary: nil, xAxis: x, yAxis: y,
+                                 additionalAxes: [], series: [series])
+    }
+}
+
 /// A range button: solid text colour when selected, glass otherwise.
 private struct RangeLabel: ViewModifier {
     let selected: Bool
@@ -645,7 +758,7 @@ private struct RangeLabel: ViewModifier {
         let shape = Capsule()
         content
             .font(.headline)
-            .foregroundStyle(selected ? Color.black : Theme.text)
+            .foregroundStyle(selected ? Theme.onText : Theme.text)
             .frame(maxWidth: .infinity, minHeight: Theme.tap)
             .contentShape(shape)
             .glassEffect(.choice(selected: selected), in: shape)
@@ -709,6 +822,10 @@ struct HistoryScreen: View {
     /// The workout shown under the calendar, by its entry index.
     @State private var selected: Int?
     @State private var editing: PastEdit?
+    /// A workout whose Delete was tapped, waiting for the confirm.
+    @State private var deleting: WorkoutDay?
+    /// One calendar day: 38 pt at the default text size, never under the 44 pt tap height with its padding.
+    @ScaledMetric(relativeTo: .body) private var cell: CGFloat = 38
 
     private let calendar = Calendar.current
 
@@ -726,9 +843,17 @@ struct HistoryScreen: View {
                             grid(days)
                         }
                         .padding(16)
+                        .contentShape(Rectangle())
+                        .simultaneousGesture(monthSwipe(days))
                         .background(Theme.tile, in: Theme.squircle)
-                        if let day = days.last(where: { $0.entry == selected }) {
-                            detail(day)
+                        // Every workout on the selected date, not only the last one.
+                        if let picked = days.last(where: { $0.entry == selected }) {
+                            let sameDay = days.filter {
+                                $0.year == picked.year && $0.month == picked.month && $0.day == picked.day
+                            }
+                            ForEach(sameDay, id: \.entry) { day in
+                                detail(day)
+                            }
                         }
                     }
                 }
@@ -748,6 +873,22 @@ struct HistoryScreen: View {
                 .environmentObject(model)
             }
             .sensoryFeedback(.selection, trigger: selected)
+            .confirmationDialog(deleting.map { "Delete \($0.dayName ?? "this workout")?" } ?? "",
+                                isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+                                titleVisibility: .visible) {
+                Button("Delete workout", role: .destructive) {
+                    if let day = deleting {
+                        withAnimation(Theme.spring) {
+                            model.deleteWorkout(entry: day.entry)
+                            selected = model.history.last?.entry
+                        }
+                    }
+                    deleting = nil
+                }
+                Button("Cancel", role: .cancel) { deleting = nil }
+            } message: {
+                Text("Every set of it is removed from the log. A snapshot in Settings can bring it back.")
+            }
         }
     }
 
@@ -806,9 +947,10 @@ struct HistoryScreen: View {
     // MARK: Grid
 
     private func grid(_ days: [WorkoutDay]) -> some View {
-        // The last workout on a date, when a day has more than one entry.
-        var onDay: [Int: WorkoutDay] = [:]
-        for d in days where d.year == year && d.month == month { onDay[d.day] = d }
+        // Every workout on a date (a day can have more than one entry); the last one is what a tap selects.
+        var onDayAll: [Int: [WorkoutDay]] = [:]
+        for d in days where d.year == year && d.month == month { onDayAll[d.day, default: []].append(d) }
+        let onDay = onDayAll.mapValues { $0.last! }
         let first = calendar.date(from: DateComponents(year: year, month: month, day: 1)) ?? model.now
         let count = calendar.range(of: .day, in: .month, for: first)?.count ?? 30
         let lead = (calendar.component(.weekday, from: first) - calendar.firstWeekday + 7) % 7
@@ -834,15 +976,17 @@ struct HistoryScreen: View {
                     if let day = cells[cell] {
                         let workout = onDay[day]
                         let isToday = today.year == year && today.month == month && today.day == day
-                        let isSelected = workout != nil && workout?.entry == selected
+                        let isSelected = onDayAll[day]?.contains(where: { $0.entry == selected }) ?? false
                         Button {
                             if let workout { withAnimation(Theme.snappy) { selected = workout.entry } }
                         } label: {
                             Text("\(day)")
                                 .font(.body.weight(workout == nil ? .regular : .bold))
                                 .monospacedDigit()
-                                .foregroundStyle(workout != nil ? Color.black : Theme.text)
-                                .frame(width: 38, height: 38)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.6)
+                                .foregroundStyle(workout != nil ? Theme.onText : Theme.text)
+                                .frame(width: cell, height: cell)
                                 .background {
                                     if workout != nil {
                                         Circle().fill(Theme.text)
@@ -855,25 +999,45 @@ struct HistoryScreen: View {
                                         Circle().stroke(Theme.text, lineWidth: 1.5)
                                     }
                                 }
-                                .frame(maxWidth: .infinity, minHeight: 40)
+                                .frame(maxWidth: .infinity, minHeight: max(Theme.tap, cell + 6))
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         // Not disabled: that would dim the number. A day without a workout just does nothing.
-                        .accessibilityLabel(dayLabel(day, workout))
+                        .accessibilityLabel(dayLabel(day, onDayAll[day] ?? []))
+                        .accessibilityAddTraits(isSelected ? .isSelected : [])
                     } else {
-                        Color.clear.frame(height: 40)
+                        Color.clear.frame(height: max(Theme.tap, cell + 6))
                     }
                 }
             }
         }
     }
 
-    private func dayLabel(_ day: Int, _ workout: WorkoutDay?) -> String {
+    private func dayLabel(_ day: Int, _ workouts: [WorkoutDay]) -> String {
         guard let date = calendar.date(from: DateComponents(year: year, month: month, day: day)) else { return "\(day)" }
         let text = date.formatted(.dateTime.month(.wide).day())
-        guard let workout else { return text }
-        return "\(text), \(workout.dayName ?? "Workout"), \(Format.setCount(workout.exercises.reduce(0) { $0 + $1.sets.count }))"
+        guard !workouts.isEmpty else { return text }
+        let each = workouts.map {
+            "\($0.dayName ?? "Workout"), \(Format.setCount($0.exercises.reduce(0) { $0 + $1.sets.count }))"
+        }
+        return ([text] + each).joined(separator: ", ")
+    }
+
+    /// Swipe the month sideways, as well as the chevrons. Simultaneous, so it never takes the page's scroll.
+    private func monthSwipe(_ days: [WorkoutDay]) -> some Gesture {
+        DragGesture(minimumDistance: 30)
+            .onEnded { value in
+                let dx = value.translation.width
+                guard abs(dx) > 60, abs(dx) > abs(value.translation.height) * 1.5 else { return }
+                let first = days.first.map { $0.year * 12 + $0.month } ?? 0
+                let now = calendar.dateComponents([.year, .month], from: model.now)
+                let last = max((now.year ?? year) * 12 + (now.month ?? month),
+                               days.last.map { $0.year * 12 + $0.month } ?? 0)
+                let here = year * 12 + month
+                if dx < 0, here < last { move(1) }
+                if dx > 0, here > first { move(-1) }
+            }
     }
 
     // MARK: Detail
@@ -881,15 +1045,24 @@ struct HistoryScreen: View {
     private func detail(_ day: WorkoutDay) -> some View {
         let date = calendar.date(from: DateComponents(year: day.year, month: day.month, day: day.day))
         return VStack(alignment: .leading, spacing: Theme.group) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(day.dayName ?? "Workout")
-                    .font(.title2.bold())
-                    .fontDesign(.rounded)
-                Spacer(minLength: 8)
-                if let date {
-                    Text(date.formatted(.dateTime.weekday(.wide).month(.abbreviated).day()))
-                        .font(.subheadline.weight(.semibold))
+            HStack(alignment: .center) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(day.dayName ?? "Workout")
+                        .font(.title2.bold())
+                        .fontDesign(.rounded)
+                    if let date {
+                        Text(date.formatted(.dateTime.weekday(.wide).month(.abbreviated).day()))
+                            .font(.subheadline.weight(.semibold))
+                    }
                 }
+                Spacer(minLength: 8)
+                Button {
+                    deleting = day
+                } label: {
+                    Image(systemName: "trash")
+                }
+                .buttonStyle(GlassCircleStyle())
+                .accessibilityLabel("Delete workout")
             }
             ForEach(day.exercises, id: \.key) { ex in
                 VStack(alignment: .leading, spacing: Theme.group) {

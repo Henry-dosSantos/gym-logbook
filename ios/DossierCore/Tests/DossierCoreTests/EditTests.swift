@@ -18,6 +18,13 @@ final class EditTests: XCTestCase {
     private let b = SetInput(weight: .number(145), reps: 6)
     private let c = SetInput(weight: .number(155), reps: 4)
 
+    func testDeletesAWholeWorkout() {
+        let text = "11/28\nPull\nRows-135-8/\n\n11/30\nPush\nBench-285-4/\n"
+        XCTAssertEqual(deleteWorkout(text, entry: 0), "11/30\nPush\nBench-285-4/\n")
+        XCTAssertEqual(deleteWorkout(text, entry: 1), "11/28\nPull\nRows-135-8/\n\n")
+        XCTAssertEqual(deleteWorkout(text, entry: 5), text)
+    }
+
     func testEditsTheFirstSetInPlace() {
         let text = today([a, b, c])
         let fixed = SetInput(weight: .number(140), reps: 8)

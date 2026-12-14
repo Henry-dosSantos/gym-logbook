@@ -98,6 +98,39 @@ private func progressPoints(_ sessions: [Session], _ dates: [Date], _ label: Dat
     }.map(\.element)
 }
 
+/// One session of an exercise done without added weight: the most reps in one set, on a real date.
+public struct RepsPoint: Equatable, Sendable {
+    public let date: Date
+    public let reps: Int
+    /// "Nov 16".
+    public let dayLabel: String
+
+    public init(date: Date, reps: Int, dayLabel: String) {
+        self.date = date
+        self.reps = reps
+        self.dayLabel = dayLabel
+    }
+}
+
+/// For exercises with no estimated 1RM (pull ups, dips): one point per session with a bodyweight set, the most
+/// reps in a single bodyweight set, oldest first. Every session counts, whatever its effort or place.
+public func repsPoints(_ doc: Doc, _ settings: Settings, _ key: String, _ now: Date,
+                       calendar: Calendar = .current) -> [RepsPoint] {
+    let sessions = sessionsOf(doc, key, doc.entries.count, settings.aliases, true)
+    guard !sessions.isEmpty else { return [] }
+    let dates = entryDates(doc, now, calendar: calendar)
+    let label = dayFormatter(calendar)
+    let points: [RepsPoint] = sessions.compactMap { s in
+        guard dates.indices.contains(s.entry.index),
+              let reps = setInputs(s.sets).filter({ $0.weight == nil }).map(\.reps).max() else { return nil }
+        let date = dates[s.entry.index]
+        return RepsPoint(date: date, reps: reps, dayLabel: label.string(from: date))
+    }
+    return points.enumerated().sorted { a, b in
+        a.element.date != b.element.date ? a.element.date < b.element.date : a.offset < b.offset
+    }.map(\.element)
+}
+
 private let week: TimeInterval = 7 * 86400
 
 /// Least-squares slope of the estimated 1RM, per week, over the points in the 8 weeks before the latest point.
