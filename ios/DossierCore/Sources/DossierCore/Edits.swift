@@ -112,14 +112,15 @@ public func setExerciseNote(_ text: String, entry entryIndex: Int, _ name: Strin
     return out
 }
 
-/// Removes every line of `name` from a workout: its sets and notes go, and nothing else changes.
+/// Removes every line of `name` from a workout: its sets, warm-ups and notes go, and nothing else changes.
 public func deleteExercise(_ text: String, entry entryIndex: Int, _ name: String, _ settings: Settings) -> String {
     let doc = parseDoc(text)
     guard doc.entries.indices.contains(entryIndex) else { return text }
     let key = exerciseKey(name, settings.aliases)
     var out = text
-    for line in countingLines(doc.entries[entryIndex]).reversed()
-    where exerciseKey(line.name!, settings.aliases) == key {
+    let lines = doc.entries[entryIndex].lines.filter { countsForHistory($0) || isWarmupLine($0) }
+    for line in lines.reversed()
+    where line.name.map({ exerciseKey($0, settings.aliases) == key }) == true {
         let from = line.from > 0 ? line.from - 1 : line.from
         let to = line.from > 0 ? line.to : min(line.to + 1, out.jsLength)
         out = splice(out, from, to, "")

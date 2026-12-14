@@ -20,6 +20,8 @@ struct HistoryScreen: View {
     @State private var suggestions: [DayDate: String] = [:]
     /// A workout whose Delete was tapped, waiting for the confirm.
     @State private var deleting: WorkoutDay?
+    /// "entry-key" of the exercises whose warm-ups are expanded.
+    @State private var openWarmups: Set<String> = []
     /// One calendar day: 38 pt at the default text size, never under the 44 pt tap height with its padding.
     @ScaledMetric(relativeTo: .body) private var cellSize: CGFloat = 38
 
@@ -336,7 +338,8 @@ struct HistoryScreen: View {
                         }
                     }
                     ForEach(day.exercises, id: \.key) { ex in
-                        exerciseCard(ex.name, ex.sets) { i in
+                        exerciseCard(ex.name, ex.sets, warmups: model.warmups(entry: day.entry, ex.name),
+                                     warmupID: "\(day.entry)-\(ex.key)") { i in
                             editing = PastEdit(entry: day.entry, name: ex.name, index: i, set: ex.sets[i])
                         }
                     }
@@ -437,9 +440,38 @@ struct HistoryScreen: View {
         }
     }
 
-    private func exerciseCard(_ name: String, _ sets: [SetInput], onTap: ((Int) -> Void)?) -> some View {
-        VStack(alignment: .leading, spacing: Theme.group) {
-            Text(properName(name)).font(.headline)
+    /// One exercise and its sets. Its warm-ups, if any, stay hidden behind "N warm-ups" until tapped.
+    private func exerciseCard(_ name: String, _ sets: [SetInput], warmups: [SetInput] = [], warmupID: String = "",
+                              onTap: ((Int) -> Void)?) -> some View {
+        let open = openWarmups.contains(warmupID)
+        return VStack(alignment: .leading, spacing: Theme.group) {
+            HStack {
+                Text(properName(name)).font(.headline)
+                Spacer(minLength: 8)
+                if !warmups.isEmpty {
+                    Button {
+                        withAnimation(Theme.snappy) {
+                            if open { openWarmups.remove(warmupID) } else { openWarmups.insert(warmupID) }
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text(warmups.count == 1 ? "1 warm-up" : "\(warmups.count) warm-ups")
+                            Image(systemName: "chevron.down")
+                                .font(.caption.weight(.bold))
+                                .rotationEffect(.degrees(open ? 180 : 0))
+                                .accessibilityHidden(true)
+                        }
+                        .font(.subheadline.weight(.semibold))
+                        .frame(minHeight: Theme.tap)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.fluid)
+                    .accessibilityValue(open ? "Shown" : "Hidden")
+                }
+            }
+            if open {
+                SetRows(sets: warmups, units: model.prefs.units)
+            }
             SetRows(sets: sets, units: model.prefs.units, onTap: onTap)
         }
         .padding(20)

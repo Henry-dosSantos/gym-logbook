@@ -73,6 +73,17 @@ final class NotesTests: XCTestCase {
         XCTAssertTrue(out.hasPrefix(startDay("", "Push", now).jsTrimEnd()), out)
     }
 
+    func testDeleteExerciseTakesItsWarmupsToo() {
+        var text = today([a, b])
+        text = logSet(text, "Rows", a, s, now)
+        text = logWarmup(text, "Bench", a, s, now)
+        text = logSet(text, "Bench", a, s, now)
+        XCTAssertEqual(todayWarmups(parseDoc(text), s, "Bench", now).count, 1)
+        let out = deleteExercise(text, entry: 0, "Bench", s)
+        XCTAssertEqual(todayState(parseDoc(out), s, now).exercises.map(\.name), ["Rows"])
+        XCTAssertFalse(out.lowercased().contains("warm-up"), out)
+    }
+
     func testRelatedVariants() {
         XCTAssertTrue(related("Calf raises", "Calf raise machine"))
         XCTAssertTrue(related("Seated calf raises", "Calf raise machine"))

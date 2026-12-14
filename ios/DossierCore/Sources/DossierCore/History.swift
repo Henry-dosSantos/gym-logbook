@@ -75,8 +75,17 @@ public func exerciseKey(_ name: String, _ aliases: [[String]]) -> String {
 }
 
 public func countsForHistory(_ line: Line) -> Bool {
-    guard line.kind == .exercise, let name = line.name, !name.isEmpty else { return false }
+    guard line.kind == .exercise, let name = line.name, !name.isEmpty, !isWarmupLine(line) else { return false }
     return !line.flags.contains(where: { localBad.contains($0) })
+}
+
+/// A line of warm-up sets: "Bench (warm-up)-95-10/135-5/". The tag sits in the name, before the first set. Such a
+/// line stays in the log but is left out of every count (sets, targets, bests, progress); `warmups` reads it.
+public func isWarmupLine(_ line: Line) -> Bool {
+    guard line.kind == .exercise else { return false }
+    let text = line.text.lowercased()
+    guard let tag = ["(warm-up)", "(warmup)", "(warm up)"].compactMap({ text.range(of: $0) }).first else { return false }
+    return !text[..<tag.lowerBound].contains("/")
 }
 
 public func isUsable(_ line: Line) -> Bool {
