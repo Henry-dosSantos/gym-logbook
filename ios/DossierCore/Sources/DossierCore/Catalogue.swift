@@ -1,0 +1,122 @@
+import Foundation
+
+// A catalogue of common exercise names to pick from, and the "did you mean" check for a typed name. Names are
+// compared by their exercise key (case and spacing ignored), so a catalogue name and the same name in the log are
+// one exercise.
+
+/// Common exercises, grouped loosely by body part, title-cased (`properName`).
+public let exerciseCatalogue: [String] = catalogueSource.map(properName)
+
+private let catalogueSource: [String] = [
+    // Chest
+    "Bench press", "Incline bench press", "Decline bench press", "Dumbbell bench press", "Incline dumbbell press",
+    "Machine chest press", "Cable fly", "Dumbbell fly", "Pec deck", "Push ups", "Dips",
+    // Back
+    "Deadlift", "Romanian deadlift", "Pull ups", "Chin ups", "Lat pulldown", "Close grip lat pulldown",
+    "Barbell row", "Dumbbell row", "Seated cable row", "T bar row", "Chest supported row", "Machine row",
+    "Straight arm pulldown", "Face pulls", "Shrugs", "Back extension",
+    // Shoulders
+    "Overhead press", "Dumbbell shoulder press", "Machine shoulder press", "Arnold press", "Lateral raises",
+    "Cable lateral raises", "Front raises", "Rear delt fly", "Reverse pec deck", "Upright row",
+    // Arms
+    "Barbell curl", "Dumbbell curl", "Hammer curl", "Preacher curl", "Incline dumbbell curl", "Cable curl",
+    "Concentration curl", "Tricep pushdowns", "Rope pushdowns", "Overhead tricep extension", "Skull crushers",
+    "Close grip bench press", "Tricep dips", "Wrist curls",
+    // Legs
+    "Squat", "Front squat", "Hack squat", "Leg press", "Bulgarian split squat", "Lunges", "Walking lunges",
+    "Goblet squat", "Leg extension", "Lying leg curl", "Seated leg curl", "Hip thrust", "Glute bridge",
+    "Standing calf raises", "Seated calf raises", "Hip abduction", "Hip adduction", "Step ups", "Good mornings",
+    "Sumo deadlift", "Trap bar deadlift",
+    // Core
+    "Plank", "Hanging leg raises", "Cable crunch", "Ab wheel", "Sit ups", "Crunches", "Russian twists",
+    "Pallof press", "Decline sit ups",
+    // Full body and conditioning
+    "Power clean", "Kettlebell swings", "Farmer's carry", "Sled push", "Burpees", "Box jumps",
+]
+
+/// The closest name to `typed` among `names` when `typed` looks like a typo of it: within one edit for a short
+/// name, two for a medium one, three for a long one, spaces ignored ("Pullups" matches "Pull ups"). Nil when the
+/// typed name is already one of them (same key), too short to judge, or nothing is close. Earlier names win ties,
+/// so pass the user's own exercises first.
+public func closeMatch(_ typed: String, among names: [String]) -> String? {
+    let n = normName(typed)
+    guard n.count >= 3 else { return nil }
+    if names.contains(where: { normName($0) == n }) { return nil }
+    let limit = n.count <= 5 ? 1 : n.count <= 10 ? 2 : 3
+    let squeezed = Array(n.replacingOccurrences(of: " ", with: ""))
+    var best: (name: String, distance: Int)?
+    for name in names {
+        let other = Array(normName(name).replacingOccurrences(of: " ", with: ""))
+        if abs(other.count - squeezed.count) > limit { continue }
+        let d = editDistance(squeezed, other, cap: limit)
+        if d <= limit, best == nil || d < best!.distance { best = (name, d) }
+    }
+    return best?.name
+}
+
+/// Levenshtein distance with adjacent swaps counted as one edit; stops early once every path is over `cap`.
+func editDistance(_ a: [Character], _ b: [Character], cap: Int) -> Int {
+    if a.isEmpty { return b.count }
+    if b.isEmpty { return a.count }
+    var prev2 = [Int](repeating: 0, count: b.count + 1)
+    var prev = Array(0...b.count)
+    var row = [Int](repeating: 0, count: b.count + 1)
+    for i in 1...a.count {
+        row[0] = i
+        var low = row[0]
+        for j in 1...b.count {
+            let cost = a[i - 1] == b[j - 1] ? 0 : 1
+            var v = min(prev[j] + 1, row[j - 1] + 1, prev[j - 1] + cost)
+            if i > 1, j > 1, a[i - 1] == b[j - 2], a[i - 2] == b[j - 1] { v = min(v, prev2[j - 2] + 1) }
+            row[j] = v
+            low = min(low, v)
+        }
+        if low > cap { return low }
+        (prev2, prev, row) = (prev, row, prev2)
+    }
+    return prev[b.count]
+}
+
+// MARK: - Names
+
+private let smallWords: Set<String> = ["a", "an", "and", "at", "in", "of", "on", "or", "per", "the", "to", "vs", "with"]
+private let abbreviations: Set<String> = ["db", "bb", "kb", "ez", "rdl", "ohp", "sldl", "ghr", "jm", "bw", "rfe", "ss"]
+
+/// An exercise name as it should read: each word capitalized ("Bench Press"), short joining words lower case after
+/// the first ("Row with Pause"), gym abbreviations in capitals ("DB Row", "RDL"). A word already written with
+/// capitals inside it ("McGill") or with a digit is left as it is. Spacing is tidied; nothing else changes, so the
+/// exercise key stays the same.
+public func properName(_ name: String) -> String {
+    let words = name.split(whereSeparator: { $0 == " " || $0 == "\t" }).map(String.init)
+    return words.enumerated().map { i, word in
+        if word.dropFirst().contains(where: \.isUppercase) || word.contains(where: \.isNumber) { return word }
+        let lower = word.lowercased()
+        if abbreviations.contains(lower) { return lower.uppercased() }
+        if i > 0, smallWords.contains(lower) { return lower }
+        return lower.prefix(1).uppercased() + lower.dropFirst()
+    }.joined(separator: " ")
+}
+
+// MARK: - Bodyweight
+
+private let bodyweightWords = [
+    "pull up", "pullup", "chin up", "chinup", "push up", "pushup", "press up", "dip", "plank", "sit up", "situp",
+    "crunch", "leg raise", "knee raise", "burpee", "lunge", "air squat", "bodyweight squat", "pistol", "box jump",
+    "jump", "back extension", "hyperextension", "glute bridge", "step up", "inverted row", "muscle up",
+    "mountain climber", "russian twist", "ab wheel", "rollout", "hollow", "v up", "flutter kick", "bird dog",
+    "dead bug", "superman", "calf raise", "nordic", "l sit", "handstand", "bear crawl", "jumping jack", "sprint",
+    "run", "skip", "wall sit", "hanging", "toes to bar", "dragon flag",
+]
+
+/// Whether a set of `name` can be bodyweight (no weight): it has been logged that way before, or the name is a
+/// bodyweight movement ("Pull ups", "Dips", "Plank"). A cable, machine or barbell lift ("Tricep extension") is not.
+public func bodyweightPossible(_ doc: Doc, _ settings: Settings, _ name: String) -> Bool {
+    let key = exerciseKey(name, settings.aliases)
+    let n = " " + key.replacingOccurrences(of: "-", with: " ") + " "
+    let squeezed = key.replacingOccurrences(of: " ", with: "")
+    if bodyweightWords.contains(where: { n.contains(" " + $0) || squeezed.contains($0.replacingOccurrences(of: " ", with: "")) }) {
+        return true
+    }
+    return sessionsOf(doc, key, doc.entries.count, settings.aliases, true)
+        .contains { session in session.sets.contains { $0.reps != nil && $0.weight == nil } }
+}

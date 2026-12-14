@@ -1,0 +1,339 @@
+import SwiftUI
+import WidgetKit
+
+// Home Screen and Lock Screen widgets. They read `WidgetSnapshot`, which the app writes to the App Group; nothing
+// here touches the log. Black and white like the app, with the reward green only for a finished workout.
+
+// MARK: - Timeline
+
+struct SnapshotEntry: TimelineEntry {
+    let date: Date
+    /// Nil until the app has run once with the App Group (or when the App Group is missing from signing).
+    let snapshot: WidgetSnapshot?
+}
+
+struct SnapshotProvider: TimelineProvider {
+    func placeholder(in context: Context) -> SnapshotEntry {
+        SnapshotEntry(date: .now, snapshot: .preview)
+    }
+
+    func getSnapshot(in context: Context, completion: @escaping (SnapshotEntry) -> Void) {
+        completion(SnapshotEntry(date: .now, snapshot: WidgetSnapshot.load() ?? (context.isPreview ? .preview : nil)))
+    }
+
+    /// Now, then again just after midnight so the week strip and "today" move on. The app reloads the timelines
+    /// whenever the snapshot changes, so nothing else needs scheduling.
+    func getTimeline(in context: Context, completion: @escaping (Timeline<SnapshotEntry>) -> Void) {
+        let snapshot = WidgetSnapshot.load()
+        let calendar = Calendar.current
+        let midnight = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: .now)) ?? .now
+        let entries = [SnapshotEntry(date: .now, snapshot: snapshot),
+                       SnapshotEntry(date: midnight.addingTimeInterval(60), snapshot: snapshot)]
+        completion(Timeline(entries: entries, policy: .atEnd))
+    }
+}
+
+extension WidgetSnapshot {
+    static var preview: WidgetSnapshot {
+        var s = WidgetSnapshot()
+        s.day = "Push"
+        s.items = [.init(name: "Bench Press", detail: "185 lb"), .init(name: "Incline DB Press", detail: "60 lb each"),
+                   .init(name: "Cable Fly", detail: "40 lb"), .init(name: "Lateral Raise", detail: "25 lb each"),
+                   .init(name: "Triceps Pushdown", detail: "70 lb"), .init(name: "Dips", detail: nil)]
+        let calendar = Calendar.current
+        s.workoutDays = [-1, -3, -4, -6, -8].compactMap {
+            calendar.date(byAdding: .day, value: $0, to: calendar.startOfDay(for: .now))
+        }
+        return s
+    }
+}
+
+// MARK: - Next workout (small, medium, large, Lock Screen)
+
+struct NextWorkoutWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "DossierNextWorkout", provider: SnapshotProvider()) { entry in
+            NextWorkoutView(entry: entry)
+                .containerBackground(.black, for: .widget)
+        }
+        .configurationDisplayName("Workout")
+        .description("Today's workout: what is next, or how far you are.")
+        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge,
+                            .accessoryRectangular, .accessoryInline])
+    }
+}
+
+private struct NextWorkoutView: View {
+    @Environment(\.widgetFamily) private var family
+    let entry: SnapshotEntry
+
+    var body: some View {
+        if let s = entry.snapshot {
+            content(s)
+                .widgetURL(URL(string: s.phase == .finished ? "dossier://today" : "dossier://start"))
+        } else {
+            EmptyState()
+        }
+    }
+
+    @ViewBuilder
+    private func content(_ s: WidgetSnapshot) -> some View {
+        switch family {
+        case .accessoryInline:
+            Text(inlineText(s))
+        case .accessoryRectangular:
+            VStack(alignment: .leading, spacing: 1) {
+                Text(headline(s)).font(.headline).widgetAccentable()
+                if let first = s.items.first {
+                    Text(first.detail.map { "\(first.name) \u{00B7} \($0)" } ?? first.name)
+                        .lineLimit(1)
+                }
+                Text(summary(s, now: entry.date)).lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        case .systemSmall:
+            VStack(alignment: .leading, spacing: 4) {
+                Header(s: s)
+                Spacer(minLength: 0)
+                Text(summary(s, now: entry.date))
+                    .font(.system(.footnote, design: .rounded, weight: .semibold))
+                WeekDots(s: s, now: entry.date, labels: false)
+            }
+            .foregroundStyle(.white)
+        case .systemMedium:
+            HStack(alignment: .top, spacing: 16) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Header(s: s)
+                    Spacer(minLength: 0)
+                    WeekDots(s: s, now: entry.date, labels: false)
+                }
+                ItemList(items: Array(s.items.prefix(4)), current: s.current)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .foregroundStyle(.white)
+        default:
+            VStack(alignment: .leading, spacing: 12) {
+                Header(s: s)
+                ItemList(items: Array(s.items.prefix(7)), current: s.current)
+                Spacer(minLength: 0)
+                HStack(alignment: .bottom) {
+                    WeekDots(s: s, now: entry.date, labels: true)
+                    Spacer(minLength: 8)
+                    Text(summary(s, now: entry.date))
+                        .font(.system(.footnote, design: .rounded, weight: .semibold))
+                }
+            }
+            .foregroundStyle(.white)
+        }
+    }
+
+    private func headline(_ s: WidgetSnapshot) -> String {
+        let day = s.day ?? "Workout"
+        switch s.phase {
+        case .next: return "\(day) next"
+        case .inWorkout: return "\(day) \u{00B7} \(sets(s.setsToday))"
+        case .finished: return "\(day) done"
+        }
+    }
+
+    private func inlineText(_ s: WidgetSnapshot) -> String {
+        "\(headline(s)) \u{00B7} \(s.workoutsThisWeek(entry.date)) this week"
+    }
+
+    /// The second line: how big the plan is, or how far today got.
+    private func summary(_ s: WidgetSnapshot, now: Date) -> String {
+        switch s.phase {
+        case .next:
+            return "\(s.workoutsThisWeek(now)) this week"
+        case .inWorkout, .finished:
+            return s.exercisesToday == 1 ? "1 exercise" : "\(s.exercisesToday) exercises"
+        }
+    }
+}
+
+private func sets(_ n: Int) -> String { n == 1 ? "1 set" : "\(n) sets" }
+
+/// "Next" / "In progress" / "Done" over the day's name.
+private struct Header: View {
+    let s: WidgetSnapshot
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 4) {
+                if s.phase == .finished {
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(LivePalette.reward)
+                }
+                Text(label)
+            }
+            .font(.system(.caption, design: .rounded, weight: .bold))
+            .textCase(.uppercase)
+            Text(s.day ?? "Workout")
+                .font(.system(.title2, design: .rounded, weight: .bold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+            if s.phase == .inWorkout, let current = s.current {
+                Text(current)
+                    .font(.system(.subheadline, design: .rounded, weight: .semibold))
+                    .lineLimit(1)
+            } else if s.phase == .next {
+                Text(s.items.count == 1 ? "1 exercise" : "\(s.items.count) exercises")
+                    .font(.system(.subheadline, design: .rounded, weight: .semibold))
+            } else {
+                Text(sets(s.setsToday))
+                    .font(.system(.subheadline, design: .rounded, weight: .semibold))
+            }
+        }
+    }
+
+    private var label: String {
+        switch s.phase {
+        case .next: return "Next"
+        case .inWorkout: return "In progress"
+        case .finished: return "Done today"
+        }
+    }
+}
+
+/// Exercise names with their starting weight (or set count), the one on screen in bold.
+private struct ItemList: View {
+    let items: [WidgetSnapshot.Item]
+    let current: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(items, id: \.self) { item in
+                HStack(spacing: 6) {
+                    Text(item.name)
+                        .fontWeight(item.name == current ? .bold : .medium)
+                        .lineLimit(1)
+                    Spacer(minLength: 4)
+                    if let detail = item.detail {
+                        Text(detail).fontWeight(.semibold).lineLimit(1)
+                    }
+                }
+                .font(.system(.subheadline, design: .rounded))
+            }
+        }
+    }
+}
+
+/// The current week as seven dots: filled for a workout, ringed for today.
+private struct WeekDots: View {
+    let s: WidgetSnapshot
+    let now: Date
+    let labels: Bool
+
+    var body: some View {
+        let strip = s.weekStrip(now)
+        HStack(spacing: labels ? 10 : 5) {
+            ForEach(strip, id: \.date) { day in
+                VStack(spacing: 3) {
+                    if labels {
+                        Text(day.date, format: .dateTime.weekday(.narrow))
+                            .font(.system(.caption2, design: .rounded, weight: .bold))
+                    }
+                    Circle()
+                        .fill(day.done ? Color.white : Color.white.opacity(0.2))
+                        .overlay(Circle().stroke(Color.white, lineWidth: day.isToday ? 1.5 : 0).padding(-2.5))
+                        .frame(width: labels ? 10 : 8, height: labels ? 10 : 8)
+                }
+            }
+        }
+        .padding(.leading, 2.5)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(s.workoutsThisWeek(now)) workouts this week")
+    }
+}
+
+private struct EmptyState: View {
+    @Environment(\.widgetFamily) private var family
+
+    var body: some View {
+        switch family {
+        case .accessoryInline:
+            Text("Open Dossier")
+        case .accessoryCircular:
+            Image(systemName: "dumbbell.fill")
+        default:
+            VStack(alignment: .leading, spacing: 4) {
+                Image(systemName: "dumbbell.fill")
+                Text("Open Dossier once to fill this in.")
+                    .font(.system(.footnote, design: .rounded, weight: .semibold))
+            }
+            .foregroundStyle(.white)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }
+    }
+}
+
+// MARK: - This week (small, Lock Screen)
+
+struct WeekWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "DossierWeek", provider: SnapshotProvider()) { entry in
+            WeekView(entry: entry)
+                .containerBackground(.black, for: .widget)
+                .widgetURL(URL(string: "dossier://history"))
+        }
+        .configurationDisplayName("This week")
+        .description("Workouts this week and your streak.")
+        .supportedFamilies([.systemSmall, .accessoryCircular, .accessoryRectangular])
+    }
+}
+
+private struct WeekView: View {
+    @Environment(\.widgetFamily) private var family
+    let entry: SnapshotEntry
+
+    var body: some View {
+        if let s = entry.snapshot {
+            let count = s.workoutsThisWeek(entry.date)
+            switch family {
+            case .accessoryCircular:
+                // Out of 7 days; the ring fills as the week does.
+                Gauge(value: Double(count), in: 0...7) {
+                    Image(systemName: "dumbbell.fill")
+                } currentValueLabel: {
+                    Text("\(count)")
+                }
+                .gaugeStyle(.accessoryCircularCapacity)
+                .widgetAccentable()
+            case .accessoryRectangular:
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(count == 1 ? "1 workout this week" : "\(count) workouts this week")
+                        .font(.headline)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                    WeekDots(s: s, now: entry.date, labels: false)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            default:
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("This week")
+                        .font(.system(.caption, design: .rounded, weight: .bold))
+                        .textCase(.uppercase)
+                    Text("\(count)")
+                        .font(.system(size: 44, weight: .bold, design: .rounded))
+                        .monospacedDigit()
+                    Text(streakText(s))
+                        .font(.system(.footnote, design: .rounded, weight: .semibold))
+                    Spacer(minLength: 0)
+                    WeekDots(s: s, now: entry.date, labels: false)
+                }
+                .foregroundStyle(.white)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        } else {
+            EmptyState()
+        }
+    }
+
+    private func streakText(_ s: WidgetSnapshot) -> String {
+        let streak = s.streak(entry.date)
+        if streak > 1 { return "\(streak) sessions in a row" }
+        if let last = s.lastWorkout(entry.date) {
+            return "Last: " + last.formatted(.dateTime.weekday(.abbreviated))
+        }
+        return "No workouts yet"
+    }
+}

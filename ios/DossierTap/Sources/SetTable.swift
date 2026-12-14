@@ -55,6 +55,10 @@ struct SetTable: View {
 struct SetRows: View {
     let sets: [SetInput]
     let units: String
+    /// The note on each set (same order as `sets`), shown under its row; empty for none.
+    var notes: [String?] = []
+    /// When set, each row is a button: tap a set to fix it.
+    var onTap: ((Int) -> Void)? = nil
 
     @ScaledMetric(relativeTo: .footnote) private var circle: CGFloat = 26
 
@@ -71,42 +75,70 @@ struct SetRows: View {
 
     var body: some View {
         let best = bestIndex
-        VStack(alignment: .leading, spacing: Theme.group) {
+        // Rows are 44 pt (tap a set to fix it), so no extra spacing between them.
+        VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(sets.enumerated()), id: \.offset) { i, set in
-                // Circle, 12 pt, the weight right after it, then the reps and the star slot at the trailing edge.
-                HStack(alignment: .center, spacing: 0) {
-                    Text("\(i + 1)")
-                        .font(.footnote.bold())
-                        .monospacedDigit()
-                        .frame(width: circle, height: circle)
-                        .background(Theme.text.opacity(0.12), in: Circle())
-                        .padding(.trailing, Theme.group)
-                    Text(Self.weight(set, units: units))
-                        .font(.body.weight(.semibold))
-                        .monospacedDigit()
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                    Spacer(minLength: 8)
-                    Text(Self.reps(set))
-                        .font(.body)
-                        .monospacedDigit()
-                    Group {
-                        if best == i {
-                            Image(systemName: "star.fill")
-                                .font(.footnote)
-                        } else {
-                            Color.clear
-                        }
-                    }
-                    .frame(width: 18, height: 18)
-                    .padding(.leading, 8)
+                if let onTap {
+                    Button { onTap(i) } label: { row(i, set, best: best).contentShape(Rectangle()) }
+                        .buttonStyle(.fluid)
+                        .accessibilityHint("Edit this set")
+                } else {
+                    row(i, set, best: best)
                 }
-                // One element per row: "Set 1, 290 lb for 4 reps, best set".
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Set \(i + 1), \(Format.set(set, units: units))\(best == i ? ", best set" : "")")
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func note(_ i: Int) -> String? { notes.indices.contains(i) ? notes[i] : nil }
+
+    private func row(_ i: Int, _ set: SetInput, best: Int?) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            line(i, set, best: best)
+            // The set's note, lined up with the weight.
+            if let note = note(i) {
+                Text(note)
+                    .font(.subheadline)
+                    .padding(.leading, circle + Theme.group)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        // One element per row: "Set 1, 290 lb for 4 reps, best set, note: paused".
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Set \(i + 1), \(Format.set(set, units: units))\(best == i ? ", best set" : "")"
+            + (note(i).map { ", note: \($0)" } ?? ""))
+    }
+
+    private func line(_ i: Int, _ set: SetInput, best: Int?) -> some View {
+        // Circle, 12 pt, the weight right after it, then the reps and the star slot at the trailing edge.
+        HStack(alignment: .center, spacing: 0) {
+            Text("\(i + 1)")
+                .font(.footnote.bold())
+                .monospacedDigit()
+                .frame(width: circle, height: circle)
+                .background(Theme.text.opacity(0.12), in: Circle())
+                .padding(.trailing, Theme.group)
+            Text(Self.weight(set, units: units))
+                .font(.body.weight(.semibold))
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+            Spacer(minLength: 8)
+            Text(Self.reps(set))
+                .font(.body)
+                .monospacedDigit()
+            Group {
+                if best == i {
+                    Image(systemName: "star.fill")
+                        .font(.footnote)
+                } else {
+                    Color.clear
+                }
+            }
+            .frame(width: 18, height: 18)
+            .padding(.leading, 8)
+        }
+        .frame(minHeight: Theme.tap)
     }
 
     /// "290 lb", "60 lb each", "Max", "Bodyweight".

@@ -6,6 +6,15 @@ enum RestFormat {
         let s = max(0, seconds)
         return "\(s / 60):" + (s % 60 < 10 ? "0" : "") + "\(s % 60)"
     }
+
+    /// 84 -> "1 minute 24 seconds", for VoiceOver.
+    static func spoken(_ seconds: Int) -> String {
+        let s = max(0, seconds)
+        var parts: [String] = []
+        if s / 60 > 0 { parts.append(s / 60 == 1 ? "1 minute" : "\(s / 60) minutes") }
+        if s % 60 > 0 || s == 0 { parts.append(s % 60 == 1 ? "1 second" : "\(s % 60) seconds") }
+        return parts.joined(separator: " ")
+    }
 }
 
 extension AppModel {
@@ -42,15 +51,15 @@ struct RestRing: View {
             Circle().stroke(track, lineWidth: lineWidth)
             Circle()
                 .trim(from: 0, to: fraction)
-                .stroke(Theme.text, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+                .stroke(Theme.timer, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
                 .rotationEffect(.degrees(-90))
         }
         .frame(width: size, height: size)
     }
 }
 
-/// The big timer: the ring is the content. Under it the set coming next, then -15 / Skip / +15 as small glass
-/// capsules. No primary button here.
+/// The big timer: the ring is the content. Under it the set coming next, then -15 / +15 as small glass capsules
+/// and Skip on its own row, so a missed -15 or +15 never ends the rest. No primary button here.
 struct RestTimerSheet: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
@@ -84,6 +93,9 @@ struct RestTimerSheet: View {
                     .monospacedDigit()
                     .contentTransition(.numericText(countsDown: true))
             }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Rest")
+            .accessibilityValue("\(RestFormat.spoken(model.restRemaining)) left")
             .padding(.top, 28)
 
             if let next = model.restNextText {
@@ -94,29 +106,31 @@ struct RestTimerSheet: View {
             }
 
             GlassEffectContainer(spacing: Theme.group) {
-                HStack(spacing: Theme.group) {
-                    Button {
-                        withAnimation(Theme.spring) { model.addRest(-15) }
-                    } label: {
-                        Text("\u{2212}15")
-                    }
-                    .buttonStyle(.glassCapsule)
-                    .accessibilityLabel("15 seconds less")
+                VStack(spacing: Theme.group) {
+                    HStack(spacing: Theme.group) {
+                        Button {
+                            withAnimation(Theme.spring) { model.addRest(-15) }
+                        } label: {
+                            Text("\u{2212}15")
+                        }
+                        .buttonStyle(GlassCapsuleStyle(fullWidth: true))
+                        .accessibilityLabel("15 seconds less")
 
-                    Button("Skip") {
+                        Button {
+                            withAnimation(Theme.spring) { model.addRest(15) }
+                        } label: {
+                            Text("+15")
+                        }
+                        .buttonStyle(GlassCapsuleStyle(fullWidth: true))
+                        .accessibilityLabel("15 seconds more")
+                    }
+                    Button("Skip rest") {
                         model.skipRest()
                         dismiss()
                     }
-                    .buttonStyle(.glassCapsule)
-
-                    Button {
-                        withAnimation(Theme.spring) { model.addRest(15) }
-                    } label: {
-                        Text("+15")
-                    }
-                    .buttonStyle(.glassCapsule)
-                    .accessibilityLabel("15 seconds more")
+                    .buttonStyle(GlassCapsuleStyle(fullWidth: true))
                 }
+                .frame(maxWidth: 360)
             }
             Spacer(minLength: 0)
         }

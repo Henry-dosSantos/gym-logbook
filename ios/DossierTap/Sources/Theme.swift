@@ -2,14 +2,19 @@ import SwiftUI
 import UIKit
 
 /// Black and white only. Semantic system colours, so the app is white on black in Dark Mode and black on white in
-/// Light Mode, like Apple's own apps. No accent colour, gradients or shadows: depth comes from Liquid Glass.
+/// Light Mode (Settings > Appearance; Dark by default), like Apple's own apps. No accent colour, gradients or shadows: depth comes from Liquid Glass.
 /// The one exception is `reward`.
 enum Theme {
     static let background = Color(uiColor: .systemBackground)
     static let text = Color.primary
+    /// The label on something filled with `text` (a selected chip, the primary button): black in Dark Mode,
+    /// white in Light Mode.
+    static let onText = Color(uiColor: .systemBackground)
     /// Apple's Dark Mode systemGreen. The deliberate single exception to black and white: it appears only in the
     /// finish reward (ring, check, new-best arrows) and the small check on Home's finished card.
     static let reward = Color(red: 48 / 255, green: 209 / 255, blue: 88 / 255)
+    /// The rest timer's orange (the Clock app's), the second exception: only on the rest ring and its Live Activity.
+    static let timer = LivePalette.timer
     /// Grouped tiles behind the numbers (#1C1C1E in Dark Mode).
     static let tile = Color(uiColor: .secondarySystemBackground)
 
@@ -28,6 +33,8 @@ enum Theme {
     /// The one spring every change rides on.
     static let spring = Animation.spring(duration: 0.42, bounce: 0.22)
     static let snappy = Animation.snappy(duration: 0.28)
+    /// The weight and reps numbers rolling on − and +: quick enough to keep up with a held button.
+    static let quick = Animation.snappy(duration: 0.14)
 
     /// iOS's spring-like curve, cubic-bezier(0.32, 0.72, 0, 1), for the intro fade.
     static func ease(_ duration: Double) -> Animation { .timingCurve(0.32, 0.72, 0, 1, duration: duration) }
@@ -53,6 +60,20 @@ extension Glass {
 }
 
 // MARK: - Buttons
+
+/// Under Increase Contrast, a hairline in the text colour around glass controls: glass on black can be faint.
+struct ContrastEdge<S: InsettableShape>: ViewModifier {
+    let shape: S
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    func body(content: Content) -> some View {
+        content.overlay {
+            if contrast == .increased {
+                shape.strokeBorder(Theme.text.opacity(0.6), lineWidth: 1)
+            }
+        }
+    }
+}
 
 /// A haptic on touch-down (isPressed going false to true), the way Apple's own buttons tick. Nil means none.
 private struct PressHaptic: ViewModifier {
@@ -83,10 +104,13 @@ struct PrimaryButtonStyle: ButtonStyle {
         configuration.label
             .font(.title3.weight(.semibold))
             .fontDesign(.rounded)
-            .foregroundStyle(Color.black)
-            .lineLimit(1)
-            .minimumScaleFactor(0.7)
+            .foregroundStyle(Theme.onText)
+            // Two lines before shrinking, so "Next: Romanian Deadlift" stays readable at large text sizes.
+            .lineLimit(2)
+            .multilineTextAlignment(.center)
+            .minimumScaleFactor(0.85)
             .padding(.horizontal, 20)
+            .padding(.vertical, 8)
             .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: height)
             .contentShape(shape)
             .glassEffect(.regular.tint(Theme.text).interactive(), in: shape)
@@ -112,6 +136,7 @@ struct GlassSquircleStyle: ButtonStyle {
             .frame(maxWidth: .infinity, minHeight: height)
             .contentShape(shape)
             .glassEffect(.regular.interactive(), in: shape)
+            .modifier(ContrastEdge(shape: shape))
             .modifier(PressHaptic(feedback: haptic, isPressed: configuration.isPressed))
     }
 }
@@ -132,6 +157,7 @@ struct GlassCapsuleStyle: ButtonStyle {
             .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: height)
             .contentShape(Capsule())
             .glassEffect(.regular.interactive(), in: Capsule())
+            .modifier(ContrastEdge(shape: Capsule()))
             .modifier(PressHaptic(feedback: haptic, isPressed: configuration.isPressed))
     }
 }
@@ -148,6 +174,7 @@ struct GlassCircleStyle: ButtonStyle {
             .frame(width: size, height: size)
             .contentShape(Circle())
             .glassEffect(.regular.interactive(), in: Circle())
+            .modifier(ContrastEdge(shape: Circle()))
             .modifier(PressHaptic(feedback: haptic, isPressed: configuration.isPressed))
     }
 }

@@ -31,8 +31,11 @@ struct HomeView: View {
             }
         }
         .background(Theme.background)
-        .navigationTitle(model.now.formatted(.dateTime.weekday(.wide)))
-        .navigationBarTitleDisplayMode(.large)
+        // Finished: "Completed" across the top, so the summary never looks like just another screen.
+        .navigationTitle(model.workoutFinished ? "Completed"
+                         : model.today.started ? "In progress" : model.now.formatted(.dateTime.weekday(.wide)))
+        // Inline: a large title would spend about 50 pt saying the weekday.
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button("Settings", systemImage: "gearshape") { showSettings = true }
@@ -60,6 +63,7 @@ struct HomeView: View {
                 if !day.isEmpty { withAnimation(Theme.spring) { model.start(day) } }
                 newDay = ""
             }
+            .disabled(newDay.trimmingCharacters(in: .whitespaces).isEmpty)
             Button("Cancel", role: .cancel) { newDay = "" }
         } message: {
             Text("Upper, Arms, Full body\u{2026}")
@@ -135,7 +139,15 @@ struct HomeView: View {
     /// The one dominant element: Start (or, after Finish, a quiet Keep going). Unpadded; the caller places it.
     @ViewBuilder
     private var bottomAction: some View {
-        if model.today.started {
+        if model.today.started && !model.workoutFinished {
+            // Home in the middle of a workout: straight back to it.
+            Button {
+                withAnimation(Theme.spring) { model.atHome = false }
+            } label: {
+                Text("Back to workout")
+            }
+            .buttonStyle(.primary)
+        } else if model.today.started {
             Button {
                 withAnimation(Theme.spring) { model.resume() }
             } label: {
@@ -208,7 +220,7 @@ private struct DayChipStyle: ButtonStyle {
         configuration.label
             .font(.headline)
             .fontDesign(.rounded)
-            .foregroundStyle(selected ? Color.black : Theme.text)
+            .foregroundStyle(selected ? Theme.onText : Theme.text)
             .lineLimit(1)
             .padding(.horizontal, 18)
             .frame(minHeight: Theme.tap)
@@ -229,6 +241,8 @@ private struct PlanCard: View {
     private let shown = AppModel.planShown
     /// One plan row, 44 pt at the default text size.
     @ScaledMetric(relativeTo: .body) private var rowHeight: CGFloat = 44
+    /// "N more" was tapped: the whole plan in a sheet.
+    @State private var showAll = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.group) {
@@ -258,30 +272,26 @@ private struct PlanCard: View {
                     let rows = count <= fit && count <= shown ? count : max(1, min(shown, fit - 1))
                     VStack(alignment: .leading, spacing: 0) {
                         ForEach(items.prefix(rows)) { item in
-                            HStack(alignment: .firstTextBaseline, spacing: Theme.group) {
-                                Text(item.name)
-                                    .font(.body.weight(.semibold))
-                                    .lineLimit(1)
-                                Spacer(minLength: 8)
-                                if let set = item.set, let weight = Format.weight(set, units: units) {
-                                    Text(weight)
-                                        .font(.body)
-                                        .monospacedDigit()
-                                        .lineLimit(1)
-                                        .minimumScaleFactor(0.7)
-                                        .layoutPriority(1)
-                                }
-                            }
-                            .frame(height: rowHeight)
-                            .transition(.opacity)
-                            // "Rows, 185 lb".
-                            .accessibilityElement(children: .ignore)
-                            .accessibilityLabel(planLabel(item))
+                            planRow(item)
+                                .frame(height: rowHeight)
+                                .transition(.opacity)
                         }
                         if count > rows {
-                            Text("\(count - rows) more")
+                            Button {
+                                showAll = true
+                            } label: {
+                                HStack(spacing: 6) {
+                                    Text("\(count - rows) more")
+                                    Image(systemName: "chevron.right")
+                                        .font(.footnote.weight(.bold))
+                                        .accessibilityHidden(true)
+                                }
                                 .font(.body.weight(.semibold))
                                 .frame(height: rowHeight, alignment: .leading)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.fluid)
+                            .accessibilityHint("Shows the whole plan")
                         }
                     }
                     .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
@@ -293,6 +303,58 @@ private struct PlanCard: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Theme.tile, in: Theme.squircle)
         .animation(Theme.spring, value: items.map(\.name))
+        .sheet(isPresented: $showAll) {
+            NavigationStack {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(items) { item in
+                            planRow(item)
+                                .frame(minHeight: rowHeight)
+                                .simultaneousGesture(TapGesture().onEnded { showAll = false })
+                        }
+                    }
+                    .padding(.horizontal, Theme.margin)
+                }
+                .navigationTitle(day.name)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Close", systemImage: "xmark") { showAll = false }
+                    }
+                }
+            }
+            .presentationDetents([.medium, .large])
+        }
+    }
+
+    /// A row is a button: tap it to start the day on that exercise instead of the first one.
+    private func planRow(_ item: PlanItem) -> some View {
+        Button {
+            withAnimation(Theme.spring) { model.start(day.name, first: item.name) }
+        } label: {
+            HStack(alignment: .firstTextBaseline, spacing: Theme.group) {
+                Text(item.name)
+                    .font(.body.weight(.semibold))
+                    .lineLimit(1)
+                Spacer(minLength: 8)
+                if let set = item.set, let weight = Format.weight(set, units: units) {
+                    Text(weight)
+                        .font(.body)
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                        .layoutPriority(1)
+                }
+            }
+            .frame(maxHeight: .infinity)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.fluid)
+        // "Rows, 185 lb".
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(planLabel(item))
+        .accessibilityAddTraits(.isButton)
+        .accessibilityHint("Starts \(day.name) with this exercise")
     }
 
     private func planLabel(_ item: PlanItem) -> String {
@@ -393,7 +455,7 @@ private struct LastSessionCard: View {
 
 // MARK: - Options
 
-/// Effort as a native segmented picker, straight under the plan card: a box around one control only adds clutter.
+/// Effort as the app's own choice bar, straight under the plan card: a box around one control only adds clutter.
 private struct OptionsGroup: View {
     @EnvironmentObject private var model: AppModel
 
@@ -405,17 +467,11 @@ private struct OptionsGroup: View {
                     .font(.subheadline.weight(.semibold))
                     .transition(.opacity)
             }
-            Picker("Effort", selection: Binding(
+            ChoiceBar(options: Effort.allCases.map { ($0.title, $0) }, selection: Binding(
                 get: { model.effort },
                 set: { new in withAnimation(Theme.spring) { model.chooseEffort(new) } }
-            )) {
-                ForEach(Effort.allCases, id: \.self) { effort in
-                    Text(effort.title).tag(effort)
-                }
-            }
-            .pickerStyle(.segmented)
+            ))
             .frame(minHeight: Theme.tap)
-            .sensoryFeedback(.selection, trigger: model.effort)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .animation(Theme.spring, value: model.effortReason)
@@ -432,6 +488,10 @@ private struct FinishedCard: View {
     let part: Part
     /// The card is at least this tall, so it fills the screen.
     let minHeight: CGFloat
+    /// The exercise held down: its row shows a trash button instead of the set count.
+    @State private var revealed: String?
+    /// The exercise whose trash button was tapped, waiting for "Yes".
+    @State private var deleting: ExerciseRef?
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.group) {
@@ -449,21 +509,40 @@ private struct FinishedCard: View {
         // One element: "Push, done. 5 exercises, 17 sets. Bench 4 sets. ..." The list card keeps its rows.
         .accessibilityElement(children: part == .list ? .contain : .ignore)
         .accessibilityLabel(part == .list ? "" : summaryLabel)
+        // The card is one element when it holds the list, so deleting is offered as its actions.
+        .accessibilityActions {
+            if part == .all {
+                ForEach(model.today.exercises, id: \.key) { ex in
+                    Button("Delete \(ex.name)") { deleting = ExerciseRef(name: ex.name, sets: ex.sets.count) }
+                }
+            }
+        }
+        .sheet(item: $deleting) { ref in
+            DeleteExerciseSheet(name: ref.name, sets: ref.sets) {
+                withAnimation(Theme.spring) {
+                    model.deleteExercise(ref.name)
+                    revealed = nil
+                }
+            }
+        }
+        .sensoryFeedback(.impact(weight: .medium), trigger: revealed) { _, new in new != nil }
     }
 
     @ViewBuilder
     private var summary: some View {
         HStack(spacing: Theme.group) {
-            // Matches the finish reward: a small green disc with a white check.
-            Circle()
-                .fill(Theme.reward)
-                .frame(width: 28, height: 28)
-                .overlay {
-                    Image(systemName: "checkmark")
-                        .font(.footnote.weight(.heavy))
-                        .foregroundStyle(.white)
-                }
-                .accessibilityHidden(true)
+            // Matches the finish reward: a small green disc with a white check. Only once it is finished.
+            if model.workoutFinished {
+                Circle()
+                    .fill(Theme.reward)
+                    .frame(width: 28, height: 28)
+                    .overlay {
+                        Image(systemName: "checkmark")
+                            .font(.footnote.weight(.heavy))
+                            .foregroundStyle(.white)
+                    }
+                    .accessibilityHidden(true)
+            }
             Text(model.today.day ?? "Workout")
                 .font(.title2.bold())
                 .fontDesign(.rounded)
@@ -474,22 +553,43 @@ private struct FinishedCard: View {
 
     @ViewBuilder
     private var exercises: some View {
+        // Hold a row to show its trash button; tap the row again (or another) to hide it.
         ForEach(model.today.exercises, id: \.key) { ex in
-            HStack(alignment: .firstTextBaseline) {
+            HStack(alignment: .center) {
                 Text(ex.name).font(.body.weight(.semibold))
                 Spacer(minLength: 8)
-                Text(Format.setCount(ex.sets.count))
-                    .font(.body)
-                    .monospacedDigit()
-                    .lineLimit(1)
+                if revealed == ex.key {
+                    Button {
+                        deleting = ExerciseRef(name: ex.name, sets: ex.sets.count)
+                    } label: {
+                        Image(systemName: "trash")
+                            .foregroundStyle(.red)
+                    }
+                    .buttonStyle(GlassCircleStyle())
+                    .accessibilityLabel("Delete \(ex.name)")
+                    .transition(.scale.combined(with: .opacity))
+                } else {
+                    Text(Format.setCount(ex.sets.count))
+                        .font(.body)
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .transition(.opacity)
+                }
             }
             .frame(minHeight: Theme.tap)
+            .contentShape(Rectangle())
+            .onTapGesture {
+                if revealed != nil { withAnimation(Theme.spring) { revealed = nil } }
+            }
+            .onLongPressGesture(minimumDuration: 0.4) {
+                withAnimation(Theme.spring) { revealed = ex.key }
+            }
             .accessibilityElement(children: .combine)
         }
     }
 
     private var summaryLabel: String {
-        var parts = ["\(model.today.day ?? "Workout"), done",
+        var parts = ["\(model.today.day ?? "Workout"), \(model.workoutFinished ? "done" : "in progress")",
                      "\(countText(model.today.exercises.count, "exercise")), \(countText(model.today.setCount, "set"))"]
         if part == .all {
             parts += model.today.exercises.map { "\($0.name), \(Format.setCount($0.sets.count))" }

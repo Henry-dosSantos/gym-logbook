@@ -5,5 +5,7 @@ import WidgetKit
 struct DossierLiveBundle: WidgetBundle {
     var body: some Widget {
         WorkoutLiveActivity()
+        NextWorkoutWidget()
+        WeekWidget()
     }
 }

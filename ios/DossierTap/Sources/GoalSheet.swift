@@ -1,111 +1,398 @@
 import DossierCore
 import SwiftUI
 
-/// Set, change or remove the goal for one exercise: a weight and reps on two wheels, and a date.
+/// Set, change or remove the goal for one exercise, all in the app's own controls: what counts (an estimated max
+/// or the real set on the bar), the weight and reps with − and +, and the date from quick picks or a month grid.
 struct GoalSheet: View {
     let key: String
     let name: String
-    /// The latest session's point, to start the wheels from.
-    let latest: ProgressPoint?
+    /// The exercise's sessions (estimated 1RM points), to start the numbers from.
+    let points: [ProgressPoint]
 
     @EnvironmentObject private var model: AppModel
     @ObservedObject private var goals = GoalStore.shared
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    @State private var weightIndex = 0
+    @State private var weight: Double = 0
+    @State private var weightText = ""
     @State private var reps = 5
     @State private var date = Date()
+    @State private var mode: GoalMode = .estimated
+    @State private var month = Date()
     @State private var loaded = false
+    @State private var confirmRemove = false
+    @FocusState private var typing: Bool
 
-    private var step: Double { max(0.5, weightStep(model.doc, model.settings, name, units: model.prefs.units)) }
-    private var maxIndex: Int { Int((1000 / step).rounded(.down)) }
-    private var weight: Double { Double(weightIndex) * step }
+    /// 5 lb or 2.5 kg, the same step as the workout's − and +.
+    private var step: Double { model.step }
+    private var units: String { model.prefs.units }
     private var existing: Goal? { goals.goals[key] }
+    private var calendar: Calendar { .current }
     private var tomorrow: Date {
-        Calendar.current.startOfDay(for: Calendar.current.date(byAdding: .day, value: 1, to: Date()) ?? Date())
+        calendar.startOfDay(for: calendar.date(byAdding: .day, value: 1, to: Date()) ?? Date())
     }
 
     var body: some View {
-        NavigationStack {
+        VStack(spacing: 0) {
+            header
             ScrollView {
-                VStack(spacing: 20) {
-                    HStack(spacing: 0) {
-                        Picker("Weight", selection: $weightIndex) {
-                            ForEach(0...maxIndex, id: \.self) { i in
-                                Text(jsNumber(Double(i) * step)).tag(i)
-                            }
-                        }
-                        .pickerStyle(.wheel)
-                        Picker("Reps", selection: $reps) {
-                            ForEach(1...20, id: \.self) { Text("\($0)").tag($0) }
-                        }
-                        .pickerStyle(.wheel)
-                    }
-
+                VStack(alignment: .leading, spacing: Theme.section) {
+                    modeSwitch
+                    numbers
+                    dates
                     Text(summary)
                         .font(.headline)
-                        .frame(maxWidth: .infinity, alignment: .leading)
                         .contentTransition(.numericText())
-
-                    DatePicker("Date", selection: $date, in: tomorrow..., displayedComponents: .date)
-                        .datePickerStyle(.graphical)
-
+                        .animation(Theme.quick, value: summary)
                     if existing != nil {
-                        Button("Remove goal", role: .destructive) {
-                            GoalStore.shared.remove(for: key)
-                            dismiss()
-                        }
-                        .buttonStyle(.glass)
+                        removeButton
                     }
                 }
-                .padding(.horizontal, 20)
-                .padding(.bottom, 20)
+                .padding(.horizontal, Theme.margin)
+                .padding(.bottom, Theme.margin)
             }
-            .navigationTitle("Goal")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save", systemImage: "checkmark") { save() }
-                }
-            }
+            .scrollDismissesKeyboard(.immediately)
         }
-        .presentationDetents([.medium, .large])
+        .background(Theme.background)
+        .presentationDetents([.large])
         .presentationSizing(.form)
         .onAppear(perform: load)
     }
 
-    private var current: Goal { Goal(weight: weight, reps: reps, date: date) }
+    // MARK: Header
 
-    /// "315 lb for 3 reps by May 1 ≈ 333 lb est. 1RM".
+    private var header: some View {
+        HStack {
+            Button("Cancel") { dismiss() }
+                .buttonStyle(.glassCapsule)
+            Spacer()
+            Text("Goal").font(.headline)
+            Spacer()
+            Button("Save") { save() }
+                .buttonStyle(PrimaryButtonStyle(height: Theme.tap, haptic: nil, fullWidth: false, radius: Theme.tap / 2))
+                .disabled(weight <= 0)
+        }
+        .padding(.horizontal, Theme.margin)
+        .padding(.top, 16)
+        .padding(.bottom, 12)
+    }
+
+    // MARK: Mode
+
+    private var modeSwitch: some View {
+        VStack(alignment: .leading, spacing: Theme.group) {
+            GlassEffectContainer(spacing: 8) {
+                HStack(spacing: 8) {
+                    modeButton(.estimated, "Estimated max")
+                    modeButton(.actual, "On the bar")
+                }
+            }
+            Text(modeExplanation)
+                .font(.subheadline)
+                .fixedSize(horizontal: false, vertical: true)
+                .animation(Theme.snappy, value: mode)
+        }
+        .sensoryFeedback(.selection, trigger: mode)
+    }
+
+    private var modeExplanation: String {
+        let set = Format.set(SetInput(weight: .number(weight), reps: reps), units: units)
+        switch mode {
+        case .estimated:
+            return "Reached when any set you log works out to \(set) or better on paper."
+        case .actual:
+            return "Reached only when you actually lift \(set). No estimates."
+        }
+    }
+
+    private func modeButton(_ value: GoalMode, _ title: String) -> some View {
+        let selected = mode == value
+        return Button {
+            withAnimation(reduceMotion ? nil : Theme.snappy) { mode = value }
+        } label: {
+            Text(title)
+                .font(.headline)
+                .fontDesign(.rounded)
+                .foregroundStyle(selected ? Theme.onText : Theme.text)
+                .frame(maxWidth: .infinity, minHeight: Theme.tap)
+                .contentShape(Capsule())
+                .glassEffect(.choice(selected: selected), in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    // MARK: Weight and reps
+
+    private var numbers: some View {
+        HStack(spacing: Theme.group) {
+            VStack(spacing: 8) {
+                TextField("Weight", text: $weightText)
+                    .keyboardType(.decimalPad)
+                    .focused($typing)
+                    .font(Theme.number(44))
+                    .monospacedDigit()
+                    .multilineTextAlignment(.center)
+                    .onChange(of: weightText) { _, new in
+                        let typed = new.replacingOccurrences(of: ",", with: ".")
+                        if let w = Double(typed), w.isFinite, w >= 0 { weight = min(w, 2000) }
+                    }
+                    .accessibilityLabel("Weight in \(units)")
+                Text(units).font(.subheadline.weight(.semibold))
+                stepper(minus: { setWeight(roundedDown(weight)) }, plus: { setWeight(roundedUp(weight)) },
+                        label: "weight")
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity)
+            .background(Theme.tile, in: Theme.squircle)
+
+            VStack(spacing: 8) {
+                Text("\(reps)")
+                    .font(Theme.number(44))
+                    .monospacedDigit()
+                    .contentTransition(.numericText(value: Double(reps)))
+                    .animation(Theme.quick, value: reps)
+                    .frame(maxWidth: .infinity)
+                    .accessibilityLabel("\(reps) reps")
+                Text(reps == 1 ? "rep" : "reps").font(.subheadline.weight(.semibold))
+                stepper(minus: { reps = max(1, reps - 1) }, plus: { reps = min(30, reps + 1) }, label: "reps")
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity)
+            .background(Theme.tile, in: Theme.squircle)
+        }
+    }
+
+    private func stepper(minus: @escaping () -> Void, plus: @escaping () -> Void, label: String) -> some View {
+        HStack(spacing: 8) {
+            Button(action: { typing = false; minus() }) { Image(systemName: "minus") }
+                .buttonStyle(GlassSquircleStyle(height: Theme.tap, radius: Theme.radiusSmall))
+                .accessibilityLabel("Less \(label)")
+            Button(action: { typing = false; plus() }) { Image(systemName: "plus") }
+                .buttonStyle(GlassSquircleStyle(height: Theme.tap, radius: Theme.radiusSmall))
+                .accessibilityLabel("More \(label)")
+        }
+    }
+
+    /// Down to the previous multiple of the step (or one step), like the workout's −.
+    private func roundedDown(_ w: Double) -> Double {
+        let r = (w / step).rounded(.down) * step
+        return max(0, r < w ? r : w - step)
+    }
+
+    private func roundedUp(_ w: Double) -> Double {
+        let r = (w / step).rounded(.up) * step
+        return min(2000, r > w ? r : w + step)
+    }
+
+    private func setWeight(_ w: Double) {
+        weight = w
+        weightText = jsNumber(w)
+    }
+
+    // MARK: Date
+
+    private var quickDates: [(String, Date)] {
+        let today = calendar.startOfDay(for: Date())
+        func add(_ c: Calendar.Component, _ n: Int) -> Date { calendar.date(byAdding: c, value: n, to: today) ?? today }
+        var out = [("4 weeks", add(.weekOfYear, 4)), ("8 weeks", add(.weekOfYear, 8)), ("12 weeks", add(.weekOfYear, 12)),
+                   ("6 months", add(.month, 6))]
+        let year = calendar.component(.year, from: today)
+        if let end = calendar.date(from: DateComponents(year: year, month: 12, day: 31)), end >= tomorrow {
+            out.append(("End of year", end))
+        }
+        return out
+    }
+
+    private var dates: some View {
+        VStack(alignment: .leading, spacing: Theme.group) {
+            Text("By \(date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day().year()))")
+                .font(.title3.bold())
+                .contentTransition(.numericText())
+                .animation(Theme.quick, value: date)
+            ScrollView(.horizontal) {
+                GlassEffectContainer(spacing: 8) {
+                    HStack(spacing: 8) {
+                        ForEach(Array(quickDates.enumerated()), id: \.offset) { _, quick in
+                            let selected = calendar.isDate(quick.1, inSameDayAs: date)
+                            Button {
+                                pick(quick.1)
+                            } label: {
+                                Text(quick.0)
+                                    .font(.subheadline.weight(.semibold))
+                                    .fontDesign(.rounded)
+                                    .foregroundStyle(selected ? Theme.onText : Theme.text)
+                                    .padding(.horizontal, 14)
+                                    .frame(minHeight: 38)
+                                    .contentShape(Capsule())
+                                    .glassEffect(.choice(selected: selected), in: Capsule())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.vertical, 2)
+                }
+            }
+            .scrollIndicators(.hidden)
+            MonthGrid(month: $month, selected: date, earliest: tomorrow, onPick: pick)
+                .padding(16)
+                .background(Theme.tile, in: Theme.squircle)
+        }
+        .sensoryFeedback(.selection, trigger: date)
+    }
+
+    private func pick(_ day: Date) {
+        typing = false
+        withAnimation(reduceMotion ? nil : Theme.snappy) {
+            date = max(day, tomorrow)
+            month = date
+        }
+    }
+
+    // MARK: Summary and remove
+
+    private var current: Goal { Goal(weight: weight, reps: reps, date: date, mode: mode) }
+
+    /// "315 lb for 3 reps by May 1 ≈ 333 lb est. 1RM", or "315 lb for 1 rep on the bar by Dec 31".
     private var summary: String {
-        let units = model.prefs.units
         let set = Format.set(SetInput(weight: .number(weight), reps: reps), units: units)
         let day = date.formatted(.dateTime.month(.abbreviated).day())
+        if mode == .actual { return "\(set) on the bar by \(day)" }
         return "\(set) by \(day) ≈ \(jsNumber(current.oneRm.rounded())) \(units) est. 1RM"
     }
+
+    private var removeButton: some View {
+        Button(confirmRemove ? "Tap again to remove" : "Remove goal") {
+            if confirmRemove {
+                GoalStore.shared.remove(for: key)
+                dismiss()
+            } else {
+                withAnimation(Theme.snappy) { confirmRemove = true }
+            }
+        }
+        .buttonStyle(.glassSquircle)
+    }
+
+    // MARK: Load and save
 
     private func load() {
         guard !loaded else { return }
         loaded = true
-        let steps = step
         if let goal = existing {
-            weightIndex = min(maxIndex, max(0, Int((goal.weight / steps).rounded())))
-            reps = min(20, max(1, goal.reps))
+            setWeight(goal.weight)
+            reps = min(30, max(1, goal.reps))
             date = max(goal.date, tomorrow)
+            mode = goal.mode
         } else {
+            let latest = points.last
             let w = latest?.best.weight?.value ?? 0
-            weightIndex = min(maxIndex, Int((w / steps).rounded(.down)) + 1)
-            reps = min(20, max(1, latest?.best.reps ?? 5))
-            date = Calendar.current.date(byAdding: .weekOfYear, value: 12, to: tomorrow) ?? tomorrow
+            setWeight(roundedUp(w))
+            reps = min(30, max(1, latest?.best.reps ?? 5))
+            date = calendar.date(byAdding: .weekOfYear, value: 12, to: tomorrow) ?? tomorrow
         }
+        month = date
     }
 
     private func save() {
+        guard weight > 0 else { return }
         GoalStore.shared.set(current, for: key)
         Haptics.success()
         dismiss()
+    }
+}
+
+/// A month of days in the app's style: arrows to change month, days before `earliest` dimmed out of reach, the
+/// picked day filled in the text colour.
+struct MonthGrid: View {
+    @Binding var month: Date
+    let selected: Date
+    let earliest: Date
+    let onPick: (Date) -> Void
+
+    private var calendar: Calendar { .current }
+
+    private var monthStart: Date {
+        calendar.date(from: calendar.dateComponents([.year, .month], from: month)) ?? month
+    }
+
+    /// Nil for the blanks before the first day.
+    private var cells: [Date?] {
+        let start = monthStart
+        let days = calendar.range(of: .day, in: .month, for: start)?.count ?? 30
+        let lead = (calendar.component(.weekday, from: start) - calendar.firstWeekday + 7) % 7
+        return Array(repeating: nil, count: lead)
+            + (0..<days).map { calendar.date(byAdding: .day, value: $0, to: start) }
+    }
+
+    private var canGoBack: Bool {
+        guard let earliestMonth = calendar.date(from: calendar.dateComponents([.year, .month], from: earliest)) else {
+            return false
+        }
+        return monthStart > earliestMonth
+    }
+
+    var body: some View {
+        VStack(spacing: Theme.group) {
+            HStack {
+                Text(monthStart.formatted(.dateTime.month(.wide).year()))
+                    .font(.headline)
+                    .contentTransition(.numericText())
+                Spacer()
+                Button { shift(-1) } label: { Image(systemName: "chevron.left") }
+                    .buttonStyle(GlassCircleStyle(size: 38))
+                    .disabled(!canGoBack)
+                    .opacity(canGoBack ? 1 : 0.3)
+                    .accessibilityLabel("Previous month")
+                Button { shift(1) } label: { Image(systemName: "chevron.right") }
+                    .buttonStyle(GlassCircleStyle(size: 38))
+                    .accessibilityLabel("Next month")
+            }
+            let symbols = weekdaySymbols
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 7), spacing: 6) {
+                ForEach(Array(symbols.enumerated()), id: \.offset) { _, s in
+                    Text(s).font(.caption.weight(.bold))
+                }
+                ForEach(Array(cells.enumerated()), id: \.offset) { _, day in
+                    if let day {
+                        dayCell(day)
+                    } else {
+                        Color.clear.frame(height: 38)
+                    }
+                }
+            }
+        }
+    }
+
+    private var weekdaySymbols: [String] {
+        let s = calendar.veryShortStandaloneWeekdaySymbols
+        let first = calendar.firstWeekday - 1
+        return Array(s[first...] + s[..<first])
+    }
+
+    private func dayCell(_ day: Date) -> some View {
+        let isSelected = calendar.isDate(day, inSameDayAs: selected)
+        let open = day >= earliest
+        return Button { onPick(day) } label: {
+            Text("\(calendar.component(.day, from: day))")
+                .font(.body.weight(isSelected ? .bold : .semibold))
+                .fontDesign(.rounded)
+                .monospacedDigit()
+                .foregroundStyle(isSelected ? Theme.onText : Theme.text)
+                .frame(maxWidth: .infinity, minHeight: 38)
+                .background { if isSelected { Circle().fill(Theme.text) } }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!open)
+        .opacity(open ? 1 : 0.3)
+        .accessibilityLabel(day.formatted(.dateTime.weekday(.wide).month(.wide).day()))
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    private func shift(_ months: Int) {
+        withAnimation(Theme.snappy) {
+            month = calendar.date(byAdding: .month, value: months, to: monthStart) ?? month
+        }
     }
 }

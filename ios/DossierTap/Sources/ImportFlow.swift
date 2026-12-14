@@ -29,7 +29,7 @@ struct ImportFlow: View {
 
     private enum Stage: Equatable {
         case source
-        case preview(String, LogSummary, CSVInfo?)
+        case preview(String, LogSummary, CSVInfo?, [ImportIssue])
         case empty
     }
 
@@ -49,7 +49,7 @@ struct ImportFlow: View {
         VStack(alignment: .leading, spacing: Theme.section) {
             switch stage {
             case .source: source
-            case let .preview(_, summary, csv): preview(summary, csv)
+            case let .preview(_, summary, csv, issues): preview(summary, csv, issues)
             case .empty: empty
             }
         }
@@ -66,7 +66,7 @@ struct ImportFlow: View {
             Button("Replace log", role: .destructive) { commit() }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Export your current log first if you want to keep it.")
+            Text("Your current log is saved as a snapshot first (Settings > Snapshots).")
         }
     }
 
@@ -81,42 +81,91 @@ struct ImportFlow: View {
                 .font(.title3.weight(.semibold))
             Text("A Dossier log, or a CSV from Strong or Hevy.")
                 .font(.body.weight(.semibold))
+            Text("Dossier keeps everything it can read and learns your split, exercises and weights from it. If it can't make sense of something, it tells you before importing instead of guessing.")
+                .font(.body)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 8)
         }
     }
 
-    private func preview(_ s: LogSummary, _ csv: CSVInfo?) -> some View {
-        VStack(alignment: .leading, spacing: Theme.group) {
-            if let csv {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(csv.line)
-                        .font(.headline)
-                    if csv.skipped > 0 {
-                        Text(csv.skipped == 1 ? "1 row skipped" : "\(csv.skipped) rows skipped")
-                            .font(.subheadline.weight(.semibold))
+    private func preview(_ s: LogSummary, _ csv: CSVInfo?, _ issues: [ImportIssue]) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Theme.group) {
+                if let csv {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(csv.line)
+                            .font(.headline)
+                        if csv.skipped > 0 {
+                            Text(csv.skipped == 1
+                                 ? "1 row left out: its date couldn't be read."
+                                 : "\(csv.skipped) rows left out: their dates couldn't be read.")
+                                .font(.subheadline.weight(.semibold))
+                        }
                     }
                 }
-            }
-            Text(s.workouts == 1 ? "1 workout" : "\(s.workouts) workouts")
-                .font(.largeTitle.bold())
-                .fontDesign(.rounded)
-            VStack(alignment: .leading, spacing: 8) {
-                if let first = s.first, let last = s.last {
-                    Text("\(Self.day(first)) \u{2013} \(Self.day(last))")
+                Text(s.workouts == 1 ? "1 workout" : "\(s.workouts) workouts")
+                    .font(.largeTitle.bold())
+                    .fontDesign(.rounded)
+                VStack(alignment: .leading, spacing: 8) {
+                    if let first = s.first, let last = s.last {
+                        Text("\(Self.day(first)) \u{2013} \(Self.day(last))")
+                            .font(.headline)
+                    }
+                    Text(s.exercises == 1 ? "1 exercise" : "\(s.exercises) exercises")
                         .font(.headline)
+                    ForEach(s.top, id: \.self) { name in
+                        Text(name)
+                            .font(.body.weight(.semibold))
+                            .lineLimit(1)
+                    }
                 }
-                Text(s.exercises == 1 ? "1 exercise" : "\(s.exercises) exercises")
-                    .font(.headline)
-                ForEach(s.top, id: \.self) { name in
-                    Text(name)
-                        .font(.body.weight(.semibold))
-                        .lineLimit(1)
+                .padding(20)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Theme.tile, in: Theme.squircle)
+
+                if issues.isEmpty {
+                    Label("Everything was read.", systemImage: "checkmark")
+                        .font(.subheadline.weight(.semibold))
+                } else {
+                    issueList(issues)
                 }
             }
-            .padding(20)
+            .padding(.vertical, Theme.section)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+    }
+
+    /// The lines Dossier could not fully read. They are imported as written (nothing is thrown away), they just do
+    /// not count toward stats until fixed.
+    private func issueList(_ issues: [ImportIssue]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(issues.count == 1 ? "1 line needs a look" : "\(issues.count) lines need a look")
+                .font(.headline)
+            Text("They're kept in your log exactly as written, but won't count toward stats or suggestions until you fix them.")
+                .font(.subheadline)
+                .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 10) {
+                ForEach(issues.prefix(Self.issuesShown), id: \.line) { issue in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Line \(issue.line): \(issue.problems.joined(separator: ", "))")
+                            .font(.footnote.weight(.semibold))
+                        Text(issue.text)
+                            .font(.system(.footnote, design: .monospaced))
+                            .lineLimit(1)
+                    }
+                }
+                if issues.count > Self.issuesShown {
+                    Text("and \(issues.count - Self.issuesShown) more")
+                        .font(.footnote.weight(.semibold))
+                }
+            }
+            .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.tile, in: Theme.squircle)
+            .background(Theme.tile, in: Theme.squircleSmall)
         }
     }
+
+    private static let issuesShown = 8
 
     private var empty: some View {
         VStack(alignment: .leading, spacing: Theme.group) {
@@ -151,7 +200,7 @@ struct ImportFlow: View {
                         .buttonStyle(.glassSquircle)
                         .glassEffectID("main", in: glass)
                     back("Back", to: nil)
-                case let .preview(text, _, _):
+                case let .preview(text, _, _, _):
                     Button("Import") {
                         if model.text.isEmpty { commit(text) } else { confirming = true }
                     }
@@ -185,13 +234,14 @@ struct ImportFlow: View {
             withAnimation(Theme.spring) {
                 stage = csv.workouts == 0
                     ? .empty
-                    : .preview(csv.log, summary, CSVInfo(source: csv.source, skipped: csv.skippedRows, units: csv.units))
+                    : .preview(csv.log, summary, CSVInfo(source: csv.source, skipped: csv.skippedRows, units: csv.units),
+                               importIssues(csv.log))
             }
             return
         }
         let summary = summarize(text, Date())
         withAnimation(Theme.spring) {
-            stage = summary.workouts == 0 ? .empty : .preview(text, summary, nil)
+            stage = summary.workouts == 0 ? .empty : .preview(text, summary, nil, importIssues(text))
         }
     }
 
@@ -199,12 +249,12 @@ struct ImportFlow: View {
         guard let text = text ?? previewText else { return }
         model.replaceLog(text)
         // A CSV says which units its weights are in.
-        if case let .preview(_, _, csv) = stage, let csv { model.setUnits(csv.units) }
+        if case let .preview(_, _, csv, _) = stage, let csv { model.setUnits(csv.units) }
         onImported()
     }
 
     private var previewText: String? {
-        if case let .preview(text, _, _) = stage { return text }
+        if case let .preview(text, _, _, _) = stage { return text }
         return nil
     }
 
@@ -226,6 +276,40 @@ struct ImportFlow: View {
 }
 
 /// First launch: one big "Get started", and a small way in for someone who already has a Dossier log.
+/// The two choices that change what you see from the first set: units and how your days cycle.
+private struct WelcomeSetup: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.group) {
+            HStack {
+                Text("Units").font(.headline)
+                Spacer(minLength: 8)
+                Picker("Units", selection: Binding(get: { model.prefs.units }, set: { model.setUnits($0) })) {
+                    Text("lb").tag("lb")
+                    Text("kg").tag("kg")
+                }
+                .pickerStyle(.segmented)
+                .frame(maxWidth: 160)
+            }
+            .frame(minHeight: Theme.tap)
+            HStack {
+                Text("Split").font(.headline)
+                Spacer(minLength: 8)
+                Picker("Split", selection: Binding(get: { model.prefs.split }, set: { model.setSplit($0) })) {
+                    ForEach(SplitPreset.allCases, id: \.self) { preset in
+                        Text(preset.title).tag(preset)
+                    }
+                }
+                .pickerStyle(.menu)
+            }
+            .frame(minHeight: Theme.tap)
+        }
+        .padding(16)
+        .background(Theme.tile, in: Theme.squircle)
+    }
+}
+
 struct WelcomeView: View {
     @EnvironmentObject private var model: AppModel
     @State private var importing = false
@@ -250,6 +334,8 @@ struct WelcomeView: View {
         .task { await CloudSync.shared.attach(model) }
     }
 
+    private var setup: some View { WelcomeSetup() }
+
     private var welcome: some View {
         VStack(alignment: .leading, spacing: 8) {
             Spacer()
@@ -257,6 +343,15 @@ struct WelcomeView: View {
                 .font(.system(.largeTitle, design: .rounded).weight(.bold))
             Text("Log a workout in a few taps.")
                 .font(.title3.weight(.semibold))
+            Text("Import your history and Dossier learns your split, your exercises and the weights you use. Every workout after that comes planned and filled in, so most sets are a single tap.")
+                .font(.body)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, Theme.group)
+            Text("No history? Start fresh and it learns as you go.")
+                .font(.body)
+                .padding(.top, 4)
+            Spacer()
+            setup
             Spacer()
         }
         .frame(maxWidth: columnWidth, alignment: .leading)

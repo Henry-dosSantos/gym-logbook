@@ -40,6 +40,18 @@ final class GoalStore: ObservableObject {
         save()
     }
 
+    /// After a rename: the goal follows the exercise, unless the new name already has one.
+    func move(from old: String, to new: String) {
+        guard old != new, let goal = goals[old] else { return }
+        if goals[new] == nil {
+            goals[new] = goal
+            celebrated[new] = celebrated[old]
+        }
+        goals[old] = nil
+        celebrated[old] = nil
+        save()
+    }
+
     func markCelebrated(_ key: String) {
         celebrated[key] = true
         save()

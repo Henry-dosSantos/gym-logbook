@@ -2,21 +2,45 @@ import Foundation
 
 // Goals and the dated progress behind the Progress screen. Pure: no UIKit, no SwiftUI.
 
+/// What a goal asks for.
+public enum GoalMode: String, Codable, Sendable, CaseIterable {
+    /// The estimated one-rep max worked out from any set reaches what `weight` for `reps` is worth.
+    case estimated
+    /// A real set: `weight` actually lifted for at least `reps` reps.
+    case actual
+}
+
 /// A target for one exercise: `weight` for `reps` by `date`.
 public struct Goal: Codable, Equatable, Sendable {
     public var weight: Double
     public var reps: Int
     /// The target date.
     public var date: Date
+    public var mode: GoalMode
 
-    public init(weight: Double, reps: Int, date: Date) {
+    public init(weight: Double, reps: Int, date: Date, mode: GoalMode = .estimated) {
         self.weight = weight
         self.reps = reps
         self.date = date
+        self.mode = mode
+    }
+
+    private enum CodingKeys: String, CodingKey { case weight, reps, date, mode }
+
+    /// Goals saved before `mode` existed read as `.estimated`.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        weight = try c.decode(Double.self, forKey: .weight)
+        reps = try c.decode(Int.self, forKey: .reps)
+        date = try c.decode(Date.self, forKey: .date)
+        mode = try c.decodeIfPresent(GoalMode.self, forKey: .mode) ?? .estimated
     }
 
     /// What the goal is worth as an estimated one-rep max, so it can sit on the same chart as the sessions.
     public var oneRm: Double { estimate1RM(weight, Double(reps)) ?? weight }
+
+    /// The value to reach on the goal's own measure: the estimated 1RM, or the weight itself for a real set.
+    public var target: Double { mode == .actual ? weight : oneRm }
 }
 
 /// One session of an exercise: its best set by estimated 1RM, on a real date.
@@ -98,6 +122,39 @@ private func progressPoints(_ sessions: [Session], _ dates: [Date], _ label: Dat
     }.map(\.element)
 }
 
+/// One session of an exercise done without added weight: the most reps in one set, on a real date.
+public struct RepsPoint: Equatable, Sendable {
+    public let date: Date
+    public let reps: Int
+    /// "Nov 16".
+    public let dayLabel: String
+
+    public init(date: Date, reps: Int, dayLabel: String) {
+        self.date = date
+        self.reps = reps
+        self.dayLabel = dayLabel
+    }
+}
+
+/// For exercises with no estimated 1RM (pull ups, dips): one point per session with a bodyweight set, the most
+/// reps in a single bodyweight set, oldest first. Every session counts, whatever its effort or place.
+public func repsPoints(_ doc: Doc, _ settings: Settings, _ key: String, _ now: Date,
+                       calendar: Calendar = .current) -> [RepsPoint] {
+    let sessions = sessionsOf(doc, key, doc.entries.count, settings.aliases, true)
+    guard !sessions.isEmpty else { return [] }
+    let dates = entryDates(doc, now, calendar: calendar)
+    let label = dayFormatter(calendar)
+    let points: [RepsPoint] = sessions.compactMap { s in
+        guard dates.indices.contains(s.entry.index),
+              let reps = setInputs(s.sets).filter({ $0.weight == nil }).map(\.reps).max() else { return nil }
+        let date = dates[s.entry.index]
+        return RepsPoint(date: date, reps: reps, dayLabel: label.string(from: date))
+    }
+    return points.enumerated().sorted { a, b in
+        a.element.date != b.element.date ? a.element.date < b.element.date : a.offset < b.offset
+    }.map(\.element)
+}
+
 private let week: TimeInterval = 7 * 86400
 
 /// Least-squares slope of the estimated 1RM, per week, over the points in the 8 weeks before the latest point.
@@ -135,14 +192,32 @@ public enum GoalStatus: Equatable, Sendable {
     case noTrend
 }
 
+/// The points measured the way `goal` is: as they are for an estimated goal; for a real-set goal, each session's
+/// heaviest weight lifted for at least the goal's reps (sessions without such a set are left out).
+public func goalPoints(_ points: [ProgressPoint], _ goal: Goal) -> [ProgressPoint] {
+    guard goal.mode == .actual else { return points }
+    return points.compactMap { p in
+        let qualifying = p.sets.filter { $0.reps >= goal.reps }
+        guard let top = qualifying.compactMap({ $0.weight?.value }).max(),
+              let set = qualifying.first(where: { $0.weight?.value == top }) else { return nil }
+        return ProgressPoint(date: p.date, oneRm: top, best: set, setsText: p.setsText, dayLabel: p.dayLabel,
+                             sets: p.sets)
+    }
+}
+
+/// `points` are on the goal's measure (`goalPoints`). An estimated goal is reached when the latest estimate is at
+/// or past it; a real-set goal as soon as any session has the set.
 public func goalStatus(_ goal: Goal, _ points: [ProgressPoint], _ now: Date) -> GoalStatus {
     guard let latest = points.last else { return .noTrend }
-    if latest.oneRm >= goal.oneRm { return .reached }
+    switch goal.mode {
+    case .estimated: if latest.oneRm >= goal.target { return .reached }
+    case .actual: if points.contains(where: { $0.oneRm >= goal.target }) { return .reached }
+    }
     guard trendPerWeek(points) != nil else { return .noTrend }
-    let gap = goal.oneRm - latest.oneRm
+    let gap = goal.target - latest.oneRm
     let weeksLeft = goal.date.timeIntervalSince(now) / week
     if weeksLeft <= 0 { return .behind(perWeekNeeded: gap) }
-    if let projected = projectedOneRm(points, on: goal.date), projected >= goal.oneRm { return .onPace }
+    if let projected = projectedOneRm(points, on: goal.date), projected >= goal.target { return .onPace }
     return .behind(perWeekNeeded: gap / weeksLeft)
 }
 
@@ -161,9 +236,16 @@ public struct ExerciseProgress: Equatable, Sendable {
     public let spark: [Double]
     /// The last session's sets, for exercises without estimates.
     public let latestSets: [SetInput]
+    /// The day of the last session, whatever its effort.
+    public let lastDate: Date?
+    /// Number of sessions in the whole log.
+    public let sessions: Int
 
-    public init(key: String, name: String, latest: ProgressPoint?, spark: [Double], latestSets: [SetInput] = []) {
+    public init(key: String, name: String, latest: ProgressPoint?, spark: [Double], latestSets: [SetInput] = [],
+                lastDate: Date? = nil, sessions: Int = 0) {
         self.latestSets = latestSets
+        self.lastDate = lastDate
+        self.sessions = sessions
         self.key = key
         self.name = name
         self.latest = latest
@@ -180,8 +262,10 @@ public func progressList(_ doc: Doc, _ settings: Settings, _ now: Date,
         let sessions = sessionsOf(doc, ex.key, doc.entries.count, settings.aliases, true)
         let points = progressPoints(sessions, dates, label)
         let last = sessions.last
+        let lastDate = last.flatMap { dates.indices.contains($0.entry.index) ? dates[$0.entry.index] : nil }
         return ExerciseProgress(key: ex.key, name: ex.name, latest: points.last,
-                                spark: points.suffix(12).map(\.oneRm), latestSets: setInputs(last?.sets ?? []))
+                                spark: points.suffix(12).map(\.oneRm), latestSets: setInputs(last?.sets ?? []),
+                                lastDate: lastDate, sessions: sessions.count)
     }
 }
 
@@ -240,7 +324,7 @@ public func goalsReachedToday(_ doc: Doc, _ settings: Settings, _ goals: [String
     var out: [ReachedGoal] = []
     for ex in todayState(doc, settings, now, calendar: calendar).exercises {
         guard let goal = goals[ex.key], !skipping.contains(ex.key) else { continue }
-        let points = progressPoints(doc, settings, ex.key, now, calendar: calendar)
+        let points = goalPoints(progressPoints(doc, settings, ex.key, now, calendar: calendar), goal)
         guard let latest = points.last, latest.date == todayDate, goalStatus(goal, points, now) == .reached else {
             continue
         }

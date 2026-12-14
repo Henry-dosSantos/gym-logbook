@@ -1,0 +1,231 @@
+import Foundation
+
+// Edits to sets already logged today, and renaming an exercise across the whole log.
+
+private func splice(_ text: String, _ from: Int, _ to: Int, _ with: String) -> String {
+    text.jsSlice(0, from) + with + text.jsSlice(to)
+}
+
+/// Replaces set number `index` (0-based, in today's order for `name`) with `set`, or removes it when `set` is nil.
+/// The line holding it is rewritten as "Name-135-8/135-8/"; a line left with no sets is removed. Returns the text
+/// unchanged when there is no such set, or when the line is shorthand ("3x8") or has a set the buttons cannot
+/// show (no reps), since rewriting it would lose what was written.
+public func editSet(_ text: String, _ name: String, _ index: Int, _ set: SetInput?, _ settings: Settings,
+                    _ now: Date, calendar: Calendar = .current) -> String {
+    guard let entry = todayEntry(parseDoc(text), now, calendar: calendar) else { return text }
+    return editSet(text, entry: entry.index, name, index, set, settings)
+}
+
+/// `editSet` for any workout: `entry` is its position in `Doc.entries` (as `WorkoutDay.entry` gives it).
+public func editSet(_ text: String, entry entryIndex: Int, _ name: String, _ index: Int, _ set: SetInput?,
+                    _ settings: Settings) -> String {
+    rewriteSet(text, entryIndex, name, index, settings) { sets, notes, i in
+        if let set { sets[i] = set } else {
+            sets.remove(at: i)
+            notes.remove(at: i)
+        }
+    }
+}
+
+/// Writes `note` on set `index` (0-based, in that workout's order for `name`); an empty note removes it. The note
+/// is kept in brackets after the set ("290-3 (paused)/"), which the parser ignores.
+public func setSetNote(_ text: String, entry entryIndex: Int, _ name: String, _ index: Int, _ note: String,
+                       _ settings: Settings) -> String {
+    let clean = cleanNote(note)
+    return rewriteSet(text, entryIndex, name, index, settings) { _, notes, i in
+        notes[i] = clean.isEmpty ? nil : clean
+    }
+}
+
+/// An exercise line as the buttons write it: "Name (note)-135-8 (paused)/135-8/".
+private func writeLine(_ name: String, note: String?, _ sets: [SetInput], _ notes: [String?]) -> String {
+    let head = name + (note.map { " (\($0))" } ?? "")
+    let body = sets.enumerated().map { i, set in
+        set.logText + ((i < notes.count ? notes[i] : nil).map { " (\($0))" } ?? "")
+    }
+    return head + "-" + body.joined(separator: "/") + "/"
+}
+
+/// Finds the line holding set `index` of `name` in an entry and rewrites it after `change` (which gets the line's
+/// sets, their notes and the set's position on the line). The exercise's own note stays. A line left with no
+/// sets is removed (and its note with it).
+private func rewriteSet(_ text: String, _ entryIndex: Int, _ name: String, _ index: Int, _ settings: Settings,
+                        _ change: (inout [SetInput], inout [String?], Int) -> Void) -> String {
+    guard index >= 0 else { return text }
+    let doc = parseDoc(text)
+    guard doc.entries.indices.contains(entryIndex) else { return text }
+    let entry = doc.entries[entryIndex]
+    let key = exerciseKey(name, settings.aliases)
+    var start = 0
+    for line in countingLines(entry) where exerciseKey(line.name!, settings.aliases) == key {
+        let sets = (line.sets ?? []).compactMap(SetInput.init)
+        guard index < start + sets.count else {
+            start += sets.count
+            continue
+        }
+        guard line.shorthand == nil, sets.count == line.sets?.count else { return text }
+        let read = lineNotes(line.text) ?? LineNotes()
+        var notes = read.sets.count == sets.count ? read.sets : Array(repeating: nil, count: sets.count)
+        var edited = sets
+        change(&edited, &notes, index - start)
+        if edited.isEmpty {
+            let from = line.from > 0 ? line.from - 1 : line.from
+            let to = line.from > 0 ? line.to : min(line.to + 1, text.jsLength)
+            return splice(text, from, to, "")
+        }
+        let written = line.name!.isEmpty ? cleanExerciseName(name) : line.name!
+        let own = read.exercise.isEmpty ? nil : read.exercise.joined(separator: "; ")
+        return splice(text, line.from, line.to, writeLine(written, note: own, edited, notes))
+    }
+    return text
+}
+
+/// Sets the note on `name` itself in a workout: written in brackets after the name on its first line
+/// ("Bench (felt heavy)-290-3/"), and taken off its other lines, so there is one. An empty note removes it.
+/// Returns the text unchanged when the exercise has no line the buttons can rewrite.
+public func setExerciseNote(_ text: String, entry entryIndex: Int, _ name: String, _ note: String,
+                            _ settings: Settings) -> String {
+    let doc = parseDoc(text)
+    guard doc.entries.indices.contains(entryIndex) else { return text }
+    let key = exerciseKey(name, settings.aliases)
+    let lines = countingLines(doc.entries[entryIndex])
+        .filter { exerciseKey($0.name!, settings.aliases) == key && !$0.inherited }
+    guard let first = lines.first else { return text }
+    let clean = cleanNote(note)
+    var out = text
+    // Bottom up, so the offsets of the lines above stay right.
+    for line in lines.reversed() {
+        let sets = (line.sets ?? []).compactMap(SetInput.init)
+        let rewritable = line.shorthand == nil && sets.count == line.sets?.count && !sets.isEmpty
+        let read = lineNotes(line.text) ?? LineNotes()
+        let isFirst = line === first
+        if !rewritable {
+            // Leave a line the buttons cannot write back alone, unless it is the one the note goes on.
+            guard isFirst else { continue }
+            return text
+        }
+        if !isFirst && read.exercise.isEmpty { continue }
+        let notes = read.sets.count == sets.count ? read.sets : Array(repeating: nil, count: sets.count)
+        let new = writeLine(line.name!, note: isFirst && !clean.isEmpty ? clean : nil, sets, notes)
+        if new != line.text { out = splice(out, line.from, line.to, new) }
+    }
+    return out
+}
+
+/// Removes every line of `name` from a workout: its sets, warm-ups and notes go, and nothing else changes.
+public func deleteExercise(_ text: String, entry entryIndex: Int, _ name: String, _ settings: Settings) -> String {
+    let doc = parseDoc(text)
+    guard doc.entries.indices.contains(entryIndex) else { return text }
+    let key = exerciseKey(name, settings.aliases)
+    var out = text
+    let lines = doc.entries[entryIndex].lines.filter { countsForHistory($0) || isWarmupLine($0) }
+    for line in lines.reversed()
+    where line.name.map({ exerciseKey($0, settings.aliases) == key }) == true {
+        let from = line.from > 0 ? line.from - 1 : line.from
+        let to = line.from > 0 ? line.to : min(line.to + 1, out.jsLength)
+        out = splice(out, from, to, "")
+    }
+    return out
+}
+
+/// Renames an exercise everywhere in the log: every line whose name has the same key as `from` gets `to` in its
+/// place (continuation lines carry no name and follow along). A line whose name is not written plainly at its
+/// start is left alone. If `to` is the name of another exercise, the two become one. Returns the text unchanged
+/// when `to` is empty after cleaning.
+public func renameExercise(_ text: String, from: String, to: String, _ settings: Settings) -> String {
+    let name = cleanExerciseName(to)
+    guard !name.isEmpty else { return text }
+    let key = exerciseKey(from, settings.aliases)
+    let doc = parseDoc(text)
+    var out = text
+    for line in doc.lines.reversed() {
+        guard line.kind == .exercise, !line.inherited, let old = line.name, !old.isEmpty,
+              exerciseKey(old, settings.aliases) == key else { continue }
+        let lead = line.text.utf16.prefix(while: { $0 == 0x20 || $0 == 0x09 }).count
+        guard line.text.jsSlice(lead).hasPrefix(old) else { continue }
+        let from = line.from + lead
+        out = splice(out, from, from + old.jsLength, name)
+    }
+    return out
+}
+
+/// Removes a whole workout: its date line and every line up to the next date line. Returns the text unchanged when
+/// there is no such entry.
+public func deleteWorkout(_ text: String, entry entryIndex: Int) -> String {
+    let doc = parseDoc(text)
+    guard doc.entries.indices.contains(entryIndex) else { return text }
+    let entry = doc.entries[entryIndex]
+    let from = entry.dateLine.from
+    let last = entry.lines.last ?? entry.dateLine
+    let to = min(last.to + 1, text.jsLength)
+    return splice(text, from, to, "")
+}
+
+// MARK: - Past workouts
+
+/// One workout in the log, for the calendar: its date (the year worked out when the date line has none), day type,
+/// and each exercise with its sets.
+public struct WorkoutDay: Equatable, Sendable {
+    /// Position in `Doc.entries`.
+    public let entry: Int
+    public let year: Int
+    public let month: Int
+    public let day: Int
+    public let dayName: String?
+    public let exercises: [TodayExercise]
+}
+
+/// Every workout with at least one set, oldest first. A date written without a year ("12/2") takes the year of
+/// the workout after it, one less when it falls later in the year than that one (the log runs oldest first); the
+/// last one takes `now`'s year, or the one before if it would be in the future.
+public func workoutDays(_ doc: Doc, _ settings: Settings, _ now: Date, calendar: Calendar = .current) -> [WorkoutDay] {
+    let today = calendar.dateComponents([.year, .month, .day], from: now)
+    var later = (year: today.year ?? 2026, month: today.month ?? 12, day: today.day ?? 31)
+    var out: [WorkoutDay] = []
+    for entry in doc.entries.reversed() {
+        let year: Int
+        if let y = entry.year {
+            year = y
+        } else {
+            year = (entry.month, entry.day) > (later.month, later.day) ? later.year - 1 : later.year
+        }
+        later = (year, entry.month, entry.day)
+        let exercises = exercisesOf(entry, settings)
+        if exercises.isEmpty { continue }
+        out.append(WorkoutDay(entry: entry.index, year: year, month: entry.month, day: entry.day,
+                              dayName: entry.dayRaw, exercises: exercises))
+    }
+    return out.reversed()
+}
+
+/// An entry's exercises in order, lines of the same exercise merged.
+func exercisesOf(_ entry: Entry, _ settings: Settings) -> [TodayExercise] {
+    var order: [String] = []
+    var names: [String: String] = [:]
+    var sets: [String: [SetInput]] = [:]
+    var notes: [String: [String]] = [:]
+    var setNotes: [String: [String?]] = [:]
+    for line in countingLines(entry) {
+        let key = exerciseKey(line.name!, settings.aliases)
+        if names[key] == nil {
+            order.append(key)
+            names[key] = line.name!
+        }
+        let raw = line.sets ?? []
+        sets[key, default: []] += raw.compactMap(SetInput.init)
+        // Only lines with brackets carry notes; the rest skip the second read.
+        let read = line.text.utf16.contains(0x28) ? lineNotes(line.text) : nil
+        notes[key, default: []] += read?.exercise ?? []
+        let own = read?.sets ?? []
+        for (i, set) in raw.enumerated() where SetInput(set) != nil {
+            setNotes[key, default: []].append(i < own.count ? own[i] : nil)
+        }
+    }
+    return order.map { key in
+        let all = notes[key] ?? []
+        let perSet = setNotes[key] ?? []
+        return TodayExercise(key: key, name: names[key]!, sets: sets[key]!,
+                             note: all.isEmpty ? nil : all.joined(separator: "; "),
+                             setNotes: perSet.contains(where: { $0 != nil }) ? perSet : [])
+    }
+}

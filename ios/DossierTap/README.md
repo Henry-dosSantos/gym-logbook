@@ -41,18 +41,61 @@ card and a glass "Keep going".
 | Set 1 weight          | Last session's set 1, raised by the progression rule (Settings)                  |
 | Later sets            | The set you just did, moved like last time (straight sets stay straight, pyramids keep their shape) |
 | Reps                  | Last session's reps for that set                                                 |
-| + / − step            | The exercise's own increment, else the usual jump in its history (7.5 for a cable stack), else 5 |
+| + / − step            | Always 5 lb (2.5 kg). Odd jumps such as a 7.5 cable stack are typed in            |
 | How many sets         | As many as last time; then **Log set** turns into **Next: exercise**             |
 
-- Hold + or − to repeat. Tap a number for a wheel.
+- Hold + or − to repeat. After a typed weight they snap to the step: 122 goes up to 125 or down to 120. Bodyweight
+  is offered only for exercises that can be done without weight (`bodyweightPossible`); for a lift with no weight
+  yet, Log set opens the keypad.
+- Home (top left) leaves the workout without finishing it; Home then says "In progress" with Back to workout.
+  After Finish its title reads "Completed".
+- Suggested names read in title case (`properName`, "DB Row", "Bench Press"); the key is unchanged.
+- **History** tab (`HistoryScreen.swift`): a month calendar from the first logged month to two years ahead (chevrons,
+  a sideways swipe, Today in the toolbar). Filled day: a workout; ring: planned; dashed ring: suggested; dot: today.
+  Every day can be tapped. A workout shows every exercise and set (tap a set to fix it, `editSet(entry:)`) and, on a
+  past day, Add exercise. A past day with nothing reads "Nothing logged." with Add workout, to fill in a missed day
+  (`insertWorkout` writes it where it belongs by date, with its year). Today with nothing reads "Nothing yet today.";
+  a coming day reads "Nothing planned." with Plan workout.
+- **Plans** (`DayEditor.swift`, `PlanStore.swift`, `plans.json`): a day type, exercises in order (Move up / down /
+  Remove in each card's menu), and sets (tap to change, Add set). An added exercise starts with the sets the
+  workout screen would offer; picking a usual day type on an empty plan fills that day's whole workout. Plans live
+  apart from the log, so a plan never counts as a workout; past plans drop off on launch. Today's plan steers Home
+  (its day first, its exercises on the plan card) and the workout (planned order, sets and set count).
+- **Suggestions** (`trainingPattern`, `suggestedDays`, `suggestedWorkout` in `Plans.swift`): once the last eight
+  weeks show a rhythm (4+ workouts over 3+ weeks; a weekday trained in at least half the weeks), coming training
+  days get a dashed ring and a suggested workout: Plan it saves it as is, Edit changes it first. Each training
+  weekday keeps its own day type when it has one (Push on Mondays); otherwise day types rotate from the last
+  workout, in the Split setting's order or the log's own.
+- Tap the weight to type it on the number pad (0 is bodyweight); tap the reps for a wheel.
 - Tap the `LB` label to switch to a dumbbell pair (`LB × 2`, written `60s`). Bodyweight is `BW` (written reps only).
-- Undo takes back the last set and puts it back in the boxes to fix.
-- Tap the exercise name to pick another (Up next, then everything; type only to add a new one).
+- Undo takes back the last set and puts it back in the boxes to fix. Tap any logged set to fix its weight or reps in
+  place, or delete it (`editSet`); the sets after it stay as they are.
+- Tap the exercise name (or **Add exercise** at the end of the screen) for the exercise screen, a full-screen view of
+  its own. Adding is the main action: a "New exercise" field at the top, focused on open, with Add beside it, and
+  "Did you mean ..." under it when a new name is close to an existing one (`closeMatch`; never
+  blocks your own spelling). Below, the same text filters Yours (Up next, then everything) or the Catalogue
+  (`exerciseCatalogue`). Names are matched by key (case and spacing aside), so a catalogue pick that is already
+  yours logs under yours. Rename the exercise on screen from its card, or any of yours with a long press
+  (`renameExercise` rewrites the log; its settings, goal and apartment flag follow; renaming onto another exercise
+  joins the two).
+- **Today list.** Every exercise of the workout in order, the one on screen solid white (also one just picked, as
+  "Now"). Tap another to go back to it; hold one for Note or Delete.
+- **Delete an exercise.** The trash circle beside the exercise name, or Delete on a Today row, or (after Finish) hold a
+  row on the Completed card for its trash button. Each asks first on the app's own sheet ("Delete Bench?", Yes,
+  delete / Cancel) and removes every set and note of it from today (`deleteExercise`).
+- **Max.** The weight keypad and the set editor have a Max button: the whole stack, for a machine you have maxed
+  out. Logged as `max-8`, shown as "Max".
+- **Notes.** A note on the exercise (the pencil in the Sets card, or Note on a Today row) and on any set (tap the
+  set; the note field is under the numbers). They are kept in brackets on the exercise's line, which the parser
+  already ignores: `Bench (felt heavy)-290-3 (paused)/270-5/` (`lineNotes`, `setExerciseNote`, `setSetNote`).
+  Brackets and slashes typed in a note become `[ ]` and spaces so the line still reads the same.
+- **Variants.** Up next never offers a variant of something already done today: plurals and equipment or position
+  words are set aside, so after Calf raises it will not suggest Calf raise machine or Seated calf raises (`related`).
 - Tap the title (the day) for effort, Apartment, or to rename the day. The rest timer capsule sits at the top left
   while it runs.
 - The primary button is "Log set"; the small capsule under it is "Skip to ..." (and "One more set" once the
   exercise is done, when the primary becomes "Next: ...").
-- The note button (top right) writes one note for the workout, kept in the log as a `Note: ...` line. It shows on
+- Note and Finish sit apart at the top right; Finish is the solid white one. The note button writes one note for the workout, kept in the log as a `Note: ...` line. It shows on
   the workout, the summary and the finished card.
 - Sets read as words everywhere: "290 lb for 4 reps", "60 lb each for 10 reps", "Max for 6 reps" (`Format.set`).
 - Finish shows the summary and any new best (estimated 1RM above every earlier session).
@@ -85,7 +128,7 @@ Home then shows why ("Soccer today. Keeping it light."; "Training today..." with
 
 **Apartment.** On for today only (it resets each day), or tagged on the day line as `(apartment)`. Suggestions,
 "Last time" and set counts then come from your apartment sessions first. In the exercise picker: Up next, At the
-apartment, All exercises; swipe a row for "Not here" to hide equipment the apartment lacks from Up next.
+apartment, All exercises; long-press a row for "Not available here" to hide equipment the apartment lacks from Up next.
 
 **Splits.** Settings > Split: learn from the log (default), Push / Pull / Legs, Upper / Lower (A/B), Full body, or
 your own ordered list. The day after the one you did most recently comes first.
@@ -95,7 +138,7 @@ the seconds appears at the top left, tap it for the big timer (a 240 pt ring, th
 capsules: -15 / Skip / +15). Ticks at 3, 2, 1 and a success
 haptic at zero, and a local notification so it buzzes with the screen off (permission asked when you turn it on).
 
-**Export for AI** (Settings > Log): a Markdown file (`Dossier log.md`) via the share sheet, or Copy for AI.
+**Export for AI** (Settings > Your log): a Markdown file (`Dossier log.md`) via the share sheet (which has Copy).
 
 **No faint text.** Every piece of text is either there for a reason at full `Theme.text` colour, or it is deleted:
 no `.secondary`, no dimmed labels, no captions or Form footers. The only message under the effort picker is the
@@ -113,20 +156,27 @@ or edit a goal) and the last three sessions as set tables (up to six on a tall w
 right, then a row per set (number in a circle, 12 pt, the weight right after it, reps at the trailing edge, a star on the session's best estimated 1RM). Used for
 Recent on the Progress detail and for the workout's sets so far.
 
-**Settings**: progression (reps to move up, weight to add), lb/kg label, Form cues, export, copy, Import log, view
-the raw log.
+**Settings**: the app's own cards (`SettingsCard`, `Controls.swift`), not a stock `Form`. Every card has a
+plain-words line under it saying what it does. "How Dossier works" replays the tutorial; then progression (reps to
+move up, weight to add), lb/kg, Other training, Split, Rest timer, Your log (Import, Export, Export for AI, View log;
+Copy log and Copy for AI were dropped because the share sheet already has Copy) and Backups (Earlier versions, which
+are the snapshots; "Show in Files" was dropped since the folder already shows in the Files app).
+
+**Tutorial.** After the welcome screen (and once for people who set up before it existed: `Prefs.tutorialSeen`
+is missing in their file) a full-screen, seven-page walkthrough of one workout: plan, the filled-in set, − / + and
+typing, Log set and rest, Next, "Done? Tap here to finish", the summary. Skip on every page (`TutorialView.swift`).
 
 **First launch.** With an empty log and nothing marked done, a full-screen welcome comes before Home: "Dossier",
 "Log a workout in a few taps.", a 60 pt "Get started" (Home on an empty log) and a small glass "I have a Dossier log".
-That opens `ImportFlow`, also used by Settings > Log > Import log (as a sheet): a native `PasteButton` (no paste
+That opens `ImportFlow`, also used by Settings > Your log > Import (as a sheet): a native `PasteButton` (no paste
 permission prompt) and "Choose a file" (`.fileImporter`, plain text and .md). The text is decoded (UTF-8, then
 UTF-16, then Latin 1), a BOM is dropped and line endings become `\n` (`cleanImportedText`, `normalizeImportedText`),
 then a preview card shows the workout count, date range, exercise count and the three most-done exercises
 (`summarize`). "Import" replaces the log, asking first ("Replace your log?") when it already has workouts. A log that
-already has workouts counts as onboarded, so existing users never see the welcome (`Prefs.onboarded`).
-
-**Form cues.** Under "Set 2 of 3" the workout shows one line of technique for the exercise (`cue(for:)`, a static
-table), when the name matches. Settings > Workout > Form cues turns it off (`Prefs.showCues`).
+already has workouts counts as onboarded, so existing users never see the welcome (`Prefs.onboarded`). The welcome
+says what the import is for (Dossier learns the split, exercises and weights and fills every workout in), and the
+import screen promises to keep everything it can read and say what it could not: the preview lists every line the
+parser flagged (`importIssues`), which is still imported as written, and CSV rows left out for an unreadable date.
 
 ## Design
 
@@ -144,7 +194,9 @@ Black and white only, Dark Mode only (like Apple's Fitness app). SF Pro Rounded 
   `glassEffectID` so the glass morphs (Log set into Next, Skip to into One more set, Choose a file into Import);
   a selected choice is `Glass.choice(selected:)`; every 60 pt action uses `Theme.actionHeight` and
   `Theme.radiusButton`. No `#available(iOS 26, *)` fallbacks: the deployment target is iOS 26.
-- **Native controls first**: segmented `Picker`, `TabView`, toolbar items, `toolbarTitleMenu`.
+- **The app's own controls over stock ones** where Apple's would look generic: `ChoiceBar` (glass capsules) for
+  segmented choices, `DossierToggleStyle` (white track, black knob when on) for switches, `StepperRow` for steppers.
+  System structure stays native: `TabView`, toolbar items, `toolbarTitleMenu`, sheets.
 - **Dynamic Type**: text styles with `.fontDesign(.rounded)`; the only fixed sizes are the giant numbers (weight
   and reps, the timer, the 1RM readout), all `@ScaledMetric`.
 - **Grid**: 20 pt margins (32 pt on regular width), 24 between sections, 12 within a group, 44 pt minimum tap targets.
@@ -160,9 +212,9 @@ Black and white only, Dark Mode only (like Apple's Fitness app). SF Pro Rounded 
   the single-task Welcome and Import screens (640 pt, centred). **Home**: portrait is one column with the plan card
   taking the height that is left and as many 44 pt rows as fit; wide or short is two columns, days and plan on the
   left (60%), the effort picker on the right, a "Last Pull" card (date, each exercise's first set, then "N more"; "First time" when never done) filling the space under it, and Start at the bottom of that column, in the thumb zone; after Finish
-  the summary card fills the height (wide: summary left, exercises right). **Workout**: portrait tiles share the height
-  between the header and the buttons and the numbers grow with them (it scrolls when the content is taller); wide or
-  short is two columns, exercise, cue, last time and the large tiles on the left, sets, note, an Up next card (tap to switch; starting weights, then "N more") filling the rest, the Tough day banner
+  the summary card fills the height (wide: summary left, exercises right). **Workout**: the weight and reps tiles are only as tall
+  as their contents (it scrolls when the content is taller); wide or
+  short is two columns, exercise, last time and the large tiles on the left, sets, note, an Up next card (tap to switch; starting weights, then "N more") filling the rest, the Tough day banner
   and the Log set / Next buttons at the bottom of the right. **Progress**: wide is a `NavigationSplitView` (exercises
   in the sidebar, the first selected), with a chart 40% of the height, the goal and Recent side by side under it (Recent shows as many sessions as fit, up to 10);
   compact pushes. **Finish** is centred in its height (wide: check and counts left, bests and goals right, Close
@@ -191,7 +243,7 @@ Black and white only, Dark Mode only (like Apple's Fitness app). SF Pro Rounded 
 | `HomeView.swift`        | Day capsules, plan card, effort picker, finished card, `Format`         |
 | `SetTable.swift`        | The table of sets used everywhere sets are listed                       |
 | `Layout.swift`          | Size classes (`ScreenSize`), `fillingScroll`, `FillOrScroll`            |
-| `WorkoutView.swift`     | The workout screen, number tiles, wheel                                 |
+| `WorkoutView.swift`     | The workout screen, number tiles, weight keypad, reps wheel             |
 | `ExercisePicker.swift`  | Choose or add an exercise                                               |
 | `ProgressScreen.swift`  | Trends and per-exercise charts (Swift Charts)                           |
 | `SettingsScreen.swift`  | Settings and the log                                                    |
@@ -228,7 +280,7 @@ The remaining cost is the parser; a log tap is about 2.5 frames, the rest of a t
 
 ## Import, dates, units, accessibility
 
-- **Import.** The welcome screen's "Import my history" and Settings > Log > Import log take a Dossier log or a Strong / Hevy CSV export (a `.csv` file or pasted text). CSV columns are found by header name; warm-up sets are dropped; the preview says where it came from and how many rows were skipped, and the units preference follows the CSV. Equipment moves into the name ("Bench Press (Barbell)" becomes "Barbell Bench Press"), so barbell, dumbbell and machine variants stay separate exercises.
+- **Import.** The welcome screen's "Import my history" and Settings > Your log > Import take a Dossier log or a Strong / Hevy CSV export (a `.csv` file or pasted text). CSV columns are found by header name; warm-up sets are dropped; the preview says where it came from and how many rows were skipped, and the units preference follows the CSV. Equipment moves into the name ("Bench Press (Barbell)" becomes "Barbell Bench Press"), so barbell, dumbbell and machine variants stay separate exercises.
 - **Dates.** New entries are written with the year (`12/2/26`). Older year-less entries still work: their year is inferred from the written years around them and from today.
 - **Units.** lb or kg. With kg and no custom setting, the step and the progression increment are 2.5.
 - **Accessibility.** Each set row reads as one sentence ("Set 1, 290 lb for 4 reps, best set"); the weight and reps tiles are adjustable (swipe up or down); the steppers say "Increase weight" and so on; the finish summary, the finished card and the goal card each read as one element.
@@ -238,8 +290,8 @@ The remaining cost is the parser; a log tap is about 2.5 frames, the rest of a t
 
 Three layers, so a log is never lost:
 
-1. **Files.** The log is `Dossier log.txt` in the app's Documents folder, shown in the Files app under On My iPhone > Dossier (Settings > Backup > Show in Files). Earlier builds kept it in Application Support; it is copied over once at launch, never overwriting.
-2. **Snapshots** in Documents/Backups (`DossierStore/Backups.swift`, tested): the first change of each day saves the log as the day started (last 30 days kept), and an import, a restore or an iCloud copy always saves the current log first (last 10 kept). Settings > Backup > Snapshots lists them and puts one back. Both folders are in the device's normal iCloud backup.
+1. **Files.** The log is `Dossier log.txt` in the app's Documents folder, shown in the Files app under On My iPhone > Dossier (Settings > Backups explains where). Earlier builds kept it in Application Support; it is copied over once at launch, never overwriting.
+2. **Snapshots** in Documents/Backups (`DossierStore/Backups.swift`, tested): the first change of each day saves the log as the day started (last 30 days kept), and an import, a restore or an iCloud copy always saves the current log first (last 10 kept). Settings > Backups > Earlier versions lists them and puts one back. Both folders are in the device's normal iCloud backup.
 3. **iCloud Drive** (`CloudSync.swift`): when the app has the iCloud capability, the log is mirrored to the app's iCloud container after every save. On launch and on return to the foreground the newer copy wins; the other is saved as a snapshot first, and iCloud conflict versions are saved as snapshots too. A new phone with the same Apple Account gets the log back from the welcome screen without doing anything. Without the capability this stays off (Settings shows "iCloud Drive: Off") and layers 1 and 2 still work.
 
 To turn on iCloud Drive (on the Mac, once): Xcode > DossierTap target > Signing & Capabilities > + Capability > iCloud > tick iCloud Documents > add a container (e.g. `iCloud.com.yourname.dossier`). Then add it to `project.yml` so `xcodegen generate` keeps it:
@@ -263,14 +315,36 @@ required-reason entries.
 
 ## Lock screen
 
-A Live Activity (`Sources/Live/`, `LiveWidget/`) lets you log a workout without opening the app: exercise and set,
-the weight, reps with - and +, previous / next exercise, and a white **Log set**. While resting it shows a slim
-countdown that ticks on its own. It also shows in the Dynamic Island. It starts with the workout (or when the app
-opens mid-workout) and ends on Finish.
+A Live Activity (`Sources/Live/`, `LiveWidget/`) lets you log a workout without opening the app. It is laid out like
+the system Now Playing card: a tile (dumbbell, or a green check just after a set) with the exercise and "Set 2 of 3"
+("Set 4 · extra" past the plan) and the weight; while resting, a thin line in the Clock app's orange (#FF9F0A,
+Dark Mode systemOrange) with time elapsed and time left, and **+30**; when the rest runs out, a green "Rest done";
+then one row of glyphs: previous exercise, − reps +, a white round **Log set**, next exercise. The background is a
+translucent tint over the system blur. It also shows in the Dynamic Island, and ends on Finish.
 
 - The buttons are `LiveActivityIntent`s (`Sources/Live/Shared/WorkoutIntents.swift`). They run in the **app's**
   process against `AppModel.shared`; the extension target is built with `LIVE_EXTENSION`, where they are stubs.
-- `LiveWorkoutController` watches the model (`objectWillChange`, debounced 0.2 s) and updates the activity.
-- Two targets now: `DossierTap` and the embedded `DossierTapLive` (widget extension). Set the signing team on both;
-  the app needs no extra capability (`NSSupportsLiveActivities` is set), and the extension's bundle id must start with
-  the app's. Not yet built against the iOS SDK, like the rest of the app.
+- `LiveWorkoutController.run` updates the activity straight after the change and writes the log after that (reps
+  and rest changes skip the write). It also watches the model (`objectWillChange`, debounced 80 ms).
+- "Rest done" with the app asleep: the activity's `staleDate` is the rest's end, and a stale activity draws the check.
+- Limits of the platform: a Live Activity cannot animate on its own, so a long exercise name shrinks and then
+  truncates instead of scrolling; and taps on the lock screen do not reset Auto-Lock (the app cannot keep the screen
+  on there; `isIdleTimerDisabled` only works while the app is open).
+- The rest notification (`RestNotifications.observe`) follows `restEnds` through Combine, so a rest started or
+  stretched from the lock screen is covered; Settings > Rest timer > Notify when rest ends turns it off.
+
+## Widgets and shortcuts
+
+- **Workout** widget (small, medium, large, Lock Screen rectangular and inline): the next day and its plan with
+  starting weights, or today's progress mid-workout, or "Done today"; the week as seven dots. Tapping starts or
+  resumes the workout.
+- **This week** widget (small, Lock Screen circular and rectangular): workouts this week, streak, the week's dots.
+  Opens History.
+- The app writes `WidgetSnapshot` (`Sources/Live/Shared/`) to the App Group `group.com.henrydossantos.dossier.tap`
+  a second after changes (`WidgetPublisher`) and reloads the widgets. Both targets carry the App Group entitlement
+  (project.yml). Without it the widgets say "Open Dossier once to fill this in."
+- Home Screen quick actions (long press on the icon): Start workout, History, Progress (static items in Info.plist,
+  handled by `AppRoute`). The same three are App Shortcuts in the Shortcuts app, from where each can be added to
+  the Home Screen as its own icon. Links are `dossier://start|today|history|progress`.
+- Two targets: `DossierTap` and the embedded `DossierTapLive` (widget extension). Set the signing team on both; the
+  extension's bundle id must start with the app's.

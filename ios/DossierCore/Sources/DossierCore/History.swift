@@ -75,8 +75,17 @@ public func exerciseKey(_ name: String, _ aliases: [[String]]) -> String {
 }
 
 public func countsForHistory(_ line: Line) -> Bool {
-    guard line.kind == .exercise, let name = line.name, !name.isEmpty else { return false }
+    guard line.kind == .exercise, let name = line.name, !name.isEmpty, !isWarmupLine(line) else { return false }
     return !line.flags.contains(where: { localBad.contains($0) })
+}
+
+/// A line of warm-up sets: "Bench (warm-up)-95-10/135-5/". The tag sits in the name, before the first set. Such a
+/// line stays in the log but is left out of every count (sets, targets, bests, progress); `warmups` reads it.
+public func isWarmupLine(_ line: Line) -> Bool {
+    guard line.kind == .exercise else { return false }
+    let text = line.text.lowercased()
+    guard let tag = ["(warm-up)", "(warmup)", "(warm up)"].compactMap({ text.range(of: $0) }).first else { return false }
+    return !text[..<tag.lowerBound].contains("/")
 }
 
 public func isUsable(_ line: Line) -> Bool {
@@ -271,9 +280,29 @@ private func containsRun(_ outer: [String], _ inner: [String]) -> Bool {
     return false
 }
 
-/// One name's words appear, in order and together, in the other's ("Chin ups" and "Weighted chin ups").
+/// A word without its plural: "raises" is "raise", "flies" is "fly". "Press" and short words ("abs") stay.
+private func singular(_ w: String) -> String {
+    guard w.count > 3, w.hasSuffix("s"), !w.hasSuffix("ss"), !w.hasSuffix("us") else { return w }
+    if w.hasSuffix("ies") { return String(w.dropLast(3)) + "y" }
+    return String(w.dropLast())
+}
+
+/// Words that name the equipment or a small change of position, not the movement: "Calf raise machine" and
+/// "Seated calf raises" are both calf raises.
+private let variantWords: Set<String> = [
+    "machine", "seated", "standing", "weighted", "assisted", "cable", "smith", "db", "dumbbell", "barbell",
+    "bb", "wide", "close", "grip", "neutral", "single", "one", "arm", "plate", "loaded",
+]
+
+/// One name's words appear, in order and together, in the other's ("Chin ups" and "Weighted chin ups"), plurals
+/// aside ("Calf raises" and "Calf raise machine"). Also related: two names that are the same movement of at least
+/// two words once the equipment and position words are set aside ("Seated calf raises" and "Calf raise machine").
 public func related(_ a: String, _ b: String) -> Bool {
-    let x = tokens(a)
-    let y = tokens(b)
-    return containsRun(x, y) || containsRun(y, x)
+    let x = tokens(a).map(singular)
+    let y = tokens(b).map(singular)
+    if containsRun(x, y) || containsRun(y, x) { return true }
+    let cx = x.filter { !variantWords.contains($0) }
+    let cy = y.filter { !variantWords.contains($0) }
+    guard min(cx.count, cy.count) >= 2 else { return false }
+    return containsRun(cx, cy) || containsRun(cy, cx)
 }
