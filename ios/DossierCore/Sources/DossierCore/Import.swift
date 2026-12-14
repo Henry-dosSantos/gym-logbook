@@ -33,6 +33,40 @@ public func summarize(_ text: String, _ now: Date, calendar: Calendar = .current
                       top: list.prefix(3).map(\.name))
 }
 
+/// A line of an imported log that could not be fully read. Nothing is dropped: the line stays in the log exactly as
+/// written, it just does not count toward stats until it is fixed.
+public struct ImportIssue: Equatable, Sendable {
+    /// 1-based line number in the imported text.
+    public let line: Int
+    /// The line as written, trimmed.
+    public let text: String
+    /// What is wrong with it, one per problem, in plain words.
+    public let problems: [String]
+
+    public init(line: Int, text: String, problems: [String]) {
+        self.line = line
+        self.text = text
+        self.problems = problems
+    }
+}
+
+/// Every line of `text` the parser flagged, one issue per line, in order. Used by the import preview to say up front
+/// what could not be read instead of importing it silently.
+public func importIssues(_ text: String) -> [ImportIssue] {
+    let doc = parseDoc(text)
+    var order: [Int] = []
+    var byLine: [Int: [String]] = [:]
+    for flag in doc.flags {
+        if byLine[flag.line] == nil { order.append(flag.line) }
+        if byLine[flag.line]?.contains(flag.message) != true { byLine[flag.line, default: []].append(flag.message) }
+    }
+    return order.compactMap { n in
+        guard n >= 1, n <= doc.lines.count else { return nil }
+        return ImportIssue(line: n, text: doc.lines[n - 1].text.trimmingCharacters(in: .whitespaces),
+                           problems: byLine[n] ?? [])
+    }
+}
+
 /// Line endings as "\n", and no byte order mark at the start.
 public func normalizeImportedText(_ text: String) -> String {
     var s = text

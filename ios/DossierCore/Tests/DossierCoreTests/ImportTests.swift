@@ -295,4 +295,16 @@ final class CSVImportTests: XCTestCase {
         XCTAssertEqual(exerciseList(doc, defaultSettings.aliases).map(\.name).sorted(),
                        ["Barbell Bench Press", "Dumbbell Bench Press"])
     }
+
+    func testImportIssuesListsEachFlaggedLineOnceWithItsText() {
+        let issues = importIssues("1/1\nPull\nPulldown 160-10/\nRow-250q-8/\nCurl-30-10/\n")
+        XCTAssertEqual(issues.map(\.line), [3, 4])
+        XCTAssertEqual(issues[0].text, "Pulldown 160-10/")
+        XCTAssertEqual(issues[0].problems, ["Missing dash"])
+        XCTAssertEqual(issues[1].problems, ["Bad number"])
+    }
+
+    func testImportIssuesIsEmptyForACleanLog() {
+        XCTAssertEqual(importIssues("1/1\nPush\nBench-225-5/\n"), [])
+    }
 }

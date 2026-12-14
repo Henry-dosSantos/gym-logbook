@@ -73,6 +73,12 @@ struct RootView: View {
                 RestNotifications.cancel()
             }
         }
+        .fullScreenCover(isPresented: Binding(
+            get: { model.showTutorial && !showIntro },
+            set: { if !$0 { model.finishTutorial() } }
+        )) {
+            TutorialView(onDone: { model.finishTutorial() })
+        }
         .sheet(isPresented: $showSummary) {
             SummarySheet()
                 .environmentObject(model)
