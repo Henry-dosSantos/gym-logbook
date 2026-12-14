@@ -701,7 +701,7 @@ struct WorkoutView: View {
                                 .monospacedDigit()
                                 .lineLimit(1)
                         }
-                        .foregroundStyle(row.isCurrent ? Color.black : Theme.text)
+                        .foregroundStyle(row.isCurrent ? Theme.onText : Theme.text)
                         .padding(.horizontal, 16)
                         .frame(minHeight: 54)
                         .background(row.isCurrent ? Theme.text : Theme.tile, in: Theme.squircleSmall)
@@ -1160,7 +1160,7 @@ struct MaxButton: View {
         } else {
             Button(action: action) {
                 Label("Max", systemImage: selected ? "checkmark" : "arrow.up.to.line")
-                    .foregroundStyle(selected ? Color.black : Theme.text)
+                    .foregroundStyle(selected ? Theme.onText : Theme.text)
             }
             .buttonStyle(MaxCapsuleStyle(selected: selected))
             .accessibilityHint("Logs the whole stack")

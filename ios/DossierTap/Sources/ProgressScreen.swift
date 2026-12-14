@@ -747,7 +747,6 @@ struct ExerciseDetail: View {
         }
         return start.formatted(.dateTime.month(.abbreviated).year())
     }
-    }
 
     // MARK: Goal
 
