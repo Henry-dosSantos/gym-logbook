@@ -1,0 +1,305 @@
+import Foundation
+
+// The calendar's planning side: a date without a time, a planned workout, the edits that log a workout on a past
+// day, and the training pattern (which weekdays, which day type) that suggests future workouts. No UIKit.
+
+// MARK: - Dates
+
+/// A calendar day with no time, as the calendar shows it.
+public struct DayDate: Hashable, Comparable, Codable, Sendable {
+    public let year: Int
+    public let month: Int
+    public let day: Int
+
+    public init(year: Int, month: Int, day: Int) {
+        self.year = year
+        self.month = month
+        self.day = day
+    }
+
+    public init(_ date: Date, calendar: Calendar = .current) {
+        let c = calendar.dateComponents([.year, .month, .day], from: date)
+        self.init(year: c.year ?? 2026, month: c.month ?? 1, day: c.day ?? 1)
+    }
+
+    /// Noon on the day, so a daylight saving change never moves it to another date.
+    public func date(_ calendar: Calendar = .current) -> Date {
+        calendar.date(from: DateComponents(year: year, month: month, day: day, hour: 12)) ?? Date()
+    }
+
+    public func adding(days: Int, _ calendar: Calendar = .current) -> DayDate {
+        DayDate(calendar.date(byAdding: .day, value: days, to: date(calendar)) ?? date(calendar), calendar: calendar)
+    }
+
+    /// 1 Sunday ... 7 Saturday.
+    public func weekday(_ calendar: Calendar = .current) -> Int { calendar.component(.weekday, from: date(calendar)) }
+
+    /// "12/2/26", the way the log writes a date with its year.
+    public var logText: String {
+        let yy = year % 100
+        return "\(month)/\(day)/" + (yy < 10 ? "0\(yy)" : "\(yy)")
+    }
+
+    public static func < (a: DayDate, b: DayDate) -> Bool { (a.year, a.month, a.day) < (b.year, b.month, b.day) }
+}
+
+extension WorkoutDay {
+    public var date: DayDate { DayDate(year: year, month: month, day: day) }
+}
+
+// MARK: - Plans
+
+extension SetInput: Codable {
+    private enum CodingKeys: String, CodingKey { case weight, max, pair, reps }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let reps = try c.decodeIfPresent(Int.self, forKey: .reps) ?? 8
+        let pair = try c.decodeIfPresent(Bool.self, forKey: .pair) ?? false
+        let weight: Weight?
+        if try c.decodeIfPresent(Bool.self, forKey: .max) == true {
+            weight = .max
+        } else {
+            weight = try c.decodeIfPresent(Double.self, forKey: .weight).map(Weight.number)
+        }
+        self.init(weight: weight, pair: pair, reps: reps)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        switch weight {
+        case nil: break
+        case .max: try c.encode(true, forKey: .max)
+        case let .number(w): try c.encode(w, forKey: .weight)
+        }
+        if pair { try c.encode(true, forKey: .pair) }
+        try c.encode(reps, forKey: .reps)
+    }
+}
+
+/// One exercise of a planned (or about to be logged) workout, with its sets in order.
+public struct PlannedExercise: Codable, Equatable, Hashable, Sendable {
+    public var name: String
+    public var sets: [SetInput]
+
+    public init(name: String, sets: [SetInput]) {
+        self.name = name
+        self.sets = sets
+    }
+}
+
+/// A workout planned for a day: its day type and its exercises in the order they will be done. Kept apart from the
+/// log (in the app's plans file), so a plan never counts as a workout until it is done.
+public struct PlannedWorkout: Codable, Equatable, Hashable, Sendable {
+    public var date: DayDate
+    public var dayName: String
+    public var exercises: [PlannedExercise]
+
+    public init(date: DayDate, dayName: String, exercises: [PlannedExercise]) {
+        self.date = date
+        self.dayName = dayName
+        self.exercises = exercises
+    }
+
+    /// The planned exercise with the same key as `name`.
+    public func exercise(_ name: String, _ aliases: [[String]]) -> PlannedExercise? {
+        let key = exerciseKey(name, aliases)
+        return exercises.first { exerciseKey($0.name, aliases) == key }
+    }
+}
+
+// MARK: - Logging a past day
+
+/// The date of every entry (written or worked out, as `workoutDays` does), in log order, empty entries included.
+func entryDays(_ doc: Doc, _ now: Date, calendar: Calendar = .current) -> [DayDate] {
+    let today = calendar.dateComponents([.year, .month, .day], from: now)
+    var later = (year: today.year ?? 2026, month: today.month ?? 12, day: today.day ?? 31)
+    var out: [DayDate] = []
+    for entry in doc.entries.reversed() {
+        let year: Int
+        if let y = entry.year {
+            year = y
+        } else {
+            year = (entry.month, entry.day) > (later.month, later.day) ? later.year - 1 : later.year
+        }
+        later = (year, entry.month, entry.day)
+        out.append(DayDate(year: year, month: entry.month, day: entry.day))
+    }
+    return out.reversed()
+}
+
+private func lines(_ exercises: [PlannedExercise]) -> [String] {
+    exercises.compactMap { ex in
+        let name = cleanExerciseName(ex.name)
+        guard !name.isEmpty, !ex.sets.isEmpty else { return nil }
+        return name + "-" + ex.sets.map(\.logText).joined(separator: "/") + "/"
+    }
+}
+
+/// Writes a workout done on `date` into the log, where it belongs by date, so a day the user did not get to log
+/// can be filled in later. When the log already has an entry on that date, the exercises go on the end of it (the
+/// day type stays as written). Exercises without sets or a usable name are left out; with none left, the text is
+/// unchanged. The date is written with its year ("12/2/26").
+public func insertWorkout(_ text: String, on date: DayDate, dayName: String, _ exercises: [PlannedExercise],
+                          _ now: Date, calendar: Calendar = .current) -> String {
+    let body = lines(exercises)
+    guard !body.isEmpty else { return text }
+    let doc = parseDoc(text)
+    let dates = entryDays(doc, now, calendar: calendar)
+    if let i = dates.lastIndex(of: date) {
+        return addExercises(text, entry: i, exercises)
+    }
+    let name = dayName.trimmingCharacters(in: .whitespacesAndNewlines)
+    let block = ([date.logText] + (name.isEmpty ? [] : [name]) + body).joined(separator: "\n")
+    if let next = dates.firstIndex(where: { $0 > date }) {
+        let at = doc.entries[next].dateLine.from
+        return text.jsSlice(0, at) + block + "\n\n" + text.jsSlice(at)
+    }
+    let trimmed = text.jsTrimEnd()
+    return (trimmed.isEmpty ? "" : trimmed + "\n\n") + block + "\n"
+}
+
+/// Adds exercises to the end of entry `entry` (its position in `Doc.entries`), one line each.
+public func addExercises(_ text: String, entry index: Int, _ exercises: [PlannedExercise]) -> String {
+    let body = lines(exercises)
+    let doc = parseDoc(text)
+    guard !body.isEmpty, doc.entries.indices.contains(index) else { return text }
+    let entry = doc.entries[index]
+    let end = entry.lines.last(where: { $0.kind != .blank }) ?? entry.dateLine
+    return text.jsSlice(0, end.to) + "\n" + body.joined(separator: "\n") + text.jsSlice(end.to)
+}
+
+// MARK: - Pattern
+
+/// How the user trains, learned from the last eight weeks: the weekdays they lift, and which day type comes on
+/// each. Either each training weekday has its own day type (Push on Mondays), or the day types follow a rotation
+/// in `cycle`, continuing from the last workout.
+public struct TrainingPattern: Equatable, Sendable {
+    /// 1 Sunday ... 7 Saturday.
+    public let weekdays: Set<Int>
+    /// The day type on each training weekday, when every one of them has its own.
+    public let byWeekday: [Int: String]
+    /// The day types in the order they come round, the next one first.
+    public let cycle: [String]
+    /// Where the pattern starts counting from: the day after the last workout, or today when today has none.
+    public let from: DayDate
+}
+
+/// The training pattern, or nil while there is not enough to go on: at least four workouts, three weeks of log,
+/// and a weekday trained in at least half the weeks (twice at least). `split` is the user's fixed order of day
+/// types, if they chose one; otherwise the rotation is learned: the day types done at least twice in the last
+/// twelve workouts, least recently done first.
+public func trainingPattern(_ doc: Doc, _ settings: Settings, _ now: Date, split: [String]? = nil,
+                            calendar: Calendar = .current) -> TrainingPattern? {
+    let dates = entryDays(doc, now, calendar: calendar)
+    let today = DayDate(now, calendar: calendar)
+    var done: [(date: DayDate, entry: Entry)] = []
+    for (i, e) in doc.entries.enumerated() where !countingLines(e).isEmpty && dates[i] <= today {
+        done.append((dates[i], e))
+    }
+    guard done.count >= 4, let first = done.first?.date, let last = done.last?.date else { return nil }
+    let span = calendar.dateComponents([.day], from: first.date(calendar), to: today.date(calendar)).day ?? 0
+    guard span >= 21 else { return nil }
+    let weeks = min(8, span / 7)
+    let windowStart = today.adding(days: -weeks * 7, calendar)
+    let recent = done.filter { $0.date >= windowStart && $0.date < today }
+
+    // One count per date, so two entries on a day count once.
+    var perWeekday: [Int: Set<DayDate>] = [:]
+    for r in recent { perWeekday[r.date.weekday(calendar), default: []].insert(r.date) }
+    let needed = max(2, Int((Double(weeks) * 0.5).rounded(.up)))
+    let weekdays = Set(perWeekday.filter { $0.value.count >= needed }.keys)
+    guard !weekdays.isEmpty else { return nil }
+
+    var latestName: [String: String] = [:]
+    for d in done { if let k = d.entry.dayKey, let raw = d.entry.dayRaw { latestName[k] = raw } }
+
+    // A day type of its own on each training weekday: 60% of that weekday's workouts, twice at least.
+    var byWeekday: [Int: String] = [:]
+    for w in weekdays {
+        var count: [String: Int] = [:]
+        let onDay = recent.filter { $0.date.weekday(calendar) == w }
+        for r in onDay { if let k = r.entry.dayKey { count[k, default: 0] += 1 } }
+        if let top = count.max(by: { $0.value != $1.value ? $0.value < $1.value : $0.key > $1.key }),
+           top.value >= 2, Double(top.value) >= 0.6 * Double(onDay.count) {
+            byWeekday[w] = latestName[top.key] ?? top.key
+        }
+    }
+    if byWeekday.count != weekdays.count { byWeekday = [:] }
+
+    var cycle: [String] = []
+    let lastKey = done.last(where: { $0.entry.dayKey != nil })?.entry.dayKey
+    if let split, !split.isEmpty {
+        var keys: [(key: String, name: String)] = []
+        for d in split {
+            let name = d.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let k = normalizeDay(name).key, !keys.contains(where: { $0.key == k }) { keys.append((k, name)) }
+        }
+        let start = lastKey.flatMap { k in keys.firstIndex(where: { $0.key == k }) }.map { ($0 + 1) % keys.count } ?? 0
+        if !keys.isEmpty { cycle = (keys[start...] + keys[..<start]).map(\.name) }
+    } else {
+        let keyed = done.compactMap { $0.entry.dayKey }.suffix(12)
+        var count: [String: Int] = [:]
+        var lastAt: [String: Int] = [:]
+        for (i, k) in keyed.enumerated() {
+            count[k, default: 0] += 1
+            lastAt[k] = i
+        }
+        var keys = count.keys.filter { count[$0]! >= 2 }
+        if keys.isEmpty { keys = Array(count.keys) }
+        cycle = keys.sorted { lastAt[$0]! < lastAt[$1]! }.map { latestName[$0] ?? $0 }
+    }
+    guard !cycle.isEmpty || !byWeekday.isEmpty else { return nil }
+
+    let trainedToday = last == today
+    return TrainingPattern(weekdays: weekdays, byWeekday: byWeekday, cycle: cycle,
+                           from: trainedToday ? today.adding(days: 1, calendar) : today)
+}
+
+/// The day type the pattern suggests for each training day from `pattern.from` through `through`. The rotation
+/// moves on one step per suggested day, so a planned or logged day in between does not shift it (the plan is a
+/// suggestion of the usual rhythm, worked out again after every workout).
+public func suggestedDays(_ pattern: TrainingPattern, through: DayDate,
+                          calendar: Calendar = .current) -> [DayDate: String] {
+    var out: [DayDate: String] = [:]
+    var day = pattern.from
+    var i = 0
+    var guardCount = 0
+    while day <= through && guardCount < 1500 {
+        let w = day.weekday(calendar)
+        if pattern.weekdays.contains(w) {
+            if let name = pattern.byWeekday[w] {
+                out[day] = name
+            } else if !pattern.cycle.isEmpty {
+                out[day] = pattern.cycle[i % pattern.cycle.count]
+                i += 1
+            }
+        }
+        day = day.adding(days: 1, calendar)
+        guardCount += 1
+    }
+    return out
+}
+
+/// What a day of type `dayName` would hold if it were done now: the exercises of its last session in order (six
+/// when it has never been done), each with as many sets as last time, every set as the workout screen would
+/// prefill it at full effort.
+public func suggestedWorkout(_ doc: Doc, _ settings: Settings, dayName: String, on date: DayDate, _ now: Date,
+                             units: String = "lb", calendar: Calendar = .current) -> PlannedWorkout {
+    let key = normalizeDay(dayName).key
+    let latest = key.flatMap { k in doc.entries.last(where: { $0.dayKey == k && !countingLines($0).isEmpty }) }
+    var count = 6
+    if let latest {
+        count = Set(countingLines(latest).map { exerciseKey($0.name!, settings.aliases) }).count
+    }
+    let names = upNext(doc, settings, now, dayKey: key, limit: max(count, 1), calendar: calendar).prefix(count)
+    let exercises = names.map { name -> PlannedExercise in
+        let n = targetSets(doc, settings, name, now, calendar: calendar)
+        var sets: [SetInput] = []
+        for _ in 0..<n {
+            sets.append(prefill(doc, settings, name, today: sets, now, units: units, calendar: calendar))
+        }
+        return PlannedExercise(name: properName(name), sets: sets)
+    }
+    return PlannedWorkout(date: date, dayName: dayName, exercises: Array(exercises))
+}
