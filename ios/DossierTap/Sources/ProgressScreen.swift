@@ -4,85 +4,266 @@ import SwiftUI
 
 // MARK: - List
 
-/// Every exercise with its trend. Tap one for its chart and goal. Black and white; the one colour is the green
-/// check of a reached goal.
+/// A filter chip on the Progress list: a body part, upper or lower body, or what it is done with.
+enum ProgressFilter: Hashable {
+    case upper, lower
+    case part(BodyPart)
+    case gear(Equipment)
+
+    var title: String {
+        switch self {
+        case .upper: return "Upper"
+        case .lower: return "Lower"
+        case let .part(p): return p.title
+        case let .gear(e): return e.title
+        }
+    }
+
+    func matches(_ name: String) -> Bool {
+        switch self {
+        case .upper: return bodyPart(name).isUpper
+        case .lower: return bodyPart(name).isLower
+        case let .part(p): return bodyPart(name) == p
+        case let .gear(e): return equipment(name) == e
+        }
+    }
+}
+
+/// One body part's exercises on the Progress list.
+struct ProgressSection: Identifiable {
+    let part: BodyPart
+    let items: [ExerciseProgress]
+    var id: BodyPart { part }
+}
+
+/// Every exercise with its trend, in sections by body part, most recently done first in each. Pull the list down
+/// for the search field, which filters as you type; the chips filter by body part and by equipment. Tap one for its
+/// chart and goal. Black and white; the one colour is the green check of a reached goal.
 struct ProgressScreen: View {
     @EnvironmentObject private var model: AppModel
     @ObservedObject private var goals = GoalStore.shared
 
     @Environment(\.horizontalSizeClass) private var hSize
     @Environment(\.verticalSizeClass) private var vSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Wide: the exercise shown in the detail column.
     @State private var selection: String?
     @State private var columnVisibility = NavigationSplitViewVisibility.all
+    @State private var query = ""
+    /// At most one body filter (Upper, Lower or a part) and one equipment filter.
+    @State private var bodyFilter: ProgressFilter?
+    @State private var gearFilter: ProgressFilter?
 
     private var screen: ScreenSize { ScreenSize(horizontal: hSize, vertical: vSize) }
 
     var body: some View {
         let since = Calendar.current.date(byAdding: .month, value: -3, to: model.now) ?? model.now
-        let items = progressList(model.doc, model.settings, model.now)
+        let all = progressList(model.doc, model.settings, model.now)
+        let items = filtered(all)
         let sinceName = since.formatted(.dateTime.month(.abbreviated))
         if screen.wide {
-            split(items, since: since, sinceName: sinceName)
+            split(all, items, since: since, sinceName: sinceName)
         } else {
-            stack(items, since: since, sinceName: sinceName)
+            stack(all, items, since: since, sinceName: sinceName)
         }
     }
 
-    /// Compact: the list, and a push to the detail.
-    private func stack(_ items: [ExerciseProgress], since: Date, sinceName: String) -> some View {
-        NavigationStack {
-            ScrollView {
-                VStack(spacing: 0) {
-                    if items.isEmpty {
-                        Text("Nothing yet")
-                            .font(.body.weight(.semibold))
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(20)
-                            .background(Theme.tile, in: Theme.squircle)
-                    } else {
-                        VStack(spacing: 0) {
-                            ForEach(Array(items.enumerated()), id: \.element.key) { i, item in
-                                if i > 0 { Divider().padding(.leading, 18) }
-                                NavigationLink(value: item.key) {
-                                    row(item, since: since, sinceName: sinceName)
-                                }
-                                .buttonStyle(.fluid)
-                            }
+    // MARK: Filtering
+
+    private var filtering: Bool {
+        bodyFilter != nil || gearFilter != nil || !query.trimmingCharacters(in: .whitespaces).isEmpty
+    }
+
+    /// The exercises left by the search and the chips. A search matches every word typed, anywhere in the name
+    /// ("pull wide" finds "Wide weighted pull ups"); names that start with the search come first.
+    private func filtered(_ items: [ExerciseProgress]) -> [ExerciseProgress] {
+        let words = normName(query).split(separator: " ").map(String.init)
+        let kept = items.filter { item in
+            let name = normName(item.name)
+            return words.allSatisfy { name.contains($0) }
+                && (bodyFilter?.matches(item.name) ?? true)
+                && (gearFilter?.matches(item.name) ?? true)
+        }
+        guard let first = words.first else { return kept }
+        return kept.stableSorted { a, b in
+            normName(a.name).hasPrefix(first) && !normName(b.name).hasPrefix(first)
+        }
+    }
+
+    /// Sections by body part, in a fixed order; in each, the most recently done first.
+    private func sections(_ items: [ExerciseProgress]) -> [ProgressSection] {
+        let byPart = Dictionary(grouping: items) { bodyPart($0.name) }
+        return BodyPart.allCases.compactMap { part in
+            guard let list = byPart[part], !list.isEmpty else { return nil }
+            return ProgressSection(part: part,
+                                   items: list.stableSorted { ($0.lastDate ?? .distantPast) > ($1.lastDate ?? .distantPast) })
+        }
+    }
+
+    /// The chips worth showing: Upper and Lower, each body part and each kind of equipment that has exercises.
+    private func chips(_ all: [ExerciseProgress]) -> (body: [ProgressFilter], gear: [ProgressFilter]) {
+        let parts = Set(all.map { bodyPart($0.name) })
+        let gear = Set(all.compactMap { equipment($0.name) })
+        var body: [ProgressFilter] = []
+        if parts.contains(where: \.isUpper) { body.append(.upper) }
+        if parts.contains(where: \.isLower) { body.append(.lower) }
+        body += BodyPart.allCases.filter { parts.contains($0) && $0 != .legs && $0 != .other }.map { .part($0) }
+        return (body, Equipment.allCases.filter { gear.contains($0) }.map { .gear($0) })
+    }
+
+    private func filterBar(_ all: [ExerciseProgress]) -> some View {
+        let (parts, gear) = chips(all)
+        return ScrollView(.horizontal) {
+            GlassEffectContainer(spacing: 8) {
+                HStack(spacing: 8) {
+                    ForEach(parts, id: \.self) { f in
+                        chip(f, selected: bodyFilter == f) {
+                            let new = bodyFilter == f ? nil : f
+                            withAnimation(reduceMotion ? nil : Theme.snappy) { bodyFilter = new }
                         }
-                        .background(Theme.tile, in: Theme.squircle)
+                    }
+                    if !parts.isEmpty && !gear.isEmpty {
+                        Capsule().fill(Theme.text).frame(width: 2, height: 22).padding(.horizontal, 4)
+                    }
+                    ForEach(gear, id: \.self) { f in
+                        chip(f, selected: gearFilter == f) {
+                            let new = gearFilter == f ? nil : f
+                            withAnimation(reduceMotion ? nil : Theme.snappy) { gearFilter = new }
+                        }
                     }
                 }
                 .padding(.horizontal, screen.margin)
-                .padding(.bottom, screen.margin)
+                .padding(.vertical, 4)
             }
+        }
+        .scrollIndicators(.hidden)
+        .sensoryFeedback(.selection, trigger: [bodyFilter, gearFilter])
+    }
+
+    private func chip(_ filter: ProgressFilter, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(filter.title)
+                .font(.subheadline.weight(.semibold))
+                .fontDesign(.rounded)
+                .foregroundStyle(selected ? Color.black : Theme.text)
+                .padding(.horizontal, 16)
+                .frame(minHeight: 38)
+                .contentShape(Capsule())
+                .glassEffect(.choice(selected: selected), in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    // MARK: Layouts
+
+    /// Compact: chips, then the sections (or one flat list while searching or filtering), and a push to the detail.
+    private func stack(_ all: [ExerciseProgress], _ items: [ExerciseProgress], since: Date,
+                       sinceName: String) -> some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: Theme.section) {
+                    if all.isEmpty {
+                        emptyTile("Nothing yet")
+                            .padding(.horizontal, screen.margin)
+                    } else {
+                        filterBar(all)
+                        Group {
+                            if items.isEmpty {
+                                emptyTile("No exercises match")
+                            } else if filtering {
+                                tile(items, since: since, sinceName: sinceName)
+                            } else {
+                                ForEach(sections(items)) { section in
+                                    VStack(alignment: .leading, spacing: 8) {
+                                        Text(section.part.title)
+                                            .font(.title3.bold())
+                                            .padding(.leading, 4)
+                                        tile(section.items, since: since, sinceName: sinceName)
+                                    }
+                                }
+                            }
+                        }
+                        .padding(.horizontal, screen.margin)
+                    }
+                }
+                .padding(.bottom, screen.margin)
+                .animation(reduceMotion ? nil : Theme.snappy, value: items.map(\.key))
+            }
+            .scrollDismissesKeyboard(.immediately)
             .background(Theme.background)
             .navigationTitle("Progress")
             .navigationBarTitleDisplayMode(.large)
+            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .automatic),
+                        prompt: "Search exercises")
             .navigationDestination(for: String.self) { key in
-                detail(key, items)
+                detail(key, all)
             }
         }
     }
 
+    private func emptyTile(_ text: String) -> some View {
+        Text(text)
+            .font(.body.weight(.semibold))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(20)
+            .background(Theme.tile, in: Theme.squircle)
+    }
+
+    private func tile(_ items: [ExerciseProgress], since: Date, sinceName: String) -> some View {
+        VStack(spacing: 0) {
+            ForEach(Array(items.enumerated()), id: \.element.key) { i, item in
+                if i > 0 { Divider().padding(.leading, 18) }
+                NavigationLink(value: item.key) {
+                    row(item, since: since, sinceName: sinceName)
+                }
+                .buttonStyle(.fluid)
+            }
+        }
+        .background(Theme.tile, in: Theme.squircle)
+    }
+
     /// Wide: the exercises in the sidebar, the chart and goal in the content column (the first one by default).
-    private func split(_ items: [ExerciseProgress], since: Date, sinceName: String) -> some View {
+    private func split(_ all: [ExerciseProgress], _ items: [ExerciseProgress], since: Date,
+                       sinceName: String) -> some View {
         NavigationSplitView(columnVisibility: $columnVisibility) {
-            List(items, id: \.key, selection: $selection) { item in
-                row(item, since: since, sinceName: sinceName)
-                    .tag(item.key)
-                    .listRowInsets(EdgeInsets())
+            List(selection: $selection) {
+                if !all.isEmpty {
+                    filterBar(all)
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
+                }
+                if filtering {
+                    ForEach(items, id: \.key) { item in
+                        row(item, since: since, sinceName: sinceName)
+                            .tag(item.key)
+                            .listRowInsets(EdgeInsets())
+                    }
+                } else {
+                    ForEach(sections(items)) { section in
+                        Section(section.part.title) {
+                            ForEach(section.items, id: \.key) { item in
+                                row(item, since: since, sinceName: sinceName)
+                                    .tag(item.key)
+                                    .listRowInsets(EdgeInsets())
+                            }
+                        }
+                    }
+                }
             }
             .listStyle(.sidebar)
             .overlay {
-                if items.isEmpty {
+                if all.isEmpty {
                     Text("Nothing yet").font(.body.weight(.semibold))
+                } else if items.isEmpty {
+                    Text("No exercises match").font(.body.weight(.semibold))
                 }
             }
+            .searchable(text: $query, placement: .sidebar, prompt: "Search exercises")
             .navigationTitle("Progress")
         } detail: {
             if let key = selection ?? items.first?.key {
-                detail(key, items)
+                detail(key, all)
                     .id(key)
             } else {
                 Color.clear
@@ -96,7 +277,8 @@ struct ProgressScreen: View {
             key: key,
             name: items.first(where: { $0.key == key })?.name ?? key,
             points: progressPoints(model.doc, model.settings, key, model.now),
-            recent: recentSessions(model.doc, model.settings, key, model.now, limit: 10)
+            recent: recentSessions(model.doc, model.settings, key, model.now, limit: 10),
+            firstDate: entryDates(model.doc, model.now).first
         )
     }
 
@@ -196,49 +378,13 @@ struct ChartPoint: Identifiable {
 
 // MARK: - Detail
 
-private enum ChartRange: CaseIterable, Hashable {
-    case threeMonths, sixMonths, year, all
-
-    var title: String {
-        switch self {
-        case .threeMonths: return "3M"
-        case .sixMonths: return "6M"
-        case .year: return "1Y"
-        case .all: return "All"
-        }
-    }
-
-    var months: Int? {
-        switch self {
-        case .threeMonths: return 3
-        case .sixMonths: return 6
-        case .year: return 12
-        case .all: return nil
-        }
-    }
-
-    var phrase: String {
-        switch self {
-        case .threeMonths: return "in 3 months"
-        case .sixMonths: return "in 6 months"
-        case .year: return "in a year"
-        case .all: return ""
-        }
-    }
-}
-
-private func rangeStart(_ range: ChartRange, _ points: [ProgressPoint], _ now: Date) -> Date {
-    if let months = range.months {
-        return Calendar.current.date(byAdding: .month, value: -months, to: now) ?? now
-    }
-    return points.first?.date ?? now
-}
-
 struct ExerciseDetail: View {
     let key: String
     let name: String
     let points: [ProgressPoint]
     let recent: [RecentSession]
+    /// The first workout in the whole log: where All starts.
+    let firstDate: Date?
 
     @EnvironmentObject private var model: AppModel
     @ObservedObject private var goals = GoalStore.shared
@@ -246,21 +392,22 @@ struct ExerciseDetail: View {
     @Environment(\.horizontalSizeClass) private var hSize
     @Environment(\.verticalSizeClass) private var vSize
 
-    @State private var range: ChartRange
+    @State private var period: ProgressPeriod
     @State private var selectedDate: Date?
     @State private var showGoal = false
+    @State private var showGroup = false
     @ScaledMetric(relativeTo: .largeTitle) private var readoutSize: CGFloat = 60
     /// 0 nothing, 1 ring draws, 2 disc fills and check draws. Nil: settled (already celebrated or not reached).
     @State private var badgePhase: Int?
 
-    init(key: String, name: String, points: [ProgressPoint], recent: [RecentSession]) {
+    init(key: String, name: String, points: [ProgressPoint], recent: [RecentSession], firstDate: Date?) {
         self.key = key
         self.name = name
         self.points = points
         self.recent = recent
-        let now = Date()
-        let start = rangeStart(.threeMonths, points, now)
-        _range = State(initialValue: points.filter { $0.date >= start }.count >= 2 ? .threeMonths : .all)
+        self.firstDate = firstDate
+        let start = periodStart(.threeMonths, now: Date(), first: firstDate)
+        _period = State(initialValue: points.filter { $0.date >= start }.count >= 2 ? .threeMonths : .all)
     }
 
     private var screen: ScreenSize { ScreenSize(horizontal: hSize, vertical: vSize) }
@@ -288,8 +435,11 @@ struct ExerciseDetail: View {
     private var now: Date { model.now }
     private var units: String { model.prefs.units }
     private var goal: Goal? { goals.goals[key] }
-    private var start: Date { rangeStart(range, points, now) }
-    private var visible: [ProgressPoint] { points.filter { $0.date >= start } }
+    /// What the chart plots: the estimated 1RM, or for a real-set goal the heaviest weight lifted for its reps.
+    private var series: [ProgressPoint] { goal.map { goalPoints(points, $0) } ?? points }
+    private var actual: Bool { goal?.mode == .actual }
+    private var start: Date { periodStart(period, now: now, first: firstDate ?? points.first?.date) }
+    private var visible: [ProgressPoint] { series.filter { $0.date >= start } }
     private var goalIsAhead: Bool { goal.map { $0.date > now } ?? false }
 
     /// The visible point nearest the finger.
@@ -300,7 +450,7 @@ struct ExerciseDetail: View {
         }
     }
 
-    private var shown: ProgressPoint? { snappedIndex.map { visible[$0] } ?? points.last }
+    private var shown: ProgressPoint? { snappedIndex.map { visible[$0] } ?? series.last }
 
     var body: some View {
         GeometryReader { geo in
@@ -312,7 +462,10 @@ struct ExerciseDetail: View {
                             chart(height: chartHeight(geo.size.height))
                             axisLabels
                         }
-                        rangeButtons
+                        PeriodSlider(stops: periodStops(now: now), selected: period) { new in
+                            selectedDate = nil
+                            withAnimation(reduceMotion ? nil : .smooth(duration: 0.6)) { period = new }
+                        }
                         if screen.wide {
                             HStack(alignment: .top, spacing: Theme.section) {
                                 goalSection(fill: true)
@@ -333,16 +486,31 @@ struct ExerciseDetail: View {
         .background(Theme.background)
         .navigationTitle(name)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button("Group", systemImage: "square.stack.3d.up") { showGroup = true }
+                    .accessibilityLabel("Group with other exercises")
+            }
+        }
         .sheet(isPresented: $showGoal) {
-            GoalSheet(key: key, name: name, latest: points.last)
+            GoalSheet(key: key, name: name, points: points)
+                .environmentObject(model)
+        }
+        .sheet(isPresented: $showGroup) {
+            GroupSheet(name: name)
                 .environmentObject(model)
         }
         .sensoryFeedback(.selection, trigger: snappedIndex) { _, new in new != nil }
-        .sensoryFeedback(.impact(weight: .light), trigger: range)
+        .sensoryFeedback(.impact(weight: .medium), trigger: period)
         .onAppear(perform: startCelebration)
     }
 
     // MARK: Readout
+
+    private var measureLabel: String {
+        guard let goal, actual else { return "\(units) est. 1RM" }
+        return goal.reps == 1 ? "\(units) heaviest single" : "\(units) heaviest for \(goal.reps)"
+    }
 
     private var readout: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -351,7 +519,7 @@ struct ExerciseDetail: View {
                     .font(Theme.number(readoutSize))
                     .monospacedDigit()
                     .contentTransition(.numericText(value: shown?.oneRm ?? 0))
-                Text("\(units) est. 1RM")
+                Text(measureLabel)
                     .font(.headline)
             }
             Text(secondLine)
@@ -360,27 +528,27 @@ struct ExerciseDetail: View {
                 .frame(minHeight: 22, alignment: .leading)
         }
         .animation(Theme.snappy, value: shown?.date)
-        .animation(Theme.snappy, value: range)
+        .animation(Theme.snappy, value: period)
     }
 
     private var secondLine: String {
         if selectedDate != nil, let p = shown {
             return "\(p.dayLabel) · \(Format.set(p.best, units: units))"
         }
-        let value = change(points, since: start)
-        if range == .all {
-            guard let first = points.first, let value else { return "" }
+        let value = change(series, since: start)
+        if period == .all {
+            guard let first = series.first, let value else { return "" }
             if abs(value) < 1 { return "Holding steady" }
             let since = first.date.formatted(.dateTime.month(.abbreviated).year())
             return "\(value > 0 ? "↑" : "↓") \(jsNumber(abs(value).rounded())) since \(since)"
         }
-        return changeText(value, range.phrase) ?? ""
+        return changeText(value, period.phrase) ?? ""
     }
 
     // MARK: Chart
 
     private var xDomain: ClosedRange<Date> {
-        let latestDate = points.last?.date ?? now
+        let latestDate = series.last?.date ?? now
         var upper = max(now, latestDate)
         if let goal, goalIsAhead { upper = goal.date }
         return start...max(upper, start.addingTimeInterval(86400))
@@ -388,42 +556,47 @@ struct ExerciseDetail: View {
 
     private var yDomain: ClosedRange<Double> {
         var values = visible.map(\.oneRm)
-        if let goal { values.append(goal.oneRm) }
+        // The last point before the period too, so the line entering from the left edge stays in view.
+        if let before = series.last(where: { $0.date < start }) { values.append(before.oneRm) }
+        if let goal { values.append(goal.target) }
         guard let lo = values.min(), let hi = values.max() else { return 0...1 }
         let pad = max((hi - lo) * 0.12, hi * 0.02, 1)
         return (lo - pad)...(hi + pad)
     }
 
+    /// Every point is always on the chart and only the scales change with the period, so a new period morphs the
+    /// line (it slides and stretches into place) instead of swapping one drawing for another. The plot is clipped,
+    /// so points before the period stay out of sight.
     private func chart(height: CGFloat) -> some View {
         let yRange = yDomain
-        let latest = points.last
+        let latest = series.last
         let projected: Double? = goal.flatMap { g in
-            goalIsAhead ? projectedOneRm(points, on: g.date) : nil
+            goalIsAhead ? projectedOneRm(series, on: g.date) : nil
         }
         return Chart {
-            ForEach(Array(visible.enumerated()), id: \.offset) { _, p in
-                LineMark(x: .value("Date", p.date), y: .value("1RM", p.oneRm), series: .value("Series", "History"))
+            ForEach(Array(series.enumerated()), id: \.offset) { _, p in
+                LineMark(x: .value("Date", p.date), y: .value("Value", p.oneRm), series: .value("Series", "History"))
                     .interpolationMethod(.monotone)
                     .lineStyle(StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
                     .foregroundStyle(Theme.text)
             }
             if let goal, goalIsAhead, let latest {
                 RuleMark(xStart: .value("From", latest.date), xEnd: .value("To", goal.date),
-                         y: .value("Goal", goal.oneRm))
+                         y: .value("Goal", goal.target))
                     .lineStyle(StrokeStyle(lineWidth: 1.5, dash: [5, 5]))
                     .foregroundStyle(Theme.text)
                 if let projected {
                     let end = min(max(projected, yRange.lowerBound), yRange.upperBound)
-                    LineMark(x: .value("Date", latest.date), y: .value("1RM", latest.oneRm),
+                    LineMark(x: .value("Date", latest.date), y: .value("Value", latest.oneRm),
                              series: .value("Series", "Projection"))
                         .lineStyle(StrokeStyle(lineWidth: 3, lineCap: .round, dash: [1, 6]))
                         .foregroundStyle(Theme.text)
-                    LineMark(x: .value("Date", goal.date), y: .value("1RM", end),
+                    LineMark(x: .value("Date", goal.date), y: .value("Value", end),
                              series: .value("Series", "Projection"))
                         .lineStyle(StrokeStyle(lineWidth: 3, lineCap: .round, dash: [1, 6]))
                         .foregroundStyle(Theme.text)
                 }
-                PointMark(x: .value("Date", goal.date), y: .value("Goal", goal.oneRm))
+                PointMark(x: .value("Date", goal.date), y: .value("Goal", goal.target))
                     .symbol {
                         Circle().strokeBorder(Theme.text, lineWidth: 2.5).frame(width: 14, height: 14)
                     }
@@ -434,10 +607,10 @@ struct ExerciseDetail: View {
                     .foregroundStyle(Theme.text.opacity(0.5))
             }
             if let p = shown {
-                PointMark(x: .value("Date", p.date), y: .value("1RM", p.oneRm))
+                PointMark(x: .value("Date", p.date), y: .value("Value", p.oneRm))
                     .symbolSize(220)
                     .foregroundStyle(Theme.background)
-                PointMark(x: .value("Date", p.date), y: .value("1RM", p.oneRm))
+                PointMark(x: .value("Date", p.date), y: .value("Value", p.oneRm))
                     .symbolSize(90)
                     .foregroundStyle(Theme.text)
             }
@@ -446,22 +619,22 @@ struct ExerciseDetail: View {
         .chartYScale(domain: yRange)
         .chartXAxis(.hidden)
         .chartYAxis(.hidden)
-        .chartPlotStyle { $0.padding(.horizontal, 8) }
+        .chartPlotStyle { $0.padding(.horizontal, 8).clipped() }
         .chartXSelection(value: $selectedDate)
         .frame(height: height)
-        .animation(reduceMotion ? nil : Theme.spring, value: range)
         .accessibilityLabel(chartSummary)
     }
 
     /// What the chart shows, in a sentence: sessions and dates, the latest value, the change, the goal.
     private var chartSummary: String {
+        let what = actual ? "heaviest set" : "estimated one rep max"
         guard let first = visible.first, let last = visible.last else {
-            return "\(name) estimated one rep max chart, no sessions in this range"
+            return "\(name) \(what) chart, no sessions in this period"
         }
-        var text = "\(name) estimated one rep max chart, "
+        var text = "\(name) \(what) chart, "
         text += visible.count == 1 ? "1 session on \(first.dayLabel)" : "\(visible.count) sessions from \(first.dayLabel) to \(last.dayLabel)"
         text += ". Latest \(jsNumber(last.oneRm.rounded())) \(units)"
-        if let value = change(points, since: start) {
+        if let value = change(series, since: start) {
             text += abs(value) < 1 ? ", holding steady" : ", \(value > 0 ? "up" : "down") \(jsNumber(abs(value).rounded())) \(units)"
         }
         if let goal {
@@ -470,9 +643,20 @@ struct ExerciseDetail: View {
         return text
     }
 
+    /// The period's first day, with its year when it is not this year ("Mar 2024"), so All and 2Y read differently
+    /// from YTD.
+    private var startLabel: String {
+        let thisYear = Calendar.current.component(.year, from: now)
+        if Calendar.current.component(.year, from: start) == thisYear {
+            return start.formatted(.dateTime.month(.abbreviated).day())
+        }
+        return start.formatted(.dateTime.month(.abbreviated).year())
+    }
+
     private var axisLabels: some View {
         HStack {
-            Text(start.formatted(.dateTime.month(.abbreviated)))
+            Text(startLabel)
+                .contentTransition(.opacity)
             Spacer()
             Text("Today")
             if let goal, goalIsAhead {
@@ -482,28 +666,7 @@ struct ExerciseDetail: View {
         }
         .font(.footnote.weight(.semibold))
         .padding(.horizontal, 8)
-    }
-
-    // MARK: Range
-
-    /// Several glass capsules side by side: one container, so they render as one layer and blend as the
-    /// selection moves.
-    private var rangeButtons: some View {
-        GlassEffectContainer(spacing: 8) {
-            HStack(spacing: 8) {
-                ForEach(ChartRange.allCases, id: \.self) { r in
-                    Button {
-                        withAnimation(reduceMotion ? nil : Theme.spring) {
-                            range = r
-                            selectedDate = nil
-                        }
-                    } label: {
-                        Text(r.title).modifier(RangeLabel(selected: r == range))
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-        }
+        .animation(Theme.snappy, value: period)
     }
 
     // MARK: Goal
@@ -521,12 +684,12 @@ struct ExerciseDetail: View {
     }
 
     private func goalCard(_ goal: Goal, fill: Bool) -> some View {
-        let status = goalStatus(goal, points, now)
-        let latest = points.last?.oneRm ?? 0
+        let status = goalStatus(goal, series, now)
+        let latest = series.last?.oneRm ?? 0
         let since = Calendar.current.date(byAdding: .month, value: -3, to: now) ?? now
-        let base = points.first(where: { $0.date >= since })?.oneRm ?? points.first?.oneRm ?? latest
-        let span = goal.oneRm - base
-        let progress = span > 0 ? min(1, max(0, (latest - base) / span)) : (latest >= goal.oneRm ? 1 : 0)
+        let base = series.first(where: { $0.date >= since })?.oneRm ?? series.first?.oneRm ?? latest
+        let span = goal.target - base
+        let progress = status == .reached ? 1 : span > 0 ? min(1, max(0, (latest - base) / span)) : 0
         let goalSet = SetInput(weight: .number(goal.weight), reps: goal.reps)
         return VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .firstTextBaseline) {
@@ -537,6 +700,9 @@ struct ExerciseDetail: View {
                 Text(goal.date.formatted(.dateTime.month(.abbreviated).day()))
             }
             .font(.headline)
+
+            Text(goal.mode == .actual ? "On the bar" : "Estimated max")
+                .font(.subheadline.weight(.semibold))
 
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
@@ -555,9 +721,9 @@ struct ExerciseDetail: View {
         .frame(maxWidth: .infinity, maxHeight: fill ? .infinity : nil, alignment: .topLeading)
         .background(Theme.tile, in: Theme.squircle)
         .contentShape(Theme.squircle)
-        // One element: "Goal: 315 lb for 3 reps by Dec 31. Reached."
+        // One element: "Goal: 315 lb for 3 reps by Dec 31, on the bar. Reached."
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Goal: \(Format.set(goalSet, units: units)) by \(goal.date.formatted(.dateTime.month(.wide).day())). \(statusSentence(status))")
+        .accessibilityLabel("Goal: \(Format.set(goalSet, units: units)) by \(goal.date.formatted(.dateTime.month(.wide).day()))\(goal.mode == .actual ? ", on the bar" : ", estimated"). \(statusSentence(status))")
     }
 
     private func statusSentence(_ status: GoalStatus) -> String {
@@ -611,7 +777,7 @@ struct ExerciseDetail: View {
     /// When the goal has just been reached and not celebrated before: the ring draws, the disc fills, the check
     /// draws, with the finish reward's haptics.
     private func startCelebration() {
-        guard let goal, goalStatus(goal, points, now) == .reached,
+        guard let goal, goalStatus(goal, series, now) == .reached,
               GoalStore.shared.celebrated[key] != true else { return }
         badgePhase = 0
         GoalStore.shared.markCelebrated(key)
@@ -634,21 +800,6 @@ struct ExerciseDetail: View {
             try? await Task.sleep(for: .milliseconds(300))
             Haptics.success()
         }
-    }
-}
-
-/// A range button: solid text colour when selected, glass otherwise.
-private struct RangeLabel: ViewModifier {
-    let selected: Bool
-
-    func body(content: Content) -> some View {
-        let shape = Capsule()
-        content
-            .font(.headline)
-            .foregroundStyle(selected ? Color.black : Theme.text)
-            .frame(maxWidth: .infinity, minHeight: Theme.tap)
-            .contentShape(shape)
-            .glassEffect(.choice(selected: selected), in: shape)
     }
 }
 

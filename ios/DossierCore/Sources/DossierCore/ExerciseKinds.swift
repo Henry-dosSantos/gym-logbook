@@ -1,0 +1,134 @@
+import Foundation
+
+// What an exercise works and what it is done with, worked out from its name, so the Progress list can be sorted
+// into sections and filtered. And grouping exercises into one (alias groups). Pure: no UIKit, no SwiftUI.
+
+public enum BodyPart: String, CaseIterable, Hashable, Sendable {
+    case chest, back, shoulders, biceps, triceps, forearms, legs, core, fullBody, other
+
+    public var title: String {
+        switch self {
+        case .chest: return "Chest"
+        case .back: return "Back"
+        case .shoulders: return "Shoulders"
+        case .biceps: return "Biceps"
+        case .triceps: return "Triceps"
+        case .forearms: return "Forearms"
+        case .legs: return "Legs"
+        case .core: return "Core"
+        case .fullBody: return "Full body"
+        case .other: return "Other"
+        }
+    }
+
+    public var isUpper: Bool { [.chest, .back, .shoulders, .biceps, .triceps, .forearms].contains(self) }
+    public var isLower: Bool { self == .legs }
+}
+
+public enum Equipment: String, CaseIterable, Hashable, Sendable {
+    case barbell, dumbbell, machine, cable, bodyweight
+
+    public var title: String {
+        switch self {
+        case .barbell: return "Barbell"
+        case .dumbbell: return "Dumbbell"
+        case .machine: return "Machine"
+        case .cable: return "Cable"
+        case .bodyweight: return "Bodyweight"
+        }
+    }
+}
+
+/// Words to look for, first match wins, so the more specific phrases come first ("leg curl" before "curl",
+/// "close grip bench" before "bench", "calf raise" before "raise").
+private let bodyPartWords: [(BodyPart, [String])] = [
+    (.legs, ["leg curl", "leg ext", "leg press", "calf", "calves", "hamstring", "glute", "hip thrust", "hip abd",
+             "hip add", "abduct", "adduct", "squat", "lunge", "split squat", "step up", "rdl", "romanian",
+             "good morning", "nordic", "quad", "sldl", "stiff leg", "leg day", "sled", "pistol", "bulgarian"]),
+    (.core, ["leg raise", "knee raise", "sit up", "situp", "crunch", "plank", "ab wheel", "rollout", "russian twist",
+             "pallof", "hollow", "toes to bar", "dragon flag", "oblique", "woodchop", "dead bug", " abs", "core",
+             "v up", "flutter"]),
+    (.triceps, ["tricep", "pushdown", "push down", "skull", "close grip bench", "cgbp", "jm press", "kickback",
+                "french press", "overhead ext"]),
+    (.biceps, ["curl", "bicep"]),
+    (.forearms, ["wrist", "forearm", "grip", "farmer"]),
+    (.shoulders, ["shoulder", "overhead press", "ohp", "military", "arnold", "lateral", "lat raise", "side raise",
+                  "front raise", "rear delt", "reverse fly", "reverse pec", "face pull", "upright row", "delt",
+                  "shrug", "landmine press"]),
+    (.chest, ["bench", "chest", "pec", "fly", "flye", "dip", "push up", "pushup", "press up", "incline db",
+              "incline press", "decline"]),
+    (.back, ["deadlift", "pull up", "pullup", "chin up", "chinup", "pulldown", "pull down", "row", "lat ", "lats", "back ext",
+             "hyperext", "pullover", "rack pull", "muscle up", "t bar", "back"]),
+    (.fullBody, ["clean", "snatch", "jerk", "thruster", "burpee", "swing", "carry", "turkish", "box jump"]),
+]
+
+private func padded(_ name: String) -> String {
+    let n = normName(name).replacingOccurrences(of: "-", with: " ").replacingOccurrences(of: "'", with: "")
+    return " " + n + " "
+}
+
+/// What the exercise mainly works, from its name ("WP weighted pull ups" is back, "Leg curl" legs).
+public func bodyPart(_ name: String) -> BodyPart {
+    let n = padded(name)
+    for (part, words) in bodyPartWords where words.contains(where: { n.contains($0.hasPrefix(" ") ? $0 : " " + $0) }) {
+        return part
+    }
+    return .other
+}
+
+/// What the exercise is done with, from its name: an explicit word ("DB", "cable", "machine", "smith", "barbell")
+/// first, then bodyweight movements, then the usual barbell lifts. Nil when the name does not say.
+public func equipment(_ name: String) -> Equipment? {
+    let n = padded(name)
+    func has(_ words: [String]) -> Bool { words.contains { n.contains(" " + $0) } }
+    if has(["db ", "dumbbell", "dumbell", "db's"]) { return .dumbbell }
+    if has(["cable", "rope", "pushdown", "push down", "pulldown", "pull down", "face pull", "crossover", "pallof"]) {
+        return .cable
+    }
+    if has(["machine", "smith", "hack", "leg press", "leg ext", "leg curl", "pec deck", "seated calf",
+            "chest press", "hip abd", "hip add", "assisted", "sled", "lying leg", "seated leg"]) { return .machine }
+    if has(["bb ", "barbell", "ez ", "t bar", "trap bar", "landmine"]) { return .barbell }
+    if has(["pull up", "pullup", "chin up", "chinup", "dip", "push up", "pushup", "press up", "muscle up", "plank",
+            "sit up", "situp", "crunch", "leg raise", "knee raise", "back ext", "hyperext", "nordic", "pistol",
+            "burpee", "box jump", "inverted row", "toes to bar", "ab wheel"]) { return .bodyweight }
+    if has(["bench", "squat", "deadlift", "ohp", "overhead press", "military", "barbell row", "bent over row",
+            "pendlay", "rdl", "romanian", "good morning", "hip thrust", "clean", "snatch", "skull", "shrug",
+            "close grip"]) { return .barbell }
+    return nil
+}
+
+// MARK: - Grouping
+
+/// Makes `others` the same exercise as `primary`: one alias group, the primary first, so its key is the one the
+/// group goes by. Any group one of them already belonged to is folded in, so grouping twice never splits history.
+public func groupExercises(_ s: Settings, primary: String, others: [String]) -> Settings {
+    let index = aliasIndex(s.aliases)
+    let keys = Set(([primary] + others).map { index.key($0) })
+    var members = [primary]
+    var rest: [[String]] = []
+    for group in s.aliases {
+        if group.contains(where: { keys.contains(index.key($0)) }) {
+            members += group
+        } else {
+            rest.append(group)
+        }
+    }
+    members += others
+    var seen = Set<String>()
+    let merged = members.filter { seen.insert(normName($0)).inserted }
+    return setAliasGroups(s, rest + [merged])
+}
+
+/// The names grouped with `name` (itself excluded), as written in the group. Empty when it is in no group.
+public func groupMembers(_ s: Settings, _ name: String) -> [String] {
+    let key = exerciseKey(name, s.aliases)
+    guard let group = s.aliases.first(where: { normName($0.first ?? "") == key }) else { return [] }
+    return group.filter { normName($0) != key }
+}
+
+/// Takes `member` back out of its group, so it is its own exercise again. The rest of the group stays together.
+public func ungroupExercise(_ s: Settings, _ member: String) -> Settings {
+    let n = normName(member)
+    let groups = s.aliases.map { group in group.filter { normName($0) != n } }
+    return setAliasGroups(s, groups)
+}
