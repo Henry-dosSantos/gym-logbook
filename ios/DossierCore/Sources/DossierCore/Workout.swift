@@ -708,6 +708,72 @@ public func logSet(_ text: String, _ name: String, _ set: SetInput, _ settings: 
     return replace(text, end.to, end.to, "\n" + newLine)
 }
 
+// MARK: - Warm-ups
+
+/// The warm-up sets of `name` in one workout, in order. Empty when there are none.
+public func warmups(_ entry: Entry, _ name: String, _ settings: Settings) -> [SetInput] {
+    let key = exerciseKey(name, settings.aliases)
+    return warmupLines(entry, key, settings).flatMap { ($0.sets ?? []).compactMap(SetInput.init) }
+}
+
+/// Today's warm-up sets of `name`.
+public func todayWarmups(_ doc: Doc, _ settings: Settings, _ name: String, _ now: Date,
+                         calendar: Calendar = .current) -> [SetInput] {
+    guard let entry = todayEntry(doc, now, calendar: calendar) else { return [] }
+    return warmups(entry, name, settings)
+}
+
+private func warmupLines(_ entry: Entry, _ key: String, _ settings: Settings) -> [Line] {
+    entry.lines.filter { line in
+        isWarmupLine(line) && line.shorthand == nil
+            && line.name.map { exerciseKey($0, settings.aliases) == key } == true
+    }
+}
+
+/// Logs a warm-up set of `name` today: onto its warm-up line when that ends in a slash, else on a new
+/// "Name (warm-up)-95-10/" line at the end of the entry. Warm-ups never count as sets.
+public func logWarmup(_ text: String, _ name: String, _ set: SetInput, _ settings: Settings, _ now: Date,
+                      calendar: Calendar = .current) -> String {
+    let doc = parseDoc(text)
+    guard let entry = todayEntry(doc, now, calendar: calendar) else { return text }
+    let key = exerciseKey(name, settings.aliases)
+    if let line = warmupLines(entry, key, settings).last, line.text.jsTrimEnd().hasSuffixUnit(0x2F) {
+        let trimmed = line.text.jsTrimEnd()
+        return replace(text, line.from, line.to, trimmed + set.logText + "/")
+    }
+    let newLine = cleanExerciseName(name) + " (warm-up)-" + set.logText + "/"
+    let end = entry.lines.last(where: { $0.kind != .blank }) ?? entry.dateLine
+    return replace(text, end.to, end.to, "\n" + newLine)
+}
+
+/// Removes warm-up set `index` of `name` from workout `entry`; a warm-up line left empty is removed.
+public func deleteWarmup(_ text: String, entry entryIndex: Int, _ name: String, _ index: Int,
+                         _ settings: Settings) -> String {
+    guard index >= 0 else { return text }
+    let doc = parseDoc(text)
+    guard doc.entries.indices.contains(entryIndex) else { return text }
+    let key = exerciseKey(name, settings.aliases)
+    var start = 0
+    for line in warmupLines(doc.entries[entryIndex], key, settings) {
+        let sets = (line.sets ?? []).compactMap(SetInput.init)
+        guard index < start + sets.count else {
+            start += sets.count
+            continue
+        }
+        guard sets.count == line.sets?.count else { return text }
+        var kept = sets
+        kept.remove(at: index - start)
+        if kept.isEmpty {
+            let from = line.from > 0 ? line.from - 1 : line.from
+            let to = line.from > 0 ? line.to : min(line.to + 1, text.jsLength)
+            return replace(text, from, to, "")
+        }
+        let new = (line.name ?? cleanExerciseName(name)) + " (warm-up)-" + kept.map(\.logText).joined(separator: "/") + "/"
+        return replace(text, line.from, line.to, new)
+    }
+    return text
+}
+
 /// Takes back the last set of `name` logged today; removes the line when it was the only set on it.
 public func undoSet(_ text: String, _ name: String, _ settings: Settings, _ now: Date,
                     calendar: Calendar = .current) -> String {

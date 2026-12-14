@@ -824,6 +824,8 @@ struct HistoryScreen: View {
     @State private var editing: PastEdit?
     /// A workout whose Delete was tapped, waiting for the confirm.
     @State private var deleting: WorkoutDay?
+    /// "entry-key" of the exercises whose warm-ups are expanded.
+    @State private var openWarmups: Set<String> = []
     /// One calendar day: 38 pt at the default text size, never under the 44 pt tap height with its padding.
     @ScaledMetric(relativeTo: .body) private var cell: CGFloat = 38
 
@@ -1065,8 +1067,39 @@ struct HistoryScreen: View {
                 .accessibilityLabel("Delete workout")
             }
             ForEach(day.exercises, id: \.key) { ex in
+                let warm = model.warmups(entry: day.entry, ex.name)
+                let open = openWarmups.contains("\(day.entry)-\(ex.key)")
                 VStack(alignment: .leading, spacing: Theme.group) {
-                    Text(properName(ex.name)).font(.headline)
+                    HStack {
+                        Text(properName(ex.name)).font(.headline)
+                        Spacer(minLength: 8)
+                        // Warm-ups stay hidden until this is tapped.
+                        if !warm.isEmpty {
+                            Button {
+                                withAnimation(Theme.snappy) {
+                                    let id = "\(day.entry)-\(ex.key)"
+                                    if open { openWarmups.remove(id) } else { openWarmups.insert(id) }
+                                }
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Text(warm.count == 1 ? "1 warm-up" : "\(warm.count) warm-ups")
+                                    Image(systemName: "chevron.down")
+                                        .font(.caption.weight(.bold))
+                                        .rotationEffect(.degrees(open ? 180 : 0))
+                                        .accessibilityHidden(true)
+                                }
+                                .font(.subheadline.weight(.semibold))
+                                .frame(minHeight: Theme.tap)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.fluid)
+                            .accessibilityValue(open ? "Shown" : "Hidden")
+                        }
+                    }
+                    if open {
+                        SetRows(sets: warm, units: model.prefs.units)
+                            .opacity(0.7)
+                    }
                     SetRows(sets: ex.sets, units: model.prefs.units) { i in
                         editing = PastEdit(entry: day.entry, name: ex.name, index: i, set: ex.sets[i])
                     }

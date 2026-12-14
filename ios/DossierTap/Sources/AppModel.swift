@@ -368,6 +368,32 @@ final class AppModel: ObservableObject {
 
     func setAppearance(_ value: String) { setPrefs { $0.appearance = value } }
 
+    // Warm-ups: logged on their own "Name (warm-up)-" line, never counted, shown only when expanded.
+
+    /// Today's warm-up sets of the exercise on screen.
+    var currentWarmups: [SetInput] {
+        guard let current else { return [] }
+        return todayWarmups(doc, settings, current, now)
+    }
+
+    /// Logs the set on the buttons as a warm-up: it does not count, the buttons keep their values, no rest.
+    func logWarmup() {
+        guard let current else { return }
+        apply(DossierCore.logWarmup(text, current, draft, settings, now))
+    }
+
+    /// Removes today's warm-up set `index` of the exercise on screen.
+    func deleteWarmup(_ index: Int) {
+        guard let current, let entry = todayEntry(doc, now) else { return }
+        apply(DossierCore.deleteWarmup(text, entry: entry.index, current, index, settings))
+    }
+
+    /// The warm-up sets of `name` in any workout, for the calendar.
+    func warmups(entry: Int, _ name: String) -> [SetInput] {
+        guard doc.entries.indices.contains(entry) else { return [] }
+        return DossierCore.warmups(doc.entries[entry], name, settings)
+    }
+
     /// Removes a whole past workout, from the calendar.
     func deleteWorkout(entry: Int) {
         apply(DossierCore.deleteWorkout(text, entry: entry))

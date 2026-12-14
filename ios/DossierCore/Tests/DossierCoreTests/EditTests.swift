@@ -18,6 +18,24 @@ final class EditTests: XCTestCase {
     private let b = SetInput(weight: .number(145), reps: 6)
     private let c = SetInput(weight: .number(155), reps: 4)
 
+    func testWarmupsAreLoggedButNeverCounted() {
+        var text = startDay(log, "Push", now)
+        text = logWarmup(text, "Bench", SetInput(weight: .number(95), reps: 10), s, now)
+        text = logWarmup(text, "Bench", SetInput(weight: .number(135), reps: 5), s, now)
+        text = logSet(text, "Bench", a, s, now)
+        XCTAssertTrue(text.contains("\nBench (warm-up)-95-10/135-5/\n"), text)
+        let doc = parseDoc(text)
+        XCTAssertEqual(todayState(doc, s, now).exercises.map(\.sets), [[a]])
+        XCTAssertEqual(todayWarmups(doc, s, "bench", now),
+                       [SetInput(weight: .number(95), reps: 10), SetInput(weight: .number(135), reps: 5)])
+        let entry = doc.entries.count - 1
+        let one = deleteWarmup(text, entry: entry, "Bench", 0, s)
+        XCTAssertEqual(todayWarmups(parseDoc(one), s, "Bench", now), [SetInput(weight: .number(135), reps: 5)])
+        let none = deleteWarmup(one, entry: entry, "Bench", 0, s)
+        XCTAssertFalse(none.contains("warm-up"), none)
+        XCTAssertEqual(todayState(parseDoc(none), s, now).exercises.map(\.sets), [[a]])
+    }
+
     func testDeletesAWholeWorkout() {
         let text = "11/28\nPull\nRows-135-8/\n\n11/30\nPush\nBench-285-4/\n"
         XCTAssertEqual(deleteWorkout(text, entry: 0), "11/30\nPush\nBench-285-4/\n")
