@@ -23,6 +23,8 @@ struct WorkoutView: View {
     @State private var deletingWarmup: Int?
     /// A warm-up just logged, shown for a moment when completed warm-ups are hidden.
     @State private var flashingWarmup = false
+    /// Which way the name last moved, so the slide comes from that side.
+    @State private var pageForward = true
     /// Finish was tapped while the exercise on screen is part-way through: asked once before finishing.
     @State private var confirmingFinish = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -451,10 +453,10 @@ struct WorkoutView: View {
         }
     }
 
-    /// Runs beside the scroll view, so a vertical drag still scrolls. Only a sideways drag turns the page.
+    /// Runs beside the scroll view, so a vertical drag still scrolls. Only a sideways drag on the name turns the page.
     /// The name itself is not a button: a drag cannot open exercise search.
     private var pageSwipe: some Gesture {
-        DragGesture(minimumDistance: 24)
+        DragGesture(minimumDistance: 24, coordinateSpace: .local)
             .onEnded { value in
                 guard let forward = horizontalPage(dx: value.translation.width, dy: value.translation.height) else { return }
                 turnPage(forward: forward)
@@ -472,11 +474,13 @@ struct WorkoutView: View {
                         .fontDesign(.rounded)
                         .multilineTextAlignment(.leading)
                         .lineLimit(3)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        // The whole name row, not just the glyphs: full width, at least a 44 pt row.
+                        .frame(maxWidth: .infinity, minHeight: Theme.tap, alignment: .leading)
+                        .padding(.vertical, 4)
                         .contentShape(Rectangle())
                         .simultaneousGesture(pageSwipe)
                         .id(name)
-                        .transition(reduceMotion ? .opacity : .push(from: .trailing))
+                        .transition(reduceMotion ? .opacity : .push(from: pageForward ? .trailing : .leading))
                         .accessibilityAddTraits(.isHeader)
                         .accessibilityHint("Swipe for the next or previous exercise")
                         .accessibilityAdjustableAction { direction in
@@ -525,6 +529,7 @@ struct WorkoutView: View {
 
     private func turnPage(forward: Bool) {
         let before = model.current
+        pageForward = forward
         withAnimation(reduceMotion ? nil : Theme.spring) { model.pageWorkout(forward: forward) }
         if model.current != before { Haptics.row() }
     }
