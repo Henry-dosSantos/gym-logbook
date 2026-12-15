@@ -486,6 +486,7 @@ final class AppModel: ObservableObject {
         restEnds = now.addingTimeInterval(seconds)
         restRemaining = prefs.restSeconds
         runRestLoop()
+        RestSpeaker.shared.beginRest()
     }
 
     /// Moves the end by `seconds` (negative to shorten); never below now.
@@ -504,6 +505,7 @@ final class AppModel: ObservableObject {
         restTask = nil
         restEnds = nil
         restRemaining = 0
+        RestSpeaker.shared.cancel()
     }
 
     private func runRestLoop() {
@@ -526,6 +528,7 @@ final class AppModel: ObservableObject {
             restEnds = nil
             restRemaining = 0
             restFinished += 1
+            RestSpeaker.shared.finish()
             return false
         }
         let whole = Int(left.rounded(.up))

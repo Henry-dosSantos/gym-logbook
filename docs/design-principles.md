@@ -16,7 +16,7 @@ Between sets the phone is in a pocket or in another app. The Live Activity shows
 
 ## 3. The rest ends, so it counts down
 
-The default is 1:30. Settings can change it or turn it off. It starts when Log set writes a set, and only when the rest timer is on.
+The default is 1:30. Settings can change it or turn it off. It starts when Log set writes a set, and only when the rest timer is on. When it hits zero, Dossier speaks a short phrase on the current audio output. The buzz stays if the phrase cannot play.
 
 `Text(timerInterval:countsDown:)` and `ProgressView(timerInterval:)` tick after the app is suspended. `staleDate` is the end of the rest, so the bell can replace the countdown even if the process is asleep. If the process is still awake, a local `Activity.update` with an `AlertConfiguration` opens the Island and plays the system sound and haptic. The pending notification is cancelled at that moment so the phone does not buzz twice. A buzz more than about 20 seconds late is not sent.
 

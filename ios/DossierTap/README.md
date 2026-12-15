@@ -157,7 +157,7 @@ Recent on the Progress detail and for the workout's sets so far.
 
 **Settings**: the app's own cards (`SettingsCard`, `Controls.swift`), not a stock `Form`. Every card has a
 plain-words line under it saying what it does. "How Dossier works" replays the tutorial; then progression (reps to
-move up, weight to add), lb/kg, Other training, Split, Rest timer, Warm-ups, Your log (Import, Export, Export for AI, View log;
+move up, weight to add), lb/kg, Other training, Split, Rest timer (including "Speak when rest ends" and the phrase), Warm-ups, Your log (Import, Export, Export for AI, View log;
 Copy log and Copy for AI were dropped because the share sheet already has Copy) and Backups (Earlier versions, which
 are the snapshots; "Show in Files" was dropped since the folder already shows in the Files app).
 
@@ -251,6 +251,7 @@ Black and white only, Dark Mode only (like Apple's Fitness app). SF Pro Rounded 
 | `Theme.swift`           | Colours (and the one green), radii, springs, button styles, `.fluid` press style, press haptics |
 | `RestTimer.swift`       | Rest ring, big timer sheet, clock format                                |
 | `RestNotifications.swift` | The local notification for the end of a rest                          |
+| `RestSpeech.swift`      | The spoken cue when a rest ends, and the silent hold that keeps it on time |
 | `Haptics.swift`         | The finish reward's UIKit haptics                                       |
 | `IntroView.swift`       | The D intro, unchanged                                                  |
 
@@ -260,8 +261,8 @@ The logic lives in `ios/DossierCore/Sources/DossierCore/Workout.swift` with test
 
 ## Lightweight
 
-No third-party dependencies, no network, no analytics; every asset is an SF Symbol or a system font. Storage is two
-small files.
+No third-party dependencies, no network, no analytics; every asset is an SF Symbol or a system font. The log is two
+small files. The spoken rest cue's switch and phrase are the only `UserDefaults` values.
 
 One tap that changes the log re-parses the text once (`AppModel.apply`) and works out each derived value once
 (`refreshAll`); taps that do not change the text (steppers, picking an exercise) do not parse. The core caches
@@ -310,8 +311,9 @@ The developer team: an app shipped from a friend's team lists the friend (or the
 ## Before the App Store
 
 Same checklist as `ios/README.md` (developer account, bundle id, signing, privacy policy URL, screenshots,
-TestFlight). Storage is files in Application Support, no `UserDefaults`, so `PrivacyInfo.xcprivacy` needs no
-required-reason entries.
+TestFlight). The log and its settings live in files. The spoken rest cue (on or off, and the phrase) is the
+one thing in `UserDefaults`, via `@AppStorage`. `PrivacyInfo.xcprivacy` declares that as `CA92.1` (app-only
+preferences, not used for tracking).
 
 ## Lock screen
 
@@ -324,6 +326,11 @@ and shows a countdown after Log set. It ends on Finish.
   suspended. On a width-limited Island the digits become the ring.
 - Minimal: a `ProgressView(timerInterval:)` ring that fills as the rest elapses.
 - Expanded: the countdown large, the exercise and the load underneath.
+- At zero Dossier speaks the phrase ("Time's up. Next set." unless Settings has another), through whatever is
+  playing audio now, AirPods included. The audio session is up only during the rest, so the phrase can fire with
+  the phone locked, and it is released when the phrase finishes (`notifyOthersOnDeactivation`). Music is ducked
+  only while the phrase plays. The notification and the success haptic stay as the fallback. Settings has
+  "Speak when rest ends" (on by default), the phrase, and Test. An empty phrase is put back to the default.
 - At zero the symbol is a bell. `staleDate` is the rest's end, so the bell can appear even if the app is asleep.
   If the process is still running, a local update (no push) opens the Island and plays the system sound and haptic,
   and the pending rest notification is cancelled so the phone does not buzz twice. A buzz more than 20 seconds late

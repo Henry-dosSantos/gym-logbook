@@ -16,6 +16,10 @@ struct SettingsScreen: View {
     /// Units tapped in the picker, waiting for the confirm (switching only relabels the numbers).
     @State private var pendingUnits: String?
     @ObservedObject private var cloud = CloudSync.shared
+    /// The spoken cue. `@AppStorage` so it survives apart from the log file. Default on, default phrase.
+    @AppStorage(RestSpeech.enabledKey) private var speakWhenRestEnds = true
+    @AppStorage(RestSpeech.phraseKey) private var restPhrase = RestSpeech.defaultPhrase
+    @FocusState private var phraseFocused: Bool
 
     private var margin: CGFloat { hSize == .regular ? 32 : Theme.margin }
     private var columnWidth: CGFloat { hSize == .regular ? 640 : .infinity }
@@ -266,7 +270,7 @@ extension SettingsScreen {
         let choices = Self.restChoices
         let index = choices.firstIndex(of: seconds) ?? choices.firstIndex(where: { $0 >= seconds }) ?? choices.count - 1
         SettingsCard(title: "Rest timer",
-                     explain: "Counts down after you tap Log set. The Lock Screen and Dynamic Island show the same countdown, and the phone buzzes when it's time. Off, nothing times you.") {
+                     explain: "Counts down after you tap Log set. The Lock Screen and Dynamic Island show the same countdown. When it ends, Dossier says the phrase and the phone buzzes. Off, nothing times you.") {
             Toggle("Rest timer", isOn: Binding(
                 get: { model.prefs.restTimer },
                 set: { on in
@@ -284,6 +288,36 @@ extension SettingsScreen {
                     }
                 ))
                 .toggleStyle(.dossier)
+                Toggle("Speak when rest ends", isOn: Binding(
+                    get: { speakWhenRestEnds },
+                    set: { on in
+                        speakWhenRestEnds = on
+                        if on, model.restEnds != nil {
+                            RestSpeaker.shared.beginRest()
+                        } else if !on {
+                            RestSpeaker.shared.cancel()
+                        }
+                    }
+                ))
+                .toggleStyle(.dossier)
+                if speakWhenRestEnds {
+                    TextField(RestSpeech.defaultPhrase, text: $restPhrase)
+                        .font(.body.weight(.semibold))
+                        .textInputAutocapitalization(.sentences)
+                        .submitLabel(.done)
+                        .focused($phraseFocused)
+                        .onSubmit(commitPhrase)
+                        .onChange(of: phraseFocused) { _, focused in
+                            if !focused { commitPhrase() }
+                        }
+                        .frame(minHeight: Theme.tap)
+                    Button("Test") {
+                        commitPhrase()
+                        RestSpeaker.shared.test()
+                    }
+                    .buttonStyle(GlassCapsuleStyle())
+                    .accessibilityHint("Speaks the phrase")
+                }
                 Divider()
                 StepperRow(title: "Rest between sets", value: RestFormat.clock(seconds),
                            canDecrease: index > 0, canIncrease: index < choices.count - 1,
@@ -291,6 +325,12 @@ extension SettingsScreen {
                            increase: { model.setRestSeconds(choices[min(choices.count - 1, index + 1)]) })
             }
         }
+    }
+
+    /// An empty phrase is put back to the default, so the cue always has something to say.
+    private func commitPhrase() {
+        let trimmed = restPhrase.trimmingCharacters(in: .whitespacesAndNewlines)
+        restPhrase = trimmed.isEmpty ? RestSpeech.defaultPhrase : trimmed
     }
 
     fileprivate var warmupCard: some View {

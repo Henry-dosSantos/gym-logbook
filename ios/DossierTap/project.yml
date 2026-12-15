@@ -39,6 +39,8 @@ targets:
         CFBundleURLTypes:
           - CFBundleURLName: com.henrydossantos.dossier.tap
             CFBundleURLSchemes: [dossier]
+        # Keeps the process awake for the spoken rest cue. The session is up only while a rest is running.
+        UIBackgroundModes: [audio]
         # Long press on the Home Screen icon.
         UIApplicationShortcutItems:
           - UIApplicationShortcutItemType: start
