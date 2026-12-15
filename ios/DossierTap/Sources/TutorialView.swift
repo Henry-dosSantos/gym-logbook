@@ -8,10 +8,12 @@ struct TutorialView: View {
 
     @State private var page = 0
     @Environment(\.horizontalSizeClass) private var hSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var margin: CGFloat { hSize == .regular ? 32 : 20 }
     private var columnWidth: CGFloat { hSize == .regular ? 560 : .infinity }
     private var last: Bool { page == Self.pages.count - 1 }
+    private var motion: Animation? { reduceMotion ? nil : Theme.spring }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -22,11 +24,9 @@ struct TutorialView: View {
                     .monospacedDigit()
                     .contentTransition(.numericText())
                 Spacer()
-                if !last {
-                    Button("Skip", action: onDone)
-                        .buttonStyle(GlassCapsuleStyle())
-                        .accessibilityHint("Closes the tutorial")
-                }
+                Button("Skip", action: onDone)
+                    .buttonStyle(GlassCapsuleStyle())
+                    .accessibilityHint("Closes the tutorial")
             }
             .frame(minHeight: Theme.tap)
             .padding(.horizontal, margin)
@@ -51,7 +51,7 @@ struct TutorialView: View {
             HStack(spacing: Theme.group) {
                 if page > 0 {
                     Button {
-                        withAnimation(Theme.spring) { page -= 1 }
+                        withAnimation(motion) { page -= 1 }
                     } label: {
                         Image(systemName: "chevron.left")
                     }
@@ -60,16 +60,16 @@ struct TutorialView: View {
                     .transition(.scale.combined(with: .opacity))
                 }
                 Button(last ? "Start logging" : "Next") {
-                    if last { onDone() } else { withAnimation(Theme.spring) { page += 1 } }
+                    if last { onDone() } else { withAnimation(motion) { page += 1 } }
                 }
                 .buttonStyle(.primary)
             }
             .frame(maxWidth: columnWidth)
             .padding(.horizontal, margin)
             .padding(.bottom, 8)
-            .animation(Theme.spring, value: page)
+            .animation(motion, value: page)
         }
-        .animation(Theme.snappy, value: page)
+        .animation(reduceMotion ? nil : Theme.snappy, value: page)
         .sensoryFeedback(.selection, trigger: page)
     }
 

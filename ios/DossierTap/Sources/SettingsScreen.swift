@@ -265,7 +265,7 @@ extension SettingsScreen {
         let choices = Self.restChoices
         let index = choices.firstIndex(of: seconds) ?? choices.firstIndex(where: { $0 >= seconds }) ?? choices.count - 1
         SettingsCard(title: "Rest timer",
-                     explain: "Counts down after every set you log and buzzes when it's time for the next one, even with the screen off. Off, nothing times you.") {
+                     explain: "Counts down after you tap Log set. The Lock Screen and Dynamic Island show the same countdown, and the phone buzzes when it's time. Off, nothing times you.") {
             Toggle("Rest timer", isOn: Binding(
                 get: { model.prefs.restTimer },
                 set: { on in
@@ -373,7 +373,7 @@ private struct LogText: View {
 
     var body: some View {
         ScrollView {
-            Text(text.isEmpty ? "Empty" : text)
+            Text(text.isEmpty ? "Nothing logged yet." : text)
                 .font(.system(.footnote, design: .monospaced))
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)

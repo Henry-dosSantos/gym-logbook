@@ -315,23 +315,23 @@ required-reason entries.
 
 ## Lock screen
 
-A Live Activity (`Sources/Live/`, `LiveWidget/`) lets you log a workout without opening the app. It is laid out like
-the system Now Playing card: a tile (dumbbell, or a green check just after a set) with the exercise and "Set 2 of 3"
-("Set 4 · extra" past the plan) and the weight; while resting, a thin line in the Clock app's orange (#FF9F0A,
-Dark Mode systemOrange) with time elapsed and time left, and **+30**; when the rest runs out, a green "Rest done";
-then one row of glyphs: previous exercise, − reps +, a white round **Log set**, next exercise. The background is a
-translucent tint over the system blur. It also shows in the Dynamic Island, and ends on Finish.
+A Live Activity (`Sources/Live/`, `LiveWidget/`) is the rest between sets. It starts when a workout is in progress
+and shows a countdown after Log set. It ends on Finish.
 
-- The buttons are `LiveActivityIntent`s (`Sources/Live/Shared/WorkoutIntents.swift`). They run in the **app's**
-  process against `AppModel.shared`; the extension target is built with `LIVE_EXTENSION`, where they are stubs.
-- `LiveWorkoutController.run` updates the activity straight after the change and writes the log after that (reps
-  and rest changes skip the write). It also watches the model (`objectWillChange`, debounced 80 ms).
-- "Rest done" with the app asleep: the activity's `staleDate` is the rest's end, and a stale activity draws the check.
-- Limits of the platform: a Live Activity cannot animate on its own, so a long exercise name shrinks and then
-  truncates instead of scrolling; and taps on the lock screen do not reset Auto-Lock (the app cannot keep the screen
-  on there; `isIdleTimerDisabled` only works while the app is open).
-- The rest notification (`RestNotifications.observe`) follows `restEnds` through Combine, so a rest started or
-  stretched from the lock screen is covered; Settings > Rest timer > Notify when rest ends turns it off.
+- Lock Screen: the exercise, the load for the next set, and a large countdown. The background tint is clear, so
+  iOS 26 Liquid Glass shows the wallpaper. StandBy leaves the tint unset so the system background blends into the bezel.
+- Dynamic Island, compact: a timer symbol and `Text(timerInterval:countsDown:)`, which keeps ticking if the app is
+  suspended. On a width-limited Island the digits become the ring.
+- Minimal: a `ProgressView(timerInterval:)` ring that fills as the rest elapses.
+- Expanded: the countdown large, the exercise and the load underneath.
+- At zero the symbol is a bell. `staleDate` is the rest's end, so the bell can appear even if the app is asleep.
+  If the process is still running, a local update (no push) opens the Island and plays the system sound and haptic,
+  and the pending rest notification is cancelled so the phone does not buzz twice. A buzz more than 20 seconds late
+  is not sent.
+- The in-app rest ring stays the Clock orange. The Lock Screen uses system colours so it stays readable on a wallpaper.
+- Rest is 1:30 unless Settings says otherwise. Settings > Rest timer turns the countdown off.
+- `LiveWorkoutController` watches the model (`objectWillChange`, debounced 80 ms). The intent types in
+  `WorkoutIntents.swift` remain for the extension build (`LIVE_EXTENSION` stubs); the activity itself has no buttons.
 
 ## Widgets and shortcuts
 

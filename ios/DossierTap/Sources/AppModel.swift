@@ -27,7 +27,8 @@ struct Prefs: Codable, Equatable {
     var customSplit: [String] = []
     /// Rest timer: on by default (it can be turned off in Settings or the workout's title menu).
     var restTimer = true
-    var restSeconds = 120
+    /// 1:30 unless Settings says otherwise. A saved value is kept.
+    var restSeconds = 90
     /// A notification when the rest ends (with the rest timer on). On by default: it is how the phone buzzes with
     /// the screen off.
     var restNotify = true
@@ -62,7 +63,7 @@ struct Prefs: Codable, Equatable {
         split = try c.decodeIfPresent(SplitPreset.self, forKey: .split) ?? .auto
         customSplit = try c.decodeIfPresent([String].self, forKey: .customSplit) ?? []
         restTimer = try c.decodeIfPresent(Bool.self, forKey: .restTimer) ?? true
-        restSeconds = try c.decodeIfPresent(Int.self, forKey: .restSeconds) ?? 120
+        restSeconds = try c.decodeIfPresent(Int.self, forKey: .restSeconds) ?? 90
         restNotify = try c.decodeIfPresent(Bool.self, forKey: .restNotify) ?? true
         onboarded = try c.decodeIfPresent(Bool.self, forKey: .onboarded) ?? false
         hiddenExercises = try c.decodeIfPresent([String].self, forKey: .hiddenExercises) ?? []

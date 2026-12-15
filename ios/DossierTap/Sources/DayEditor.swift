@@ -194,7 +194,7 @@ struct DayEditor: View {
                 .accessibilityLabel("Options for \(properName(ex.name))")
             }
             if ex.sets.isEmpty {
-                Text("No sets.").font(.body)
+                Text("No sets yet.").font(.body)
             } else {
                 SetRows(sets: ex.sets, units: model.prefs.units) { s in
                     editingSet = EditorSet(exercise: i, index: s, set: ex.sets[s])
