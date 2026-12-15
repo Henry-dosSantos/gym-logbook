@@ -512,7 +512,7 @@ private struct FinishedCard: View {
         // The card is one element when it holds the list, so deleting is offered as its actions.
         .accessibilityActions {
             if part == .all {
-                ForEach(model.today.exercises, id: \.key) { ex in
+                ForEach(model.orderedToday, id: \.key) { ex in
                     Button("Delete \(ex.name)") { deleting = ExerciseRef(name: ex.name, sets: ex.sets.count) }
                 }
             }
@@ -554,7 +554,7 @@ private struct FinishedCard: View {
     @ViewBuilder
     private var exercises: some View {
         // Hold a row to show its trash button; tap the row again (or another) to hide it.
-        ForEach(model.today.exercises, id: \.key) { ex in
+        ForEach(model.orderedToday, id: \.key) { ex in
             HStack(alignment: .center) {
                 Text(ex.name).font(.body.weight(.semibold))
                 Spacer(minLength: 8)
@@ -592,7 +592,7 @@ private struct FinishedCard: View {
         var parts = ["\(model.today.day ?? "Workout"), \(model.workoutFinished ? "done" : "in progress")",
                      "\(countText(model.today.exercises.count, "exercise")), \(countText(model.today.setCount, "set"))"]
         if part == .all {
-            parts += model.today.exercises.map { "\($0.name), \(Format.setCount($0.sets.count))" }
+            parts += model.orderedToday.map { "\($0.name), \(Format.setCount($0.sets.count))" }
         }
         if let note = model.note { parts.append("Note: \(note)") }
         return parts.joined(separator: ". ")

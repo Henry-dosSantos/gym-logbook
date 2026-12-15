@@ -7,6 +7,8 @@ extension AppModel {
 
     /// Today's exercises in order, then the rest of up next: the order "previous" and "next" walk.
     var liveOrder: [String] {
+        let steps = workoutSteps.map(\.name)
+        if !steps.isEmpty { return steps }
         var order = today.exercises.map(\.name)
         if let current, !order.contains(current) { order.append(current) }
         for name in next where !order.contains(name) { order.append(name) }

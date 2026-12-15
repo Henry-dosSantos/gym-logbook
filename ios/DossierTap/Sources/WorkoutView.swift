@@ -56,14 +56,6 @@ struct WorkoutView: View {
                 oneColumn
             }
         }
-        .safeAreaInset(edge: .bottom) {
-            // Two columns keep the action area at the bottom of the right-hand column.
-            if !screen.columns {
-                bottomArea
-                    .padding(.horizontal, screen.margin)
-                    .padding(.bottom, 8)
-            }
-        }
         .navigationTitle(titleText)
         .navigationBarTitleDisplayMode(.inline)
         .toolbarTitleMenu { dayMenu }
@@ -182,24 +174,27 @@ struct WorkoutView: View {
 
     // MARK: Layouts
 
-    /// Compact width, portrait: header, last time, the tiles at their own height, the sets. Scrolls when it does
-    /// not fit.
+    /// Compact width, portrait: the name, then the weight and reps with Log set toward the middle,
+    /// and the sets below that.
     private var oneColumn: some View {
-        FillOrScroll { _ in
-            VStack(alignment: .leading, spacing: Theme.section) {
-                header
+        FillOrScroll { fill in
+            VStack(alignment: .leading, spacing: Theme.group) {
+                pager
+                if fill { Spacer(minLength: 20) }
                 if model.current != nil {
-                    lastTime
                     tiles
-                    todaysSets
+                    lastTime
+                    bottomArea
                 }
+                if fill { Spacer(minLength: 12) }
+                if model.current != nil { todaysSets }
                 doneToday
                 noteCard
                 addExercise
             }
             .padding(.horizontal, screen.margin)
-            .padding(.top, 8)
-            .padding(.bottom, Theme.section)
+            .padding(.top, 4)
+            .padding(.bottom, Theme.group)
         }
     }
 
@@ -208,23 +203,26 @@ struct WorkoutView: View {
     private var twoColumns: some View {
         GeometryReader { geo in
             HStack(alignment: .top, spacing: Theme.group) {
-                FillOrScroll { _ in
-                    VStack(alignment: .leading, spacing: Theme.section) {
-                        header
+                FillOrScroll { fill in
+                    VStack(alignment: .leading, spacing: Theme.group) {
+                        pager
+                        if fill { Spacer(minLength: 16) }
                         if model.current != nil {
                             lastTime
                             tiles
                         }
                     }
                     .padding(.leading, screen.margin)
-                    .padding(.top, 8)
+                    .padding(.top, 4)
                     .padding(.bottom, Theme.group)
                 }
                 .frame(width: (geo.size.width - Theme.group) * 0.56)
 
                 VStack(spacing: Theme.group) {
                     FillOrScroll { fill in
-                        VStack(alignment: .leading, spacing: Theme.section) {
+                        VStack(alignment: .leading, spacing: Theme.group) {
+                            if fill { Spacer(minLength: 12) }
+                            bottomArea
                             todaysSets
                             doneToday
                             noteCard
@@ -233,13 +231,12 @@ struct WorkoutView: View {
                                 upNextCard(fill: fill)
                             }
                         }
-                        .padding(.top, 8)
+                        .padding(.top, 4)
                     }
                     .frame(maxHeight: .infinity)
-                    bottomArea
-                        .padding(.bottom, 8)
                 }
                 .padding(.trailing, screen.margin)
+                .padding(.bottom, 8)
                 .frame(maxWidth: .infinity)
             }
         }
@@ -437,6 +434,34 @@ struct WorkoutView: View {
         .accessibilityHint("Opens the timer")
     }
 
+    /// The exercise name. Swipe sideways to move through today's workout.
+    private var pager: some View {
+        VStack(alignment: .leading, spacing: 2) {
+                header
+                .simultaneousGesture(pageSwipe)
+            if model.workoutSteps.count > 1, let index = model.workoutIndex {
+                Text("\(index + 1) of \(model.workoutSteps.count)")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+                    .contentTransition(.numericText())
+                    .animation(reduceMotion ? nil : Theme.snappy, value: index)
+                    .accessibilityHidden(true)
+            }
+        }
+    }
+
+    private var pageSwipe: some Gesture {
+        DragGesture(minimumDistance: 24)
+            .onEnded { value in
+                let dx = value.translation.width
+                let dy = value.translation.height
+                guard abs(dx) > 48, abs(dx) > abs(dy) * 1.2 else { return }
+                let forward = dx < 0
+                turnPage(forward: forward)
+            }
+    }
+
     // MARK: Header
 
     private var header: some View {
@@ -450,8 +475,7 @@ struct WorkoutView: View {
                             .font(.largeTitle.bold())
                             .fontDesign(.rounded)
                             .multilineTextAlignment(.leading)
-                            .lineLimit(2)
-                            .minimumScaleFactor(0.6)
+                        .lineLimit(3)
                         Image(systemName: "chevron.down")
                             .font(.headline)
                     }
@@ -461,7 +485,14 @@ struct WorkoutView: View {
                 .buttonStyle(.fluid)
                 .id(model.current)
                 .transition(reduceMotion ? .opacity : .push(from: .trailing))
-                .accessibilityHint("Choose another exercise")
+                .accessibilityHint("Swipe for another exercise. Tap to choose one.")
+                .accessibilityAdjustableAction { direction in
+                    switch direction {
+                    case .increment: turnPage(forward: true)
+                    case .decrement: turnPage(forward: false)
+                    default: break
+                    }
+                }
 
                 // Take this exercise out of today (asks first).
                 if let name = model.current {
@@ -475,19 +506,14 @@ struct WorkoutView: View {
                 }
             }
 
-            if model.current != nil {
-                Text(setLine)
-                    .font(.headline)
-                    .contentTransition(.numericText(value: Double(model.currentSets.count)))
-                    .animation(Theme.spring, value: model.currentSets.count)
-            }
         }
+        .animation(reduceMotion ? nil : Theme.spring, value: model.current)
     }
 
-    /// "Set 2 of 3", or "3 sets done" once there are as many as last time.
-    private var setLine: String {
-        if model.currentDone { return "\(Format.setCount(model.currentSets.count)) done" }
-        return "Set \(model.currentSets.count + 1) of \(model.target)"
+    private func turnPage(forward: Bool) {
+        let before = model.current
+        withAnimation(reduceMotion ? nil : Theme.spring) { model.pageWorkout(forward: forward) }
+        if model.current != before { Haptics.row() }
     }
 
     /// Offered after a set falls well short on a full day: switch the rest of the day to Light.
@@ -531,12 +557,11 @@ struct WorkoutView: View {
                 ? Format.set(last.sets[setNumber - 1], units: model.prefs.units)
                 : Format.setCount(last.sets.count)
             HStack(spacing: 8) {
-                Image(systemName: "clock.arrow.circlepath")
-                    .accessibilityHidden(true)
                 Text("Last time \(text)")
                     .monospacedDigit()
             }
-            .font(.subheadline.weight(.semibold))
+            .font(.footnote)
+            .foregroundStyle(.secondary)
             .frame(maxWidth: .infinity, alignment: .leading)
             .animation(Theme.spring, value: setNumber)
         }
@@ -594,10 +619,9 @@ struct WorkoutView: View {
         let warmups = model.currentWarmups
         if !sets.isEmpty || !warmups.isEmpty, let name = model.current {
             let exercise = model.currentExercise
-            VStack(alignment: .leading, spacing: Theme.group) {
-                HStack(spacing: 8) {
-                    Text("Sets").font(.headline)
-                    Spacer()
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Spacer(minLength: 0)
                     if !sets.isEmpty {
                         // A note on the exercise itself (sets get theirs from tapping the set).
                         Button {
@@ -635,7 +659,8 @@ struct WorkoutView: View {
                     editing = SetEdit(index: i, set: sets[i])
                 }
             }
-            .padding(20)
+            .padding(12)
+            .foregroundStyle(.secondary)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Theme.tile, in: Theme.squircle)
         }
@@ -769,13 +794,12 @@ struct WorkoutView: View {
     /// first set).
     private var todayRows: [TodayRow] {
         let currentKey = model.current.map(model.key)
-        var rows = model.today.exercises.map {
-            TodayRow(key: $0.key, name: $0.name, sets: $0.sets.count, note: $0.note, isCurrent: $0.key == currentKey)
+        return model.workoutSteps.map { step in
+            let k = model.key(step.name)
+            let logged = model.today.exercises.first { $0.key == k }
+            return TodayRow(key: k, name: step.name, sets: step.sets, note: logged?.note,
+                            isCurrent: k == currentKey)
         }
-        if let name = model.current, let currentKey, !rows.contains(where: { $0.key == currentKey }) {
-            rows.append(TodayRow(key: currentKey, name: name, sets: 0, note: nil, isCurrent: true))
-        }
-        return rows
     }
 
     // MARK: Actions
@@ -786,7 +810,7 @@ struct WorkoutView: View {
     /// morphs in place instead of cross-fading.
     @ViewBuilder
     private var actions: some View {
-        let nextName = model.next.first
+        let nextName = model.workoutNextName
         VStack(spacing: Theme.group) {
             if model.current == nil {
                 Button {

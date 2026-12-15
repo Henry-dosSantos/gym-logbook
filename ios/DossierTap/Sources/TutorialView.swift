@@ -107,7 +107,7 @@ struct TutorialView: View {
              body: "Log set saves it. If the rest timer is on, it starts by itself and buzzes when it's time, even with the screen off."),
         Page(mock: .next,
              title: "On to the next one",
-             body: "Once you've done as many sets as last time, the button turns into the next exercise. Tap the exercise name to swap it or add a new one."),
+             body: "Swipe the name to the next exercise. One you haven't logged yet comes back later."),
         Page(mock: .finish,
              title: "Done? Tap here to finish",
              body: "Finish sits at the top right the whole workout. Tap it when you're done and your workout is saved."),

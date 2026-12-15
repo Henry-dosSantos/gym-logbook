@@ -41,6 +41,9 @@ struct Prefs: Codable, Equatable {
     /// The first-run walkthrough has been finished or skipped. Missing in older files, so people who set up before the
     /// tutorial existed see it once too.
     var tutorialSeen = false
+    /// The order you move through today's exercises, including ones deferred by a swipe. Kept for this date only.
+    var workoutOrder: [String] = []
+    var workoutOrderDate: String = ""
 
     init() {}
 
@@ -69,11 +72,14 @@ struct Prefs: Codable, Equatable {
         hiddenExercises = try c.decodeIfPresent([String].self, forKey: .hiddenExercises) ?? []
         appearance = try c.decodeIfPresent(String.self, forKey: .appearance) ?? "dark"
         tutorialSeen = try c.decodeIfPresent(Bool.self, forKey: .tutorialSeen) ?? false
+        workoutOrder = try c.decodeIfPresent([String].self, forKey: .workoutOrder) ?? []
+        workoutOrderDate = try c.decodeIfPresent(String.self, forKey: .workoutOrderDate) ?? ""
     }
 
     private enum CodingKeys: String, CodingKey {
         case finished, units, effort, lightPromptDismissed, sportName, sportDays, sportEffort, apartmentDate, apartmentUnavailable
         case split, customSplit, restTimer, restSeconds, restNotify, onboarded, hiddenExercises, appearance, tutorialSeen
+        case workoutOrder, workoutOrderDate
     }
 
     private enum LegacyKeys: String, CodingKey {
@@ -596,8 +602,50 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func goNext() {
-        if let name = next.first { select(name) }
+    func goNext() { pageWorkout(forward: true) }
+
+    /// The exercises of this session, in the order a swipe walks them.
+    var workoutSteps: [WorkoutStep] {
+        let saved = prefs.workoutOrderDate == today.date ? prefs.workoutOrder : []
+        let logged = today.exercises.map { WorkoutStep(name: $0.name, sets: $0.sets.count) }
+        return reconcileWorkoutOrder(saved: saved, logged: logged, upcoming: next, current: current)
+    }
+
+    /// Where `current` sits in `workoutSteps`.
+    var workoutIndex: Int? {
+        guard let current else { return nil }
+        let k = key(current)
+        return workoutSteps.firstIndex { key($0.name) == k }
+    }
+
+    /// Today's logged exercises in the session order, for the summary and Finish.
+    var orderedToday: [TodayExercise] {
+        var rank: [String: Int] = [:]
+        for (i, step) in workoutSteps.enumerated() where rank[key(step.name)] == nil {
+            rank[key(step.name)] = i
+        }
+        return today.exercises.sorted { (rank[key($0.name)] ?? .max) < (rank[key($1.name)] ?? .max) }
+    }
+
+    /// The exercise a forward swipe or Next would land on.
+    var workoutNextName: String? {
+        let steps = workoutSteps
+        guard let index = workoutIndex, steps.count > 1 else { return nil }
+        let result = swipeWorkout(steps, from: index, forward: true)
+        let name = result.order[result.index].name
+        return key(name) == key(current ?? "") ? nil : name
+    }
+
+    /// Move to the next or previous exercise. An unlogged one swiped forward waits until later.
+    func pageWorkout(forward: Bool) {
+        let steps = workoutSteps
+        guard let index = workoutIndex, steps.count > 1 else { return }
+        let result = swipeWorkout(steps, from: index, forward: forward)
+        setPrefs {
+            $0.workoutOrder = result.order.map(\.name)
+            $0.workoutOrderDate = today.date
+        }
+        select(result.order[result.index].name)
     }
 
     func rename(_ day: String) { apply(setDay(text, day, now)) }
