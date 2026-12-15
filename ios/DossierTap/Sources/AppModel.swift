@@ -46,6 +46,8 @@ struct Prefs: Codable, Equatable {
     var workoutOrderDate: String = ""
     /// Completed warm-up sets leave the exercise screen. Off, they stay, marked with a W.
     var hideWarmups = true
+    /// Shake the phone to capture the screen and write a report. On unless turned off.
+    var shakeToReport = true
 
     init() {}
 
@@ -77,12 +79,13 @@ struct Prefs: Codable, Equatable {
         workoutOrder = try c.decodeIfPresent([String].self, forKey: .workoutOrder) ?? []
         workoutOrderDate = try c.decodeIfPresent(String.self, forKey: .workoutOrderDate) ?? ""
         hideWarmups = try c.decodeIfPresent(Bool.self, forKey: .hideWarmups) ?? true
+        shakeToReport = try c.decodeIfPresent(Bool.self, forKey: .shakeToReport) ?? true
     }
 
     private enum CodingKeys: String, CodingKey {
         case finished, units, effort, lightPromptDismissed, sportName, sportDays, sportEffort, apartmentDate, apartmentUnavailable
         case split, customSplit, restTimer, restSeconds, restNotify, onboarded, hiddenExercises, appearance, tutorialSeen
-        case workoutOrder, workoutOrderDate, hideWarmups
+        case workoutOrder, workoutOrderDate, hideWarmups, shakeToReport
     }
 
     private enum LegacyKeys: String, CodingKey {
@@ -489,6 +492,11 @@ final class AppModel: ObservableObject {
     func setRestNotify(_ on: Bool) { setPrefs { $0.restNotify = on } }
 
     func setHideWarmups(_ on: Bool) { setPrefs { $0.hideWarmups = on } }
+
+    func setShakeToReport(_ on: Bool) {
+        setPrefs { $0.shakeToReport = on }
+        ShakeCapture.enabled = on
+    }
 
     /// "Get started": the welcome screen is done and Home opens on an empty log.
     func completeOnboarding() { setPrefs { $0.onboarded = true } }

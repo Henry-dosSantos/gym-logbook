@@ -48,6 +48,7 @@ struct RootView: View {
     @EnvironmentObject private var route: AppRoute
     @State private var showIntro = true
     @State private var showSummary = false
+    @State private var shakeDraft: ShakeDraft?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -105,6 +106,18 @@ struct RootView: View {
         // The save error is a message VoiceOver users would otherwise never hear.
         .onChange(of: model.saveError) { _, error in
             if let error { AccessibilityNotification.Announcement(error).post() }
+        }
+        .onAppear {
+            ShakeCapture.install()
+            ShakeCapture.enabled = model.prefs.shakeToReport
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .dossierShake)) { note in
+            guard model.prefs.shakeToReport, shakeDraft == nil, let image = note.object as? UIImage else { return }
+            shakeDraft = ShakeDraft(image: image, context: ShakeContext.describe(model: model, route: route), when: Date())
+        }
+        .sheet(item: $shakeDraft) { draft in
+            ShakeReportSheet(draft: draft)
+                .environmentObject(model)
         }
     }
 

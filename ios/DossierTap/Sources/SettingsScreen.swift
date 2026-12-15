@@ -39,6 +39,7 @@ struct SettingsScreen: View {
                     splitCard
                     restCard
                     warmupCard
+                    feedbackCard
                     logCard
                     backupCard
                 }
@@ -341,6 +342,26 @@ extension SettingsScreen {
                 set: { model.setHideWarmups($0) }
             ))
             .toggleStyle(.dossier)
+        }
+    }
+
+    fileprivate var feedbackCard: some View {
+        SettingsCard(title: "Feedback",
+                     explain: "Shake the phone to capture this screen and write a note. Reports stay on this phone.") {
+            Toggle("Shake to report", isOn: Binding(
+                get: { model.prefs.shakeToReport },
+                set: { model.setShakeToReport($0) }
+            ))
+            .toggleStyle(.dossier)
+            Divider()
+            NavigationLink {
+                FeedbackList()
+                    .environmentObject(model)
+            } label: {
+                SettingsRowLabel(title: "Feedback reports", systemImage: "bubble.left",
+                                 detail: "Reports you saved. Open one to read it, share it, or delete it.")
+            }
+            .buttonStyle(.plain)
         }
     }
 

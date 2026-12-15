@@ -157,7 +157,7 @@ Recent on the Progress detail and for the workout's sets so far.
 
 **Settings**: the app's own cards (`SettingsCard`, `Controls.swift`), not a stock `Form`. Every card has a
 plain-words line under it saying what it does. "How Dossier works" replays the tutorial; then progression (reps to
-move up, weight to add), lb/kg, Other training, Split, Rest timer (including "Speak when rest ends" and the phrase), Warm-ups, Your log (Import, Export, Export for AI, View log;
+move up, weight to add), lb/kg, Other training, Split, Rest timer (including "Speak when rest ends" and the phrase), Warm-ups, Feedback (Shake to report, and Feedback reports), Your log (Import, Export, Export for AI, View log;
 Copy log and Copy for AI were dropped because the share sheet already has Copy) and Backups (Earlier versions, which
 are the snapshots; "Show in Files" was dropped since the folder already shows in the Files app).
 
