@@ -78,7 +78,7 @@ card and a glass "Keep going".
   yours logs under yours. Rename the exercise on screen from its card, or any of yours with a long press
   (`renameExercise` rewrites the log; its settings, goal and apartment flag follow; renaming onto another exercise
   joins the two).
-- **Moving on.** Swipe the exercise name left or right. The line under it reads "3 of 6". Swiping past an exercise with no sets yet moves it to the end of today's order, so it comes up again later. One that already has sets stays put. Swiping back still reaches a deferred exercise. The order is kept for the rest of the day.
+- **Moving on.** Swipe the exercise name left or right. The line under it reads "3 of 6". The list is fixed for the session: swipe to the next one, swipe back, and you are on the same exercise. Nothing is moved to the end for being skipped. The chevron opens search. The name is not a button.
 - **Delete an exercise.** The trash circle beside the exercise name, or Delete on a Today row, or (after Finish) hold a
   row on the Completed card for its trash button. Each asks first on the app's own sheet ("Delete Bench?", Yes,
   delete / Cancel) and removes every set and note of it from today (`deleteExercise`).

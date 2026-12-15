@@ -157,6 +157,27 @@ final class WorkoutPredictionTests: XCTestCase {
         XCTAssertEqual(upNext(parseDoc(log), s, now, dayKey: "pull").prefix(2), ["Pull ups", "Rows"])
     }
 
+    func testUpNextOnPushDoesNotOfferLegExtensions() {
+        let text = """
+        1/1/26
+        Legs
+        Leg extensions-100-10/100-10/
+        Squat-225-5/
+
+        1/3/26
+        Push
+        Bench-135-5/135-5/
+
+        1/8/26
+        Push
+        Bench-140-5/
+        """
+        let names = upNext(parseDoc(text), s, local(2026, 1, 10, 12), dayKey: "push")
+        XCTAssertTrue(names.contains("Bench"))
+        XCTAssertFalse(names.contains { $0.lowercased().contains("leg ext") })
+        XCTAssertFalse(names.contains { $0.lowercased().contains("squat") })
+    }
+
     func testPrefillSetOneProgresses() {
         // Bench set 1 was 285x4 twice: target 4 met, so +5.
         let doc = parseDoc(startDay(log, "Push", now))

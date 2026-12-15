@@ -357,8 +357,29 @@ private func beforeIndex(_ doc: Doc, _ now: Date, _ calendar: Calendar) -> Int {
     todayEntry(doc, now, calendar: calendar)?.index ?? doc.entries.count
 }
 
+/// Which muscles a named day is for. Push is chest, shoulders and triceps. Pull is back and arms. Legs is legs.
+/// Nil when the day is not one of those, so a custom day is not filtered.
+public func muscleParts(for dayKey: String?) -> Set<BodyPart>? {
+    guard let raw = dayKey?.lowercased() else { return nil }
+    if raw.contains("push") { return [.chest, .shoulders, .triceps] }
+    if raw.contains("pull") { return [.back, .biceps, .forearms] }
+    if raw.contains("leg") || raw.contains("lower") { return [.legs] }
+    if raw.contains("upper") { return [.chest, .back, .shoulders, .biceps, .triceps, .forearms] }
+    return nil
+}
+
+/// Whether `name` belongs on `dayKey`. A push day does not take leg extensions. An exercise whose name does not
+/// say a muscle is kept only when it already belongs to this day (`allowUnsorted`).
+public func fitsWorkoutDay(_ name: String, dayKey: String?, allowUnsorted: Bool = false) -> Bool {
+    guard let allowed = muscleParts(for: dayKey) else { return true }
+    let part = bodyPart(name)
+    if allowed.contains(part) || part == .core { return true }
+    return part == .other && allowUnsorted
+}
+
 /// Exercises to do next, likeliest first: the rest of the last session of today's day type in its order, then
-/// whatever else is usually done on this day type, then recent exercises. Nothing already done today, nor
+/// whatever else is usually done on this day type, then recent exercises that work the same muscles.
+/// A push day does not pick up leg extensions from other days. Nothing already done today, nor
 /// `current`, nor anything related to them (Chin ups and Weighted chin ups).
 ///
 /// In the apartment context the apartment gym's own history comes first: the last apartment session of this day
@@ -379,7 +400,8 @@ public func upNext(_ doc: Doc, _ settings: Settings, _ now: Date, current: Strin
 
     var out: [String] = []
     var seen = Set<String>()
-    func offer(_ name: String) {
+    func offer(_ name: String, fromThisDay: Bool) {
+        guard fitsWorkoutDay(name, dayKey: dayKey, allowUnsorted: fromThisDay) else { return }
         let key = exerciseKey(name, aliases)
         let spelling = latest[key] ?? name
         if seen.contains(key) || (apartment && unavailable.contains(key)) || done.contains(where: { related($0, key) || related($0, spelling) }) { return }
@@ -389,8 +411,8 @@ public func upNext(_ doc: Doc, _ settings: Settings, _ now: Date, current: Strin
 
     /// Offers the exercises of `entries`' most recent one in order, then all of them by how often they appear in
     /// the last 12.
-    func offerFrom(_ entries: [Entry], reference: Bool) {
-        if reference, let ref = entries.last { for l in countingLines(ref) { offer(l.name!) } }
+    func offerFrom(_ entries: [Entry], reference: Bool, fromThisDay: Bool) {
+        if reference, let ref = entries.last { for l in countingLines(ref) { offer(l.name!, fromThisDay: fromThisDay) } }
         var count: [String: Int] = [:]
         var name: [String: String] = [:]
         for e in entries.suffix(12) {
@@ -401,20 +423,20 @@ public func upNext(_ doc: Doc, _ settings: Settings, _ now: Date, current: Strin
             }
         }
         for k in count.keys.sorted(by: { count[$0]! != count[$1]! ? count[$0]! > count[$1]! : $0 < $1 }) {
-            offer(name[k]!)
+            offer(name[k]!, fromThisDay: fromThisDay)
         }
     }
     let past = doc.entries.prefix(before).filter { !countingLines($0).isEmpty }
     if apartment {
         let apt = past.filter { tagsOf($0).apartment }
-        if let dayKey { offerFrom(apt.filter { $0.dayKey == dayKey }, reference: true) }
-        offerFrom(apt, reference: false)
+        if let dayKey { offerFrom(apt.filter { $0.dayKey == dayKey }, reference: true, fromThisDay: true) }
+        offerFrom(apt, reference: false, fromThisDay: false)
     }
-    if let dayKey { offerFrom(past.filter { $0.dayKey == dayKey }, reference: true) }
+    if let dayKey { offerFrom(past.filter { $0.dayKey == dayKey }, reference: true, fromThisDay: true) }
     if out.count < limit {
         for k in spellingIndex(doc, before, aliases).recent {
             if out.count >= limit { break }
-            offer(latest[k]!)
+            offer(latest[k]!, fromThisDay: false)
         }
     }
     return Array(out.prefix(limit))

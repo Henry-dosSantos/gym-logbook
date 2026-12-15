@@ -11,6 +11,34 @@ public struct WorkoutStep: Equatable, Sendable {
     }
 }
 
+/// Today's list in a fixed order: the plan (or last session) first, then anything logged or suggested that
+/// was not already in it. Swiping does not move names around.
+public func fixedWorkoutOrder(
+    template: [String],
+    logged: [WorkoutStep],
+    upcoming: [String],
+    current: String?,
+    aliases: [[String]] = []
+) -> [WorkoutStep] {
+    var sets: [String: Int] = [:]
+    for step in logged {
+        let key = exerciseKey(step.name, aliases)
+        sets[key] = (sets[key] ?? 0) + step.sets
+    }
+    var names: [String] = []
+    var seen = Set<String>()
+    func add(_ name: String) {
+        let key = exerciseKey(name, aliases)
+        guard seen.insert(key).inserted else { return }
+        names.append(name)
+    }
+    for name in template { add(name) }
+    for step in logged { add(step.name) }
+    if let current { add(current) }
+    for name in upcoming { add(name) }
+    return names.map { WorkoutStep(name: $0, sets: sets[exerciseKey($0, aliases)] ?? 0) }
+}
+
 /// The session's order, with anything new appended and anything gone dropped.
 /// Logged exercises keep their set counts. A saved order from another day is passed in empty.
 public func reconcileWorkoutOrder(
@@ -44,9 +72,7 @@ public func horizontalPage(dx: Double, dy: Double) -> Bool? {
     return dx < 0
 }
 
-/// Move one step through `order`. Swiping forward past an exercise with no sets puts it after the
-/// others, so it comes up again later. An exercise that already has sets stays where it is.
-/// Swiping back never reorders. Either direction wraps, so a deferred exercise can still be reached.
+/// Move one step along `order`. The names stay where they are. Either direction wraps.
 public func swipeWorkout(
     _ order: [WorkoutStep],
     from index: Int,
@@ -55,14 +81,8 @@ public func swipeWorkout(
     guard order.count > 1, order.indices.contains(index) else {
         return (order, order.isEmpty ? 0 : min(max(index, 0), order.count - 1))
     }
-    if !forward {
-        return (order, index == 0 ? order.count - 1 : index - 1)
-    }
-    if order[index].sets == 0 {
-        var moved = order
-        let item = moved.remove(at: index)
-        moved.append(item)
-        return (moved, index == order.count - 1 ? 0 : index)
-    }
-    return (order, index == order.count - 1 ? 0 : index + 1)
+    let next = forward
+        ? (index == order.count - 1 ? 0 : index + 1)
+        : (index == 0 ? order.count - 1 : index - 1)
+    return (order, next)
 }

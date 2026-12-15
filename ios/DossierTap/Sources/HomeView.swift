@@ -10,6 +10,8 @@ struct HomeView: View {
     @State private var namingSession = false
     @State private var sessionName = ""
     @State private var showSettings = false
+    @State private var importing = false
+    @EnvironmentObject private var route: AppRoute
     @Environment(\.horizontalSizeClass) private var hSize
     @Environment(\.verticalSizeClass) private var vSize
 
@@ -23,36 +25,40 @@ struct HomeView: View {
 
     @ViewBuilder
     private var content: some View {
-        GeometryReader { geo in
-            if model.today.started {
-                finishedLayout(geo.size)
-            } else if let selected = model.selectedChoice {
-                planLayout(selected, geo.size)
-            } else {
-                Color.clear
+        ScrollView {
+            VStack(alignment: .leading, spacing: Theme.section) {
+                homeHeader
+                if !model.today.started {
+                    DaySelector(selectedKey: model.selectedChoice?.key ?? "", naming: $naming, margin: 0)
+                }
+                todayCard
+                if !model.today.started {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Effort")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        OptionsGroup()
+                    }
+                }
+                recentStrip
+                homeLinks
             }
+            .padding(.horizontal, screen.margin)
+            .padding(.top, 12)
+            .padding(.bottom, Theme.section)
+            .frame(maxWidth: screen.columns ? 640 : .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity)
         }
         .background(Theme.background)
         // Finished: "Completed" across the top, so the summary never looks like just another screen.
-        .navigationTitle(model.workoutFinished ? "Completed"
-                         : model.today.started ? "In progress" : model.now.formatted(.dateTime.weekday(.wide)))
-        // Inline: a large title would spend about 50 pt saying the weekday.
+        .navigationTitle("Today")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button("Settings", systemImage: "gearshape") { showSettings = true }
-            }
-        }
-        .safeAreaInset(edge: .bottom) {
-            // Two columns carry Start in the right-hand column; Keep going always spans the bottom.
-            if model.today.started || !screen.columns {
-                bottomAction
-                    .padding(.horizontal, screen.margin)
-                    .padding(.bottom, 8)
-            }
-        }
         .sheet(isPresented: $showSettings) {
             SettingsScreen()
+                .environmentObject(model)
+        }
+        .sheet(isPresented: $importing) {
+            ImportFlow(onCancel: { importing = false }, onImported: { importing = false })
                 .environmentObject(model)
         }
         .sensoryFeedback(.impact(weight: .light), trigger: showSettings) { _, new in new }
@@ -83,70 +89,89 @@ struct HomeView: View {
         }
     }
 
-    // MARK: Layouts
+    // MARK: Homepage
 
-    /// Not started. One column: the days, the plan card taking all the height that is left (as many rows as fit),
-    /// the effort picker. Two columns (wide or short): the days and plan on the left, the options at the top of
-    /// the right column and Start at its bottom, in the thumb zone.
-    private func planLayout(_ selected: DayChoice, _ size: CGSize) -> some View {
-        let m = screen.margin
-        let plan = PlanCard(day: selected, items: model.plan(for: selected), units: model.prefs.units)
-        return Group {
-            if screen.columns {
-                HStack(alignment: .top, spacing: 0) {
-                    VStack(spacing: Theme.section) {
-                        DaySelector(selectedKey: selected.key, naming: $naming, margin: m)
-                        plan
-                            .padding(.leading, m)
-                            .padding(.trailing, 12)
-                    }
-                    .frame(width: size.width * 0.6)
-                    VStack(spacing: Theme.section) {
-                        OptionsGroup()
-                        LastSessionCard(day: selected, summary: model.lastSession(for: selected),
-                                        units: model.prefs.units)
-                        bottomAction
-                    }
-                    .padding(.leading, 12)
-                    .padding(.trailing, m)
-                    .frame(maxWidth: .infinity)
-                }
-                .padding(.top, 8)
-                .padding(.bottom, 8)
-                .fillingScroll(height: size.height, minHeight: 300)
-            } else {
-                VStack(spacing: Theme.section) {
-                    DaySelector(selectedKey: selected.key, naming: $naming, margin: m)
-                    plan.padding(.horizontal, m)
-                    OptionsGroup().padding(.horizontal, m)
-                }
-                .padding(.top, 8)
-                .padding(.bottom, Theme.group)
-                .fillingScroll(height: size.height, minHeight: 440)
-            }
+    private var homeHeader: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Today")
+                .font(.largeTitle.bold())
+                .fontDesign(.rounded)
+            Text(model.now.formatted(.dateTime.weekday(.wide).month(.wide).day()))
+                .font(.title3.weight(.semibold))
+                .foregroundStyle(.secondary)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.top, 8)
     }
 
-    /// Finished. The summary card fills the height; wide or short: the summary left, the exercises right.
-    private func finishedLayout(_ size: CGSize) -> some View {
-        let m = screen.margin
-        let cardHeight = max(0, size.height - 8 - Theme.group)
-        return ScrollView {
-            Group {
-                if screen.columns {
-                    HStack(alignment: .top, spacing: Theme.group) {
-                        FinishedCard(part: .summary, minHeight: cardHeight)
-                        FinishedCard(part: .list, minHeight: cardHeight)
+    @ViewBuilder
+    private var todayCard: some View {
+        let name = model.today.started ? (model.today.day ?? "Workout") : (model.selectedChoice?.name ?? "Workout")
+        let count = model.today.started ? model.today.exercises.count : (model.selectedChoice.map { model.plan(for: $0).count } ?? 0)
+        let detail: String = {
+            if model.workoutFinished { return "Done · \(count == 1 ? "1 exercise" : "\(count) exercises")" }
+            if model.today.started { return count == 1 ? "1 exercise logged" : "\(count) exercises logged" }
+            return count == 1 ? "1 exercise" : "\(count) exercises"
+        }()
+        VStack(alignment: .leading, spacing: Theme.group) {
+            Text(name)
+                .font(.title.bold())
+                .fontDesign(.rounded)
+            Text(detail)
+                .font(.body.weight(.semibold))
+                .foregroundStyle(.secondary)
+            bottomAction
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.tile, in: Theme.squircle)
+    }
+
+    private var recentStrip: some View {
+        let days = Array(workoutDays(model.doc, model.settings, model.now).suffix(3).reversed())
+        return VStack(alignment: .leading, spacing: Theme.group) {
+            Text("Recent")
+                .font(.headline)
+            if days.isEmpty {
+                Text("Nothing logged yet.")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.secondary)
+            } else {
+                ForEach(days, id: \.entry) { day in
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(day.dayName ?? "Workout")
+                                .font(.body.weight(.semibold))
+                            Text("\(monthDay(day)) · \(day.exercises.count == 1 ? "1 exercise" : "\(day.exercises.count) exercises")")
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 8)
                     }
-                } else {
-                    FinishedCard(part: .all, minHeight: cardHeight)
+                    .frame(minHeight: 44)
                 }
             }
-            .padding(.horizontal, m)
-            .padding(.top, 8)
-            .padding(.bottom, Theme.group)
         }
-        .scrollBounceBehavior(.basedOnSize)
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.tile, in: Theme.squircle)
+    }
+
+    private func monthDay(_ day: WorkoutDay) -> String {
+        "\(day.month)/\(day.day)"
+    }
+
+    private var homeLinks: some View {
+        HStack(spacing: Theme.section) {
+            Button("History") { route.tab = .history }
+            Button("Settings") { showSettings = true }
+            Button("Import") { importing = true }
+        }
+        .font(.subheadline.weight(.semibold))
+        .foregroundStyle(.secondary)
+        .buttonStyle(.plain)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.bottom, 8)
     }
 
     /// The one dominant element: Start (or, after Finish, a quiet Keep going). Unpadded; the caller places it.

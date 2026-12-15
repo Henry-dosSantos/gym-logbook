@@ -41,7 +41,7 @@ struct Prefs: Codable, Equatable {
     /// The first-run walkthrough has been finished or skipped. Missing in older files, so people who set up before the
     /// tutorial existed see it once too.
     var tutorialSeen = false
-    /// The order you move through today's exercises, including ones deferred by a swipe. Kept for this date only.
+    /// Kept so an older prefs file still loads. Swipes no longer rewrite it.
     var workoutOrder: [String] = []
     var workoutOrderDate: String = ""
     /// Completed warm-up sets leave the exercise screen. Off, they stay, marked with a W.
@@ -633,11 +633,20 @@ final class AppModel: ObservableObject {
 
     func goNext() { pageWorkout(forward: true) }
 
-    /// The exercises of this session, in the order a swipe walks them.
+    /// The exercises of this session, in a fixed order. A swipe only changes which one is on screen.
     var workoutSteps: [WorkoutStep] {
-        let saved = prefs.workoutOrderDate == today.date ? prefs.workoutOrder : []
         let logged = today.exercises.map { WorkoutStep(name: $0.name, sets: $0.sets.count) }
-        return reconcileWorkoutOrder(saved: saved, logged: logged, upcoming: next, current: current)
+        let template: [String]
+        if let planned = todayPlan {
+            template = planned.exercises.map(\.name)
+        } else if let day = today.day, let key = normalizeDay(day).key,
+                  let summary = lastSessionSummary(doc, settings, dayKey: key, now) {
+            template = summary.items.map(\.name)
+        } else {
+            template = []
+        }
+        return fixedWorkoutOrder(template: template, logged: logged, upcoming: next, current: current,
+                                 aliases: settings.aliases)
     }
 
     /// Where `current` sits in `workoutSteps`.
@@ -665,15 +674,11 @@ final class AppModel: ObservableObject {
         return key(name) == key(current ?? "") ? nil : name
     }
 
-    /// Move to the next or previous exercise. An unlogged one swiped forward waits until later.
+    /// Move to the next or previous exercise. The list does not change.
     func pageWorkout(forward: Bool) {
         let steps = workoutSteps
         guard let index = workoutIndex, steps.count > 1 else { return }
         let result = swipeWorkout(steps, from: index, forward: forward)
-        setPrefs {
-            $0.workoutOrder = result.order.map(\.name)
-            $0.workoutOrderDate = today.date
-        }
         select(result.order[result.index].name)
     }
 

@@ -16,6 +16,7 @@ struct WorkoutView: View {
     @State private var newDay = ""
     @State private var namingSession = false
     @State private var sessionName = ""
+    @State private var options = false
     @State private var restSheet = false
     @State private var noteSheet = false
     @State private var showSettings = false
@@ -61,10 +62,20 @@ struct WorkoutView: View {
                 oneColumn
             }
         }
-        .navigationTitle(titleText)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbarTitleMenu { dayMenu }
         .toolbar {
+            ToolbarItem(placement: .principal) {
+                Button {
+                    options = true
+                } label: {
+                    Text(titleText)
+                        .font(.headline)
+                        .foregroundStyle(Theme.text)
+                        .lineLimit(1)
+                }
+                .accessibilityLabel("Workout options")
+                .accessibilityHint("Opens the list of changes for this workout")
+            }
             ToolbarItem(placement: .topBarLeading) {
                 Button("Home", systemImage: "house") {
                     withAnimation(Theme.spring) { model.atHome = true }
@@ -105,6 +116,11 @@ struct WorkoutView: View {
         }
         .sheet(isPresented: $showSettings) {
             SettingsScreen()
+                .environmentObject(model)
+        }
+        .sheet(isPresented: $options) {
+            WorkoutOptionsSheet(renaming: $renaming, newDay: $newDay, namingSession: $namingSession,
+                                sessionName: $sessionName, showSettings: $showSettings)
                 .environmentObject(model)
         }
         .fullScreenCover(isPresented: $picking) {
@@ -385,53 +401,6 @@ struct WorkoutView: View {
         if model.today.setCount == 0 { return "Nothing is logged yet today." }
         let name = model.current ?? "This exercise"
         return "\(name) has \(model.currentSets.count) of \(model.target) sets."
-    }
-
-    /// Tap the title: effort, Apartment, rest timer, rename, settings.
-    @ViewBuilder
-    private var dayMenu: some View {
-        ForEach(Effort.allCases, id: \.self) { effort in
-            Button {
-                withAnimation(Theme.spring) { model.changeEffort(effort) }
-            } label: {
-                if model.todayEffort == effort {
-                    Label(effort.title, systemImage: "checkmark")
-                } else {
-                    Text(effort.title)
-                }
-            }
-        }
-        Divider()
-        Button {
-            withAnimation(Theme.spring) { model.setApartment(!model.apartment) }
-        } label: {
-            if model.apartment {
-                Label("Apartment", systemImage: "checkmark")
-            } else {
-                Text("Apartment")
-            }
-        }
-        Button {
-            withAnimation(Theme.spring) { model.setRestTimer(!model.prefs.restTimer) }
-            if !model.prefs.restTimer { return }
-            RestNotifications.requestPermission()
-        } label: {
-            if model.prefs.restTimer {
-                Label("Rest timer", systemImage: "checkmark")
-            } else {
-                Text("Rest timer")
-            }
-        }
-        Button("Rename day", systemImage: "pencil") {
-            newDay = model.today.day ?? ""
-            renaming = true
-        }
-        Button("+ session") {
-            sessionName = ""
-            namingSession = true
-        }
-        Divider()
-        Button("Settings", systemImage: "gearshape") { showSettings = true }
     }
 
     /// A small ring and the seconds left; tap for the big timer. The toolbar gives it its glass.
@@ -1566,5 +1535,102 @@ struct DeleteExerciseSheet: View {
         .padding(.bottom, 8)
         .presentationDetents([.height(340)])
         .presentationDragIndicator(.visible)
+    }
+}
+
+/// What the workout title opens. Every row says what it does.
+private struct WorkoutOptionsSheet: View {
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    @Binding var renaming: Bool
+    @Binding var newDay: String
+    @Binding var namingSession: Bool
+    @Binding var sessionName: String
+    @Binding var showSettings: Bool
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Picker("Effort", selection: Binding(
+                        get: { model.todayEffort },
+                        set: { model.changeEffort($0) }
+                    )) {
+                        ForEach(Effort.allCases, id: \.self) { effort in
+                            Text(effort.title).tag(effort)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                    Text("Full uses your normal weights. Maintain holds them. Light drops them.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    Toggle(isOn: Binding(
+                        get: { model.apartment },
+                        set: { model.setApartment($0) }
+                    )) {
+                        labeled("Apartment gym", "A smaller room, with the exercises that fit in it")
+                    }
+                    Toggle(isOn: Binding(
+                        get: { model.prefs.restTimer },
+                        set: { on in
+                            if on { RestNotifications.requestPermission() }
+                            model.setRestTimer(on)
+                        }
+                    )) {
+                        labeled("Rest timer", "Starts when you log a set, and buzzes when it ends")
+                    }
+                } header: {
+                    Text("This workout")
+                }
+
+                Section {
+                    Button {
+                        newDay = model.today.day ?? ""
+                        dismiss()
+                        renaming = true
+                    } label: {
+                        labeled("Rename workout", "The name at the top, such as Push or Legs")
+                    }
+                    Button {
+                        sessionName = ""
+                        dismiss()
+                        namingSession = true
+                    } label: {
+                        labeled("Start another session today", "Keeps this workout and starts a separate one")
+                    }
+                } header: {
+                    Text("Change the day")
+                }
+
+                Section {
+                    Button {
+                        dismiss()
+                        showSettings = true
+                    } label: {
+                        labeled("Settings", "Units, import, warm-ups, and the rest length")
+                    }
+                }
+            }
+            .navigationTitle(model.today.day ?? "Workout")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close") { dismiss() }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private func labeled(_ title: String, _ subtitle: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+                .foregroundStyle(Theme.text)
+            Text(subtitle)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.vertical, 2)
     }
 }

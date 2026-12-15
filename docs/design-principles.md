@@ -6,7 +6,7 @@ Sources: Apple’s Human Interface Guidelines (Live Activities, updated October 
 
 ## 1. A set is one tap
 
-The workout screen already has the weight and the reps filled in. Log set is the action. Finish is always there. Swipe the exercise name to move through today's workout. An exercise with no sets yet, swiped past, waits until later. The weight, the reps and Log set sit in the middle of the screen. The sets already logged sit under them. A warm-up is a secondary Warm-up control. It is marked with a W, left out of the counts, and it does not start the rest. By default it leaves the screen once it is logged. Settings can keep it visible.
+The workout screen already has the weight and the reps filled in. Log set is the action. Finish is always there. Swipe the exercise name to move through today's workout. The order stays fixed, so swiping back returns to the same exercise. The weight, the reps and Log set sit in the middle of the screen. The sets already logged sit under them. A warm-up is a secondary Warm-up control. It is marked with a W, left out of the counts, and it does not start the rest. By default it leaves the screen once it is logged. Settings can keep it visible.
 
 Today's other exercises are one line ("5 exercises · 2 done") until they are opened. The exercise on screen is already the header, so the list does not repeat it as another tile. Opened rows are a single line each, at least 44 pt, and they grow with Dynamic Type.
 
