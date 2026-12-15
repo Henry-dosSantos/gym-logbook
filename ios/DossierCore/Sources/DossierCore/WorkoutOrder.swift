@@ -37,6 +37,13 @@ public func reconcileWorkoutOrder(
     return names.map { WorkoutStep(name: $0, sets: sets[$0] ?? 0) }
 }
 
+/// A horizontal page, or nil when the drag is a scroll. `true` means the finger moved left (next exercise).
+/// A drag has to travel farther sideways than down, and at least 48 pt, before it turns the page.
+public func horizontalPage(dx: Double, dy: Double) -> Bool? {
+    guard abs(dx) > 48, abs(dx) > abs(dy) * 1.5 else { return nil }
+    return dx < 0
+}
+
 /// Move one step through `order`. Swiping forward past an exercise with no sets puts it after the
 /// others, so it comes up again later. An exercise that already has sets stays where it is.
 /// Swiping back never reorders. Either direction wraps, so a deferred exercise can still be reached.

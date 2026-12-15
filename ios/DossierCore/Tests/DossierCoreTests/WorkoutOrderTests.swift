@@ -68,6 +68,17 @@ final class WorkoutOrderTests: XCTestCase {
         XCTAssertEqual(order.map(\.sets), [0, 2, 0, 0])
     }
 
+    func testAVerticalDragIsNotAPage() {
+        XCTAssertNil(horizontalPage(dx: 10, dy: 80))
+        XCTAssertNil(horizontalPage(dx: 40, dy: 30))
+        XCTAssertNil(horizontalPage(dx: 60, dy: 50))
+    }
+
+    func testAHorizontalDragIsAPage() {
+        XCTAssertEqual(horizontalPage(dx: -80, dy: 10), true)
+        XCTAssertEqual(horizontalPage(dx: 90, dy: -12), false)
+    }
+
     func testReconcileDropsAnExerciseThatIsGone() {
         let order = reconcileWorkoutOrder(
             saved: ["Gone", "Bench"],

@@ -437,8 +437,7 @@ struct WorkoutView: View {
     /// The exercise name. Swipe sideways to move through today's workout.
     private var pager: some View {
         VStack(alignment: .leading, spacing: 2) {
-                header
-                .simultaneousGesture(pageSwipe)
+            header
             if model.workoutSteps.count > 1, let index = model.workoutIndex {
                 Text("\(index + 1) of \(model.workoutSteps.count)")
                     .font(.subheadline)
@@ -451,13 +450,12 @@ struct WorkoutView: View {
         }
     }
 
+    /// Runs beside the scroll view, so a vertical drag still scrolls. Only a sideways drag turns the page.
+    /// The name itself is not a button: a drag cannot open exercise search.
     private var pageSwipe: some Gesture {
         DragGesture(minimumDistance: 24)
             .onEnded { value in
-                let dx = value.translation.width
-                let dy = value.translation.height
-                guard abs(dx) > 48, abs(dx) > abs(dy) * 1.2 else { return }
-                let forward = dx < 0
+                guard let forward = horizontalPage(dx: value.translation.width, dy: value.translation.height) else { return }
                 turnPage(forward: forward)
             }
     }
@@ -466,35 +464,49 @@ struct WorkoutView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .center, spacing: Theme.group) {
-                Button {
-                    picking = true
-                } label: {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(model.current ?? "Choose exercise")
+            HStack(alignment: .center, spacing: 4) {
+                if let name = model.current {
+                    Text(name)
+                        .font(.largeTitle.bold())
+                        .fontDesign(.rounded)
+                        .multilineTextAlignment(.leading)
+                        .lineLimit(3)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                        .simultaneousGesture(pageSwipe)
+                        .id(name)
+                        .transition(reduceMotion ? .opacity : .push(from: .trailing))
+                        .accessibilityAddTraits(.isHeader)
+                        .accessibilityHint("Swipe for the next or previous exercise")
+                        .accessibilityAdjustableAction { direction in
+                            switch direction {
+                            case .increment: turnPage(forward: true)
+                            case .decrement: turnPage(forward: false)
+                            default: break
+                            }
+                        }
+                    Button {
+                        picking = true
+                    } label: {
+                        Image(systemName: "chevron.down")
+                            .font(.headline.weight(.semibold))
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Choose exercise")
+                } else {
+                    Button {
+                        picking = true
+                    } label: {
+                        Text("Choose exercise")
                             .font(.largeTitle.bold())
                             .fontDesign(.rounded)
-                            .multilineTextAlignment(.leading)
-                        .lineLimit(3)
-                        Image(systemName: "chevron.down")
-                            .font(.headline)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.fluid)
-                .id(model.current)
-                .transition(reduceMotion ? .opacity : .push(from: .trailing))
-                .accessibilityHint("Swipe for another exercise. Tap to choose one.")
-                .accessibilityAdjustableAction { direction in
-                    switch direction {
-                    case .increment: turnPage(forward: true)
-                    case .decrement: turnPage(forward: false)
-                    default: break
-                    }
+                    .buttonStyle(.plain)
                 }
 
-                // Take this exercise out of today (asks first).
                 if let name = model.current {
                     Button {
                         deleting = ExerciseRef(name: name, sets: model.currentSets.count)
