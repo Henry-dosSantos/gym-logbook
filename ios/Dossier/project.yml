@@ -14,9 +14,9 @@ packages:
 settings:
   base:
     SWIFT_VERSION: "5.9"
-    MARKETING_VERSION: "0.1.0"
-    CURRENT_PROJECT_VERSION: "1"
-    DEVELOPMENT_TEAM: R723VG82L9 # Personal Team (free Apple ID); change to the paid team id after enrolling
+    MARKETING_VERSION: "1.0.0" # App Store version. First release.
+    CURRENT_PROJECT_VERSION: "1" # Build number. Increment on every upload, TestFlight included.
+    DEVELOPMENT_TEAM: R723VG82L9 # Personal Team (free Apple ID). Replace with the paid Team ID before archiving for App Store Connect. See docs/app-store/RELEASE_CHECKLIST.md.
 targets:
   Dossier:
     type: application
@@ -32,6 +32,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.henrydossantos.dossier # register this App ID in the developer portal
+        CODE_SIGN_STYLE: Automatic
         PRODUCT_NAME: Dossier
         TARGETED_DEVICE_FAMILY: "1" # iPhone only
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon

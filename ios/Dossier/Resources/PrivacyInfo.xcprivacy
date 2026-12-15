@@ -1,6 +1,16 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
+<!--
+  Audited 15 December 2026 against the Dossier app target.
+  Tracking is off and collected-data types are empty: the log and settings stay on device.
+  Accessed API types are empty: the app does not call UserDefaults, file-timestamp APIs,
+  disk-space APIs, system-boot-time APIs, or active-keyboard APIs. FileManager only creates
+  the Application Support folder and reads and writes plaintext files. Clipboard access is
+  UIPasteboard from Copy or Paste, which is not a required-reason API.
+  If a later change calls one of those APIs, add the matching reason before the next upload.
+  See docs/app-store/app-privacy.md.
+-->
 <dict>
 	<key>NSPrivacyTracking</key>
 	<false/>

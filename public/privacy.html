@@ -19,32 +19,41 @@
 <body>
 <main>
   <h1>Dossier privacy policy</h1>
-  <p class="muted">Effective 28 November 2026. Applies to the Dossier app for iPhone and the Dossier web app.</p>
+  <p class="muted">Effective 15 December 2026. Applies to the Dossier app for iPhone and the Dossier web app.</p>
 
   <h2>The short version</h2>
-  <p>Dossier does not collect, send or share any of your data. Your workout log and your settings stay on your
-  device.</p>
+  <p>Dossier does not collect, send, or share your data. Your workout log and your settings stay on your
+  device. There is no account.</p>
 
   <h2>What Dossier stores, and where</h2>
   <ul>
-    <li><strong>Your log</strong>: the text you type, saved in the app's own storage on your device.</li>
-    <li><strong>Your settings</strong>: progression rules and merged exercise names, saved beside the log.</li>
+    <li><strong>Your log</strong>: the text you type.</li>
+    <li><strong>Your settings</strong>: progression rules and merged exercise names.</li>
   </ul>
-  <p>On iPhone, this storage is included in your device backups (iCloud Backup or a computer backup) if you have
-  them turned on, like any other app's data. Dossier never reads or sends it anywhere itself. Deleting the app
-  deletes it.</p>
+  <p>On iPhone, both are files in the app's private storage (<code>text.txt</code> and <code>settings.json</code>
+  in the app's Application Support folder). They are included in an iCloud or computer backup if device backup
+  is on. Dossier does not read that backup and does not run its own iCloud sync. Deleting the app deletes the
+  files.</p>
+  <p>On the web app, the same two values are stored in this browser, in IndexedDB (database <code>logbook</code>).
+  They are not uploaded.</p>
+
+  <h2>Network</h2>
+  <p>The iPhone app makes no network requests.</p>
+  <p>The web app is a set of files hosted on this site. The first visit downloads those files. A service worker
+  may later request those same files again, from this site only, so the app can open offline. Those requests
+  do not include your log or your settings.</p>
+
+  <h2>Clipboard</h2>
+  <p>Copy day and Copy all write text you chose onto the clipboard. Paste reads the clipboard only when you tap
+  Paste. On iPhone, iOS asks before the app can read text copied in another app. Clipboard contents are not
+  sent anywhere.</p>
 
   <h2>What Dossier does not do</h2>
   <ul>
-    <li>No accounts and no sign-in.</li>
-    <li>No analytics, tracking, advertising or third-party code that collects data.</li>
-    <li>No servers: the iPhone app makes no network requests. The web app downloads itself once and then works
-    offline.</li>
+    <li>No account and no sign-in.</li>
+    <li>No analytics, advertising, tracking, or crash reporting.</li>
+    <li>No access to location, contacts, photos, camera, microphone, Health, or an advertising identifier.</li>
   </ul>
-
-  <h2>Clipboard</h2>
-  <p>Dossier reads the clipboard only when you tap Paste, and writes to it only when you tap Copy day or Copy all.
-  On iPhone, iOS asks your permission before Dossier reads text copied in another app.</p>
 
   <h2>Children</h2>
   <p>Dossier collects no personal information from anyone, including children.</p>
@@ -54,7 +63,8 @@
 
   <h2>Contact</h2>
   <p>Questions: open an issue at
-  <a href="https://github.com/henry-dossantos/gym-logbook/issues">github.com/henry-dossantos/gym-logbook/issues</a>.</p>
+  <a href="https://github.com/henry-dossantos/gym-logbook/issues">github.com/henry-dossantos/gym-logbook/issues</a>.
+  Do not paste a whole workout log. A few lines that show the problem are enough.</p>
 </main>
 </body>
 </html>

@@ -167,7 +167,7 @@ What is still missing:
 
 ## App Store checklist
 
-Listing text, URLs, privacy answers, reviewer notes and screenshots are drafted in [`AppStore.md`](AppStore.md).
+The paid-release packet (listing, privacy, nutrition label, export compliance, screenshots to capture later, and the submission steps) is in [`docs/app-store/`](../docs/app-store/RELEASE_CHECKLIST.md). [`AppStore.md`](AppStore.md) is an earlier draft. Follow `docs/app-store/` where they differ.
 
 Done:
 
@@ -181,7 +181,7 @@ Done:
 - [x] **Minimum functionality** (guideline 4.2): the lint panel, dashboard and settings are ported.
 - [x] **Privacy policy and support pages**: `public/privacy.html` and `public/support.html`, published by the
       Pages deploy once merged to `main`.
-- [x] **Screenshots**: five 6.9-inch shots (1320 x 2868) in `AppStore/images/`, from a made-up log.
+- [ ] **Screenshots**: recapture after the UI settles. Sizes and steps are in `docs/app-store/screenshots.md`. The files in `AppStore/images/` are an earlier draft (1320×2868, with an alpha channel) and are not the set to upload.
 - [x] **Release build**: builds for devices with no warnings (unsigned until signing is set up).
 
 Needs Henry:
@@ -195,7 +195,8 @@ Needs Henry:
 - [ ] Merge to `main` so the privacy and support pages go live; check both URLs open. Turn on GitHub Issues if
       they are off, since the support page points there.
 - [ ] In App Store Connect, create the app with the name **"Dossier"** (fallback **"Dossier: Gym Log"**; the
-      home-screen name stays "Dossier"). Paste in the listing from `AppStore.md` and answer App Privacy as
-      "Data Not Collected".
+      home-screen name stays "Dossier"), price it at **$2.99**, and paste the listing from
+      `docs/app-store/metadata.md`. Answer App Privacy as "Data Not Collected". The full sequence is
+      `docs/app-store/RELEASE_CHECKLIST.md`.
 - [ ] Archive and upload a build (Xcode, Product > Archive > Distribute App), test it through **TestFlight**,
       then submit for review.
