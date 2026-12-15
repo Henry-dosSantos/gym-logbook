@@ -298,7 +298,7 @@ body {
 .empty {
   font-size: 15px;
   color: #8a8a8a;
-  padding: 8px;
+  padding: 24px 8px 8px;
 }
 
 .section-label {
@@ -870,6 +870,17 @@ body {
   color: #8a8a8a;
 }
 
+.bar-status {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 8px);
+  text-align: center;
+  font-size: 13px;
+  color: #8a8a8a;
+  pointer-events: none;
+}
+
 .tab-badge {
   position: absolute;
   top: -6px;
@@ -1143,4 +1154,217 @@ body {
 
 .lint-actions .icon-btn {
   border: 1px solid #262626;
+}
+
+.tutorial {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  padding: calc(8px + env(safe-area-inset-top)) calc(20px + env(safe-area-inset-right))
+    calc(8px + env(safe-area-inset-bottom)) calc(20px + env(safe-area-inset-left));
+  background: #000000;
+  color: #f2f2f2;
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+}
+
+.tutorial-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+}
+
+.tutorial-count {
+  font-size: 13px;
+  color: #8a8a8a;
+}
+
+.tutorial-skip {
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: 22px;
+  border: 1px solid rgba(242, 242, 242, 0.1);
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.tutorial-skip.glass {
+  background: rgba(22, 22, 22, 0.55);
+}
+
+.tutorial-stage {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+}
+
+.tutorial-card {
+  display: flex;
+  flex-direction: column;
+  width: min(100%, 360px);
+  padding: 16px;
+  border: 1px solid #262626;
+  border-radius: 16px;
+  background: #0a0a0a;
+  box-sizing: border-box;
+}
+
+.tutorial-card.is-bar {
+  width: 100%;
+  max-width: none;
+  padding: 0;
+  border: none;
+  background: transparent;
+}
+
+.tutorial-line {
+  font-size: 17px;
+  line-height: 1.5;
+}
+
+.tutorial-date {
+  color: #ffffff;
+}
+
+.tutorial-ghost {
+  color: rgba(242, 242, 242, 0.3);
+}
+
+.tutorial-ghost.is-in {
+  animation: tutorial-ghost 600ms linear both;
+}
+
+@keyframes tutorial-ghost {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.tutorial-return {
+  align-self: flex-end;
+  width: fit-content;
+  margin-top: 12px;
+  min-width: 72px;
+  min-height: 28px;
+  padding: 0 10px;
+  border: 1px solid rgba(242, 242, 242, 0.35);
+  border-radius: 6px;
+  background: #161616;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 28px;
+  text-align: center;
+  animation: tutorial-key 1.2s cubic-bezier(0.32, 0.72, 0, 1) infinite;
+}
+
+@keyframes tutorial-key {
+  50% {
+    border-color: #f2f2f2;
+  }
+}
+
+.tutorial-copy {
+  padding: 8px 0 16px;
+}
+
+.tutorial-title {
+  margin: 0;
+  font-size: 34px;
+  font-weight: 600;
+  line-height: 1.15;
+}
+
+.tutorial-body {
+  margin: 8px 0 0;
+  font-size: 17px;
+  line-height: 1.4;
+}
+
+.tutorial-dots {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+  padding-bottom: 12px;
+}
+
+.tutorial-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 3px;
+  background: rgba(242, 242, 242, 0.3);
+}
+
+.tutorial-dot.is-on {
+  width: 18px;
+  background: #f2f2f2;
+}
+
+.tutorial-actions {
+  display: flex;
+  gap: 12px;
+}
+
+.tutorial-back {
+  width: 44px;
+  min-height: 50px;
+  border-radius: 14px;
+  border: 1px solid rgba(242, 242, 242, 0.1);
+  color: #f2f2f2;
+  font-family: inherit;
+  font-size: 22px;
+}
+
+.tutorial-back.glass {
+  background: rgba(22, 22, 22, 0.55);
+}
+
+.tutorial-next {
+  flex: 1;
+  min-height: 50px;
+  border: none;
+  border-radius: 14px;
+  background: #f2f2f2;
+  color: #000000;
+  font-family: inherit;
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.tutorial-bar {
+  display: flex;
+  align-items: center;
+  height: 56px;
+  padding: 0 4px;
+  border-radius: 28px;
+  border: 1px solid rgba(242, 242, 242, 0.1);
+}
+
+.tutorial-tab {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  color: #8a8a8a;
+}
+
+.tutorial-tab-label {
+  font-size: 10px;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.tutorial-tab.is-marked {
+  color: #f2f2f2;
 }

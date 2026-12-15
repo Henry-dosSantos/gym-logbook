@@ -9,6 +9,7 @@ import { platform } from './platform';
 import { createBar } from './ui/bar';
 import { installTapFlash } from './ui/flash';
 import { playIntro } from './ui/intro';
+import { showTutorial as openTutorial } from './ui/tutorial';
 import { createStrip } from './ui/strip';
 import { hideBarBeforeKeyboard, trackViewport } from './viewport';
 
@@ -35,7 +36,7 @@ function debounced(save: () => void): { schedule(): void; flush(): void; pending
 }
 
 async function boot(): Promise<void> {
-  playIntro();
+  const intro = playIntro();
   platform.start();
 
   const text = (await platform.load<string>('text').catch(() => undefined)) ?? '';
@@ -74,6 +75,11 @@ async function boot(): Promise<void> {
       void platform.save('text', view.state.doc.toString()).catch(() => undefined);
     },
     flushSettings: settingsSaver.flush,
+    showTutorial() {
+      openTutorial(async () => {
+        await platform.save('tutorialSeen', true).catch(() => undefined);
+      });
+    },
   });
 
   bar.setFlagCount(view.state.field(parsedField).flags.length);
@@ -83,7 +89,20 @@ async function boot(): Promise<void> {
   trackViewport(app, () => {
     if (view.hasFocus) requestAnimationFrame(() => scrollCaretIntoView(view));
   });
+
+  const seenPromise = platform.load<boolean>('tutorialSeen').catch(() => undefined);
+  const skipTutorial = new URLSearchParams(location.search).get('tutorial') === 'skip';
+  // Focus now, as before, so the log is ready while the mark is still on screen. The tutorial,
+  // which appears after the mark, takes focus back until it is closed.
   view.focus();
+  void intro.then(async () => {
+    if (skipTutorial || (await seenPromise) === true) return;
+    (document.activeElement as HTMLElement | null)?.blur();
+    openTutorial(async () => {
+      view.focus();
+      await platform.save('tutorialSeen', true).catch(() => undefined);
+    });
+  });
 
   const flushAll = () => {
     textSaver.flush();

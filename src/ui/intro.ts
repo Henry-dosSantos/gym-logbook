@@ -16,7 +16,7 @@ function svgNode<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<str
  * Plays the Dossier intro over a black screen at launch, then fades it away. It never blocks taps, so the log
  * underneath can be used straight away. Under reduced motion the finished mark shows briefly and is removed.
  */
-export function playIntro(parent: HTMLElement = document.body): void {
+export function playIntro(parent: HTMLElement = document.body): Promise<void> {
   const overlay = document.createElement('div');
   overlay.className = 'intro';
   overlay.setAttribute('aria-hidden', 'true');
@@ -53,20 +53,34 @@ export function playIntro(parent: HTMLElement = document.body): void {
 
   if (reduced()) {
     draw(Infinity);
-    window.setTimeout(() => overlay.remove(), STILL_MS);
-    return;
+    return new Promise(resolve => {
+      window.setTimeout(() => {
+        overlay.remove();
+        resolve();
+      }, STILL_MS);
+    });
   }
 
   draw(0);
   let start: number | null = null;
-  const frame = (now: number) => {
-    if (start === null) start = now;
-    if (!draw((now - start) / 1000)) {
-      requestAnimationFrame(frame);
-      return;
-    }
-    const fade = overlay.animate([{ opacity: 1 }, { opacity: 0 }], { duration: FADE_MS, easing: EASE_IOS, fill: 'forwards' });
-    fade.finished.then(() => overlay.remove(), () => overlay.remove());
-  };
-  requestAnimationFrame(frame);
+  return new Promise(resolve => {
+    const frame = (now: number) => {
+      if (start === null) start = now;
+      if (!draw((now - start) / 1000)) {
+        requestAnimationFrame(frame);
+        return;
+      }
+      const fade = overlay.animate([{ opacity: 1 }, { opacity: 0 }], {
+        duration: FADE_MS,
+        easing: EASE_IOS,
+        fill: 'forwards',
+      });
+      const done = () => {
+        overlay.remove();
+        resolve();
+      };
+      fade.finished.then(done, done);
+    };
+    requestAnimationFrame(frame);
+  });
 }

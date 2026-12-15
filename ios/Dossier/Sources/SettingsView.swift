@@ -10,6 +10,11 @@ private let incrementRange = (min: 2.5, max: 50.0, step: 2.5)
 
 private func lb(_ v: Double) -> String { "\(jsNumber(v)) lb" }
 
+private func restText(_ seconds: Double) -> String {
+    let total = Int(seconds.rounded())
+    return "\(total / 60):" + String(format: "%02d", total % 60)
+}
+
 private enum Route: Hashable {
     case customRules
     case exercise(key: String, name: String)
@@ -21,6 +26,10 @@ private enum Route: Hashable {
 
 struct SettingsView: View {
     @EnvironmentObject private var log: LogModel
+    @EnvironmentObject private var tutorial: TutorialGate
+    @Environment(\.dismiss) private var dismiss
+    @AppStorage(WorkoutPrefs.enabledKey) private var lockScreen = true
+    @AppStorage(WorkoutPrefs.restKey) private var restSeconds = 90.0
     @State private var path: [Route] = []
     /// The group being edited. A group needs two names to be saved, so a new one lives here until then.
     @State private var draft: [String] = []
@@ -53,7 +62,13 @@ struct SettingsView: View {
         let custom = settings.exercises.count
         let groups = settings.aliases.count
         return SettingsPage(title: "Settings") {
-            SectionLabel("Progression", first: true)
+            SectionLabel("Help", first: true)
+            NavRow(label: "How Dossier works", value: "") {
+                dismiss()
+                tutorial.present()
+            }
+
+            SectionLabel("Progression")
             StepperRow(label: "Reps to hit", value: rule.target, range: targetRange, format: { jsNumber($0) }) {
                 log.updateSettings(setGlobal(settings, .target, $0))
             }
@@ -69,7 +84,21 @@ struct SettingsView: View {
             SectionLabel("Names")
             NavRow(label: "Merged names", value: groups > 0 ? "\(groups)" : "") { path.append(.names) }
             SectionFooter("Spellings that count as one exercise, like Bench and Flat bench.")
+
+            SectionLabel("Lock Screen")
+            Toggle(isOn: $lockScreen) {
+                Text("Workout").font(Theme.monoFont(17))
+            }
+            .tint(Theme.text)
+            .padding(.horizontal, 8)
+            .frame(minHeight: 52)
+            StepperRow(label: "Rest", value: restSeconds, range: (min: 30, max: 300, step: 15), format: restText) {
+                restSeconds = $0
+            }
+            SectionFooter("Between sets, the Lock Screen counts down. At zero the Island opens.")
         }
+        .onChange(of: lockScreen) { _, on in log.syncLiveActivity(allowStart: on) }
+        .onChange(of: restSeconds) { _, _ in log.syncLiveActivity() }
     }
 
     // MARK: Custom rules

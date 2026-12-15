@@ -38,6 +38,19 @@ const CLICK_SWALLOW_MS = 600;
 
 export function createBar(ctx: AppContext): Bar {
   const nav = el('nav', 'tabbar glass');
+  const note = el('div', 'bar-status');
+  note.setAttribute('aria-live', 'polite');
+  note.hidden = true;
+  nav.append(note);
+  let noteTimer = 0;
+  const status = (text: string) => {
+    window.clearTimeout(noteTimer);
+    note.hidden = false;
+    note.textContent = text;
+    noteTimer = window.setTimeout(() => {
+      note.hidden = true;
+    }, DONE_MS);
+  };
   const tabs = new Map<string, HTMLButtonElement>();
   let badge!: HTMLElement;
 
@@ -69,7 +82,10 @@ export function createBar(ctx: AppContext): Bar {
     settings: () => sheet('Settings', settingsView(ctx)),
     'copy-today': tab => {
       const text = todayText(ctx.view.state.field(parsedField), new Date());
-      if (text === null) return;
+      if (text === null) {
+        status('Nothing to copy');
+        return;
+      }
       platform.copy(text);
       done(tab);
     },
@@ -80,7 +96,10 @@ export function createBar(ctx: AppContext): Bar {
     },
     paste: tab => {
       void platform.paste().then(text => {
-        if (!text) return;
+        if (!text) {
+          status('Nothing to paste');
+          return;
+        }
         const view = ctx.view;
         const at = view.state.selection.main;
         const insert = view.state.toText(text);

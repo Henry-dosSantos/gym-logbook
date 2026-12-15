@@ -67,7 +67,7 @@ export function lintPanel(ctx: AppContext): LintPanel {
   focus.append(card, actions);
 
   const list = el('div', 'lint-list');
-  const empty = el('div', 'empty', 'No flags');
+  const empty = el('div', 'empty', 'Nothing to fix.');
 
   const render = (fade = false) => {
     const all = flags();

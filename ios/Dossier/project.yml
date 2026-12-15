@@ -24,11 +24,14 @@ targets:
     sources:
       - path: Sources
       - path: Resources
+      - path: LiveActivity/WorkoutAttributes.swift
     dependencies:
       - package: DossierCore
         product: DossierCore
       - package: DossierCore
         product: DossierStore
+      - target: DossierActivity
+        embed: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.henrydossantos.dossier # register this App ID in the developer portal
@@ -41,9 +44,28 @@ targets:
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
+        INFOPLIST_KEY_NSSupportsLiveActivities: YES
         GENERATE_INFOPLIST_FILE: YES
+  DossierActivity:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: LiveActivity
+    info:
+      properties:
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+        NSSupportsLiveActivities: true
+        CFBundleDisplayName: Dossier
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.henrydossantos.dossier.activity
+        PRODUCT_NAME: DossierActivity
+        SKIP_INSTALL: YES
+        TARGETED_DEVICE_FAMILY: "1"
 schemes:
   Dossier:
     build:
       targets:
         Dossier: all
+        DossierActivity: all

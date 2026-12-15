@@ -38,13 +38,23 @@ struct TabBar: View {
         }
     }
 
+    /// What a tap did. A sheet just opens. A copy or paste that worked gets the check. One that had nothing
+    /// to do gets a short note instead of a silent button.
+    enum Outcome {
+        case sheet
+        case done
+        case note(String)
+    }
+
     let flagCount: Int
-    /// Runs a tab's action. Returns true when it finished something worth a check mark (a copy or a paste).
-    let perform: (Tab) -> Bool
+    let perform: (Tab) -> Outcome
 
     @State private var pressed: Tab?
     @State private var done: Tab?
     @State private var doneTask: Task<Void, Never>?
+    @State private var note: String?
+    @State private var noteTask: Task<Void, Never>?
+    @ScaledMetric(relativeTo: .caption2) private var barHeight: CGFloat = 56
 
     static let height: CGFloat = 56
     private static let slideSlop: CGFloat = 64
@@ -65,15 +75,24 @@ struct TabBar: View {
                 }
                 HStack(spacing: 0) {
                     ForEach(Tab.allCases) { tab in
-                        item(tab).frame(width: width, height: Self.height)
+                        item(tab).frame(width: width, height: barHeight)
                     }
                 }
             }
             .animation(Theme.ease(0.2), value: pressed)
             .contentShape(Capsule())
-            .gesture(slide(tabWidth: width))
+            .gesture(slide(tabWidth: width, barHeight: barHeight))
         }
-        .frame(height: Self.height)
+        .frame(height: barHeight)
+        .overlay(alignment: .top) {
+            if let note {
+                Text(note)
+                    .font(Theme.monoFont(13))
+                    .foregroundStyle(Theme.secondary)
+                    .offset(y: -24)
+                    .transition(.opacity)
+            }
+        }
         .frame(maxWidth: 560)
         .background(.ultraThinMaterial, in: Capsule())
         .overlay(Capsule().strokeBorder(Theme.text.opacity(0.1), lineWidth: 1))
@@ -110,12 +129,12 @@ struct TabBar: View {
         .accessibilityAction { fire(tab) }
     }
 
-    private func slide(tabWidth: CGFloat) -> some Gesture {
+    private func slide(tabWidth: CGFloat, barHeight: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 0, coordinateSpace: .local)
             .onChanged { value in
                 let p = value.location
                 let next: Tab?
-                if p.y < -Self.slideSlop || p.y > Self.height + Self.slideSlop {
+                if p.y < -Self.slideSlop || p.y > barHeight + Self.slideSlop {
                     next = nil
                 } else {
                     let i = Int((p.x / tabWidth).rounded(.down))
@@ -135,14 +154,28 @@ struct TabBar: View {
     }
 
     private func fire(_ tab: Tab) {
-        guard perform(tab) else { return }
-        Haptics.tap()
-        doneTask?.cancel()
-        done = tab
-        doneTask = Task { @MainActor in
-            try? await Task.sleep(for: Self.doneTime)
-            guard !Task.isCancelled else { return }
-            done = nil
+        switch perform(tab) {
+        case .sheet:
+            break
+        case .done:
+            Haptics.tap()
+            doneTask?.cancel()
+            done = tab
+            doneTask = Task { @MainActor in
+                try? await Task.sleep(for: Self.doneTime)
+                guard !Task.isCancelled else { return }
+                done = nil
+            }
+        case let .note(text):
+            Haptics.warn()
+            noteTask?.cancel()
+            note = text
+            UIAccessibility.post(notification: .announcement, argument: text)
+            noteTask = Task { @MainActor in
+                try? await Task.sleep(for: Self.doneTime)
+                guard !Task.isCancelled else { return }
+                note = nil
+            }
         }
     }
 }
@@ -150,5 +183,9 @@ struct TabBar: View {
 enum Haptics {
     @MainActor static func tap() {
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
+    }
+
+    @MainActor static func warn() {
+        UINotificationFeedbackGenerator().notificationOccurred(.warning)
     }
 }
