@@ -171,13 +171,19 @@ public struct Doc {
 public struct ExerciseSetting: Codable, Equatable, Hashable, Sendable {
     public var target: Double?
     public var increment: Double?
+    /// The rep range worked in (double progression); both nil means the default 6 to 10. Optional, so settings
+    /// written before it existed still load.
+    public var repLow: Int?
+    public var repHigh: Int?
 
-    public init(target: Double? = nil, increment: Double? = nil) {
+    public init(target: Double? = nil, increment: Double? = nil, repLow: Int? = nil, repHigh: Int? = nil) {
         self.target = target
         self.increment = increment
+        self.repLow = repLow
+        self.repHigh = repHigh
     }
 
-    var isEmpty: Bool { target == nil && increment == nil }
+    var isEmpty: Bool { target == nil && increment == nil && repLow == nil && repHigh == nil }
 
     subscript(field: RuleField) -> Double? {
         get { field == .target ? target : increment }

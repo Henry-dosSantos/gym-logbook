@@ -10,6 +10,7 @@ import SwiftUI
 /// - A coming day: its plan, or the suggested workout (save it as is, or edit it first), or Plan workout.
 struct HistoryScreen: View {
     @EnvironmentObject private var model: AppModel
+    @EnvironmentObject private var route: AppRoute
     @ObservedObject private var plans = PlanStore.shared
     @State private var year = 0
     @State private var month = 0
@@ -55,6 +56,8 @@ struct HistoryScreen: View {
                 .padding(.top, 8)
                 .padding(.bottom, Theme.section)
             }
+            // No scroll bar: the page is short and the indicator only got in the way of the calendar.
+            .scrollIndicators(.hidden)
             .background(Theme.background)
             .navigationTitle("History")
             .navigationBarTitleDisplayMode(.large)
@@ -67,11 +70,15 @@ struct HistoryScreen: View {
             }
             .onAppear {
                 start(today)
+                openRequestedDay()
                 refreshSuggestions()
             }
+            .onChange(of: route.historyDay) { _, _ in openRequestedDay() }
             .onChange(of: model.text) { _, _ in refreshSuggestions() }
             .onChange(of: model.prefs.split) { _, _ in refreshSuggestions() }
             .onChange(of: model.prefs.customSplit) { _, _ in refreshSuggestions() }
+            .onChange(of: model.prefs.schedule) { _, _ in refreshSuggestions() }
+            .onChange(of: plans.plans) { _, _ in refreshSuggestions() }
             .sheet(item: $editing) { edit in
                 SetEditSheet(index: edit.index, original: edit.set,
                              allowsBodyweight: bodyweightPossible(model.doc, model.settings, edit.name)) { set in
@@ -106,6 +113,15 @@ struct HistoryScreen: View {
         year = today.year
         month = today.month
         selected = today
+    }
+
+    /// Home's Recent list asked for a day: show its month with that day selected.
+    private func openRequestedDay() {
+        guard let day = route.historyDay else { return }
+        route.historyDay = nil
+        year = day.year
+        month = day.month
+        selected = day
     }
 
     private func onToday(_ today: DayDate) -> Bool {
@@ -191,7 +207,7 @@ struct HistoryScreen: View {
         if byDate[d] != nil { return .done }
         guard d >= today else { return .empty }
         if plans.plan(on: d) != nil { return .planned }
-        if suggestions[d] != nil { return .suggested }
+        if let s = suggestions[d], !isRestDay(s) { return .suggested }
         return .empty
     }
 
@@ -232,7 +248,9 @@ struct HistoryScreen: View {
     private func cellView(_ d: DayDate, mark: Mark, isToday: Bool, isSelected: Bool,
                           workouts: [WorkoutDay]) -> some View {
         Button {
+            let wasSelected = selected == d
             withAnimation(Theme.snappy) { selected = d }
+            tapped(d, wasSelected: wasSelected, workouts: workouts)
         } label: {
             Text("\(d.day)")
                 .font(.body.weight(mark == .empty && !isToday ? .regular : .bold))
@@ -274,7 +292,7 @@ struct HistoryScreen: View {
             parts += [w?.dayName ?? "Workout", Format.setCount(sets)]
         case .planned: parts.append("Planned, \(plans.plan(on: d)?.dayName ?? "workout")")
         case .suggested: parts.append("Suggested, \(suggestions[d] ?? "workout")")
-        case .empty: break
+        case .empty: if d >= model.todayDate, let s = suggestions[d], isRestDay(s) { parts.append("Rest day") }
         }
         return parts.joined(separator: ", ")
     }
@@ -284,7 +302,7 @@ struct HistoryScreen: View {
     private func legend(today: DayDate) -> some View {
         let inMonth: (DayDate) -> Bool = { $0.year == year && $0.month == month && $0 >= today }
         let hasPlan = plans.plans.keys.contains(where: inMonth)
-        let hasSuggestion = suggestions.keys.contains(where: inMonth)
+        let hasSuggestion = suggestions.contains { inMonth($0.key) && !isRestDay($0.value) }
         if hasPlan || hasSuggestion {
             HStack(spacing: 16) {
                 key(Circle().fill(Theme.text), "Done")
@@ -312,7 +330,8 @@ struct HistoryScreen: View {
     private func detail(_ d: DayDate, workouts: [WorkoutDay], today: DayDate) -> some View {
         let planned = d >= today ? plans.plan(on: d) : nil
         let suggestion = d >= today && planned == nil ? suggestions[d] : nil
-        let title = workouts.last?.dayName ?? planned?.dayName ?? suggestion
+        let rawTitle = workouts.last?.dayName ?? planned?.dayName ?? suggestion
+        let title = isRestDay(rawTitle) ? "Rest day" : rawTitle
         VStack(alignment: .leading, spacing: Theme.group) {
             HStack(alignment: .center) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -369,53 +388,82 @@ struct HistoryScreen: View {
         }
     }
 
-    /// A coming day (or today before starting): its plan, the suggestion, or a way to plan one.
+    /// Tapping a day: a coming day (or today, unlogged) opens the plan sheet; a past day shows its workout, and
+    /// tapping it again opens the editor (add to the workout, or fill in a missed day).
+    private func tapped(_ d: DayDate, wasSelected: Bool, workouts: [WorkoutDay]) {
+        let today = model.todayDate
+        if d >= today && workouts.isEmpty {
+            openPlan(d)
+        } else if d < today && wasSelected {
+            if let last = workouts.last {
+                editor = DayEditorTarget(mode: .addTo(entry: last.entry), date: d,
+                                         start: PlannedWorkout(date: d, dayName: last.dayName ?? "", exercises: []))
+            } else {
+                editor = DayEditorTarget(mode: .past, date: d, start: PlannedWorkout(date: d, dayName: "", exercises: []))
+            }
+        }
+    }
+
+    /// The plan sheet for a day: its plan, else the suggestion, else empty.
+    private func openPlan(_ d: DayDate) {
+        let start: PlannedWorkout
+        if let planned = plans.plan(on: d) {
+            start = planned
+        } else if let suggestion = suggestions[d] {
+            start = isRestDay(suggestion)
+                ? PlannedWorkout(date: d, dayName: restDayName, exercises: [])
+                : model.suggestedPlan(suggestion, on: d)
+        } else {
+            start = PlannedWorkout(date: d, dayName: "", exercises: [])
+        }
+        editor = DayEditorTarget(mode: .plan, date: d, start: start)
+    }
+
+    private func restBlock(_ label: String?) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if let label {
+                Text(label).font(.footnote.weight(.bold)).textCase(.uppercase)
+            }
+            Text("Rest day").font(.title3.weight(.semibold)).fontDesign(.rounded)
+            Text("Tap the day to change it.").font(.subheadline).foregroundStyle(.secondary)
+        }
+    }
+
+    /// A coming day (or today before starting): its plan or the suggestion. Tap the day to change it.
     @ViewBuilder
     private func upcoming(_ d: DayDate, planned: PlannedWorkout?, suggestion: String?) -> some View {
         if let planned {
-            planHeader("Planned", note: d == model.todayDate ? "Start it from Today." : nil)
-            ForEach(Array(planned.exercises.enumerated()), id: \.offset) { _, ex in
-                exerciseCard(ex.name, ex.sets, onTap: nil)
-            }
-            GlassEffectContainer(spacing: Theme.group) {
-                HStack(spacing: Theme.group) {
-                    Button("Edit", systemImage: "pencil") {
-                        editor = DayEditorTarget(mode: .plan, date: d, start: planned)
-                    }
-                    .buttonStyle(.glassSquircle)
-                    Button("Remove", systemImage: "trash") {
-                        withAnimation(Theme.spring) { model.removePlan(on: d) }
-                    }
-                    .buttonStyle(.glassSquircle)
+            if planned.isRest {
+                restBlock("Planned")
+            } else {
+                planHeader("Planned", note: d == model.todayDate ? "Start it from Today." : nil)
+                ForEach(Array(planned.exercises.enumerated()), id: \.offset) { _, ex in
+                    exerciseCard(ex.name, ex.sets, hint: model.progressionHint(ex.name), onTap: nil)
                 }
             }
         } else if let suggestion {
-            let workout = model.suggestedPlan(suggestion, on: d)
-            planHeader("Suggested", note: "From your usual \(suggestion) day.")
-            ForEach(Array(workout.exercises.enumerated()), id: \.offset) { _, ex in
-                exerciseCard(ex.name, ex.sets, onTap: nil)
-            }
-            GlassEffectContainer(spacing: Theme.group) {
-                HStack(spacing: Theme.group) {
-                    Button("Edit", systemImage: "pencil") {
-                        editor = DayEditorTarget(mode: .plan, date: d, start: workout)
-                    }
-                    .buttonStyle(.glassSquircle)
-                    Button("Plan it", systemImage: "checkmark") {
-                        withAnimation(Theme.spring) { model.savePlan(workout) }
-                    }
-                    .buttonStyle(.glassSquircle)
+            if isRestDay(suggestion) {
+                restBlock(nil)
+            } else {
+                let workout = model.suggestedPlan(suggestion, on: d)
+                // The exercises are the last session of that day type, as it was done.
+                Text(model.suggestionLabel(suggestion))
+                    .font(.headline)
+                ForEach(Array(workout.exercises.enumerated()), id: \.offset) { _, ex in
+                    exerciseCard(ex.name, ex.sets, hint: model.progressionHint(ex.name), onTap: nil)
                 }
+                Text("Tap the day to change it.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
             }
         } else {
             if d != model.todayDate {
                 Text("Nothing planned.")
                     .font(.headline)
             }
-            Button("Plan workout", systemImage: "plus") {
-                editor = DayEditorTarget(mode: .plan, date: d, start: PlannedWorkout(date: d, dayName: "", exercises: []))
-            }
-            .buttonStyle(.glassSquircle)
+            Text("Tap the day to plan it.")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
         }
     }
 
@@ -442,7 +490,7 @@ struct HistoryScreen: View {
 
     /// One exercise and its sets. Its warm-ups, if any, stay hidden behind "N warm-ups" until tapped.
     private func exerciseCard(_ name: String, _ sets: [SetInput], warmups: [SetInput] = [], warmupID: String = "",
-                              onTap: ((Int) -> Void)?) -> some View {
+                              hint: ProgressionHint? = nil, onTap: ((Int) -> Void)?) -> some View {
         let open = openWarmups.contains(warmupID)
         return VStack(alignment: .leading, spacing: Theme.group) {
             HStack {
@@ -467,6 +515,13 @@ struct HistoryScreen: View {
                     }
                     .buttonStyle(.fluid)
                     .accessibilityValue(open ? "Shown" : "Hidden")
+                }
+            }
+            if let hint {
+                // The last performance and a gentle next step, not a target.
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(hint.lastText).font(.subheadline.weight(.semibold))
+                    Text(hint.tryText).font(.footnote).foregroundStyle(.secondary)
                 }
             }
             if open {

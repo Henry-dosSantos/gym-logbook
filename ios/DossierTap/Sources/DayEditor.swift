@@ -29,6 +29,15 @@ struct DayEditor: View {
     @State private var picking = false
     @State private var editingSet: EditorSet?
     @State private var loaded = false
+    /// The exercises were changed by hand, so picking another day type no longer replaces them.
+    @State private var touched = false
+    @State private var rangeEdit: RangeEdit?
+    @State private var removing = false
+
+    private struct RangeEdit: Identifiable {
+        let name: String
+        var id: String { name }
+    }
 
     private struct EditorSet: Identifiable {
         let exercise: Int
@@ -37,7 +46,10 @@ struct DayEditor: View {
         var id: String { "\(exercise)-\(index)" }
     }
 
-    private var canSave: Bool { exercises.contains { !$0.sets.isEmpty } }
+    private var planning: Bool { target.mode == .plan }
+    private var resting: Bool { planning && isRestDay(dayName) }
+    private var canSave: Bool { resting || (!isRestDay(dayName) && exercises.contains { !$0.sets.isEmpty }) }
+    private var hasPlan: Bool { planning && PlanStore.shared.plan(on: target.date) != nil }
 
     private var title: String {
         let date = target.date.date().formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
@@ -61,11 +73,24 @@ struct DayEditor: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.section) {
                     if !addsToWorkout { dayField }
-                    ForEach(Array(exercises.enumerated()), id: \.offset) { i, ex in
-                        exerciseCard(i, ex)
+                    if resting {
+                        Text("Rest day. Nothing to do.")
+                            .font(.title3.weight(.semibold))
+                            .fontDesign(.rounded)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(20)
+                            .background(Theme.tile, in: Theme.squircle)
+                    } else {
+                        ForEach(Array(exercises.enumerated()), id: \.offset) { i, ex in
+                            exerciseCard(i, ex)
+                        }
+                        Button("Add exercise", systemImage: "plus") { picking = true }
+                            .buttonStyle(.glassSquircle)
                     }
-                    Button("Add exercise", systemImage: "plus") { picking = true }
-                        .buttonStyle(.glassSquircle)
+                    if hasPlan {
+                        Button("Remove plan", systemImage: "trash", role: .destructive) { removing = true }
+                            .buttonStyle(.glassSquircle)
+                    }
                 }
                 .padding(.horizontal, Theme.margin)
                 .padding(.top, 8)
@@ -104,6 +129,16 @@ struct DayEditor: View {
                 .environmentObject(model)
             }
             .sensoryFeedback(.selection, trigger: exercises.count)
+            .sheet(item: $rangeEdit) { edit in
+                RepRangeSheet(name: edit.name, range: model.repRange(edit.name)) { model.setRepRange(edit.name, $0) }
+            }
+            .confirmationDialog("Remove this plan?", isPresented: $removing, titleVisibility: .visible) {
+                Button("Remove plan", role: .destructive) {
+                    model.removePlan(on: target.date)
+                    dismiss()
+                }
+                Button("Cancel", role: .cancel) {}
+            }
         }
         .presentationDetents([.large])
         .presentationSizing(.form)
@@ -136,13 +171,14 @@ struct DayEditor: View {
                 .padding(.horizontal, 16)
                 .frame(minHeight: 52)
                 .background(Theme.tile, in: Theme.squircleSmall)
-            if !model.choices.isEmpty {
+            let types = dayTypes
+            if !types.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     GlassEffectContainer(spacing: 8) {
                         HStack(spacing: 8) {
-                            ForEach(model.choices, id: \.key) { choice in
-                                let on = normalizeDay(dayName).key == choice.key
-                                Button(choice.name) { pickDay(choice.name) }
+                            ForEach(types, id: \.self) { name in
+                                let on = normalizeDay(dayName).key == normalizeDay(name).key
+                                Button(name) { pickDay(name) }
                                     .font(.subheadline.weight(.semibold))
                                     .fontDesign(.rounded)
                                     .foregroundStyle(on ? Theme.onText : Theme.text)
@@ -156,14 +192,38 @@ struct DayEditor: View {
                 }
                 .scrollClipDisabled()
             }
+            if let basis = basisText {
+                Text(basis)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.secondary)
+            }
         }
+    }
+
+    /// The chips: the usual day types, and Rest when planning.
+    private var dayTypes: [String] {
+        var names = model.choices.map(\.name)
+        for usual in ["Push", "Pull", "Legs"] where !names.contains(where: { normalizeDay($0).key == normalizeDay(usual).key }) {
+            names.append(usual)
+        }
+        return planning ? names + [restDayName] : names
+    }
+
+    /// "Push day, based on Dec 14": the session the suggested exercises come from; just "Push day" with none.
+    private var basisText: String? {
+        let name = dayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard planning, !name.isEmpty, !isRestDay(name) else { return nil }
+        return model.suggestionLabel(name)
     }
 
     private func pickDay(_ name: String) {
         withAnimation(Theme.spring) {
             dayName = name
-            if exercises.isEmpty {
+            if isRestDay(name) {
+                exercises = []
+            } else if exercises.isEmpty || (planning && !touched) {
                 exercises = model.suggestedPlan(name, on: target.date).exercises
+                touched = false
             }
         }
     }
@@ -176,6 +236,10 @@ struct DayEditor: View {
                 Text(properName(ex.name)).font(.headline)
                 Spacer(minLength: 8)
                 Menu {
+                    let range = model.repRange(ex.name)
+                    Button("Rep range \(range.lowerBound)\u{2013}\(range.upperBound)", systemImage: "arrow.up.and.down") {
+                        rangeEdit = RangeEdit(name: ex.name)
+                    }
                     if i > 0 {
                         Button("Move up", systemImage: "arrow.up") { move(i, by: -1) }
                     }
@@ -183,6 +247,7 @@ struct DayEditor: View {
                         Button("Move down", systemImage: "arrow.down") { move(i, by: 1) }
                     }
                     Button("Remove", systemImage: "trash", role: .destructive) {
+                        touched = true
                         withAnimation(Theme.spring) { _ = exercises.remove(at: i) }
                     }
                 } label: {
@@ -192,6 +257,13 @@ struct DayEditor: View {
                         .contentShape(Rectangle())
                 }
                 .accessibilityLabel("Options for \(properName(ex.name))")
+            }
+            if let hint = model.progressionHint(ex.name) {
+                // What the last session reached, and a small nudge (not a target).
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(hint.lastText).font(.subheadline.weight(.semibold))
+                    Text(hint.tryText).font(.footnote).foregroundStyle(.secondary)
+                }
             }
             if ex.sets.isEmpty {
                 Text("No sets yet.").font(.body)
@@ -211,6 +283,7 @@ struct DayEditor: View {
     private func add(_ name: String) {
         let k = model.key(name)
         guard !exercises.contains(where: { model.key($0.name) == k }) else { return }
+        touched = true
         withAnimation(Theme.spring) {
             exercises.append(PlannedExercise(name: name, sets: model.suggestedSets(name)))
         }
@@ -220,17 +293,20 @@ struct DayEditor: View {
     private func addSet(_ i: Int) {
         let next = exercises[i].sets.last ?? model.suggestedSets(exercises[i].name).first
             ?? SetInput(weight: nil, reps: 8)
+        touched = true
         withAnimation(Theme.spring) { exercises[i].sets.append(next) }
     }
 
     private func update(_ i: Int, _ index: Int, _ set: SetInput?) {
         guard exercises.indices.contains(i), exercises[i].sets.indices.contains(index) else { return }
+        touched = true
         if let set { exercises[i].sets[index] = set } else { exercises[i].sets.remove(at: index) }
     }
 
     private func move(_ i: Int, by: Int) {
         let j = i + by
         guard exercises.indices.contains(j) else { return }
+        touched = true
         withAnimation(Theme.spring) { exercises.swapAt(i, j) }
     }
 
@@ -239,12 +315,59 @@ struct DayEditor: View {
         let name = dayName.trimmingCharacters(in: .whitespacesAndNewlines)
         switch target.mode {
         case .plan:
-            model.savePlan(PlannedWorkout(date: target.date, dayName: name.isEmpty ? "Workout" : name, exercises: kept))
+            if isRestDay(name) {
+                model.savePlan(PlannedWorkout(date: target.date, dayName: restDayName, exercises: []))
+            } else {
+                model.savePlan(PlannedWorkout(date: target.date, dayName: name.isEmpty ? "Workout" : name, exercises: kept))
+            }
         case .past:
             model.logPastWorkout(on: target.date, dayName: name, kept)
         case let .addTo(entry):
             model.addToWorkout(entry: entry, kept)
         }
         dismiss()
+    }
+}
+
+/// Two steppers: the low and the high end of the rep range an exercise is worked in.
+private struct RepRangeSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let name: String
+    let onSave: (ClosedRange<Int>) -> Void
+    @State private var low: Int
+    @State private var high: Int
+
+    init(name: String, range: ClosedRange<Int>, onSave: @escaping (ClosedRange<Int>) -> Void) {
+        self.name = name
+        self.onSave = onSave
+        _low = State(initialValue: range.lowerBound)
+        _high = State(initialValue: range.upperBound)
+    }
+
+    var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: Theme.group) {
+                Text("Work this exercise between these reps. Reach the top and the next suggestion adds weight.")
+                    .font(.subheadline)
+                Stepper("From \(low) reps", value: $low, in: 1...30)
+                    .onChange(of: low) { _, new in if high < new { high = new } }
+                Stepper("To \(high) reps", value: $high, in: 1...40)
+                    .onChange(of: high) { _, new in if low > new { low = new } }
+                Spacer(minLength: 0)
+            }
+            .font(.body.weight(.semibold))
+            .padding(20)
+            .navigationTitle(properName(name))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") {
+                        onSave(low...high)
+                        dismiss()
+                    }
+                }
+            }
+        }
+        .presentationDetents([.height(300)])
     }
 }

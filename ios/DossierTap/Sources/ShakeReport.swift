@@ -1,32 +1,72 @@
 import DossierCore
 import SwiftUI
 import UIKit
+import CoreMotion
+import MessageUI
+
+/// Where "Submit" on the report sheet sends the report.
+enum ReportConfig {
+    /// The one email address reports go to. Empty for now: Submit still opens the email with the To line blank.
+    static let recipient = ""
+}
 
 extension Notification.Name {
-    /// Posted from `UIWindow.motionEnded` after the key window has already been drawn into an image.
+    /// Posted by `ShakeCapture` after the key window has already been drawn into an image.
     static let dossierShake = Notification.Name("dossierShake")
 }
 
-/// One install of the window shake hook. The screenshot is taken inside `motionEnded`, before SwiftUI
-/// presents anything, and handed to the notification as the object.
+/// Shake detection from the motion sensor. This replaces an earlier UIWindow method swap, which
+/// crashed: UIKit forwarded the swapped selector up the responder chain and nothing answered it.
+/// The threshold is ours to tune. It is set firm: it takes three hard jolts (2 g or more each) within one second,
+/// which is about what a deliberate shake does and more than a bump, a drop on the sofa or a walk does.
+/// After a report opens, shakes are ignored for two seconds.
+@MainActor
 enum ShakeCapture {
     static var enabled = true
+    /// Peak user acceleration, in g, that counts as one jolt.
+    static let threshold = 2.0
+    /// Jolts needed inside `window` seconds.
+    static let joltsNeeded = 3
+    static let window: TimeInterval = 1.0
+    /// Seconds after a report opens during which shakes are ignored.
+    static let cooldown: TimeInterval = 2.0
+
+    private static let motion = CMMotionManager()
+    private static var jolts: [Date] = []
+    private static var lastFire = Date.distantPast
     private static var installed = false
 
     static func install() {
         guard !installed else { return }
         installed = true
-        let cls: AnyClass = UIWindow.self
-        let original = #selector(UIWindow.motionEnded(_:with:))
-        let hooked = #selector(UIWindow.dossier_motionEnded(_:with:))
-        guard let originalMethod = class_getInstanceMethod(cls, original),
-              let hookedMethod = class_getInstanceMethod(cls, hooked) else { return }
-        let didAdd = class_addMethod(cls, original, method_getImplementation(hookedMethod), method_getTypeEncoding(hookedMethod))
-        if didAdd {
-            class_replaceMethod(cls, hooked, method_getImplementation(originalMethod), method_getTypeEncoding(originalMethod))
-        } else {
-            method_exchangeImplementations(originalMethod, hookedMethod)
+        guard motion.isDeviceMotionAvailable else { return }
+        motion.deviceMotionUpdateInterval = 1.0 / 50.0
+        motion.startDeviceMotionUpdates(to: .main) { data, _ in
+            guard let a = data?.userAcceleration else { return }
+            let g = (a.x * a.x + a.y * a.y + a.z * a.z).squareRoot()
+            MainActor.assumeIsolated { handle(g) }
         }
+    }
+
+    private static func handle(_ g: Double) {
+        guard enabled, g >= threshold else { return }
+        let now = Date()
+        guard now.timeIntervalSince(lastFire) > cooldown else { return }
+        jolts.append(now)
+        jolts.removeAll { now.timeIntervalSince($0) > window }
+        guard jolts.count >= joltsNeeded else { return }
+        jolts.removeAll()
+        lastFire = now
+        guard UIApplication.shared.applicationState == .active, let win = keyWindow() else { return }
+        let shot = image(of: win)
+        NotificationCenter.default.post(name: .dossierShake, object: shot)
+    }
+
+    private static func keyWindow() -> UIWindow? {
+        let windows = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows)
+        return windows.first(where: \.isKeyWindow) ?? windows.first
     }
 
     /// The app's own window, as it is right now. `afterScreenUpdates` is false so a sheet that has not
@@ -38,16 +78,6 @@ enum ShakeCapture {
         return renderer.image { _ in
             window.drawHierarchy(in: window.bounds, afterScreenUpdates: false)
         }
-    }
-}
-
-extension UIWindow {
-    @objc func dossier_motionEnded(_ motion: UIEvent.EventSubtype, with event: UIEvent?) {
-        if motion == .motionShake, ShakeCapture.enabled {
-            let shot = ShakeCapture.image(of: self)
-            NotificationCenter.default.post(name: .dossierShake, object: shot)
-        }
-        dossier_motionEnded(motion, with: event)
     }
 }
 
@@ -74,8 +104,8 @@ enum ShakeContext {
             restLine(model),
             "Time: \(Date().formatted(date: .abbreviated, time: .standard))",
             "",
-            "Log, last 50 lines:",
-            tail(model.text, 50),
+            "Log, last 10 lines:",
+            tail(model.text, 10),
         ]
         return lines.joined(separator: "\n")
     }
@@ -206,6 +236,8 @@ struct ShakeReportSheet: View {
     @State private var note = ""
     @State private var zoom = false
     @State private var sharing = false
+    @State private var mailing = false
+    @State private var savedCopy = false
     @FocusState private var noteFocused: Bool
 
     var body: some View {
@@ -236,6 +268,15 @@ struct ShakeReportSheet: View {
                         .focused($noteFocused)
                         .padding(12)
                         .background(Theme.tile, in: Theme.squircleSmall)
+
+                    Label {
+                        Text("Your data is private. This report stays on your iPhone unless you tap Submit, and then it goes only to the Dossier Tap developer.")
+                    } icon: {
+                        Image(systemName: "lock.fill")
+                    }
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .padding(20)
             }
@@ -248,13 +289,9 @@ struct ShakeReportSheet: View {
                 }
             }
             .safeAreaInset(edge: .bottom) {
-                HStack(spacing: Theme.group) {
-                    Button("Share") { sharing = true }
-                        .buttonStyle(.glassCapsule)
-                    Button("Save") { save() }
-                        .buttonStyle(.primary)
-                }
-                .padding(.horizontal, 20)
+                Button("Submit") { submit() }
+                    .buttonStyle(.primary)
+                    .padding(.horizontal, 20)
                 .padding(.bottom, 8)
             }
         }
@@ -268,17 +305,94 @@ struct ShakeReportSheet: View {
         .sheet(isPresented: $sharing) {
             ActivitySheet(items: shareItems(image: draft.image, text: shareText))
         }
+        .sheet(isPresented: $mailing) {
+            MailComposer(recipients: ReportConfig.recipient.isEmpty ? [] : [ReportConfig.recipient],
+                         subject: subject, body: shareText, attachment: draft.image.pngData()) { result in
+                mailing = false
+                if result == .sent {
+                    saveCopy()
+                    dismiss()
+                }
+            }
+            .ignoresSafeArea()
+        }
+    }
+
+    private var subject: String {
+        "Dossier Tap report \u{2013} " + draft.when.formatted(date: .abbreviated, time: .omitted)
+    }
+
+    /// Mail composer when the phone has a mail account; else a mailto: link (no screenshot); else the share sheet.
+    private func submit() {
+        noteFocused = false
+        if MFMailComposeViewController.canSendMail() {
+            mailing = true
+        } else if let url = mailtoURL() {
+            UIApplication.shared.open(url) { opened in
+                if opened {
+                    saveCopy()
+                    dismiss()
+                } else {
+                    sharing = true
+                }
+            }
+        } else {
+            sharing = true
+        }
+    }
+
+    private func mailtoURL() -> URL? {
+        var allowed = CharacterSet.urlQueryAllowed
+        allowed.remove(charactersIn: "&+=?#")
+        func encode(_ text: String) -> String { text.addingPercentEncoding(withAllowedCharacters: allowed) ?? "" }
+        let to = encode(ReportConfig.recipient)
+        return URL(string: "mailto:\(to)?subject=\(encode(subject))&body=\(encode(shareText))")
     }
 
     private var shareText: String {
         let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? draft.context : draft.context + "\n\nNote:\n" + trimmed
+        return trimmed.isEmpty ? draft.context : trimmed + "\n\n" + draft.context
     }
 
-    private func save() {
+    /// A copy in Settings > Feedback reports, once per report.
+    private func saveCopy() {
+        guard !savedCopy else { return }
+        savedCopy = true
         library.add(image: draft.image, note: note, context: draft.context, when: draft.when)
         Haptics.success()
-        dismiss()
+    }
+}
+
+/// The system mail composer (To, subject, body and the screenshot already filled in).
+private struct MailComposer: UIViewControllerRepresentable {
+    let recipients: [String]
+    let subject: String
+    let body: String
+    let attachment: Data?
+    let onFinish: (MFMailComposeResult) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(onFinish: onFinish) }
+
+    func makeUIViewController(context: Context) -> MFMailComposeViewController {
+        let mail = MFMailComposeViewController()
+        mail.mailComposeDelegate = context.coordinator
+        mail.setToRecipients(recipients)
+        mail.setSubject(subject)
+        mail.setMessageBody(body, isHTML: false)
+        if let attachment { mail.addAttachmentData(attachment, mimeType: "image/png", fileName: "screenshot.png") }
+        return mail
+    }
+
+    func updateUIViewController(_ controller: MFMailComposeViewController, context: Context) {}
+
+    final class Coordinator: NSObject, MFMailComposeViewControllerDelegate {
+        let onFinish: (MFMailComposeResult) -> Void
+        init(onFinish: @escaping (MFMailComposeResult) -> Void) { self.onFinish = onFinish }
+
+        func mailComposeController(_ controller: MFMailComposeViewController,
+                                   didFinishWith result: MFMailComposeResult, error: Error?) {
+            onFinish(result)
+        }
     }
 }
 

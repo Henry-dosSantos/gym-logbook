@@ -48,6 +48,8 @@ struct Prefs: Codable, Equatable {
     var hideWarmups = true
     /// Shake the phone to capture the screen and write a report. On unless turned off.
     var shakeToReport = true
+    /// The schedule the user chose (rotation or weekly). Nil until they touch it: the one guessed from the log is used.
+    var schedule: Schedule?
 
     init() {}
 
@@ -80,12 +82,13 @@ struct Prefs: Codable, Equatable {
         workoutOrderDate = try c.decodeIfPresent(String.self, forKey: .workoutOrderDate) ?? ""
         hideWarmups = try c.decodeIfPresent(Bool.self, forKey: .hideWarmups) ?? true
         shakeToReport = try c.decodeIfPresent(Bool.self, forKey: .shakeToReport) ?? true
+        schedule = try c.decodeIfPresent(Schedule.self, forKey: .schedule)
     }
 
     private enum CodingKeys: String, CodingKey {
         case finished, units, effort, lightPromptDismissed, sportName, sportDays, sportEffort, apartmentDate, apartmentUnavailable
         case split, customSplit, restTimer, restSeconds, restNotify, onboarded, hiddenExercises, appearance, tutorialSeen
-        case workoutOrder, workoutOrderDate, hideWarmups, shakeToReport
+        case workoutOrder, workoutOrderDate, hideWarmups, shakeToReport, schedule
     }
 
     private enum LegacyKeys: String, CodingKey {
@@ -121,6 +124,10 @@ final class AppModel: ObservableObject {
     @Published private(set) var todayEffort: Effort = .full
     @Published private(set) var apartment = false
     @Published private(set) var note: String?
+    /// The schedule worked out from the log; used until the user picks one.
+    @Published private(set) var inferredSchedule = Schedule()
+    /// Today is a rest day (planned, or the schedule says so) and no workout has been started.
+    @Published private(set) var todayRest = false
 
     /// The exercise on screen, and the set the buttons are building.
     @Published private(set) var current: String?
@@ -314,7 +321,8 @@ final class AppModel: ObservableObject {
             return items
         }
         let now = self.now
-        let names = upNext(doc, settings, now, dayKey: day.key, apartment: apartment, unavailable: unavailable, limit: 50)
+        // The 3-4 exercises this day usually has, not every exercise ever done on it.
+        let names = usualExercises(doc, settings, now, dayKey: day.key, apartment: apartment, unavailable: unavailable)
             .map(properName)
         // Only the rows Home shows get a set; the rest are just counted.
         let items = names.enumerated().map { i, name in
@@ -424,6 +432,17 @@ final class AppModel: ObservableObject {
     func setSportEffort(_ new: Effort) {
         setPrefs { $0.sportEffort = new }
         rerunStartingEffort()
+    }
+
+    /// The schedule in force: the one the user chose, else the one guessed from the log.
+    var schedule: Schedule { prefs.schedule ?? inferredSchedule }
+
+    /// Saves the user's choice of schedule; from then on it is theirs, not a guess.
+    func setSchedule(_ new: Schedule) {
+        var chosen = new
+        chosen.guessed = false
+        setPrefs { $0.schedule = chosen }
+        refreshAll()
     }
 
     func setSplit(_ new: SplitPreset) {
@@ -897,7 +916,21 @@ final class AppModel: ObservableObject {
         apartment = tags?.apartment ?? (prefs.apartmentDate == today.date)
         note = workoutNote(doc, now)
         choices = dayChoices(doc, split: splitDays)
-        if !today.started, let planned = todayPlan { choices = planFirst(choices, planned) }
+        inferredSchedule = inferSchedule(doc, settings, now)
+        let scheduled = today.started ? nil : suggestedDayTypes(through: todayDate)[todayDate]
+        if today.started {
+            todayRest = false
+        } else if let plan = PlanStore.shared.plan(on: todayDate) {
+            todayRest = plan.isRest
+        } else {
+            todayRest = scheduled.map { isRestDay($0) } ?? false
+        }
+        if !today.started, let planned = todayPlan {
+            choices = planFirst(choices, planned)
+        } else if !today.started, !todayRest, PlanStore.shared.plan(on: todayDate) == nil, let name = scheduled {
+            // No plan for today: the schedule's day type for today comes first.
+            choices = planFirst(choices, PlannedWorkout(date: todayDate, dayName: name, exercises: []))
+        }
         refreshNext(now)
     }
 

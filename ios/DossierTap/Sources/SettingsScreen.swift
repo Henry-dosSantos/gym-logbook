@@ -37,6 +37,7 @@ struct SettingsScreen: View {
                     appearanceCard
                     sportCard
                     splitCard
+                    scheduleCard
                     restCard
                     warmupCard
                     feedbackCard
@@ -201,6 +202,75 @@ extension SettingsScreen {
         }
     }
 
+    /// Rotation (a rest day after every N workout days) or Weekly (a day type or Rest for each weekday).
+    @ViewBuilder
+    fileprivate var scheduleCard: some View {
+        let schedule = model.schedule
+        SettingsCard(title: "Schedule",
+                     explain: (schedule.guessed ? "Set from your history; change anytime. " : "")
+                        + "Rotation rests after a number of workout days in a row. Weekly gives each weekday its own day or Rest. A day you plan yourself always wins.") {
+            ChoiceBar(options: [("Rotation", Schedule.Mode.rotation), ("Weekly", Schedule.Mode.weekly)],
+                      selection: Binding(
+                        get: { schedule.mode },
+                        set: { mode in
+                            var next = schedule
+                            next.mode = mode
+                            // First time on Weekly: start from what each weekday usually was lately.
+                            if mode == .weekly, next.weekly.allSatisfy({ isRestDay($0) }) {
+                                next.weekly = weeklyGuess(model.doc, model.now)
+                            }
+                            withAnimation(Theme.spring) { model.setSchedule(next) }
+                        }))
+            if schedule.mode == .rotation {
+                Stepper(value: Binding(
+                    get: { schedule.restEvery },
+                    set: { n in
+                        var next = schedule
+                        next.restEvery = n
+                        model.setSchedule(next)
+                    }), in: 1...7) {
+                    Text("Rest after every \(schedule.restEvery) workout \(schedule.restEvery == 1 ? "day" : "days")")
+                        .font(.body.weight(.semibold))
+                }
+            } else {
+                let weekdays = Calendar.current.weekdaySymbols
+                ForEach(0..<7, id: \.self) { i in
+                    HStack {
+                        Text(weekdays[i]).font(.body.weight(.semibold))
+                        Spacer(minLength: 8)
+                        Menu {
+                            ForEach(scheduleDayOptions(including: schedule.weekly[i]), id: \.self) { name in
+                                Button(name) {
+                                    var next = schedule
+                                    next.weekly[i] = name
+                                    model.setSchedule(next)
+                                }
+                            }
+                        } label: {
+                            HStack(spacing: 4) {
+                                Text(schedule.weekly[i])
+                                Image(systemName: "chevron.up.chevron.down").font(.caption.weight(.bold))
+                            }
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(Theme.text)
+                            .frame(minHeight: Theme.tap)
+                            .contentShape(Rectangle())
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// The day types a weekday can be set to: the ones in use, Push, Pull and Legs, then Rest.
+    private func scheduleDayOptions(including current: String) -> [String] {
+        var names: [String] = []
+        for name in model.choices.map(\.name) + ["Push", "Pull", "Legs", current] where !isRestDay(name) {
+            if !names.contains(where: { normalizeDay($0).key == normalizeDay(name).key }) { names.append(name) }
+        }
+        return names + [restDayName]
+    }
+
     @ViewBuilder
     fileprivate var splitCard: some View {
         SettingsCard(title: "Split",
@@ -347,7 +417,7 @@ extension SettingsScreen {
 
     fileprivate var feedbackCard: some View {
         SettingsCard(title: "Feedback",
-                     explain: "Shake the phone to capture this screen and write a note. Reports stay on this phone.") {
+                     explain: "Shake the phone to capture this screen and write a note. A report stays on this phone unless you tap Submit.") {
             Toggle("Shake to report", isOn: Binding(
                 get: { model.prefs.shakeToReport },
                 set: { model.setShakeToReport($0) }
@@ -359,7 +429,7 @@ extension SettingsScreen {
                     .environmentObject(model)
             } label: {
                 SettingsRowLabel(title: "Feedback reports", systemImage: "bubble.left",
-                                 detail: "Reports you saved. Open one to read it, share it, or delete it.")
+                                 detail: "Copies of reports you sent. Open one to read it, share it, or delete it.")
             }
             .buttonStyle(.plain)
         }

@@ -269,6 +269,21 @@ public func progressList(_ doc: Doc, _ settings: Settings, _ now: Date,
     }
 }
 
+/// The exercises used recently, for the top of the Progress list: those done in the last `days` days or in the last
+/// `sessions` workouts (whichever reaches further back, so a break never empties the list), most recently done
+/// first. Spelling variants are one exercise, as in `progressList` (same keys, same aliases).
+public func recentProgress(_ list: [ExerciseProgress], _ doc: Doc, _ settings: Settings, _ now: Date,
+                           days: Int = 30, sessions: Int = 12, calendar: Calendar = .current) -> [ExerciseProgress] {
+    var keys = Set<String>()
+    for e in doc.entries.filter({ !countingLines($0).isEmpty }).suffix(sessions) {
+        for l in countingLines(e) { keys.insert(exerciseKey(l.name!, settings.aliases)) }
+    }
+    let cutoff = calendar.date(byAdding: .day, value: -days, to: calendar.startOfDay(for: now)) ?? .distantPast
+    return list
+        .filter { keys.contains($0.key) || ($0.lastDate ?? .distantPast) >= cutoff }
+        .stableSorted { ($0.lastDate ?? .distantPast) > ($1.lastDate ?? .distantPast) }
+}
+
 public struct RecentSession: Equatable, Sendable {
     /// "Nov 17".
     public let dayLabel: String

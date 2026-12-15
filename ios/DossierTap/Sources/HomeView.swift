@@ -10,7 +10,8 @@ struct HomeView: View {
     @State private var namingSession = false
     @State private var sessionName = ""
     @State private var showSettings = false
-    @State private var importing = false
+    /// Train anyway was tapped on a rest day.
+    @State private var trainAnyway = false
     @EnvironmentObject private var route: AppRoute
     @Environment(\.horizontalSizeClass) private var hSize
     @Environment(\.verticalSizeClass) private var vSize
@@ -23,42 +24,25 @@ struct HomeView: View {
             .task { await CloudSync.shared.attach(model) }
     }
 
+    /// One screen, no scrolling. Top to bottom: Today, then the day and its Start button (the point of the screen),
+    /// the other days, and low down the small things: Recent, Effort and Settings. On a small phone everything
+    /// tightens a little; a landscape phone has no room and scrolls.
     @ViewBuilder
     private var content: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Theme.section) {
-                homeHeader
-                if !model.today.started {
-                    DaySelector(selectedKey: model.selectedChoice?.key ?? "", naming: $naming, margin: 0)
-                }
-                todayCard
-                if !model.today.started {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Effort")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                        OptionsGroup()
-                    }
-                }
-                recentStrip
-                homeLinks
+        GeometryReader { geo in
+            let height = geo.size.height
+            let tight = height < 640
+            if height < 440 {
+                ScrollView { stack(tight: true, minHeight: 0) }
+            } else {
+                stack(tight: tight, minHeight: height)
             }
-            .padding(.horizontal, screen.margin)
-            .padding(.top, 12)
-            .padding(.bottom, Theme.section)
-            .frame(maxWidth: screen.columns ? 640 : .infinity, alignment: .leading)
-            .frame(maxWidth: .infinity)
         }
         .background(Theme.background)
-        // Finished: "Completed" across the top, so the summary never looks like just another screen.
-        .navigationTitle("Today")
-        .navigationBarTitleDisplayMode(.inline)
+        // No navigation title: the large "Today" in the content is the only one.
+        .toolbar(.hidden, for: .navigationBar)
         .sheet(isPresented: $showSettings) {
             SettingsScreen()
-                .environmentObject(model)
-        }
-        .sheet(isPresented: $importing) {
-            ImportFlow(onCancel: { importing = false }, onImported: { importing = false })
                 .environmentObject(model)
         }
         .sensoryFeedback(.impact(weight: .light), trigger: showSettings) { _, new in new }
@@ -92,69 +76,150 @@ struct HomeView: View {
     // MARK: Homepage
 
     private var homeHeader: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 2) {
             Text("Today")
                 .font(.largeTitle.bold())
                 .fontDesign(.rounded)
             Text(model.now.formatted(.dateTime.weekday(.wide).month(.wide).day()))
-                .font(.title3.weight(.semibold))
+                .font(.headline)
                 .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.top, 8)
+        .padding(.top, 4)
     }
 
+    private func stack(tight: Bool, minHeight: CGFloat) -> some View {
+        let resting = model.todayRest && !model.today.started && !trainAnyway
+        return VStack(alignment: .leading, spacing: 0) {
+            homeHeader
+                .padding(.bottom, tight ? 6 : 12)
+            hero(tight: tight, resting: resting)
+            if !model.today.started && !resting {
+                DaySelector(selectedKey: model.selectedChoice?.key ?? "", naming: $naming, margin: 0)
+                    .padding(.top, tight ? 8 : 14)
+            }
+            Spacer(minLength: tight ? 10 : 16)
+            recentRow(tight: tight)
+            if !model.today.started && !resting {
+                effortRow
+                    .padding(.top, tight ? 8 : 14)
+            }
+            homeLinks
+                .padding(.top, tight ? 2 : 6)
+        }
+        .padding(.horizontal, screen.margin)
+        .padding(.top, tight ? 4 : 8)
+        .padding(.bottom, tight ? 4 : 8)
+        .frame(maxWidth: screen.columns ? 640 : .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: minHeight, maxHeight: minHeight == 0 ? nil : minHeight, alignment: .top)
+    }
+
+    /// The day and its Start button: the biggest thing on the screen. A rest day says so, with a quiet way to train
+    /// anyway.
     @ViewBuilder
-    private var todayCard: some View {
+    private func hero(tight: Bool, resting: Bool) -> some View {
         let name = model.today.started ? (model.today.day ?? "Workout") : (model.selectedChoice?.name ?? "Workout")
         let count = model.today.started ? model.today.exercises.count : (model.selectedChoice.map { model.plan(for: $0).count } ?? 0)
         let detail: String = {
-            if model.workoutFinished { return "Done · \(count == 1 ? "1 exercise" : "\(count) exercises")" }
+            if model.workoutFinished { return "Done \u{00B7} \(count == 1 ? "1 exercise" : "\(count) exercises")" }
             if model.today.started { return count == 1 ? "1 exercise logged" : "\(count) exercises logged" }
             return count == 1 ? "1 exercise" : "\(count) exercises"
         }()
-        VStack(alignment: .leading, spacing: Theme.group) {
-            Text(name)
-                .font(.title.bold())
-                .fontDesign(.rounded)
-            Text(detail)
-                .font(.body.weight(.semibold))
-                .foregroundStyle(.secondary)
-            bottomAction
+        VStack(alignment: .leading, spacing: tight ? 4 : 8) {
+            if resting {
+                Text("Rest day")
+                    .font(.system(size: tight ? 44 : 56, weight: .bold, design: .rounded))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
+                Text(nextTrainingLine)
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                Button("Train anyway") { withAnimation(Theme.spring) { trainAnyway = true } }
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .buttonStyle(.plain)
+                    .frame(minHeight: Theme.tap)
+                    .padding(.top, tight ? 0 : 6)
+            } else {
+                Text(name)
+                    .font(.system(size: tight ? 44 : 60, weight: .bold, design: .rounded))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
+                Text(detail)
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                bottomAction
+                    .padding(.top, tight ? 6 : 12)
+            }
         }
-        .padding(20)
+        .padding(tight ? 16 : 22)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.tile, in: Theme.squircle)
+        .background(Theme.tile, in: Theme.squircleLarge)
     }
 
-    private var recentStrip: some View {
+    /// "Back at it tomorrow: Pull": the next day on the schedule that is not a rest day.
+    private var nextTrainingLine: String {
+        let today = model.todayDate
+        let upcoming = model.suggestedDayTypes(through: today.adding(days: 8))
+        for offset in 1...8 {
+            let day = today.adding(days: offset)
+            if let name = upcoming[day], !isRestDay(name) {
+                let when = offset == 1 ? "tomorrow" : day.date().formatted(.dateTime.weekday(.wide))
+                return "Back at it \(when): \(name)"
+            }
+        }
+        return "Take it easy today"
+    }
+
+    /// A slim row, low on the screen: the last three workouts, each a tap away from its page in History.
+    private func recentRow(tight: Bool) -> some View {
         let days = Array(workoutDays(model.doc, model.settings, model.now).suffix(3).reversed())
-        return VStack(alignment: .leading, spacing: Theme.group) {
+        return VStack(alignment: .leading, spacing: 6) {
             Text("Recent")
-                .font(.headline)
+                .font(.footnote.weight(.bold))
+                .textCase(.uppercase)
             if days.isEmpty {
                 Text("Nothing logged yet.")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.secondary)
             } else {
-                ForEach(days, id: \.entry) { day in
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(day.dayName ?? "Workout")
-                                .font(.body.weight(.semibold))
-                            Text("\(monthDay(day)) · \(day.exercises.count == 1 ? "1 exercise" : "\(day.exercises.count) exercises")")
-                                .font(.footnote.weight(.semibold))
-                                .foregroundStyle(.secondary)
+                HStack(spacing: 8) {
+                    ForEach(days, id: \.entry) { day in
+                        // Tap a workout to open it in History: every exercise and set, with fixes and Add exercise.
+                        Button {
+                            route.historyDay = day.date
+                            route.tab = .history
+                        } label: {
+                            Text("\(day.dayName ?? "Workout") \(monthDay(day))")
+                                .font(.subheadline.weight(.semibold))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.7)
+                                .padding(.horizontal, 8)
+                                .frame(maxWidth: .infinity, minHeight: Theme.tap)
+                                .background(Theme.tile, in: Capsule())
+                                .contentShape(Capsule())
                         }
-                        Spacer(minLength: 8)
+                        .buttonStyle(.fluid)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("\(day.dayName ?? "Workout"), \(monthDay(day)), \(day.exercises.count == 1 ? "1 exercise" : "\(day.exercises.count) exercises")")
+                        .accessibilityAddTraits(.isButton)
+                        .accessibilityHint("Opens this workout in History")
                     }
-                    .frame(minHeight: 44)
                 }
             }
         }
-        .padding(20)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.tile, in: Theme.squircle)
+    }
+
+    /// Effort: small and low, since it is rarely changed.
+    private var effortRow: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Effort")
+                .font(.footnote.weight(.bold))
+                .textCase(.uppercase)
+            OptionsGroup()
+        }
     }
 
     private func monthDay(_ day: WorkoutDay) -> String {
@@ -162,16 +227,11 @@ struct HomeView: View {
     }
 
     private var homeLinks: some View {
-        HStack(spacing: Theme.section) {
-            Button("History") { route.tab = .history }
-            Button("Settings") { showSettings = true }
-            Button("Import") { importing = true }
-        }
-        .font(.subheadline.weight(.semibold))
-        .foregroundStyle(.secondary)
-        .buttonStyle(.plain)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.bottom, 8)
+        Button("Settings") { showSettings = true }
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .buttonStyle(.plain)
+            .frame(maxWidth: .infinity, minHeight: Theme.tap, alignment: .leading)
     }
 
     /// The one dominant element: Start (or, after Finish, a quiet Keep going). Unpadded; the caller places it.

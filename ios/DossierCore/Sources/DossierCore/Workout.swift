@@ -442,6 +442,47 @@ public func upNext(_ doc: Doc, _ settings: Settings, _ now: Date, current: Strin
     return Array(out.prefix(limit))
 }
 
+/// How many exercises a session of this day type usually has: the middle value of its last five sessions before
+/// today (never fewer than 3, never more than 8). 4 when the day was never done. Home plans this many exercises, not
+/// every exercise that was ever done on the day.
+public func typicalSessionSize(_ doc: Doc, _ now: Date, dayKey: String, calendar: Calendar = .current) -> Int {
+    let before = beforeIndex(doc, now, calendar)
+    let sizes = doc.entries.prefix(before)
+        .filter { $0.dayKey == dayKey }
+        .map { countingLines($0).count }
+        .filter { $0 > 0 }
+        .suffix(5)
+        .sorted()
+    guard !sizes.isEmpty else { return 4 }
+    return min(8, max(3, sizes[sizes.count / 2]))
+}
+
+/// The exercises Home plans for a day type: as many as a session of it usually has (`typicalSessionSize`), the ones
+/// done most often in its last 12 sessions (ties: the order of `upNext`, so the last session's own order wins),
+/// shown in `upNext`'s order. Everything else `upNext` would offer (rarely done variants, exercises borrowed from
+/// other day names) stays available as Up next during the workout and in the exercise picker.
+public func usualExercises(_ doc: Doc, _ settings: Settings, _ now: Date, dayKey: String, apartment: Bool = false,
+                           unavailable: Set<String> = [], calendar: Calendar = .current) -> [String] {
+    let size = typicalSessionSize(doc, now, dayKey: dayKey, calendar: calendar)
+    let ordered = upNext(doc, settings, now, dayKey: dayKey, apartment: apartment, unavailable: unavailable,
+                         limit: 50, calendar: calendar)
+    let aliases = settings.aliases
+    var count: [String: Int] = [:]
+    for e in doc.entries.prefix(beforeIndex(doc, now, calendar)).filter({ $0.dayKey == dayKey }).suffix(12) {
+        var seen = Set<String>()
+        for l in countingLines(e) {
+            let k = exerciseKey(l.name!, aliases)
+            if seen.insert(k).inserted { count[k, default: 0] += 1 }
+        }
+    }
+    func times(_ name: String) -> Int { count[exerciseKey(name, aliases)] ?? 0 }
+    let ranked = ordered.enumerated().sorted { a, b in
+        let (x, y) = (times(a.element), times(b.element))
+        return x != y ? x > y : a.offset < b.offset
+    }
+    return ranked.prefix(size).sorted { $0.offset < $1.offset }.map(\.element)
+}
+
 /// Exercises done in apartment sessions, most sessions first (ties: most recent first), as last spelled. For
 /// choosing which exercises the apartment gym cannot do.
 public func apartmentExercises(_ doc: Doc, _ settings: Settings) -> [String] {

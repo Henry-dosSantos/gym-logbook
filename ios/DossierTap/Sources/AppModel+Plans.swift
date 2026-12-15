@@ -56,7 +56,8 @@ extension AppModel {
         refreshAll()
     }
 
-    /// The day types the log's rhythm suggests, from today (tomorrow once today is trained) through `through`.
+    /// The day types the schedule suggests, with "Rest" on rest days, from today (tomorrow once today is trained)
+    /// through `through`. Days with a plan are left out: the plan wins, and moves the rotation on.
     func suggestedDayTypes(through: DayDate) -> [DayDate: String] {
         let split: [String]? = {
             switch prefs.split {
@@ -65,8 +66,33 @@ extension AppModel {
             default: return prefs.split.days
             }
         }()
-        guard let pattern = trainingPattern(doc, settings, now, split: split) else { return [:] }
-        return suggestedDays(pattern, through: through)
+        let planned = PlanStore.shared.plans.mapValues(\.dayName)
+        return scheduleSuggestions(schedule, doc, settings, now, split: split, planned: planned, through: through)
+    }
+
+    /// The nudge for an exercise: what the last session reached and the next small step (see `progressionHint`).
+    func progressionHint(_ name: String) -> ProgressionHint? {
+        DossierCore.progressionHint(doc, settings, name, now, units: prefs.units)
+    }
+
+    func repRange(_ name: String) -> ClosedRange<Int> { DossierCore.repRange(settings, name) }
+
+    func setRepRange(_ name: String, _ range: ClosedRange<Int>) {
+        updateSettings(settingRepRange(settings, name, range))
+    }
+
+    /// "Push day, based on Dec 14": a suggested day and the session it comes from; just "Push day" when the day type
+    /// was never done.
+    func suggestionLabel(_ dayName: String) -> String {
+        let name = dayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let label = name.lowercased().hasSuffix("day") ? name : "\(name) day"
+        guard let basis = suggestionBasis(name) else { return label }
+        return "\(label), based on \(basis.date().formatted(.dateTime.month(.abbreviated).day()))"
+    }
+
+    /// The date of the session a suggested `dayName` day is based on.
+    func suggestionBasis(_ dayName: String) -> DayDate? {
+        DossierCore.suggestionBasis(doc, dayName: dayName, now)
     }
 
     /// A full workout of `dayName` for `day`: the exercises, sets and weights the workout screen would offer now.

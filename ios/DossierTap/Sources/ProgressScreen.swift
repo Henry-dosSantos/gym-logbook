@@ -54,13 +54,17 @@ struct ProgressScreen: View {
     /// At most one body filter (Upper, Lower or a part) and one equipment filter.
     @State private var bodyFilter: ProgressFilter?
     @State private var gearFilter: ProgressFilter?
+    /// "See all exercises" was tapped: the all-time list instead of the recently used ones.
+    @State private var showAll = false
 
     private var screen: ScreenSize { ScreenSize(horizontal: hSize, vertical: vSize) }
 
     var body: some View {
         let since = Calendar.current.date(byAdding: .month, value: -3, to: model.now) ?? model.now
         let all = progressList(model.doc, model.settings, model.now)
-        let items = filtered(all)
+        // Recently used by default; a search always looks through every exercise.
+        let pool = recentMode ? recentProgress(all, model.doc, model.settings, model.now) : all
+        let items = filtered(pool)
         let sinceName = since.formatted(.dateTime.month(.abbreviated))
         if screen.wide {
             split(all, items, since: since, sinceName: sinceName)
@@ -70,6 +74,30 @@ struct ProgressScreen: View {
     }
 
     // MARK: Filtering
+
+    /// Showing only the exercises used lately: until "See all exercises" is tapped, and never while searching.
+    private var recentMode: Bool {
+        !showAll && query.trimmingCharacters(in: .whitespaces).isEmpty
+    }
+
+    private func modeRow(_ title: String, systemImage: String, showAll value: Bool) -> some View {
+        Button {
+            withAnimation(reduceMotion ? nil : Theme.snappy) { showAll = value }
+        } label: {
+            HStack {
+                Text(title).font(.body.weight(.semibold))
+                Spacer(minLength: 8)
+                Image(systemName: systemImage)
+                    .font(.footnote.weight(.bold))
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, 20)
+            .frame(maxWidth: .infinity, minHeight: Theme.tap, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.fluid)
+        .background(Theme.tile, in: Theme.squircle)
+    }
 
     private var filtering: Bool {
         bodyFilter != nil || gearFilter != nil || !query.trimmingCharacters(in: .whitespaces).isEmpty
@@ -169,9 +197,27 @@ struct ProgressScreen: View {
                             .padding(.horizontal, screen.margin)
                     } else {
                         filterBar(all)
+                        if showAll && query.trimmingCharacters(in: .whitespaces).isEmpty {
+                            modeRow("Show recent only", systemImage: "chevron.up", showAll: false)
+                                .padding(.horizontal, screen.margin)
+                        }
                         Group {
                             if items.isEmpty {
-                                emptyTile("No exercises match")
+                                VStack(alignment: .leading, spacing: 8) {
+                                    emptyTile(recentMode ? "No recent exercises match" : "No exercises match")
+                                    if recentMode {
+                                        modeRow("See all exercises", systemImage: "chevron.right", showAll: true)
+                                    }
+                                }
+                            } else if recentMode {
+                                VStack(alignment: .leading, spacing: 8) {
+                                    Text("Recently used")
+                                        .font(.title3.bold())
+                                        .padding(.leading, 4)
+                                    tile(items, since: since, sinceName: sinceName)
+                                    modeRow("See all exercises (\(all.count))", systemImage: "chevron.right", showAll: true)
+                                        .padding(.top, 8)
+                                }
                             } else if filtering {
                                 tile(items, since: since, sinceName: sinceName)
                             } else {
@@ -234,13 +280,33 @@ struct ProgressScreen: View {
                         .listRowInsets(EdgeInsets())
                         .listRowBackground(Color.clear)
                 }
-                if filtering {
+                if recentMode {
+                    Section("Recently used") {
+                        ForEach(items, id: \.key) { item in
+                            row(item, since: since, sinceName: sinceName)
+                                .tag(item.key)
+                                .listRowInsets(EdgeInsets())
+                        }
+                    }
+                    Section {
+                        Button("See all exercises (\(all.count))") {
+                            withAnimation(reduceMotion ? nil : Theme.snappy) { showAll = true }
+                        }
+                        .font(.body.weight(.semibold))
+                    }
+                } else if filtering {
                     ForEach(items, id: \.key) { item in
                         row(item, since: since, sinceName: sinceName)
                             .tag(item.key)
                             .listRowInsets(EdgeInsets())
                     }
                 } else {
+                    if showAll {
+                        Button("Show recent only") {
+                            withAnimation(reduceMotion ? nil : Theme.snappy) { showAll = false }
+                        }
+                        .font(.body.weight(.semibold))
+                    }
                     ForEach(sections(items)) { section in
                         Section(section.part.title) {
                             ForEach(section.items, id: \.key) { item in
