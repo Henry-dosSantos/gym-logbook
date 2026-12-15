@@ -8,6 +8,8 @@ Sources: Apple’s Human Interface Guidelines (Live Activities, updated October 
 
 The workout screen already has the weight and the reps filled in. Log set is the action. Finish is always there. The tutorial teaches that path and nothing else: the plan, the filled-in set, − and +, Log set and the rest, the next exercise, Finish, the summary.
 
+Today's other exercises are one line ("5 exercises · 2 done") until they are opened. The exercise on screen is already the header, so the list does not repeat it as another tile. Opened rows are a single line each, at least 44 pt, and they grow with Dynamic Type.
+
 ## 2. A glance is the rest
 
 Between sets the phone is in a pocket or in another app. The Live Activity shows three things: which exercise, what to load next, and how long is left. The countdown is the hero. The exercise and the load sit under it. There are no buttons on the activity. Logging the next set happens in the app, on Log set.

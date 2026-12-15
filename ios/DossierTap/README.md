@@ -78,8 +78,8 @@ card and a glass "Keep going".
   yours logs under yours. Rename the exercise on screen from its card, or any of yours with a long press
   (`renameExercise` rewrites the log; its settings, goal and apartment flag follow; renaming onto another exercise
   joins the two).
-- **Today list.** Every exercise of the workout in order, the one on screen solid white (also one just picked, as
-  "Now"). Tap another to go back to it; hold one for Note or Delete.
+- **Today list.** One line under the sets ("5 exercises · 2 done") until it is opened. Opened, each exercise is
+  a single line (name and set count, or Now). Tap another to go back to it; hold one for Note or Delete.
 - **Delete an exercise.** The trash circle beside the exercise name, or Delete on a Today row, or (after Finish) hold a
   row on the Completed card for its trash button. Each asks first on the app's own sheet ("Delete Bench?", Yes,
   delete / Cancel) and removes every set and note of it from today (`deleteExercise`).

@@ -19,6 +19,8 @@ struct WorkoutView: View {
     @State private var showSettings = false
     /// The warm-ups under the exercise's sets: hidden until expanded.
     @State private var showWarmups = false
+    /// Today's other exercises: one summary line until opened.
+    @State private var showTodayList = false
     /// A warm-up set tapped, waiting for the delete confirm.
     @State private var deletingWarmup: Int?
     /// Finish was tapped while the exercise on screen is part-way through: asked once before finishing.
@@ -679,49 +681,87 @@ struct WorkoutView: View {
         }
     }
 
-    /// Every exercise of today in the order done, the one on screen highlighted (solid, like a selected choice),
-    /// including one just picked with no sets yet. Tap another to go back to it; hold one for Note and Delete.
+    /// Today's exercises, out of the way: one line ("5 exercises · 2 done") until it is opened. The exercise
+    /// on screen is already the header, so the rows are a slim list, not a second set of tiles.
     @ViewBuilder
     private var doneToday: some View {
         let rows = todayRows
         if rows.count > 1 || (rows.count == 1 && !rows[0].isCurrent) {
-            VStack(alignment: .leading, spacing: Theme.group) {
-                Text("Today")
-                    .font(.headline)
-                ForEach(rows) { row in
-                    Button {
-                        guard !row.isCurrent else { return }
-                        withAnimation(Theme.spring) { model.select(row.name) }
-                    } label: {
-                        HStack(alignment: .firstTextBaseline) {
-                            Text(row.name).font(.body.weight(.semibold))
-                            Spacer()
-                            Text(row.sets == 0 ? "Now" : Format.setCount(row.sets))
-                                .font(.body)
-                                .monospacedDigit()
-                                .lineLimit(1)
-                        }
-                        .foregroundStyle(row.isCurrent ? Theme.onText : Theme.text)
-                        .padding(.horizontal, 16)
-                        .frame(minHeight: 54)
-                        .background(row.isCurrent ? Theme.text : Theme.tile, in: Theme.squircleSmall)
-                        .contentShape(Theme.squircleSmall)
+            let done = rows.filter { $0.sets > 0 }.count
+            VStack(alignment: .leading, spacing: 0) {
+                Button {
+                    withAnimation(reduceMotion ? nil : Theme.snappy) { showTodayList.toggle() }
+                } label: {
+                    HStack(spacing: 8) {
+                        Text(todaySummary(rows.count, done))
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                        Spacer(minLength: 8)
+                        Image(systemName: "chevron.down")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .rotationEffect(.degrees(showTodayList ? 180 : 0))
+                            .accessibilityHidden(true)
                     }
-                    .buttonStyle(.fluid)
-                    .accessibilityAddTraits(row.isCurrent ? .isSelected : [])
-                    .contextMenu {
-                        if row.sets > 0 {
-                            Button(row.note == nil ? "Add note" : "Edit note", systemImage: "square.and.pencil") {
-                                noting = .exercise(row.name, row.note)
-                            }
-                        }
-                        Button("Delete", systemImage: "trash", role: .destructive) {
-                            deleting = ExerciseRef(name: row.name, sets: row.sets)
-                        }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(todaySummary(rows.count, done))
+                .accessibilityValue(showTodayList ? "Expanded" : "Collapsed")
+                .accessibilityHint("Shows today's exercises")
+                .sensoryFeedback(.selection, trigger: showTodayList)
+
+                if showTodayList {
+                    ForEach(rows) { row in
+                        todayLine(row)
                     }
                 }
             }
-            .animation(Theme.spring, value: model.current)
+            .animation(reduceMotion ? nil : Theme.snappy, value: showTodayList)
+        }
+    }
+
+    /// "5 exercises · 2 done".
+    private func todaySummary(_ count: Int, _ done: Int) -> String {
+        let exercises = count == 1 ? "1 exercise" : "\(count) exercises"
+        return "\(exercises) · \(done) done"
+    }
+
+    /// One line: the name and how many sets, or Now for the exercise on screen. Hold for Note and Delete.
+    private func todayLine(_ row: TodayRow) -> some View {
+        Button {
+            guard !row.isCurrent else { return }
+            withAnimation(reduceMotion ? nil : Theme.spring) { model.select(row.name) }
+        } label: {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(row.name)
+                    .font(.subheadline.weight(row.isCurrent ? .semibold : .regular))
+                    .lineLimit(1)
+                Spacer(minLength: 8)
+                Text(row.sets == 0 ? "Now" : Format.setCount(row.sets))
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+                    .lineLimit(1)
+            }
+            .padding(.vertical, 4)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(row.isCurrent ? .isSelected : [])
+        .contextMenu {
+            if row.sets > 0 {
+                Button(row.note == nil ? "Add note" : "Edit note", systemImage: "square.and.pencil") {
+                    noting = .exercise(row.name, row.note)
+                }
+            }
+            Button("Delete", systemImage: "trash", role: .destructive) {
+                deleting = ExerciseRef(name: row.name, sets: row.sets)
+            }
         }
     }
 
