@@ -338,6 +338,26 @@ final class AppModel: ObservableObject {
         pickCurrent()
     }
 
+    /// Another workout today, after the one already logged. The earlier session stays in the log.
+    func startSession(_ day: String) {
+        apply(DossierCore.startSession(text, day, now, effort: effort, apartment: apartment))
+        setPrefs {
+            $0.finished = nil
+            $0.workoutOrder = []
+            $0.workoutOrderDate = ""
+        }
+        atHome = false
+        pickCurrent()
+    }
+
+    /// The one line the finish screen leads with.
+    var insightHeadline: String {
+        let key = today.day?.lowercased()
+        let match = choices.first { $0.key == key || $0.name.lowercased() == key }
+        let planned = match.map { plan(for: $0).map(\.name) } ?? []
+        return workoutInsight(doc, settings, now, planned: planned).headline
+    }
+
     /// Starts the day on a chosen exercise instead of the predicted first one (a tap on a Home plan row).
     func start(_ day: String, first name: String) {
         start(day)

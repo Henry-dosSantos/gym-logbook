@@ -437,6 +437,7 @@ Convert the workout log I paste after this into Dossier's plain-text format. Out
 
 Format:
 - A session starts with a date line: month/day or month/day/year. Example: 11/21/26
+- A second workout on the same date is its own session. Mark it on the date line: 11/21/26 #2. A third is #3. The first session that day has no mark.
 - The next line is the day type, such as Push, Pull, or Legs.
 - Then one exercise per line: Name-weight-reps/weight-reps/
 - Weight is a number in lb or kg, whichever the log uses. A dumbbell pair ends in s (60s). Bodyweight omits the weight (Chin ups-8/8/). The whole stack is max (Leg press-max-10/).
@@ -466,12 +467,12 @@ public struct ImportCounts: Equatable, Sendable {
 /// Counts working sets (warm-ups are left out) and how many sessions would be added.
 public func importCounts(_ existing: String, _ incoming: String, _ now: Date, calendar: Calendar = .current) -> ImportCounts {
     let extra = parseDoc(normalizeImportedText(incoming))
-    let have = sessionDays(parseDoc(normalizeImportedText(existing)), now, calendar: calendar)
+    let have = sessionKeys(parseDoc(normalizeImportedText(existing)), now, calendar: calendar)
     let dates = entryDates(extra, now, calendar: calendar)
-    var fresh = Set<Date>()
-    for date in dates {
-        let day = calendar.startOfDay(for: date)
-        if !have.contains(day) { fresh.insert(day) }
+    var fresh = Set<SessionKey>()
+    for (entry, date) in zip(extra.entries, dates) {
+        let key = SessionKey(day: calendar.startOfDay(for: date), session: entry.session)
+        if !have.contains(key) { fresh.insert(key) }
     }
     let sets = extra.entries.reduce(0) { total, entry in
         total + entry.lines.filter(countsForHistory).reduce(0) { $0 + ($1.sets?.count ?? 0) }
@@ -480,17 +481,18 @@ public func importCounts(_ existing: String, _ incoming: String, _ now: Date, ca
                         sets: sets, newSessions: fresh.count)
 }
 
-/// Appends sessions from `incoming` whose date is not already in `existing`. A date already logged is left as it is.
+/// Appends sessions from `incoming` that are not already in `existing`. A session is the date plus its number
+/// ("11/21/26" is 1, "11/21/26 #2" is 2), so a second workout on a logged day is kept and the first is not replaced.
 public func mergeLogs(_ existing: String, _ incoming: String, _ now: Date, calendar: Calendar = .current) -> String {
     let base = normalizeImportedText(existing)
     let extraText = normalizeImportedText(incoming)
     let extra = parseDoc(extraText)
-    var seen = sessionDays(parseDoc(base), now, calendar: calendar)
+    var seen = sessionKeys(parseDoc(base), now, calendar: calendar)
     let dates = entryDates(extra, now, calendar: calendar)
     var chunks: [String] = []
     for (entry, date) in zip(extra.entries, dates) {
-        let day = calendar.startOfDay(for: date)
-        guard seen.insert(day).inserted else { continue }
+        let key = SessionKey(day: calendar.startOfDay(for: date), session: entry.session)
+        guard seen.insert(key).inserted else { continue }
         let last = entry.lines.last(where: { $0.kind != .blank }) ?? entry.dateLine
         chunks.append(extra.text.jsSlice(entry.dateLine.from, last.to))
     }
@@ -503,6 +505,16 @@ public func mergeLogs(_ existing: String, _ incoming: String, _ now: Date, calen
     return base + gap + addition + (addition.hasSuffix("\n") ? "" : "\n")
 }
 
-private func sessionDays(_ doc: Doc, _ now: Date, calendar: Calendar) -> Set<Date> {
-    Set(entryDates(doc, now, calendar: calendar).map { calendar.startOfDay(for: $0) })
+private struct SessionKey: Hashable {
+    var day: Date
+    var session: Int
+}
+
+private func sessionKeys(_ doc: Doc, _ now: Date, calendar: Calendar) -> Set<SessionKey> {
+    let dates = entryDates(doc, now, calendar: calendar)
+    var keys = Set<SessionKey>()
+    for (entry, date) in zip(doc.entries, dates) {
+        keys.insert(SessionKey(day: calendar.startOfDay(for: date), session: entry.session))
+    }
+    return keys
 }

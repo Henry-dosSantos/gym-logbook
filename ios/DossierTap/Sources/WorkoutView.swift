@@ -14,6 +14,8 @@ struct WorkoutView: View {
     @State private var editing: SetEdit?
     @State private var renaming = false
     @State private var newDay = ""
+    @State private var namingSession = false
+    @State private var sessionName = ""
     @State private var restSheet = false
     @State private var noteSheet = false
     @State private var showSettings = false
@@ -157,6 +159,17 @@ struct WorkoutView: View {
                 if !day.isEmpty { model.rename(day) }
             }
             Button("Cancel", role: .cancel) {}
+        }
+        .alert("New session", isPresented: $namingSession) {
+            TextField("Abs, Arms, Cardio\u{2026}", text: $sessionName)
+            Button("Start") {
+                let day = sessionName.trimmingCharacters(in: .whitespaces)
+                if !day.isEmpty { withAnimation(Theme.spring) { model.startSession(day) } }
+                sessionName = ""
+            }
+            Button("Cancel", role: .cancel) { sessionName = "" }
+        } message: {
+            Text("A separate workout, same day.")
         }
         .sensoryFeedback(trigger: model.today.setCount) { old, new in
             new > old ? SensoryFeedback.success : SensoryFeedback.impact(weight: .light)
@@ -412,6 +425,10 @@ struct WorkoutView: View {
         Button("Rename day", systemImage: "pencil") {
             newDay = model.today.day ?? ""
             renaming = true
+        }
+        Button("+ session") {
+            sessionName = ""
+            namingSession = true
         }
         Divider()
         Button("Settings", systemImage: "gearshape") { showSettings = true }

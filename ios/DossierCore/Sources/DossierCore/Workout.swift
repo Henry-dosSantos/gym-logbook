@@ -694,6 +694,29 @@ public func startDay(_ text: String, _ day: String, _ now: Date, effort: Effort 
     return (body.isEmpty ? "" : body + "\n\n") + date + dayLine + "\n"
 }
 
+/// Appends another workout on today's date. The first session's header is unchanged ("11/21/26"). A later one is
+/// "11/21/26 #2", then "#3", so the two stay distinct and an old log never grows a suffix it did not have.
+public func startSession(_ text: String, _ day: String, _ now: Date, effort: Effort = .full, apartment: Bool = false,
+                         calendar: Calendar = .current) -> String {
+    let doc = parseDoc(text)
+    guard let anchor = todayEntry(doc, now, calendar: calendar) else {
+        return startDay(text, day, now, effort: effort, apartment: apartment, calendar: calendar)
+    }
+    let when = calendar.date(from: DateComponents(
+        year: anchor.year ?? calendar.component(.year, from: now),
+        month: anchor.month, day: anchor.day, hour: 12
+    )) ?? now
+    let same = doc.entries.filter { $0.isOn(when, calendar) }
+    let next = (same.map(\.session).max() ?? 1) + 1
+    let year = anchor.year ?? calendar.component(.year, from: now)
+    let yy = year % 100
+    let date = "\(anchor.month)/\(anchor.day)/" + (yy < 10 ? "0\(yy)" : "\(yy)") + (next > 1 ? " #\(next)" : "")
+    let body = text.jsTrimEnd()
+    let name = day.trimmingCharacters(in: .whitespacesAndNewlines)
+    let dayLine = name.isEmpty ? "" : "\n" + name + tagText(DayTags(effort: effort, apartment: apartment))
+    return (body.isEmpty ? "" : body + "\n\n") + date + dayLine + "\n"
+}
+
 /// Logs one set of `name` in today's entry: onto the end of its line when the line ends in a slash, else on a
 /// new line at the end of the entry. Returns the text unchanged when there is no entry today.
 public func logSet(_ text: String, _ name: String, _ set: SetInput, _ settings: Settings, _ now: Date,

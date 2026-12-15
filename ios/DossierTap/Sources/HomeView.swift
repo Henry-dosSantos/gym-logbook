@@ -7,6 +7,8 @@ struct HomeView: View {
     @EnvironmentObject private var model: AppModel
     @State private var naming = false
     @State private var newDay = ""
+    @State private var namingSession = false
+    @State private var sessionName = ""
     @State private var showSettings = false
     @Environment(\.horizontalSizeClass) private var hSize
     @Environment(\.verticalSizeClass) private var vSize
@@ -67,6 +69,17 @@ struct HomeView: View {
             Button("Cancel", role: .cancel) { newDay = "" }
         } message: {
             Text("Upper, Arms, Full body\u{2026}")
+        }
+        .alert("New session", isPresented: $namingSession) {
+            TextField("Abs, Arms, Cardio\u{2026}", text: $sessionName)
+            Button("Start") {
+                let day = sessionName.trimmingCharacters(in: .whitespaces)
+                if !day.isEmpty { withAnimation(Theme.spring) { model.startSession(day) } }
+                sessionName = ""
+            }
+            Button("Cancel", role: .cancel) { sessionName = "" }
+        } message: {
+            Text("A separate workout, same day.")
         }
     }
 
@@ -139,28 +152,38 @@ struct HomeView: View {
     /// The one dominant element: Start (or, after Finish, a quiet Keep going). Unpadded; the caller places it.
     @ViewBuilder
     private var bottomAction: some View {
-        if model.today.started && !model.workoutFinished {
-            // Home in the middle of a workout: straight back to it.
-            Button {
-                withAnimation(Theme.spring) { model.atHome = false }
-            } label: {
-                Text("Back to workout")
+        VStack(spacing: 4) {
+            if model.today.started && !model.workoutFinished {
+                // Home in the middle of a workout: straight back to it.
+                Button {
+                    withAnimation(Theme.spring) { model.atHome = false }
+                } label: {
+                    Text("Back to workout")
+                }
+                .buttonStyle(.primary)
+            } else if model.today.started {
+                Button {
+                    withAnimation(Theme.spring) { model.resume() }
+                } label: {
+                    Label("Keep going", systemImage: "arrow.uturn.backward")
+                }
+                .buttonStyle(.glassSquircle)
+            } else if let selected = model.selectedChoice {
+                Button {
+                    withAnimation(Theme.spring) { model.start(selected.name) }
+                } label: {
+                    Text("Start \(selected.name)")
+                }
+                .buttonStyle(.primary)
             }
-            .buttonStyle(.primary)
-        } else if model.today.started {
-            Button {
-                withAnimation(Theme.spring) { model.resume() }
-            } label: {
-                Label("Keep going", systemImage: "arrow.uturn.backward")
+            if model.today.started {
+                Button("+ session") { namingSession = true }
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .buttonStyle(.plain)
+                    .frame(minHeight: 44)
+                    .accessibilityHint("Starts another workout today")
             }
-            .buttonStyle(.glassSquircle)
-        } else if let selected = model.selectedChoice {
-            Button {
-                withAnimation(Theme.spring) { model.start(selected.name) }
-            } label: {
-                Text("Start \(selected.name)")
-            }
-            .buttonStyle(.primary)
         }
     }
 }

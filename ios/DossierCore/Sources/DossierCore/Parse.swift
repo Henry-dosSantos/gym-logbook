@@ -40,6 +40,18 @@ private struct ParsedDate {
     let rest: String
 }
 
+/// "Push #2" is day "Push", session 2. "#2" is session 2 and no day. Anything else is session 1, unchanged.
+private func splitSessionMarker(_ rest: String) -> (rest: String, session: Int) {
+    let trimmed = rest.jsTrim()
+    guard let hash = trimmed.range(of: "#", options: .backwards) else { return (trimmed, 1) }
+    let digits = trimmed[hash.upperBound...]
+    guard !digits.isEmpty, digits.allSatisfy(\.isNumber), let n = Int(digits), n >= 1 else { return (trimmed, 1) }
+    let before = trimmed[..<hash.lowerBound]
+    if before.isEmpty { return ("", n) }
+    guard before.last?.isWhitespace == true else { return (trimmed, 1) }
+    return (String(before).jsTrim(), n)
+}
+
 private func parseDate(_ norm: String) -> ParsedDate? {
     // A date line starts (after any whitespace) with a digit; most lines do not, so skip the regex for them.
     guard let firstSignificant = norm.unicodeScalars.first(where: { !isJSSpace($0.value) }),
@@ -324,7 +336,10 @@ public func parseDoc(_ text: String) -> Doc {
             line.month = date.month
             line.day = date.day
             line.year = date.year
-            line.rest = date.rest
+            // "#2" marks a later workout on the same date. It is not a day name, and lines without it stay session 1.
+            let split = splitSessionMarker(date.rest)
+            line.rest = split.rest
+            line.session = split.session
             continue
         }
         if mightStartWithSuperset(norm), P.superset.test(norm) {

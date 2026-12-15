@@ -76,6 +76,14 @@ struct SummarySheet: View {
             .offset(y: phase >= 3 || reduceMotion ? 0 : 14)
             .animation(motion(Theme.spring), value: phase)
 
+        Text(model.insightHeadline)
+            .font(.title3.weight(.semibold))
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .opacity(phase >= 3 ? 1 : 0)
+            .offset(y: phase >= 3 || reduceMotion ? 0 : 14)
+            .animation(motion(Theme.spring), value: phase)
+
         HStack(spacing: 40) {
             Stat(value: "\(phase >= 3 ? model.today.exercises.count : 0)", label: "Exercises",
                  number: Double(phase >= 3 ? model.today.exercises.count : 0))
@@ -140,7 +148,7 @@ struct SummarySheet: View {
         let units = model.prefs.units
         let n = model.today.exercises.count
         let exerciseText = n == 1 ? "1 exercise" : "\(n) exercises"
-        var parts = ["Workout done",
+        var parts = ["Workout done", model.insightHeadline,
                      "\(model.today.day ?? "Workout"), \(exerciseText), \(Format.setCount(model.today.setCount))"]
         if let note = model.note { parts.append("Note: \(note)") }
         if !bests.isEmpty {

@@ -89,8 +89,10 @@ public final class Line {
     public internal(set) var day: Int?
     /// Date lines: the year as written (25), nil if absent.
     public internal(set) var year: Int?
-    /// Date lines: trimmed text after the date ("" if none).
+    /// Date lines: trimmed text after the date ("" if none). A session mark ("#2") is not part of this.
     public internal(set) var rest: String?
+    /// Date lines: 1 when the line has no "#2" suffix. Older logs are all session 1.
+    public internal(set) var session: Int = 1
     /// Exercise lines: display name ("" when nameless and nothing to inherit).
     public internal(set) var name: String?
     /// Exercise lines: the name came from the previous line (continuation).
@@ -129,6 +131,8 @@ public final class Entry {
 
     /// The year written on the date line as four digits ("12/2/26" is 2026), nil for the older "12/2".
     public var year: Int? { dateLine.year.map { $0 < 100 ? 2000 + $0 : $0 } }
+    /// Which workout this is on that date. 1 when the date line has no "#2".
+    public var session: Int { dateLine.session }
 
     init(index: Int, dateLine: Line, month: Int, day: Int) {
         self.index = index

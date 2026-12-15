@@ -163,6 +163,7 @@ public func readableExport(_ doc: Doc, _ settings: Settings, _ now: Date, units:
     out += "## Workouts (newest first)\n"
     for entry in doc.entries.reversed() {
         var title = "### " + long.string(from: dates[entry.index])
+        if entry.session > 1 { title += " · Session \(entry.session)" }
         if let day = entry.dayRaw { title += " · " + day }
         for word in tagWords(tagsOf(entry)) { title += " · " + word }
         out += "\n" + title + "\n"
