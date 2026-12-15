@@ -1,5 +1,7 @@
 # Dossier: App Store listing (draft)
 
+The paid-release packet is [`docs/app-store/`](../docs/app-store/README.md). Use that folder for the $2.99 submission, the privacy answers, and the screenshot procedure. This file is an earlier draft. Where the two disagree, follow `docs/app-store/`.
+
 Everything App Store Connect asks for when creating the app and its first version, ready to paste. Lengths are
 checked against Apple's limits. Edit freely: this is a starting point, not final copy.
 
@@ -9,13 +11,13 @@ checked against Apple's limits. Edit freely: this is a starting point, not final
 | --- | --- | --- |
 | Name | Dossier | 30 (fallback if taken: **Dossier: Gym Log**) |
 | Subtitle | Workout log you type | 30 (20 used) |
-| Bundle ID | set in `ios/Dossier/project.yml` (currently a placeholder) | |
+| Bundle ID | `com.henrydossantos.dossier` | |
 | SKU | dossier-ios-1 | any, private |
 | Primary category | Health & Fitness | |
 | Secondary category | Productivity (optional) | |
 | Content rights | Contains no third-party content | |
-| Age rating | 4+ (answer "None" to every question; no web access, no user-generated content shared) | |
-| Price | Free | |
+| Age rating | 4+. Full answers, including the capability checkboxes, are in `docs/app-store/metadata.md`. | |
+| Price | $2.99 (USD base price). Steps are in `docs/app-store/RELEASE_CHECKLIST.md`. | |
 
 ## URLs
 
@@ -87,7 +89,9 @@ First release.
 
 ## Screenshots
 
-6.9-inch iPhone (1320 x 2868), from the iPhone 18 Pro Max simulator, in `ios/AppStore/images/`:
+Do not upload the files below for the first release. The UI is still changing, and these PNGs have an alpha channel, which App Store Connect rejects. Sizes and the capture steps are in `docs/app-store/screenshots.md`. The required slot is the Dynamic Island medium display (1179×2556 or 1206×2622), not only the 6.9-inch set.
+
+Earlier 6.9-inch draft (1320 x 2868), from the iPhone 18 Pro Max simulator, in `ios/AppStore/images/`:
 
 1. `1-editor.png`: the log, with a suggestion after the cursor and the last sessions above the keyboard
 2. `2-dashboard.png`: every exercise with its trend
