@@ -44,6 +44,8 @@ struct Prefs: Codable, Equatable {
     /// The order you move through today's exercises, including ones deferred by a swipe. Kept for this date only.
     var workoutOrder: [String] = []
     var workoutOrderDate: String = ""
+    /// Completed warm-up sets leave the exercise screen. Off, they stay, marked with a W.
+    var hideWarmups = true
 
     init() {}
 
@@ -74,12 +76,13 @@ struct Prefs: Codable, Equatable {
         tutorialSeen = try c.decodeIfPresent(Bool.self, forKey: .tutorialSeen) ?? false
         workoutOrder = try c.decodeIfPresent([String].self, forKey: .workoutOrder) ?? []
         workoutOrderDate = try c.decodeIfPresent(String.self, forKey: .workoutOrderDate) ?? ""
+        hideWarmups = try c.decodeIfPresent(Bool.self, forKey: .hideWarmups) ?? true
     }
 
     private enum CodingKeys: String, CodingKey {
         case finished, units, effort, lightPromptDismissed, sportName, sportDays, sportEffort, apartmentDate, apartmentUnavailable
         case split, customSplit, restTimer, restSeconds, restNotify, onboarded, hiddenExercises, appearance, tutorialSeen
-        case workoutOrder, workoutOrderDate
+        case workoutOrder, workoutOrderDate, hideWarmups
     }
 
     private enum LegacyKeys: String, CodingKey {
@@ -428,7 +431,7 @@ final class AppModel: ObservableObject {
 
     func setAppearance(_ value: String) { setPrefs { $0.appearance = value } }
 
-    // Warm-ups: logged on their own "Name (warm-up)-" line, never counted, shown only when expanded.
+    // Warm-ups: their own "Name (warm-up)-" line. Left out of volume, bests, and progress. They do not start the rest timer.
 
     /// Today's warm-up sets of the exercise on screen.
     var currentWarmups: [SetInput] {
@@ -436,7 +439,8 @@ final class AppModel: ObservableObject {
         return todayWarmups(doc, settings, current, now)
     }
 
-    /// Logs the set on the buttons as a warm-up: it does not count, the buttons keep their values, no rest.
+    /// Logs the set on the buttons as a warm-up. It does not count toward volume, bests, or progress,
+    /// and it does not start the rest timer or the Lock Screen countdown.
     func logWarmup() {
         guard let current else { return }
         apply(DossierCore.logWarmup(text, current, draft, settings, now))
@@ -463,6 +467,8 @@ final class AppModel: ObservableObject {
     func setRestSeconds(_ seconds: Int) { setPrefs { $0.restSeconds = seconds } }
 
     func setRestNotify(_ on: Bool) { setPrefs { $0.restNotify = on } }
+
+    func setHideWarmups(_ on: Bool) { setPrefs { $0.hideWarmups = on } }
 
     /// "Get started": the welcome screen is done and Home opens on an empty log.
     func completeOnboarding() { setPrefs { $0.onboarded = true } }
@@ -748,6 +754,14 @@ final class AppModel: ObservableObject {
     func replaceLog(_ new: String) {
         _ = try? backups?.snapshotBefore("import", text, now)
         apply(normalizeImportedText(new))
+        setPrefs { $0.onboarded = true }
+        pickCurrent()
+    }
+
+    /// Adds sessions from a converted log whose dates are not already here.
+    func importMerged(_ incoming: String) {
+        _ = try? backups?.snapshotBefore("import", text, now)
+        apply(mergeLogs(text, incoming, now))
         setPrefs { $0.onboarded = true }
         pickCurrent()
     }

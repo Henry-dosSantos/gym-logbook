@@ -6,7 +6,7 @@ Sources: Apple’s Human Interface Guidelines (Live Activities, updated October 
 
 ## 1. A set is one tap
 
-The workout screen already has the weight and the reps filled in. Log set is the action. Finish is always there. Swipe the exercise name to move through today's workout. An exercise with no sets yet, swiped past, waits until later. The weight, the reps and Log set sit in the middle of the screen. The sets already logged sit under them.
+The workout screen already has the weight and the reps filled in. Log set is the action. Finish is always there. Swipe the exercise name to move through today's workout. An exercise with no sets yet, swiped past, waits until later. The weight, the reps and Log set sit in the middle of the screen. The sets already logged sit under them. A warm-up is a secondary Warm-up control. It is marked with a W, left out of the counts, and it does not start the rest. By default it leaves the screen once it is logged. Settings can keep it visible.
 
 Today's other exercises are one line ("5 exercises · 2 done") until they are opened. The exercise on screen is already the header, so the list does not repeat it as another tile. Opened rows are a single line each, at least 44 pt, and they grow with Dynamic Type.
 
@@ -32,13 +32,13 @@ In the app, frost is `glassEffect` inside a `GlassEffectContainer`, after layout
 
 Live Activity text is semibold or heavier. The countdown is rounded, with monospaced digits. Symbols: `timer` while resting, `dumbbell.fill` before a rest, `bell.fill` when it is time to lift.
 
-Page changes in the tutorial use the app’s spring, and Reduce Motion shows the end state. The tap ring on a tutorial control pulses only when Reduce Motion is off. Skip is a glass capsule on every page, including the last.
+Page changes in the tutorial use the app’s spring, and Reduce Motion shows the end state. The tap ring on a tutorial control pulses only when Reduce Motion is off. The logging page draws a rising line; Reduce Motion shows it finished. Skip is a glass capsule on every page, including the last.
 
 Haptics confirm: a selection tick when a page changes, the success tick when a rest ends in the app, the finish reward. They do not decorate scrolling.
 
 ## 6. Empty states say what happens next
 
-“No sets yet.” “Nothing logged yet.” “Nothing logged.” on a past day, with Add workout. “No exercises yet. Type a name above and tap Add.” A blank “Empty” or “No data” does not say what to do.
+“No sets yet.” “Nothing logged yet.” “Nothing logged.” on a past day, with Add workout. “No exercises yet. Type a name above and tap Add.” A blank log offers Get started, Import my history, and Bring a log with AI. A blank “Empty” or “No data” does not say what to do.
 
 ## Not doing
 

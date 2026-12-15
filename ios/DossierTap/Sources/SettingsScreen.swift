@@ -34,6 +34,7 @@ struct SettingsScreen: View {
                     sportCard
                     splitCard
                     restCard
+                    warmupCard
                     logCard
                     backupCard
                 }
@@ -292,6 +293,17 @@ extension SettingsScreen {
         }
     }
 
+    fileprivate var warmupCard: some View {
+        SettingsCard(title: "Warm-ups",
+                     explain: "A warm-up is saved but does not count, and it does not start the rest timer. Hide it once it is done, or leave it on the exercise.") {
+            Toggle("Hide warm-ups after completing", isOn: Binding(
+                get: { model.prefs.hideWarmups },
+                set: { model.setHideWarmups($0) }
+            ))
+            .toggleStyle(.dossier)
+        }
+    }
+
     /// Four ways in and out of the log. Copy log and Copy for AI are gone: the share sheet behind each Export already
     /// has Copy.
     fileprivate var logCard: some View {
@@ -299,7 +311,7 @@ extension SettingsScreen {
                      explain: "Everything you log is kept as plain text on this phone. Nothing is uploaded.") {
             Button { importing = true } label: {
                 SettingsRowLabel(title: "Import", systemImage: "square.and.arrow.down",
-                                 detail: "Bring in a Dossier log, or a CSV from Strong or Hevy. Replaces this log after asking.")
+                                 detail: "A Dossier log, a Strong or Hevy CSV, or a log an AI converted. Paste and file replace this log after asking. Ask an AI adds only new dates.")
             }
             .buttonStyle(.plain)
             Divider()

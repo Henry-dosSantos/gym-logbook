@@ -157,25 +157,25 @@ Recent on the Progress detail and for the workout's sets so far.
 
 **Settings**: the app's own cards (`SettingsCard`, `Controls.swift`), not a stock `Form`. Every card has a
 plain-words line under it saying what it does. "How Dossier works" replays the tutorial; then progression (reps to
-move up, weight to add), lb/kg, Other training, Split, Rest timer, Your log (Import, Export, Export for AI, View log;
+move up, weight to add), lb/kg, Other training, Split, Rest timer, Warm-ups, Your log (Import, Export, Export for AI, View log;
 Copy log and Copy for AI were dropped because the share sheet already has Copy) and Backups (Earlier versions, which
 are the snapshots; "Show in Files" was dropped since the folder already shows in the Files app).
 
 **Tutorial.** After the welcome screen (and once for people who set up before it existed: `Prefs.tutorialSeen`
-is missing in their file) a full-screen, seven-page walkthrough of one workout: plan, the filled-in set, − / + and
-typing, Log set and rest, Next, "Done? Tap here to finish", the summary. Skip on every page (`TutorialView.swift`).
+is missing in their file) a full-screen walkthrough of one workout. The second page is why logging every workout matters: a rising line, and one line about knowing when to add weight. Then the plan, the filled-in set, − / + and
+typing, Log set and rest, swiping the name, "Done? Tap here to finish", the summary. Skip on every page (`TutorialView.swift`). Reduce Motion shows the line already drawn.
 
 **First launch.** With an empty log and nothing marked done, a full-screen welcome comes before Home: "Dossier",
-"Log a workout in a few taps.", a 60 pt "Get started" (Home on an empty log) and a small glass "I have a Dossier log".
-That opens `ImportFlow`, also used by Settings > Your log > Import (as a sheet): a native `PasteButton` (no paste
-permission prompt) and "Choose a file" (`.fileImporter`, plain text and .md). The text is decoded (UTF-8, then
+"Log a workout in a few taps.", "Get started", "Import my history", and "Bring a log with AI".
+That last one opens `ImportFlow` on Ask an AI. Settings > Your log > Import opens the same flow at the start: a native `PasteButton` (no paste
+permission prompt), "Ask an AI", and "Choose a file" (`.fileImporter`, plain text and .md). Ask an AI copies `aiImportPrompt` (the exact date, set, unit, and warm-up schema, and "output only the result") and takes the chatbot's answer in a field. Review shows sessions, exercises, working sets, how many sessions are new, and any lines the parser flagged. Import adds only sessions whose date is not already in the log (`mergeLogs`). Paste and file still replace the log, asking first ("Replace your log?") when it already has workouts. The text is decoded (UTF-8, then
 UTF-16, then Latin 1), a BOM is dropped and line endings become `\n` (`cleanImportedText`, `normalizeImportedText`),
 then a preview card shows the workout count, date range, exercise count and the three most-done exercises
-(`summarize`). "Import" replaces the log, asking first ("Replace your log?") when it already has workouts. A log that
+(`summarize`). A log that
 already has workouts counts as onboarded, so existing users never see the welcome (`Prefs.onboarded`). The welcome
 says what the import is for (Dossier learns the split, exercises and weights and fills every workout in), and the
 import screen promises to keep everything it can read and say what it could not: the preview lists every line the
-parser flagged (`importIssues`), which is still imported as written, and CSV rows left out for an unreadable date.
+parser flagged (`importIssues`), which is still imported as written, and CSV rows left out for an unreadable date. The app never sends the log to a model.
 
 ## Design
 
@@ -279,7 +279,8 @@ The remaining cost is the parser; a log tap is about 2.5 frames, the rest of a t
 
 ## Import, dates, units, accessibility
 
-- **Import.** The welcome screen's "Import my history" and Settings > Your log > Import take a Dossier log or a Strong / Hevy CSV export (a `.csv` file or pasted text). CSV columns are found by header name; warm-up sets are dropped; the preview says where it came from and how many rows were skipped, and the units preference follows the CSV. Equipment moves into the name ("Bench Press (Barbell)" becomes "Barbell Bench Press"), so barbell, dumbbell and machine variants stay separate exercises.
+- **Import.** The welcome screen's "Import my history" and Settings > Your log > Import take a Dossier log or a Strong / Hevy CSV export (a `.csv` file or pasted text). Those replace the log after a confirm. "Ask an AI" (also "Bring a log with AI" on an empty log) copies a prompt any chatbot can follow. The prompt requires Dossier's format and "output only the result": a date line (`11/21/26`), a day type, then `Name-weight-reps/weight-reps/`. Dumbbell pairs end in `s` (`60s`). Bodyweight omits the weight. The whole stack is `max`. A warm-up is its own line, `Name (warm-up)-95-5/135-3/`. The pasted answer is validated, previewed (sessions, exercises, working sets, new sessions, errors), and added only for dates not already in the log. CSV columns are found by header name; warm-up sets in a CSV are dropped; the preview says where it came from and how many rows were skipped, and the units preference follows the CSV. Equipment moves into the name ("Bench Press (Barbell)" becomes "Barbell Bench Press"), so barbell, dumbbell and machine variants stay separate exercises.
+- **Warm-ups.** Tap Warm-up under Log set (or long-press Log set). The set is written as `Name (warm-up)-…` and left out of volume, bests, targets, and progress. It does not start the rest timer or the Lock Screen countdown. A W marks it, in secondary text. Settings > Warm-ups > "Hide warm-ups after completing" is on by default: the row leaves after a short moment. Off, the rows stay and a tap removes one.
 - **Dates.** New entries are written with the year (`12/2/26`). Older year-less entries still work: their year is inferred from the written years around them and from today.
 - **Units.** lb or kg. With kg and no custom setting, the step and the progression increment are 2.5.
 - **Accessibility.** Each set row reads as one sentence ("Set 1, 290 lb for 4 reps, best set"); the weight and reps tiles are adjustable (swipe up or down); the steppers say "Increase weight" and so on; the finish summary, the finished card and the goal card each read as one element.

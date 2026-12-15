@@ -17,12 +17,12 @@ struct WorkoutView: View {
     @State private var restSheet = false
     @State private var noteSheet = false
     @State private var showSettings = false
-    /// The warm-ups under the exercise's sets: hidden until expanded.
-    @State private var showWarmups = false
     /// Today's other exercises: one summary line until opened.
     @State private var showTodayList = false
     /// A warm-up set tapped, waiting for the delete confirm.
     @State private var deletingWarmup: Int?
+    /// A warm-up just logged, shown for a moment when completed warm-ups are hidden.
+    @State private var flashingWarmup = false
     /// Finish was tapped while the exercise on screen is part-way through: asked once before finishing.
     @State private var confirmingFinish = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -45,6 +45,7 @@ struct WorkoutView: View {
             .task { await CloudSync.shared.attach(model) }
             // The rest timer is on by default: ask for the notification it ends with (iOS asks only once).
             .onAppear { if model.prefs.restTimer { RestNotifications.requestPermission() } }
+            .onChange(of: model.current) { _, _ in flashingWarmup = false }
     }
 
     @ViewBuilder
@@ -628,7 +629,7 @@ struct WorkoutView: View {
     @ViewBuilder
     private var todaysSets: some View {
         let sets = model.currentSets
-        let warmups = model.currentWarmups
+        let warmups = warmupRows
         if !sets.isEmpty || !warmups.isEmpty, let name = model.current {
             let exercise = model.currentExercise
             VStack(alignment: .leading, spacing: 4) {
@@ -666,7 +667,7 @@ struct WorkoutView: View {
                     .accessibilityLabel("Note: \(note)")
                     .accessibilityHint("Edit the note")
                 }
-                if !warmups.isEmpty { warmupSection(warmups) }
+                if !warmups.isEmpty { warmupRowsView(warmups) }
                 SetRows(sets: sets, units: model.prefs.units, notes: exercise?.setNotes ?? []) { i in
                     editing = SetEdit(index: i, set: sets[i])
                 }
@@ -678,40 +679,57 @@ struct WorkoutView: View {
         }
     }
 
-    /// "2 warm-ups" with a chevron; expanded, the warm-up sets (tap one to delete it) and Log warm-up.
-    private func warmupSection(_ warmups: [SetInput]) -> some View {
+    /// Warm-ups on screen: all of them, or only the one just logged when they hide after completing.
+    private var warmupRows: [(index: Int, set: SetInput)] {
+        let all = model.currentWarmups
+        if !model.prefs.hideWarmups { return all.enumerated().map { ($0.offset, $0.element) } }
+        guard flashingWarmup, let last = all.indices.last else { return [] }
+        return [(last, all[last])]
+    }
+
+    /// Logs a warm-up. It does not start the rest timer. When hiding is on, the row leaves after a moment.
+    private func logWarmupAnimated() {
+        guard !model.needsWeight else { return }
+        withAnimation(reduceMotion ? nil : Theme.spring) { model.logWarmup() }
+        guard model.prefs.hideWarmups else { return }
+        flashingWarmup = true
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(reduceMotion ? 0 : 700))
+            withAnimation(reduceMotion ? nil : Theme.spring) { flashingWarmup = false }
+        }
+    }
+
+    /// A completed warm-up: a W, lower contrast, tap to remove.
+    private func warmupRowsView(_ rows: [(index: Int, set: SetInput)]) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Button {
-                withAnimation(Theme.snappy) { showWarmups.toggle() }
-            } label: {
-                HStack(spacing: 6) {
-                    Text(warmups.count == 1 ? "1 warm-up" : "\(warmups.count) warm-ups")
-                    Image(systemName: "chevron.down")
-                        .font(.footnote.weight(.bold))
-                        .rotationEffect(.degrees(showWarmups ? 180 : 0))
-                        .accessibilityHidden(true)
-                    Spacer()
+            ForEach(rows, id: \.index) { row in
+                Button {
+                    deletingWarmup = row.index
+                } label: {
+                    HStack(spacing: 8) {
+                        Text("W")
+                            .font(.caption2.weight(.bold))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 16)
+                        Text(Format.set(row.set, units: model.prefs.units))
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
+                        Spacer(minLength: 0)
+                    }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
                 }
-                .font(.subheadline.weight(.semibold))
-                .frame(minHeight: Theme.tap)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.fluid)
-            .accessibilityValue(showWarmups ? "Shown" : "Hidden")
-            if showWarmups {
-                SetRows(sets: warmups, units: model.prefs.units) { i in deletingWarmup = i }
-                Button("Log warm-up", systemImage: "plus") {
-                    withAnimation(Theme.spring) { model.logWarmup() }
-                }
-                .buttonStyle(.glassCapsule)
-                .disabled(model.needsWeight)
+                .buttonStyle(.plain)
+                .accessibilityLabel("Warm-up, \(Format.set(row.set, units: model.prefs.units))")
+                .accessibilityHint("Remove this warm-up")
             }
         }
         .confirmationDialog("Delete this warm-up?",
                             isPresented: Binding(get: { deletingWarmup != nil }, set: { if !$0 { deletingWarmup = nil } }),
                             titleVisibility: .visible) {
             Button("Delete warm-up", role: .destructive) {
-                if let i = deletingWarmup { withAnimation(Theme.spring) { model.deleteWarmup(i) } }
+                if let i = deletingWarmup { withAnimation(reduceMotion ? nil : Theme.spring) { model.deleteWarmup(i) } }
                 deletingWarmup = nil
             }
             Button("Cancel", role: .cancel) { deletingWarmup = nil }
@@ -859,20 +877,23 @@ struct WorkoutView: View {
                 }
                 .buttonStyle(.primary)
                 .glassEffectID("primary", in: glass)
-                // Long-press: log it as a warm-up instead (kept out of the counts, shown only when expanded).
                 .contextMenu {
                     if !model.needsWeight {
                         Button("Log as warm-up", systemImage: "flame") {
-                            withAnimation(Theme.spring) {
-                                model.logWarmup()
-                                showWarmups = false
-                            }
+                            logWarmupAnimated()
                         }
                     }
                 }
                 .accessibilityAction(named: "Log as warm-up") {
-                    if !model.needsWeight { withAnimation(Theme.spring) { model.logWarmup() } }
+                    logWarmupAnimated()
                 }
+
+                Button("Warm-up") { logWarmupAnimated() }
+                    .buttonStyle(.plain)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(minHeight: 44)
+                    .disabled(model.needsWeight)
 
                 if let nextName {
                     Button {

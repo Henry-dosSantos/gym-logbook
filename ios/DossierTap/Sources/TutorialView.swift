@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The first-run walkthrough: one whole workout, start to finish, in seven short pages. Each page is a small drawing
+/// The first-run walkthrough: one whole workout, start to finish, in short pages. Each page is a small drawing
 /// of the real screen with the one thing to tap marked, a title, and a line or two. Skip is on every page. It shows
 /// once after the welcome screen and can be replayed from Settings ("How Dossier works").
 struct TutorialView: View {
@@ -96,6 +96,9 @@ struct TutorialView: View {
         Page(mock: .home,
              title: "Your plan is ready",
              body: "Dossier reads your history and picks today's workout, with every exercise in order and the weight to start at. Tap Start."),
+        Page(mock: .why,
+             title: "Log every workout",
+             body: "Logging every set is how you know when to add weight. That is how progress gets measured."),
         Page(mock: .set,
              title: "The next set is filled in",
              body: "Weight and reps come from last time, moved up when you earned it. Most sets are one tap on Log set."),
@@ -145,7 +148,7 @@ private struct TutorialPageView: View {
 
 /// Which screen a tutorial page draws.
 enum TutorialMock {
-    case home, set, adjust, rest, next, finish, summary
+    case home, why, set, adjust, rest, next, finish, summary
 }
 
 /// A small drawing of a real screen, built from the app's own pieces (tiles, glass buttons) so it looks like the app.
@@ -167,7 +170,7 @@ private struct TutorialMockView: View {
     @ViewBuilder
     private var topBar: some View {
         switch mock {
-        case .home, .summary:
+        case .home, .why, .summary:
             EmptyView()
         default:
             HStack {
@@ -221,6 +224,10 @@ private struct TutorialMockView: View {
             }
             planRows(["Bench Press  185 lb", "Incline DB Press  65 lb each", "Cable Fly  40 lb"])
             fakeButton("Start Push", primary: true, ring: true)
+        case .why:
+            RisingLine()
+                .frame(height: 120)
+                .frame(maxWidth: .infinity)
         case .set, .adjust:
             Text("Bench Press").font(.headline)
             Text("Last time 185 lb for 6 reps").font(.caption.weight(.semibold))
@@ -306,6 +313,36 @@ private struct TutorialMockView: View {
             .background(primary ? Theme.text : Color(uiColor: .tertiarySystemFill), in: shape)
             .overlay { if ring { TapRing(shape: shape) } }
             .padding(.top, 4)
+    }
+}
+
+/// A line that rises as the page appears. Reduce Motion shows it already drawn.
+private struct RisingLine: View {
+    @State private var drawn = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        GeometryReader { geo in
+            let w = geo.size.width
+            let h = geo.size.height
+            Path { path in
+                path.move(to: CGPoint(x: 0, y: h * 0.82))
+                path.addLine(to: CGPoint(x: w * 0.25, y: h * 0.68))
+                path.addLine(to: CGPoint(x: w * 0.5, y: h * 0.46))
+                path.addLine(to: CGPoint(x: w * 0.75, y: h * 0.3))
+                path.addLine(to: CGPoint(x: w, y: h * 0.12))
+            }
+            .trim(from: 0, to: drawn ? 1 : 0)
+            .stroke(Theme.text, style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
+        }
+        .onAppear {
+            if reduceMotion {
+                drawn = true
+                return
+            }
+            withAnimation(.easeOut(duration: 1.1)) { drawn = true }
+        }
+        .accessibilityHidden(true)
     }
 }
 
