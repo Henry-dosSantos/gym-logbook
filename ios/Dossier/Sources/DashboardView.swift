@@ -32,10 +32,10 @@ struct DashboardView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     if items.isEmpty {
-                        Text("No data")
+                        Text("An exercise appears after two sessions.")
                             .font(Theme.monoFont(15))
                             .foregroundStyle(Theme.secondary)
-                            .padding(8)
+                            .padding(EdgeInsets(top: 24, leading: 8, bottom: 8, trailing: 8))
                     } else {
                         ModeToggle(mode: $mode)
                         if mode == .oneRm { Formula() }

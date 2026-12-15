@@ -458,14 +458,14 @@ test.describe('bar', () => {
     await page.locator('[data-action=apply]').tap();
     await expect(card.locator('.lint-num')).toHaveText('Line 194');
     for (let i = 0; i < 16; i++) await page.keyboard.press('Enter');
-    await expect(page.locator('.lint .empty')).toHaveText('No flags');
+    await expect(page.locator('.lint .empty')).toHaveText('Nothing to fix.');
     await expect(page.locator('.tab-badge')).toBeHidden();
     await expect.poll(() => stored(page)).toBe(withFixes(F));
 
     await page.keyboard.press('Escape');
     await expect(page.locator('.sheet')).toHaveCount(0);
     await tapTab(page, 'lint');
-    await expect(page.locator('.lint .empty')).toHaveText('No flags');
+    await expect(page.locator('.lint .empty')).toHaveText('Nothing to fix.');
     await page.keyboard.press('Escape');
     await expect(page.locator('.sheet')).toHaveCount(0);
 

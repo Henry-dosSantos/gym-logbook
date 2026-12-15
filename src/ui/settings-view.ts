@@ -17,6 +17,7 @@ import { button, el, icon } from './dom';
 import { pressable } from './press';
 import { leadingRow, navRow, sectionFooter, sectionLabel, setRow } from './rows';
 import type { NavRow } from './rows';
+import { closeSheet } from './sheet';
 import { createStack, pageHeader } from './stack';
 import type { Page, Stack } from './stack';
 import { stepper } from './stepper';
@@ -28,6 +29,7 @@ export interface AppContext {
   updateSettings(next: Settings): void;
   flushText(): void;
   flushSettings(): void;
+  showTutorial(): void;
 }
 
 const TARGET = { min: 1, max: 20, step: 1, format: (v: number) => String(v) };
@@ -87,8 +89,16 @@ function rootPage(ctx: AppContext, stack: () => Stack): Page {
     names.setValue(groups ? String(groups) : '');
   };
 
+  const help = navRow('How Dossier works', () => {
+    closeSheet();
+    ctx.showTutorial();
+  });
+  help.el.dataset.action = 'tutorial';
+
   root.append(
-    sectionLabel('Progression', true),
+    sectionLabel('Help', true),
+    help.el,
+    sectionLabel('Progression'),
     setRow('Reps to hit', target.el),
     setRow('Add', increment.el),
     footer,

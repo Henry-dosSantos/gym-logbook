@@ -49,7 +49,7 @@ test.describe('settings', () => {
     await openSettings(page);
     const sheet = (await page.locator('.sheet').boundingBox())!;
     expect(sheet.height).toBeGreaterThan(800);
-    await expect(page.locator(`${TOP} .section-label`)).toHaveText(['Progression', 'Exercises', 'Names']);
+    await expect(page.locator(`${TOP} .section-label`)).toHaveText(['Help', 'Progression', 'Exercises', 'Names']);
     const footer = page.locator('[data-footer="progression"]');
     await expect(footer).toHaveText(
       'When set 1 hits 4 reps or more at the same weight two sessions in a row, the next suggestion goes up 5 lb.',

@@ -214,7 +214,7 @@ private func dayGhost(_ doc: Doc, _ cur: Entry, _ line: Line) -> DayResult {
     return .decided(nil)
 }
 
-private func isActive(_ entry: Entry, _ today: Date, _ calendar: Calendar) -> Bool {
+func isActive(_ entry: Entry, _ today: Date, _ calendar: Calendar) -> Bool {
     let (month, day) = calendar.monthDay(today)
     if entry.month == month && entry.day == day { return true }
     guard let yesterday = calendar.date(byAdding: .day, value: -1, to: today) else { return false }

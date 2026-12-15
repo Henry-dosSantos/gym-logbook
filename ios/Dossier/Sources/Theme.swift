@@ -40,7 +40,36 @@ enum Theme {
         return .monospacedSystemFont(ofSize: size, weight: weight)
     }
 
-    static func monoFont(_ size: CGFloat, weight: UIFont.Weight = .regular) -> Font { Font(mono(size, weight: weight)) }
+    /// IBM Plex Mono at `size` for the default text size, scaling with Dynamic Type from the nearest text style.
+    /// Falls back to the system monospaced font when Plex is not registered yet.
+    static func monoFont(_ size: CGFloat, weight: UIFont.Weight = .regular) -> Font {
+        let style: Font.TextStyle
+        switch size {
+        case 28...: style = .largeTitle
+        case 20..<28: style = .title2
+        case 16..<20: style = .body
+        case 14..<16: style = .subheadline
+        case 12..<14: style = .footnote
+        default: style = .caption2
+        }
+        let face = mono(size, weight: weight)
+        if face.fontName.hasPrefix(".") {
+            return Font.system(size: size, weight: fontWeight(weight), design: .monospaced)
+        }
+        return Font.custom(face.fontName, size: size, relativeTo: style)
+    }
+
+    /// The editor face at the user's body size. Default content size stays 17 pt.
+    static func editorFont(compatibleWith traits: UITraitCollection?) -> UIFont {
+        UIFontMetrics(forTextStyle: .body).scaledFont(for: mono(editorSize), compatibleWith: traits)
+    }
+
+    private static func fontWeight(_ weight: UIFont.Weight) -> Font.Weight {
+        if weight == .semibold { return .semibold }
+        if weight == .bold { return .bold }
+        if weight == .medium { return .medium }
+        return .regular
+    }
 
     /// Registers any .ttf / .otf files bundled with the app, so they need no Info.plist list.
     static func registerFonts() {

@@ -267,7 +267,7 @@ export function dashboardView(doc: Doc, aliases: string[][]): HTMLElement {
     },
   });
 
-  if (!items.length) list.append(el('div', 'empty', 'No data'));
+  if (!items.length) list.append(el('div', 'empty', 'An exercise appears after two sessions.'));
   for (const item of items) {
     const row = button('row dash-row', 'dash-row', '', () =>
       stack.push(buildDetail(doc, aliases, item, state, () => stack.pop())),

@@ -22,7 +22,11 @@ struct EditorScreen: View {
                     VStack {
                         Spacer()
                         if let saveError = log.saveError {
-                            Text(saveError).font(Theme.monoFont(13)).foregroundStyle(Theme.text)
+                            Text(saveError)
+                                .font(Theme.monoFont(13))
+                                .foregroundStyle(Theme.secondary)
+                                .padding(.horizontal, 20)
+                                .padding(.bottom, 8)
                         }
                         TabBar(flagCount: log.flagCount, perform: perform)
                             .padding(.horizontal, 12)
@@ -66,26 +70,26 @@ struct EditorScreen: View {
         }
     }
 
-    /// Runs a bar button. True when it finished a copy or paste, so the button shows its check mark.
-    private func perform(_ tab: TabBar.Tab) -> Bool {
+    /// Runs a bar button. A copy or paste that worked gets the check; an empty one gets a note.
+    private func perform(_ tab: TabBar.Tab) -> TabBar.Outcome {
         switch tab {
         case .dashboard, .lint, .settings:
             sheet = tab
-            return false
+            return .sheet
         case .copyDay:
-            guard let text = log.todayEntryText() else { return false }
+            guard let text = log.todayEntryText() else { return .note("Nothing to copy") }
             UIPasteboard.general.string = text
-            return true
+            return .done
         case .copyAll:
             UIPasteboard.general.string = log.text
             log.saveNow()
-            return true
+            return .done
         case .paste:
             // iOS asks the first time whether Dossier may paste from other apps.
-            guard let text = UIPasteboard.general.string, !text.isEmpty else { return false }
+            guard let text = UIPasteboard.general.string, !text.isEmpty else { return .note("Nothing to paste") }
             editor.paste(text)
             log.saveNow()
-            return true
+            return .done
         }
     }
 }
@@ -180,6 +184,7 @@ struct LogEditor: UIViewRepresentable {
     let log: LogModel
     let editor: EditorHandle
     @Binding var acceptGhost: (@MainActor () -> Void)?
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     func makeUIView(context: Context) -> UITextView {
         let view = UITextView()
@@ -187,7 +192,9 @@ struct LogEditor: UIViewRepresentable {
         view.backgroundColor = Theme.uiBackground
         view.textColor = Theme.uiText
         view.tintColor = Theme.uiText
-        view.font = Theme.mono(Theme.editorSize)
+        let font = Theme.editorFont(compatibleWith: view.traitCollection)
+        view.font = font
+        view.adjustsFontForContentSizeCategory = true
         view.autocorrectionType = .no
         view.autocapitalizationType = .sentences
         view.spellCheckingType = .no
@@ -199,8 +206,9 @@ struct LogEditor: UIViewRepresentable {
         view.alwaysBounceVertical = true
         view.keyboardDismissMode = .interactive
         view.textContainerInset = UIEdgeInsets(top: 8, left: 20, bottom: 104, right: 20)
-        view.typingAttributes = Coordinator.attributes
-        view.attributedText = NSAttributedString(string: log.text, attributes: Coordinator.attributes)
+        let attrs = Coordinator.attributes(font: font)
+        view.typingAttributes = attrs
+        view.attributedText = NSAttributedString(string: log.text, attributes: attrs)
         context.coordinator.view = view
         editor.view = view
         let coordinator = context.coordinator
@@ -212,18 +220,20 @@ struct LogEditor: UIViewRepresentable {
     }
 
     func updateUIView(_ view: UITextView, context: Context) {
-        // The text view owns the text while editing; the model only mirrors it. Nothing to push back here.
+        // The text view owns the text while editing. Dynamic Type still has to reach the face and the ghost.
+        _ = dynamicTypeSize
+        context.coordinator.applyDynamicType()
     }
 
     func makeCoordinator() -> Coordinator { Coordinator(log: log, editor: editor) }
 
     @MainActor
     final class Coordinator: NSObject, UITextViewDelegate {
-        static let attributes: [NSAttributedString.Key: Any] = {
+        static func attributes(font: UIFont) -> [NSAttributedString.Key: Any] {
             let paragraph = NSMutableParagraphStyle()
             paragraph.lineHeightMultiple = Theme.lineHeightMultiple
-            return [.font: Theme.mono(Theme.editorSize), .foregroundColor: Theme.uiText, .paragraphStyle: paragraph]
-        }()
+            return [.font: font, .foregroundColor: Theme.uiText, .paragraphStyle: paragraph]
+        }
 
         let log: LogModel
         let editor: EditorHandle
@@ -277,9 +287,10 @@ struct LogEditor: UIViewRepresentable {
                 return
             }
             let rect = view.caretRect(for: end)
+            let font = view.font ?? Theme.editorFont(compatibleWith: view.traitCollection)
             ghostLabel.attributedText = NSAttributedString(
                 string: ghost.text,
-                attributes: [.font: Theme.mono(Theme.editorSize), .foregroundColor: Theme.uiGhost]
+                attributes: [.font: font, .foregroundColor: Theme.uiGhost]
             )
             ghostLabel.sizeToFit()
             // Bottom-aligned with the caret, so the ghost sits on the line's baseline.
@@ -327,6 +338,19 @@ struct LogEditor: UIViewRepresentable {
                 }
             }
             return true
+        }
+
+        /// Matches the text view's face to the user's body size. Default size stays 17 pt.
+        func applyDynamicType() {
+            guard let view else { return }
+            let font = Theme.editorFont(compatibleWith: view.traitCollection)
+            guard view.font?.fontName != font.fontName || view.font?.pointSize != font.pointSize else { return }
+            view.font = font
+            view.typingAttributes = Self.attributes(font: font)
+            if view.textStorage.length > 0 {
+                view.textStorage.addAttribute(.font, value: font, range: NSRange(location: 0, length: view.textStorage.length))
+            }
+            updateGhost()
         }
 
         /// Inserts the ghost at the cursor as if typed, so Undo removes it in one step.
@@ -397,7 +421,7 @@ struct SuggestionBar: View {
         .padding(.horizontal, 20)
         .padding(.vertical, ghost == nil && suggestion.strip.isEmpty && saveError == nil ? 0 : 8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.background.opacity(0.6))
+        .background(.ultraThinMaterial)
         .overlay(alignment: .top) {
             if ghost != nil || !suggestion.strip.isEmpty { Theme.hairline.frame(height: 0.5) }
         }

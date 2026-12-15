@@ -67,6 +67,8 @@ final class LogModel: ObservableObject {
         dismissedAt = nil
         scheduleSave()
         selectionDidChange(cursor: cursor, selectionEmpty: selectionEmpty)
+        // After the cursor update, so a keystroke both refreshes the suggestion and may start the Lock Screen.
+        WorkoutSession.shared.schedule(doc: doc, cursor: cursor, settings: settings, allowStart: true)
     }
 
     /// `cursor` is the selection head as a UTF-16 offset (UITextView's NSRange), which is what DossierCore uses.
@@ -75,6 +77,7 @@ final class LogModel: ObservableObject {
         self.selectionEmpty = selectionEmpty
         let s = suggest(doc, cursor, settings, Date())
         suggestion = !selectionEmpty || dismissedAt == cursor ? Suggestion(ghost: nil, strip: s.strip) : s
+        WorkoutSession.shared.schedule(doc: doc, cursor: cursor, settings: settings, allowStart: false)
     }
 
     /// Backspace on an empty line hides the ghost instead of deleting the line break. True when it did.
@@ -89,6 +92,12 @@ final class LogModel: ObservableObject {
         settings = new
         if let data = try? JSONEncoder().encode(new) { try? store?.saveData("settings", data) }
         selectionDidChange(cursor: cursor, selectionEmpty: selectionEmpty)
+    }
+
+    /// Pushes the Lock Screen to match the log. `allowStart` begins one if a set was just logged or the
+    /// setting was turned on. Opening the app passes false, so reading history does not start one.
+    func syncLiveActivity(allowStart: Bool = false) {
+        WorkoutSession.shared.schedule(doc: doc, cursor: cursor, settings: settings, allowStart: allowStart)
     }
 
     // MARK: Saving

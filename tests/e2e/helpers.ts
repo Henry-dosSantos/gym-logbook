@@ -42,7 +42,7 @@ export async function introDone(page: Page): Promise<void> {
 }
 
 export async function open(page: Page): Promise<void> {
-  await page.goto('./');
+  await page.goto('./?tutorial=skip');
   await page.locator('.cm-content').waitFor();
   await introDone(page);
 }

@@ -22,10 +22,10 @@ struct LintPanel: View {
                 VStack(alignment: .leading, spacing: 0) {
                     header.id("top")
                     if flags.isEmpty {
-                        Text("No flags")
+                        Text("Nothing to fix.")
                             .font(Theme.monoFont(15))
                             .foregroundStyle(Theme.secondary)
-                            .padding(8)
+                            .padding(EdgeInsets(top: 24, leading: 8, bottom: 8, trailing: 8))
                     } else {
                         let flag = flags[min(current, flags.count - 1)]
                         focusCard(flag)

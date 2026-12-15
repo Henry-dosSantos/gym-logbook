@@ -99,6 +99,15 @@ Small on purpose. What it does:
   last two sessions rides above the keyboard; with VoiceOver on, the suggestion is there too as a button.
 - **Storage**: `Application Support/Dossier/text.txt` (UTF-8, atomic writes), saved 0.4 s after the last edit and
   whenever the app leaves the foreground. Settings come from `settings.json` beside it, else the defaults.
+- **Lock Screen** (`LiveActivity/`, `WorkoutSession.swift`): while a set is being logged, a Live Activity
+  counts the rest down on the Lock Screen and in the Dynamic Island. The timer is `Text(timerInterval:)` and the
+  minimal Island is a `ProgressView` timer, so both keep ticking if the app is suspended. At zero, if the app can
+  still run, a local update (no push) opens the Island and plays the system sound and haptic. The Lock Screen uses
+  the system material: clear tint on iOS 26 so Liquid Glass shows the wallpaper, and the system default before that.
+  Settings has the switch and the rest length (1:30 unless changed). `NSSupportsLiveActivities` is set in
+  `project.yml`. The widget extension is `DossierActivity`; `xcodegen generate` builds it with the app.
+- **Tutorial** (`TutorialView.swift`): three pages the first time the app opens (type a line, Return accepts the
+  ghost, what the bar is for). Skip is on every page. Settings → How Dossier works plays it again.
 - **Bar** (`TabBar.swift`): the frosted bar at the bottom with Dashboard, Copy day, Copy all, Paste, Lint (with
   the flag count) and Settings, and the same slide-to-pick as the web. It hides while the log has the keyboard
   (the suggestion bar shows then) and comes back when it goes. Copy and Paste show a check mark and a light
