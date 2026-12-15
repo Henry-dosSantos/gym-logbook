@@ -59,6 +59,7 @@ struct ShakeDraft: Identifiable {
     let when: Date
 }
 
+@MainActor
 enum ShakeContext {
     static func describe(model: AppModel, route: AppRoute) -> String {
         let info = Bundle.main.infoDictionary
