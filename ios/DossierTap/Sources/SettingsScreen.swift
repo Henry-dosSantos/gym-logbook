@@ -62,7 +62,7 @@ struct SettingsScreen: View {
                 ImportFlow(onCancel: { importing = false }, onImported: { importing = false })
                     .environmentObject(model)
             }
-            .fullScreenCover(isPresented: $tutorial) {
+            .cardCover(isPresented: $tutorial, tall: true) {
                 TutorialView(onDone: { tutorial = false })
             }
             .cardCover(isPresented: Binding(get: { pendingUnits != nil }, set: { if !$0 { pendingUnits = nil } })) {

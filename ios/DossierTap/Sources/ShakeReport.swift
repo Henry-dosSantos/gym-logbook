@@ -235,7 +235,7 @@ struct ShakeReportSheet: View {
     @ObservedObject private var library = FeedbackLibrary.shared
     @State private var note = ""
     @State private var zoom = false
-    @State private var sharing = false
+    @State private var sending = false
     @State private var mailing = false
     @State private var savedCopy = false
     @FocusState private var noteFocused: Bool
@@ -299,11 +299,21 @@ struct ShakeReportSheet: View {
             ShakeCapture.install()
             noteFocused = true
         }
-        .fullScreenCover(isPresented: $zoom) {
+        .cardCover(isPresented: $zoom, tall: true) {
             ScreenshotViewer(image: draft.image)
         }
-        .sheet(isPresented: $sharing) {
-            ActivitySheet(items: shareItems(image: draft.image, text: shareText))
+        .cardCover(isPresented: $sending) {
+            SendReportCard(canEmail: MFMailComposeViewController.canSendMail(), email: {
+                sending = false
+                if MFMailComposeViewController.canSendMail() {
+                    mailing = true
+                } else if let url = mailtoURL() {
+                    UIApplication.shared.open(url)
+                }
+            }, copy: {
+                UIPasteboard.general.string = shareText
+                sending = false
+            }, cancel: { sending = false })
         }
         .sheet(isPresented: $mailing) {
             MailComposer(recipients: ReportConfig.recipient.isEmpty ? [] : [ReportConfig.recipient],
@@ -322,23 +332,10 @@ struct ShakeReportSheet: View {
         "Dossier Tap report \u{2013} " + draft.when.formatted(date: .abbreviated, time: .omitted)
     }
 
-    /// Mail composer when the phone has a mail account; else a mailto: link (no screenshot); else the share sheet.
+    /// The app's own card, which then opens Mail. Mail itself has to be the system composer.
     private func submit() {
         noteFocused = false
-        if MFMailComposeViewController.canSendMail() {
-            mailing = true
-        } else if let url = mailtoURL() {
-            UIApplication.shared.open(url) { opened in
-                if opened {
-                    saveCopy()
-                    dismiss()
-                } else {
-                    sharing = true
-                }
-            }
-        } else {
-            sharing = true
-        }
+        sending = true
     }
 
     private func mailtoURL() -> URL? {
@@ -485,11 +482,14 @@ private struct FeedbackDetail: View {
         .background(Theme.background)
         .navigationTitle(report.title)
         .navigationBarTitleDisplayMode(.inline)
-        .fullScreenCover(isPresented: $zoom) {
+        .cardCover(isPresented: $zoom, tall: true) {
             if let image = library.image(report.id) { ScreenshotViewer(image: image) }
         }
-        .sheet(isPresented: $sharing) {
-            ActivitySheet(items: shareItems(image: library.image(report.id), text: library.reportText(report)))
+        .cardCover(isPresented: $sharing) {
+            SendReportCard(canEmail: false, email: {}, copy: {
+                UIPasteboard.general.string = library.reportText(report)
+                sharing = false
+            }, cancel: { sharing = false })
         }
         .cardCover(isPresented: $confirming) {
             ConfirmCard(title: "Delete this report?", confirmTitle: "Delete report", confirm: {
@@ -506,35 +506,65 @@ private struct ScreenshotViewer: View {
     let image: UIImage
 
     var body: some View {
-        NavigationStack {
+        VStack(spacing: 0) {
+            HStack {
+                Text("Screenshot")
+                    .font(.title3.bold())
+                    .fontDesign(.rounded)
+                Spacer()
+                Button("Close") { dismiss() }
+                    .font(.body.weight(.semibold))
+                    .frame(minHeight: Theme.tap)
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 12)
             Image(uiImage: image)
                 .resizable()
                 .scaledToFit()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Theme.background)
-                .navigationTitle("Screenshot")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("Close") { dismiss() }
-                    }
-                }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Theme.background, in: RoundedRectangle(cornerRadius: 36, style: .continuous))
+        .padding(8)
     }
 }
 
-private func shareItems(image: UIImage?, text: String) -> [Any] {
-    var items: [Any] = [text]
-    if let image { items.insert(image, at: 0) }
-    return items
-}
+/// Leads into Mail or copies the report. The system share sheet is not used.
+private struct SendReportCard: View {
+    let canEmail: Bool
+    let email: () -> Void
+    let copy: () -> Void
+    let cancel: () -> Void
 
-private struct ActivitySheet: UIViewControllerRepresentable {
-    let items: [Any]
-
-    func makeUIViewController(context: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: items, applicationActivities: nil)
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Send this report")
+                .font(.title2.bold())
+                .fontDesign(.rounded)
+            Text(canEmail
+                 ? "Email opens the iPhone mail composer, with the screenshot attached."
+                 : "Copy the note, then paste it into a message.")
+                .font(.body)
+                .foregroundStyle(Theme.mid)
+                .fixedSize(horizontal: false, vertical: true)
+            if canEmail {
+                Button("Email", action: email)
+                    .buttonStyle(.primary)
+                Button("Copy", action: copy)
+                    .buttonStyle(.glassCapsule)
+            } else {
+                Button("Copy", action: copy)
+                    .buttonStyle(.primary)
+            }
+            Button("Cancel", action: cancel)
+                .font(.body.weight(.semibold))
+                .frame(maxWidth: .infinity, minHeight: Theme.tap)
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.background, in: RoundedRectangle(cornerRadius: 36, style: .continuous))
+        .padding(.horizontal, 8)
+        .padding(.bottom, 8)
     }
-
-    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
+

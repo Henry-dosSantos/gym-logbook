@@ -39,6 +39,7 @@ struct ImportFlow: View {
 
     @State private var stage = Stage.source
     @State private var choosing = false
+    @State private var confirmFile = false
     @State private var confirming = false
     @State private var aiText = ""
     @State private var copied = false
@@ -68,6 +69,13 @@ struct ImportFlow: View {
         .safeAreaInset(edge: .bottom) { actions }
         .animation(Theme.spring, value: stage)
         .onAppear { if opensAI, stage == .source { stage = .ask } }
+        .cardCover(isPresented: $confirmFile) {
+            ConfirmCard(title: "Choose a file on this iPhone?",
+                        message: "iOS opens its own file picker. A Dossier log or a CSV both work.",
+                        confirmTitle: "Choose a file",
+                        confirm: { confirmFile = false; choosing = true },
+                        cancel: { confirmFile = false })
+        }
         .fileImporter(isPresented: $choosing, allowedContentTypes: Self.fileTypes, allowsMultipleSelection: false) { result in
             if case let .success(urls) = result, let url = urls.first { load(url) }
         }
@@ -245,7 +253,7 @@ struct ImportFlow: View {
                         withAnimation(Theme.spring) { stage = .ask }
                     }
                     .buttonStyle(.glassSquircle)
-                    Button("Choose a file") { choosing = true }
+                    Button("Choose a file") { confirmFile = true }
                         .buttonStyle(.glassSquircle)
                         .glassEffectID("main", in: glass)
                     back("Back", to: nil)

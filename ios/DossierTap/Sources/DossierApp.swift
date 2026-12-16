@@ -89,10 +89,10 @@ struct RootView: View {
             }
         }
         .animation(Theme.spring, value: route.progressExercise)
-        .fullScreenCover(isPresented: Binding(
+        .cardCover(isPresented: Binding(
             get: { model.showTutorial && !showIntro },
             set: { if !$0 { model.finishTutorial() } }
-        )) {
+        ), tall: true) {
             TutorialView(onDone: { model.finishTutorial() })
         }
         .cardCover(isPresented: $showSummary, tall: true) {
