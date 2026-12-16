@@ -50,6 +50,8 @@ struct Prefs: Codable, Equatable {
     var shakeToReport = true
     /// The schedule the user chose (rotation or weekly). Nil until they touch it: the one guessed from the log is used.
     var schedule: Schedule?
+    /// The first hint that the day name swipes and taps has been seen.
+    var seenDayHint = false
 
     init() {}
 
@@ -83,12 +85,13 @@ struct Prefs: Codable, Equatable {
         hideWarmups = try c.decodeIfPresent(Bool.self, forKey: .hideWarmups) ?? true
         shakeToReport = try c.decodeIfPresent(Bool.self, forKey: .shakeToReport) ?? true
         schedule = try c.decodeIfPresent(Schedule.self, forKey: .schedule)
+        seenDayHint = try c.decodeIfPresent(Bool.self, forKey: .seenDayHint) ?? false
     }
 
     private enum CodingKeys: String, CodingKey {
         case finished, units, effort, lightPromptDismissed, sportName, sportDays, sportEffort, apartmentDate, apartmentUnavailable
         case split, customSplit, restTimer, restSeconds, restNotify, onboarded, hiddenExercises, appearance, tutorialSeen
-        case workoutOrder, workoutOrderDate, hideWarmups, shakeToReport, schedule
+        case workoutOrder, workoutOrderDate, hideWarmups, shakeToReport, schedule, seenDayHint
     }
 
     private enum LegacyKeys: String, CodingKey {
@@ -405,6 +408,11 @@ final class AppModel: ObservableObject {
     }
 
     /// The effort picked on Home: remembered for next time, and no longer "chosen for you".
+    func markDayHintSeen() {
+        guard !prefs.seenDayHint else { return }
+        setPrefs { $0.seenDayHint = true }
+    }
+
     func chooseEffort(_ new: Effort) {
         effort = new
         effortReason = nil
