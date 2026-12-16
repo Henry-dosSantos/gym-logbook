@@ -108,7 +108,7 @@ struct SummarySheet: View {
 
         if !bests.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
-                Text("New best")
+                Text(bests.count == 1 ? "New best" : "New bests")
                     .font(.headline)
                 ForEach(Array(bests.enumerated()), id: \.element.name) { i, best in
                     bestRow(best)
@@ -152,7 +152,8 @@ struct SummarySheet: View {
                      "\(model.today.day ?? "Workout"), \(exerciseText), \(Format.setCount(model.today.setCount))"]
         if let note = model.note { parts.append("Note: \(note)") }
         if !bests.isEmpty {
-            parts.append("New best: " + bests.map { "\($0.name), \(Format.set($0.set, units: units))" }.joined(separator: "; "))
+            let word = bests.count == 1 ? "New best" : "New bests"
+            parts.append(word + ": " + bests.map { "\($0.name), \(Format.set($0.set, units: units))" }.joined(separator: "; "))
         }
         if !reached.isEmpty {
             parts.append("Goal reached: " + reached.map { "\($0.name), \(goalText($0))" }.joined(separator: "; "))
@@ -171,7 +172,7 @@ struct SummarySheet: View {
     private var badge: some View {
         ZStack {
             Circle()
-                .fill(Theme.reward)
+                .fill(Theme.success)
                 .padding(4)
                 .scaleEffect(phase >= 2 || reduceMotion ? 1 : 0.85)
                 .opacity(phase >= 2 ? 1 : 0)
@@ -179,7 +180,7 @@ struct SummarySheet: View {
 
             Circle()
                 .trim(from: 0, to: phase >= 1 ? 1 : 0)
-                .stroke(Theme.reward, style: StrokeStyle(lineWidth: 8, lineCap: .round))
+                .stroke(Theme.success, style: StrokeStyle(lineWidth: 8, lineCap: .round))
                 .rotationEffect(.degrees(-90))
                 .padding(4)
                 .animation(motion(.easeInOut(duration: 0.5)), value: phase)
@@ -199,7 +200,7 @@ struct SummarySheet: View {
         HStack {
             Image(systemName: "arrow.up")
                 .fontWeight(.bold)
-                .foregroundStyle(Theme.reward)
+                .foregroundStyle(Theme.text)
             Text(best.name).font(.body.weight(.semibold))
             Spacer(minLength: 8)
             Text(Format.set(best.set, units: model.prefs.units))
@@ -214,7 +215,7 @@ struct SummarySheet: View {
     private func goalRow(_ goal: ReachedGoal) -> some View {
         HStack(spacing: 10) {
             Circle()
-                .fill(Theme.reward)
+                .fill(Theme.success)
                 .frame(width: disc, height: disc)
                 .overlay {
                     Image(systemName: "checkmark")
@@ -237,39 +238,26 @@ struct SummarySheet: View {
     @MainActor
     private func play() async {
         Haptics.prepare()
-        let bestCount = bests.count
         // Worked out and marked once: a goal is celebrated here or on its Progress page, never twice.
         let store = GoalStore.shared
         reached = goalsReachedToday(model.doc, model.settings, store.goals, model.now,
                                     skipping: Set(store.celebrated.filter { $0.value }.keys))
         for goal in reached { store.markCelebrated(goal.key) }
-        let count = bestCount + reached.count
-        if reduceMotion {
-            phase = 4 + count
-            Haptics.success()
-            return
-        }
-        phase = 1
-        Haptics.rise(0.4)
-        await pause(170)
-        Haptics.rise(0.6)
-        await pause(170)
-        Haptics.rise(0.8)
-        await pause(160)
+        let count = bests.count + reached.count
+        phase = reduceMotion ? 4 + count : 1
+        Haptics.success()
+        guard !reduceMotion else { return }
+        await pause(500)
         guard !Task.isCancelled else { return }
-
         phase = 2
         await pause(300)
-        Haptics.success()
         guard !Task.isCancelled else { return }
-
         phase = 3
         await pause(250)
         for i in 0..<count {
             guard !Task.isCancelled else { return }
             phase = 4 + i
-            if i < bestCount { Haptics.row() } else { Haptics.success() }
-            await pause(i < bestCount ? 80 : 200)
+            await pause(80)
         }
         phase = 4 + count
     }

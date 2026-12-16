@@ -30,8 +30,7 @@ struct WorkoutView: View {
     @State private var pageForward = true
     /// Finish was tapped while the exercise on screen is part-way through: asked once before finishing.
     @State private var confirmingFinish = false
-    /// The current exercise's Progress, shown over the workout in the app's own card.
-    @State private var showProgress = false
+    @EnvironmentObject private var route: AppRoute
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// An exercise to take out of today, waiting for "Yes".
     @State private var deleting: ExerciseRef?
@@ -50,8 +49,6 @@ struct WorkoutView: View {
         content
             // Start the iCloud Drive mirror (once; it does nothing without the iCloud capability).
             .task { await CloudSync.shared.attach(model) }
-            // The rest timer is on by default: ask for the notification it ends with (iOS asks only once).
-            .onAppear { if model.prefs.restTimer { RestNotifications.requestPermission() } }
             .onChange(of: model.current) { _, _ in flashingWarmup = false }
     }
 
@@ -110,29 +107,25 @@ struct WorkoutView: View {
                 .accessibilityLabel("Finish workout")
             }
         }
-        .confirmationDialog(finishTitle, isPresented: $confirmingFinish, titleVisibility: .visible) {
-            Button("Finish workout") { finish() }
-            Button("Keep going", role: .cancel) {}
-        } message: {
-            Text(finishMessage)
+        .cardCover(isPresented: $confirmingFinish) {
+            ConfirmCard(title: "Finish this workout?", message: finishMessage, confirmTitle: "Finish workout",
+                        confirm: { confirmingFinish = false; finish() },
+                        cancel: { confirmingFinish = false })
         }
-        // An overlay in the workout itself, not a presentation: the workout already has many sheets, and a
-        // presentation added beside them never appeared. The tab bar is hidden during a workout anyway.
-        .overlay { progressOverlay.environmentObject(model) }
-        .sheet(isPresented: $showSettings) {
+        .cardCover(isPresented: $showSettings, tall: true) {
             SettingsScreen()
                 .environmentObject(model)
         }
-        .sheet(isPresented: $options) {
+        .cardCover(isPresented: $options, tall: true) {
             WorkoutOptionsSheet(renaming: $renaming, newDay: $newDay, namingSession: $namingSession,
                                 sessionName: $sessionName, showSettings: $showSettings)
                 .environmentObject(model)
         }
-        .fullScreenCover(isPresented: $picking) {
+        .cardCover(isPresented: $picking, tall: true) {
             ExercisePicker()
                 .environmentObject(model)
         }
-        .sheet(item: $editing) { edit in
+        .cardCover(item: $editing) { edit in
             SetEditSheet(index: edit.index, original: edit.set, allowsBodyweight: model.bodyweightOK,
                          note: model.currentExercise?.setNote(edit.index),
                          onNote: { model.setSetNote(at: edit.index, $0) }) { set in
@@ -140,7 +133,7 @@ struct WorkoutView: View {
             }
             .environmentObject(model)
         }
-        .sheet(item: $wheel) { target in
+        .cardCover(item: $wheel) { target in
             Group {
                 switch target {
                 case .weight: WeightEntrySheet()
@@ -150,20 +143,20 @@ struct WorkoutView: View {
             }
             .environmentObject(model)
         }
-        .sheet(isPresented: $restSheet) {
+        .cardCover(isPresented: $restSheet, tall: true) {
             RestTimerSheet()
                 .environmentObject(model)
         }
-        .sheet(isPresented: $noteSheet) {
+        .cardCover(isPresented: $noteSheet) {
             NoteSheet()
                 .environmentObject(model)
         }
-        .sheet(item: $deleting) { ref in
+        .cardCover(item: $deleting) { ref in
             DeleteExerciseSheet(name: ref.name, sets: ref.sets) {
                 withAnimation(Theme.spring) { model.deleteExercise(ref.name) }
             }
         }
-        .sheet(item: $noting) { target in
+        .cardCover(item: $noting) { target in
             TextNoteSheet(title: target.title, initial: target.initial) { text in
                 withAnimation(Theme.spring) {
                     switch target {
@@ -173,24 +166,21 @@ struct WorkoutView: View {
                 }
             }
         }
-        .alert("Rename day", isPresented: $renaming) {
-            TextField("Name", text: $newDay)
-            Button("Save") {
+        .cardCover(isPresented: $renaming) {
+            PromptCard(title: "Rename day", placeholder: "Name", text: $newDay, actionTitle: "Save", action: {
                 let day = newDay.trimmingCharacters(in: .whitespaces)
                 if !day.isEmpty { model.rename(day) }
-            }
-            Button("Cancel", role: .cancel) {}
+                renaming = false
+            }, cancel: { renaming = false })
         }
-        .alert("New session", isPresented: $namingSession) {
-            TextField("Abs, Arms, Cardio\u{2026}", text: $sessionName)
-            Button("Start") {
+        .cardCover(isPresented: $namingSession) {
+            PromptCard(title: "Add another workout today", message: "A separate workout, same day.",
+                       placeholder: "Abs, Arms, Cardio\u{2026}", text: $sessionName, actionTitle: "Start", action: {
                 let day = sessionName.trimmingCharacters(in: .whitespaces)
                 if !day.isEmpty { withAnimation(Theme.spring) { model.startSession(day) } }
                 sessionName = ""
-            }
-            Button("Cancel", role: .cancel) { sessionName = "" }
-        } message: {
-            Text("A separate workout, same day.")
+                namingSession = false
+            }, cancel: { sessionName = ""; namingSession = false })
         }
         .sensoryFeedback(trigger: model.today.setCount) { old, new in
             new > old ? SensoryFeedback.success : SensoryFeedback.impact(weight: .light)
@@ -201,9 +191,6 @@ struct WorkoutView: View {
             (1...3).contains(new) && new < old
         }
         .sensoryFeedback(.success, trigger: model.restFinished)
-        .sensoryFeedback(.impact(weight: .light), trigger: picking) { _, new in new }
-        .sensoryFeedback(.impact(weight: .light), trigger: wheel) { _, new in new != nil }
-        .sensoryFeedback(.impact(weight: .light), trigger: noteSheet) { _, new in new }
         .sensoryFeedback(.warning, trigger: confirmingFinish) { _, new in new }
         // A gentle tap when the "Tough day?" banner springs in.
         .sensoryFeedback(.impact(weight: .light), trigger: model.showLightPrompt) { _, new in new }
@@ -400,12 +387,19 @@ struct WorkoutView: View {
         model.today.setCount == 0 || (1..<max(model.target, 1)).contains(model.currentSets.count)
     }
 
-    private var finishTitle: String { "Finish \(model.today.day ?? "workout")?" }
-
     private var finishMessage: String {
-        if model.today.setCount == 0 { return "Nothing is logged yet today." }
+        if model.today.setCount == 0 { return "Nothing is logged yet." }
         let name = model.current ?? "This exercise"
-        return "\(name) has \(model.currentSets.count) of \(model.target) sets."
+        let n = model.currentSets.count
+        if n == 0 { return "\(name) has no sets yet. You can still finish." }
+        return "\(name) has \(n == 1 ? "1 set" : "\(n) sets") logged."
+    }
+
+    /// The first logged set of the day asks for the rest notification, not the moment the workout opens.
+    private func logSet() {
+        let first = model.today.setCount == 0
+        withAnimation(Theme.spring) { model.logDraft() }
+        if first, model.prefs.restTimer { RestNotifications.requestPermission() }
     }
 
     /// A small ring and the seconds left; tap for the big timer. The toolbar gives it its glass.
@@ -456,57 +450,6 @@ struct WorkoutView: View {
 
     // MARK: Header
 
-    /// The exercise's Progress in a card over the workout, dimmed behind; closing returns to logging as it was.
-    @ViewBuilder
-    private var progressOverlay: some View {
-        ZStack(alignment: .bottom) {
-            if showProgress, let name = model.current {
-                let key = exerciseKey(name, model.settings.aliases)
-                Color.black.opacity(0.55)
-                    .ignoresSafeArea()
-                    .onTapGesture { withAnimation(Theme.spring) { showProgress = false } }
-                    .transition(.opacity)
-                VStack(spacing: 0) {
-                    HStack {
-                        Spacer(minLength: 0)
-                        Button { withAnimation(Theme.spring) { showProgress = false } } label: {
-                            Image(systemName: "xmark")
-                                .font(.system(size: 14, weight: .bold))
-                                .foregroundStyle(.secondary)
-                                .frame(width: Theme.tap, height: Theme.tap)
-                                .background(Theme.tile, in: Circle())
-                                .contentShape(Circle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Close progress")
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.top, 12)
-                    NavigationStack {
-                        ExerciseDetail(
-                            key: key,
-                            name: name,
-                            points: progressPoints(model.doc, model.settings, key, model.now),
-                            recent: recentSessions(model.doc, model.settings, key, model.now, limit: 10),
-                            reps: repsPoints(model.doc, model.settings, key, model.now),
-                            firstDate: entryDates(model.doc, model.now).first
-                        )
-                        .toolbar(.hidden, for: .navigationBar)
-                    }
-                }
-                .frame(maxWidth: .infinity)
-                .frame(height: 640)
-                .background(Theme.background, in: RoundedRectangle(cornerRadius: 36, style: .continuous))
-                .overlay { RoundedRectangle(cornerRadius: 36, style: .continuous).strokeBorder(Color.secondary.opacity(0.25), lineWidth: 1) }
-                .clipShape(RoundedRectangle(cornerRadius: 36, style: .continuous))
-                .padding(.horizontal, 8)
-                .padding(.bottom, 8)
-                .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
-        }
-        .animation(Theme.spring, value: showProgress)
-    }
-
     private var header: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .center, spacing: 4) {
@@ -556,7 +499,7 @@ struct WorkoutView: View {
 
                 if let name = model.current {
                     Button {
-                        withAnimation(Theme.spring) { showProgress = true }
+                        withAnimation(Theme.spring) { route.progressExercise = name }
                     } label: {
                         Image(systemName: "chart.xyaxis.line")
                             .font(.system(size: 15, weight: .semibold))
@@ -629,12 +572,14 @@ struct WorkoutView: View {
             let text = setNumber <= last.sets.count
                 ? Format.set(last.sets[setNumber - 1], units: model.prefs.units)
                 : Format.setCount(last.sets.count)
-            HStack(spacing: 8) {
+            HStack(spacing: 16) {
                 Text("Last time \(text)")
                     .monospacedDigit()
+                Text("Next: \(Format.set(model.draft, units: model.prefs.units))")
+                    .monospacedDigit()
             }
-            .font(.footnote)
-            .foregroundStyle(.secondary)
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(Theme.mid)
             .frame(maxWidth: .infinity, alignment: .leading)
             .animation(Theme.spring, value: setNumber)
         }
@@ -651,6 +596,7 @@ struct WorkoutView: View {
                 value: model.needsWeight ? "\u{2013}" : Format.weight(model.draft.weight),
                 numeric: model.draft.weight?.value ?? 0,
                 labelAction: model.currentSupportsEach ? { withAnimation(Theme.quick) { model.togglePair() } } : nil,
+                switchTitle: model.currentSupportsEach ? (model.draft.pair ? "Each" : "Total") : nil,
                 tap: { wheel = .weight },
                 minus: { withAnimation(Theme.quick) { model.weightDown() } },
                 plus: { withAnimation(Theme.quick) { model.weightUp() } },
@@ -785,14 +731,11 @@ struct WorkoutView: View {
                 .accessibilityHint("Remove this warm-up")
             }
         }
-        .confirmationDialog("Delete this warm-up?",
-                            isPresented: Binding(get: { deletingWarmup != nil }, set: { if !$0 { deletingWarmup = nil } }),
-                            titleVisibility: .visible) {
-            Button("Delete warm-up", role: .destructive) {
+        .cardCover(isPresented: Binding(get: { deletingWarmup != nil }, set: { if !$0 { deletingWarmup = nil } })) {
+            ConfirmCard(title: "Delete this warm-up?", confirmTitle: "Delete warm-up", confirm: {
                 if let i = deletingWarmup { withAnimation(reduceMotion ? nil : Theme.spring) { model.deleteWarmup(i) } }
                 deletingWarmup = nil
-            }
-            Button("Cancel", role: .cancel) { deletingWarmup = nil }
+            }, cancel: { deletingWarmup = nil })
         }
     }
 
@@ -924,14 +867,14 @@ struct WorkoutView: View {
                 .glassEffectID("primary", in: glass)
 
                 Button("One more set") {
-                    if model.needsWeight { wheel = .weightThenLog } else { withAnimation(Theme.spring) { model.logDraft() } }
+                    if model.needsWeight { wheel = .weightThenLog } else { logSet() }
                 }
                 .buttonStyle(.glassCapsule)
                 .glassEffectID("secondary", in: glass)
             } else {
                 Button {
                     // A lift with no weight yet: ask for it, then log the set as soon as it is typed.
-                    if model.needsWeight { wheel = .weightThenLog } else { withAnimation(Theme.spring) { model.logDraft() } }
+                    if model.needsWeight { wheel = .weightThenLog } else { logSet() }
                 } label: {
                     Text("Log set")
                 }
@@ -960,9 +903,11 @@ struct WorkoutView: View {
                         withAnimation(Theme.spring) { model.goNext() }
                     } label: {
                         Text("Skip to \(nextName)")
+                            .font(.subheadline)
+                            .foregroundStyle(Theme.mid)
+                            .frame(minHeight: Theme.tap)
                     }
-                    .buttonStyle(.glassCapsule)
-                    .glassEffectID("secondary", in: glass)
+                    .buttonStyle(.plain)
                 }
             }
         }
@@ -1022,6 +967,8 @@ struct ValueTile: View {
     let value: String
     let numeric: Double
     let labelAction: (() -> Void)?
+    /// When set, the label is a Total / Each switch with this title.
+    var switchTitle: String? = nil
     let tap: () -> Void
     let minus: () -> Void
     let plus: () -> Void
@@ -1042,25 +989,22 @@ struct ValueTile: View {
                 if let labelAction {
                     // A swap icon so it reads as a switch, not a caption: the only way to log a dumbbell pair.
                     Button(action: labelAction) {
-                        HStack(spacing: 4) {
-                            Text(label)
-                            Image(systemName: "arrow.left.arrow.right")
-                                .font(.caption2.weight(.bold))
-                                .accessibilityHidden(true)
-                        }
-                        .padding(.horizontal, 12)
-                        .frame(minHeight: Theme.tap)
-                        .contentShape(Capsule())
+                        Text(switchTitle ?? label)
+                            .font(.subheadline.weight(.semibold))
+                            .padding(.horizontal, 14)
+                            .frame(minHeight: Theme.tap)
+                            .contentShape(Capsule())
+                            .background(Theme.tile, in: Capsule())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel(label)
-                    .accessibilityHint("Switches between one weight and a pair of dumbbells")
+                    .accessibilityLabel(switchTitle ?? label)
+                    .accessibilityHint("Switches between the total weight and the weight in each hand")
                 } else {
                     Text(label)
+                        .textCase(.uppercase)
                 }
             }
             .font(.footnote.weight(.bold))
-            .textCase(.uppercase)
             .foregroundStyle(Theme.text)
             .frame(minHeight: Theme.tap)
             .padding(.top, 4)
@@ -1251,7 +1195,9 @@ struct WeightEntrySheet: View {
             withAnimation(Theme.quick) { model.draft.weight = weight }
         }
         if logAfter, !model.needsWeight {
+            let first = model.today.setCount == 0
             withAnimation(Theme.spring) { model.logDraft() }
+            if first, model.prefs.restTimer { RestNotifications.requestPermission() }
         }
         dismiss()
     }
@@ -1430,15 +1376,14 @@ struct SetEditSheet: View {
             .keypadBar(field == .weight ? "Next" : "Save") {
                 if field == .weight { field = .reps } else { save() }
             }
-            .confirmationDialog("Delete set \(index + 1)?", isPresented: $confirmingDelete,
-                                titleVisibility: .visible) {
-                Button("Delete set", role: .destructive) {
+            .cardCover(isPresented: $confirmingDelete) {
+                ConfirmCard(title: "Delete set \(index + 1)?",
+                            message: Format.set(original, units: model.prefs.units),
+                            confirmTitle: "Delete set", confirm: {
+                    confirmingDelete = false
                     withAnimation(Theme.spring) { onSave(nil) }
                     dismiss()
-                }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text(Format.set(original, units: model.prefs.units))
+                }, cancel: { confirmingDelete = false })
             }
         }
         .presentationDetents([.height(onNote == nil ? height : height + 70)])
@@ -1701,5 +1646,65 @@ private struct WorkoutOptionsSheet: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(.vertical, 2)
+    }
+}
+
+/// The exercise chart, drawn by the root above the tab bar. A card inside the workout's own
+/// navigation stack never appeared, even as a plain overlay.
+struct WorkoutProgressCard: View {
+    let name: String
+    let onClose: () -> Void
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .bottom) {
+                Color.black.opacity(0.55)
+                    .ignoresSafeArea()
+                    .onTapGesture { onClose() }
+                    .accessibilityLabel("Close")
+                    .accessibilityAddTraits(.isButton)
+                VStack(spacing: 0) {
+                    HStack {
+                        Spacer(minLength: 0)
+                        Button(action: onClose) {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 14, weight: .bold))
+                                .foregroundStyle(.secondary)
+                                .frame(width: Theme.tap, height: Theme.tap)
+                                .background(Theme.tile, in: Circle())
+                                .contentShape(Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Close progress")
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
+                    let key = exerciseKey(name, model.settings.aliases)
+                    NavigationStack {
+                        ExerciseDetail(
+                            key: key,
+                            name: name,
+                            points: progressPoints(model.doc, model.settings, key, model.now),
+                            recent: recentSessions(model.doc, model.settings, key, model.now, limit: 10),
+                            reps: repsPoints(model.doc, model.settings, key, model.now),
+                            firstDate: entryDates(model.doc, model.now).first
+                        )
+                        .toolbar(.hidden, for: .navigationBar)
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .frame(height: min(680, geo.size.height * 0.88))
+                .background(Theme.background, in: RoundedRectangle(cornerRadius: 36, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 36, style: .continuous)
+                        .strokeBorder(Color.secondary.opacity(0.25), lineWidth: 1)
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 36, style: .continuous))
+                .padding(.horizontal, 8)
+                .padding(.bottom, 8)
+            }
+        }
+        .ignoresSafeArea()
     }
 }

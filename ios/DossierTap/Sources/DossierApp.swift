@@ -80,13 +80,22 @@ struct RootView: View {
             }
         }
         .animation(Theme.spring, value: model.showWelcome)
+        .overlay {
+            if let name = route.progressExercise {
+                WorkoutProgressCard(name: name) {
+                    withAnimation(Theme.spring) { route.progressExercise = nil }
+                }
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(Theme.spring, value: route.progressExercise)
         .fullScreenCover(isPresented: Binding(
             get: { model.showTutorial && !showIntro },
             set: { if !$0 { model.finishTutorial() } }
         )) {
             TutorialView(onDone: { model.finishTutorial() })
         }
-        .sheet(isPresented: $showSummary) {
+        .cardCover(isPresented: $showSummary, tall: true) {
             SummarySheet()
                 .environmentObject(model)
         }
@@ -115,7 +124,7 @@ struct RootView: View {
             guard model.prefs.shakeToReport, shakeDraft == nil, let image = note.object as? UIImage else { return }
             shakeDraft = ShakeDraft(image: image, context: ShakeContext.describe(model: model, route: route), when: Date())
         }
-        .sheet(item: $shakeDraft) { draft in
+        .cardCover(item: $shakeDraft, tall: true) { draft in
             ShakeReportSheet(draft: draft)
                 .environmentObject(model)
         }
