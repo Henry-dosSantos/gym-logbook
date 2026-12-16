@@ -1,6 +1,41 @@
 import DossierCore
 import SwiftUI
 
+/// One card over the workout. A single cover, so SwiftUI is never asked to present several at once.
+private enum WorkoutCover: Identifiable {
+    case settings, options, picker, rest, note, rename, session, finish
+    case edit(SetEdit)
+    case wheel(WheelTarget)
+    case deleteExercise(ExerciseRef)
+    case writeNote(NoteTarget)
+    case warmup(Int)
+
+    var id: String {
+        switch self {
+        case .settings: return "settings"
+        case .options: return "options"
+        case .picker: return "picker"
+        case .rest: return "rest"
+        case .note: return "note"
+        case .rename: return "rename"
+        case .session: return "session"
+        case .finish: return "finish"
+        case .edit(let edit): return "edit-\(edit.id)"
+        case .wheel(let target): return "wheel-\(target.id)"
+        case .deleteExercise(let ref): return "delete-\(ref.id)"
+        case .writeNote(let target): return "write-\(target.id)"
+        case .warmup(let index): return "warmup-\(index)"
+        }
+    }
+
+    var tall: Bool {
+        switch self {
+        case .settings, .options, .picker, .rest: return true
+        default: return false
+        }
+    }
+}
+
 /// The workout: one exercise at a time, the next set already filled in. Most sets are one tap on Log set.
 /// Once you have done as many sets as last time, the big button turns into the next exercise.
 struct WorkoutView: View {
@@ -8,34 +43,18 @@ struct WorkoutView: View {
     /// Finish was tapped: the root shows the summary (this view goes away once the workout is finished).
     let onFinish: () -> Void
 
-    @State private var picking = false
-    @State private var wheel: WheelTarget?
-    /// A logged set tapped to fix.
-    @State private var editing: SetEdit?
-    @State private var renaming = false
+    /// The one card over this workout.
+    @State private var cover: WorkoutCover?
     @State private var newDay = ""
-    @State private var namingSession = false
     @State private var sessionName = ""
-    @State private var options = false
-    @State private var restSheet = false
-    @State private var noteSheet = false
-    @State private var showSettings = false
     /// Today's other exercises: one summary line until opened.
     @State private var showTodayList = false
-    /// A warm-up set tapped, waiting for the delete confirm.
-    @State private var deletingWarmup: Int?
     /// A warm-up just logged, shown for a moment when completed warm-ups are hidden.
     @State private var flashingWarmup = false
     /// Which way the name last moved, so the slide comes from that side.
     @State private var pageForward = true
-    /// Finish was tapped while the exercise on screen is part-way through: asked once before finishing.
-    @State private var confirmingFinish = false
     @EnvironmentObject private var route: AppRoute
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// An exercise to take out of today, waiting for "Yes".
-    @State private var deleting: ExerciseRef?
-    /// The exercise or set whose note is being written.
-    @State private var noting: NoteTarget?
     /// The bottom buttons morph into each other: Log set into Next, Skip to into One more set, Go light out of them.
     @Namespace private var glass
     /// One Up next row, 44 pt at the default text size.
@@ -65,7 +84,7 @@ struct WorkoutView: View {
         .toolbar {
             ToolbarItem(placement: .principal) {
                 Button {
-                    options = true
+                    cover = .options
                 } label: {
                     Text(titleText)
                         .font(.headline)
@@ -85,7 +104,7 @@ struct WorkoutView: View {
             }
             ToolbarItem(placement: .topBarTrailing) {
                 // Icon only, so a long day title keeps its room.
-                Button { noteSheet = true } label: {
+                Button { cover = .note } label: {
                     Label("Note", systemImage: model.note == nil ? "square.and.pencil" : "pencil.line")
                         .labelStyle(.iconOnly)
                 }
@@ -95,7 +114,7 @@ struct WorkoutView: View {
             ToolbarSpacer(.fixed, placement: .topBarTrailing)
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
-                    if finishNeedsConfirm { confirmingFinish = true } else { finish() }
+                    if finishNeedsConfirm { cover = .finish } else { finish() }
                 } label: {
                     Label("Finish", systemImage: "flag.checkered")
                         .labelStyle(.titleAndIcon)
@@ -107,80 +126,8 @@ struct WorkoutView: View {
                 .accessibilityLabel("Finish workout")
             }
         }
-        .cardCover(isPresented: $confirmingFinish) {
-            ConfirmCard(title: "Finish this workout?", message: finishMessage, confirmTitle: "Finish workout",
-                        confirm: { confirmingFinish = false; finish() },
-                        cancel: { confirmingFinish = false })
-        }
-        .cardCover(isPresented: $showSettings, tall: true) {
-            SettingsScreen()
-                .environmentObject(model)
-        }
-        .cardCover(isPresented: $options, tall: true) {
-            WorkoutOptionsSheet(renaming: $renaming, newDay: $newDay, namingSession: $namingSession,
-                                sessionName: $sessionName, showSettings: $showSettings)
-                .environmentObject(model)
-        }
-        .cardCover(isPresented: $picking, tall: true) {
-            ExercisePicker()
-                .environmentObject(model)
-        }
-        .cardCover(item: $editing) { edit in
-            SetEditSheet(index: edit.index, original: edit.set, allowsBodyweight: model.bodyweightOK,
-                         note: model.currentExercise?.setNote(edit.index),
-                         onNote: { model.setSetNote(at: edit.index, $0) }) { set in
-                model.editSet(at: edit.index, to: set)
-            }
-            .environmentObject(model)
-        }
-        .cardCover(item: $wheel) { target in
-            Group {
-                switch target {
-                case .weight: WeightEntrySheet()
-                case .weightThenLog: WeightEntrySheet(logAfter: true)
-                case .reps: RepsEntrySheet()
-                }
-            }
-            .environmentObject(model)
-        }
-        .cardCover(isPresented: $restSheet, tall: true) {
-            RestTimerSheet()
-                .environmentObject(model)
-        }
-        .cardCover(isPresented: $noteSheet) {
-            NoteSheet()
-                .environmentObject(model)
-        }
-        .cardCover(item: $deleting) { ref in
-            DeleteExerciseSheet(name: ref.name, sets: ref.sets) {
-                withAnimation(Theme.spring) { model.deleteExercise(ref.name) }
-            }
-        }
-        .cardCover(item: $noting) { target in
-            TextNoteSheet(title: target.title, initial: target.initial) { text in
-                withAnimation(Theme.spring) {
-                    switch target {
-                    case let .exercise(name, _): model.setExerciseNote(name, text)
-                    case let .set(index, _): model.setSetNote(at: index, text)
-                    }
-                }
-            }
-        }
-        .cardCover(isPresented: $renaming) {
-            PromptCard(title: "Rename day", placeholder: "Name", text: $newDay, actionTitle: "Save", action: {
-                let day = newDay.trimmingCharacters(in: .whitespaces)
-                if !day.isEmpty { model.rename(day) }
-                renaming = false
-            }, cancel: { renaming = false })
-        }
-        .cardCover(isPresented: $namingSession) {
-            PromptCard(title: "Add another workout today", message: "A separate workout, same day.",
-                       placeholder: "Abs, Arms, Cardio\u{2026}", text: $sessionName, actionTitle: "Start", action: {
-                let day = sessionName.trimmingCharacters(in: .whitespaces)
-                if !day.isEmpty { withAnimation(Theme.spring) { model.startSession(day) } }
-                sessionName = ""
-                namingSession = false
-            }, cancel: { sessionName = ""; namingSession = false })
+        .cardCover(item: $cover, tall: cover?.tall ?? false) { item in
+            coverBody(item)
         }
         .sensoryFeedback(trigger: model.today.setCount) { old, new in
             new > old ? SensoryFeedback.success : SensoryFeedback.impact(weight: .light)
@@ -191,7 +138,7 @@ struct WorkoutView: View {
             (1...3).contains(new) && new < old
         }
         .sensoryFeedback(.success, trigger: model.restFinished)
-        .sensoryFeedback(.warning, trigger: confirmingFinish) { _, new in new }
+        .sensoryFeedback(.warning, trigger: cover?.id) { _, new in new == "finish" }
         // A gentle tap when the "Tough day?" banner springs in.
         .sensoryFeedback(.impact(weight: .light), trigger: model.showLightPrompt) { _, new in new }
     }
@@ -322,7 +269,7 @@ struct WorkoutView: View {
     /// Another exercise, from your list, the catalogue or a new name.
     private var addExercise: some View {
         Button {
-            picking = true
+            cover = .picker
         } label: {
             Label("Add exercise", systemImage: "plus")
         }
@@ -334,7 +281,7 @@ struct WorkoutView: View {
     private var noteCard: some View {
         if let note = model.note {
             Button {
-                noteSheet = true
+                cover = .note
             } label: {
                 Text(note)
                     .font(.body)
@@ -377,6 +324,75 @@ struct WorkoutView: View {
         return parts.joined(separator: " \u{00B7} ")
     }
 
+    @ViewBuilder
+    private func coverBody(_ item: WorkoutCover) -> some View {
+        switch item {
+        case .settings:
+            SettingsScreen().environmentObject(model)
+        case .options:
+            WorkoutOptionsSheet(cover: $cover, newDay: $newDay, sessionName: $sessionName)
+                .environmentObject(model)
+        case .picker:
+            ExercisePicker().environmentObject(model)
+        case .edit(let edit):
+            SetEditSheet(index: edit.index, original: edit.set, allowsBodyweight: model.bodyweightOK,
+                         note: model.currentExercise?.setNote(edit.index),
+                         onNote: { model.setSetNote(at: edit.index, $0) }) { set in
+                model.editSet(at: edit.index, to: set)
+            }
+            .environmentObject(model)
+        case .wheel(let target):
+            Group {
+                switch target {
+                case .weight: WeightEntrySheet()
+                case .weightThenLog: WeightEntrySheet(logAfter: true)
+                case .reps: RepsEntrySheet()
+                }
+            }
+            .environmentObject(model)
+        case .rest:
+            RestTimerSheet().environmentObject(model)
+        case .note:
+            NoteSheet().environmentObject(model)
+        case .deleteExercise(let ref):
+            DeleteExerciseSheet(name: ref.name, sets: ref.sets) {
+                withAnimation(Theme.spring) { model.deleteExercise(ref.name) }
+            }
+        case .writeNote(let target):
+            TextNoteSheet(title: target.title, initial: target.initial) { text in
+                withAnimation(Theme.spring) {
+                    switch target {
+                    case let .exercise(name, _): model.setExerciseNote(name, text)
+                    case let .set(index, _): model.setSetNote(at: index, text)
+                    }
+                }
+            }
+        case .rename:
+            PromptCard(title: "Rename day", placeholder: "Name", text: $newDay, actionTitle: "Save", action: {
+                let day = newDay.trimmingCharacters(in: .whitespaces)
+                if !day.isEmpty { model.rename(day) }
+                cover = nil
+            }, cancel: { cover = nil })
+        case .session:
+            PromptCard(title: "Add another workout today", message: "A separate workout, same day.",
+                       placeholder: "Abs, Arms, Cardio\u{2026}", text: $sessionName, actionTitle: "Start", action: {
+                let day = sessionName.trimmingCharacters(in: .whitespaces)
+                if !day.isEmpty { withAnimation(Theme.spring) { model.startSession(day) } }
+                sessionName = ""
+                cover = nil
+            }, cancel: { sessionName = ""; cover = nil })
+        case .finish:
+            ConfirmCard(title: "Finish this workout?", message: finishMessage, confirmTitle: "Finish workout",
+                        confirm: { cover = nil; finish() },
+                        cancel: { cover = nil })
+        case .warmup(let index):
+            ConfirmCard(title: "Delete this warm-up?", confirmTitle: "Delete warm-up", confirm: {
+                withAnimation(reduceMotion ? nil : Theme.spring) { model.deleteWarmup(index) }
+                cover = nil
+            }, cancel: { cover = nil })
+        }
+    }
+
     private func finish() {
         model.finish()
         onFinish()
@@ -405,7 +421,7 @@ struct WorkoutView: View {
     /// A small ring and the seconds left; tap for the big timer. The toolbar gives it its glass.
     private var restCapsule: some View {
         Button {
-            restSheet = true
+            cover = .rest
         } label: {
             HStack(spacing: 8) {
                 RestRing(size: 16, lineWidth: 2.5, track: Theme.text.opacity(0.3))
@@ -476,7 +492,7 @@ struct WorkoutView: View {
                             }
                         }
                     Button {
-                        picking = true
+                        cover = .picker
                     } label: {
                         Image(systemName: "chevron.down")
                             .font(.headline.weight(.semibold))
@@ -487,7 +503,7 @@ struct WorkoutView: View {
                     .accessibilityLabel("Choose exercise")
                 } else {
                     Button {
-                        picking = true
+                        cover = .picker
                     } label: {
                         Text("Choose exercise")
                             .font(.largeTitle.bold())
@@ -512,7 +528,7 @@ struct WorkoutView: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel("Progress for \(name)")
                     Button {
-                        deleting = ExerciseRef(name: name, sets: model.currentSets.count)
+                        cover = .deleteExercise(ExerciseRef(name: name, sets: model.currentSets.count))
                     } label: {
                         Image(systemName: "trash")
                     }
@@ -596,20 +612,20 @@ struct WorkoutView: View {
                 value: model.needsWeight ? "\u{2013}" : Format.weight(model.draft.weight),
                 numeric: model.draft.weight?.value ?? 0,
                 labelAction: model.currentSupportsEach ? { withAnimation(Theme.quick) { model.togglePair() } } : nil,
-                switchTitle: model.currentSupportsEach ? (model.draft.pair ? "Each" : "Total") : nil,
-                tap: { wheel = .weight },
+                tap: { cover = .wheel(.weight) },
                 minus: { withAnimation(Theme.quick) { model.weightDown() } },
                 plus: { withAnimation(Theme.quick) { model.weightUp() } },
                 noun: "weight",
                 spoken: spokenWeight,
-                tapHint: "Type the weight"
+                tapHint: "Type the weight",
+                switchTitle: model.currentSupportsEach ? (model.draft.pair ? "Each" : "Total") : nil
             )
             ValueTile(
                 label: "reps",
                 value: "\(model.draft.reps)",
                 numeric: Double(model.draft.reps),
                 labelAction: nil,
-                tap: { wheel = .reps },
+                tap: { cover = .wheel(.reps) },
                 minus: { withAnimation(Theme.quick) { model.repsDown() } },
                 plus: { withAnimation(Theme.quick) { model.repsUp() } },
                 noun: "reps",
@@ -644,7 +660,7 @@ struct WorkoutView: View {
                     if !sets.isEmpty {
                         // A note on the exercise itself (sets get theirs from tapping the set).
                         Button {
-                            noting = .exercise(name, exercise?.note)
+                            cover = .writeNote(.exercise(name, exercise?.note))
                         } label: {
                             Image(systemName: exercise?.note == nil ? "square.and.pencil" : "pencil.line")
                         }
@@ -661,7 +677,7 @@ struct WorkoutView: View {
                 }
                 if let note = exercise?.note {
                     Button {
-                        noting = .exercise(name, note)
+                        cover = .writeNote(.exercise(name, note))
                     } label: {
                         Text(note)
                             .font(.body)
@@ -675,7 +691,7 @@ struct WorkoutView: View {
                 }
                 if !warmups.isEmpty { warmupRowsView(warmups) }
                 SetRows(sets: sets, units: model.prefs.units, notes: exercise?.setNotes ?? [], onTap: { i in
-                    editing = SetEdit(index: i, set: sets[i])
+                    cover = .edit(SetEdit(index: i, set: sets[i]))
                 }, highlightCurrent: true, recordIndex: model.recordIndex(entry: model.currentEntry, model.current ?? ""))
             }
             .padding(12)
@@ -710,7 +726,7 @@ struct WorkoutView: View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(rows, id: \.index) { row in
                 Button {
-                    deletingWarmup = row.index
+                    cover = .warmup(row.index)
                 } label: {
                     HStack(spacing: 8) {
                         Text("W")
@@ -730,12 +746,6 @@ struct WorkoutView: View {
                 .accessibilityLabel("Warm-up, \(Format.set(row.set, units: model.prefs.units))")
                 .accessibilityHint("Remove this warm-up")
             }
-        }
-        .cardCover(isPresented: Binding(get: { deletingWarmup != nil }, set: { if !$0 { deletingWarmup = nil } })) {
-            ConfirmCard(title: "Delete this warm-up?", confirmTitle: "Delete warm-up", confirm: {
-                if let i = deletingWarmup { withAnimation(reduceMotion ? nil : Theme.spring) { model.deleteWarmup(i) } }
-                deletingWarmup = nil
-            }, cancel: { deletingWarmup = nil })
         }
     }
 
@@ -814,11 +824,11 @@ struct WorkoutView: View {
         .contextMenu {
             if row.sets > 0 {
                 Button(row.note == nil ? "Add note" : "Edit note", systemImage: "square.and.pencil") {
-                    noting = .exercise(row.name, row.note)
+                    cover = .writeNote(.exercise(row.name, row.note))
                 }
             }
             Button("Delete", systemImage: "trash", role: .destructive) {
-                deleting = ExerciseRef(name: row.name, sets: row.sets)
+                cover = .deleteExercise(ExerciseRef(name: row.name, sets: row.sets))
             }
         }
     }
@@ -850,7 +860,7 @@ struct WorkoutView: View {
                     if nextName != nil {
                         withAnimation(Theme.spring) { model.goNext() }
                     } else {
-                        picking = true
+                        cover = .picker
                     }
                 } label: {
                     Text(nextName.map { "Start \($0)" } ?? "Choose exercise")
@@ -867,14 +877,14 @@ struct WorkoutView: View {
                 .glassEffectID("primary", in: glass)
 
                 Button("One more set") {
-                    if model.needsWeight { wheel = .weightThenLog } else { logSet() }
+                    if model.needsWeight { cover = .wheel(.weightThenLog) } else { logSet() }
                 }
                 .buttonStyle(.glassCapsule)
                 .glassEffectID("secondary", in: glass)
             } else {
                 Button {
                     // A lift with no weight yet: ask for it, then log the set as soon as it is typed.
-                    if model.needsWeight { wheel = .weightThenLog } else { logSet() }
+                    if model.needsWeight { cover = .wheel(.weightThenLog) } else { logSet() }
                 } label: {
                     Text("Log set")
                 }
@@ -967,8 +977,6 @@ struct ValueTile: View {
     let value: String
     let numeric: Double
     let labelAction: (() -> Void)?
-    /// When set, the label is a Total / Each switch with this title.
-    var switchTitle: String? = nil
     let tap: () -> Void
     let minus: () -> Void
     let plus: () -> Void
@@ -978,6 +986,8 @@ struct ValueTile: View {
     var spoken: String?
     /// What tapping the number does, for VoiceOver.
     var tapHint = "Type the value"
+    /// When set, the label is a Total / Each switch with this title.
+    var switchTitle: String? = nil
 
     /// The giant number: 80% of its 76 pt row (about 60 pt), scaled with Dynamic Type.
     @ScaledMetric(relativeTo: .largeTitle) private var numberSize: CGFloat = 96
@@ -1555,85 +1565,72 @@ struct DeleteExerciseSheet: View {
 /// What the workout title opens. Every row says what it does.
 private struct WorkoutOptionsSheet: View {
     @EnvironmentObject private var model: AppModel
-    @Environment(\.dismiss) private var dismiss
-    @Binding var renaming: Bool
+    @Binding var cover: WorkoutCover?
     @Binding var newDay: String
-    @Binding var namingSession: Bool
     @Binding var sessionName: String
-    @Binding var showSettings: Bool
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    Picker("Effort", selection: Binding(
-                        get: { model.todayEffort },
-                        set: { model.changeEffort($0) }
-                    )) {
-                        ForEach(Effort.allCases, id: \.self) { effort in
-                            Text(effort.title).tag(effort)
+        VStack(alignment: .leading, spacing: 16) {
+            HStack {
+                Text(model.today.day ?? "Workout")
+                    .font(.title2.bold())
+                    .fontDesign(.rounded)
+                Spacer()
+                Button("Close") { cover = nil }
+                    .font(.body.weight(.semibold))
+                    .frame(minHeight: Theme.tap)
+            }
+            Text("Effort")
+                .font(.footnote.weight(.bold))
+                .foregroundStyle(Theme.mid)
+            ForEach(Effort.allCases, id: \.self) { effort in
+                Button {
+                    model.changeEffort(effort)
+                } label: {
+                    HStack {
+                        Text(effort.title).font(.body.weight(.semibold))
+                        Spacer()
+                        if model.todayEffort == effort {
+                            Image(systemName: "checkmark").font(.body.weight(.bold))
                         }
                     }
-                    .pickerStyle(.menu)
-                    Text("Full uses your normal weights. Maintain holds them. Light drops them.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                    Toggle(isOn: Binding(
-                        get: { model.apartment },
-                        set: { model.setApartment($0) }
-                    )) {
-                        labeled("Apartment gym", "A smaller room, with the exercises that fit in it")
-                    }
-                    Toggle(isOn: Binding(
-                        get: { model.prefs.restTimer },
-                        set: { on in
-                            if on { RestNotifications.requestPermission() }
-                            model.setRestTimer(on)
-                        }
-                    )) {
-                        labeled("Rest timer", "Starts when you log a set, and buzzes when it ends")
-                    }
-                } header: {
-                    Text("This workout")
+                    .foregroundStyle(Theme.text)
+                    .frame(maxWidth: .infinity, minHeight: Theme.tap, alignment: .leading)
                 }
-
-                Section {
-                    Button {
-                        newDay = model.today.day ?? ""
-                        dismiss()
-                        renaming = true
-                    } label: {
-                        labeled("Rename workout", "The name at the top, such as Push or Legs")
-                    }
-                    Button {
-                        sessionName = ""
-                        dismiss()
-                        namingSession = true
-                    } label: {
-                        labeled("Start another session today", "Keeps this workout and starts a separate one")
-                    }
-                } header: {
-                    Text("Change the day")
-                }
-
-                Section {
-                    Button {
-                        dismiss()
-                        showSettings = true
-                    } label: {
-                        labeled("Settings", "Units, import, warm-ups, and the rest length")
-                    }
-                }
+                .buttonStyle(.plain)
             }
-            .navigationTitle(model.today.day ?? "Workout")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Close") { dismiss() }
-                }
+            Text("Normal uses your usual weights. Steady holds them. Light drops them.")
+                .font(.footnote)
+                .foregroundStyle(Theme.mid)
+            Toggle(isOn: Binding(get: { model.apartment }, set: { model.setApartment($0) })) {
+                labeled("Apartment gym", "A smaller room, with the exercises that fit in it")
             }
+            Toggle(isOn: Binding(get: { model.prefs.restTimer }, set: { on in
+                if on { RestNotifications.requestPermission() }
+                model.setRestTimer(on)
+            })) {
+                labeled("Rest timer", "Starts when you log a set, and buzzes when it ends")
+            }
+            Button {
+                newDay = model.today.day ?? ""
+                cover = .rename
+            } label: { labeled("Rename workout", "The name at the top, such as Push or Legs") }
+            .buttonStyle(.plain)
+            Button {
+                sessionName = ""
+                cover = .session
+            } label: { labeled("Add another workout today", "Keeps this one and starts a separate one") }
+            .buttonStyle(.plain)
+            Button {
+                cover = .settings
+            } label: { labeled("Settings", "Units, import, warm-ups, and the rest length") }
+            .buttonStyle(.plain)
         }
-        .presentationDetents([.medium, .large])
+        .padding(20)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Theme.background, in: RoundedRectangle(cornerRadius: 36, style: .continuous))
+        .padding(.horizontal, 8)
+        .padding(.bottom, 8)
     }
 
     private func labeled(_ title: String, _ subtitle: String) -> some View {
@@ -1680,18 +1677,20 @@ struct WorkoutProgressCard: View {
                     }
                     .padding(.horizontal, 16)
                     .padding(.top, 8)
+                    Text(name)
+                        .font(.title2.bold())
+                        .fontDesign(.rounded)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 20)
                     let key = exerciseKey(name, model.settings.aliases)
-                    NavigationStack {
-                        ExerciseDetail(
-                            key: key,
-                            name: name,
-                            points: progressPoints(model.doc, model.settings, key, model.now),
-                            recent: recentSessions(model.doc, model.settings, key, model.now, limit: 10),
-                            reps: repsPoints(model.doc, model.settings, key, model.now),
-                            firstDate: entryDates(model.doc, model.now).first
-                        )
-                        .toolbar(.hidden, for: .navigationBar)
-                    }
+                    ExerciseDetail(
+                        key: key,
+                        name: name,
+                        points: progressPoints(model.doc, model.settings, key, model.now),
+                        recent: recentSessions(model.doc, model.settings, key, model.now, limit: 10),
+                        reps: repsPoints(model.doc, model.settings, key, model.now),
+                        firstDate: entryDates(model.doc, model.now).first
+                    )
                 }
                 .frame(maxWidth: .infinity)
                 .frame(height: min(680, geo.size.height * 0.88))

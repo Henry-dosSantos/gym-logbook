@@ -49,7 +49,7 @@ extension SetInput {
 
 /// How hard today is meant to be. Full is the normal day; Maintain and Light are easier days that never drag the
 /// next full day's targets down.
-public enum Effort: String, Codable, CaseIterable, Sendable {
+public enum Effort: String, Codable, CaseIterable, Hashable, Sendable {
     case full, maintain, light
 }
 
