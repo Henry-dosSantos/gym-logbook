@@ -116,11 +116,11 @@ struct DayEditor: View {
                     Button("Cancel", systemImage: "xmark") { dismiss() }
                 }
             }
-            .fullScreenCover(isPresented: $picking) {
+            .cardCover(isPresented: $picking, tall: true) {
                 ExercisePicker(onPick: add)
                     .environmentObject(model)
             }
-            .sheet(item: $editingSet) { edit in
+            .cardCover(item: $editingSet) { edit in
                 SetEditSheet(index: edit.index, original: edit.set,
                              allowsBodyweight: bodyweightPossible(model.doc, model.settings,
                                                                   exercises[edit.exercise].name)) { set in
@@ -129,15 +129,15 @@ struct DayEditor: View {
                 .environmentObject(model)
             }
             .sensoryFeedback(.selection, trigger: exercises.count)
-            .sheet(item: $rangeEdit) { edit in
+            .cardCover(item: $rangeEdit) { edit in
                 RepRangeSheet(name: edit.name, range: model.repRange(edit.name)) { model.setRepRange(edit.name, $0) }
             }
-            .confirmationDialog("Remove this plan?", isPresented: $removing, titleVisibility: .visible) {
-                Button("Remove plan", role: .destructive) {
+            .cardCover(isPresented: $removing) {
+                ConfirmCard(title: "Remove this plan?", confirmTitle: "Remove plan", confirm: {
                     model.removePlan(on: target.date)
+                    removing = false
                     dismiss()
-                }
-                Button("Cancel", role: .cancel) {}
+                }, cancel: { removing = false })
             }
         }
         .presentationDetents([.large])
@@ -213,7 +213,8 @@ struct DayEditor: View {
     private var basisText: String? {
         let name = dayName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard planning, !name.isEmpty, !isRestDay(name) else { return nil }
-        return model.suggestionLabel(name)
+        let basis = model.suggestionLabel(name)
+        return basis.isEmpty ? nil : basis
     }
 
     private func pickDay(_ name: String) {

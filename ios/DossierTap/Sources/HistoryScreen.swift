@@ -81,14 +81,14 @@ struct HistoryScreen: View {
             .onChange(of: model.prefs.customSplit) { _, _ in refreshSuggestions() }
             .onChange(of: model.prefs.schedule) { _, _ in refreshSuggestions() }
             .onChange(of: plans.plans) { _, _ in refreshSuggestions() }
-            .sheet(item: $editing) { edit in
+            .cardCover(item: $editing) { edit in
                 SetEditSheet(index: edit.index, original: edit.set,
                              allowsBodyweight: bodyweightPossible(model.doc, model.settings, edit.name)) { set in
                     model.editSet(entry: edit.entry, edit.name, at: edit.index, to: set)
                 }
                 .environmentObject(model)
             }
-            .sheet(item: $editor) { target in
+            .cardCover(item: $editor, tall: true) { target in
                 DayEditor(target: target)
                     .environmentObject(model)
             }
@@ -96,18 +96,15 @@ struct HistoryScreen: View {
             .planCard($planTarget)
             // The tab bar hides while the plan card is open, so the card and its dim cover the whole screen.
             .toolbar(planTarget == nil ? .visible : .hidden, for: .tabBar)
-            .confirmationDialog(deleting.map { "Delete \($0.dayName ?? "this workout")?" } ?? "",
-                                isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
-                                titleVisibility: .visible) {
-                Button("Delete workout", role: .destructive) {
+            .cardCover(isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })) {
+                ConfirmCard(title: deleting.map { "Delete \($0.dayName ?? "this workout")?" } ?? "Delete this workout?",
+                            message: "Every set is removed from the log. A backup in Settings can bring it back.",
+                            confirmTitle: "Delete workout", confirm: {
                     if let day = deleting {
                         withAnimation(Theme.spring) { model.deleteWorkout(entry: day.entry) }
                     }
                     deleting = nil
-                }
-                Button("Cancel", role: .cancel) { deleting = nil }
-            } message: {
-                Text("Every set of it is removed from the log. A snapshot in Settings can bring it back.")
+                }, cancel: { deleting = nil })
             }
         }
     }
@@ -269,8 +266,7 @@ struct HistoryScreen: View {
                         Circle().fill(Theme.accent)
                     } else {
                         switch mark {
-                        case .planned: Circle().stroke(Color.secondary.opacity(0.6), lineWidth: 1.5)
-                        case .suggested: Circle().stroke(Color.secondary.opacity(0.6), style: StrokeStyle(lineWidth: 1.5, dash: [3, 3]))
+                        case .planned, .suggested: Circle().stroke(Color.secondary.opacity(0.6), lineWidth: 1.5)
                         case .done, .rest, .empty: EmptyView()
                         }
                     }
@@ -427,7 +423,7 @@ struct HistoryScreen: View {
             } else {
                 planHeader("Planned", note: d == model.todayDate ? "Start it from Today." : nil)
                 ForEach(Array(planned.exercises.enumerated()), id: \.offset) { _, ex in
-                    exerciseCard(ex.name, ex.sets, hint: model.progressionHint(ex.name), onTap: nil)
+                    exerciseCard(ex.name, ex.sets, onTap: nil)
                 }
             }
         } else if let suggestion {
@@ -435,11 +431,13 @@ struct HistoryScreen: View {
                 restBlock(nil)
             } else {
                 let workout = model.suggestedPlan(suggestion, on: d)
-                // The exercises are the last session of that day type, as it was done.
-                Text(model.suggestionLabel(suggestion))
-                    .font(.headline)
+                let basis = model.suggestionLabel(suggestion)
+                if !basis.isEmpty {
+                    Text(basis)
+                        .font(.headline)
+                }
                 ForEach(Array(workout.exercises.enumerated()), id: \.offset) { _, ex in
-                    exerciseCard(ex.name, ex.sets, hint: model.progressionHint(ex.name), onTap: nil)
+                    exerciseCard(ex.name, ex.sets, onTap: nil)
                 }
             }
         } else {
@@ -539,6 +537,8 @@ private struct PastEdit: Identifiable {
 /// A day whose plan card is open.
 struct PlanTarget: Identifiable {
     let date: DayDate
+    /// The day type on screen when the card opens, if a swipe has not been saved yet.
+    var dayName: String? = nil
     var id: String { date.logText }
 }
 
@@ -556,17 +556,10 @@ private struct PlanCardPresenter: ViewModifier {
     func body(content: Content) -> some View {
         // A full-screen cover sits above the tab bar, so the bar is neither seen nor tapped while the card is open.
         content.fullScreenCover(item: $target) { target in
-            ZStack(alignment: .bottom) {
-                Color.black.opacity(0.55)
-                    .ignoresSafeArea()
-                    .onTapGesture { close() }
-                    .accessibilityLabel("Close")
-                    .accessibilityAddTraits(.isButton)
-                PlanDayCard(date: target.date, close: close)
+            CardStage(onDismiss: close) {
+                PlanDayCard(date: target.date, preferName: target.dayName, close: close)
                     .environmentObject(model)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
             }
-            .presentationBackground(.clear)
         }
     }
 
@@ -579,6 +572,7 @@ private struct PlanCardPresenter: ViewModifier {
 /// their targets, and one big Plan button. Rest is a chip too.
 struct PlanDayCard: View {
     let date: DayDate
+    var preferName: String? = nil
     let close: () -> Void
     @EnvironmentObject private var model: AppModel
     @ObservedObject private var plans = PlanStore.shared
@@ -612,10 +606,14 @@ struct PlanDayCard: View {
     private func load() {
         guard !loaded else { return }
         loaded = true
-        switch model.dayContents(date) {
-        case let .workout(plan, _): chosen = plan.dayName
-        case .rest: chosen = restDayName
-        default: chosen = ""
+        if let preferName, !preferName.isEmpty, preferName != "Nothing" {
+            chosen = preferName
+        } else {
+            switch model.dayContents(date) {
+            case let .workout(plan, _): chosen = plan.dayName
+            case .rest: chosen = restDayName
+            default: chosen = ""
+            }
         }
         reloadItems()
     }
@@ -666,7 +664,7 @@ struct PlanDayCard: View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 14, weight: .semibold))
-                .frame(width: 36, height: Theme.tap)
+                .frame(width: Theme.tap, height: Theme.tap)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -747,9 +745,12 @@ struct PlanDayCard: View {
             } label: {
                 HStack(alignment: .firstTextBaseline) {
                     Text(items[i].name)
-                        .font(.system(size: 17, weight: .semibold))
+                        .font(.body.weight(.semibold))
                         .lineLimit(1)
                     Spacer(minLength: 8)
+                    Image(systemName: openRow == i ? "chevron.up" : "chevron.down")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(Theme.mid)
                     Text(target(items[i].sets))
                         .font(.system(size: 15))
                         .foregroundStyle(.secondary)
@@ -838,17 +839,12 @@ struct PlanDayCard: View {
         if resting { return "Rest day" }
         guard !chosen.isEmpty else { return "Pick a day type" }
         if let plan = plans.plan(on: date), !plan.isRest, normalizeDay(plan.dayName).key == normalizeDay(chosen).key { return "Planned" }
-        return model.suggestionLabel(chosen)
+        let basis = model.suggestionLabel(chosen)
+        return basis.isEmpty ? "Suggested" : basis
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Capsule()
-                .fill(Color.secondary.opacity(0.5))
-                .frame(width: 36, height: 5)
-                .frame(maxWidth: .infinity)
-                .padding(.top, 8)
-                .padding(.bottom, 12)
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(date.date().formatted(.dateTime.weekday(.wide).month(.wide).day()))
@@ -928,8 +924,17 @@ struct PlanDayCard: View {
             .frame(maxWidth: .infinity, alignment: .topLeading)
             .padding(.top, 12)
             .padding(.bottom, 8)
+            if plans.plan(on: date) != nil {
+                Button("Remove plan") {
+                    model.removePlan(on: date)
+                    close()
+                }
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Theme.mid)
+                .frame(maxWidth: .infinity, minHeight: Theme.tap)
+            }
             Button(action: save) {
-                Text(resting ? "Plan rest day" : "Plan")
+                Text(plans.plan(on: date) != nil ? "Save" : (resting ? "Plan rest day" : "Plan"))
                     .font(.system(size: 17, weight: .semibold))
                     .fontDesign(.rounded)
                     .foregroundStyle(Theme.onText)
@@ -942,6 +947,7 @@ struct PlanDayCard: View {
             .padding(.top, 4)
         }
         .padding(.horizontal, 20)
+        .padding(.top, 16)
         .padding(.bottom, 20)
         .frame(maxWidth: .infinity)
         .background(Theme.background, in: RoundedRectangle(cornerRadius: 36, style: .continuous))
