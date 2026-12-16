@@ -94,33 +94,22 @@ struct ExercisePicker: View {
         // Mid-workout this screen is mostly for picking one you have, so the keyboard only comes up by itself
         // when there is nothing to pick yet.
         .onAppear { if yourNames.isEmpty { searching = true } }
-        .alert("Rename exercise", isPresented: Binding(
-            get: { renamingFrom != nil },
-            set: { if !$0 { renamingFrom = nil } }
-        )) {
-            TextField("Name", text: $renameText)
-            Button("Save") {
+        .cardCover(isPresented: Binding(get: { renamingFrom != nil }, set: { if !$0 { renamingFrom = nil } })) {
+            PromptCard(title: "Rename exercise", message: "Every set logged under this name moves with it.",
+                       placeholder: "Name", text: $renameText, actionTitle: "Save", action: {
                 if let from = renamingFrom { rename(from, to: renameText) }
                 renamingFrom = nil
-            }
-            Button("Cancel", role: .cancel) { renamingFrom = nil }
-        } message: {
-            Text("Every set logged under this name moves with it.")
+            }, cancel: { renamingFrom = nil })
         }
-        .confirmationDialog(
-            merging.map { "Merge \($0.from) into \($0.into)?" } ?? "",
-            isPresented: Binding(get: { merging != nil }, set: { if !$0 { merging = nil } }),
-            titleVisibility: .visible
-        ) {
-            Button("Merge", role: .destructive) {
+        .cardCover(isPresented: Binding(get: { merging != nil }, set: { if !$0 { merging = nil } })) {
+            ConfirmCard(title: merging.map { "Merge \($0.from) into \($0.into)?" } ?? "Merge these?",
+                        message: "Every set of the first moves into the second. A backup in Settings is the way back.",
+                        confirmTitle: "Merge", confirm: {
                 if let merging {
                     withAnimation(Theme.spring) { model.renameExercise(merging.from, to: merging.into) }
                 }
                 merging = nil
-            }
-            Button("Cancel", role: .cancel) { merging = nil }
-        } message: {
-            Text("Every set of the first moves into the second and they become one exercise. Only a snapshot in Settings can split them again.")
+            }, cancel: { merging = nil })
         }
     }
 
@@ -296,13 +285,22 @@ struct ExercisePicker: View {
 
     @ViewBuilder
     private var catalogueList: some View {
-        if catalogue.isEmpty {
+        let cardio = cardioCatalogue.filter(matches)
+        if catalogue.isEmpty && cardio.isEmpty {
             Text("Nothing in the catalogue matches.")
                 .font(.body)
                 .frame(maxWidth: .infinity, alignment: .leading)
         } else {
             let mine = Set(yourNames.map { model.key($0) })
             VStack(spacing: 8) {
+                if !cardio.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Cardio").font(.headline)
+                        ForEach(cardio, id: \.self) { name in
+                            row(name, icon: nil, owned: false)
+                        }
+                    }
+                }
                 ForEach(catalogue, id: \.self) { name in
                     // Already yours: shows your spelling, logs under it.
                     let yoursToo = mine.contains(model.key(name))
@@ -384,7 +382,9 @@ struct ExercisePicker: View {
     private func choose(_ name: String) {
         let pick = model.canonicalName(name)
         guard !pick.isEmpty else { return }
-        if let onPick {
+        if cardioSpec(pick) != nil {
+            if onPick == nil { withAnimation(Theme.spring) { model.select(pick) } }
+        } else if let onPick {
             onPick(pick)
         } else {
             withAnimation(Theme.spring) { model.select(pick) }

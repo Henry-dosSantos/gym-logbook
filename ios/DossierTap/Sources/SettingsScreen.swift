@@ -16,6 +16,10 @@ struct SettingsScreen: View {
     /// Units tapped in the picker, waiting for the confirm (switching only relabels the numbers).
     @State private var pendingUnits: String?
     @ObservedObject private var cloud = CloudSync.shared
+    /// The spoken cue. `@AppStorage` so it survives apart from the log file. Default on, default phrase.
+    @AppStorage(RestSpeech.enabledKey) private var speakWhenRestEnds = true
+    @AppStorage(RestSpeech.phraseKey) private var restPhrase = RestSpeech.defaultPhrase
+    @FocusState private var phraseFocused: Bool
 
     private var margin: CGFloat { hSize == .regular ? 32 : Theme.margin }
     private var columnWidth: CGFloat { hSize == .regular ? 640 : .infinity }
@@ -33,9 +37,12 @@ struct SettingsScreen: View {
                     appearanceCard
                     sportCard
                     splitCard
+                    scheduleCard
                     restCard
+                    warmupCard
                     logCard
                     backupCard
+                    feedbackCard
                 }
                 .frame(maxWidth: columnWidth)
                 .padding(.horizontal, margin)
@@ -51,36 +58,32 @@ struct SettingsScreen: View {
                     Button("Close", systemImage: "xmark") { dismiss() }
                 }
             }
-            .sheet(isPresented: $importing) {
+            .cardCover(isPresented: $importing, tall: true) {
                 ImportFlow(onCancel: { importing = false }, onImported: { importing = false })
                     .environmentObject(model)
             }
-            .fullScreenCover(isPresented: $tutorial) {
+            .cardCover(isPresented: $tutorial, tall: true) {
                 TutorialView(onDone: { tutorial = false })
             }
-            .confirmationDialog(pendingUnits.map { "Switch to \($0)?" } ?? "",
-                                isPresented: Binding(get: { pendingUnits != nil }, set: { if !$0 { pendingUnits = nil } }),
-                                titleVisibility: .visible) {
-                Button("Switch label to \(pendingUnits ?? "")") {
+            .cardCover(isPresented: Binding(get: { pendingUnits != nil }, set: { if !$0 { pendingUnits = nil } })) {
+                ConfirmCard(title: pendingUnits.map { "Switch the label to \($0)?" } ?? "Switch units?",
+                            message: "Logged numbers stay as they are. Only the word next to them changes.",
+                            confirmTitle: "Switch", confirm: {
                     if let units = pendingUnits { model.setUnits(units) }
                     pendingUnits = nil
-                }
-                Button("Cancel", role: .cancel) { pendingUnits = nil }
-            } message: {
-                Text("Your logged numbers stay as they are; only the label changes, so 225 \(model.prefs.units) shows as 225 \(pendingUnits ?? ""). Use this if the numbers were \(pendingUnits ?? "") all along.")
+                }, cancel: { pendingUnits = nil })
             }
             .onAppear(perform: prepareExport)
             .onChange(of: model.text) { _, _ in prepareExport() }
-            .alert("New day", isPresented: $addingDay) {
-                TextField("Name", text: $newDay)
-                Button("Add") {
+            .cardCover(isPresented: $addingDay) {
+                PromptCard(title: "New day", placeholder: "Name", text: $newDay, actionTitle: "Add", action: {
                     let day = newDay.trimmingCharacters(in: .whitespaces)
                     if !day.isEmpty {
                         withAnimation(Theme.spring) { model.setCustomSplit(model.prefs.customSplit + [day]) }
                     }
                     newDay = ""
-                }
-                Button("Cancel", role: .cancel) { newDay = "" }
+                    addingDay = false
+                }, cancel: { newDay = ""; addingDay = false })
             }
         }
         .presentationSizing(.form)
@@ -117,7 +120,7 @@ extension SettingsScreen {
         let rule = globalRule(model.settings, units: model.prefs.units)
         let units = model.prefs.units
         SettingsCard(title: "Progression",
-                     explain: "When you hit \(jsNumber(rule.target)) reps on a set, Dossier adds \(jsNumber(rule.increment)) \(units) to that set next time. Below that, it keeps the weight and asks for another rep. This is the default for every exercise.") {
+                     explain: "One more rep, up to the top of the range. After two sessions in a row at the top, add \(jsNumber(rule.increment)) \(units) and aim for one rep under it.") {
             StepperRow(title: "Reps to move up", value: jsNumber(rule.target),
                        canDecrease: rule.target > 1, canIncrease: rule.target < 30,
                        decrease: { setRule(.target, rule.target - 1) },
@@ -139,7 +142,7 @@ extension SettingsScreen {
 
     fileprivate var unitsCard: some View {
         SettingsCard(title: "Units",
-                     explain: "The label on every weight, and the size of the − / + step (5 lb or 2.5 kg). Numbers you already logged stay as they are.") {
+                     explain: "The word next to a weight, and how far − and + move it.") {
             ChoiceBar(options: [("lb", "lb"), ("kg", "kg")],
                       selection: Binding(get: { model.prefs.units }, set: { if $0 != model.prefs.units { pendingUnits = $0 } }))
         }
@@ -147,7 +150,7 @@ extension SettingsScreen {
 
     fileprivate var appearanceCard: some View {
         SettingsCard(title: "Appearance",
-                     explain: "Dark is how Dossier is meant to look. System follows your phone.") {
+                     explain: "Dark is the usual look. System follows your phone.") {
             ChoiceBar(options: [("Dark", "dark"), ("Light", "light"), ("System", "system")],
                       selection: Binding(get: { model.prefs.appearance }, set: { model.setAppearance($0) }))
         }
@@ -157,7 +160,7 @@ extension SettingsScreen {
     fileprivate var sportCard: some View {
         let days = Set(model.prefs.sportDays)
         SettingsCard(title: "Other training",
-                     explain: "For a sport you train alongside lifting, like BJJ or running. On the days you pick, Dossier starts the workout easier so the two don't wear each other down. Maintain keeps last time's weights without adding any. Light drops them. Your next normal day isn't held back either way, and you can still change it on Home.") {
+                     explain: "On these days the workout starts easier, so the two don't wear each other down.") {
             TextField("Sport", text: Binding(
                 get: { model.prefs.sportName },
                 set: { model.setSportName($0) }
@@ -195,10 +198,78 @@ extension SettingsScreen {
         }
     }
 
+    /// Rotation (a rest day after every N workout days) or Weekly (a day type or Rest for each weekday).
+    @ViewBuilder
+    fileprivate var scheduleCard: some View {
+        let schedule = model.schedule
+        SettingsCard(title: "Schedule",
+                     explain: (schedule.guessed ? "Guessed from your history. " : "") + "A day you plan yourself always wins.") {
+            ChoiceBar(options: [("Rotation", Schedule.Mode.rotation), ("Weekly", Schedule.Mode.weekly)],
+                      selection: Binding(
+                        get: { schedule.mode },
+                        set: { mode in
+                            var next = schedule
+                            next.mode = mode
+                            // First time on Weekly: start from what each weekday usually was lately.
+                            if mode == .weekly, next.weekly.allSatisfy({ isRestDay($0) }) {
+                                next.weekly = weeklyGuess(model.doc, model.now)
+                            }
+                            withAnimation(Theme.spring) { model.setSchedule(next) }
+                        }))
+            if schedule.mode == .rotation {
+                Stepper(value: Binding(
+                    get: { schedule.restEvery },
+                    set: { n in
+                        var next = schedule
+                        next.restEvery = n
+                        model.setSchedule(next)
+                    }), in: 1...7) {
+                    Text("Rest after every \(schedule.restEvery) workout \(schedule.restEvery == 1 ? "day" : "days")")
+                        .font(.body.weight(.semibold))
+                }
+            } else {
+                let weekdays = Calendar.current.weekdaySymbols
+                ForEach(0..<7, id: \.self) { i in
+                    HStack {
+                        Text(weekdays[i]).font(.body.weight(.semibold))
+                        Spacer(minLength: 8)
+                        Menu {
+                            ForEach(scheduleDayOptions(including: schedule.weekly[i]), id: \.self) { name in
+                                Button(name) {
+                                    var next = schedule
+                                    next.weekly[i] = name
+                                    model.setSchedule(next)
+                                }
+                            }
+                        } label: {
+                            HStack(spacing: 4) {
+                                Text(schedule.weekly[i])
+                                Image(systemName: "chevron.up.chevron.down").font(.caption.weight(.bold))
+                            }
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(Theme.text)
+                            .frame(minHeight: Theme.tap)
+                            .contentShape(Rectangle())
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// The day types a weekday can be set to: the ones in use, Push, Pull and Legs, then Rest.
+    private func scheduleDayOptions(including current: String) -> [String] {
+        var names: [String] = []
+        for name in model.choices.map(\.name) + ["Push", "Pull", "Legs", current] where !isRestDay(name) {
+            if !names.contains(where: { normalizeDay($0).key == normalizeDay(name).key }) { names.append(name) }
+        }
+        return names + [restDayName]
+    }
+
     @ViewBuilder
     fileprivate var splitCard: some View {
-        SettingsCard(title: "Split",
-                     explain: "How Dossier picks which day comes next. Learn from my log works your rotation out from what you've done, and is the right pick for most people. Choose a preset, or Custom to list your own days in order.") {
+        SettingsCard(title: "How your days repeat",
+                     explain: "Learn from the log, pick a common pattern, or list your own days.") {
             VStack(spacing: 0) {
                 ForEach(SplitPreset.allCases, id: \.self) { preset in
                     let on = model.prefs.split == preset
@@ -239,7 +310,7 @@ extension SettingsScreen {
                     next.swapAt(i, i - 1)
                     withAnimation(Theme.spring) { model.setCustomSplit(next) }
                 } label: { Image(systemName: "arrow.up") }
-                .buttonStyle(GlassCircleStyle(size: 36))
+                .buttonStyle(GlassCircleStyle(size: Theme.tap))
                 .disabled(i == 0)
                 .accessibilityLabel("Move \(day) up")
                 Button {
@@ -247,7 +318,7 @@ extension SettingsScreen {
                     next.remove(at: i)
                     withAnimation(Theme.spring) { model.setCustomSplit(next) }
                 } label: { Image(systemName: "trash") }
-                .buttonStyle(GlassCircleStyle(size: 36))
+                .buttonStyle(GlassCircleStyle(size: Theme.tap))
                 .accessibilityLabel("Remove \(day)")
             }
         }
@@ -265,7 +336,7 @@ extension SettingsScreen {
         let choices = Self.restChoices
         let index = choices.firstIndex(of: seconds) ?? choices.firstIndex(where: { $0 >= seconds }) ?? choices.count - 1
         SettingsCard(title: "Rest timer",
-                     explain: "Counts down after every set you log and buzzes when it's time for the next one, even with the screen off. Off, nothing times you.") {
+                     explain: "Counts down after Log set, on the Lock Screen too.") {
             Toggle("Rest timer", isOn: Binding(
                 get: { model.prefs.restTimer },
                 set: { on in
@@ -283,6 +354,36 @@ extension SettingsScreen {
                     }
                 ))
                 .toggleStyle(.dossier)
+                Toggle("Speak when rest ends", isOn: Binding(
+                    get: { speakWhenRestEnds },
+                    set: { on in
+                        speakWhenRestEnds = on
+                        if on, model.restEnds != nil {
+                            RestSpeaker.shared.beginRest()
+                        } else if !on {
+                            RestSpeaker.shared.cancel()
+                        }
+                    }
+                ))
+                .toggleStyle(.dossier)
+                if speakWhenRestEnds {
+                    TextField(RestSpeech.defaultPhrase, text: $restPhrase)
+                        .font(.body.weight(.semibold))
+                        .textInputAutocapitalization(.sentences)
+                        .submitLabel(.done)
+                        .focused($phraseFocused)
+                        .onSubmit(commitPhrase)
+                        .onChange(of: phraseFocused) { _, focused in
+                            if !focused { commitPhrase() }
+                        }
+                        .frame(minHeight: Theme.tap)
+                    Button("Test") {
+                        commitPhrase()
+                        RestSpeaker.shared.test()
+                    }
+                    .buttonStyle(GlassCapsuleStyle())
+                    .accessibilityHint("Speaks the phrase")
+                }
                 Divider()
                 StepperRow(title: "Rest between sets", value: RestFormat.clock(seconds),
                            canDecrease: index > 0, canIncrease: index < choices.count - 1,
@@ -292,14 +393,51 @@ extension SettingsScreen {
         }
     }
 
+    /// An empty phrase is put back to the default, so the cue always has something to say.
+    private func commitPhrase() {
+        let trimmed = restPhrase.trimmingCharacters(in: .whitespacesAndNewlines)
+        restPhrase = trimmed.isEmpty ? RestSpeech.defaultPhrase : trimmed
+    }
+
+    fileprivate var warmupCard: some View {
+        SettingsCard(title: "Warm-ups",
+                     explain: "Saved, but it does not count and it does not start the timer.") {
+            Toggle("Hide warm-ups after completing", isOn: Binding(
+                get: { model.prefs.hideWarmups },
+                set: { model.setHideWarmups($0) }
+            ))
+            .toggleStyle(.dossier)
+        }
+    }
+
+    fileprivate var feedbackCard: some View {
+        SettingsCard(title: "Feedback",
+                     explain: "Shake the phone to write a note. It stays here until you submit.") {
+            Toggle("Shake to report", isOn: Binding(
+                get: { model.prefs.shakeToReport },
+                set: { model.setShakeToReport($0) }
+            ))
+            .toggleStyle(.dossier)
+            Divider()
+            NavigationLink {
+                FeedbackList()
+                    .environmentObject(model)
+            } label: {
+                SettingsRowLabel(title: "Feedback reports", systemImage: "bubble.left",
+                                 detail: "Copies of reports you sent. Open one to read it, share it, or delete it.")
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
     /// Four ways in and out of the log. Copy log and Copy for AI are gone: the share sheet behind each Export already
     /// has Copy.
     fileprivate var logCard: some View {
         SettingsCard(title: "Your log",
-                     explain: "Everything you log is kept as plain text on this phone. Nothing is uploaded.") {
+                     explain: "Plain text on this phone. Nothing is uploaded.") {
             Button { importing = true } label: {
                 SettingsRowLabel(title: "Import", systemImage: "square.and.arrow.down",
-                                 detail: "Bring in a Dossier log, or a CSV from Strong or Hevy. Replaces this log after asking.")
+                                 detail: "A Dossier log, a Strong or Hevy CSV, or a log an AI converted. Paste and file replace this log after asking. Ask an AI adds only new dates.")
             }
             .buttonStyle(.plain)
             Divider()
@@ -329,7 +467,7 @@ extension SettingsScreen {
 
     fileprivate var backupCard: some View {
         SettingsCard(title: "Backups",
-                     explain: "Dossier saves a copy of your log at the start of each day you train, and before every import or restore. If something goes wrong, roll back to one. Your log and its backups also show in the Files app, under On My iPhone.") {
+                     explain: "A copy before each training day, import, and restore.") {
             // Only when it is on: the iCloud capability needs a paid developer account, so a Personal Team
             // build never has it, and an "Off" row would only raise the question.
             if cloud.status == .on {
@@ -373,7 +511,7 @@ private struct LogText: View {
 
     var body: some View {
         ScrollView {
-            Text(text.isEmpty ? "Empty" : text)
+            Text(text.isEmpty ? "Nothing logged yet." : text)
                 .font(.system(.footnote, design: .monospaced))
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -424,19 +562,14 @@ private struct SnapshotList: View {
         .background(Theme.background)
         .navigationTitle("Earlier versions")
         .navigationBarTitleDisplayMode(.inline)
-        .confirmationDialog(
-            "Put this version back?",
-            isPresented: Binding(get: { picked != nil }, set: { if !$0 { picked = nil } }),
-            titleVisibility: .visible
-        ) {
-            Button("Restore", role: .destructive) {
+        .cardCover(isPresented: Binding(get: { picked != nil }, set: { if !$0 { picked = nil } })) {
+            ConfirmCard(title: "Put this version back?",
+                        message: "Your current log is saved as a backup first, so you can undo this.",
+                        confirmTitle: "Restore", confirm: {
                 if let picked { model.restore(picked) }
                 picked = nil
                 restored = true
-            }
-            Button("Cancel", role: .cancel) { picked = nil }
-        } message: {
-            Text("Your current log is saved as a version first, so you can undo this.")
+            }, cancel: { picked = nil })
         }
         .sensoryFeedback(.success, trigger: restored)
     }

@@ -1,5 +1,6 @@
 import DossierCore
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 
 /// Bring a history in: a Dossier log, or a CSV from Strong, Hevy or similar, pasted or chosen as a file. See what is
@@ -11,6 +12,8 @@ struct ImportFlow: View {
     let onCancel: () -> Void
     /// The log was replaced.
     let onImported: () -> Void
+    /// Open on the AI prompt, for the empty welcome screen.
+    var opensAI = false
 
     /// What a CSV import adds to the preview.
     private struct CSVInfo: Equatable {
@@ -29,13 +32,18 @@ struct ImportFlow: View {
 
     private enum Stage: Equatable {
         case source
+        case ask
         case preview(String, LogSummary, CSVInfo?, [ImportIssue])
         case empty
     }
 
     @State private var stage = Stage.source
     @State private var choosing = false
+    @State private var confirmFile = false
     @State private var confirming = false
+    @State private var aiText = ""
+    @State private var copied = false
+    @State private var mergeOnImport = false
     /// The action buttons morph between stages: Choose a file becomes Import, Back stays Back.
     @Namespace private var glass
     @Environment(\.horizontalSizeClass) private var hSize
@@ -49,6 +57,7 @@ struct ImportFlow: View {
         VStack(alignment: .leading, spacing: Theme.section) {
             switch stage {
             case .source: source
+            case .ask: ask
             case let .preview(_, summary, csv, issues): preview(summary, csv, issues)
             case .empty: empty
             }
@@ -59,14 +68,25 @@ struct ImportFlow: View {
         .background(Theme.background)
         .safeAreaInset(edge: .bottom) { actions }
         .animation(Theme.spring, value: stage)
+        .onAppear { if opensAI, stage == .source { stage = .ask } }
+        .cardCover(isPresented: $confirmFile) {
+            ConfirmCard(title: "Choose a file on this iPhone?",
+                        message: "iOS opens its own file picker. A Dossier log or a CSV both work.",
+                        confirmTitle: "Choose a file",
+                        confirm: { confirmFile = false; choosing = true },
+                        cancel: { confirmFile = false })
+        }
         .fileImporter(isPresented: $choosing, allowedContentTypes: Self.fileTypes, allowsMultipleSelection: false) { result in
             if case let .success(urls) = result, let url = urls.first { load(url) }
         }
-        .confirmationDialog("Replace your log?", isPresented: $confirming, titleVisibility: .visible) {
-            Button("Replace log", role: .destructive) { commit() }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Your current log is saved as a snapshot first (Settings > Snapshots).")
+        .cardCover(isPresented: $confirming) {
+            ConfirmCard(title: mergeOnImport ? "Add these sessions?" : "Replace your log?",
+                        message: mergeOnImport
+                            ? "Sessions already in your log stay as they are. A backup is saved first."
+                            : "Your current log is saved as a backup first.",
+                        confirmTitle: mergeOnImport ? "Import" : "Replace log",
+                        confirm: { confirming = false; commit() },
+                        cancel: { confirming = false })
         }
     }
 
@@ -79,7 +99,7 @@ struct ImportFlow: View {
                 .fontDesign(.rounded)
             Text("Paste it, or choose a file.")
                 .font(.title3.weight(.semibold))
-            Text("A Dossier log, or a CSV from Strong or Hevy.")
+            Text("A Dossier log, a CSV from Strong or Hevy, or a log an AI converted for you.")
                 .font(.body.weight(.semibold))
             Text("Dossier keeps everything it can read and learns your split, exercises and weights from it. If it can't make sense of something, it tells you before importing instead of guessing.")
                 .font(.body)
@@ -113,6 +133,14 @@ struct ImportFlow: View {
                     }
                     Text(s.exercises == 1 ? "1 exercise" : "\(s.exercises) exercises")
                         .font(.headline)
+                    if mergeOnImport, case let .preview(text, _, _, _) = stage {
+                        let counts = importCounts(model.text, text, Date())
+                        Text(counts.sets == 1 ? "1 set" : "\(counts.sets) sets")
+                            .font(.headline)
+                        Text(counts.newSessions == 1 ? "1 new session" : "\(counts.newSessions) new sessions")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                    }
                     ForEach(s.top, id: \.self) { name in
                         Text(name)
                             .font(.body.weight(.semibold))
@@ -167,6 +195,30 @@ struct ImportFlow: View {
 
     private static let issuesShown = 8
 
+    private var ask: some View {
+        VStack(alignment: .leading, spacing: Theme.group) {
+            Text("Ask an AI")
+                .font(.largeTitle.bold())
+                .fontDesign(.rounded)
+            Text("Copy the prompt into any chatbot with your log. Paste only its answer here.")
+                .font(.body)
+                .fixedSize(horizontal: false, vertical: true)
+            Button(copied ? "Copied" : "Copy prompt") {
+                UIPasteboard.general.string = aiImportPrompt
+                copied = true
+                Haptics.success()
+            }
+            .buttonStyle(.glassSquircle)
+            TextEditor(text: $aiText)
+                .font(.system(.footnote, design: .monospaced))
+                .scrollContentBackground(.hidden)
+                .padding(8)
+                .frame(minHeight: 160)
+                .background(Theme.tile, in: Theme.squircleSmall)
+                .accessibilityLabel("Converted log")
+        }
+    }
+
     private var empty: some View {
         VStack(alignment: .leading, spacing: Theme.group) {
             Text("No workouts found in that text.")
@@ -196,10 +248,20 @@ struct ImportFlow: View {
                     .labelStyle(.titleAndIcon)
                     .controlSize(.large)
                     .frame(maxWidth: .infinity, minHeight: Theme.actionHeight)
-                    Button("Choose a file") { choosing = true }
+                    Button("Ask an AI") {
+                        mergeOnImport = true
+                        withAnimation(Theme.spring) { stage = .ask }
+                    }
+                    .buttonStyle(.glassSquircle)
+                    Button("Choose a file") { confirmFile = true }
                         .buttonStyle(.glassSquircle)
                         .glassEffectID("main", in: glass)
                     back("Back", to: nil)
+                case .ask:
+                    Button("Review") { show(aiText, merge: true) }
+                        .buttonStyle(.primary)
+                        .disabled(aiText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    back("Back", to: .source)
                 case let .preview(text, _, _, _):
                     Button("Import") {
                         if model.text.isEmpty { commit(text) } else { confirming = true }
@@ -228,7 +290,8 @@ struct ImportFlow: View {
 
     /// A CSV (its first line is a header with an exercise column) is converted to a log first; anything else is
     /// taken as a Dossier log.
-    private func show(_ text: String) {
+    private func show(_ text: String, merge: Bool = false) {
+        mergeOnImport = merge
         if let csv = convertCSV(text, units: model.prefs.units) {
             let summary = summarize(csv.log, Date())
             withAnimation(Theme.spring) {
@@ -247,7 +310,7 @@ struct ImportFlow: View {
 
     private func commit(_ text: String? = nil) {
         guard let text = text ?? previewText else { return }
-        model.replaceLog(text)
+        if mergeOnImport { model.importMerged(text) } else { model.replaceLog(text) }
         // A CSV says which units its weights are in.
         if case let .preview(_, _, csv, _) = stage, let csv { model.setUnits(csv.units) }
         onImported()
@@ -313,6 +376,7 @@ private struct WelcomeSetup: View {
 struct WelcomeView: View {
     @EnvironmentObject private var model: AppModel
     @State private var importing = false
+    @State private var opensAI = false
     @Environment(\.horizontalSizeClass) private var hSize
 
     private var margin: CGFloat { hSize == .regular ? 32 : 20 }
@@ -321,7 +385,9 @@ struct WelcomeView: View {
     var body: some View {
         ZStack {
             if importing {
-                ImportFlow(onCancel: { importing = false }, onImported: {})
+                ImportFlow(onCancel: { importing = false; opensAI = false },
+                           onImported: { importing = false; opensAI = false },
+                           opensAI: opensAI)
                     .transition(.opacity)
             } else {
                 welcome
@@ -364,7 +430,7 @@ struct WelcomeView: View {
                         withAnimation(Theme.spring) { model.completeOnboarding() }
                     }
                     .buttonStyle(.primary)
-                    Button("Import my history") { importing = true }
+                    Button("Import") { opensAI = false; importing = true }
                         .buttonStyle(GlassCapsuleStyle())
                 }
             }

@@ -10,11 +10,21 @@ enum Theme {
     /// The label on something filled with `text` (a selected chip, the primary button): black in Dark Mode,
     /// white in Light Mode.
     static let onText = Color(uiColor: .systemBackground)
-    /// Apple's Dark Mode systemGreen. The deliberate single exception to black and white: it appears only in the
-    /// finish reward (ring, check, new-best arrows) and the small check on Home's finished card.
-    static let reward = Color(red: 48 / 255, green: 209 / 255, blue: 88 / 255)
-    /// The rest timer's orange (the Clock app's), the second exception: only on the rest ring and its Live Activity.
-    static let timer = LivePalette.timer
+    /// Apple's Dark Mode systemGreen. Only a finished workout and a reached goal.
+    static let success = Color(red: 48 / 255, green: 209 / 255, blue: 88 / 255)
+    /// Same green. Older call sites; new ones use `success`.
+    static let reward = success
+    /// The app's accent, system blue: the selected day on Home and in History, the Progress scrub and newest
+    /// dot, a new-best value, and the current set number. Nowhere else.
+    static let accent = Color.blue
+    /// A little brighter than `.secondary`, for the line read while logging a set.
+    static let mid = Color.primary.opacity(0.72)
+    /// The rest timer's orange (the Clock app's), the second exception: only on the in-app rest ring.
+    /// The Lock Screen uses system colours so it stays legible on a wallpaper.
+    static let timer = Theme.accent2
+    /// The rest timer's orange (the Clock app's), the app's second accent: the rest ring, and the goal marker on the
+    /// Progress chart.
+    static let accent2 = LivePalette.timer
     /// Grouped tiles behind the numbers (#1C1C1E in Dark Mode).
     static let tile = Color(uiColor: .secondarySystemBackground)
 

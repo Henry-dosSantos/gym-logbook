@@ -59,18 +59,17 @@ struct SetRows: View {
     var notes: [String?] = []
     /// When set, each row is a button: tap a set to fix it.
     var onTap: ((Int) -> Void)? = nil
+    /// During a workout: the row of the last set logged is drawn lighter than the others.
+    var highlightCurrent = false
+    /// The set that set a personal record in this session (see recordStars); nil for none. Planned sets pass nil.
+    var recordIndex: Int? = nil
 
     @ScaledMetric(relativeTo: .footnote) private var circle: CGFloat = 26
 
-    /// The set with the highest estimated 1RM (the first one on a tie). Only marked when there is a choice.
+    /// The starred set: only a set that beat every earlier session's best (computed once for the whole log).
     private var bestIndex: Int? {
-        guard sets.count > 1 else { return nil }
-        var best: (index: Int, value: Double)?
-        for (i, set) in sets.enumerated() {
-            guard case let .number(w)? = set.weight, let e = estimate1RM(w, Double(set.reps)) else { continue }
-            if best == nil || e > best!.value { best = (i, e) }
-        }
-        return best?.index
+        guard let r = recordIndex, sets.indices.contains(r) else { return nil }
+        return r
     }
 
     var body: some View {
@@ -103,9 +102,13 @@ struct SetRows: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
+        .padding(.horizontal, 8)
+        .background(highlightCurrent && i == sets.count - 1 ? Theme.text.opacity(0.10) : Color.clear,
+                    in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .padding(.horizontal, -8)
         // One element per row: "Set 1, 290 lb for 4 reps, best set, note: paused".
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Set \(i + 1), \(Format.set(set, units: units))\(best == i ? ", best set" : "")"
+        .accessibilityLabel("Set \(i + 1), \(Format.set(set, units: units))\(best == i ? ", personal record" : "")"
             + (note(i).map { ", note: \($0)" } ?? ""))
     }
 
@@ -115,6 +118,7 @@ struct SetRows: View {
             Text("\(i + 1)")
                 .font(.footnote.bold())
                 .monospacedDigit()
+                .foregroundStyle(Theme.text)
                 .frame(width: circle, height: circle)
                 .background(Theme.text.opacity(0.12), in: Circle())
                 .padding(.trailing, Theme.group)

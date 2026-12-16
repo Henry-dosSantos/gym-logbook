@@ -78,8 +78,7 @@ card and a glass "Keep going".
   yours logs under yours. Rename the exercise on screen from its card, or any of yours with a long press
   (`renameExercise` rewrites the log; its settings, goal and apartment flag follow; renaming onto another exercise
   joins the two).
-- **Today list.** Every exercise of the workout in order, the one on screen solid white (also one just picked, as
-  "Now"). Tap another to go back to it; hold one for Note or Delete.
+- **Moving on.** Swipe the exercise name left or right. The line under it reads "3 of 6". The list is fixed for the session: swipe to the next one, swipe back, and you are on the same exercise. Nothing is moved to the end for being skipped. The chevron opens search. The name is not a button.
 - **Delete an exercise.** The trash circle beside the exercise name, or Delete on a Today row, or (after Finish) hold a
   row on the Completed card for its trash button. Each asks first on the app's own sheet ("Delete Bench?", Yes,
   delete / Cancel) and removes every set and note of it from today (`deleteExercise`).
@@ -158,25 +157,25 @@ Recent on the Progress detail and for the workout's sets so far.
 
 **Settings**: the app's own cards (`SettingsCard`, `Controls.swift`), not a stock `Form`. Every card has a
 plain-words line under it saying what it does. "How Dossier works" replays the tutorial; then progression (reps to
-move up, weight to add), lb/kg, Other training, Split, Rest timer, Your log (Import, Export, Export for AI, View log;
+move up, weight to add), lb/kg, Other training, Split, Rest timer (including "Speak when rest ends" and the phrase), Warm-ups, Feedback (Shake to report, and Feedback reports), Your log (Import, Export, Export for AI, View log;
 Copy log and Copy for AI were dropped because the share sheet already has Copy) and Backups (Earlier versions, which
 are the snapshots; "Show in Files" was dropped since the folder already shows in the Files app).
 
 **Tutorial.** After the welcome screen (and once for people who set up before it existed: `Prefs.tutorialSeen`
-is missing in their file) a full-screen, seven-page walkthrough of one workout: plan, the filled-in set, − / + and
-typing, Log set and rest, Next, "Done? Tap here to finish", the summary. Skip on every page (`TutorialView.swift`).
+is missing in their file) a full-screen walkthrough of one workout. The second page is why logging every workout matters: a rising line, and one line about knowing when to add weight. Then the plan, the filled-in set, − / + and
+typing, Log set and rest, swiping the name, "Done? Tap here to finish", the summary. Skip on every page (`TutorialView.swift`). Reduce Motion shows the line already drawn.
 
 **First launch.** With an empty log and nothing marked done, a full-screen welcome comes before Home: "Dossier",
-"Log a workout in a few taps.", a 60 pt "Get started" (Home on an empty log) and a small glass "I have a Dossier log".
-That opens `ImportFlow`, also used by Settings > Your log > Import (as a sheet): a native `PasteButton` (no paste
-permission prompt) and "Choose a file" (`.fileImporter`, plain text and .md). The text is decoded (UTF-8, then
+"Log a workout in a few taps.", "Get started", "Import my history", and "Bring a log with AI".
+That last one opens `ImportFlow` on Ask an AI. Settings > Your log > Import opens the same flow at the start: a native `PasteButton` (no paste
+permission prompt), "Ask an AI", and "Choose a file" (`.fileImporter`, plain text and .md). Ask an AI copies `aiImportPrompt` (the exact date, set, unit, and warm-up schema, and "output only the result") and takes the chatbot's answer in a field. Review shows sessions, exercises, working sets, how many sessions are new, and any lines the parser flagged. Import adds only sessions whose date is not already in the log (`mergeLogs`). Paste and file still replace the log, asking first ("Replace your log?") when it already has workouts. The text is decoded (UTF-8, then
 UTF-16, then Latin 1), a BOM is dropped and line endings become `\n` (`cleanImportedText`, `normalizeImportedText`),
 then a preview card shows the workout count, date range, exercise count and the three most-done exercises
-(`summarize`). "Import" replaces the log, asking first ("Replace your log?") when it already has workouts. A log that
+(`summarize`). A log that
 already has workouts counts as onboarded, so existing users never see the welcome (`Prefs.onboarded`). The welcome
 says what the import is for (Dossier learns the split, exercises and weights and fills every workout in), and the
 import screen promises to keep everything it can read and say what it could not: the preview lists every line the
-parser flagged (`importIssues`), which is still imported as written, and CSV rows left out for an unreadable date.
+parser flagged (`importIssues`), which is still imported as written, and CSV rows left out for an unreadable date. The app never sends the log to a model.
 
 ## Design
 
@@ -252,6 +251,7 @@ Black and white only, Dark Mode only (like Apple's Fitness app). SF Pro Rounded 
 | `Theme.swift`           | Colours (and the one green), radii, springs, button styles, `.fluid` press style, press haptics |
 | `RestTimer.swift`       | Rest ring, big timer sheet, clock format                                |
 | `RestNotifications.swift` | The local notification for the end of a rest                          |
+| `RestSpeech.swift`      | The spoken cue when a rest ends, and the silent hold that keeps it on time |
 | `Haptics.swift`         | The finish reward's UIKit haptics                                       |
 | `IntroView.swift`       | The D intro, unchanged                                                  |
 
@@ -261,8 +261,8 @@ The logic lives in `ios/DossierCore/Sources/DossierCore/Workout.swift` with test
 
 ## Lightweight
 
-No third-party dependencies, no network, no analytics; every asset is an SF Symbol or a system font. Storage is two
-small files.
+No third-party dependencies, no network, no analytics; every asset is an SF Symbol or a system font. The log is two
+small files. The spoken rest cue's switch and phrase are the only `UserDefaults` values.
 
 One tap that changes the log re-parses the text once (`AppModel.apply`) and works out each derived value once
 (`refreshAll`); taps that do not change the text (steppers, picking an exercise) do not parse. The core caches
@@ -280,8 +280,10 @@ The remaining cost is the parser; a log tap is about 2.5 frames, the rest of a t
 
 ## Import, dates, units, accessibility
 
-- **Import.** The welcome screen's "Import my history" and Settings > Your log > Import take a Dossier log or a Strong / Hevy CSV export (a `.csv` file or pasted text). CSV columns are found by header name; warm-up sets are dropped; the preview says where it came from and how many rows were skipped, and the units preference follows the CSV. Equipment moves into the name ("Bench Press (Barbell)" becomes "Barbell Bench Press"), so barbell, dumbbell and machine variants stay separate exercises.
-- **Dates.** New entries are written with the year (`12/2/26`). Older year-less entries still work: their year is inferred from the written years around them and from today.
+- **Import.** The welcome screen's "Import my history" and Settings > Your log > Import take a Dossier log or a Strong / Hevy CSV export (a `.csv` file or pasted text). Those replace the log after a confirm. "Ask an AI" (also "Bring a log with AI" on an empty log) copies a prompt any chatbot can follow. The prompt requires Dossier's format and "output only the result": a date line (`11/21/26`), a day type, then `Name-weight-reps/weight-reps/`. Dumbbell pairs end in `s` (`60s`). Bodyweight omits the weight. The whole stack is `max`. A warm-up is its own line, `Name (warm-up)-95-5/135-3/`. The pasted answer is validated, previewed (sessions, exercises, working sets, new sessions, errors), and added only when that date and session number are not already in the log. A second workout the same day is `11/21/26 #2`. CSV columns are found by header name; warm-up sets in a CSV are dropped; the preview says where it came from and how many rows were skipped, and the units preference follows the CSV. Equipment moves into the name ("Bench Press (Barbell)" becomes "Barbell Bench Press"), so barbell, dumbbell and machine variants stay separate exercises.
+- **Warm-ups.** Tap Warm-up under Log set (or long-press Log set). The set is written as `Name (warm-up)-…` and left out of volume, bests, targets, and progress. It does not start the rest timer or the Lock Screen countdown. A W marks it, in secondary text. Settings > Warm-ups > "Hide warm-ups after completing" is on by default: the row leaves after a short moment. Off, the rows stay and a tap removes one.
+- **Dates.** New entries are written with the year (`12/2/26`). Older year-less entries still work: their year is inferred from the written years around them and from today. A second workout on the same date is a new entry whose date line ends in `#2` (`11/21/26 #2`), then `#3`. The first session that day has no suffix, so an old log is never rewritten. History lists each session. Streaks and the week dots count the day once. Import keeps a session when that date and session number are not already there.
+- **Finish.** The summary leads with one line (`workoutInsight`): the most salient of a PR (Epley), a stall, a missed planned exercise, a volume change of about 10% or more, a long or short gap, fatigue on the main lift, a weekly milestone, or a first time doing that day. With no earlier workouts it says what was logged and nothing more. The new-best list under it is unchanged.
 - **Units.** lb or kg. With kg and no custom setting, the step and the progression increment are 2.5.
 - **Accessibility.** Each set row reads as one sentence ("Set 1, 290 lb for 4 reps, best set"); the weight and reps tiles are adjustable (swipe up or down); the steppers say "Increase weight" and so on; the finish summary, the finished card and the goal card each read as one element.
 - **Goals on the finish screen.** A goal reached in today's workout shows as "Goal reached" after the new bests, with the green check and a success haptic, once.
@@ -310,28 +312,34 @@ The developer team: an app shipped from a friend's team lists the friend (or the
 ## Before the App Store
 
 Same checklist as `ios/README.md` (developer account, bundle id, signing, privacy policy URL, screenshots,
-TestFlight). Storage is files in Application Support, no `UserDefaults`, so `PrivacyInfo.xcprivacy` needs no
-required-reason entries.
+TestFlight). The log and its settings live in files. The spoken rest cue (on or off, and the phrase) is the
+one thing in `UserDefaults`, via `@AppStorage`. `PrivacyInfo.xcprivacy` declares that as `CA92.1` (app-only
+preferences, not used for tracking).
 
 ## Lock screen
 
-A Live Activity (`Sources/Live/`, `LiveWidget/`) lets you log a workout without opening the app. It is laid out like
-the system Now Playing card: a tile (dumbbell, or a green check just after a set) with the exercise and "Set 2 of 3"
-("Set 4 · extra" past the plan) and the weight; while resting, a thin line in the Clock app's orange (#FF9F0A,
-Dark Mode systemOrange) with time elapsed and time left, and **+30**; when the rest runs out, a green "Rest done";
-then one row of glyphs: previous exercise, − reps +, a white round **Log set**, next exercise. The background is a
-translucent tint over the system blur. It also shows in the Dynamic Island, and ends on Finish.
+A Live Activity (`Sources/Live/`, `LiveWidget/`) is the rest between sets. It starts when a workout is in progress
+and shows a countdown after Log set. It ends on Finish.
 
-- The buttons are `LiveActivityIntent`s (`Sources/Live/Shared/WorkoutIntents.swift`). They run in the **app's**
-  process against `AppModel.shared`; the extension target is built with `LIVE_EXTENSION`, where they are stubs.
-- `LiveWorkoutController.run` updates the activity straight after the change and writes the log after that (reps
-  and rest changes skip the write). It also watches the model (`objectWillChange`, debounced 80 ms).
-- "Rest done" with the app asleep: the activity's `staleDate` is the rest's end, and a stale activity draws the check.
-- Limits of the platform: a Live Activity cannot animate on its own, so a long exercise name shrinks and then
-  truncates instead of scrolling; and taps on the lock screen do not reset Auto-Lock (the app cannot keep the screen
-  on there; `isIdleTimerDisabled` only works while the app is open).
-- The rest notification (`RestNotifications.observe`) follows `restEnds` through Combine, so a rest started or
-  stretched from the lock screen is covered; Settings > Rest timer > Notify when rest ends turns it off.
+- Lock Screen: the exercise, the load for the next set, and a large countdown. The background tint is clear, so
+  iOS 26 Liquid Glass shows the wallpaper. StandBy leaves the tint unset so the system background blends into the bezel.
+- Dynamic Island, compact: a timer symbol and `Text(timerInterval:countsDown:)`, which keeps ticking if the app is
+  suspended. On a width-limited Island the digits become the ring.
+- Minimal: a `ProgressView(timerInterval:)` ring that fills as the rest elapses.
+- Expanded: the countdown large, the exercise and the load underneath.
+- At zero Dossier speaks the phrase ("Time's up. Next set." unless Settings has another), through whatever is
+  playing audio now, AirPods included. The audio session is up only during the rest, so the phrase can fire with
+  the phone locked, and it is released when the phrase finishes (`notifyOthersOnDeactivation`). Music is ducked
+  only while the phrase plays. The notification and the success haptic stay as the fallback. Settings has
+  "Speak when rest ends" (on by default), the phrase, and Test. An empty phrase is put back to the default.
+- At zero the symbol is a bell. `staleDate` is the rest's end, so the bell can appear even if the app is asleep.
+  If the process is still running, a local update (no push) opens the Island and plays the system sound and haptic,
+  and the pending rest notification is cancelled so the phone does not buzz twice. A buzz more than 20 seconds late
+  is not sent.
+- The in-app rest ring stays the Clock orange. The Lock Screen uses system colours so it stays readable on a wallpaper.
+- Rest is 1:30 unless Settings says otherwise. Settings > Rest timer turns the countdown off.
+- `LiveWorkoutController` watches the model (`objectWillChange`, debounced 80 ms). The intent types in
+  `WorkoutIntents.swift` remain for the extension build (`LIVE_EXTENSION` stubs); the activity itself has no buttons.
 
 ## Widgets and shortcuts
 

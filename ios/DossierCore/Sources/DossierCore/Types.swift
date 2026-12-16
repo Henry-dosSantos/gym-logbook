@@ -5,7 +5,7 @@ import Foundation
 // identity.
 
 public enum LineKind: String, Sendable {
-    case header, blank, date, day, exercise, superset, note
+    case header, blank, date, day, exercise, superset, note, cardio
 }
 
 public enum LintCode: String, CaseIterable, Comparable, Sendable {
@@ -89,8 +89,10 @@ public final class Line {
     public internal(set) var day: Int?
     /// Date lines: the year as written (25), nil if absent.
     public internal(set) var year: Int?
-    /// Date lines: trimmed text after the date ("" if none).
+    /// Date lines: trimmed text after the date ("" if none). A session mark ("#2") is not part of this.
     public internal(set) var rest: String?
+    /// Date lines: 1 when the line has no "#2" suffix. Older logs are all session 1.
+    public internal(set) var session: Int = 1
     /// Exercise lines: display name ("" when nameless and nothing to inherit).
     public internal(set) var name: String?
     /// Exercise lines: the name came from the previous line (continuation).
@@ -102,6 +104,8 @@ public final class Line {
     public internal(set) var setsText: String?
     /// [] when clean.
     public internal(set) var flags: [LintCode] = []
+    /// Set only for a cardio line. Nil on every older line.
+    public internal(set) var cardio: CardioEntry?
 
     init(n: Int, from: Int, to: Int, text: String) {
         self.n = n
@@ -129,6 +133,8 @@ public final class Entry {
 
     /// The year written on the date line as four digits ("12/2/26" is 2026), nil for the older "12/2".
     public var year: Int? { dateLine.year.map { $0 < 100 ? 2000 + $0 : $0 } }
+    /// Which workout this is on that date. 1 when the date line has no "#2".
+    public var session: Int { dateLine.session }
 
     init(index: Int, dateLine: Line, month: Int, day: Int) {
         self.index = index
@@ -167,13 +173,22 @@ public struct Doc {
 public struct ExerciseSetting: Codable, Equatable, Hashable, Sendable {
     public var target: Double?
     public var increment: Double?
+    /// The rep range worked in (double progression); both nil means the default 6 to 10. Optional, so settings
+    /// written before it existed still load.
+    public var repLow: Int?
+    public var repHigh: Int?
+    /// The last each/total choice for this exercise; nil when never chosen. Optional, so older settings load.
+    public var each: Bool?
 
-    public init(target: Double? = nil, increment: Double? = nil) {
+    public init(target: Double? = nil, increment: Double? = nil, repLow: Int? = nil, repHigh: Int? = nil, each: Bool? = nil) {
         self.target = target
         self.increment = increment
+        self.repLow = repLow
+        self.repHigh = repHigh
+        self.each = each
     }
 
-    var isEmpty: Bool { target == nil && increment == nil }
+    var isEmpty: Bool { target == nil && increment == nil && repLow == nil && repHigh == nil && each == nil }
 
     subscript(field: RuleField) -> Double? {
         get { field == .target ? target : increment }

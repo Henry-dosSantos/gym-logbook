@@ -428,3 +428,93 @@ public func convertCSV(_ text: String, units: String) -> CSVImport? {
     let log = blocks.isEmpty ? "" : blocks.joined(separator: "\n\n") + "\n"
     return CSVImport(log: log, units: outUnits, workouts: workouts.count, skippedRows: skipped, source: source)
 }
+
+// MARK: - Merging a converted log
+
+/// Instructions for any chatbot. The user pastes a log after this. The app never calls a model itself.
+public let aiImportPrompt = """
+Convert the workout log I paste after this into Dossier's plain-text format. Output only the result. No commentary, no code fence.
+
+Format:
+- A session starts with a date line: month/day or month/day/year. Example: 11/21/26
+- A second workout on the same date is its own session. Mark it on the date line: 11/21/26 #2. A third is #3. The first session that day has no mark.
+- The next line is the day type, such as Push, Pull, or Legs.
+- Then one exercise per line: Name-weight-reps/weight-reps/
+- Weight is a number in lb or kg, whichever the log uses. A dumbbell pair ends in s (60s). Bodyweight omits the weight (Chin ups-8/8/). The whole stack is max (Leg press-max-10/).
+- A warm-up is its own line and is not a working set: Name (warm-up)-95-5/135-3/
+- Use one spelling for each exercise. Drop rest times, notes, and anything that is not a date, a day, or a set.
+- Separate sessions with a blank line.
+
+Log:
+"""
+
+/// What a converted log contains, and how many of its sessions are not already in `existing`.
+public struct ImportCounts: Equatable, Sendable {
+    public var sessions: Int
+    public var exercises: Int
+    public var sets: Int
+    /// Sessions whose date is not already in `existing`.
+    public var newSessions: Int
+
+    public init(sessions: Int, exercises: Int, sets: Int, newSessions: Int) {
+        self.sessions = sessions
+        self.exercises = exercises
+        self.sets = sets
+        self.newSessions = newSessions
+    }
+}
+
+/// Counts working sets (warm-ups are left out) and how many sessions would be added.
+public func importCounts(_ existing: String, _ incoming: String, _ now: Date, calendar: Calendar = .current) -> ImportCounts {
+    let extra = parseDoc(normalizeImportedText(incoming))
+    let have = sessionKeys(parseDoc(normalizeImportedText(existing)), now, calendar: calendar)
+    let dates = entryDates(extra, now, calendar: calendar)
+    var fresh = Set<SessionKey>()
+    for (entry, date) in zip(extra.entries, dates) {
+        let key = SessionKey(day: calendar.startOfDay(for: date), session: entry.session)
+        if !have.contains(key) { fresh.insert(key) }
+    }
+    let sets = extra.entries.reduce(0) { total, entry in
+        total + entry.lines.filter(countsForHistory).reduce(0) { $0 + ($1.sets?.count ?? 0) }
+    }
+    return ImportCounts(sessions: extra.entries.count, exercises: exerciseList(extra, defaultSettings.aliases).count,
+                        sets: sets, newSessions: fresh.count)
+}
+
+/// Appends sessions from `incoming` that are not already in `existing`. A session is the date plus its number
+/// ("11/21/26" is 1, "11/21/26 #2" is 2), so a second workout on a logged day is kept and the first is not replaced.
+public func mergeLogs(_ existing: String, _ incoming: String, _ now: Date, calendar: Calendar = .current) -> String {
+    let base = normalizeImportedText(existing)
+    let extraText = normalizeImportedText(incoming)
+    let extra = parseDoc(extraText)
+    var seen = sessionKeys(parseDoc(base), now, calendar: calendar)
+    let dates = entryDates(extra, now, calendar: calendar)
+    var chunks: [String] = []
+    for (entry, date) in zip(extra.entries, dates) {
+        let key = SessionKey(day: calendar.startOfDay(for: date), session: entry.session)
+        guard seen.insert(key).inserted else { continue }
+        let last = entry.lines.last(where: { $0.kind != .blank }) ?? entry.dateLine
+        chunks.append(extra.text.jsSlice(entry.dateLine.from, last.to))
+    }
+    guard !chunks.isEmpty else { return base }
+    let addition = chunks.joined(separator: "\n\n")
+    if base.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        return addition.hasSuffix("\n") ? addition : addition + "\n"
+    }
+    let gap = base.hasSuffix("\n\n") ? "" : (base.hasSuffix("\n") ? "\n" : "\n\n")
+    return base + gap + addition + (addition.hasSuffix("\n") ? "" : "\n")
+}
+
+private struct SessionKey: Hashable {
+    var day: Date
+    var session: Int
+}
+
+private func sessionKeys(_ doc: Doc, _ now: Date, calendar: Calendar) -> Set<SessionKey> {
+    let dates = entryDates(doc, now, calendar: calendar)
+    var keys = Set<SessionKey>()
+    for (entry, date) in zip(doc.entries, dates) {
+        keys.insert(SessionKey(day: calendar.startOfDay(for: date), session: entry.session))
+    }
+    return keys
+}

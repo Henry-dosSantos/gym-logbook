@@ -31,28 +31,22 @@ struct SummarySheet: View {
     var body: some View {
         let bests = bests
         VStack(spacing: 24) {
-            // Centred in the room above Close. Wide: the check, title and numbers left, the rest right.
-            FillOrScroll(alignment: .center) { _ in
-                Group {
-                    if screen.wide {
-                        HStack(alignment: .center, spacing: 48) {
-                            VStack(spacing: 24) { headline }
-                                .frame(maxWidth: .infinity)
-                            VStack(spacing: 24) { details(bests) }
-                                .frame(maxWidth: .infinity)
-                        }
-                    } else {
-                        VStack(spacing: 24) {
-                            headline
-                            details(bests)
-                        }
+            ScrollView {
+                VStack(spacing: 24) {
+                    celebration(bests)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(summaryLabel(bests))
+
+                    if let entry = todayEntry(model.doc, model.now) {
+                        workoutOverview(entry)
+                            .opacity(phase >= 3 ? 1 : 0)
+                            .accessibilityHidden(phase < 3)
+                            .animation(motion(Theme.spring), value: phase)
                     }
                 }
                 .frame(maxWidth: .infinity)
-                // One element for VoiceOver, whatever has appeared so far.
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(summaryLabel(bests))
             }
+            .scrollBounceBehavior(.basedOnSize)
 
             Button("Close") { dismiss() }
                 .buttonStyle(.primary)
@@ -60,8 +54,90 @@ struct SummarySheet: View {
         .padding(.horizontal, screen.margin)
         .padding(.top, 8)
         .padding(.bottom, 8)
-        .presentationDetents([.large])
+        .background(Theme.background, in: Theme.squircleLarge)
         .task { await play() }
+    }
+
+    @ViewBuilder
+    private func celebration(_ bests: [Best]) -> some View {
+        if screen.wide {
+            HStack(alignment: .center, spacing: 48) {
+                VStack(spacing: 24) { headline }
+                    .frame(maxWidth: .infinity)
+                VStack(spacing: 24) { details(bests) }
+                    .frame(maxWidth: .infinity)
+            }
+        } else {
+            VStack(spacing: 24) {
+                headline
+                details(bests)
+            }
+        }
+    }
+
+    private func workoutOverview(_ entry: Entry) -> some View {
+        let exercises = model.orderedToday
+        let cardio = cardioEntries(entry)
+        // Warm-ups are kept out of TodayState's working sets. Include exercises logged only as warm-ups too.
+        let warmupOnlyNames = warmupOnlyExercises(entry, excluding: Set(exercises.map(\.key)))
+
+        return LazyVStack(spacing: 12) {
+            ForEach(exercises, id: \.key) { exercise in
+                exerciseCard(exercise.name, sets: exercise.sets, warmups: warmups(entry, exercise.name, model.settings))
+            }
+            ForEach(warmupOnlyNames, id: \.self) { name in
+                exerciseCard(name, sets: [], warmups: warmups(entry, name, model.settings))
+            }
+            ForEach(Array(cardio.enumerated()), id: \.offset) { _, bout in
+                overviewCard(bout.name) {
+                    Text(bout.summary)
+                        .font(.subheadline)
+                }
+            }
+        }
+    }
+
+    private func warmupOnlyExercises(_ entry: Entry, excluding logged: Set<String>) -> [String] {
+        var seen = logged
+        return entry.lines.compactMap { line in
+            guard isWarmupLine(line), let name = line.name,
+                  seen.insert(exerciseKey(name, model.settings.aliases)).inserted,
+                  !warmups(entry, name, model.settings).isEmpty else { return nil }
+            return name
+        }
+    }
+
+    private func exerciseCard(_ name: String, sets: [SetInput], warmups: [SetInput]) -> some View {
+        overviewCard(name) {
+            ForEach(Array(warmups.enumerated()), id: \.offset) { index, set in
+                setRow("Warm-up \(index + 1)", set)
+            }
+            ForEach(Array(sets.enumerated()), id: \.offset) { index, set in
+                setRow("Set \(index + 1)", set)
+            }
+        }
+    }
+
+    private func setRow(_ label: String, _ set: SetInput) -> some View {
+        let value = Format.set(set, units: model.prefs.units)
+        return LabeledContent(label) {
+            Text(set.weight == nil ? "Bodyweight · \(value)" : value)
+                .monospacedDigit()
+        }
+        .font(.subheadline)
+        .foregroundStyle(Theme.text)
+    }
+
+    private func overviewCard<Content: View>(_ name: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(name)
+                .font(.headline)
+                .accessibilityAddTraits(.isHeader)
+            content()
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.tile, in: Theme.squircle)
     }
 
     /// The check, the title and the two counts.
@@ -72,6 +148,14 @@ struct SummarySheet: View {
         Text(model.today.day ?? "Workout")
             .font(.largeTitle.bold())
             .fontDesign(.rounded)
+            .opacity(phase >= 3 ? 1 : 0)
+            .offset(y: phase >= 3 || reduceMotion ? 0 : 14)
+            .animation(motion(Theme.spring), value: phase)
+
+        Text(model.insightHeadline)
+            .font(.title3.weight(.semibold))
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
             .opacity(phase >= 3 ? 1 : 0)
             .offset(y: phase >= 3 || reduceMotion ? 0 : 14)
             .animation(motion(Theme.spring), value: phase)
@@ -100,7 +184,7 @@ struct SummarySheet: View {
 
         if !bests.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
-                Text("New best")
+                Text(bests.count == 1 ? "New best" : "New bests")
                     .font(.headline)
                 ForEach(Array(bests.enumerated()), id: \.element.name) { i, best in
                     bestRow(best)
@@ -140,11 +224,12 @@ struct SummarySheet: View {
         let units = model.prefs.units
         let n = model.today.exercises.count
         let exerciseText = n == 1 ? "1 exercise" : "\(n) exercises"
-        var parts = ["Workout done",
+        var parts = ["Workout done", model.insightHeadline,
                      "\(model.today.day ?? "Workout"), \(exerciseText), \(Format.setCount(model.today.setCount))"]
         if let note = model.note { parts.append("Note: \(note)") }
         if !bests.isEmpty {
-            parts.append("New best: " + bests.map { "\($0.name), \(Format.set($0.set, units: units))" }.joined(separator: "; "))
+            let word = bests.count == 1 ? "New best" : "New bests"
+            parts.append(word + ": " + bests.map { "\($0.name), \(Format.set($0.set, units: units))" }.joined(separator: "; "))
         }
         if !reached.isEmpty {
             parts.append("Goal reached: " + reached.map { "\($0.name), \(goalText($0))" }.joined(separator: "; "))
@@ -163,7 +248,7 @@ struct SummarySheet: View {
     private var badge: some View {
         ZStack {
             Circle()
-                .fill(Theme.reward)
+                .fill(Theme.success)
                 .padding(4)
                 .scaleEffect(phase >= 2 || reduceMotion ? 1 : 0.85)
                 .opacity(phase >= 2 ? 1 : 0)
@@ -171,7 +256,7 @@ struct SummarySheet: View {
 
             Circle()
                 .trim(from: 0, to: phase >= 1 ? 1 : 0)
-                .stroke(Theme.reward, style: StrokeStyle(lineWidth: 8, lineCap: .round))
+                .stroke(Theme.success, style: StrokeStyle(lineWidth: 8, lineCap: .round))
                 .rotationEffect(.degrees(-90))
                 .padding(4)
                 .animation(motion(.easeInOut(duration: 0.5)), value: phase)
@@ -191,11 +276,12 @@ struct SummarySheet: View {
         HStack {
             Image(systemName: "arrow.up")
                 .fontWeight(.bold)
-                .foregroundStyle(Theme.reward)
+                .foregroundStyle(Theme.text)
             Text(best.name).font(.body.weight(.semibold))
             Spacer(minLength: 8)
             Text(Format.set(best.set, units: model.prefs.units))
                 .font(.body.monospacedDigit())
+                .foregroundStyle(Theme.accent)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
         }
@@ -205,7 +291,7 @@ struct SummarySheet: View {
     private func goalRow(_ goal: ReachedGoal) -> some View {
         HStack(spacing: 10) {
             Circle()
-                .fill(Theme.reward)
+                .fill(Theme.success)
                 .frame(width: disc, height: disc)
                 .overlay {
                     Image(systemName: "checkmark")
@@ -228,39 +314,26 @@ struct SummarySheet: View {
     @MainActor
     private func play() async {
         Haptics.prepare()
-        let bestCount = bests.count
         // Worked out and marked once: a goal is celebrated here or on its Progress page, never twice.
         let store = GoalStore.shared
         reached = goalsReachedToday(model.doc, model.settings, store.goals, model.now,
                                     skipping: Set(store.celebrated.filter { $0.value }.keys))
         for goal in reached { store.markCelebrated(goal.key) }
-        let count = bestCount + reached.count
-        if reduceMotion {
-            phase = 4 + count
-            Haptics.success()
-            return
-        }
-        phase = 1
-        Haptics.rise(0.4)
-        await pause(170)
-        Haptics.rise(0.6)
-        await pause(170)
-        Haptics.rise(0.8)
-        await pause(160)
+        let count = bests.count + reached.count
+        phase = reduceMotion ? 4 + count : 1
+        Haptics.success()
+        guard !reduceMotion else { return }
+        await pause(500)
         guard !Task.isCancelled else { return }
-
         phase = 2
         await pause(300)
-        Haptics.success()
         guard !Task.isCancelled else { return }
-
         phase = 3
         await pause(250)
         for i in 0..<count {
             guard !Task.isCancelled else { return }
             phase = 4 + i
-            if i < bestCount { Haptics.row() } else { Haptics.success() }
-            await pause(i < bestCount ? 80 : 200)
+            await pause(80)
         }
         phase = 4 + count
     }

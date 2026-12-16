@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The first-run walkthrough: one whole workout, start to finish, in seven short pages. Each page is a small drawing
+/// The first-run walkthrough: one whole workout, start to finish, in short pages. Each page is a small drawing
 /// of the real screen with the one thing to tap marked, a title, and a line or two. Skip is on every page. It shows
 /// once after the welcome screen and can be replayed from Settings ("How Dossier works").
 struct TutorialView: View {
@@ -8,10 +8,12 @@ struct TutorialView: View {
 
     @State private var page = 0
     @Environment(\.horizontalSizeClass) private var hSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var margin: CGFloat { hSize == .regular ? 32 : 20 }
     private var columnWidth: CGFloat { hSize == .regular ? 560 : .infinity }
     private var last: Bool { page == Self.pages.count - 1 }
+    private var motion: Animation? { reduceMotion ? nil : Theme.spring }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -22,11 +24,9 @@ struct TutorialView: View {
                     .monospacedDigit()
                     .contentTransition(.numericText())
                 Spacer()
-                if !last {
-                    Button("Skip", action: onDone)
-                        .buttonStyle(GlassCapsuleStyle())
-                        .accessibilityHint("Closes the tutorial")
-                }
+                Button("Skip", action: onDone)
+                    .buttonStyle(GlassCapsuleStyle())
+                    .accessibilityHint("Closes the tutorial")
             }
             .frame(minHeight: Theme.tap)
             .padding(.horizontal, margin)
@@ -51,7 +51,7 @@ struct TutorialView: View {
             HStack(spacing: Theme.group) {
                 if page > 0 {
                     Button {
-                        withAnimation(Theme.spring) { page -= 1 }
+                        withAnimation(motion) { page -= 1 }
                     } label: {
                         Image(systemName: "chevron.left")
                     }
@@ -60,16 +60,16 @@ struct TutorialView: View {
                     .transition(.scale.combined(with: .opacity))
                 }
                 Button(last ? "Start logging" : "Next") {
-                    if last { onDone() } else { withAnimation(Theme.spring) { page += 1 } }
+                    if last { onDone() } else { withAnimation(motion) { page += 1 } }
                 }
                 .buttonStyle(.primary)
             }
             .frame(maxWidth: columnWidth)
             .padding(.horizontal, margin)
             .padding(.bottom, 8)
-            .animation(Theme.spring, value: page)
+            .animation(motion, value: page)
         }
-        .animation(Theme.snappy, value: page)
+        .animation(reduceMotion ? nil : Theme.snappy, value: page)
         .sensoryFeedback(.selection, trigger: page)
     }
 
@@ -96,6 +96,9 @@ struct TutorialView: View {
         Page(mock: .home,
              title: "Your plan is ready",
              body: "Dossier reads your history and picks today's workout, with every exercise in order and the weight to start at. Tap Start."),
+        Page(mock: .why,
+             title: "Log every workout",
+             body: "Logging every set is how you know when to add weight. That is how progress gets measured."),
         Page(mock: .set,
              title: "The next set is filled in",
              body: "Weight and reps come from last time, moved up when you earned it. Most sets are one tap on Log set."),
@@ -107,7 +110,7 @@ struct TutorialView: View {
              body: "Log set saves it. If the rest timer is on, it starts by itself and buzzes when it's time, even with the screen off."),
         Page(mock: .next,
              title: "On to the next one",
-             body: "Once you've done as many sets as last time, the button turns into the next exercise. Tap the exercise name to swap it or add a new one."),
+             body: "Swipe the name to the next exercise, and back to the one you just left. The order stays put."),
         Page(mock: .finish,
              title: "Done? Tap here to finish",
              body: "Finish sits at the top right the whole workout. Tap it when you're done and your workout is saved."),
@@ -145,7 +148,7 @@ private struct TutorialPageView: View {
 
 /// Which screen a tutorial page draws.
 enum TutorialMock {
-    case home, set, adjust, rest, next, finish, summary
+    case home, why, set, adjust, rest, next, finish, summary
 }
 
 /// A small drawing of a real screen, built from the app's own pieces (tiles, glass buttons) so it looks like the app.
@@ -167,7 +170,7 @@ private struct TutorialMockView: View {
     @ViewBuilder
     private var topBar: some View {
         switch mock {
-        case .home, .summary:
+        case .home, .why, .summary:
             EmptyView()
         default:
             HStack {
@@ -208,24 +211,23 @@ private struct TutorialMockView: View {
     private var content: some View {
         switch mock {
         case .home:
-            Text("Monday").font(.title2.bold()).fontDesign(.rounded)
-            HStack(spacing: 6) {
-                ForEach(["Push", "Pull", "Legs"], id: \.self) { day in
-                    Text(day)
-                        .font(.caption.bold())
-                        .foregroundStyle(day == "Push" ? Theme.onText : Theme.text)
-                        .padding(.horizontal, 12)
-                        .frame(height: 28)
-                        .background(day == "Push" ? Theme.text : Color(uiColor: .tertiarySystemFill), in: Capsule())
-                }
-            }
-            planRows(["Bench Press  185 lb", "Incline DB Press  65 lb each", "Cable Fly  40 lb"])
+            Text("Today").font(.title2.bold()).fontDesign(.rounded)
+            Text("Push").font(.title.bold()).fontDesign(.rounded)
+            Text("4 exercises").font(.caption.weight(.semibold)).foregroundStyle(Theme.mid)
             fakeButton("Start Push", primary: true, ring: true)
+        case .why:
+            RisingLine()
+                .frame(height: 120)
+                .frame(maxWidth: .infinity)
         case .set, .adjust:
             Text("Bench Press").font(.headline)
-            Text("Last time 185 lb for 6 reps").font(.caption.weight(.semibold))
+            HStack {
+                Text("Last time 185 × 6").font(.caption.weight(.semibold))
+                Text("Next: 185 × 7").font(.caption.weight(.semibold))
+            }
+            .foregroundStyle(Theme.mid)
             HStack(spacing: 8) {
-                numberTile("190", unit: "LB", ring: mock == .adjust, buttons: mock == .adjust)
+                numberTile("190", unit: "Total", ring: mock == .adjust, buttons: mock == .adjust)
                 numberTile("6", unit: "REPS", ring: false, buttons: mock == .adjust)
             }
             fakeButton("Log set", primary: true, ring: mock == .set)
@@ -251,13 +253,13 @@ private struct TutorialMockView: View {
             fakeButton("One more set", primary: false, ring: false)
         case .summary:
             HStack {
-                Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.reward)
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.success)
                 Text("Push done").font(.title2.bold()).fontDesign(.rounded)
             }
             Text("3 exercises · 9 sets · 48 min").font(.subheadline.weight(.semibold))
             HStack(spacing: 6) {
-                Image(systemName: "arrow.up").foregroundStyle(Theme.reward)
-                Text("New best: Bench Press 190 lb for 6 reps").font(.caption.bold())
+                Image(systemName: "arrow.up").foregroundStyle(Theme.success)
+                Text("New best: Bench Press 190 × 6").font(.caption.bold())
             }
             fakeButton("Close", primary: false, ring: false)
         }
@@ -306,6 +308,36 @@ private struct TutorialMockView: View {
             .background(primary ? Theme.text : Color(uiColor: .tertiarySystemFill), in: shape)
             .overlay { if ring { TapRing(shape: shape) } }
             .padding(.top, 4)
+    }
+}
+
+/// A line that rises as the page appears. Reduce Motion shows it already drawn.
+private struct RisingLine: View {
+    @State private var drawn = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        GeometryReader { geo in
+            let w = geo.size.width
+            let h = geo.size.height
+            Path { path in
+                path.move(to: CGPoint(x: 0, y: h * 0.82))
+                path.addLine(to: CGPoint(x: w * 0.25, y: h * 0.68))
+                path.addLine(to: CGPoint(x: w * 0.5, y: h * 0.46))
+                path.addLine(to: CGPoint(x: w * 0.75, y: h * 0.3))
+                path.addLine(to: CGPoint(x: w, y: h * 0.12))
+            }
+            .trim(from: 0, to: drawn ? 1 : 0)
+            .stroke(Theme.text, style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
+        }
+        .onAppear {
+            if reduceMotion {
+                drawn = true
+                return
+            }
+            withAnimation(.easeOut(duration: 1.1)) { drawn = true }
+        }
+        .accessibilityHidden(true)
     }
 }
 

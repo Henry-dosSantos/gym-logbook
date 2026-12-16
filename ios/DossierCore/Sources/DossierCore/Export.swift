@@ -163,6 +163,7 @@ public func readableExport(_ doc: Doc, _ settings: Settings, _ now: Date, units:
     out += "## Workouts (newest first)\n"
     for entry in doc.entries.reversed() {
         var title = "### " + long.string(from: dates[entry.index])
+        if entry.session > 1 { title += " · Session \(entry.session)" }
         if let day = entry.dayRaw { title += " · " + day }
         for word in tagWords(tagsOf(entry)) { title += " · " + word }
         out += "\n" + title + "\n"
@@ -191,6 +192,8 @@ public func readableExport(_ doc: Doc, _ settings: Settings, _ now: Date, units:
                     let mixed = !allPair && weighted.contains(where: \.pair)
                     parts[key, default: []] += sets.compactMap { setText($0, markPair: mixed) }
                 }
+            case .cardio:
+                if let cardio = line.cardio { notes.append(cardio.name + ": " + cardio.summary) }
             case .note where line !== entry.dayLine:
                 // A note line that only names the exercise on the next line is not a note.
                 if i + 1 < entry.lines.count, entry.lines[i + 1].kind == .exercise, entry.lines[i + 1].inherited {

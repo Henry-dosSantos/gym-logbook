@@ -165,7 +165,57 @@ final class SuggestedWorkoutTests: XCTestCase {
         XCTAssertEqual(w.dayName, "Push")
         XCTAssertEqual(w.exercises.map(\.name), ["Bench", "Dips"])
         XCTAssertEqual(w.exercises[0].sets.count, 3)
-        XCTAssertEqual(w.exercises[1].sets.map(\.reps), [12, 10])
+        XCTAssertEqual(w.exercises[1].sets.map(\.reps), [13, 11])
         XCTAssertNil(w.exercises[1].sets[0].weight)
+    }
+}
+
+final class SuggestedFromLastSessionTests: XCTestCase {
+    func testIsTheLastSessionInItsOwnOrderNotTheUsualMix() {
+        let now = local(2026, 12, 14, 9)
+        // Bench, incline and pushdowns are the usual push; the last one was Dips, then Bench, then a one-off.
+        let text = """
+        11/20/26
+        Push
+        Bench-225-5/
+        Incline db-80s-8/
+        Tricep pushdowns-100-10/
+
+        11/24/26
+        Push
+        Bench-225-5/
+        Incline db-80s-8/
+        Tricep pushdowns-100-10/
+
+        12/1/26
+        Push
+        Dips-12/10/
+        Bench-225-5/
+        Cable fly-40-12/
+        """
+        let w = suggestedWorkout(parseDoc(text), s, dayName: "Push", on: DayDate(year: 2026, month: 12, day: 15), now)
+        XCTAssertEqual(w.exercises.map(\.name), ["Dips", "Bench", "Cable Fly"])
+    }
+}
+
+final class RecentProgressTests: XCTestCase {
+    func testRecentFirstAndSpellingVariantsMerge() {
+        let now = local(2026, 12, 14, 9)
+        var text = "1/5/26\nPush\nOld lift-100-5/\n"
+        text += "\n11/1/26\nPush\nBench-200-5/\nDips-12/\n"
+        text += "\n12/10/26\nPull\nRows-150-8/\n"
+        text += "\n12/12/26\nPush\nbench-205-5/\n"
+        let doc = parseDoc(text)
+        let all = progressList(doc, s, now)
+        let recent = recentProgress(all, doc, s, now, days: 30, sessions: 3)
+        XCTAssertEqual(recent.map { $0.name.lowercased() }, ["bench", "rows", "dips"])
+        XCTAssertFalse(recent.contains { $0.name == "Old lift" })
+        XCTAssertEqual(all.count, 4)
+    }
+
+    func testABreakStillShowsTheLastSessions() {
+        let now = local(2026, 12, 14, 9)
+        let doc = parseDoc("9/1/26\nPush\nBench-200-5/\n\n9/3/26\nPull\nRows-150-8/\n")
+        XCTAssertEqual(recentProgress(progressList(doc, s, now), doc, s, now).count, 2)
     }
 }

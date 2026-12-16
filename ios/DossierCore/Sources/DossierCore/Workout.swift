@@ -49,7 +49,7 @@ extension SetInput {
 
 /// How hard today is meant to be. Full is the normal day; Maintain and Light are easier days that never drag the
 /// next full day's targets down.
-public enum Effort: String, Codable, CaseIterable, Sendable {
+public enum Effort: String, Codable, CaseIterable, Hashable, Sendable {
     case full, maintain, light
 }
 
@@ -357,8 +357,29 @@ private func beforeIndex(_ doc: Doc, _ now: Date, _ calendar: Calendar) -> Int {
     todayEntry(doc, now, calendar: calendar)?.index ?? doc.entries.count
 }
 
+/// Which muscles a named day is for. Push is chest, shoulders and triceps. Pull is back and arms. Legs is legs.
+/// Nil when the day is not one of those, so a custom day is not filtered.
+public func muscleParts(for dayKey: String?) -> Set<BodyPart>? {
+    guard let raw = dayKey?.lowercased() else { return nil }
+    if raw.contains("push") { return [.chest, .shoulders, .triceps] }
+    if raw.contains("pull") { return [.back, .biceps, .forearms] }
+    if raw.contains("leg") || raw.contains("lower") { return [.legs] }
+    if raw.contains("upper") { return [.chest, .back, .shoulders, .biceps, .triceps, .forearms] }
+    return nil
+}
+
+/// Whether `name` belongs on `dayKey`. A push day does not take leg extensions. An exercise whose name does not
+/// say a muscle is kept only when it already belongs to this day (`allowUnsorted`).
+public func fitsWorkoutDay(_ name: String, dayKey: String?, allowUnsorted: Bool = false) -> Bool {
+    guard let allowed = muscleParts(for: dayKey) else { return true }
+    let part = bodyPart(name)
+    if allowed.contains(part) || part == .core { return true }
+    return part == .other && allowUnsorted
+}
+
 /// Exercises to do next, likeliest first: the rest of the last session of today's day type in its order, then
-/// whatever else is usually done on this day type, then recent exercises. Nothing already done today, nor
+/// whatever else is usually done on this day type, then recent exercises that work the same muscles.
+/// A push day does not pick up leg extensions from other days. Nothing already done today, nor
 /// `current`, nor anything related to them (Chin ups and Weighted chin ups).
 ///
 /// In the apartment context the apartment gym's own history comes first: the last apartment session of this day
@@ -379,7 +400,8 @@ public func upNext(_ doc: Doc, _ settings: Settings, _ now: Date, current: Strin
 
     var out: [String] = []
     var seen = Set<String>()
-    func offer(_ name: String) {
+    func offer(_ name: String, fromThisDay: Bool) {
+        guard fitsWorkoutDay(name, dayKey: dayKey, allowUnsorted: fromThisDay) else { return }
         let key = exerciseKey(name, aliases)
         let spelling = latest[key] ?? name
         if seen.contains(key) || (apartment && unavailable.contains(key)) || done.contains(where: { related($0, key) || related($0, spelling) }) { return }
@@ -389,8 +411,8 @@ public func upNext(_ doc: Doc, _ settings: Settings, _ now: Date, current: Strin
 
     /// Offers the exercises of `entries`' most recent one in order, then all of them by how often they appear in
     /// the last 12.
-    func offerFrom(_ entries: [Entry], reference: Bool) {
-        if reference, let ref = entries.last { for l in countingLines(ref) { offer(l.name!) } }
+    func offerFrom(_ entries: [Entry], reference: Bool, fromThisDay: Bool) {
+        if reference, let ref = entries.last { for l in countingLines(ref) { offer(l.name!, fromThisDay: fromThisDay) } }
         var count: [String: Int] = [:]
         var name: [String: String] = [:]
         for e in entries.suffix(12) {
@@ -401,23 +423,64 @@ public func upNext(_ doc: Doc, _ settings: Settings, _ now: Date, current: Strin
             }
         }
         for k in count.keys.sorted(by: { count[$0]! != count[$1]! ? count[$0]! > count[$1]! : $0 < $1 }) {
-            offer(name[k]!)
+            offer(name[k]!, fromThisDay: fromThisDay)
         }
     }
     let past = doc.entries.prefix(before).filter { !countingLines($0).isEmpty }
     if apartment {
         let apt = past.filter { tagsOf($0).apartment }
-        if let dayKey { offerFrom(apt.filter { $0.dayKey == dayKey }, reference: true) }
-        offerFrom(apt, reference: false)
+        if let dayKey { offerFrom(apt.filter { $0.dayKey == dayKey }, reference: true, fromThisDay: true) }
+        offerFrom(apt, reference: false, fromThisDay: false)
     }
-    if let dayKey { offerFrom(past.filter { $0.dayKey == dayKey }, reference: true) }
+    if let dayKey { offerFrom(past.filter { $0.dayKey == dayKey }, reference: true, fromThisDay: true) }
     if out.count < limit {
         for k in spellingIndex(doc, before, aliases).recent {
             if out.count >= limit { break }
-            offer(latest[k]!)
+            offer(latest[k]!, fromThisDay: false)
         }
     }
     return Array(out.prefix(limit))
+}
+
+/// How many exercises a session of this day type usually has: the middle value of its last five sessions before
+/// today (never fewer than 3, never more than 8). 4 when the day was never done. Home plans this many exercises, not
+/// every exercise that was ever done on the day.
+public func typicalSessionSize(_ doc: Doc, _ now: Date, dayKey: String, calendar: Calendar = .current) -> Int {
+    let before = beforeIndex(doc, now, calendar)
+    let sizes = doc.entries.prefix(before)
+        .filter { $0.dayKey == dayKey }
+        .map { countingLines($0).count }
+        .filter { $0 > 0 }
+        .suffix(5)
+        .sorted()
+    guard !sizes.isEmpty else { return 4 }
+    return min(8, max(3, sizes[sizes.count / 2]))
+}
+
+/// The exercises Home plans for a day type: as many as a session of it usually has (`typicalSessionSize`), the ones
+/// done most often in its last 12 sessions (ties: the order of `upNext`, so the last session's own order wins),
+/// shown in `upNext`'s order. Everything else `upNext` would offer (rarely done variants, exercises borrowed from
+/// other day names) stays available as Up next during the workout and in the exercise picker.
+public func usualExercises(_ doc: Doc, _ settings: Settings, _ now: Date, dayKey: String, apartment: Bool = false,
+                           unavailable: Set<String> = [], calendar: Calendar = .current) -> [String] {
+    let size = typicalSessionSize(doc, now, dayKey: dayKey, calendar: calendar)
+    let ordered = upNext(doc, settings, now, dayKey: dayKey, apartment: apartment, unavailable: unavailable,
+                         limit: 50, calendar: calendar)
+    let aliases = settings.aliases
+    var count: [String: Int] = [:]
+    for e in doc.entries.prefix(beforeIndex(doc, now, calendar)).filter({ $0.dayKey == dayKey }).suffix(12) {
+        var seen = Set<String>()
+        for l in countingLines(e) {
+            let k = exerciseKey(l.name!, aliases)
+            if seen.insert(k).inserted { count[k, default: 0] += 1 }
+        }
+    }
+    func times(_ name: String) -> Int { count[exerciseKey(name, aliases)] ?? 0 }
+    let ranked = ordered.enumerated().sorted { a, b in
+        let (x, y) = (times(a.element), times(b.element))
+        return x != y ? x > y : a.offset < b.offset
+    }
+    return ranked.prefix(size).sorted { $0.offset < $1.offset }.map(\.element)
 }
 
 /// Exercises done in apartment sessions, most sessions first (ties: most recent first), as last spelled. For
@@ -449,6 +512,15 @@ public struct LastTime: Equatable, Sendable {
     /// "11/28".
     public let date: String
     public let sets: [SetInput]
+}
+
+/// The last two reference sessions of `name`, oldest first, as logged sets. Light days are left out, the same
+/// way `lastTime` chooses a session, so an easy day does not move the next target.
+func recentReferenceSets(_ doc: Doc, _ settings: Settings, _ name: String, _ now: Date, apartment: Bool = false,
+                         calendar: Calendar = .current) -> [[SetInput]] {
+    let key = exerciseKey(name, settings.aliases)
+    let sessions = referenceSessions(doc, key, beforeIndex(doc, now, calendar), settings.aliases, apartment: apartment)
+    return sessions.suffix(2).map { $0.sets.compactMap(SetInput.init) }.filter { !$0.isEmpty }
 }
 
 /// The last session of `name` before today.
@@ -531,6 +603,13 @@ public func prefill(_ doc: Doc, _ settings: Settings, _ name: String, today: [Se
 }
 
 private func snapWeight(_ w: Double) -> Double { (w * 100).rounded() / 100 }
+
+/// One set with its weight eased to about 85% (the light-day rule). Bodyweight and Max stay as they are.
+public func lightened(_ set: SetInput, step: Double) -> SetInput {
+    var out = set
+    out.weight = lighter(set.weight, step)
+    return out
+}
 
 /// 85% of a numeric weight, to the nearest step and never below one step. Bodyweight and Max stay as they are.
 private func lighter(_ weight: Weight?, _ step: Double) -> Weight? {
@@ -636,24 +715,16 @@ public struct Best: Equatable, Sendable {
     public let oneRm: Double
 }
 
-/// Exercises where today's best estimated 1RM beats every earlier session.
+/// Exercises where today's best estimated 1RM beats every earlier session. Uses the same record rule as the
+/// stars on sets (recordStars).
 public func newBests(_ doc: Doc, _ settings: Settings, _ now: Date, calendar: Calendar = .current) -> [Best] {
     guard let today = todayEntry(doc, now, calendar: calendar) else { return [] }
+    let stars = recordStars(doc, settings)
     var out: [Best] = []
     for ex in todayState(doc, settings, now, calendar: calendar).exercises {
-        var best: (SetInput, Double)?
-        for s in ex.sets {
-            guard case let .number(w)? = s.weight, let e = estimate1RM(w, Double(s.reps)) else { continue }
-            if best == nil || e > best!.1 { best = (s, e) }
-        }
-        guard let (set, e) = best else { continue }
-        let before = sessionsOf(doc, ex.key, today.index, settings.aliases, true)
-        guard !before.isEmpty else { continue }
-        let prior = before.flatMap(\.sets).compactMap { s -> Double? in
-            guard let w = s.weight?.value, let r = s.reps else { return nil }
-            return estimate1RM(w, r)
-        }.max() ?? 0
-        if e > prior + 0.01 { out.append(Best(name: ex.name, set: set, oneRm: e)) }
+        guard let i = stars[RecordSlot(entry: today.index, key: ex.key)], ex.sets.indices.contains(i),
+              let e = oneRm(ex.sets[i]) else { continue }
+        out.append(Best(name: ex.name, set: ex.sets[i], oneRm: e))
     }
     return out
 }
@@ -694,6 +765,29 @@ public func startDay(_ text: String, _ day: String, _ now: Date, effort: Effort 
     return (body.isEmpty ? "" : body + "\n\n") + date + dayLine + "\n"
 }
 
+/// Appends another workout on today's date. The first session's header is unchanged ("11/21/26"). A later one is
+/// "11/21/26 #2", then "#3", so the two stay distinct and an old log never grows a suffix it did not have.
+public func startSession(_ text: String, _ day: String, _ now: Date, effort: Effort = .full, apartment: Bool = false,
+                         calendar: Calendar = .current) -> String {
+    let doc = parseDoc(text)
+    guard let anchor = todayEntry(doc, now, calendar: calendar) else {
+        return startDay(text, day, now, effort: effort, apartment: apartment, calendar: calendar)
+    }
+    let when = calendar.date(from: DateComponents(
+        year: anchor.year ?? calendar.component(.year, from: now),
+        month: anchor.month, day: anchor.day, hour: 12
+    )) ?? now
+    let same = doc.entries.filter { $0.isOn(when, calendar) }
+    let next = (same.map(\.session).max() ?? 1) + 1
+    let year = anchor.year ?? calendar.component(.year, from: now)
+    let yy = year % 100
+    let date = "\(anchor.month)/\(anchor.day)/" + (yy < 10 ? "0\(yy)" : "\(yy)") + (next > 1 ? " #\(next)" : "")
+    let body = text.jsTrimEnd()
+    let name = day.trimmingCharacters(in: .whitespacesAndNewlines)
+    let dayLine = name.isEmpty ? "" : "\n" + name + tagText(DayTags(effort: effort, apartment: apartment))
+    return (body.isEmpty ? "" : body + "\n\n") + date + dayLine + "\n"
+}
+
 /// Logs one set of `name` in today's entry: onto the end of its line when the line ends in a slash, else on a
 /// new line at the end of the entry. Returns the text unchanged when there is no entry today.
 public func logSet(_ text: String, _ name: String, _ set: SetInput, _ settings: Settings, _ now: Date,
@@ -709,6 +803,18 @@ public func logSet(_ text: String, _ name: String, _ set: SetInput, _ settings: 
     let newLine = cleanExerciseName(name) + "-" + set.logText + "/"
     let end = entry.lines.last(where: { $0.kind != .blank }) ?? entry.dateLine
     return replace(text, end.to, end.to, "\n" + newLine)
+}
+
+/// Writes one cardio bout onto today. Starts a Cardio day when today has no entry yet. The line is not an
+/// exercise, so it does not count as a set.
+public func logCardio(_ text: String, _ entry: CardioEntry, _ now: Date, calendar: Calendar = .current) -> String {
+    var text = text
+    if todayEntry(parseDoc(text), now, calendar: calendar) == nil {
+        text = startDay(text, "Cardio", now, calendar: calendar)
+    }
+    guard let day = todayEntry(parseDoc(text), now, calendar: calendar) else { return text }
+    let end = day.lines.last(where: { $0.kind != .blank }) ?? day.dateLine
+    return replace(text, end.to, end.to, "\n" + entry.logText)
 }
 
 // MARK: - Warm-ups
@@ -876,4 +982,58 @@ public func setWorkoutNote(_ text: String, _ note: String, _ now: Date, calendar
         return candidate
     }
     return text
+}
+
+/// One logged appearance of an exercise in one entry.
+public struct RecordSlot: Hashable, Sendable {
+    public let entry: Int
+    public let key: String
+    public init(entry: Int, key: String) {
+        self.entry = entry
+        self.key = key
+    }
+}
+
+private func oneRm(_ s: SetInput) -> Double? {
+    guard case let .number(w)? = s.weight else { return nil }
+    return estimate1RM(w, Double(s.reps))
+}
+
+/// The set with the highest estimated 1RM in the list (the first on a tie), with its value.
+func bestByOneRm(_ sets: [SetInput]) -> (index: Int, set: SetInput, oneRm: Double)? {
+    var best: (index: Int, set: SetInput, oneRm: Double)?
+    for (i, s) in sets.enumerated() {
+        guard let e = oneRm(s) else { continue }
+        if best == nil || e > best!.oneRm { best = (i, s, e) }
+    }
+    return best
+}
+
+/// A record: the session's best beats the best estimated 1RM of every earlier session. No earlier session, no
+/// record; a tie is not a record.
+func beatsRecord(_ best: Double, prior: Double?) -> Bool {
+    guard let prior else { return false }
+    return best > prior + 0.01
+}
+
+/// For every logged exercise in every entry, the index (in that exercise's displayed sets) of the set that beat
+/// every earlier session's best estimated 1RM, when there is one. Within a session only the highest such set is
+/// marked. Walks the log once, keeping a running best per exercise.
+public func recordStars(_ doc: Doc, _ settings: Settings) -> [RecordSlot: Int] {
+    var running: [String: Double] = [:]
+    var seen: Set<String> = []
+    var out: [RecordSlot: Int] = [:]
+    for entry in doc.entries {
+        for ex in exercisesOf(entry, settings) where !ex.sets.isEmpty {
+            guard let best = bestByOneRm(ex.sets) else { continue }
+            // An earlier session with no estimated 1RM still counts as an earlier session (its best is 0).
+            let prior: Double? = seen.contains(ex.key) ? (running[ex.key] ?? 0) : nil
+            if beatsRecord(best.oneRm, prior: prior) {
+                out[RecordSlot(entry: entry.index, key: ex.key)] = best.index
+            }
+            running[ex.key] = max(running[ex.key] ?? best.oneRm, best.oneRm)
+            seen.insert(ex.key)
+        }
+    }
+    return out
 }

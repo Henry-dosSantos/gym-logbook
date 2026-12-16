@@ -1,4 +1,5 @@
 import AppIntents
+import DossierCore
 import SwiftUI
 import UIKit
 
@@ -14,6 +15,10 @@ final class AppRoute: ObservableObject {
     static let shared = AppRoute()
 
     @Published var tab: AppTab = .today
+    /// A workout day History should open on, set by a tap on Home's Recent list. History takes it and clears it.
+    @Published var historyDay: DayDate?
+    /// The exercise whose progress card is drawn over the whole app, above the tab bar. Nil hides it.
+    @Published var progressExercise: String?
 
     /// `dossier://today`, `dossier://start`, `dossier://history`, `dossier://progress`. Unknown links are ignored.
     func open(_ url: URL) {

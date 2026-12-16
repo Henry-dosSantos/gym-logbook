@@ -285,21 +285,114 @@ public func suggestedDays(_ pattern: TrainingPattern, through: DayDate,
 /// when it has never been done), each with as many sets as last time, every set as the workout screen would
 /// prefill it at full effort.
 public func suggestedWorkout(_ doc: Doc, _ settings: Settings, dayName: String, on date: DayDate, _ now: Date,
-                             units: String = "lb", calendar: Calendar = .current) -> PlannedWorkout {
+                             effort: Effort = .full, apartment: Bool = false, units: String = "lb",
+                             calendar: Calendar = .current) -> PlannedWorkout {
     let key = normalizeDay(dayName).key
     let latest = key.flatMap { k in doc.entries.last(where: { $0.dayKey == k && !countingLines($0).isEmpty }) }
-    var count = 6
+    // The last session of this day type, exercise by exercise in its own order (a repeated exercise once).
+    // A day type never done has no last session: six that fit it.
+    var names: [String] = []
     if let latest {
-        count = Set(countingLines(latest).map { exerciseKey($0.name!, settings.aliases) }).count
+        var seen = Set<String>()
+        for l in countingLines(latest) where seen.insert(exerciseKey(l.name!, settings.aliases)).inserted {
+            names.append(l.name!)
+        }
+    } else {
+        names = Array(upNext(doc, settings, now, dayKey: key, limit: 6, calendar: calendar).prefix(6))
     }
-    let names = upNext(doc, settings, now, dayKey: key, limit: max(count, 1), calendar: calendar).prefix(count)
     let exercises = names.map { name -> PlannedExercise in
+        // Each set of the last session, one rep further on (the logging screen's Try rule, set by set).
+        if let predicted = predictedSets(doc, settings, name, now, effort: effort, apartment: apartment,
+                                         units: units, calendar: calendar) {
+            return PlannedExercise(name: properName(name), sets: predicted)
+        }
         let n = targetSets(doc, settings, name, now, calendar: calendar)
         var sets: [SetInput] = []
         for _ in 0..<n {
-            sets.append(prefill(doc, settings, name, today: sets, now, units: units, calendar: calendar))
+            sets.append(prefill(doc, settings, name, today: sets, now, effort: effort, apartment: apartment,
+                                 units: units, calendar: calendar))
         }
         return PlannedExercise(name: properName(name), sets: sets)
     }
     return PlannedWorkout(date: date, dayName: dayName, exercises: Array(exercises))
+}
+
+extension PlannedExercise {
+    private enum LegacyKeys: String, CodingKey { case name, sets, set, count, weight, reps, pair, max }
+
+    /// Reads the per-set list. A plan saved in an older single-target shape (one "set", or "weight"/"reps", plus a
+    /// "count") becomes that many identical sets, so old plans keep working.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: LegacyKeys.self)
+        name = try c.decode(String.self, forKey: .name)
+        if let list = try c.decodeIfPresent([SetInput].self, forKey: .sets) {
+            sets = list
+            return
+        }
+        let count = max(1, try c.decodeIfPresent(Int.self, forKey: .count) ?? 1)
+        if let one = try c.decodeIfPresent(SetInput.self, forKey: .set) {
+            sets = Array(repeating: one, count: count)
+            return
+        }
+        if c.contains(.weight) || c.contains(.reps) || c.contains(.max) {
+            let reps = try c.decodeIfPresent(Int.self, forKey: .reps) ?? 8
+            let pair = try c.decodeIfPresent(Bool.self, forKey: .pair) ?? false
+            let weight: Weight?
+            if try c.decodeIfPresent(Bool.self, forKey: .max) == true {
+                weight = .max
+            } else {
+                weight = try c.decodeIfPresent(Double.self, forKey: .weight).map(Weight.number)
+            }
+            sets = Array(repeating: SetInput(weight: weight, pair: pair, reps: reps), count: count)
+        } else {
+            sets = []
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: LegacyKeys.self)
+        try c.encode(name, forKey: .name)
+        try c.encode(sets, forKey: .sets)
+    }
+}
+
+/// The collapsed summary of an exercise's planned sets.
+/// All sets the same: "210 lb x 2 . 2 sets" (one set: "210 lb x 2").
+/// Weights differ: "185-210 lb . 3 sets". Same weight, reps differ: "210 lb x 5-8 . 3 sets".
+public func plannedSetsSummary(_ sets: [SetInput], units: String = "lb") -> String {
+    guard let first = sets.first else { return "" }
+    let dot = " \u{00B7} "
+    let dash = "\u{2013}"
+    let times = " \u{00D7} "
+    let count = sets.count > 1 ? "\(dot)\(sets.count) sets" : ""
+    func weightText(_ s: SetInput) -> String? {
+        switch s.weight {
+        case nil: return nil
+        case .max: return "Max"
+        case let .number(n): return "\(jsNumber(n)) \(units)\(s.pair ? " each" : "")"
+        }
+    }
+    let sameWeight = sets.allSatisfy { $0.weight == first.weight && $0.pair == first.pair }
+    let sameReps = sets.allSatisfy { $0.reps == first.reps }
+    let numbers = sets.compactMap { s -> Double? in if case let .number(n)? = s.weight { return n } else { return nil } }
+    let repsLo = sets.map(\.reps).min() ?? first.reps
+    let repsHi = sets.map(\.reps).max() ?? first.reps
+    if sameWeight && sameReps {
+        if let w = weightText(first) { return "\(w)\(times)\(first.reps)" + count }
+        return (first.reps == 1 ? "1 rep" : "\(first.reps) reps") + count
+    }
+    if !sameWeight, numbers.count == sets.count, let lo = numbers.min(), let hi = numbers.max(), lo != hi {
+        var text = "\(jsNumber(lo))\(dash)\(jsNumber(hi)) \(units)" + (first.pair ? " each" : "")
+        return text + count
+    }
+    if sameWeight {
+        if let w = weightText(first) { return "\(w)\(times)\(repsLo)\(dash)\(repsHi)" + count }
+        return "\(repsLo)\(dash)\(repsHi) reps" + count
+    }
+    var seen: [String] = []
+    for s in sets {
+        let w = weightText(s) ?? "BW"
+        if !seen.contains(w) { seen.append(w) }
+    }
+    return seen.joined(separator: " / ") + count
 }

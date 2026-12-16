@@ -157,6 +157,27 @@ final class WorkoutPredictionTests: XCTestCase {
         XCTAssertEqual(upNext(parseDoc(log), s, now, dayKey: "pull").prefix(2), ["Pull ups", "Rows"])
     }
 
+    func testUpNextOnPushDoesNotOfferLegExtensions() {
+        let text = """
+        1/1/26
+        Legs
+        Leg extensions-100-10/100-10/
+        Squat-225-5/
+
+        1/3/26
+        Push
+        Bench-135-5/135-5/
+
+        1/8/26
+        Push
+        Bench-140-5/
+        """
+        let names = upNext(parseDoc(text), s, local(2026, 1, 10, 12), dayKey: "push")
+        XCTAssertTrue(names.contains("Bench"))
+        XCTAssertFalse(names.contains { $0.lowercased().contains("leg ext") })
+        XCTAssertFalse(names.contains { $0.lowercased().contains("squat") })
+    }
+
     func testPrefillSetOneProgresses() {
         // Bench set 1 was 285x4 twice: target 4 met, so +5.
         let doc = parseDoc(startDay(log, "Push", now))
@@ -834,5 +855,52 @@ final class EntryYearTests: XCTestCase {
     func testAWrittenYearIsUsedWhateverNowIs() {
         XCTAssertEqual(entryDates(parseDoc("6/1/24\nPush\n"), now), [local(2024, 6, 1)])
         XCTAssertEqual(entryDates(parseDoc("6/1/2024\nPush\n"), now), [local(2024, 6, 1)])
+    }
+}
+
+final class TypicalSessionSizeTests: XCTestCase {
+    // The test log's Push days have 3 and 4 exercises; Pull has 2.
+    func testSizeIsMiddleOfRecentSessionsWithAFloorOfThree() {
+        let doc = parseDoc(log)
+        XCTAssertEqual(typicalSessionSize(doc, now, dayKey: "push"), 4)
+        XCTAssertEqual(typicalSessionSize(doc, now, dayKey: "pull"), 3)
+        XCTAssertEqual(typicalSessionSize(doc, now, dayKey: "never done"), 4)
+    }
+
+    func testLimitStopsHomeFromListingEveryExerciseEverDone() {
+        // Push once had many one-off exercises; the plan stays the size of a normal session.
+        var text = "11/1\nPush\n"
+        for name in ["Cable fly", "Overhead press", "Dips", "Pec deck", "Machine press", "Skull crushers",
+                     "Lateral raise", "Front raise", "Pushups", "Close grip bench", "Landmine press", "Svend press"] {
+            text += "\(name)-50-8/\n"
+        }
+        text += "\n" + log
+        let doc = parseDoc(text)
+        let size = typicalSessionSize(doc, now, dayKey: "push")
+        XCTAssertEqual(size, 4)
+        let plan = usualExercises(doc, s, now, dayKey: "push")
+        XCTAssertEqual(plan, ["Bench", "Incline db", "Tricep pushdowns", "Db lat raises"])
+        XCTAssertGreaterThan(upNext(doc, s, now, dayKey: "push", limit: 50).count, size)
+    }
+}
+
+extension TypicalSessionSizeTests {
+    /// The last session was unusually long: the plan keeps what is done most often, not just the first few.
+    func testUsualKeepsTheMostOftenDoneWhenLastSessionWasLong() {
+        let text = log + """
+
+
+        12/1
+        Push
+        Bench-285-4/
+        Incline db-100s-6/
+        Tricep pushdowns-175-6/
+        Db lat raises-35-10/
+        Sit ups-0-20/
+        Cable fly-40-12/
+        """
+        let doc = parseDoc(text)
+        XCTAssertEqual(usualExercises(doc, s, now, dayKey: "push").count, 4)
+        XCTAssertFalse(usualExercises(doc, s, now, dayKey: "push").contains("Cable fly"))
     }
 }

@@ -1,6 +1,7 @@
 import ActivityKit
 import Combine
 import Foundation
+import UIKit
 
 /// Keeps one Live Activity in step with the model: starts it in a workout, updates it on every change, ends it on
 /// Finish (or when the day is no longer a workout).
@@ -15,8 +16,13 @@ final class LiveWorkoutController {
     private var lastLoggedAt: Date?
     private var flash = false
     private var flashTask: Task<Void, Never>?
-    /// The end of the last rest the activity showed, so it can say "Rest done" once it has passed.
+    /// The end of the last rest the activity showed, so it can show the bell once that moment has passed.
     private var lastRestEnd: Date?
+    /// Which rest end has already opened the Island, so a redraw does not buzz twice.
+    private var alertedEnd: Date?
+    private var restWait: Task<Void, Never>?
+    private var armedEnd: Date?
+    private var background: UIBackgroundTaskIdentifier = .invalid
 
     /// Called by the intents: do the change on the model and refresh the activity at once, before anything else, so
     /// a tap on the lock screen shows up as fast as the system allows. The log is written after the update, and only
@@ -75,19 +81,74 @@ final class LiveWorkoutController {
                 lastRestEnd = nil
             }
         }
-        guard state != lastSent else { return }
+        guard state != lastSent else {
+            if let end = state.restEnd { arm(end) }
+            return
+        }
         lastSent = state
-        // The activity turns stale when the rest ends, which redraws it with the green check even though the app is
-        // asleep by then.
-        let content = ActivityContent(state: state, staleDate: state.restEnd)
+        let alerting = makeAlert(state)
+        if alerting != nil, let end = lastRestEnd { alertedEnd = end }
+        // Stale at the rest's end, so the bell can replace the countdown even if this process is asleep.
+        let content = ActivityContent(
+            state: state,
+            staleDate: state.restEnd,
+            relevanceScore: alerting == nil ? (state.restEnd == nil ? 40 : 80) : 100
+        )
         if let activity {
-            await activity.update(content)
-        } else if ActivityAuthorizationInfo().areActivitiesEnabled {
+            await activity.update(content, alertConfiguration: alerting)
+        } else if ActivityAuthorizationInfo().areActivitiesEnabled, model.inWorkout {
             activity = try? Activity.request(
                 attributes: WorkoutActivityAttributes(day: model.today.day ?? "Workout"),
                 content: content,
                 pushType: nil)
         }
+        if alerting != nil { RestNotifications.cancel() }
+        if let end = state.restEnd { arm(end) } else { disarm() }
+    }
+
+    /// The Island opens, with the system sound and haptic, only in the first 20 seconds after zero.
+    /// Later than that the person is already on the next set.
+    private func makeAlert(_ state: WorkoutActivityAttributes.ContentState) -> AlertConfiguration? {
+        guard state.restDone, let end = lastRestEnd, alertedEnd != end else { return nil }
+        let since = Date.now.timeIntervalSince(end)
+        guard since >= -1, since <= 20 else { return nil }
+        if state.weight.isEmpty {
+            return AlertConfiguration(title: "Time to lift", body: "\(state.exercise)", sound: .default)
+        }
+        return AlertConfiguration(title: "Time to lift", body: "\(state.exercise), \(state.weight)", sound: .default)
+    }
+
+    /// Sleeps until the rest ends and asks iOS to keep the process alive so the alert can be delivered
+    /// after the phone locks. iOS may suspend it anyway; the countdown does not depend on that.
+    private func arm(_ end: Date) {
+        guard armedEnd != end else { return }
+        armedEnd = end
+        restWait?.cancel()
+        if background == .invalid {
+            background = UIApplication.shared.beginBackgroundTask(withName: "Dossier rest") { [weak self] in
+                Task { @MainActor in self?.endBackground() }
+            }
+        }
+        restWait = Task { [weak self] in
+            let delay = end.timeIntervalSinceNow
+            if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
+            guard !Task.isCancelled else { return }
+            await self?.sync()
+            self?.endBackground()
+        }
+    }
+
+    private func disarm() {
+        restWait?.cancel()
+        restWait = nil
+        armedEnd = nil
+        endBackground()
+    }
+
+    private func endBackground() {
+        guard background != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(background)
+        background = .invalid
     }
 
     private func end() async {
@@ -95,6 +156,8 @@ final class LiveWorkoutController {
         flash = false
         lastSent = nil
         lastRestEnd = nil
+        alertedEnd = nil
+        disarm()
         for running in Activity<WorkoutActivityAttributes>.activities {
             await running.end(nil, dismissalPolicy: .immediate)
         }
