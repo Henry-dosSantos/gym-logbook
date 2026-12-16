@@ -371,6 +371,17 @@ struct HistoryScreen: View {
                             deleteButton(day)
                         }
                     }
+                    ForEach(Array(model.cardio(on: day.entry).enumerated()), id: \.offset) { _, bout in
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(bout.name).font(.headline)
+                            Text(bout.summary)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(Theme.mid)
+                        }
+                        .padding(20)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Theme.tile, in: Theme.squircle)
+                    }
                     ForEach(day.exercises, id: \.key) { ex in
                         exerciseCard(ex.name, ex.sets, warmups: model.warmups(entry: day.entry, ex.name),
                                      warmupID: "\(day.entry)-\(ex.key)",

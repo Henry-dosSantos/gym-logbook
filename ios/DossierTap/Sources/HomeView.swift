@@ -22,6 +22,7 @@ struct HomeView: View {
     @State private var shownKey: String?
     /// Train anyway was tapped on a rest day.
     @State private var trainAnyway = false
+    @State private var showCardio = false
     @EnvironmentObject private var route: AppRoute
     @Environment(\.horizontalSizeClass) private var hSize
     @Environment(\.verticalSizeClass) private var vSize
@@ -54,6 +55,13 @@ struct HomeView: View {
         .cardCover(isPresented: $showSettings, tall: true) {
             SettingsScreen()
                 .environmentObject(model)
+        }
+        .cardCover(isPresented: $showCardio, tall: true) {
+            CardioForm(name: cardioCatalogue[0], units: model.prefs.units, picksType: true) {
+                model.logCardio($0)
+                showCardio = false
+            }
+            .environmentObject(model)
         }
         .planCard($planTarget)
         .toolbar(planTarget == nil && !model.inWorkout ? .visible : .hidden, for: .tabBar)
@@ -415,6 +423,11 @@ struct HomeView: View {
                     .padding(.top, 16)
                 recentLine()
                     .padding(.top, 4)
+                Button("Log cardio") { showCardio = true }
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Theme.mid)
+                    .frame(minHeight: Theme.tap, alignment: .leading)
+                    .buttonStyle(.plain)
                 Spacer(minLength: 16)
                 weekStrip()
                     .padding(.bottom, 16)
@@ -429,6 +442,11 @@ struct HomeView: View {
             } else {
                 Spacer(minLength: 16)
                 recentLine()
+                Button("Log cardio") { showCardio = true }
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Theme.mid)
+                    .frame(minHeight: Theme.tap, alignment: .leading)
+                    .buttonStyle(.plain)
                 hero(tight: tight, resting: resting)
                     .padding(.top, 8)
             }

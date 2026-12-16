@@ -624,7 +624,19 @@ final class AppModel: ObservableObject {
         current = properName(name)
         showLightPrompt = false
         refreshCurrent()
-        draft = fill(name)
+        if cardioSpec(name) == nil { draft = fill(name) }
+    }
+
+    func cardio(on entry: Int) -> [CardioEntry] {
+        guard doc.entries.indices.contains(entry) else { return [] }
+        return cardioEntries(doc.entries[entry])
+    }
+
+    /// Writes a cardio bout. From Home it stays on Home. During a workout it stays on the workout.
+    func logCardio(_ entry: CardioEntry) {
+        let stayHome = !inWorkout
+        apply(DossierCore.logCardio(text, entry, now))
+        if stayHome { atHome = true }
     }
 
     func logDraft() {

@@ -285,13 +285,22 @@ struct ExercisePicker: View {
 
     @ViewBuilder
     private var catalogueList: some View {
-        if catalogue.isEmpty {
+        let cardio = cardioCatalogue.filter(matches)
+        if catalogue.isEmpty && cardio.isEmpty {
             Text("Nothing in the catalogue matches.")
                 .font(.body)
                 .frame(maxWidth: .infinity, alignment: .leading)
         } else {
             let mine = Set(yourNames.map { model.key($0) })
             VStack(spacing: 8) {
+                if !cardio.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Cardio").font(.headline)
+                        ForEach(cardio, id: \.self) { name in
+                            row(name, icon: nil, owned: false)
+                        }
+                    }
+                }
                 ForEach(catalogue, id: \.self) { name in
                     // Already yours: shows your spelling, logs under it.
                     let yoursToo = mine.contains(model.key(name))
@@ -373,7 +382,9 @@ struct ExercisePicker: View {
     private func choose(_ name: String) {
         let pick = model.canonicalName(name)
         guard !pick.isEmpty else { return }
-        if let onPick {
+        if cardioSpec(pick) != nil {
+            if onPick == nil { withAnimation(Theme.spring) { model.select(pick) } }
+        } else if let onPick {
             onPick(pick)
         } else {
             withAnimation(Theme.spring) { model.select(pick) }

@@ -152,7 +152,10 @@ struct WorkoutView: View {
             VStack(alignment: .leading, spacing: Theme.group) {
                 pager
                 if fill { Spacer(minLength: 20) }
-                if model.current != nil {
+                if let name = model.current, cardioSpec(name) != nil {
+                    CardioForm(name: name, units: model.prefs.units, picksType: false) { model.logCardio($0) }
+                        .id(name)
+                } else if model.current != nil {
                     tiles
                     lastTime
                     bottomArea
@@ -178,7 +181,10 @@ struct WorkoutView: View {
                     VStack(alignment: .leading, spacing: Theme.group) {
                         pager
                         if fill { Spacer(minLength: 16) }
-                        if model.current != nil {
+                        if let name = model.current, cardioSpec(name) != nil {
+                            CardioForm(name: name, units: model.prefs.units, picksType: false) { model.logCardio($0) }
+                                .id(name)
+                        } else if model.current != nil {
                             lastTime
                             tiles
                         }
@@ -193,7 +199,7 @@ struct WorkoutView: View {
                     FillOrScroll { fill in
                         VStack(alignment: .leading, spacing: Theme.group) {
                             if fill { Spacer(minLength: 12) }
-                            bottomArea
+                            if model.current.flatMap(cardioSpec) == nil { bottomArea }
                             todaysSets
                             doneToday
                             noteCard
