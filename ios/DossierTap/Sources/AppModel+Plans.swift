@@ -117,13 +117,10 @@ extension AppModel {
         updateSettings(settingRepRange(settings, name, range))
     }
 
-    /// "Push day, based on Dec 14": a suggested day and the session it comes from; just "Push day" when the day type
-    /// was never done.
+    /// "Same exercises as Dec 14": the session a suggestion is copied from. Nil's caller says nothing extra.
     func suggestionLabel(_ dayName: String) -> String {
-        let name = dayName.trimmingCharacters(in: .whitespacesAndNewlines)
-        let label = name.lowercased().hasSuffix("day") ? name : "\(name) day"
-        guard let basis = suggestionBasis(name) else { return label }
-        return "\(label), based on \(basis.date().formatted(.dateTime.month(.abbreviated).day()))"
+        guard let basis = suggestionBasis(dayName) else { return "" }
+        return "Same exercises as \(basis.date().formatted(.dateTime.month(.abbreviated).day()))"
     }
 
     /// The date of the session a suggested `dayName` day is based on.
@@ -133,12 +130,14 @@ extension AppModel {
 
     /// A full workout of `dayName` for `day`: the exercises, sets and weights the workout screen would offer now.
     func suggestedPlan(_ dayName: String, on day: DayDate) -> PlannedWorkout {
-        suggestedWorkout(doc, settings, dayName: dayName, on: day, now, units: prefs.units)
+        suggestedWorkout(doc, settings, dayName: dayName, on: day, now, effort: effort, apartment: apartment,
+                         units: prefs.units)
     }
 
     /// The sets an exercise added to a plan or a past day starts with: what the workout screen would offer.
     func suggestedSets(_ name: String) -> [SetInput] {
-        if let predicted = predictedSets(doc, settings, name, now, units: prefs.units) { return predicted }
+        if let predicted = predictedSets(doc, settings, name, now, effort: effort, apartment: apartment,
+                                         units: prefs.units) { return predicted }
         let n = targetSets(doc, settings, name, now)
         var sets: [SetInput] = []
         for _ in 0..<max(1, n) { sets.append(prefill(doc, settings, name, today: sets, now, units: prefs.units)) }

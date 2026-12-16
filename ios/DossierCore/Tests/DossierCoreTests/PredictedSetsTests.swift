@@ -38,4 +38,36 @@ final class PredictedSetsTests: XCTestCase {
         let predicted = try XCTUnwrap(predictedSets(doc, defaultSettings, "Chin Ups", now))
         XCTAssertEqual(predicted.first, hint.next)
     }
+
+    func testLightEasesTheWeightAndDropsTheLastSet() {
+        let log = "12/8/26\nPull\nRows-200-8/180-8/\n"
+        let doc = parseDoc(log)
+        let now = local(2026, 12, 15, 9)
+        XCTAssertEqual(predictedSets(doc, defaultSettings, "Rows", now), [n(200, 9), n(180, 9)])
+        // 200 × 0.85 is 170 on a 5 lb step. A light day also drops the last set.
+        XCTAssertEqual(predictedSets(doc, defaultSettings, "Rows", now, effort: .light), [n(170, 9)])
+    }
+
+    func testTheSetYouAreAboutToLogIsThatIndex() {
+        let log = "12/8/26\nPull\nRows-210-2/185-4/\n"
+        let sets = predictedSets(parseDoc(log), defaultSettings, "Rows", local(2026, 12, 15, 9))
+        XCTAssertEqual(sets?[0], n(210, 3))
+        XCTAssertEqual(sets?[1], n(185, 5))
+    }
+
+    func testApartmentUsesTheApartmentSessionAndStillAddsARep() {
+        let log = """
+        12/1/26
+        Push (apartment)
+        Bench-135-8/
+
+        12/8/26
+        Push
+        Bench-225-5/
+        """
+        let doc = parseDoc(log)
+        let now = local(2026, 12, 15, 9)
+        XCTAssertEqual(predictedSets(doc, defaultSettings, "Bench", now)?.first, n(225, 6))
+        XCTAssertEqual(predictedSets(doc, defaultSettings, "Bench", now, apartment: true)?.first, n(135, 9))
+    }
 }

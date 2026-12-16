@@ -595,6 +595,13 @@ public func prefill(_ doc: Doc, _ settings: Settings, _ name: String, today: [Se
 
 private func snapWeight(_ w: Double) -> Double { (w * 100).rounded() / 100 }
 
+/// One set with its weight eased to about 85% (the light-day rule). Bodyweight and Max stay as they are.
+public func lightened(_ set: SetInput, step: Double) -> SetInput {
+    var out = set
+    out.weight = lighter(set.weight, step)
+    return out
+}
+
 /// 85% of a numeric weight, to the nearest step and never below one step. Bodyweight and Max stay as they are.
 private func lighter(_ weight: Weight?, _ step: Double) -> Weight? {
     guard case let .number(w)? = weight, step > 0 else { return weight }

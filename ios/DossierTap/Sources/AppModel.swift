@@ -347,7 +347,8 @@ final class AppModel: ObservableObject {
             guard i < Self.planShown else { return PlanItem(name: name, set: nil) }
             // Every set the workout screen would offer, set by set, so a pyramid keeps its shape.
             var sets: [SetInput] = []
-            if !apartment, let predicted = predictedSets(doc, settings, name, now, units: prefs.units) {
+            if let predicted = predictedSets(doc, settings, name, now, effort: effort, apartment: apartment,
+                                             units: prefs.units) {
                 sets = predicted
             } else {
                 let n = targetSets(doc, settings, name, now, effort: effort, apartment: apartment)
@@ -908,6 +909,11 @@ final class AppModel: ObservableObject {
         let set: SetInput
         if let planned = plannedSets(name), done.count < planned.count {
             set = planned[done.count]
+        } else if let predicted = predictedSets(doc, settings, name, now, effort: todayEffort,
+                                                apartment: apartment, units: prefs.units),
+                  done.count < predicted.count {
+            // Nothing planned: the next set is the same index of the +1 prediction (eased on a light day).
+            set = predicted[done.count]
         } else {
             set = prefill(doc, settings, name, today: done, now, effort: todayEffort,
                           apartment: apartment, units: prefs.units)

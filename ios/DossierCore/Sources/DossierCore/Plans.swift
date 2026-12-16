@@ -285,7 +285,8 @@ public func suggestedDays(_ pattern: TrainingPattern, through: DayDate,
 /// when it has never been done), each with as many sets as last time, every set as the workout screen would
 /// prefill it at full effort.
 public func suggestedWorkout(_ doc: Doc, _ settings: Settings, dayName: String, on date: DayDate, _ now: Date,
-                             units: String = "lb", calendar: Calendar = .current) -> PlannedWorkout {
+                             effort: Effort = .full, apartment: Bool = false, units: String = "lb",
+                             calendar: Calendar = .current) -> PlannedWorkout {
     let key = normalizeDay(dayName).key
     let latest = key.flatMap { k in doc.entries.last(where: { $0.dayKey == k && !countingLines($0).isEmpty }) }
     // The last session of this day type, exercise by exercise in its own order (a repeated exercise once).
@@ -301,13 +302,15 @@ public func suggestedWorkout(_ doc: Doc, _ settings: Settings, dayName: String, 
     }
     let exercises = names.map { name -> PlannedExercise in
         // Each set of the last session, one rep further on (the logging screen's Try rule, set by set).
-        if let predicted = predictedSets(doc, settings, name, now, units: units, calendar: calendar) {
+        if let predicted = predictedSets(doc, settings, name, now, effort: effort, apartment: apartment,
+                                         units: units, calendar: calendar) {
             return PlannedExercise(name: properName(name), sets: predicted)
         }
         let n = targetSets(doc, settings, name, now, calendar: calendar)
         var sets: [SetInput] = []
         for _ in 0..<n {
-            sets.append(prefill(doc, settings, name, today: sets, now, units: units, calendar: calendar))
+            sets.append(prefill(doc, settings, name, today: sets, now, effort: effort, apartment: apartment,
+                                 units: units, calendar: calendar))
         }
         return PlannedExercise(name: properName(name), sets: sets)
     }

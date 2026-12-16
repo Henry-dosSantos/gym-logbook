@@ -411,11 +411,21 @@ public func nextSetTarget(_ set: SetInput, range: ClosedRange<Int>, units: Strin
 }
 
 /// Each set of the last session of an exercise, moved on by nextSetTarget. Nil without history.
-public func predictedSets(_ doc: Doc, _ settings: Settings, _ name: String, _ now: Date, units: String = "lb",
+/// `apartment` uses the apartment gym's own sessions. A light day eases every weight to about 85% and drops the
+/// last set, so the prediction matches a lighter workout.
+public func predictedSets(_ doc: Doc, _ settings: Settings, _ name: String, _ now: Date,
+                          effort: Effort = .full, apartment: Bool = false, units: String = "lb",
                           calendar: Calendar = .current) -> [SetInput]? {
-    guard let sets = lastTime(doc, settings, name, now, calendar: calendar)?.sets, !sets.isEmpty else { return nil }
+    guard let sets = lastTime(doc, settings, name, now, apartment: apartment, calendar: calendar)?.sets,
+          !sets.isEmpty else { return nil }
     let range = repRange(settings, name)
-    return sets.map { nextSetTarget($0, range: range, units: units) }
+    var out = sets.map { nextSetTarget($0, range: range, units: units) }
+    if effort == .light {
+        let step = weightStep(doc, settings, name, units: units)
+        out = out.map { lightened($0, step: step) }
+        if out.count > 1 { out.removeLast() }
+    }
+    return out
 }
 
 // MARK: - "Each" (a dumbbell or weight in each hand)
@@ -423,10 +433,12 @@ public func predictedSets(_ doc: Doc, _ settings: Settings, _ name: String, _ no
 /// Whether an exercise can be done with a weight in each hand, judged by its name (case-insensitive).
 public func supportsEach(_ name: String) -> Bool {
     let n = " " + name.lowercased().replacingOccurrences(of: "-", with: " ") + " "
+    // "curl" on its own is a barbell or machine move. Only a dumbbell, one-arm, hammer or concentration curl
+    // is a weight in each hand. "Leg curl" is not.
     let phrases = ["dumbbell", "dumb bell", "single arm", "one arm", "single leg", "one leg", "unilateral",
-                   "kettlebell", "kettle bell", "curl", "lateral raise", "side raise", "front raise", "lunge",
-                   "split squat", "bulgarian", "step up", "stepup", "farmer", "suitcase", "concentration", "kickback",
-                   "kick back"]
+                   "kettlebell", "kettle bell", "hammer curl", "concentration", "lateral raise", "side raise",
+                   "front raise", "lunge", "split squat", "bulgarian", "step up", "stepup", "farmer", "suitcase",
+                   "kickback", "kick back"]
     if phrases.contains(where: { n.contains($0) }) { return true }
     let words = n.split(separator: " ").map(String.init)
     return words.contains("db") || words.contains("dbs") || words.contains("kb") || words.contains("kbs")
