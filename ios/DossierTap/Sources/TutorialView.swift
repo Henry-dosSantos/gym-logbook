@@ -211,18 +211,9 @@ private struct TutorialMockView: View {
     private var content: some View {
         switch mock {
         case .home:
-            Text("Monday").font(.title2.bold()).fontDesign(.rounded)
-            HStack(spacing: 6) {
-                ForEach(["Push", "Pull", "Legs"], id: \.self) { day in
-                    Text(day)
-                        .font(.caption.bold())
-                        .foregroundStyle(day == "Push" ? Theme.onText : Theme.text)
-                        .padding(.horizontal, 12)
-                        .frame(height: 28)
-                        .background(day == "Push" ? Theme.text : Color(uiColor: .tertiarySystemFill), in: Capsule())
-                }
-            }
-            planRows(["Bench Press  185 lb", "Incline DB Press  65 lb each", "Cable Fly  40 lb"])
+            Text("Today").font(.title2.bold()).fontDesign(.rounded)
+            Text("Push").font(.title.bold()).fontDesign(.rounded)
+            Text("4 exercises").font(.caption.weight(.semibold)).foregroundStyle(Theme.mid)
             fakeButton("Start Push", primary: true, ring: true)
         case .why:
             RisingLine()
@@ -230,9 +221,13 @@ private struct TutorialMockView: View {
                 .frame(maxWidth: .infinity)
         case .set, .adjust:
             Text("Bench Press").font(.headline)
-            Text("Last time 185 lb for 6 reps").font(.caption.weight(.semibold))
+            HStack {
+                Text("Last time 185 × 6").font(.caption.weight(.semibold))
+                Text("Next: 185 × 7").font(.caption.weight(.semibold))
+            }
+            .foregroundStyle(Theme.mid)
             HStack(spacing: 8) {
-                numberTile("190", unit: "LB", ring: mock == .adjust, buttons: mock == .adjust)
+                numberTile("190", unit: "Total", ring: mock == .adjust, buttons: mock == .adjust)
                 numberTile("6", unit: "REPS", ring: false, buttons: mock == .adjust)
             }
             fakeButton("Log set", primary: true, ring: mock == .set)
@@ -258,13 +253,13 @@ private struct TutorialMockView: View {
             fakeButton("One more set", primary: false, ring: false)
         case .summary:
             HStack {
-                Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.reward)
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.success)
                 Text("Push done").font(.title2.bold()).fontDesign(.rounded)
             }
             Text("3 exercises · 9 sets · 48 min").font(.subheadline.weight(.semibold))
             HStack(spacing: 6) {
-                Image(systemName: "arrow.up").foregroundStyle(Theme.reward)
-                Text("New best: Bench Press 190 lb for 6 reps").font(.caption.bold())
+                Image(systemName: "arrow.up").foregroundStyle(Theme.accent)
+                Text("New best: Bench Press 190 × 6").font(.caption.bold())
             }
             fakeButton("Close", primary: false, ring: false)
         }

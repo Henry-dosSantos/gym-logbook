@@ -84,8 +84,8 @@ struct GoalSheet: View {
         VStack(alignment: .leading, spacing: Theme.group) {
             GlassEffectContainer(spacing: 8) {
                 HStack(spacing: 8) {
-                    modeButton(.estimated, "Estimated max")
-                    modeButton(.actual, "On the bar")
+                    modeButton(.estimated, "Estimated")
+                    modeButton(.actual, "Actual lift")
                 }
             }
             Text(modeExplanation)
@@ -259,7 +259,7 @@ struct GoalSheet: View {
         let set = Format.set(SetInput(weight: .number(weight), reps: reps), units: units)
         let day = date.formatted(.dateTime.month(.abbreviated).day())
         if mode == .actual { return "\(set) on the bar by \(day)" }
-        return "\(set) by \(day) ≈ \(jsNumber(current.oneRm.rounded())) \(units) est. 1RM"
+        return "\(set) by \(day)"
     }
 
     private var removeButton: some View {

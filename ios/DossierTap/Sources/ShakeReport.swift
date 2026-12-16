@@ -491,12 +491,12 @@ private struct FeedbackDetail: View {
         .sheet(isPresented: $sharing) {
             ActivitySheet(items: shareItems(image: library.image(report.id), text: library.reportText(report)))
         }
-        .confirmationDialog("Delete this report?", isPresented: $confirming, titleVisibility: .visible) {
-            Button("Delete", role: .destructive) {
+        .cardCover(isPresented: $confirming) {
+            ConfirmCard(title: "Delete this report?", confirmTitle: "Delete report", confirm: {
+                confirming = false
                 library.delete(report.id)
                 dismiss()
-            }
-            Button("Cancel", role: .cancel) {}
+            }, cancel: { confirming = false })
         }
     }
 }

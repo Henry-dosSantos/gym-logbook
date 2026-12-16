@@ -193,7 +193,7 @@ struct ProgressScreen: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.section) {
                     if all.isEmpty {
-                        emptyTile("Nothing yet")
+                        emptyTile("Log a workout to see progress.")
                             .padding(.horizontal, screen.margin)
                     } else {
                         filterBar(all)
@@ -321,7 +321,7 @@ struct ProgressScreen: View {
             .listStyle(.sidebar)
             .overlay {
                 if all.isEmpty {
-                    Text("Nothing yet").font(.body.weight(.semibold))
+                    Text("Log a workout to see progress.").font(.body.weight(.semibold))
                 } else if items.isEmpty {
                     Text("No exercises match").font(.body.weight(.semibold))
                 }
@@ -371,16 +371,11 @@ struct ProgressScreen: View {
                     if goals.goals[item.key] != nil {
                         Image(systemName: "target").font(.subheadline.weight(.semibold))
                     }
-                    // The number is the estimated 1RM: say so, small, under it.
-                    VStack(alignment: .trailing, spacing: 0) {
-                        Text(jsNumber(latest.oneRm.rounded()))
-                            .font(.title3.bold())
-                            .fontDesign(.rounded)
-                            .monospacedDigit()
-                        Text("\(units) 1RM")
-                            .font(.caption2.weight(.bold))
-                            .textCase(.uppercase)
-                    }
+                    Text(Format.set(latest.best, units: units))
+                        .font(.body.weight(.semibold))
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
                 }
             } else if let set = item.latestSets.last {
                 Text(Format.set(set, units: units))
@@ -564,15 +559,15 @@ struct ExerciseDetail: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                Button("Group", systemImage: "square.stack.3d.up") { showGroup = true }
-                    .accessibilityLabel("Group with other exercises")
+                Button("Combine...", systemImage: "square.stack.3d.up") { showGroup = true }
+                    .accessibilityLabel("Combine with other exercises")
             }
         }
-        .sheet(isPresented: $showGoal) {
+        .cardCover(isPresented: $showGoal, tall: true) {
             GoalSheet(key: key, name: name, points: points)
                 .environmentObject(model)
         }
-        .sheet(isPresented: $showGroup) {
+        .cardCover(isPresented: $showGroup, tall: true) {
             GroupSheet(name: name)
                 .environmentObject(model)
         }
@@ -637,7 +632,7 @@ struct ExerciseDetail: View {
     // MARK: Readout
 
     private var measureLabel: String {
-        guard let goal, actual else { return "\(units) est. 1RM" }
+        guard let goal, actual else { return "Best set" }
         return goal.reps == 1 ? "\(units) heaviest single" : "\(units) heaviest for \(goal.reps)"
     }
 
@@ -846,7 +841,7 @@ struct ExerciseDetail: View {
             }
             .font(.headline)
 
-            Text(goal.mode == .actual ? "On the bar" : "Estimated max")
+            Text(goal.mode == .actual ? "Actual lift" : "Estimated")
                 .font(.subheadline.weight(.semibold))
 
             GeometryReader { geo in
@@ -959,13 +954,13 @@ private struct OneRMChartDescriptor: AXChartDescriptorRepresentable {
         let lo = values.min() ?? 0
         let hi = max(values.max() ?? 1, lo + 1)
         let x = AXCategoricalDataAxisDescriptor(title: "Session", categoryOrder: points.map(\.dayLabel))
-        let y = AXNumericDataAxisDescriptor(title: "Estimated 1RM (\(units))", range: lo...hi, gridlinePositions: []) {
+        let y = AXNumericDataAxisDescriptor(title: "Best set (\(units))", range: lo...hi, gridlinePositions: []) {
             "\(jsNumber($0.rounded())) \(units)"
         }
         let series = AXDataSeriesDescriptor(name: name, isContinuous: true, dataPoints: points.map {
             AXDataPoint(x: $0.dayLabel, y: $0.oneRm.rounded(), label: Format.set($0.best, units: units))
         })
-        return AXChartDescriptor(title: "\(name) estimated 1RM", summary: nil, xAxis: x, yAxis: y,
+        return AXChartDescriptor(title: "\(name) best set", summary: nil, xAxis: x, yAxis: y,
                                  additionalAxes: [], series: [series])
     }
 }
@@ -983,13 +978,13 @@ private struct ReachedBadge: View {
     var body: some View {
         ZStack {
             Circle()
-                .fill(Theme.reward)
+                .fill(Theme.success)
                 .scaleEffect(phase >= 2 || reduceMotion ? 1 : 0.85)
                 .opacity(phase >= 2 ? 1 : 0)
                 .animation(motion(.spring(duration: 0.55, bounce: 0.45)), value: phase)
             Circle()
                 .trim(from: 0, to: phase >= 1 ? 1 : 0)
-                .stroke(Theme.reward, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                .stroke(Theme.success, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
                 .rotationEffect(.degrees(-90))
                 .padding(1.25)
                 .animation(motion(.easeInOut(duration: 0.5)), value: phase)

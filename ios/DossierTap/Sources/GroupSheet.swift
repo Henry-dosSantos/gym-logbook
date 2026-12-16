@@ -39,7 +39,7 @@ struct GroupSheet: View {
             header
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.section) {
-                    Text("Grouped exercises share one history, chart and goal. Your log stays as you wrote it, and you can ungroup any time.")
+                    Text("Combined exercises share one history, chart and goal. Your log stays as you wrote it, and you can separate them any time.")
                         .font(.subheadline)
                         .fixedSize(horizontal: false, vertical: true)
                     if !members.isEmpty { groupedTile }
@@ -53,7 +53,7 @@ struct GroupSheet: View {
         }
         .safeAreaInset(edge: .bottom) {
             if !picked.isEmpty {
-                Button(picked.count == 1 ? "Group 1 exercise" : "Group \(picked.count) exercises") {
+                Button(picked.count == 1 ? "Combine 1 exercise" : "Combine \(picked.count) exercises") {
                     model.groupExercises(primary: name, others: Array(picked))
                     Haptics.success()
                     dismiss()
@@ -75,7 +75,7 @@ struct GroupSheet: View {
                 .buttonStyle(.glassCapsule)
             Spacer()
             VStack(spacing: 2) {
-                Text("Group with").font(.subheadline.weight(.semibold))
+                Text("Combine with").font(.subheadline.weight(.semibold))
                 Text(name).font(.headline).lineLimit(1)
             }
             Spacer()

@@ -71,18 +71,14 @@ struct ImportFlow: View {
         .fileImporter(isPresented: $choosing, allowedContentTypes: Self.fileTypes, allowsMultipleSelection: false) { result in
             if case let .success(urls) = result, let url = urls.first { load(url) }
         }
-        .confirmationDialog(mergeOnImport ? "Add these sessions?" : "Replace your log?",
-                           isPresented: $confirming, titleVisibility: .visible) {
-            if mergeOnImport {
-                Button("Import") { commit() }
-            } else {
-                Button("Replace log", role: .destructive) { commit() }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text(mergeOnImport
-                ? "Sessions already in your log stay as they are. A snapshot is saved first."
-                : "Your current log is saved as a snapshot first (Settings > Snapshots).")
+        .cardCover(isPresented: $confirming) {
+            ConfirmCard(title: mergeOnImport ? "Add these sessions?" : "Replace your log?",
+                        message: mergeOnImport
+                            ? "Sessions already in your log stay as they are. A backup is saved first."
+                            : "Your current log is saved as a backup first.",
+                        confirmTitle: mergeOnImport ? "Import" : "Replace log",
+                        confirm: { confirming = false; commit() },
+                        cancel: { confirming = false })
         }
     }
 
@@ -426,9 +422,7 @@ struct WelcomeView: View {
                         withAnimation(Theme.spring) { model.completeOnboarding() }
                     }
                     .buttonStyle(.primary)
-                    Button("Import my history") { opensAI = false; importing = true }
-                        .buttonStyle(GlassCapsuleStyle())
-                    Button("Bring a log with AI") { opensAI = true; importing = true }
+                    Button("Import") { opensAI = false; importing = true }
                         .buttonStyle(GlassCapsuleStyle())
                 }
             }
