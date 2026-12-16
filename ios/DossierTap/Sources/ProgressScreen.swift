@@ -726,7 +726,7 @@ struct ExerciseDetail: View {
                     .lineStyle(StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
                     .foregroundStyle(Theme.text)
             }
-            if let goal, goalIsAhead, let latest {
+            if let goal, goalIsAhead, let latest = series.last {
                 RuleMark(xStart: .value("From", latest.date), xEnd: .value("To", goal.date),
                          y: .value("Goal", goalLoad(goal)))
                     .lineStyle(StrokeStyle(lineWidth: 1.5, dash: [5, 5]))
@@ -970,12 +970,12 @@ private struct OneRMChartDescriptor: AXChartDescriptorRepresentable {
         let y = AXNumericDataAxisDescriptor(title: "Best set (\(units))", range: lo...hi, gridlinePositions: []) {
             "\(jsNumber($0.rounded())) \(units)"
         }
-        func y(_ point: ProgressPoint) -> Double {
+        func load(_ point: ProgressPoint) -> Double {
             if case let .number(n)? = point.best.weight, n > 0 { return n }
             return Double(point.best.reps)
         }
         let series = AXDataSeriesDescriptor(name: name, isContinuous: true, dataPoints: points.map {
-            AXDataPoint(x: $0.dayLabel, y: y($0), label: Format.set($0.best, units: units))
+            AXDataPoint(x: $0.dayLabel, y: load($0), label: Format.set($0.best, units: units))
         })
         return AXChartDescriptor(title: "\(name) best set", summary: nil, xAxis: x, yAxis: y,
                                  additionalAxes: [], series: [series])
