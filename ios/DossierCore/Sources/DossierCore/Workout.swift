@@ -805,6 +805,18 @@ public func logSet(_ text: String, _ name: String, _ set: SetInput, _ settings: 
     return replace(text, end.to, end.to, "\n" + newLine)
 }
 
+/// Writes one cardio bout onto today. Starts a Cardio day when today has no entry yet. The line is not an
+/// exercise, so it does not count as a set.
+public func logCardio(_ text: String, _ entry: CardioEntry, _ now: Date, calendar: Calendar = .current) -> String {
+    var text = text
+    if todayEntry(parseDoc(text), now, calendar: calendar) == nil {
+        text = startDay(text, "Cardio", now, calendar: calendar)
+    }
+    guard let day = todayEntry(parseDoc(text), now, calendar: calendar) else { return text }
+    let end = day.lines.last(where: { $0.kind != .blank }) ?? day.dateLine
+    return replace(text, end.to, end.to, "\n" + entry.logText)
+}
+
 // MARK: - Warm-ups
 
 /// The warm-up sets of `name` in one workout, in order. Empty when there are none.

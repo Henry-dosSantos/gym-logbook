@@ -192,6 +192,8 @@ public func readableExport(_ doc: Doc, _ settings: Settings, _ now: Date, units:
                     let mixed = !allPair && weighted.contains(where: \.pair)
                     parts[key, default: []] += sets.compactMap { setText($0, markPair: mixed) }
                 }
+            case .cardio:
+                if let cardio = line.cardio { notes.append(cardio.name + ": " + cardio.summary) }
             case .note where line !== entry.dayLine:
                 // A note line that only names the exercise on the next line is not a note.
                 if i + 1 < entry.lines.count, entry.lines[i + 1].kind == .exercise, entry.lines[i + 1].inherited {

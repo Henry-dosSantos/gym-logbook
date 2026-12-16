@@ -346,6 +346,12 @@ public func parseDoc(_ text: String) -> Doc {
             line.kind = .superset
             continue
         }
+        if let cardio = CardioEntry.read(norm) {
+            line.kind = .cardio
+            line.cardio = cardio
+            line.name = cardio.name
+            continue
+        }
         if let shape = exerciseMemo.value(norm, { findExercise(norm) }) {
             line.kind = .exercise
             shapes[i] = shape

@@ -5,7 +5,7 @@ import Foundation
 // identity.
 
 public enum LineKind: String, Sendable {
-    case header, blank, date, day, exercise, superset, note
+    case header, blank, date, day, exercise, superset, note, cardio
 }
 
 public enum LintCode: String, CaseIterable, Comparable, Sendable {
@@ -104,6 +104,8 @@ public final class Line {
     public internal(set) var setsText: String?
     /// [] when clean.
     public internal(set) var flags: [LintCode] = []
+    /// Set only for a cardio line. Nil on every older line.
+    public internal(set) var cardio: CardioEntry?
 
     init(n: Int, from: Int, to: Int, text: String) {
         self.n = n
