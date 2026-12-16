@@ -321,11 +321,17 @@ public func exerciseSummaryLine(_ names: [String], maxChars: Int = 34) -> String
 // MARK: - Double progression
 
 /// The rep range an exercise is worked in, 6 to 10 unless the user set another.
+/// Plain bench (not incline, not a dumbbell) defaults to a top of 4 when nothing is saved. That default is not written.
 public func repRange(_ settings: Settings, _ name: String) -> ClosedRange<Int> {
-    let rule = settings.exercises[exerciseKey(name, settings.aliases)]
-    let low = rule?.repLow ?? 6
-    let high = rule?.repHigh ?? 10
-    return min(low, high)...max(low, high)
+    let key = exerciseKey(name, settings.aliases)
+    let rule = settings.exercises[key]
+    if rule?.repLow != nil || rule?.repHigh != nil {
+        let low = rule?.repLow ?? 6
+        let high = rule?.repHigh ?? 10
+        return min(low, high)...max(low, high)
+    }
+    if key == "bench" || key == "bench press" { return 1...4 }
+    return 6...10
 }
 
 /// `settings` with the rep range of `name` set (the default range clears it).
@@ -371,38 +377,49 @@ public struct ProgressionHint: Equatable, Sendable {
 }
 
 /// The double-progression nudge for `name`, from its last session before today; nil without history, or when the
-/// last top set was Max. Reps below the top of the range: the same weight for one more. At the top: the weight up
-/// one step (5 lb, 2.5 kg) for the bottom of the range. Bodyweight has no weight to add, so it is one more rep.
+/// last top set was Max. Same rule as `nextSetTarget`.
 public func progressionHint(_ doc: Doc, _ settings: Settings, _ name: String, _ now: Date, units: String = "lb",
-                            calendar: Calendar = .current) -> ProgressionHint? {
-    guard let sets = lastTime(doc, settings, name, now, calendar: calendar)?.sets, !sets.isEmpty else { return nil }
+                            apartment: Bool = false, calendar: Calendar = .current) -> ProgressionHint? {
+    let history = recentReferenceSets(doc, settings, name, now, apartment: apartment, calendar: calendar)
+    guard let sets = history.last, !sets.isEmpty else { return nil }
     func load(_ s: SetInput) -> Double {
         if case let .number(w)? = s.weight { return w }
         return -.infinity
     }
-    var top = sets[0]
-    for s in sets.dropFirst() {
+    var topIndex = 0
+    for (i, s) in sets.enumerated().dropFirst() {
         if case .max? = s.weight { return nil }
-        if load(s) > load(top) || (load(s) == load(top) && s.reps > top.reps) { top = s }
+        if load(s) > load(sets[topIndex]) || (load(s) == load(sets[topIndex]) && s.reps > sets[topIndex].reps) {
+            topIndex = i
+        }
     }
+    let top = sets[topIndex]
     if case .max? = top.weight { return nil }
+    let prior = history.count >= 2 ? history[history.count - 2] : []
+    let previous = topIndex < prior.count ? prior[topIndex] : nil
     let range = repRange(settings, name)
-    let next = nextSetTarget(top, range: range, units: units)
+    let next = nextSetTarget(top, previous: previous, range: range, units: units)
     return ProgressionHint(last: top, next: next, range: range)
 }
 
-/// The next step for one set of the last session, the rule behind the Try line: same weight for one more rep
-/// until the top of the rep range, then the weight up one step (5 lb, 2.5 kg) back at the bottom of the range.
-/// Bodyweight has no weight to add, so it is one more rep. Max stays Max.
-public func nextSetTarget(_ set: SetInput, range: ClosedRange<Int>, units: String = "lb") -> SetInput {
-    var next = set
+/// The next step for one set. The weight stays and the aim is one more rep, never past the top of the range.
+/// The weight goes up one step (5 lb, 2.5 kg) only when this set and the same set last time both reached that top;
+/// the new aim is one rep under the top. Bodyweight has no weight to add, so it is one more rep. Max stays Max.
+public func nextSetTarget(_ set: SetInput, previous: SetInput? = nil, range: ClosedRange<Int>, units: String = "lb") -> SetInput {
     if case .max? = set.weight { return set }
+    var next = set
+    let top = range.upperBound
     if case let .number(w)? = set.weight, w > 0 {
-        if set.reps < range.upperBound {
-            next.reps = set.reps + 1
-        } else {
+        let atTop = set.reps >= top
+        let previousAtTop: Bool = {
+            guard let previous, case let .number(pw)? = previous.weight, pw > 0 else { return false }
+            return previous.reps >= top
+        }()
+        if atTop && previousAtTop {
             next.weight = .number(w + (units == "kg" ? 2.5 : 5.0))
-            next.reps = range.lowerBound
+            next.reps = max(1, top - 1)
+        } else {
+            next.reps = min(top, set.reps + 1)
         }
     } else {
         next.reps = set.reps + 1
@@ -410,16 +427,19 @@ public func nextSetTarget(_ set: SetInput, range: ClosedRange<Int>, units: Strin
     return next
 }
 
-/// Each set of the last session of an exercise, moved on by nextSetTarget. Nil without history.
-/// `apartment` uses the apartment gym's own sessions. A light day eases every weight to about 85% and drops the
-/// last set, so the prediction matches a lighter workout.
+/// Each set of the last session of an exercise, moved on by nextSetTarget, using the same set from the session
+/// before that. Nil without history. `apartment` uses the apartment gym's own sessions. A light day eases every
+/// weight to about 85% and drops the last set, so the prediction matches a lighter workout.
 public func predictedSets(_ doc: Doc, _ settings: Settings, _ name: String, _ now: Date,
                           effort: Effort = .full, apartment: Bool = false, units: String = "lb",
                           calendar: Calendar = .current) -> [SetInput]? {
-    guard let sets = lastTime(doc, settings, name, now, apartment: apartment, calendar: calendar)?.sets,
-          !sets.isEmpty else { return nil }
+    let history = recentReferenceSets(doc, settings, name, now, apartment: apartment, calendar: calendar)
+    guard let sets = history.last, !sets.isEmpty else { return nil }
+    let prior = history.count >= 2 ? history[history.count - 2] : []
     let range = repRange(settings, name)
-    var out = sets.map { nextSetTarget($0, range: range, units: units) }
+    var out = sets.enumerated().map { i, set in
+        nextSetTarget(set, previous: i < prior.count ? prior[i] : nil, range: range, units: units)
+    }
     if effort == .light {
         let step = weightStep(doc, settings, name, units: units)
         out = out.map { lightened($0, step: step) }

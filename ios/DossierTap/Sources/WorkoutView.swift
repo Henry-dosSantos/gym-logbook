@@ -585,19 +585,31 @@ struct WorkoutView: View {
     private var lastTime: some View {
         if let last = model.last {
             let setNumber = model.currentSets.count + 1
-            let text = setNumber <= last.sets.count
-                ? Format.set(last.sets[setNumber - 1], units: model.prefs.units)
-                : Format.setCount(last.sets.count)
             HStack(spacing: 16) {
-                Text("Last time \(text)")
-                    .monospacedDigit()
-                Text("Next: \(Format.set(model.draft, units: model.prefs.units))")
+                if setNumber <= last.sets.count {
+                    Text("Last time, set \(setNumber): \(shortSet(last.sets[setNumber - 1]))")
+                        .monospacedDigit()
+                } else {
+                    Text("Last time: \(Format.setCount(last.sets.count))")
+                        .monospacedDigit()
+                }
+                Text("Next: \(shortSet(model.draft))")
                     .monospacedDigit()
             }
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(Theme.mid)
             .frame(maxWidth: .infinity, alignment: .leading)
             .animation(Theme.spring, value: setNumber)
+        }
+    }
+
+    /// "275 × 3", or "12 reps" with no weight.
+    private func shortSet(_ set: SetInput) -> String {
+        let times = " \u{00D7} "
+        switch set.weight {
+        case let .number(n): return "\(jsNumber(n))\(times)\(set.reps)"
+        case .max: return "Max\(times)\(set.reps)"
+        case nil: return set.reps == 1 ? "1 rep" : "\(set.reps) reps"
         }
     }
 

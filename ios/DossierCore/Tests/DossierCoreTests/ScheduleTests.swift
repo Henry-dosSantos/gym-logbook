@@ -195,15 +195,15 @@ final class ProgressionHintTests: XCTestCase {
     }
 
     func testBelowTheTopOfTheRangeAddsOneRep() {
-        let h = hint("Bench-135-8/135-7/")
+        let h = hint("Rows-135-8/135-7/")
         XCTAssertEqual(h?.lastText, "Last: 135 × 8")
         XCTAssertEqual(h?.tryText, "Try 135 × 9")
     }
 
-    func testTopOfTheRangeAddsWeightAndGoesBackToTheBottom() {
-        let h = hint("Bench-135-10/135-9/")
-        XCTAssertEqual(h?.tryText, "Try 140 × 6")
-        XCTAssertEqual(hint("Bench-60-10/", units: "kg")?.tryText, "Try 62.5 × 6")
+    func testOneSessionAtTheTopDoesNotAddWeight() {
+        let h = hint("Rows-135-10/135-9/")
+        XCTAssertEqual(h?.tryText, "Try 135 × 10")
+        XCTAssertEqual(hint("Rows-60-10/", units: "kg")?.tryText, "Try 60 × 10")
     }
 
     func testTheTopSetIsTheHeaviestOne() {
@@ -215,7 +215,7 @@ final class ProgressionHintTests: XCTestCase {
     func testCustomRangeForAnExercise() {
         let custom = settingRepRange(s, "Bench", 4...6)
         XCTAssertEqual(repRange(custom, "bench"), 4...6)
-        XCTAssertEqual(hint("Bench-135-6/", custom)?.tryText, "Try 140 × 4")
+        XCTAssertEqual(hint("Bench-135-6/", custom)?.tryText, "Try 135 × 6")
         XCTAssertEqual(hint("Bench-135-5/", custom)?.tryText, "Try 135 × 6")
         // Back to the default range: nothing is stored for it.
         XCTAssertNil(settingRepRange(custom, "Bench", 6...10).exercises["bench"])

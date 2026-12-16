@@ -514,6 +514,15 @@ public struct LastTime: Equatable, Sendable {
     public let sets: [SetInput]
 }
 
+/// The last two reference sessions of `name`, oldest first, as logged sets. Light days are left out, the same
+/// way `lastTime` chooses a session, so an easy day does not move the next target.
+func recentReferenceSets(_ doc: Doc, _ settings: Settings, _ name: String, _ now: Date, apartment: Bool = false,
+                         calendar: Calendar = .current) -> [[SetInput]] {
+    let key = exerciseKey(name, settings.aliases)
+    let sessions = referenceSessions(doc, key, beforeIndex(doc, now, calendar), settings.aliases, apartment: apartment)
+    return sessions.suffix(2).map { $0.sets.compactMap(SetInput.init) }.filter { !$0.isEmpty }
+}
+
 /// The last session of `name` before today.
 public func lastTime(_ doc: Doc, _ settings: Settings, _ name: String, _ now: Date, apartment: Bool = false,
                      calendar: Calendar = .current) -> LastTime? {

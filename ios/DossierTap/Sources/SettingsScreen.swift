@@ -120,7 +120,7 @@ extension SettingsScreen {
         let rule = globalRule(model.settings, units: model.prefs.units)
         let units = model.prefs.units
         SettingsCard(title: "Progression",
-                     explain: "One more rep until the top of the range, then \(jsNumber(rule.increment)) \(units) more and back to the bottom.") {
+                     explain: "One more rep, up to the top of the range. After two sessions in a row at the top, add \(jsNumber(rule.increment)) \(units) and aim for one rep under it.") {
             StepperRow(title: "Reps to move up", value: jsNumber(rule.target),
                        canDecrease: rule.target > 1, canIncrease: rule.target < 30,
                        decrease: { setRule(.target, rule.target - 1) },

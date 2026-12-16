@@ -21,13 +21,41 @@ final class PredictedSetsTests: XCTestCase {
         XCTAssertEqual(plan.exercises.first?.sets, [n(210, 3), n(185, 5), n(185, 5)])
     }
 
-    func testTopOfRepRangeAddsWeightAndDropsToBottom() {
-        let range = repRange(defaultSettings, "Bench")
-        XCTAssertEqual(range, 6...10)
-        XCTAssertEqual(nextSetTarget(n(135, 10), range: range), n(140, 6))
+    func testTopOfRepRangeAddsWeightOnlyAfterTwoSessions() {
+        let range = 6...10
+        XCTAssertEqual(repRange(defaultSettings, "Bench"), 1...4)
+        XCTAssertEqual(repRange(defaultSettings, "Incline Bench Press"), 6...10)
+        XCTAssertEqual(repRange(defaultSettings, "DB Bench Press"), 6...10)
+        XCTAssertNil(defaultSettings.exercises["bench"])
+        XCTAssertEqual(nextSetTarget(n(135, 10), range: range), n(135, 10))
+        XCTAssertEqual(nextSetTarget(n(135, 10), previous: n(135, 10), range: range), n(140, 9))
         XCTAssertEqual(nextSetTarget(n(135, 8), range: range), n(135, 9))
         XCTAssertEqual(nextSetTarget(SetInput(weight: nil, reps: 12), range: range), SetInput(weight: nil, reps: 13))
         XCTAssertEqual(nextSetTarget(SetInput(weight: .max, reps: 3), range: range), SetInput(weight: .max, reps: 3))
+    }
+
+    func testBenchMovesUpOnlyAfterTwoTops() {
+        let now = local(2026, 12, 15, 9)
+        let miss = """
+        12/1/26
+        Push
+        Bench-290-4/
+
+        12/8/26
+        Push
+        Bench-290-3/
+        """
+        XCTAssertEqual(predictedSets(parseDoc(miss), defaultSettings, "Bench", now)?.first, n(290, 4))
+        let both = """
+        12/1/26
+        Push
+        Bench-290-4/
+
+        12/8/26
+        Push
+        Bench-290-4/
+        """
+        XCTAssertEqual(predictedSets(parseDoc(both), defaultSettings, "Bench", now)?.first, n(295, 3))
     }
 
     func testAgreesWithTheTryHintOnTheTopSet() throws {
@@ -67,7 +95,7 @@ final class PredictedSetsTests: XCTestCase {
         """
         let doc = parseDoc(log)
         let now = local(2026, 12, 15, 9)
-        XCTAssertEqual(predictedSets(doc, defaultSettings, "Bench", now)?.first, n(225, 6))
-        XCTAssertEqual(predictedSets(doc, defaultSettings, "Bench", now, apartment: true)?.first, n(135, 9))
+        XCTAssertEqual(predictedSets(doc, defaultSettings, "Bench", now)?.first, n(225, 4))
+        XCTAssertEqual(predictedSets(doc, defaultSettings, "Bench", now, apartment: true)?.first, n(135, 4))
     }
 }
