@@ -631,6 +631,16 @@ struct ExerciseDetail: View {
 
     // MARK: Readout
 
+    /// "225 × 5", the set itself rather than an estimated max.
+    private func bestSetLine(_ set: SetInput) -> String {
+        let times = " \u{00D7} "
+        switch set.weight {
+        case let .number(n): return "\(jsNumber(n))\(times)\(set.reps)"
+        case .max: return "Max\(times)\(set.reps)"
+        case nil: return set.reps == 1 ? "1 rep" : "\(set.reps) reps"
+        }
+    }
+
     private var measureLabel: String {
         guard let goal, actual else { return "Best set" }
         return goal.reps == 1 ? "\(units) heaviest single" : "\(units) heaviest for \(goal.reps)"
@@ -639,12 +649,15 @@ struct ExerciseDetail: View {
     private var readout: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(jsNumber((shown?.oneRm ?? 0).rounded()))
-                    .font(Theme.number(readoutSize))
+                Text(shown.map { bestSetLine($0.best) } ?? "")
+                    .font(Theme.number(min(readoutSize, 44)))
                     .monospacedDigit()
-                    .contentTransition(.numericText(value: shown?.oneRm ?? 0))
-                Text(measureLabel)
-                    .font(.headline)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
+                if goal != nil {
+                    Text(measureLabel)
+                        .font(.headline)
+                }
             }
             Text(secondLine)
                 .font(.headline)
@@ -954,13 +967,13 @@ private struct OneRMChartDescriptor: AXChartDescriptorRepresentable {
         let lo = values.min() ?? 0
         let hi = max(values.max() ?? 1, lo + 1)
         let x = AXCategoricalDataAxisDescriptor(title: "Session", categoryOrder: points.map(\.dayLabel))
-        let y = AXNumericDataAxisDescriptor(title: "Best set (\(units))", range: lo...hi, gridlinePositions: []) {
+        let y = AXNumericDataAxisDescriptor(title: "Trend (\(units))", range: lo...hi, gridlinePositions: []) {
             "\(jsNumber($0.rounded())) \(units)"
         }
         let series = AXDataSeriesDescriptor(name: name, isContinuous: true, dataPoints: points.map {
             AXDataPoint(x: $0.dayLabel, y: $0.oneRm.rounded(), label: Format.set($0.best, units: units))
         })
-        return AXChartDescriptor(title: "\(name) best set", summary: nil, xAxis: x, yAxis: y,
+        return AXChartDescriptor(title: "\(name) trend", summary: nil, xAxis: x, yAxis: y,
                                  additionalAxes: [], series: [series])
     }
 }
