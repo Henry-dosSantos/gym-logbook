@@ -70,6 +70,7 @@ struct RootView: View {
                 }
                 // iPad: the bar sits at the top and turns into a sidebar when there is room.
                 .tabViewStyle(.sidebarAdaptable)
+                .overlay { tabEdges }
                 .transition(.opacity)
             }
 
@@ -128,6 +129,54 @@ struct RootView: View {
             ShakeReportSheet(draft: draft)
                 .environmentObject(model)
         }
+    }
+
+    /// Edge swipes change tabs. They stay out of the week strip, the day pager and the chart, which sit inside the margin.
+    /// During a workout the left edge goes back to Home; a swipe on the exercise name still changes exercise.
+    private var tabEdges: some View {
+        let edge: CGFloat = 20
+        return HStack(spacing: 0) {
+            Color.clear
+                .frame(width: edge)
+                .contentShape(Rectangle())
+                .gesture(edgeDrag { dx in
+                    guard dx > 0 else { return }
+                    if model.inWorkout {
+                        withAnimation(Theme.spring) { model.atHome = true }
+                    } else {
+                        shiftTab(forward: false)
+                    }
+                })
+            Spacer(minLength: 0)
+            if !model.inWorkout {
+                Color.clear
+                    .frame(width: edge)
+                    .contentShape(Rectangle())
+                    .gesture(edgeDrag { dx in
+                        guard dx < 0 else { return }
+                        shiftTab(forward: true)
+                    })
+            }
+        }
+        .allowsHitTesting(route.progressExercise == nil)
+    }
+
+    private func edgeDrag(_ handle: @escaping (CGFloat) -> Void) -> some Gesture {
+        DragGesture(minimumDistance: 24, coordinateSpace: .local)
+            .onEnded { value in
+                let dx = value.translation.width
+                let dy = value.translation.height
+                guard abs(dx) > 50, abs(dx) > abs(dy) * 1.4 else { return }
+                handle(dx)
+            }
+    }
+
+    private func shiftTab(forward: Bool) {
+        let order: [AppTab] = [.today, .history, .progress]
+        guard let index = order.firstIndex(of: route.tab) else { return }
+        let next = index + (forward ? 1 : -1)
+        guard order.indices.contains(next) else { return }
+        withAnimation(Theme.spring) { route.tab = order[next] }
     }
 
     /// Not started: Home. In a workout: the workout, with the tab bar hidden so it has the whole screen.
