@@ -385,7 +385,7 @@ struct HomeView: View {
                     .buttonStyle(GlassSquircleStyle(height: 56))
             }
         case .rest:
-            Button { withAnimation(Theme.spring) { pickedDate = nil } } label: { Text("Back to today") }
+            Button { planTarget = PlanTarget(date: date, dayName: restDayName) } label: { Text("Add exercise") }
                 .buttonStyle(GlassSquircleStyle(height: 56))
         }
     }
@@ -462,12 +462,15 @@ struct HomeView: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
-                Button("Train anyway") { withAnimation(Theme.spring) { trainAnyway = true } }
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .buttonStyle(.plain)
-                    .frame(minHeight: Theme.tap)
-                    .padding(.top, tight ? 0 : 6)
+                HStack(spacing: 20) {
+                    Button("Train anyway") { withAnimation(Theme.spring) { trainAnyway = true } }
+                    Button("Add exercise") { planTarget = PlanTarget(date: model.todayDate, dayName: restDayName) }
+                }
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .buttonStyle(.plain)
+                .frame(minHeight: Theme.tap)
+                .padding(.top, tight ? 0 : 6)
             } else {
                 Text(name)
                     .font(.system(size: tight ? 44 : 60, weight: .bold, design: .rounded))

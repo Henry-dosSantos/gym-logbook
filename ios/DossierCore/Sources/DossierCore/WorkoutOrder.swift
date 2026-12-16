@@ -72,7 +72,7 @@ public func horizontalPage(dx: Double, dy: Double) -> Bool? {
     return dx < 0
 }
 
-/// Move one step along `order`. The names stay where they are. Either direction wraps.
+/// Move one step along `order`. The names stay where they are. Either direction stops at the ends.
 public func swipeWorkout(
     _ order: [WorkoutStep],
     from index: Int,
@@ -81,8 +81,7 @@ public func swipeWorkout(
     guard order.count > 1, order.indices.contains(index) else {
         return (order, order.isEmpty ? 0 : min(max(index, 0), order.count - 1))
     }
-    let next = forward
-        ? (index == order.count - 1 ? 0 : index + 1)
-        : (index == 0 ? order.count - 1 : index - 1)
+    // Stops at the ends instead of wrapping around.
+    let next = forward ? min(index + 1, order.count - 1) : max(index - 1, 0)
     return (order, next)
 }

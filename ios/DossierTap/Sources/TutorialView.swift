@@ -258,7 +258,7 @@ private struct TutorialMockView: View {
             }
             Text("3 exercises · 9 sets · 48 min").font(.subheadline.weight(.semibold))
             HStack(spacing: 6) {
-                Image(systemName: "arrow.up").foregroundStyle(Theme.accent)
+                Image(systemName: "arrow.up").foregroundStyle(Theme.success)
                 Text("New best: Bench Press 190 × 6").font(.caption.bold())
             }
             fakeButton("Close", primary: false, ring: false)

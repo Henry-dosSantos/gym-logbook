@@ -709,7 +709,9 @@ final class AppModel: ObservableObject {
         } else {
             template = []
         }
-        return fixedWorkoutOrder(template: template, logged: logged, upcoming: next, current: current,
+        // Only the day's own exercises (plan or last session), what was logged today, and the one on screen.
+        // Adding the suggestions (next) pulled in exercises from other days and made the list shift as you swiped.
+        return fixedWorkoutOrder(template: template, logged: logged, upcoming: [], current: current,
                                  aliases: settings.aliases)
     }
 

@@ -259,10 +259,12 @@ struct HistoryScreen: View {
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
-                .foregroundStyle(isSelected ? Color.white : ((mark == .rest || (mark == .empty && !isToday)) ? Color.secondary : Theme.text))
+                .foregroundStyle(isSelected ? Theme.onText : (isToday ? Color.white : ((mark == .rest || mark == .empty) ? Color.secondary : Theme.text)))
                 .frame(width: cellSize, height: cellSize)
                 .background {
                     if isSelected {
+                        Circle().fill(Theme.text)
+                    } else if isToday {
                         Circle().fill(Theme.accent)
                     } else {
                         switch mark {
@@ -273,14 +275,14 @@ struct HistoryScreen: View {
                 }
                 .overlay {
                     // Today: a ring, whatever else the day shows.
-                    if isToday { Circle().stroke(Theme.text, lineWidth: 1.5).padding(-3) }
+                    if isToday && !isSelected { Circle().stroke(Theme.accent, lineWidth: 1.5).padding(-3) }
                 }
                 .overlay(alignment: .bottom) {
                     // A logged day: a small check under the number.
                     if mark == .done {
                         Image(systemName: "checkmark")
                             .font(.system(size: 7, weight: .bold))
-                            .foregroundStyle(isSelected ? Color.white : Theme.text)
+                            .foregroundStyle(isSelected ? Theme.onText : (isToday ? Color.white : Theme.text))
                             .offset(y: 3)
                     }
                 }
@@ -769,6 +771,8 @@ struct PlanDayCard: View {
 
     private var addRow: some View {
         Button {
+            // On a rest day, adding an exercise turns it into a workout.
+            if resting { chosen = "Workout" }
             withAnimation(Theme.snappy) { picking = true }
         } label: {
             HStack(spacing: 6) {
@@ -900,9 +904,12 @@ struct PlanDayCard: View {
             .padding(.top, 16)
             Group {
                 if resting {
-                    Text("Rest day. Nothing to do.")
-                        .font(.system(size: 17, weight: .semibold))
-                        .padding(.top, 8)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Rest day.")
+                            .font(.system(size: 17, weight: .semibold))
+                        addRow
+                    }
+                    .padding(.top, 8)
                 } else if picking {
                     pickerList
                 } else if !items.isEmpty || !chosen.isEmpty {

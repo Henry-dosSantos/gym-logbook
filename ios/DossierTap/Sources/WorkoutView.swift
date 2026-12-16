@@ -667,11 +667,16 @@ struct WorkoutView: View {
                         .buttonStyle(GlassCircleStyle())
                         .accessibilityLabel(exercise?.note == nil ? "Add a note to \(name)" : "Edit the note on \(name)")
                         Button {
-                            withAnimation(Theme.spring) { model.undo() }
+                            model.undo()
                         } label: {
                             Image(systemName: "arrow.uturn.backward")
+                                .font(.body.weight(.semibold))
+                                .foregroundStyle(Theme.text)
+                                .frame(width: Theme.tap, height: Theme.tap)
+                                .background(Theme.text.opacity(0.10), in: Circle())
+                                .contentShape(Circle())
                         }
-                        .buttonStyle(GlassCircleStyle())
+                        .buttonStyle(.plain)
                         .accessibilityLabel("Undo last set")
                     }
                 }
@@ -1689,7 +1694,8 @@ struct WorkoutProgressCard: View {
                         points: progressPoints(model.doc, model.settings, key, model.now),
                         recent: recentSessions(model.doc, model.settings, key, model.now, limit: 10),
                         reps: repsPoints(model.doc, model.settings, key, model.now),
-                        firstDate: entryDates(model.doc, model.now).first
+                        firstDate: entryDates(model.doc, model.now).first,
+                        showsCombine: false
                     )
                 }
                 .frame(maxWidth: .infinity)

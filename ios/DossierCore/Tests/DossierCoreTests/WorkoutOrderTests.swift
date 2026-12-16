@@ -68,14 +68,44 @@ final class WorkoutOrderTests: XCTestCase {
         XCTAssertEqual(onFourth.map(\.name), template)
     }
 
-    func testLastExerciseWrapsToTheFirst() {
+    func testLastExerciseStopsAtTheEnd() {
         let order = [
             WorkoutStep(name: "Bench", sets: 2),
             WorkoutStep(name: "Curl", sets: 0),
         ]
         let result = swipeWorkout(order, from: 1, forward: true)
         XCTAssertEqual(result.order.map(\.name), ["Bench", "Curl"])
-        XCTAssertEqual(result.index, 0)
+        XCTAssertEqual(result.index, 1)
+        let back = swipeWorkout(order, from: 0, forward: false)
+        XCTAssertEqual(back.index, 0)
+    }
+
+    /// The list is the plan (or last session), what was logged, and the exercise on screen. It stays in order
+    /// as you swipe, and stops at the last exercise.
+    func testWorkoutListStaysInOrderAndStopsAtTheEnd() {
+        let template = ["Bench", "Incline DB", "DB Lat Raises", "Dips"]
+        var current = "Bench"
+        var seen = [current]
+        for _ in 0..<5 {
+            let steps = fixedWorkoutOrder(template: template, logged: [WorkoutStep(name: "Bench", sets: 1)],
+                                          upcoming: [], current: current)
+            XCTAssertEqual(steps.map(\.name), template)
+            guard let i = steps.firstIndex(where: { $0.name == current }) else { return XCTFail("missing") }
+            current = steps[swipeWorkout(steps, from: i, forward: true).index].name
+            seen.append(current)
+        }
+        XCTAssertEqual(seen, ["Bench", "Incline DB", "DB Lat Raises", "Dips", "Dips", "Dips"])
+    }
+
+    /// Today's Push plan: Bench, Incline DB, DB Lat Raises, Dips. Suggestions from other days (sit ups, pushdowns)
+    /// are not part of the workout list.
+    func testPushPlanHasFourExercises() {
+        let steps = fixedWorkoutOrder(template: ["Bench", "Incline DB", "DB Lat Raises", "Dips"],
+                                      logged: [WorkoutStep(name: "Bench", sets: 0)], upcoming: [], current: "Bench")
+        XCTAssertEqual(steps.map(\.name), ["Bench", "Incline DB", "DB Lat Raises", "Dips"])
+        let added = fixedWorkoutOrder(template: ["Bench", "Incline DB", "DB Lat Raises", "Dips"],
+                                      logged: [WorkoutStep(name: "Bench", sets: 1)], upcoming: [], current: "Curls")
+        XCTAssertEqual(added.map(\.name), ["Bench", "Incline DB", "DB Lat Raises", "Dips", "Curls"])
     }
 
     func testReconcileKeepsASavedOrderAndAppendsWhatIsNew() {

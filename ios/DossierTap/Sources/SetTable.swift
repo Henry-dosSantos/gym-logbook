@@ -59,7 +59,7 @@ struct SetRows: View {
     var notes: [String?] = []
     /// When set, each row is a button: tap a set to fix it.
     var onTap: ((Int) -> Void)? = nil
-    /// During a workout: the number of the last set logged (the current set) is shown in the accent.
+    /// During a workout: the row of the last set logged is drawn lighter than the others.
     var highlightCurrent = false
     /// The set that set a personal record in this session (see recordStars); nil for none. Planned sets pass nil.
     var recordIndex: Int? = nil
@@ -102,6 +102,10 @@ struct SetRows: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
+        .padding(.horizontal, 8)
+        .background(highlightCurrent && i == sets.count - 1 ? Theme.text.opacity(0.10) : Color.clear,
+                    in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .padding(.horizontal, -8)
         // One element per row: "Set 1, 290 lb for 4 reps, best set, note: paused".
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Set \(i + 1), \(Format.set(set, units: units))\(best == i ? ", personal record" : "")"
@@ -114,7 +118,7 @@ struct SetRows: View {
             Text("\(i + 1)")
                 .font(.footnote.bold())
                 .monospacedDigit()
-                .foregroundStyle(highlightCurrent && i == sets.count - 1 ? Theme.accent : Theme.text)
+                .foregroundStyle(Theme.text)
                 .frame(width: circle, height: circle)
                 .background(Theme.text.opacity(0.12), in: Circle())
                 .padding(.trailing, Theme.group)

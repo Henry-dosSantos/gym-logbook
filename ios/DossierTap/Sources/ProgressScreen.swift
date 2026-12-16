@@ -456,6 +456,8 @@ struct ExerciseDetail: View {
     let reps: [RepsPoint]
     /// The first workout in the whole log: where All starts.
     let firstDate: Date?
+    /// False on the card over a workout, where the Combine link is not offered.
+    var showsCombine = true
 
     @EnvironmentObject private var model: AppModel
     @ObservedObject private var goals = GoalStore.shared
@@ -472,13 +474,14 @@ struct ExerciseDetail: View {
     @State private var badgePhase: Int?
 
     init(key: String, name: String, points: [ProgressPoint], recent: [RecentSession], reps: [RepsPoint] = [],
-         firstDate: Date?) {
+         firstDate: Date?, showsCombine: Bool = true) {
         self.key = key
         self.name = name
         self.points = points
         self.recent = recent
         self.reps = reps
         self.firstDate = firstDate
+        self.showsCombine = showsCombine
         let start = periodStart(.threeMonths, now: Date(), first: firstDate)
         _period = State(initialValue: points.filter { $0.date >= start }.count >= 2 ? .threeMonths : .all)
     }
@@ -538,10 +541,6 @@ struct ExerciseDetail: View {
         GeometryReader { geo in
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.section) {
-                    Button("Combine...") { showGroup = true }
-                        .font(.body.weight(.semibold))
-                        .frame(minHeight: Theme.tap, alignment: .leading)
-                        .accessibilityLabel("Combine with other exercises")
                     if !points.isEmpty {
                         readout
                         chart(height: chartHeight(geo.size.height))
@@ -561,6 +560,17 @@ struct ExerciseDetail: View {
                     } else {
                         if !reps.isEmpty { repsChart }
                         recentTile(count: screen.wide ? recentCount(geo.size.height) : 3)
+                    }
+                    if showsCombine {
+                        // Quiet, at the bottom: most people never need it.
+                        Button { showGroup = true } label: {
+                            Text("Count another exercise as \(name)")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(Theme.mid)
+                                .frame(maxWidth: .infinity, minHeight: Theme.tap, alignment: .leading)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
                     }
                 }
                 .padding(.horizontal, screen.margin)
@@ -773,9 +783,9 @@ struct ExerciseDetail: View {
     }
 
     private var axisDates: [Date] {
-        var dates = [start, now]
-        if let goal, goalIsAhead { dates.append(goal.date) }
-        return dates
+        // With a goal ahead, the goal date takes the right edge, so "Today" is left out instead of overlapping it.
+        if let goal, goalIsAhead { return [start, goal.date] }
+        return [start, now]
     }
 
     private func axisLabel(_ date: Date) -> String {
