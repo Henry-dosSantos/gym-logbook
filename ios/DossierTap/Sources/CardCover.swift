@@ -4,13 +4,14 @@ import SwiftUI
 /// bottom, the same idea as the plan card. Not a system sheet.
 struct CardStage<Card: View>: View {
     var tall = false
+    var backdropOpacity = 0.55
     let onDismiss: () -> Void
     @ViewBuilder var card: () -> Card
 
     var body: some View {
         GeometryReader { geo in
             ZStack(alignment: .bottom) {
-                Color.black.opacity(0.55)
+                Color.black.opacity(backdropOpacity)
                     .ignoresSafeArea()
                     .onTapGesture { onDismiss() }
                     .accessibilityLabel("Close")
@@ -27,11 +28,12 @@ struct CardStage<Card: View>: View {
 private struct BoolCardCover<Card: View>: ViewModifier {
     @Binding var isPresented: Bool
     var tall: Bool
+    var backdropOpacity: Double
     @ViewBuilder var card: () -> Card
 
     func body(content: Content) -> some View {
         content.fullScreenCover(isPresented: $isPresented) {
-            CardStage(tall: tall, onDismiss: { isPresented = false }, card: card)
+            CardStage(tall: tall, backdropOpacity: backdropOpacity, onDismiss: { isPresented = false }, card: card)
         }
     }
 }
@@ -50,9 +52,9 @@ private struct ItemCardCover<Item: Identifiable, Card: View>: ViewModifier {
 
 extension View {
     /// Presents `card` in the app's own bottom card.
-    func cardCover<Card: View>(isPresented: Binding<Bool>, tall: Bool = false,
+    func cardCover<Card: View>(isPresented: Binding<Bool>, tall: Bool = false, backdropOpacity: Double = 0.55,
                                @ViewBuilder card: @escaping () -> Card) -> some View {
-        modifier(BoolCardCover(isPresented: isPresented, tall: tall, card: card))
+        modifier(BoolCardCover(isPresented: isPresented, tall: tall, backdropOpacity: backdropOpacity, card: card))
     }
 
     func cardCover<Item: Identifiable, Card: View>(item: Binding<Item?>, tall: Bool = false,

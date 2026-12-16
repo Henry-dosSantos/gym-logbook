@@ -96,7 +96,7 @@ struct RootView: View {
         ), tall: true) {
             TutorialView(onDone: { model.finishTutorial() })
         }
-        .cardCover(isPresented: $showSummary, tall: true) {
+        .cardCover(isPresented: $showSummary, tall: true, backdropOpacity: 1) {
             SummarySheet()
                 .environmentObject(model)
         }

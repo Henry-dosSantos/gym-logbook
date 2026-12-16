@@ -31,28 +31,22 @@ struct SummarySheet: View {
     var body: some View {
         let bests = bests
         VStack(spacing: 24) {
-            // Centred in the room above Close. Wide: the check, title and numbers left, the rest right.
-            FillOrScroll(alignment: .center) { _ in
-                Group {
-                    if screen.wide {
-                        HStack(alignment: .center, spacing: 48) {
-                            VStack(spacing: 24) { headline }
-                                .frame(maxWidth: .infinity)
-                            VStack(spacing: 24) { details(bests) }
-                                .frame(maxWidth: .infinity)
-                        }
-                    } else {
-                        VStack(spacing: 24) {
-                            headline
-                            details(bests)
-                        }
+            ScrollView {
+                VStack(spacing: 24) {
+                    celebration(bests)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(summaryLabel(bests))
+
+                    if let entry = todayEntry(model.doc, model.now) {
+                        workoutOverview(entry)
+                            .opacity(phase >= 3 ? 1 : 0)
+                            .accessibilityHidden(phase < 3)
+                            .animation(motion(Theme.spring), value: phase)
                     }
                 }
                 .frame(maxWidth: .infinity)
-                // One element for VoiceOver, whatever has appeared so far.
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(summaryLabel(bests))
             }
+            .scrollBounceBehavior(.basedOnSize)
 
             Button("Close") { dismiss() }
                 .buttonStyle(.primary)
@@ -60,8 +54,90 @@ struct SummarySheet: View {
         .padding(.horizontal, screen.margin)
         .padding(.top, 8)
         .padding(.bottom, 8)
-        .presentationDetents([.large])
+        .background(Theme.background, in: Theme.squircleLarge)
         .task { await play() }
+    }
+
+    @ViewBuilder
+    private func celebration(_ bests: [Best]) -> some View {
+        if screen.wide {
+            HStack(alignment: .center, spacing: 48) {
+                VStack(spacing: 24) { headline }
+                    .frame(maxWidth: .infinity)
+                VStack(spacing: 24) { details(bests) }
+                    .frame(maxWidth: .infinity)
+            }
+        } else {
+            VStack(spacing: 24) {
+                headline
+                details(bests)
+            }
+        }
+    }
+
+    private func workoutOverview(_ entry: Entry) -> some View {
+        let exercises = model.orderedToday
+        let cardio = cardioEntries(entry)
+        // Warm-ups are kept out of TodayState's working sets. Include exercises logged only as warm-ups too.
+        let warmupOnlyNames = warmupOnlyExercises(entry, excluding: Set(exercises.map(\.key)))
+
+        return LazyVStack(spacing: 12) {
+            ForEach(exercises, id: \.key) { exercise in
+                exerciseCard(exercise.name, sets: exercise.sets, warmups: warmups(entry, exercise.name, model.settings))
+            }
+            ForEach(warmupOnlyNames, id: \.self) { name in
+                exerciseCard(name, sets: [], warmups: warmups(entry, name, model.settings))
+            }
+            ForEach(Array(cardio.enumerated()), id: \.offset) { _, bout in
+                overviewCard(bout.name) {
+                    Text(bout.summary)
+                        .font(.subheadline)
+                }
+            }
+        }
+    }
+
+    private func warmupOnlyExercises(_ entry: Entry, excluding logged: Set<String>) -> [String] {
+        var seen = logged
+        return entry.lines.compactMap { line in
+            guard isWarmupLine(line), let name = line.name,
+                  seen.insert(exerciseKey(name, model.settings.aliases)).inserted,
+                  !warmups(entry, name, model.settings).isEmpty else { return nil }
+            return name
+        }
+    }
+
+    private func exerciseCard(_ name: String, sets: [SetInput], warmups: [SetInput]) -> some View {
+        overviewCard(name) {
+            ForEach(Array(warmups.enumerated()), id: \.offset) { index, set in
+                setRow("Warm-up \(index + 1)", set)
+            }
+            ForEach(Array(sets.enumerated()), id: \.offset) { index, set in
+                setRow("Set \(index + 1)", set)
+            }
+        }
+    }
+
+    private func setRow(_ label: String, _ set: SetInput) -> some View {
+        let value = Format.set(set, units: model.prefs.units)
+        return LabeledContent(label) {
+            Text(set.weight == nil ? "Bodyweight · \(value)" : value)
+                .monospacedDigit()
+        }
+        .font(.subheadline)
+        .foregroundStyle(Theme.text)
+    }
+
+    private func overviewCard<Content: View>(_ name: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(name)
+                .font(.headline)
+                .accessibilityAddTraits(.isHeader)
+            content()
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.tile, in: Theme.squircle)
     }
 
     /// The check, the title and the two counts.
