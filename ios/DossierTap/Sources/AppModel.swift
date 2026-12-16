@@ -100,6 +100,8 @@ struct Prefs: Codable, Equatable {
 struct PlanItem: Identifiable {
     let name: String
     let set: SetInput?
+    /// Every planned set, in order (each can have its own weight and reps).
+    var sets: [SetInput] = []
     var id: String { name }
 }
 
@@ -158,6 +160,22 @@ final class AppModel: ObservableObject {
     private(set) var doc: Doc
     /// Home's plan per day key, until something it depends on changes.
     private var planCache: [String: [PlanItem]] = [:]
+    /// Personal-record stars, worked out once per change to the log (see recordStars).
+    private var recordCache: [RecordSlot: Int]?
+    private var recordCacheText: String?
+
+    /// The set of an exercise in entry that set a personal record, if any.
+    func recordIndex(entry: Int?, _ name: String) -> Int? {
+        guard let entry else { return nil }
+        if recordCache == nil || recordCacheText != doc.text {
+            recordCache = recordStars(doc, settings)
+            recordCacheText = doc.text
+        }
+        return recordCache?[RecordSlot(entry: entry, key: key(name))]
+    }
+
+    /// Today's entry in the log, while a workout is under way.
+    var currentEntry: Int? { todayIndex }
     /// Home's "Last Pull" card per day key; the log only changes through `refresh()`.
     private var lastSessionCache: [String: LastSessionSummary?] = [:]
     /// How many plan rows get a starting weight (Home shows this many).
@@ -316,7 +334,7 @@ final class AppModel: ObservableObject {
         if let hit = planCache[day.key] { return hit }
         // A plan made on the calendar for today wins over the prediction.
         if let planned = todayPlan, normalizeDay(planned.dayName).key == day.key {
-            let items = planned.exercises.map { PlanItem(name: $0.name, set: $0.sets.first) }
+            let items = planned.exercises.map { PlanItem(name: $0.name, set: $0.sets.first, sets: $0.sets) }
             planCache[day.key] = items
             return items
         }
@@ -325,10 +343,20 @@ final class AppModel: ObservableObject {
         let names = usualExercises(doc, settings, now, dayKey: day.key, apartment: apartment, unavailable: unavailable)
             .map(properName)
         // Only the rows Home shows get a set; the rest are just counted.
-        let items = names.enumerated().map { i, name in
-            PlanItem(name: name, set: i < Self.planShown
-                ? prefill(doc, settings, name, today: [], now, effort: effort, apartment: apartment,
-                          units: prefs.units) : nil)
+        let items = names.enumerated().map { i, name -> PlanItem in
+            guard i < Self.planShown else { return PlanItem(name: name, set: nil) }
+            // Every set the workout screen would offer, set by set, so a pyramid keeps its shape.
+            var sets: [SetInput] = []
+            if !apartment, let predicted = predictedSets(doc, settings, name, now, units: prefs.units) {
+                sets = predicted
+            } else {
+                let n = targetSets(doc, settings, name, now, effort: effort, apartment: apartment)
+                for _ in 0..<max(1, n) {
+                    sets.append(prefill(doc, settings, name, today: sets, now, effort: effort, apartment: apartment,
+                                        units: prefs.units))
+                }
+            }
+            return PlanItem(name: name, set: sets.first, sets: sets)
         }
         planCache[day.key] = items
         return items
@@ -757,7 +785,10 @@ final class AppModel: ObservableObject {
 
     func repsUp() { draft.reps = min(draft.reps + 1, 100) }
     func repsDown() { draft.reps = max(draft.reps - 1, 1) }
-    func togglePair() { draft.pair.toggle() }
+    func togglePair() {
+        draft.pair.toggle()
+        if let current { updateSettings(settingEach(settings, current, draft.pair)) }
+    }
 
     // MARK: Settings and the log
 
@@ -882,7 +913,20 @@ final class AppModel: ObservableObject {
                           apartment: apartment, units: prefs.units)
         }
         suggested = set
-        return set
+        var out = set
+        if !supportsEach(name, doc: doc, settings) {
+            out.pair = false
+        } else if done.isEmpty, let saved = settings.exercises[key(name)]?.each {
+            // The each/total choice last set for this exercise.
+            out.pair = saved
+        }
+        return out
+    }
+
+    /// Whether the exercise on screen can be logged as "each" (by name, or because it was logged as each before).
+    var currentSupportsEach: Bool {
+        guard let current else { return false }
+        return supportsEach(current, doc: doc, settings)
     }
 
     private func snap(_ w: Double) -> Double { (w * 100).rounded() / 100 }

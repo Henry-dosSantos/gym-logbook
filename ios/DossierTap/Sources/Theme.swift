@@ -13,9 +13,15 @@ enum Theme {
     /// Apple's Dark Mode systemGreen. The deliberate single exception to black and white: it appears only in the
     /// finish reward (ring, check, new-best arrows) and the small check on Home's finished card.
     static let reward = Color(red: 48 / 255, green: 209 / 255, blue: 88 / 255)
+    /// The app's accent, system blue: only the selected day of Home's week strip, the selected day of the History
+    /// calendar, and the dots on the Progress charts.
+    static let accent = Color.blue
     /// The rest timer's orange (the Clock app's), the second exception: only on the in-app rest ring.
     /// The Lock Screen uses system colours so it stays legible on a wallpaper.
-    static let timer = LivePalette.timer
+    static let timer = Theme.accent2
+    /// The rest timer's orange (the Clock app's), the app's second accent: the rest ring, and the goal marker on the
+    /// Progress chart.
+    static let accent2 = LivePalette.timer
     /// Grouped tiles behind the numbers (#1C1C1E in Dark Mode).
     static let tile = Color(uiColor: .secondarySystemBackground)
 

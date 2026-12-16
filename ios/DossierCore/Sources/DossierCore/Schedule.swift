@@ -247,6 +247,77 @@ public func suggestionBasis(_ doc: Doc, dayName: String, _ now: Date, calendar: 
     return dates.indices.contains(index) ? dates[index] : nil
 }
 
+// MARK: - Week strip
+
+/// One day of the week strip on Home.
+public struct WeekDay: Equatable, Sendable {
+    public enum State: Equatable, Sendable {
+        /// A workout was logged that day (its day type, as written in the log).
+        case done(String)
+        /// A workout is planned or suggested by the schedule (its day type).
+        case planned(String)
+        /// A rest day, planned or suggested.
+        case rest
+        /// Nothing logged or planned: a past day without a workout, or no day type to suggest.
+        case none
+    }
+
+    public let date: DayDate
+    public let isToday: Bool
+    public let state: State
+}
+
+/// The seven days of the calendar week that holds today (it starts on the calendar's first weekday), each as done,
+/// planned, rest or none. A logged workout wins; then a plan in `planned` (day type by date); then the schedule's
+/// suggestion. Past days without a workout are none (or rest when they were planned as rest).
+public func weekStrip(_ doc: Doc, _ settings: Settings, _ schedule: Schedule, _ now: Date, split: [String]? = nil,
+                      planned: [DayDate: String] = [:], calendar: Calendar = .current) -> [WeekDay] {
+    let today = DayDate(now, calendar: calendar)
+    let back = (today.weekday(calendar) - calendar.firstWeekday + 7) % 7
+    let first = today.adding(days: -back, calendar)
+    let week = (0..<7).map { first.adding(days: $0, calendar) }
+
+    var done: [DayDate: String] = [:]
+    let dates = entryDays(doc, now, calendar: calendar)
+    for (i, e) in doc.entries.enumerated() where !countingLines(e).isEmpty && dates.indices.contains(i) {
+        if let raw = e.dayRaw, !raw.trimmingCharacters(in: .whitespaces).isEmpty {
+            done[dates[i]] = raw
+        } else {
+            done[dates[i]] = "Workout"
+        }
+    }
+    let suggested = scheduleSuggestions(schedule, doc, settings, now, split: split, planned: planned, through: week[6],
+                                        calendar: calendar)
+    return week.map { d in
+        let state: WeekDay.State
+        if let name = done[d] {
+            state = .done(name)
+        } else if d < today {
+            state = planned[d].map { isRestDay($0) ? WeekDay.State.rest : .none } ?? .none
+        } else if let name = planned[d] ?? suggested[d] {
+            state = isRestDay(name) ? .rest : .planned(name)
+        } else {
+            state = .none
+        }
+        return WeekDay(date: d, isToday: d == today, state: state)
+    }
+}
+
+/// A one-line summary of exercise names for Home: as many as fit in `maxChars` joined with commas, then " +N" for the
+/// rest. The first name is always shown, however long.
+public func exerciseSummaryLine(_ names: [String], maxChars: Int = 34) -> String {
+    var shown: [String] = []
+    var length = 0
+    for name in names {
+        let next = shown.isEmpty ? name.count : length + 3 + name.count
+        if !shown.isEmpty && next > maxChars { break }
+        shown.append(name)
+        length = next
+    }
+    let rest = names.count - shown.count
+    return shown.joined(separator: ", ") + (rest > 0 ? " +\(rest)" : "")
+}
+
 // MARK: - Double progression
 
 /// The rep range an exercise is worked in, 6 to 10 unless the user set another.
@@ -316,17 +387,78 @@ public func progressionHint(_ doc: Doc, _ settings: Settings, _ name: String, _ 
     }
     if case .max? = top.weight { return nil }
     let range = repRange(settings, name)
-    let step = units == "kg" ? 2.5 : 5.0
-    var next = top
-    if case let .number(w)? = top.weight, w > 0 {
-        if top.reps < range.upperBound {
-            next.reps = top.reps + 1
+    let next = nextSetTarget(top, range: range, units: units)
+    return ProgressionHint(last: top, next: next, range: range)
+}
+
+/// The next step for one set of the last session, the rule behind the Try line: same weight for one more rep
+/// until the top of the rep range, then the weight up one step (5 lb, 2.5 kg) back at the bottom of the range.
+/// Bodyweight has no weight to add, so it is one more rep. Max stays Max.
+public func nextSetTarget(_ set: SetInput, range: ClosedRange<Int>, units: String = "lb") -> SetInput {
+    var next = set
+    if case .max? = set.weight { return set }
+    if case let .number(w)? = set.weight, w > 0 {
+        if set.reps < range.upperBound {
+            next.reps = set.reps + 1
         } else {
-            next.weight = .number(w + step)
+            next.weight = .number(w + (units == "kg" ? 2.5 : 5.0))
             next.reps = range.lowerBound
         }
     } else {
-        next.reps = top.reps + 1
+        next.reps = set.reps + 1
     }
-    return ProgressionHint(last: top, next: next, range: range)
+    return next
+}
+
+/// Each set of the last session of an exercise, moved on by nextSetTarget. Nil without history.
+public func predictedSets(_ doc: Doc, _ settings: Settings, _ name: String, _ now: Date, units: String = "lb",
+                          calendar: Calendar = .current) -> [SetInput]? {
+    guard let sets = lastTime(doc, settings, name, now, calendar: calendar)?.sets, !sets.isEmpty else { return nil }
+    let range = repRange(settings, name)
+    return sets.map { nextSetTarget($0, range: range, units: units) }
+}
+
+// MARK: - "Each" (a dumbbell or weight in each hand)
+
+/// Whether an exercise can be done with a weight in each hand, judged by its name (case-insensitive).
+public func supportsEach(_ name: String) -> Bool {
+    let n = " " + name.lowercased().replacingOccurrences(of: "-", with: " ") + " "
+    let phrases = ["dumbbell", "dumb bell", "single arm", "one arm", "single leg", "one leg", "unilateral",
+                   "kettlebell", "kettle bell", "curl", "lateral raise", "side raise", "front raise", "lunge",
+                   "split squat", "bulgarian", "step up", "stepup", "farmer", "suitcase", "concentration", "kickback",
+                   "kick back"]
+    if phrases.contains(where: { n.contains($0) }) { return true }
+    let words = n.split(separator: " ").map(String.init)
+    return words.contains("db") || words.contains("dbs") || words.contains("kb") || words.contains("kbs")
+}
+
+/// Whether the exercise can be "each": by name, or because some logged set of it was recorded as each.
+public func supportsEach(_ name: String, doc: Doc, _ settings: Settings) -> Bool {
+    if supportsEach(name) { return true }
+    let key = exerciseKey(name, settings.aliases)
+    for entry in doc.entries {
+        for line in entry.lines where line.kind == .exercise {
+            guard let ln = line.name, exerciseKey(ln, settings.aliases) == key else { continue }
+            if (line.sets ?? []).contains(where: { $0.pair }) { return true }
+        }
+    }
+    return false
+}
+
+/// The each/total choice to start an exercise with: what the user last set for it, else the last session's
+/// first set, else total. Always total when the exercise can't be "each".
+public func defaultEach(_ name: String, doc: Doc, _ settings: Settings, lastPair: Bool?) -> Bool {
+    guard supportsEach(name, doc: doc, settings) else { return false }
+    if let saved = settings.exercises[exerciseKey(name, settings.aliases)]?.each { return saved }
+    return lastPair ?? false
+}
+
+/// Settings with the each/total choice for an exercise remembered.
+public func settingEach(_ settings: Settings, _ name: String, _ each: Bool) -> Settings {
+    var out = settings
+    let key = exerciseKey(name, settings.aliases)
+    var rule = out.exercises[key] ?? ExerciseSetting()
+    rule.each = each
+    out.exercises[key] = rule
+    return out
 }

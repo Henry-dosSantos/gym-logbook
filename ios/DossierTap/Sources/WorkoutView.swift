@@ -30,6 +30,8 @@ struct WorkoutView: View {
     @State private var pageForward = true
     /// Finish was tapped while the exercise on screen is part-way through: asked once before finishing.
     @State private var confirmingFinish = false
+    /// The current exercise's Progress, shown over the workout in the app's own card.
+    @State private var showProgress = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// An exercise to take out of today, waiting for "Yes".
     @State private var deleting: ExerciseRef?
@@ -114,6 +116,9 @@ struct WorkoutView: View {
         } message: {
             Text(finishMessage)
         }
+        // An overlay in the workout itself, not a presentation: the workout already has many sheets, and a
+        // presentation added beside them never appeared. The tab bar is hidden during a workout anyway.
+        .overlay { progressOverlay.environmentObject(model) }
         .sheet(isPresented: $showSettings) {
             SettingsScreen()
                 .environmentObject(model)
@@ -451,6 +456,57 @@ struct WorkoutView: View {
 
     // MARK: Header
 
+    /// The exercise's Progress in a card over the workout, dimmed behind; closing returns to logging as it was.
+    @ViewBuilder
+    private var progressOverlay: some View {
+        ZStack(alignment: .bottom) {
+            if showProgress, let name = model.current {
+                let key = exerciseKey(name, model.settings.aliases)
+                Color.black.opacity(0.55)
+                    .ignoresSafeArea()
+                    .onTapGesture { withAnimation(Theme.spring) { showProgress = false } }
+                    .transition(.opacity)
+                VStack(spacing: 0) {
+                    HStack {
+                        Spacer(minLength: 0)
+                        Button { withAnimation(Theme.spring) { showProgress = false } } label: {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 14, weight: .bold))
+                                .foregroundStyle(.secondary)
+                                .frame(width: Theme.tap, height: Theme.tap)
+                                .background(Theme.tile, in: Circle())
+                                .contentShape(Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Close progress")
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.top, 12)
+                    NavigationStack {
+                        ExerciseDetail(
+                            key: key,
+                            name: name,
+                            points: progressPoints(model.doc, model.settings, key, model.now),
+                            recent: recentSessions(model.doc, model.settings, key, model.now, limit: 10),
+                            reps: repsPoints(model.doc, model.settings, key, model.now),
+                            firstDate: entryDates(model.doc, model.now).first
+                        )
+                        .toolbar(.hidden, for: .navigationBar)
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .frame(height: 640)
+                .background(Theme.background, in: RoundedRectangle(cornerRadius: 36, style: .continuous))
+                .overlay { RoundedRectangle(cornerRadius: 36, style: .continuous).strokeBorder(Color.secondary.opacity(0.25), lineWidth: 1) }
+                .clipShape(RoundedRectangle(cornerRadius: 36, style: .continuous))
+                .padding(.horizontal, 8)
+                .padding(.bottom, 8)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(Theme.spring, value: showProgress)
+    }
+
     private var header: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .center, spacing: 4) {
@@ -499,6 +555,19 @@ struct WorkoutView: View {
                 }
 
                 if let name = model.current {
+                    Button {
+                        withAnimation(Theme.spring) { showProgress = true }
+                    } label: {
+                        Image(systemName: "chart.xyaxis.line")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(Theme.text)
+                            .frame(width: 40, height: 40)
+                            .overlay { Circle().strokeBorder(Theme.text.opacity(0.35), lineWidth: 1) }
+                            .frame(width: Theme.tap, height: Theme.tap)
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Progress for \(name)")
                     Button {
                         deleting = ExerciseRef(name: name, sets: model.currentSets.count)
                     } label: {
@@ -581,7 +650,7 @@ struct WorkoutView: View {
                 // A lift with no weight yet shows a dash, not a "0" that reads like a real value.
                 value: model.needsWeight ? "\u{2013}" : Format.weight(model.draft.weight),
                 numeric: model.draft.weight?.value ?? 0,
-                labelAction: { withAnimation(Theme.quick) { model.togglePair() } },
+                labelAction: model.currentSupportsEach ? { withAnimation(Theme.quick) { model.togglePair() } } : nil,
                 tap: { wheel = .weight },
                 minus: { withAnimation(Theme.quick) { model.weightDown() } },
                 plus: { withAnimation(Theme.quick) { model.weightUp() } },
@@ -659,9 +728,9 @@ struct WorkoutView: View {
                     .accessibilityHint("Edit the note")
                 }
                 if !warmups.isEmpty { warmupRowsView(warmups) }
-                SetRows(sets: sets, units: model.prefs.units, notes: exercise?.setNotes ?? []) { i in
+                SetRows(sets: sets, units: model.prefs.units, notes: exercise?.setNotes ?? [], onTap: { i in
                     editing = SetEdit(index: i, set: sets[i])
-                }
+                }, highlightCurrent: true, recordIndex: model.recordIndex(entry: model.currentEntry, model.current ?? ""))
             }
             .padding(12)
             .foregroundStyle(.secondary)

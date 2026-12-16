@@ -165,7 +165,7 @@ final class SuggestedWorkoutTests: XCTestCase {
         XCTAssertEqual(w.dayName, "Push")
         XCTAssertEqual(w.exercises.map(\.name), ["Bench", "Dips"])
         XCTAssertEqual(w.exercises[0].sets.count, 3)
-        XCTAssertEqual(w.exercises[1].sets.map(\.reps), [12, 10])
+        XCTAssertEqual(w.exercises[1].sets.map(\.reps), [13, 11])
         XCTAssertNil(w.exercises[1].sets[0].weight)
     }
 }

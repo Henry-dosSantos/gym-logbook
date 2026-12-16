@@ -23,4 +23,10 @@ enum Haptics {
 
     /// A new-best row appearing.
     static func row() { light.impactOccurred() }
+
+    /// One light tap, from the one shared generator (the day-name swipe).
+    static func lightTap() {
+        light.impactOccurred()
+        light.prepare()
+    }
 }

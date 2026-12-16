@@ -699,24 +699,16 @@ public struct Best: Equatable, Sendable {
     public let oneRm: Double
 }
 
-/// Exercises where today's best estimated 1RM beats every earlier session.
+/// Exercises where today's best estimated 1RM beats every earlier session. Uses the same record rule as the
+/// stars on sets (recordStars).
 public func newBests(_ doc: Doc, _ settings: Settings, _ now: Date, calendar: Calendar = .current) -> [Best] {
     guard let today = todayEntry(doc, now, calendar: calendar) else { return [] }
+    let stars = recordStars(doc, settings)
     var out: [Best] = []
     for ex in todayState(doc, settings, now, calendar: calendar).exercises {
-        var best: (SetInput, Double)?
-        for s in ex.sets {
-            guard case let .number(w)? = s.weight, let e = estimate1RM(w, Double(s.reps)) else { continue }
-            if best == nil || e > best!.1 { best = (s, e) }
-        }
-        guard let (set, e) = best else { continue }
-        let before = sessionsOf(doc, ex.key, today.index, settings.aliases, true)
-        guard !before.isEmpty else { continue }
-        let prior = before.flatMap(\.sets).compactMap { s -> Double? in
-            guard let w = s.weight?.value, let r = s.reps else { return nil }
-            return estimate1RM(w, r)
-        }.max() ?? 0
-        if e > prior + 0.01 { out.append(Best(name: ex.name, set: set, oneRm: e)) }
+        guard let i = stars[RecordSlot(entry: today.index, key: ex.key)], ex.sets.indices.contains(i),
+              let e = oneRm(ex.sets[i]) else { continue }
+        out.append(Best(name: ex.name, set: ex.sets[i], oneRm: e))
     }
     return out
 }
@@ -962,4 +954,58 @@ public func setWorkoutNote(_ text: String, _ note: String, _ now: Date, calendar
         return candidate
     }
     return text
+}
+
+/// One logged appearance of an exercise in one entry.
+public struct RecordSlot: Hashable, Sendable {
+    public let entry: Int
+    public let key: String
+    public init(entry: Int, key: String) {
+        self.entry = entry
+        self.key = key
+    }
+}
+
+private func oneRm(_ s: SetInput) -> Double? {
+    guard case let .number(w)? = s.weight else { return nil }
+    return estimate1RM(w, Double(s.reps))
+}
+
+/// The set with the highest estimated 1RM in the list (the first on a tie), with its value.
+func bestByOneRm(_ sets: [SetInput]) -> (index: Int, set: SetInput, oneRm: Double)? {
+    var best: (index: Int, set: SetInput, oneRm: Double)?
+    for (i, s) in sets.enumerated() {
+        guard let e = oneRm(s) else { continue }
+        if best == nil || e > best!.oneRm { best = (i, s, e) }
+    }
+    return best
+}
+
+/// A record: the session's best beats the best estimated 1RM of every earlier session. No earlier session, no
+/// record; a tie is not a record.
+func beatsRecord(_ best: Double, prior: Double?) -> Bool {
+    guard let prior else { return false }
+    return best > prior + 0.01
+}
+
+/// For every logged exercise in every entry, the index (in that exercise's displayed sets) of the set that beat
+/// every earlier session's best estimated 1RM, when there is one. Within a session only the highest such set is
+/// marked. Walks the log once, keeping a running best per exercise.
+public func recordStars(_ doc: Doc, _ settings: Settings) -> [RecordSlot: Int] {
+    var running: [String: Double] = [:]
+    var seen: Set<String> = []
+    var out: [RecordSlot: Int] = [:]
+    for entry in doc.entries {
+        for ex in exercisesOf(entry, settings) where !ex.sets.isEmpty {
+            guard let best = bestByOneRm(ex.sets) else { continue }
+            // An earlier session with no estimated 1RM still counts as an earlier session (its best is 0).
+            let prior: Double? = seen.contains(ex.key) ? (running[ex.key] ?? 0) : nil
+            if beatsRecord(best.oneRm, prior: prior) {
+                out[RecordSlot(entry: entry.index, key: ex.key)] = best.index
+            }
+            running[ex.key] = max(running[ex.key] ?? best.oneRm, best.oneRm)
+            seen.insert(ex.key)
+        }
+    }
+    return out
 }

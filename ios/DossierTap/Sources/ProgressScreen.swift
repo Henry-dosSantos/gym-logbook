@@ -727,7 +727,7 @@ struct ExerciseDetail: View {
                 }
                 PointMark(x: .value("Date", goal.date), y: .value("Goal", goal.target))
                     .symbol {
-                        Circle().strokeBorder(Theme.text, lineWidth: 2.5).frame(width: 14, height: 14)
+                        Circle().strokeBorder(Theme.accent2, lineWidth: 2.5).frame(width: 14, height: 14)
                     }
             }
             if selectedDate != nil, let p = shown {
@@ -741,7 +741,7 @@ struct ExerciseDetail: View {
                     .foregroundStyle(Theme.background)
                 PointMark(x: .value("Date", p.date), y: .value("Value", p.oneRm))
                     .symbolSize(90)
-                    .foregroundStyle(Theme.text)
+                    .foregroundStyle(Theme.accent)
             }
         }
         .chartXScale(domain: xDomain)

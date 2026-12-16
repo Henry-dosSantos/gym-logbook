@@ -232,3 +232,82 @@ final class ProgressionHintTests: XCTestCase {
         XCTAssertNil(progressionHint(parseDoc("12/10/26\nPush\nRows-100-8/\n"), s, "Bench", now))
     }
 }
+
+final class WeekStripTests: XCTestCase {
+    private let now = local(2026, 12, 15, 9)  // Tuesday
+    private let weekly = Schedule(mode: .weekly, weekly: ["Rest", "Push", "Pull", "Legs", "Rest", "Push", "Rest"])
+
+    private func calendar(firstWeekday: Int) -> Calendar {
+        var c = Calendar.current
+        c.firstWeekday = firstWeekday
+        return c
+    }
+
+    private func strip(_ log: [(DayDate, String)] = [], planned: [DayDate: String] = [:], firstWeekday: Int = 1) -> [WeekDay] {
+        weekStrip(parseDoc(logText(log)), s, weekly, now, planned: planned, calendar: calendar(firstWeekday: firstWeekday))
+    }
+
+    private func state(_ week: [WeekDay], _ d: DayDate) -> WeekDay.State? { week.first { $0.date == d }?.state }
+
+    func testSevenDaysFromTheFirstWeekdayWithTodayMarked() {
+        let sunday = strip(firstWeekday: 1)
+        XCTAssertEqual(sunday.count, 7)
+        XCTAssertEqual(sunday.first?.date, day(2026, 12, 13))
+        XCTAssertEqual(sunday.last?.date, day(2026, 12, 19))
+        XCTAssertEqual(sunday.filter(\.isToday).map(\.date), [day(2026, 12, 15)])
+        let monday = strip(firstWeekday: 2)
+        XCTAssertEqual(monday.first?.date, day(2026, 12, 14))
+        XCTAssertEqual(monday.last?.date, day(2026, 12, 20))
+    }
+
+    func testDoneWinsAndPastDaysWithoutAWorkoutAreNone() {
+        let w = strip([(day(2026, 12, 14), "Push")])
+        XCTAssertEqual(state(w, day(2026, 12, 14)), .done("Push"))
+        XCTAssertEqual(state(w, day(2026, 12, 13)), WeekDay.State.none)  // a Sunday the schedule rests, but past: none
+    }
+
+    func testComingDaysFollowTheScheduleWithRestQuiet() {
+        let w = strip()
+        XCTAssertEqual(state(w, day(2026, 12, 15)), .planned("Pull"))
+        XCTAssertEqual(state(w, day(2026, 12, 16)), .planned("Legs"))
+        XCTAssertEqual(state(w, day(2026, 12, 17)), .rest)
+        XCTAssertEqual(state(w, day(2026, 12, 18)), .planned("Push"))
+        XCTAssertEqual(state(w, day(2026, 12, 19)), .rest)
+    }
+
+    func testAPlanOverridesTheScheduleAndAPlannedRestShows() {
+        let w = strip(planned: [day(2026, 12, 17): "Legs", day(2026, 12, 18): "Rest"])
+        XCTAssertEqual(state(w, day(2026, 12, 17)), .planned("Legs"))
+        XCTAssertEqual(state(w, day(2026, 12, 18)), .rest)
+    }
+
+    func testTodayDoneShowsDoneAndTheRestOfTheWeekCarriesOn() {
+        let w = strip([(day(2026, 12, 15), "Pull")])
+        XCTAssertEqual(state(w, day(2026, 12, 15)), .done("Pull"))
+        XCTAssertEqual(w.first { $0.isToday }?.state, .done("Pull"))
+        XCTAssertEqual(state(w, day(2026, 12, 16)), .planned("Legs"))
+    }
+
+    func testRotationHasNothingToSuggestWithoutHistory() {
+        let w = weekStrip(parseDoc(""), s, Schedule(mode: .rotation), now, calendar: calendar(firstWeekday: 1))
+        XCTAssertEqual(state(w, day(2026, 12, 16)), WeekDay.State.none)
+    }
+}
+
+final class ExerciseSummaryLineTests: XCTestCase {
+    func testAllNamesWhenTheyFit() {
+        XCTAssertEqual(exerciseSummaryLine(["Chin Ups", "Hammer Curls", "Rows"]), "Chin Ups, Hammer Curls, Rows")
+        XCTAssertEqual(exerciseSummaryLine(["Squat"]), "Squat")
+        XCTAssertEqual(exerciseSummaryLine([]), "")
+    }
+
+    func testTheRestIsCounted() {
+        let line = exerciseSummaryLine(["Weighted Chin Ups", "Hammer Curls", "Underhand Rows", "Face Pulls"])
+        XCTAssertEqual(line, "Weighted Chin Ups, Hammer Curls +2")
+    }
+
+    func testTheFirstNameIsAlwaysShown() {
+        XCTAssertEqual(exerciseSummaryLine(["Romanian Deadlift With A Very Long Name Indeed", "Curls"], maxChars: 10),
+                       "Romanian Deadlift With A Very Long Name Indeed +1")
+    }
+}

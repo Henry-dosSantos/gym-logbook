@@ -175,15 +175,18 @@ public struct ExerciseSetting: Codable, Equatable, Hashable, Sendable {
     /// written before it existed still load.
     public var repLow: Int?
     public var repHigh: Int?
+    /// The last each/total choice for this exercise; nil when never chosen. Optional, so older settings load.
+    public var each: Bool?
 
-    public init(target: Double? = nil, increment: Double? = nil, repLow: Int? = nil, repHigh: Int? = nil) {
+    public init(target: Double? = nil, increment: Double? = nil, repLow: Int? = nil, repHigh: Int? = nil, each: Bool? = nil) {
         self.target = target
         self.increment = increment
         self.repLow = repLow
         self.repHigh = repHigh
+        self.each = each
     }
 
-    var isEmpty: Bool { target == nil && increment == nil && repLow == nil && repHigh == nil }
+    var isEmpty: Bool { target == nil && increment == nil && repLow == nil && repHigh == nil && each == nil }
 
     subscript(field: RuleField) -> Double? {
         get { field == .target ? target : increment }

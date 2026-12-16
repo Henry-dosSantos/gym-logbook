@@ -70,6 +70,42 @@ extension AppModel {
         return scheduleSuggestions(schedule, doc, settings, now, split: split, planned: planned, through: through)
     }
 
+    /// This week as done, planned, rest or none for Home's strip (see `weekStrip`). Plans and the schedule fill the coming days.
+    func weekStrip() -> [WeekDay] {
+        let split: [String]? = {
+            switch prefs.split {
+            case .auto: return nil
+            case .custom: return prefs.customSplit.isEmpty ? nil : prefs.customSplit
+            default: return prefs.split.days
+            }
+        }()
+        let planned = PlanStore.shared.plans.mapValues(\.dayName)
+        return DossierCore.weekStrip(doc, settings, schedule, now, split: split, planned: planned)
+    }
+
+    /// What a day holds, for Home's day block and the overview sheet: a logged workout, a past day with none, Rest
+    /// or a workout (an explicit plan, else the schedule's suggestion), or nothing to suggest.
+    enum DayContents {
+        case logged([WorkoutDay])
+        case missed
+        case rest(planned: Bool)
+        case workout(PlannedWorkout, planned: Bool)
+        case nothing
+    }
+
+    func dayContents(_ date: DayDate) -> DayContents {
+        let logged = history.filter { $0.date == date }
+        if !logged.isEmpty { return .logged(logged) }
+        if date < todayDate { return .missed }
+        if let plan = PlanStore.shared.plan(on: date) {
+            return plan.isRest ? .rest(planned: true) : .workout(plan, planned: true)
+        }
+        if let suggestion = suggestedDayTypes(through: date)[date] {
+            return isRestDay(suggestion) ? .rest(planned: false) : .workout(suggestedPlan(suggestion, on: date), planned: false)
+        }
+        return .nothing
+    }
+
     /// The nudge for an exercise: what the last session reached and the next small step (see `progressionHint`).
     func progressionHint(_ name: String) -> ProgressionHint? {
         DossierCore.progressionHint(doc, settings, name, now, units: prefs.units)
@@ -102,6 +138,7 @@ extension AppModel {
 
     /// The sets an exercise added to a plan or a past day starts with: what the workout screen would offer.
     func suggestedSets(_ name: String) -> [SetInput] {
+        if let predicted = predictedSets(doc, settings, name, now, units: prefs.units) { return predicted }
         let n = targetSets(doc, settings, name, now)
         var sets: [SetInput] = []
         for _ in 0..<max(1, n) { sets.append(prefill(doc, settings, name, today: sets, now, units: prefs.units)) }

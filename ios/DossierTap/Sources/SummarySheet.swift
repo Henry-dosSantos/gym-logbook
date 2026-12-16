@@ -204,6 +204,7 @@ struct SummarySheet: View {
             Spacer(minLength: 8)
             Text(Format.set(best.set, units: model.prefs.units))
                 .font(.body.monospacedDigit())
+                .foregroundStyle(Theme.accent)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
         }
