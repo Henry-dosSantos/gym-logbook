@@ -1,0 +1,67 @@
+import DossierStore
+import SwiftUI
+
+/// Shown over the whole app when the log file is there but did not load. Nothing is written to the log while this
+/// is up, so the file cannot be saved over. It goes away when the file loads ("Try again", or coming back to the
+/// app) or when the user sets the file aside, which keeps it untouched in the Files app.
+struct LogProblemView: View {
+    @EnvironmentObject private var model: AppModel
+    let problem: LogFile.Problem
+    /// "Start a new log" asks once more before setting an unreadable file aside.
+    @State private var confirming = false
+
+    private var title: String {
+        problem == .damaged ? "Part of your log can’t be read" : "Your log couldn’t be opened"
+    }
+
+    private var message: String {
+        switch problem {
+        case .damaged:
+            return "Your log file is safe and hasn’t been changed. You can keep it as a copy and carry on with everything that can still be read."
+        case .unreadable:
+            return confirming
+                ? "Your log file will be kept, unchanged, in the Files app under On My iPhone, Dossier, as “Dossier log set aside”. The app will start with an empty log."
+                : "Your log file is still on this iPhone and hasn’t been changed. Nothing is saved until it opens, so it can’t be overwritten."
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.group) {
+            Spacer()
+            Text(title)
+                .font(.largeTitle.weight(.bold))
+                .fontDesign(.rounded)
+            Text(message)
+                .font(.body)
+            if let note = model.logProblemNote {
+                Text(note)
+                    .font(.body.weight(.semibold))
+                    .transition(.opacity)
+            }
+            Spacer()
+            if problem == .damaged {
+                Button("Try again") { model.retryLog() }
+                    .buttonStyle(GlassSquircleStyle())
+                Button("Keep a copy and continue") { model.setLogAside() }
+                    .buttonStyle(PrimaryButtonStyle())
+            } else if confirming {
+                Button("Go back") { confirming = false }
+                    .buttonStyle(GlassSquircleStyle())
+                Button("Keep the file and start empty") { model.setLogAside() }
+                    .buttonStyle(PrimaryButtonStyle())
+            } else {
+                Button("Start a new log") { confirming = true }
+                    .buttonStyle(GlassSquircleStyle())
+                Button("Try again") { model.retryLog() }
+                    .buttonStyle(PrimaryButtonStyle())
+            }
+        }
+        .foregroundStyle(Theme.text)
+        .padding(Theme.margin)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .background(Theme.background.ignoresSafeArea())
+        .animation(Theme.spring, value: confirming)
+        .animation(Theme.spring, value: model.logProblemNote)
+        .onAppear { AccessibilityNotification.Announcement("\(title). \(message)").post() }
+    }
+}

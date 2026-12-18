@@ -66,7 +66,8 @@ final class CloudSync: ObservableObject {
     /// Compares the iCloud copy with the local log and keeps the newer one. Conflicting versions iCloud could not
     /// merge are each saved as a snapshot, then marked resolved.
     func pull(into model: AppModel) async {
-        guard let url = fileURL else { return }
+        // While the local log has not loaded, its text is not the log: neither copy may replace the other.
+        guard let url = fileURL, model.logProblem == nil else { return }
         let localURL = model.logURL
         let result = await Task.detached(priority: .utility) { () -> (text: String?, cloudDate: Date?, localDate: Date?, conflicts: [String]) in
             let fm = FileManager.default
@@ -92,6 +93,7 @@ final class CloudSync: ObservableObject {
             return (text, modified(url), modified(localURL), conflicts)
         }.value
 
+        guard model.logProblem == nil else { return }
         for conflict in result.conflicts where conflict != model.text {
             _ = try? model.backups?.snapshotBefore("icloud conflict", conflict, Date())
         }

@@ -175,6 +175,11 @@ final class AppModel: ObservableObject {
     @Published private(set) var settings: Settings { didSet { progressCache = nil; historyCache = nil; chartCache.removeAll() } }
     @Published private(set) var prefs: Prefs
     @Published private(set) var saveError: String?
+    /// Set when the log file is there but did not load. While it is set nothing is written to the log, so the
+    /// file can never be saved over; the app shows LogProblemView until it loads or the user sets it aside.
+    @Published private(set) var logProblem: LogFile.Problem?
+    /// The outcome of the last "Try again" or set-aside, shown on LogProblemView.
+    @Published private(set) var logProblemNote: String?
 
     // Derived from the text; refreshed by `refresh()`.
     @Published private(set) var today: TodayState
@@ -282,6 +287,8 @@ final class AppModel: ObservableObject {
     private let store: TextStore?
     /// The log itself: Documents/"Dossier log.txt", visible in the Files app and in the device's iCloud backup.
     private let logStore: TextStore?
+    /// Opens the log and refuses to save over a file that failed to load.
+    private var logFile: LogFile?
     /// Dated copies of the log in Documents/Backups.
     let backups: BackupStore?
     private var saveTask: Task<Void, Never>?
@@ -299,8 +306,10 @@ final class AppModel: ObservableObject {
         backups = try? BackupStore.documents()
         // Earlier builds kept the log in Application Support as "text"; copy it once (never overwriting).
         if let store, let logStore { _ = try? LogLocation.migrate(from: store, to: logStore) }
-        let text = ((try? logStore?.load(logFileName)) ?? nil)
-            ?? ((try? store?.load("text")) ?? nil) ?? ""
+        // A file that is there but fails to read is a problem to show, never an empty log to write over.
+        var logFile = logStore.map { LogFile(store: $0, legacy: store) }
+        let text = logFile?.load() ?? ((try? store?.load("text")) ?? nil) ?? ""
+        self.logFile = logFile
         var settings = defaultSettings
         if let data = (try? store?.loadData("settings")) ?? nil,
            let saved = try? JSONDecoder().decode(Settings.self, from: data) {
@@ -321,6 +330,7 @@ final class AppModel: ObservableObject {
         let starting = prefs.initialEffort(doc, on: Date())
         effort = starting.effort
         effortReason = starting.reason
+        logProblem = logFile?.problem
         refresh()
         if today.started {
             // Seed an upgraded session without interpreting historical sets as new completions.
@@ -1524,6 +1534,7 @@ final class AppModel: ObservableObject {
 
     /// Publish only after the recovery copy and atomic write have succeeded.
     private func replaceLog(_ new: String, reason: String, mirror: Bool = true) throws {
+        guard logProblem == nil else { throw LogFileError.notLoaded }
         guard let logStore else { throw CocoaError(.fileWriteUnknown) }
         try BackupStore.replaceLog(in: logStore, backups: backups, current: text,
                                    replacement: new, reason: reason, now: now)
@@ -1553,6 +1564,8 @@ final class AppModel: ObservableObject {
 
     /// The day may have changed while the app was away.
     func wake() {
+        // A log that was only locked (the phone had not been unlocked yet) loads now.
+        if logProblem != nil { retryLog() }
         if let opening, opening.date != todayDate { leaveWorkout() }
         onWake?()
         refresh()
@@ -1607,6 +1620,8 @@ final class AppModel: ObservableObject {
     private func snap(_ w: Double) -> Double { (w * 100).rounded() / 100 }
 
     func apply(_ new: String, save: Bool = true) {
+        // Nothing changes while the log on disk has not loaded: a change here could not be saved.
+        guard logProblem == nil else { return }
         guard new != text else { return }
         // The first change of each day keeps the log as the day started, so any day can be gone back to.
         _ = try? backups?.snapshotBeforeFirstChangeToday(opening?.text ?? text, now)
@@ -1756,11 +1771,60 @@ final class AppModel: ObservableObject {
         }
     }
 
+    // MARK: A log that did not load
+
+    /// Reads the log again. Returns true when it loaded.
+    @discardableResult
+    func retryLog() -> Bool {
+        guard logProblem != nil, var file = logFile else { return logProblem == nil }
+        let loaded = file.load()
+        logFile = file
+        guard file.problem == nil else {
+            logProblem = file.problem
+            logProblemNote = "Still can’t read it. Nothing was changed."
+            return false
+        }
+        adoptLoadedLog(loaded)
+        return true
+    }
+
+    /// The user's choice to carry on without the file that failed to load. It is moved, untouched, next to the
+    /// log in the Files app; the app then opens with whatever could be read of it (nothing, if it was unreadable).
+    func setLogAside() {
+        guard logProblem != nil, var file = logFile else { return }
+        do {
+            let result = try file.setAside(now: Date())
+            logFile = file
+            adoptLoadedLog(result.text)
+        } catch {
+            logFile = file
+            if file.problem == nil {
+                // The file is safely aside; only saving the readable part failed.
+                adoptLoadedLog("")
+                saveError = "Could not save: \(error.localizedDescription)"
+            } else {
+                logProblemNote = "Couldn’t move the file. Nothing was changed."
+            }
+        }
+    }
+
+    private func adoptLoadedLog(_ loaded: String) {
+        logProblem = nil
+        logProblemNote = nil
+        saveTask?.cancel()
+        undoOrigin = nil
+        apply(loaded, save: false)
+        undoOrigin = nil
+        pickCurrent()
+        if !loaded.isEmpty { setPrefs { $0.onboarded = true } }
+    }
+
     func saveNow() {
-        guard let logStore else { return }
+        // Never write over a log that did not load.
+        guard logProblem == nil, let logFile else { return }
         do {
             let persisted = opening?.text ?? text
-            try logStore.save(logFileName, persisted)
+            try logFile.save(persisted)
             saveError = nil
             onSaved?(persisted)
         } catch {

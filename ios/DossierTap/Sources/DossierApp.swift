@@ -106,7 +106,7 @@ struct RootView: View {
         }
         .animation(Theme.spring, value: route.progressExercise)
         .cardCover(isPresented: Binding(
-            get: { model.showTutorial && !showIntro },
+            get: { model.showTutorial && !showIntro && model.logProblem == nil },
             set: { if !$0 { model.finishTutorial() } }
         ), tall: true) {
             TutorialView(onDone: { model.finishTutorial() })
@@ -128,6 +128,14 @@ struct RootView: View {
             }
         }
         .animation(Theme.spring, value: model.saveError)
+        .overlay {
+            // Covers everything: nothing can be logged until the log on disk is safe.
+            if let problem = model.logProblem {
+                LogProblemView(problem: problem)
+                    .transition(.opacity)
+            }
+        }
+        .animation(Theme.spring, value: model.logProblem)
         // The save error is a message VoiceOver users would otherwise never hear.
         .onChange(of: model.saveError) { _, error in
             if let error { AccessibilityNotification.Announcement(error).post() }
