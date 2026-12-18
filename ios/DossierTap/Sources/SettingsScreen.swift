@@ -11,8 +11,6 @@ struct SettingsScreen: View {
     @Environment(\.horizontalSizeClass) private var hSize
     @State private var importing = false
     @State private var search = ""
-    @State private var previewLayout = RecapLayout.overview
-    @AppStorage(RecapLayout.key) private var recapLayout = RecapLayout.overview
     @State private var exportURL: URL?
     @State private var addingDay = false
     @State private var newDay = ""
@@ -45,96 +43,6 @@ struct SettingsScreen: View {
             }
     }
 
-    private var recapCard: some View {
-        VStack(spacing: 16) {
-            Text(previewLayout.rawValue).font(.title2.bold())
-            TabView(selection: $previewLayout) {
-                ForEach(RecapLayout.allCases, id: \.self) { layout in
-                    recapPreview(layout)
-                        .padding(12)
-                        .background(Theme.background, in: Theme.squircle)
-                        .overlay(Theme.squircle.strokeBorder(Theme.text, lineWidth: 1.5))
-                        .padding(6).tag(layout)
-                }
-            }
-            .tabViewStyle(.page(indexDisplayMode: .always))
-            .indexViewStyle(.page(backgroundDisplayMode: .always))
-            .frame(height: 530)
-            .reservesHorizontalDrag()
-            Button(recapLayout == previewLayout ? "Selected" : "Use \(previewLayout.rawValue)", systemImage: "checkmark") {
-                recapLayout = previewLayout
-            }
-            .buttonStyle(.primary)
-            .disabled(recapLayout == previewLayout)
-        }
-        .onAppear { previewLayout = recapLayout }
-    }
-
-    /// Show each layout's distinguishing content above the fold, even on a long or cardio-only day.
-    private func recapPreview(_ layout: RecapLayout) -> some View {
-        let live = model.workoutFinished
-        let lifts = live ? model.orderedToday : []
-        let cardio = live ? model.currentEntry.map { model.cardio(on: $0) } ?? [] : []
-        let week = model.weekStrip()
-        let title = live ? model.today.day ?? "Workout" : "Push"
-        let sample = [("Bench Press", 135.0), ("Incline DB Press", 50.0)]
-        let rows: [(String, String, String)] = live
-            ? lifts.map { lift in
-                (lift.name, Format.setCount(lift.sets.count),
-                 lift.sets.prefix(2).map { Format.set(model.scale(for: lift.name).set($0), units: model.unit(lift.name)) }.joined(separator: "\n"))
-            } + cardio.map { ($0.name, "\(jsNumber($0.minutes)) min", $0.summary) }
-            : sample.map { name, weight in
-                (name, "2 sets", [8, 7].map { Format.set(model.scale(for: name).set(SetInput(weight: .number(weight), reps: $0)), units: model.unit(name)) }.joined(separator: "\n"))
-            }
-        let weekRow = HStack(spacing: 4) {
-            ForEach(Array(week.enumerated()), id: \.offset) { i, day in
-                VStack(spacing: 4) {
-                    Text(day.date.date().formatted(.dateTime.weekday(.narrow)))
-                    Text("\(day.date.day)").font(.subheadline.bold())
-                    Text(live ? previewDay(day) : ["✓","✓","✓","✓","Pull","Legs","Rest"][i])
-                }
-                .font(.caption2).minimumScaleFactor(0.65).lineLimit(1)
-                .frame(maxWidth: .infinity, minHeight: 54)
-                .foregroundStyle(day.isToday ? Theme.onText : Theme.text)
-                .background(day.isToday ? Theme.text : Theme.tile, in: RoundedRectangle(cornerRadius: 12))
-                .overlay { if day.isToday { RoundedRectangle(cornerRadius: 12).stroke(Theme.accent, lineWidth: 2) } }
-            }
-        }
-        return VStack(alignment: .leading, spacing: 12) {
-            Text(title).font(.largeTitle.bold()).fontDesign(.rounded).lineLimit(1).minimumScaleFactor(0.7)
-            VStack(alignment: .leading, spacing: 7) {
-                HStack { Text("Completed").bold(); Spacer(); Image(systemName: "chevron.right") }
-                ForEach(Array(rows.prefix(2).enumerated()), id: \.offset) { _, row in
-                    Divider()
-                    HStack { Text(row.0).lineLimit(1); Spacer(); Text(row.1) }
-                    if layout == .sets { Text(row.2).font(.caption.monospacedDigit()).lineLimit(2) }
-                }
-                if rows.count > 2 { Text("+ \(rows.count - 2) more").font(.caption) }
-            }.font(.subheadline).padding(13).background(Theme.tile, in: Theme.squircleSmall)
-            weekRow
-            Spacer(minLength: 0)
-            Label("Continue workout", systemImage: "play.fill").frame(maxWidth: .infinity, minHeight: 32).background(Theme.tile, in: Capsule())
-            HStack {
-                Label("New workout", systemImage: "plus").frame(maxWidth: .infinity, minHeight: 32).background(Theme.tile, in: Capsule())
-                Label("Log cardio", systemImage: "waveform.path.ecg").frame(maxWidth: .infinity, minHeight: 32).background(Theme.tile, in: Capsule())
-            }
-            Text("View summary").foregroundStyle(Theme.onText).frame(maxWidth: .infinity, minHeight: 40).background(Theme.text, in: Capsule())
-        }
-        .font(.footnote.weight(.semibold))
-        .dynamicTypeSize(...DynamicTypeSize.large)
-        .padding(.horizontal, 8).padding(.bottom, 40)
-        .allowsHitTesting(false)
-    }
-
-    private func previewDay(_ day: WeekDay) -> String {
-        switch day.state {
-        case .done: return "✓"
-        case let .planned(name): return name
-        case .rest: return "Rest"
-        case .none: return "–"
-        }
-    }
-
     private func matches(_ keywords: String) -> Bool {
         search.split(separator: " ").allSatisfy { keywords.localizedCaseInsensitiveContains(String($0)) }
     }
@@ -153,16 +61,14 @@ struct SettingsScreen: View {
         let live = matches("live activity activities lock screen lockscreen dynamic island timer workout")
         let timer = matches("training rest timer notifications voice speak")
         let warmups = matches("training warm-up rest timer warm-ups warmups")
-        let recap = matches("display after a workout summary overview set details")
         let appearance = matches("display appearance light dark system")
         let units = matches("display powerlifter? units lb kg weight pounds kilograms")
-        let ordering = matches("training workout order exercises by completion")
+        let ordering = matches("training workout order exercises by completion finished first keep my order drag")
         let log = matches("workout data your log import export AI view")
         let backups = matches("workout data backups iCloud earlier versions restore")
-        if schedule || recap {
+        if schedule {
             SettingsCard(title: "Workout setup") {
-                if schedule { destination("Schedule", "calendar") { splitCard; scheduleCard; sportCard } }
-                if recap { destination("After a workout", "rectangle.grid.1x2", recapLayout.rawValue) { recapCard } }
+                destination("Schedule", "calendar") { splitCard; scheduleCard; sportCard }
             }
         }
         if units { unitsCard }
@@ -176,7 +82,7 @@ struct SettingsScreen: View {
         if backups { backupCard }
         if matches("how dossier works tutorial") { tutorialRow }
         if matches("feedback shake reports") { feedbackCard }
-        if !(schedule || progression || live || timer || warmups || recap || appearance || units || ordering || log || backups || matches("how dossier works tutorial") || matches("feedback shake reports")) {
+        if !(schedule || progression || live || timer || warmups || appearance || units || ordering || log || backups || matches("how dossier works tutorial") || matches("feedback shake reports")) {
             Text("No matching settings").foregroundStyle(Theme.mid)
         }
     }
@@ -218,7 +124,6 @@ struct SettingsScreen: View {
                         unitsCard
                         orderCard
                         appearanceCard
-                        recapCard
                         sportCard
                         splitCard
                         scheduleCard
@@ -336,10 +241,13 @@ extension SettingsScreen {
     }
 
     private var orderCard: some View {
-        SettingsCard(title: "Workout order", explain: "You can always hold and drag an exercise to move it.") {
-            Toggle("Order exercises by completion", isOn: Binding(
-                get: { model.prefs.automaticOrder }, set: model.setAutomaticOrder))
-                .toggleStyle(.dossier)
+        SettingsCard(title: "Workout order",
+                     explain: model.prefs.automaticOrder
+                        ? "Finished exercises move up. One you drag into place stays there once it has a set logged."
+                        : "Exercises stay in the order you set. Hold and drag one to move it.") {
+            ChoiceBar(options: [("Finished first", "auto"), ("Keep my order", "manual")],
+                      selection: Binding(get: { model.prefs.automaticOrder ? "auto" : "manual" },
+                                         set: { model.setAutomaticOrder($0 == "auto") }))
         }
     }
 

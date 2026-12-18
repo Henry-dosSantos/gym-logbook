@@ -8,10 +8,8 @@ struct DossierApp: App {
 
     init() {
         UIScrollView.appearance().showsVerticalScrollIndicator = false
-        let defaults = UserDefaults.standard
-        if let layout = defaults.string(forKey: RecapLayout.key), RecapLayout(rawValue: layout) == nil {
-            defaults.set(RecapLayout.overview.rawValue, forKey: RecapLayout.key)
-        }
+        // The recap always shows set details now; the old layout choice is gone.
+        UserDefaults.standard.removeObject(forKey: "home.recapLayout")
     }
     @StateObject private var model = AppModel.shared
     private let route = AppRoute.shared
@@ -332,7 +330,7 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
     private var workoutPage: UIViewController?
     private var pendingWorkout: Bool?
     private var pages: [AppTab] { (viewControllers ?? []).compactMap { self.tab(of: $0) } }
-    private var transition: UIPercentDrivenInteractiveTransition?
+    private var transition: PageInteraction?
     private var direction = 0
     private var startIndex = 0
     private var typing = false
@@ -439,6 +437,14 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
 
     func show(_ tab: AppTab) {
         guard transition == nil, !settling else { return }
+        // A tapped tab is still sliding in: pick up the route once it lands.
+        if let running = transitionCoordinator {
+            _ = running.animate(alongsideTransition: nil) { [weak self] _ in
+                guard let self else { return }
+                DispatchQueue.main.async { self.show(self.route.tab) }
+            }
+            return
+        }
         // Workout asked for before its tab exists (or after it is gone) falls back to Today.
         let target = self.page(for: tab) ?? self.page(for: .today)
         if let target, selectedViewController !== target { selectedViewController = target }
@@ -447,7 +453,7 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
     }
 
     func tabBarController(_ controller: UITabBarController, shouldSelect page: UIViewController) -> Bool {
-        guard transition == nil, !settling else { return false }
+        guard transition == nil, !settling, transitionCoordinator == nil else { return false }
         if selectedViewController === page, let tab = self.tab(of: page) {
             NotificationCenter.default.post(name: .repeatTab, object: tab.rawValue)
         }
@@ -461,7 +467,7 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
     }
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-        guard !typing, !settling, transition == nil, presentedViewController == nil,
+        guard !typing, !settling, transition == nil, transitionCoordinator == nil, presentedViewController == nil,
               touch.view?.isDescendant(of: tabBar) != true else { return false }
         // Ownership is decided here, once, from where the finger first lands.
         return !DragRegion.regions.allObjects.contains {
@@ -491,7 +497,7 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
             startIndex = selectedIndex
             direction = dx < 0 ? 1 : -1
             if (viewControllers ?? []).indices.contains(startIndex + direction) {
-                transition = UIPercentDrivenInteractiveTransition()
+                transition = PageInteraction()
                 selectedIndex = startIndex + direction
             }
         }
@@ -503,7 +509,7 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         }
         let velocity = -CGFloat(direction) * pan.velocity(in: nil).x
         let commit = pageCommits(travel: travel, velocity: velocity, width: width, released: pan.state == .ended)
-        guard let animator = transition else {
+        guard let interaction = transition else {
             PageGesture.ended()
             return
         }
@@ -523,50 +529,132 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         let registered = transitionCoordinator?.animate(alongsideTransition: nil) { ctx in
             complete(!ctx.isCancelled && commit)
         } ?? false
-        // Settle with the finger's speed: a flick finishes quickly, a slow release eases in a little slower.
-        animator.completionCurve = .easeOut
-        animator.completionSpeed = pageSettleSpeed(progress: progress, commit: commit, velocity: velocity,
-                                                   width: width, duration: Slide.duration)
-        if commit { animator.finish() } else { animator.cancel() }
+        // Settle like the Home Screen: a critically damped spring that starts at the finger's own speed, so the page
+        // keeps moving at release and lands in 0.16-0.3 s.
+        interaction.settle(commit: commit, progress: progress, velocity: velocity, width: width)
         if !registered { complete(commit) }
     }
 
     func tabBarController(_ tabBarController: UITabBarController,
                           animationControllerForTransitionFrom fromVC: UIViewController,
                           to toVC: UIViewController) -> UIViewControllerAnimatedTransitioning? {
-        transition == nil ? nil : Slide(direction: CGFloat(direction))
+        if transition != nil { return Slide(direction: CGFloat(direction), interactive: true) }
+        // A tapped tab (or a route change) slides in from its side too, so no page change is ever a cut.
+        let list = viewControllers ?? []
+        guard view.window != nil, let from = list.firstIndex(where: { $0 === fromVC }),
+              let to = list.firstIndex(where: { $0 === toVC }), from != to else { return nil }
+        return Slide(direction: to > from ? 1 : -1, interactive: false)
     }
 
     func tabBarController(_ tabBarController: UITabBarController,
                           interactionControllerFor animationController: UIViewControllerAnimatedTransitioning)
-        -> UIViewControllerInteractiveTransitioning? { transition }
+        -> UIViewControllerInteractiveTransitioning? {
+        guard let transition, let slide = animationController as? Slide else { return nil }
+        transition.slide = slide
+        return transition
+    }
+}
+
+/// Drives `Slide`'s animator with the finger, then hands it to a spring at release.
+private final class PageInteraction: NSObject, UIViewControllerInteractiveTransitioning {
+    var slide: Slide?
+    private var context: UIViewControllerContextTransitioning?
+    private var animator: UIViewPropertyAnimator?
+    /// The latest finger position, kept in case it arrives before the transition starts.
+    private var fraction: CGFloat = 0
+
+    func startInteractiveTransition(_ transitionContext: UIViewControllerContextTransitioning) {
+        context = transitionContext
+        guard let slide else {
+            transitionContext.completeTransition(false)
+            return
+        }
+        let animator = slide.propertyAnimator(using: transitionContext)
+        animator.pauseAnimation()
+        animator.fractionComplete = fraction
+        self.animator = animator
+        // Released before UIKit started the transition: settle now.
+        if let pending { self.pending = nil; settle(commit: pending.0, progress: pending.1, velocity: pending.2, width: pending.3) }
+    }
+
+    private var pending: (Bool, CGFloat, CGFloat, CGFloat)?
+
+    func update(_ progress: CGFloat) {
+        fraction = progress
+        animator?.fractionComplete = progress
+        context?.updateInteractiveTransition(progress)
+    }
+
+    func settle(commit: Bool, progress: CGFloat, velocity: CGFloat, width: CGFloat) {
+        guard let context, let animator else {
+            pending = (commit, progress, velocity, width)
+            return
+        }
+        if commit { context.finishInteractiveTransition() } else { context.cancelInteractiveTransition() }
+        let reduce = UIAccessibility.isReduceMotionEnabled
+        let seconds = reduce ? 0.12 : pageSettleDuration(progress: Double(progress), commit: commit,
+                                                           velocity: Double(velocity), width: Double(width))
+        let speed = reduce ? 0 : pageSettleVelocity(progress: Double(progress), commit: commit,
+                                                     velocity: Double(velocity), width: Double(width))
+        animator.isReversed = !commit
+        let spring = UISpringTimingParameters(dampingRatio: 1, initialVelocity: CGVector(dx: speed, dy: 0))
+        animator.continueAnimation(withTimingParameters: spring,
+                                   durationFactor: CGFloat(seconds / max(0.01, animator.duration)))
+    }
 }
 
 private final class Slide: NSObject, UIViewControllerAnimatedTransitioning {
     let direction: CGFloat
-    init(direction: CGFloat) { self.direction = direction }
-    static var duration: TimeInterval { UIAccessibility.isReduceMotionEnabled ? 0.12 : 0.28 }
+    /// True when a finger drives it (`PageInteraction`); false for a tapped tab, which plays on its own.
+    let interactive: Bool
+    private var animator: UIViewPropertyAnimator?
+    init(direction: CGFloat, interactive: Bool) {
+        self.direction = direction
+        self.interactive = interactive
+    }
+    static var duration: TimeInterval { UIAccessibility.isReduceMotionEnabled ? 0.12 : 0.3 }
     func transitionDuration(using context: UIViewControllerContextTransitioning?) -> TimeInterval { Self.duration }
+
     func animateTransition(using context: UIViewControllerContextTransitioning) {
+        propertyAnimator(using: context).startAnimation()
+    }
+
+    func interruptibleAnimator(using context: UIViewControllerContextTransitioning) -> UIViewImplicitlyAnimating {
+        propertyAnimator(using: context)
+    }
+
+    /// One animator per transition: the finger scrubs it, then a spring finishes or reverses it.
+    func propertyAnimator(using context: UIViewControllerContextTransitioning) -> UIViewPropertyAnimator {
+        if let animator { return animator }
+        let duration = transitionDuration(using: context)
+        // A tap: the same critically damped spring a released swipe uses. A swipe: linear, so it tracks the finger 1:1.
+        let animator = interactive
+            ? UIViewPropertyAnimator(duration: duration, curve: .linear)
+            : UIViewPropertyAnimator(duration: duration, timingParameters: UISpringTimingParameters(dampingRatio: 1))
+        self.animator = animator
         guard let from = context.view(forKey: .from), let to = context.view(forKey: .to),
               let target = context.viewController(forKey: .to) else {
-            context.completeTransition(false)
-            return
+            animator.addCompletion { _ in context.completeTransition(false) }
+            animator.addAnimations {}
+            return animator
         }
         let shift = direction * context.containerView.bounds.width
         to.frame = context.finalFrame(for: target)
         to.transform = CGAffineTransform(translationX: shift, y: 0)
         context.containerView.addSubview(to)
-        UIView.animate(withDuration: transitionDuration(using: context), delay: 0, options: .curveLinear) {
+        animator.addAnimations {
             from.transform = CGAffineTransform(translationX: -shift, y: 0)
             to.transform = .identity
-        } completion: { _ in
+        }
+        animator.addCompletion { [weak self] _ in
             let success = !context.transitionWasCancelled
             if !success { to.removeFromSuperview() }
-            context.completeTransition(success)
             from.transform = .identity
             to.transform = .identity
+            context.completeTransition(success)
+            self?.animator = nil
         }
+        return animator
     }
 }
 

@@ -9,7 +9,7 @@ import UIKit
 /// every move reports a location in `coordinateSpace`. Only the card being held is locked; scrolling is never
 /// disabled just because a row can be reordered.
 struct HoldToDrag<Space: CoordinateSpaceProtocol>: UIGestureRecognizerRepresentable {
-    var minimumDuration: TimeInterval = 0.38
+    var minimumDuration: TimeInterval = 0.25
     var allowableMovement: CGFloat = 9
     let coordinateSpace: Space
     let began: (CGPoint) -> Void
@@ -18,41 +18,62 @@ struct HoldToDrag<Space: CoordinateSpaceProtocol>: UIGestureRecognizerRepresenta
     let ended: (_ cancelled: Bool) -> Void
 
     @MainActor final class Coordinator: NSObject, UIGestureRecognizerDelegate {
-        weak var lockedScroll: UIScrollView?
-        var wasScrollEnabled = true
+        /// Every scroll view under the finger, with whether it could scroll before the hold took over.
+        private var locked: [(scroll: UIScrollView, enabled: Bool)] = []
+        /// Scroll views whose pans are tracking this same touch (seen through simultaneous recognition).
+        private let tracking = NSHashTable<UIScrollView>.weakObjects()
         /// Holds the tab pager off while this card owns the touch.
         private var held = false
 
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
                                shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
-            // Let the scroll view's pan (and the tab pager) track alongside until the hold completes.
-            true
+            // Let the scroll view's pan (and the tab pager) track alongside until the hold completes. Remember the
+            // scroll view so the hold can stop it: SwiftUI may attach this recognizer outside the scroll view.
+            if let scroll = other.view as? UIScrollView, scroll.panGestureRecognizer === other { tracking.add(scroll) }
+            return true
         }
 
-        func lock(from view: UIView?) {
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            tracking.removeAllObjects()
+            return true
+        }
+
+        func lock(_ hold: UIGestureRecognizer) {
             PageGesture.hold()
             held = true
-            var candidate = view
-            while let current = candidate, !(current is UIScrollView) { candidate = current.superview }
-            guard let scroll = candidate as? UIScrollView else { return }
-            lockedScroll = scroll
-            wasScrollEnabled = scroll.isScrollEnabled
-            scroll.isScrollEnabled = false
+            var scrolls = tracking.allObjects
+            // Also every scroll view above the view under the finger, and above the recognizer's own view.
+            if let window = hold.view?.window {
+                var view = window.hitTest(hold.location(in: window), with: nil)
+                while let current = view {
+                    if let scroll = current as? UIScrollView { scrolls.append(scroll) }
+                    view = current.superview
+                }
+            }
+            var view = hold.view
+            while let current = view {
+                if let scroll = current as? UIScrollView { scrolls.append(scroll) }
+                view = current.superview
+            }
+            for scroll in scrolls where !locked.contains(where: { $0.scroll === scroll }) {
+                locked.append((scroll, scroll.isScrollEnabled))
+                // Turning scrolling off cancels a pan that already began, so the page stops under the thumb.
+                scroll.isScrollEnabled = false
+            }
         }
 
         func unlock() {
             if held { PageGesture.release() }
             held = false
-            lockedScroll?.isScrollEnabled = wasScrollEnabled
-            lockedScroll = nil
+            for (scroll, enabled) in locked { scroll.isScrollEnabled = enabled }
+            locked.removeAll()
         }
 
         deinit {
-            let scroll = lockedScroll
-            let enabled = wasScrollEnabled
+            let locked = self.locked
             let wasHeld = held
             DispatchQueue.main.async {
-                scroll?.isScrollEnabled = enabled
+                for (scroll, enabled) in locked { scroll.isScrollEnabled = enabled }
                 if wasHeld { PageGesture.release() }
             }
         }
@@ -78,7 +99,7 @@ struct HoldToDrag<Space: CoordinateSpaceProtocol>: UIGestureRecognizerRepresenta
         let point = context.converter.location(in: coordinateSpace)
         switch hold.state {
         case .began:
-            context.coordinator.lock(from: hold.view)
+            context.coordinator.lock(hold)
             began(point)
         case .changed:
             changed(point)

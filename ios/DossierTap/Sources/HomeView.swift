@@ -1,18 +1,12 @@
 import DossierCore
 import SwiftUI
 
-enum RecapLayout: String, CaseIterable {
-    case overview = "Overview", sets = "Set details"
-    static let key = "home.recapLayout"
-}
-
 /// Before a workout: what the app expects today to be (day, plan, options) and one dominant Start button.
 /// After Finish: today's summary and a way back in.
 struct HomeView: View {
     let onViewSummary: () -> Void
     @EnvironmentObject private var model: AppModel
     @Environment(\.dynamicTypeSize) private var typeSize
-    @AppStorage(RecapLayout.key) private var recapLayout = RecapLayout.overview
     @State private var bounce = RecapBounce()
     @ObservedObject private var plans = PlanStore.shared
     @State private var trainAnyway = false
@@ -573,7 +567,7 @@ struct HomeView: View {
                     } label: {
                         VStack(alignment: .leading, spacing: 0) {
                             recapRow(exercise.name, exercise.sets.isEmpty ? "Warm-up" : Format.setCount(exercise.sets.count))
-                            if recapLayout == .sets {
+                            Group {
                                 if let entry = model.currentEntry {
                                     WarmupLines(name: exercise.name, sets: model.warmups(entry: entry, exercise.name))
                                 }
@@ -793,6 +787,13 @@ struct WorkoutList: View {
             VStack(alignment: .leading, spacing: 5) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(name).font(.headline)
+                    // When it was last logged or changed, so a pinned (dragged) exercise is easy to tell apart.
+                    if let at = model.lastActivity(name) {
+                        Text(at, format: .dateTime.hour().minute())
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(Theme.mid)
+                            .accessibilityLabel("Last changed \(at.formatted(date: .omitted, time: .shortened))")
+                    }
                     Spacer(minLength: 2)
                     if selected {
                         Text("Now").font(.subheadline.bold())

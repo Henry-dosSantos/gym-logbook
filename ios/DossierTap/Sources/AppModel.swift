@@ -79,6 +79,12 @@ struct Prefs: Codable, Equatable {
     var powerlifter = false
     var automaticOrder = true
     var completedKeys: [String] = []
+    /// Exercises dragged into place this session (keys). Once one has something logged, completion order never moves it.
+    var pinnedKeys: [String] = []
+    /// When each exercise of this session was last logged or changed (key: seconds since 1970), for the time beside
+    /// its name. Belongs to the session in `activityDate`.
+    var lastActivity: [String: Double] = [:]
+    var activityDate: String = ""
     var selectedLift: String?
     /// Shake the phone to capture the screen and write a report. On unless turned off.
     var shakeToReport = true
@@ -127,6 +133,9 @@ struct Prefs: Codable, Equatable {
         automaticOrder = try c.decodeIfPresent(Bool.self, forKey: .automaticOrder) ?? true
         selectedLift = try c.decodeIfPresent(String.self, forKey: .selectedLift)
         completedKeys = try c.decodeIfPresent([String].self, forKey: .completedKeys) ?? []
+        pinnedKeys = try c.decodeIfPresent([String].self, forKey: .pinnedKeys) ?? []
+        lastActivity = try c.decodeIfPresent([String: Double].self, forKey: .lastActivity) ?? [:]
+        activityDate = try c.decodeIfPresent(String.self, forKey: .activityDate) ?? ""
         shakeToReport = try c.decodeIfPresent(Bool.self, forKey: .shakeToReport) ?? true
         schedule = try c.decodeIfPresent(Schedule.self, forKey: .schedule)
         organization = (try? c.decode(ProgressOrganization.self, forKey: .organization)) ?? ProgressOrganization()
@@ -137,6 +146,7 @@ struct Prefs: Codable, Equatable {
         case finished, exerciseUnits, additionalTraining, units, baseUnits, effort, lightPromptDismissed, sportName, sportDays, sportEffort, apartmentDate, apartmentUnavailable
         case split, customSplit, lockScreen, island, restTimer, restSeconds, restNotify, onboarded, hiddenExercises, appearance, tutorialSeen
         case workoutOrder, workoutOrderDate, warmupSeconds, powerlifter, automaticOrder, completedKeys, selectedLift, shakeToReport, schedule, seenDayHint, organization
+        case pinnedKeys, lastActivity, activityDate
     }
 
     private enum LegacyKeys: String, CodingKey {
@@ -180,7 +190,20 @@ final class AppModel: ObservableObject {
     @Published private(set) var todayRest = false
 
     /// The exercise on screen, and the set the buttons are building.
-    @Published private(set) var current: String? { didSet { cachedSteps = nil } }
+    @Published private(set) var current: String? {
+        didSet {
+            cachedSteps = nil
+            if oldValue.map(key) != current.map(key) { warmupMode = false; warmupEditing = nil; workingDraft = nil }
+        }
+    }
+    /// The workout screen is logging warm-ups for the exercise on screen: the same tiles and button, its own colour.
+    @Published private(set) var warmupMode = false
+    /// The warm-up being changed in warm-up mode (its position among today's warm-ups), or nil for a new one.
+    @Published private(set) var warmupEditing: Int?
+    /// The working set that was ready before warm-up mode, put back when it ends.
+    private var workingDraft: SetInput?
+    /// In warm-up mode, the working set that comes after the warm-ups.
+    var workingSet: SetInput? { warmupMode ? workingDraft : nil }
     @Published var draft = SetInput(weight: nil, reps: 8)
     /// What − and + move the weight by: 5 lb or 2.5 kg (the smallest plate pair), regardless of the jumps in the history.
     var step: Double { prefs.units == "kg" ? 2.5 : 5 }
@@ -536,6 +559,8 @@ final class AppModel: ObservableObject {
     private var opening: Opening?
     // A new, empty workout is provisional. Its manual order must not overwrite a previous session.
     private var stagedOrder: [String] = []
+    /// Exercises dragged while the new workout is still provisional.
+    private var stagedPins: [String] = []
     private var sessionID: String {
         "\(todayDate.logText)#\(todayEntry(doc, now)?.session ?? 1)"
     }
@@ -764,6 +789,7 @@ final class AppModel: ObservableObject {
         let revised = DossierCore.logWarmup(text, name, set, settings, now)
         guard revised != text else { return false }
         apply(revised)
+        touch(name)
         setWarmupSeconds(seconds)
         startRest(source: .warmup(key(name), currentWarmups.count - 1), warmup: seconds)
         return true
@@ -784,6 +810,7 @@ final class AppModel: ObservableObject {
         // Saving unchanged values is still a successful save, as long as the warm-up exists.
         guard revised != text else { return todayWarmups(doc, settings, name, now).indices.contains(index) }
         apply(revised)
+        touch(name)
         return true
     }
 
@@ -797,6 +824,7 @@ final class AppModel: ObservableObject {
             restSource = .warmup(id, position + 1)
         }
         apply(revised)
+        touch(name)
     }
 
     /// Removes today's warm-up `index` of `name` (not necessarily the exercise on screen).
@@ -807,6 +835,45 @@ final class AppModel: ObservableObject {
             else if position > index { restSource = .warmup(id, position - 1) }
         }
         applyRemoval(DossierCore.deleteWarmup(text, entry: entry.index, name, index, settings))
+        touch(name)
+    }
+
+    /// Warm-up mode on the workout screen. Entering starts from the working set that was ready (as the old sheet did);
+    /// leaving puts that working set back.
+    func setWarmupMode(_ on: Bool) {
+        guard on != warmupMode || warmupEditing != nil else { return }
+        if on {
+            guard let current, cardioSpec(current) == nil else { return }
+            if !warmupMode { workingDraft = draft }
+            warmupEditing = nil
+            warmupMode = true
+        } else {
+            warmupMode = false
+            warmupEditing = nil
+            if let saved = workingDraft { draft = saved }
+            workingDraft = nil
+        }
+    }
+
+    /// Warm-up mode, changing warm-up `index`: its values go on the tiles and the button saves them.
+    func beginEditingWarmup(_ index: Int) {
+        guard let current, currentWarmups.indices.contains(index) else { return }
+        if !warmupMode { workingDraft = draft }
+        warmupMode = true
+        warmupEditing = index
+        draft = currentWarmups[index]
+    }
+
+    /// Logs (or saves the warm-up being changed) from the tiles. Warm-up mode stays on for the next warm-up.
+    @discardableResult
+    func logWarmupDraft() -> Bool {
+        guard warmupMode, let current else { return false }
+        if let index = warmupEditing {
+            let saved = editWarmup(index, of: current, to: draft)
+            if saved { warmupEditing = nil }
+            return saved
+        }
+        return logWarmup(draft, for: current, seconds: prefs.warmupSeconds)
     }
 
     /// The warm-up sets of `name` in any workout, for the calendar.
@@ -955,6 +1022,7 @@ final class AppModel: ObservableObject {
         guard let current, cardioSpec(current) == nil else { return }
         let missed = todayEffort == .full && suggested.map { missedBadly(suggested: $0, logged: draft) } == true
         apply(logSet(text, current, draft, settings, now))
+        touch(current)
         lastSetAt = now
         draft = fill(current)
         if prefs.restTimer { startRest() }
@@ -964,6 +1032,7 @@ final class AppModel: ObservableObject {
     func undo() {
         guard let current, let removed = currentSets.last else { return }
         applyRemoval(undoSet(text, current, settings, now))
+        touch(current)
         // Back to the set that was taken back, ready to fix and log again.
         draft = removed
         suggested = nil
@@ -976,6 +1045,7 @@ final class AppModel: ObservableObject {
     func editSet(at index: Int, to set: SetInput?) {
         guard let current else { return }
         applyRemoval(DossierCore.editSet(text, current, index, set, settings, now))
+        touch(current)
         draft = fill(current)
         if currentSets.isEmpty { lastSetAt = nil }
     }
@@ -1060,11 +1130,35 @@ final class AppModel: ObservableObject {
     private func sessionOrder(_ steps: [WorkoutStep], automatic: Bool) -> SessionOrder {
         let same = hasSessionOrder
         let done = steps.filter { $0.sets > 0 && $0.sets >= targetCount($0.name) }
+        // Dragged exercises with anything logged (a set, a warm-up, a bout) are set in stone.
+        let pinned = Set((same ? prefs.pinnedKeys : stagedPins).map(key))
+        let fixed = automatic ? Set(steps.filter { step in
+            let k = key(step.name)
+            return pinned.contains(k) && (step.sets > 0 || !todayWarmups(doc, settings, step.name, now).isEmpty
+                || todayCardio.contains { key($0.name) == k })
+        }.map { key($0.name) }) : []
         return SessionOrder(saved: same ? prefs.workoutOrder.map(key) : stagedOrder,
                             available: steps.map { key($0.name) },
                             previous: same ? prefs.completedKeys.map(key) : [],
                             done: Set((done.map(\.name) + todayCardio.map(\.name)).map(key)),
-                            automatic: automatic)
+                            automatic: automatic, fixed: fixed)
+    }
+
+    /// When `name` was last logged or changed in this session.
+    func lastActivity(_ name: String) -> Date? {
+        guard today.started, prefs.activityDate == sessionID, let t = prefs.lastActivity[key(name)] else { return nil }
+        return Date(timeIntervalSince1970: t)
+    }
+
+    private func touch(_ name: String) {
+        guard today.started else { return }
+        let date = sessionID
+        let k = key(name)
+        let t = now.timeIntervalSince1970
+        setPrefs {
+            if $0.activityDate != date { $0.lastActivity = [:]; $0.activityDate = date }
+            $0.lastActivity[k] = t
+        }
     }
 
     func moveStep(_ name: String, to destination: Int) {
@@ -1072,12 +1166,19 @@ final class AppModel: ObservableObject {
         if pendingCompletion { order.completed = prefs.completedKeys }
         guard let from = order.keys.firstIndex(of: key(name)), order.keys.indices.contains(destination) else { return }
         order.keys.insert(order.keys.remove(at: from), at: destination)
+        let k = key(name)
         if opening?.newSession == true {
             stagedOrder = order.keys
+            if !stagedPins.contains(k) { stagedPins.append(k) }
             cachedSteps = nil
             objectWillChange.send()
         } else {
+            let keep = hasSessionOrder
+            if !keep || !prefs.pinnedKeys.contains(k) {
+                setPrefs { prefs in prefs.pinnedKeys = (keep ? prefs.pinnedKeys : []) + [k] }
+            }
             saveOrder(order)
+            touch(name)
         }
     }
 
@@ -1421,8 +1522,10 @@ final class AppModel: ObservableObject {
         _ = try? backups?.snapshotBeforeFirstChangeToday(opening?.text ?? text, now)
         if let original = opening {
             let manual = stagedOrder
+            let pins = stagedPins
             let date = sessionID
             stagedOrder = []
+            stagedPins = []
             undoOrigin = (original, text, prefs.finished, prefs.workoutOrder, prefs.workoutOrderDate, prefs.completedKeys, prefs.selectedLift)
             opening = nil
             setPrefs {
@@ -1431,6 +1534,9 @@ final class AppModel: ObservableObject {
                     $0.selectedLift = nil
                     $0.workoutOrder = manual
                     $0.completedKeys = []
+                    $0.pinnedKeys = pins
+                    $0.lastActivity = [:]
+                    $0.activityDate = date
                     $0.workoutOrderDate = date
                 }
             }

@@ -5,7 +5,7 @@ import UIKit
 /// Press and hold a number, then drag up to raise it and down to lower it. Release to finish.
 ///
 /// Gesture ownership (see `HoldToDrag`): a tap keeps the view's own action (keypad or wheel), a drag that moves
-/// before the 0.38 s hold scrolls or pages tabs as usual, and a completed hold locks the scroll view and the tab
+/// before the 0.25 s hold scrolls or pages tabs as usual, and a completed hold locks the scroll view and the tab
 /// pager to this card until release. Steps come from `dragStep` (14 pt each, 6 pt dead zone, 3 pt hysteresis) and
 /// are always counted from where the hold began, so the caller can compute the value from its starting value:
 /// reversing is exact and returning to the start returns the starting value. A system cancel puts the start back.

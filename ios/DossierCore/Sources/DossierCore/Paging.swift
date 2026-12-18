@@ -25,6 +25,29 @@ public func pageSettleSpeed(progress: Double, commit: Bool, velocity: Double, wi
     return max(0.4, min(2.5, natural / wanted))
 }
 
+/// How long the settle after release takes, in seconds, for a critically damped spring that starts at the finger's
+/// speed (the Home Screen feel). `progress` is 0...1 toward the destination and `velocity` is in points per second
+/// toward it. A flick lands in about 0.16 s; a slow or still release takes 0.3 s; the spring carries the finger's
+/// speed so the page never slows down at the moment of release.
+public func pageSettleDuration(progress: Double, commit: Bool, velocity: Double, width: Double) -> Double {
+    let fraction = max(0, min(1, commit ? 1 - progress : progress))
+    guard fraction > 0, width > 0 else { return 0.16 }
+    let remaining = fraction * width
+    let speed = max(0, commit ? velocity : -velocity)
+    // A critically damped spring covers its distance in about 2.2x the time the starting speed alone would need.
+    guard speed > 1 else { return 0.3 }
+    return min(0.3, max(0.16, remaining / speed * 2.2))
+}
+
+/// The spring's starting speed for `UISpringTimingParameters`: the finger's speed as a fraction of the distance left
+/// per second, never negative (a release moving away from the destination starts the spring from rest).
+public func pageSettleVelocity(progress: Double, commit: Bool, velocity: Double, width: Double) -> Double {
+    let fraction = max(0, min(1, commit ? 1 - progress : progress))
+    guard fraction > 0.001, width > 0 else { return 0 }
+    let speed = max(0, commit ? velocity : -velocity)
+    return min(40, speed / (fraction * width))
+}
+
 /// Where a lifted row lands. `mids` are the rows' resting mid-Y values in order, `from` the lifted row's index,
 /// `current` its present destination and `center` the lifted row's mid-Y now. A row must pass a neighbour's
 /// midpoint by 6 pt to move, which gives 12 pt of hysteresis when the finger reverses.
