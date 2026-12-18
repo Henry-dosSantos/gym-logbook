@@ -446,10 +446,21 @@ struct HistoryScreen: View {
         let workout = saved ?? name.flatMap { rest ? nil : model.suggestedPlan($0, on: day) }
         return VStack(alignment: .leading, spacing: 0) {
             if let name {
-                title(rest ? "Rest day" : name, status: saved == nil ? "Suggested" : "Planned")
+                Button { planTarget = PlanTarget(date: day) } label: {
+                    title(rest ? "Rest day" : name, status: saved == nil ? "Suggested" : "Planned")
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Edit this plan")
                 if let workout, !rest {
                     ForEach(Array(workout.exercises.enumerated()), id: \.offset) { _, exercise in
-                        compactRow(properName(exercise.name), detail: setDescription(exercise.sets, exercise.name))
+                        // Tap an exercise to edit it directly: the editor opens with it expanded.
+                        Button { planTarget = PlanTarget(date: day, focus: exercise.name) } label: {
+                            compactRow(properName(exercise.name), detail: setDescription(exercise.sets, exercise.name))
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.fluid)
+                        .accessibilityHint("Edit \(properName(exercise.name)) in the plan")
                     }
                 }
             } else {

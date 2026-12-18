@@ -7,6 +7,8 @@ struct PlanTarget: Identifiable {
     var dayName: String? = nil
     /// Home can preview a specific selection, including apartment substitutions.
     var preview: PlannedWorkout? = nil
+    /// The exercise that was tapped: the editor opens with it expanded and scrolled into view.
+    var focus: String? = nil
     var id: DayDate { date }
 }
 
@@ -16,7 +18,7 @@ private struct PlanEditorPresentation: ViewModifier {
 
     func body(content: Content) -> some View {
         content.fullScreenCover(item: $target) { target in
-            DayEditor(target: DayEditorTarget(mode: .plan, date: target.date, start: start(target)))
+            DayEditor(target: DayEditorTarget(mode: .plan, date: target.date, start: start(target), focus: target.focus))
                 .environmentObject(model)
         }
     }
@@ -60,6 +62,8 @@ struct DayEditorTarget: Identifiable {
     let date: DayDate
     /// What the editor opens with (a saved plan, a suggestion, or nothing).
     let start: PlannedWorkout
+    /// An exercise to open expanded (matched by key, so case and spacing don't matter).
+    var focus: String? = nil
     var id: String { "\(date.logText)-\(mode)" }
 }
 
@@ -270,7 +274,14 @@ struct DayEditor: View {
             loaded = true
             dayName = target.start.dayName
             exercises = target.start.exercises.map(DraftExercise.init)
-            if planning { expanded = exercises.first?.id }
+            guard planning else { return }
+            let focusKey = target.focus.map(model.key)
+            if let focusKey, let row = exercises.first(where: { model.key($0.name) == focusKey }) {
+                // After the list exists, so the change scrolls the tapped exercise into view.
+                DispatchQueue.main.async { expanded = row.id }
+            } else {
+                expanded = exercises.first?.id
+            }
         }
     }
 

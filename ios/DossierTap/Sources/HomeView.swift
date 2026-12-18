@@ -316,7 +316,12 @@ struct HomeView: View {
         }
     }
 
-    private func planCard(_ plan: PlannedWorkout, upcoming: Bool, tight: Bool) -> some View {
+    private func editPlan(_ plan: PlannedWorkout, focus: String? = nil) {
+        planTarget = PlanTarget(date: plan.date, preview: plan, focus: focus)
+    }
+
+    /// `editable`: tapping the heading opens the plan editor, tapping an exercise opens it on that exercise.
+    private func planCard(_ plan: PlannedWorkout, upcoming: Bool, tight: Bool, editable: Bool = true) -> some View {
         let exercises = plan.exercises
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout(spacing: 8))
         return VStack(alignment: .leading, spacing: 0) {
@@ -324,17 +329,23 @@ struct HomeView: View {
                 Text(upcomingLabel(plan.date)).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.mid)
                     .padding(.bottom, 4)
             }
-            layout {
-                Text(upcoming ? (plan.isRest ? "Rest day" : plan.dayName.isEmpty ? "No plan yet" : plan.dayName) : "Plan")
-                    .font(upcoming ? .title2.bold() : .headline)
-                    .fontDesign(.rounded)
-                    .accessibilityAddTraits(.isHeader)
-                if !exercises.isEmpty {
-                    Spacer(minLength: 0)
-                    Text("\(countText(exercises.count))")
-                        .font(.subheadline.weight(.medium)).foregroundStyle(Theme.mid)
+            Button { if editable { editPlan(plan) } } label: {
+                layout {
+                    Text(upcoming ? (plan.isRest ? "Rest day" : plan.dayName.isEmpty ? "No plan yet" : plan.dayName) : "Plan")
+                        .font(upcoming ? .title2.bold() : .headline)
+                        .fontDesign(.rounded)
+                        .accessibilityAddTraits(.isHeader)
+                    if !exercises.isEmpty {
+                        Spacer(minLength: 0)
+                        Text("\(countText(exercises.count))")
+                            .font(.subheadline.weight(.medium)).foregroundStyle(Theme.mid)
+                    }
                 }
+                .foregroundStyle(Theme.text)
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .accessibilityHint(editable ? "Edit plan" : "")
             .padding(.bottom, 12)
             if exercises.isEmpty && !plan.isRest {
                 Text(isCardioDay(plan.dayName) ? "Choose the activity and duration when you train." : "Add exercises in Edit plan.")
@@ -342,15 +353,22 @@ struct HomeView: View {
             }
             ForEach(Array(exercises.enumerated()), id: \.offset) { _, exercise in
                 Divider()
-                layout {
-                    Text(properName(exercise.name)).font(.body.weight(.medium))
-                    Spacer(minLength: 8)
-                    Text(Format.setCount(exercise.sets.count)).font(.subheadline).foregroundStyle(Theme.mid)
-                        .fixedSize(horizontal: true, vertical: false)
+                // Tap an exercise to edit it directly: the plan editor opens with it expanded.
+                Button { if editable { editPlan(plan, focus: exercise.name) } } label: {
+                    layout {
+                        Text(properName(exercise.name)).font(.body.weight(.medium))
+                        Spacer(minLength: 8)
+                        Text(Format.setCount(exercise.sets.count)).font(.subheadline).foregroundStyle(Theme.mid)
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+                    .foregroundStyle(Theme.text)
+                    .padding(.vertical, 6)
+                    .frame(minHeight: tight ? 38 : 46)
+                    .contentShape(Rectangle())
                 }
-                .padding(.vertical, 6)
-                .frame(minHeight: tight ? 38 : 46)
-                .accessibilityElement(children: .combine)
+                .buttonStyle(.fluid)
+                    .accessibilityElement(children: .combine)
+                .accessibilityHint(editable ? "Edit \(properName(exercise.name)) in the plan" : "")
             }
         }
         .padding(.horizontal, 18).padding(.top, 16).padding(.bottom, 8)
@@ -363,7 +381,7 @@ struct HomeView: View {
         return VStack(spacing: 14) {
             layout {
                 actionTile("Edit plan", "square.and.pencil", detail: resting ? upcomingLabel(plan.date) : nil) {
-                    planTarget = PlanTarget(date: plan.date, preview: plan)
+                    editPlan(plan)
                 }
                 if resting || !isCardioDay(plan.dayName) || !plan.exercises.isEmpty {
                     actionTile("Log cardio", "waveform.path.ecg", detail: resting ? "Today" : nil) { showCardio = true }
@@ -419,7 +437,7 @@ struct HomeView: View {
                 VStack(alignment: .leading, spacing: 14) {
                     workoutPicker(choice, tight: true)
                     preferences
-                    planCard(trainingPlan(choice), upcoming: false, tight: true)
+                    planCard(trainingPlan(choice), upcoming: false, tight: true, editable: false)
                 }
             }
             .scrollBounceBehavior(.basedOnSize)
