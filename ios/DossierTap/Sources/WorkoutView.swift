@@ -99,9 +99,12 @@ struct WorkoutView: View {
                 .accessibilityLabel("Workout options")
                 .accessibilityHint("Opens the list of changes for this workout")
             }
-            ToolbarItem(placement: .topBarLeading) {
-                Button("Home", systemImage: "house") {
-                    withAnimation(Theme.spring) { model.leaveWorkout() }
+            // iPhone has Today in the tab bar; iPad's Today shows either Home or this screen.
+            if !AppRoute.usesWorkoutTab {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Home", systemImage: "house") {
+                        withAnimation(Theme.spring) { model.leaveWorkout() }
+                    }
                 }
             }
             if model.prefs.restTimer, model.restEnds != nil {
@@ -175,6 +178,10 @@ struct WorkoutView: View {
         .scrollPosition($scrollPosition)
         .onChange(of: model.current) { _, _ in
             withAnimation(reduceMotion ? nil : Theme.snappy) { scrollPosition.scrollTo(edge: .top) }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .repeatTab)) { event in
+            guard event.object as? String == AppTab.workout.rawValue else { return }
+            withAnimation(reduceMotion ? nil : .smooth(duration: 0.32)) { scrollPosition.scrollTo(edge: .top) }
         }
     }
 

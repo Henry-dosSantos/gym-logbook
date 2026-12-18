@@ -40,7 +40,7 @@ struct SettingsScreen: View {
     private var logExportCard: some View {
         logCard
             .task(id: ExportKey(log: model.text, unit: model.prefs.units, stored: model.prefs.logUnit)) {
-                guard !model.inWorkout else { return }
+                guard !model.sessionActive else { return }
                 await prepareExport()
             }
     }

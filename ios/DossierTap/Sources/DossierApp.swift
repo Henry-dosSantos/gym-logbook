@@ -86,7 +86,7 @@ struct RootView: View {
                     }
                     .tabViewStyle(.sidebarAdaptable)
                 } else {
-                    PhonePages(inWorkout: model.inWorkout) { today }
+                    PhonePages(sessionActive: model.sessionActive, today: { phoneToday }, workout: { phoneWorkout })
                 }
             }
 
@@ -147,22 +147,44 @@ struct RootView: View {
         }
     }
 
-    /// Not started: Home. In a workout: the workout, with the tab bar hidden so it has the whole screen.
+    private func finishWorkout() {
+        celebrateSummary = true
+        showSummary = true
+    }
+
+    private func viewSummary() {
+        celebrateSummary = false
+        showSummary = true
+    }
+
+    /// iPhone Today tab: always Home. During a session Home shows what is in progress and Back to workout.
+    private var phoneToday: some View {
+        NavigationStack {
+            HomeView(onViewSummary: viewSummary)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .background(Theme.background)
+        }
+    }
+
+    /// iPhone Workout tab: exists only while a session is underway. The tab bar stays visible.
+    private var phoneWorkout: some View {
+        NavigationStack {
+            WorkoutView(onFinish: finishWorkout)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .background(Theme.background)
+        }
+    }
+
+    /// iPad. Not started: Home. In a workout: the workout, with the tab bar hidden so it has the whole screen.
     private var today: some View {
         NavigationStack {
             Group {
                 if model.inWorkout {
-                    WorkoutView(onFinish: {
-                        celebrateSummary = true
-                        showSummary = true
-                    })
+                    WorkoutView(onFinish: finishWorkout)
                         .transition(reduceMotion ? .opacity
                             : .asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity), removal: .opacity))
                 } else {
-                    HomeView(onViewSummary: {
-                        celebrateSummary = false
-                        showSummary = true
-                    })
+                    HomeView(onViewSummary: viewSummary)
                         .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.96)))
                 }
             }
@@ -177,6 +199,15 @@ struct RootView: View {
 /// Resolve bounds at touch-down. Moving a page never publishes geometry changes.
 private final class DragRegion: UIView {
     static let regions = NSHashTable<DragRegion>.weakObjects()
+    /// A region in a hidden or transparent ancestor (a view on its way out) must not reserve touches.
+    var isHiddenOnScreen: Bool {
+        var view: UIView? = self
+        while let current = view {
+            if current.isHidden || current.alpha < 0.01 { return true }
+            view = current.superview
+        }
+        return false
+    }
     override func didMoveToWindow() {
         super.didMoveToWindow()
         if window != nil { Self.regions.add(self) }
@@ -197,21 +228,31 @@ extension View {
     func reservesHorizontalDrag() -> some View { background { ReservedDrag() } }
 }
 
-private struct TodayHost<Content: View>: View {
+/// Re-renders its page when the session starts or ends, without rebuilding the hosting controller.
+private struct PageHost<Content: View>: View {
     @EnvironmentObject private var model: AppModel
     let content: () -> Content
 
     var body: some View {
-        let _ = model.inWorkout
+        let _ = model.sessionActive
         content()
     }
 }
 
-private struct PhonePages<Today: View>: UIViewControllerRepresentable {
+private struct PhonePages<Today: View, Workout: View>: UIViewControllerRepresentable {
     @Environment(AppRoute.self) private var route
     @EnvironmentObject private var model: AppModel
-    let inWorkout: Bool
+    let sessionActive: Bool
     @ViewBuilder let today: () -> Today
+    @ViewBuilder let workout: () -> Workout
+
+    private func host<V: View>(_ view: V, _ tab: AppTab, _ title: String, _ icon: String) -> UIViewController {
+        let page = UIHostingController(rootView: view.environmentObject(model).environment(route)
+            .tint(Theme.text).scrollIndicators(.hidden, axes: .vertical))
+        page.tabBarItem = UITabBarItem(title: title, image: UIImage(systemName: icon), tag: 0)
+        page.tabBarItem.accessibilityIdentifier = "tab.\(tab.rawValue)"
+        return page
+    }
 
     func makeUIViewController(context: Context) -> PhoneTabs {
         let tabs = PhoneTabs()
@@ -220,24 +261,21 @@ private struct PhonePages<Today: View>: UIViewControllerRepresentable {
             _ = model?.historyByDate
             _ = model?.progressExercises
         }
-        func host<V: View>(_ view: V, _ title: String, _ icon: String) -> UIViewController {
-            let page = UIHostingController(rootView: view.environmentObject(model).environment(route)
-                .tint(Theme.text).scrollIndicators(.hidden, axes: .vertical))
-            page.tabBarItem = UITabBarItem(title: title, image: UIImage(systemName: icon), tag: 0)
-            return page
+        tabs.makeWorkout = { [workout] in
+            host(PageHost(content: workout), .workout, "Workout", "figure.strengthtraining.traditional")
         }
-        tabs.viewControllers = [
-            host(TodayHost(content: today), "Today", "figure.strengthtraining.traditional"),
-            host(HistoryScreen(initialModel: model), "History", "calendar"),
-            host(ProgressScreen(), "Progress", "chart.line.uptrend.xyaxis"),
-            host(SettingsScreen(isTab: true), "Settings", "gearshape")
-        ]
+        tabs.install([
+            (.today, host(PageHost(content: today), .today, "Today", "house")),
+            (.history, host(HistoryScreen(initialModel: model), .history, "History", "calendar")),
+            (.progress, host(ProgressScreen(), .progress, "Progress", "chart.line.uptrend.xyaxis")),
+            (.settings, host(SettingsScreen(isTab: true), .settings, "Settings", "gearshape"))
+        ])
         tabs.delegate = tabs
         return tabs
     }
 
     func updateUIViewController(_ tabs: PhoneTabs, context: Context) {
-        tabs.training = inWorkout
+        tabs.setWorkout(sessionActive)
         tabs.show(route.tab)
     }
 }
@@ -265,12 +303,77 @@ private final class PageDrag: UIPanGestureRecognizer {
     }
 }
 
+/// Which gesture owns the current touch. A page drag claims it at recognition, so a control under the finger
+/// (the exercise name, the workout name) never acts on a touch the pager already took.
+enum PageGesture {
+    @MainActor static private(set) var lastActivity = Date.distantPast
+    @MainActor static private(set) var tracking = false
+    @MainActor static func began() { tracking = true; lastActivity = Date() }
+    @MainActor static func ended() { tracking = false; lastActivity = Date() }
+    /// True while a page drag runs and briefly after it settles.
+    @MainActor static var ownsRecentTouch: Bool { tracking || Date().timeIntervalSince(lastActivity) < 0.35 }
+}
+
 /// UIKit owns both interactive and programmatic tab transitions. The route changes only on commit.
+/// Pages: Today, Workout (only while a session is underway), History, Progress, Settings.
 private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, UIGestureRecognizerDelegate {
     var route: AppRoute!
-    var training = false {
-        didSet {
-            guard training != oldValue, viewIfLoaded?.window != nil else { return }
+    var prepareContent: (() -> Void)?
+    /// Builds the Workout page. Called once per session, so there is never more than one workout view.
+    var makeWorkout: (() -> UIViewController)?
+    private var fixed: [(AppTab, UIViewController)] = []
+    private var workoutPage: UIViewController?
+    private var pendingWorkout: Bool?
+    private var pages: [AppTab] { (viewControllers ?? []).compactMap { self.tab(of: $0) } }
+    private var transition: UIPercentDrivenInteractiveTransition?
+    private var direction = 0
+    private var startIndex = 0
+    private var typing = false
+    private var settling = false
+
+    func install(_ pages: [(AppTab, UIViewController)]) {
+        fixed = pages
+        viewControllers = pages.map(\.1)
+    }
+
+    private func tab(of page: UIViewController) -> AppTab? {
+        if page === workoutPage { return .workout }
+        return fixed.first { $0.1 === page }?.0
+    }
+
+    private func page(for tab: AppTab) -> UIViewController? {
+        tab == .workout ? workoutPage : fixed.first { $0.0 == tab }?.1
+    }
+
+    /// Insert or remove the Workout tab without changing the selected page or rebuilding any other page.
+    func setWorkout(_ active: Bool) {
+        guard active != (workoutPage != nil) else { pendingWorkout = nil; return }
+        // Never change the page list under an interactive or settling transition: indexes would shift mid-swipe.
+        guard transition == nil, !settling else { pendingWorkout = active; return }
+        pendingWorkout = nil
+        let selected = selectedViewController
+        if active {
+            guard let page = makeWorkout?() else { return }
+            workoutPage = page
+        } else {
+            workoutPage = nil
+        }
+        var list = fixed.map(\.1)
+        if let workoutPage { list.insert(workoutPage, at: 1) }
+        setViewControllers(list, animated: false)
+        if let selected, list.contains(where: { $0 === selected }) {
+            selectedViewController = selected
+        } else {
+            selectedIndex = 0
+            if route.tab == .workout {
+                // The session ended while Workout showed: Today is where it lands (the summary covers it).
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.workoutPage == nil, self.route.tab == .workout else { return }
+                    self.route.tab = .today
+                }
+            }
+        }
+        if active, viewIfLoaded?.window != nil {
             // Starting a workout invalidates the log indexes built at launch.
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.transition == nil, !self.settling else { return }
@@ -279,13 +382,6 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
             }
         }
     }
-    var prepareContent: (() -> Void)?
-    private let pages: [AppTab] = [.today, .history, .progress, .settings]
-    private var transition: UIPercentDrivenInteractiveTransition?
-    private var direction = 0
-    private var startIndex = 0
-    private var typing = false
-    private var settling = false
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -322,8 +418,8 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         staging.accessibilityElementsHidden = true
         view.insertSubview(staging, at: 0)
         defer { staging.removeFromSuperview() }
-        for (tab, page) in zip(pages, viewControllers ?? []) where targets.contains(tab) {
-            guard page !== selectedViewController, page.viewIfLoaded?.superview == nil else { continue }
+        for tab in targets {
+            guard let page = self.page(for: tab), page !== selectedViewController, page.viewIfLoaded?.superview == nil else { continue }
             page.loadViewIfNeeded()
             page.view.frame = staging.bounds
             staging.addSubview(page.view)
@@ -334,31 +430,35 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
     }
 
     func show(_ tab: AppTab) {
-        guard transition == nil, !settling, let i = pages.firstIndex(of: tab) else { return }
-        if selectedIndex != i { selectedIndex = i }
-        let hidden = typing || (training && i == 0)
-        if isTabBarHidden != hidden { setTabBarHidden(hidden, animated: false) }
+        guard transition == nil, !settling else { return }
+        // Workout asked for before its tab exists (or after it is gone) falls back to Today.
+        let target = self.page(for: tab) ?? self.page(for: .today)
+        if let target, selectedViewController !== target { selectedViewController = target }
+        // The bar stays visible while logging; it hides only for the keyboard.
+        if isTabBarHidden != typing { setTabBarHidden(typing, animated: false) }
     }
 
     func tabBarController(_ controller: UITabBarController, shouldSelect page: UIViewController) -> Bool {
         guard transition == nil, !settling else { return false }
-        if selectedViewController === page {
-            NotificationCenter.default.post(name: .repeatTab, object: pages[selectedIndex].rawValue)
+        if selectedViewController === page, let tab = self.tab(of: page) {
+            NotificationCenter.default.post(name: .repeatTab, object: tab.rawValue)
         }
         return true
     }
 
     func tabBarController(_ controller: UITabBarController, didSelect page: UIViewController) {
-        guard transition == nil, !settling, pages.indices.contains(selectedIndex) else { return }
-        route.tab = pages[selectedIndex]
+        guard transition == nil, !settling, let tab = self.tab(of: page) else { return }
+        route.tab = tab
         show(route.tab)
     }
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
         guard !typing, !settling, transition == nil, presentedViewController == nil,
               touch.view?.isDescendant(of: tabBar) != true else { return false }
+        // Ownership is decided here, once, from where the finger first lands.
         return !DragRegion.regions.allObjects.contains {
-            $0.window === view.window && $0.isDescendant(of: view) && $0.bounds.contains(touch.location(in: $0))
+            $0.window === view.window && $0.isDescendant(of: view) && !$0.isHiddenOnScreen
+                && $0.bounds.contains(touch.location(in: $0))
         }
     }
 
@@ -366,7 +466,7 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         guard let pan = gestureRecognizer as? PageDrag else { return true }
         let dx = pan.location(in: nil).x - pan.origin.x
         guard abs(dx) > abs(pan.location(in: nil).y - pan.origin.y) * 1.35 else { return false }
-        return pages.indices.contains(selectedIndex + (dx < 0 ? 1 : -1)) || (training && selectedIndex == 0)
+        return (viewControllers ?? []).indices.contains(selectedIndex + (dx < 0 ? 1 : -1))
     }
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
@@ -378,9 +478,10 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         let dx = pan.location(in: nil).x - pan.origin.x
         let width = max(1, view.bounds.width)
         if pan.state == .began {
+            PageGesture.began()
             startIndex = selectedIndex
             direction = dx < 0 ? 1 : -1
-            if pages.indices.contains(startIndex + direction) {
+            if (viewControllers ?? []).indices.contains(startIndex + direction) {
                 transition = UIPercentDrivenInteractiveTransition()
                 selectedIndex = startIndex + direction
             }
@@ -391,25 +492,36 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
             transition?.update(progress)
             return
         }
-        let projected = travel - CGFloat(direction) * pan.velocity(in: nil).x * 0.16
+        let velocity = -CGFloat(direction) * pan.velocity(in: nil).x
+        let projected = travel + velocity * 0.16
         let commit = pan.state == .ended && travel > 0 && projected > width * 0.24
         guard let animator = transition else {
-            if commit && training && startIndex == 0 && direction < 0 { AppModel.shared.leaveWorkout() }
+            PageGesture.ended()
             return
         }
         settling = true
+        let pages = self.pages
         let destination = pages[startIndex + direction]
         let original = pages[startIndex]
         let complete: (Bool) -> Void = { [weak self] success in
             guard let self else { return }
+            PageGesture.ended()
             self.transition = nil
             self.settling = false
             if success && self.route.tab == original { self.route.tab = destination }
+            if let pending = self.pendingWorkout { self.setWorkout(pending) }
             self.show(self.route.tab)
         }
         let registered = transitionCoordinator?.animate(alongsideTransition: nil) { ctx in
             complete(!ctx.isCancelled && commit)
         } ?? false
+        // Settle with the finger's speed: a flick finishes quickly, a slow release eases in a little slower.
+        let remaining = (commit ? 1 - progress : progress) * width
+        let speed = commit ? max(0, velocity) : max(0, -velocity)
+        let natural = Slide.duration * (commit ? 1 - progress : progress)
+        let wanted = min(0.42, max(0.2, speed > 1 ? Double(remaining / speed) * 1.6 : 0.36))
+        animator.completionCurve = .easeOut
+        animator.completionSpeed = natural > 0 ? max(0.4, min(2.5, natural / wanted)) : 1
         if commit { animator.finish() } else { animator.cancel() }
         if !registered { complete(commit) }
     }
@@ -428,9 +540,8 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
 private final class Slide: NSObject, UIViewControllerAnimatedTransitioning {
     let direction: CGFloat
     init(direction: CGFloat) { self.direction = direction }
-    func transitionDuration(using context: UIViewControllerContextTransitioning?) -> TimeInterval {
-        UIAccessibility.isReduceMotionEnabled ? 0.12 : 0.28
-    }
+    static var duration: TimeInterval { UIAccessibility.isReduceMotionEnabled ? 0.12 : 0.28 }
+    func transitionDuration(using context: UIViewControllerContextTransitioning?) -> TimeInterval { Self.duration }
     func animateTransition(using context: UIViewControllerContextTransitioning) {
         guard let from = context.view(forKey: .from), let to = context.view(forKey: .to),
               let target = context.viewController(forKey: .to) else {

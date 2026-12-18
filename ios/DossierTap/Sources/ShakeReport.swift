@@ -118,6 +118,7 @@ enum ShakeContext {
         case .today:
             if model.workoutFinished { return "Today, finished" }
             return model.today.started ? "Today, in progress" : "Today"
+        case .workout: return "Workout"
         case .history: return "History"
         case .progress: return "Progress"
         case .settings: return "Settings"

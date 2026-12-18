@@ -300,18 +300,37 @@ final class AppModel: ObservableObject {
             saveOrder(sessionOrder(workoutSteps, automatic: false))
         }
         pickCurrent()
+        // Relaunching mid-session goes back into the workout, as before the Workout tab existed.
+        if AppRoute.usesWorkoutTab, sessionActive { AppRoute.shared.tab = .workout }
     }
 
     var now: Date { Date() }
 
-    /// Today's workout is underway (started and not finished).
-    var inWorkout: Bool { today.started && !workoutFinished && !atHome }
+    /// The workout screen is showing: a session is underway and the user is on it (the Workout tab on iPhone).
+    var inWorkout: Bool { sessionActive && !atHome }
+
+    /// Today's session is underway (started and not finished), whichever screen is showing.
+    var sessionActive: Bool { today.started && !workoutFinished }
 
     /// Today's workout is done (Finish was tapped).
     var workoutFinished: Bool { opening == nil && today.started && prefs.finished == today.date }
 
-    /// Home was tapped mid-workout: Home shows, the workout waits. Not saved; reopening the app goes back in.
-    @Published var atHome = false
+    /// Home shows while the workout waits. Not saved; reopening the app goes back in.
+    /// iPhone: derived from the selected tab (anything but Workout is "home"), so navigation has one source of truth.
+    /// iPad: a flag, because Today shows either Home or the workout.
+    var atHome: Bool {
+        get { AppRoute.usesWorkoutTab ? AppRoute.shared.tab != .workout : padAtHome }
+        set {
+            guard AppRoute.usesWorkoutTab else { padAtHome = newValue; return }
+            let route = AppRoute.shared
+            if newValue {
+                if route.tab == .workout { route.tab = .today }
+            } else if sessionActive, route.tab != .workout {
+                route.tab = .workout
+            }
+        }
+    }
+    @Published private var padAtHome = false
 
     /// Every past workout, oldest first, for the calendar.
     private var historyCache: (day: DayDate, items: [WorkoutDay], byDate: [DayDate: [WorkoutDay]])?
@@ -559,7 +578,7 @@ final class AppModel: ObservableObject {
             opening = Opening(text: text, doc: doc, selected: selectedDayKey, current: current,
                               date: todayDate, newSession: newSession)
         }
-        atHome = false
+        padAtHome = false
         if staged != text {
             selectedDayKey = nil
             text = staged
@@ -567,6 +586,8 @@ final class AppModel: ObservableObject {
             refresh()
         }
         pickCurrent()
+        // After staging, so the session counts as active and iPhone can open the Workout tab.
+        atHome = false
     }
 
     func start(_ day: String) {
@@ -579,8 +600,10 @@ final class AppModel: ObservableObject {
               newSession: true)
     }
 
+    /// Back to Home. A session with nothing logged yet is discarded; a logged one waits.
     func leaveWorkout() {
         guard let original = opening else { atHome = true; return }
+        defer { if AppRoute.usesWorkoutTab { AppRoute.shared.tab = .today } }
         opening = nil
         stagedOrder = []
         if text != original.text {
@@ -1101,8 +1124,10 @@ final class AppModel: ObservableObject {
         }
         undoOrigin = nil
         skipRest()
-        atHome = false
+        padAtHome = false
         setPrefs { $0.finished = today.date }
+        // iPhone: the Workout tab goes away; Today shows the completed day under the summary.
+        if AppRoute.usesWorkoutTab { AppRoute.shared.tab = .today }
         return true
     }
 

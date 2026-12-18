@@ -4,8 +4,9 @@ import SwiftUI
 import UIKit
 
 /// The app's tabs, as the tab bar, widgets, quick actions and Shortcuts name them.
+/// `workout` exists only on iPhone, and only while a session is underway.
 enum AppTab: String, Hashable {
-    case today, history, progress, settings
+    case today, workout, history, progress, settings
 }
 
 /// Where the app should be: the selected tab, set by the tab bar and by everything that opens the app at a place
@@ -13,6 +14,8 @@ enum AppTab: String, Hashable {
 @MainActor
 @Observable final class AppRoute {
     static let shared = AppRoute()
+    /// iPhone shows the workout as its own tab while a session is underway. iPad keeps Today showing Home or the workout.
+    static let usesWorkoutTab = UIDevice.current.userInterfaceIdiom != .pad
 
     var tab: AppTab = .today
     /// A workout day History should open on, requested from Home. History takes it and clears it.
@@ -35,6 +38,7 @@ enum AppTab: String, Hashable {
         switch url.host() ?? "" {
         case "start": startWorkout()
         case "today": tab = .today
+        case "workout": startWorkout()
         case "history": tab = .history
         case "progress": tab = .progress
         default: break
