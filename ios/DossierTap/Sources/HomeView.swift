@@ -661,7 +661,7 @@ struct WorkoutList: View {
     @State private var consumedPress = false
     @State private var destination = 0
     @State private var translation: CGFloat = 0
-    @GestureState private var holding = false
+    @State private var holdStart: CGFloat = 0
 
     var body: some View {
         let steps = model.workoutSteps
@@ -706,7 +706,11 @@ struct WorkoutList: View {
                         }
                     }
                     .contentShape(Rectangle())
-                    .simultaneousGesture(reorder(key, keys, scroll))
+                    // UIKit long press: a drag that starts on the card scrolls; only a still hold lifts it.
+                    .gesture(HoldToDrag(coordinateSpace: .named("workoutRows"),
+                                        began: { beginReorder(key, keys, at: $0.y) },
+                                        changed: { moveReorder(key, keys, to: $0.y, scroll) },
+                                        ended: { endReorder(key, cancelled: $0) }))
                     .offset(y: offset(key, keys))
                     .zIndex(lifted == key ? 1 : 0)
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("workoutRows")) } action: {
@@ -717,15 +721,7 @@ struct WorkoutList: View {
             }
             .coordinateSpace(name: "workoutRows")
             .animation(reduceMotion ? nil : Theme.snappy, value: keys)
-            .onDisappear { if lifted != nil { model.endReorder() } }
-            .onChange(of: holding) { _, active in
-                if !active && consumedPress {
-                    lifted = nil
-                    model.endReorder()
-                    // Button and drag callbacks share the same release event.
-                    DispatchQueue.main.async { consumedPress = false }
-                }
-            }
+            .onDisappear { if lifted != nil { lifted = nil; model.endReorder() } }
         }
     }
 
@@ -738,43 +734,45 @@ struct WorkoutList: View {
         return 0
     }
 
-    private func reorder(_ key: String, _ keys: [String], _ scroll: ScrollViewProxy) -> some Gesture {
-        LongPressGesture(minimumDuration: 0.38, maximumDistance: 9)
-            .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .named("workoutRows")))
-            .updating($holding) { _, state, _ in state = true }
-            .onChanged { phase in
-                guard case .second(true, let drag?) = phase, let from = keys.firstIndex(of: key),
-                      let frame = frames[key] else { return }
-                if lifted == nil {
-                    consumedPress = true
-                    model.beginReorder()
-                    lifted = key
-                    destination = from
-                }
-                translation = drag.translation.height
-                let center = frame.midY + translation
-                var next = destination
-                // Cross the neighbor’s original midpoint, then require 12 points of reverse travel.
-                while next + 1 < keys.count {
-                    let neighbor = next < from ? next : next + 1
-                    guard let row = frames[keys[neighbor]], center > row.midY + 6 else { break }
-                    next += 1
-                }
-                while next > 0 {
-                    let neighbor = next > from ? next : next - 1
-                    guard let row = frames[keys[neighbor]], center < row.midY - 6 else { break }
-                    next -= 1
-                }
-                if next != destination {
-                    withAnimation(reduceMotion ? nil : Theme.snappy) { destination = next }
-                    scroll.scrollTo(keys[next])
-                }
-            }
-            .onEnded { _ in
-                guard lifted == key else { return }
-                lifted = nil
-                model.moveStep(key, to: destination)
-            }
+    private func beginReorder(_ key: String, _ keys: [String], at y: CGFloat) {
+        guard lifted == nil, let from = keys.firstIndex(of: key) else { return }
+        consumedPress = true
+        model.beginReorder()
+        lifted = key
+        destination = from
+        holdStart = y
+        translation = 0
+    }
+
+    private func moveReorder(_ key: String, _ keys: [String], to y: CGFloat, _ scroll: ScrollViewProxy) {
+        guard lifted == key, let from = keys.firstIndex(of: key), let frame = frames[key] else { return }
+        translation = y - holdStart
+        let center = frame.midY + translation
+        var next = destination
+        // Cross the neighbor’s original midpoint, then require 12 points of reverse travel.
+        while next + 1 < keys.count {
+            let neighbor = next < from ? next : next + 1
+            guard let row = frames[keys[neighbor]], center > row.midY + 6 else { break }
+            next += 1
+        }
+        while next > 0 {
+            let neighbor = next > from ? next : next - 1
+            guard let row = frames[keys[neighbor]], center < row.midY - 6 else { break }
+            next -= 1
+        }
+        if next != destination {
+            withAnimation(reduceMotion ? nil : Theme.snappy) { destination = next }
+            scroll.scrollTo(keys[next])
+        }
+    }
+
+    private func endReorder(_ key: String, cancelled: Bool) {
+        guard lifted == key else { return }
+        lifted = nil
+        if !cancelled { model.moveStep(key, to: destination) }
+        model.endReorder()
+        // The row's button sees the same release; keep it from selecting after a reorder.
+        DispatchQueue.main.async { consumedPress = false }
     }
 
     private func row(_ name: String, selected: Bool, logged: [SetInput], planned: [SetInput],
