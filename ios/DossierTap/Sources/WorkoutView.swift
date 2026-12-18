@@ -506,7 +506,9 @@ struct WorkoutView: View {
     private var pageSwipe: some Gesture {
         DragGesture(minimumDistance: 24, coordinateSpace: .local)
             .onEnded { value in
-                guard let forward = horizontalPage(dx: value.translation.width, dy: value.translation.height) else { return }
+                // A touch the tab pager claimed is never also an exercise swipe.
+                guard !PageGesture.ownsRecentTouch,
+                      let forward = horizontalPage(dx: value.translation.width, dy: value.translation.height) else { return }
                 turnPage(forward: forward)
             }
     }
@@ -522,8 +524,10 @@ struct WorkoutView: View {
                         .fontDesign(.rounded)
                         .multilineTextAlignment(.leading)
                         .lineLimit(3)
-                        // The whole name row, not just the glyphs: full width, at least a 44 pt row.
-                        .frame(maxWidth: .infinity, minHeight: Theme.tap, alignment: .leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                        // Only the visible name owns touches (at least 44 pt tall and 88 pt wide). The empty
+                        // space to its right belongs to the tab pager, so a swipe there changes tabs.
+                        .frame(minWidth: Theme.tap * 2, minHeight: Theme.tap, alignment: .leading)
                         .padding(.vertical, 4)
                         .contentShape(Rectangle())
                         .onTapGesture { cover = .picker }
@@ -540,6 +544,7 @@ struct WorkoutView: View {
                             default: break
                             }
                         }
+                    Spacer(minLength: 0)
                 } else {
                     Button {
                         cover = .picker

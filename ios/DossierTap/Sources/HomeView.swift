@@ -215,11 +215,12 @@ struct HomeView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     if resting {
+                        // Only the title owns the swipe; the space beside it pages between tabs.
                         workoutName("Rest day", tight: tight)
-                            .frame(maxWidth: .infinity, alignment: .leading)
                             .contentShape(Rectangle())
                             .gesture(nameSwipe(nil))
                             .reservesHorizontalDrag()
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     } else {
                         workoutPicker(choice, tight: tight)
                         preferences.padding(.top, tight ? 6 : 14)
@@ -280,17 +281,18 @@ struct HomeView: View {
             }
         }
         .buttonStyle(.plain)
-        .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
         .simultaneousGesture(nameSwipe(choice))
+        // Reserve the visible name and chevron only, then fill the row: a swipe beside it pages tabs.
         .reservesHorizontalDrag()
+        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityLabel("Change workout, \(choice?.name ?? "New workout")")
     }
 
     private func nameSwipe(_ choice: DayChoice?) -> some Gesture {
         DragGesture(minimumDistance: 18).onEnded { value in
             let d = value.translation
-            guard abs(d.width) > 38, abs(d.width) > 1.4 * abs(d.height) else { return }
+            guard !PageGesture.ownsRecentTouch, abs(d.width) > 38, abs(d.width) > 1.4 * abs(d.height) else { return }
             let options: [String?] = trainingChoices.map { $0.key } + [nil]
             let index = options.firstIndex(of: choice?.key) ?? 0
             chooseName(options[(index + (d.width < 0 ? 1 : -1) + options.count) % options.count])

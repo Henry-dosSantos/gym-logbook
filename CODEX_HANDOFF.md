@@ -23,7 +23,7 @@ Phase 1 session produced commits that were never pushed, merge them into this br
 | Item | Status |
 |---|---|
 | 2.1 Contextual Workout tab | Done in source, unverified in Xcode |
-| 2.2 Exercise-name swipe ownership | Pending |
+| 2.2 Exercise-name swipe ownership | Done in source, unverified in Xcode |
 | 2.3 Scroll on exercise cards | Pending |
 | 2.4 Swipe performance | Pending |
 | 2.5 Regression tests | Pending |
@@ -45,6 +45,19 @@ Phase 1 session produced commits that were never pushed, merge them into this br
 - Repeat-tapping Workout scrolls the workout to the top (`repeatTab` notification).
 - `dossier://workout` opens the workout (same as `start` when nothing is running).
 - Today tab icon changed to `house` so Workout can use the lifting figure.
+
+### 2.2 Exercise-name and workout-name swipes
+
+- Ownership is decided once, at touch-down, in `PhoneTabs.gestureRecognizer(_:shouldReceive:)`: a touch inside a
+  `DragRegion` (`.reservesHorizontalDrag()`) belongs to that control; anything else belongs to the tab pager.
+- The workout's exercise name now reserves only its visible text (min 88 x 44 pt), not the full row width.
+  A `Spacer` keeps the Progress and Delete buttons on the right. Tap still opens the picker; VoiceOver adjustable
+  action still turns the page.
+- Today's workout-name menu and "Rest day" title reserve only the name and chevron.
+- `DragRegion.isHiddenOnScreen` ignores regions in hidden or transparent ancestors (e.g. a name pushing out).
+- `PageGesture` records when the pager owns a touch; name swipes are ignored while it does and for 0.35 s after,
+  so a page moving under the finger can never hand the touch to a name.
+- Vertical drags never switch exercises: `horizontalPage` needs |dx| > 48 and |dx| > 1.5|dy| (core tests cover it).
 
 ## Relevant files
 
