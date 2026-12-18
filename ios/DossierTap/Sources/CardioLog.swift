@@ -229,6 +229,7 @@ struct CardioForm: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .holdToRepeat(action)
         .accessibilityLabel(symbol == "plus" ? "More" : "Less")
     }
 

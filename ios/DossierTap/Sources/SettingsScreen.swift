@@ -899,16 +899,19 @@ struct WarmupDuration: View {
         .contextMenu { Button("Off") { editing = nil; invalid.wrappedValue = false; seconds = 0 } }
     }
 
+    private func change(by amount: Int) {
+        editing = nil
+        invalid.wrappedValue = false
+        focused = false
+        seconds = min(5999, max(0, seconds + amount))
+    }
+
     private func step(_ amount: Int) -> some View {
-        Button {
-            editing = nil
-            invalid.wrappedValue = false
-            focused = false
-            seconds = min(5999, max(0, seconds + amount))
-        } label: {
+        Button { change(by: amount) } label: {
             Image(systemName: amount < 0 ? "minus" : "plus").frame(width: 44, height: 44)
         }
         .buttonStyle(.plain)
+        .holdToRepeat { change(by: amount) }
         .accessibilityLabel(amount < 0 ? "Decrease rest by 15 seconds" : "Increase rest by 15 seconds")
     }
 }

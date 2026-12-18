@@ -107,10 +107,12 @@ struct StepperRow: View {
                     Button(action: decrease) { Image(systemName: "minus") }
                         .buttonStyle(GlassCircleStyle())
                         .disabled(!canDecrease)
+                        .holdToRepeat { if canDecrease { decrease() } }
                         .accessibilityLabel("Less")
                     Button(action: increase) { Image(systemName: "plus") }
                         .buttonStyle(GlassCircleStyle())
                         .disabled(!canIncrease)
+                        .holdToRepeat { if canIncrease { increase() } }
                         .accessibilityLabel("More")
                 }
             }

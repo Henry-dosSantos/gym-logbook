@@ -1071,7 +1071,8 @@ struct ValueTile: View {
         }
         // No press haptic: the draft's selection tick already fires once per value, and holding repeats it.
         .buttonStyle(GlassSquircleStyle(height: 58, radius: Theme.radiusSmall + 6, haptic: nil))
-        .buttonRepeatBehavior(.enabled)
+        // Tap: one step. Hold: repeat, faster the longer it's held (no haptic: the value already ticks).
+        .holdToRepeat(haptic: false, action)
         .accessibilityLabel("\(symbol == "plus" ? "Increase" : "Decrease") \(noun)")
     }
 }
@@ -1822,21 +1823,32 @@ private struct WarmupSheet: View {
                 .frame(minHeight: 55).accessibilityLabel(load ? "Weight in \(label)" : "Reps")
             HStack(spacing: 7) {
                 ForEach([-1, 1], id: \.self) { sign in
-                    Button {
-                        if load {
-                            let n = Double(weight.replacingOccurrences(of: ",", with: ".")) ?? 0
-                            weight = jsNumber(max(0, min(2000, n + Double(sign) * (unit == "kg" ? 2.5 : 5))))
-                        } else { reps = String(max(1, min(100, (Int(reps) ?? 0) + sign))) }
-                    } label: {
+                    Button { bump(load, sign) } label: {
                         Image(systemName: sign < 0 ? "minus" : "plus").font(.title3)
                             .frame(maxWidth: .infinity, minHeight: 44)
                             .background(Theme.text.opacity(0.1), in: RoundedRectangle(cornerRadius: 18))
-                    }.accessibilityLabel((sign < 0 ? "Decrease " : "Increase ") + (load ? "weight" : "reps"))
+                    }
+                    .holdToRepeat { bump(load, sign) }
+                    .accessibilityLabel((sign < 0 ? "Decrease " : "Increase ") + (load ? "weight" : "reps"))
                 }
             }
         }
         .padding(8)
         .background(Color.warmWell, in: RoundedRectangle(cornerRadius: 21))
+    }
+
+    /// One step of a warm-up value: the exercise's unit step for weight (5 lb, 2.5 kg), one rep.
+    /// A typed off-step weight snaps to the step grid, like the workout's own buttons.
+    private func bump(_ load: Bool, _ sign: Int) {
+        editingNumber = nil
+        if load {
+            let step = unit == "kg" ? 2.5 : 5
+            let n = Double(weight.replacingOccurrences(of: ",", with: ".")) ?? 0
+            let next = dragAdjustedValue(start: n, steps: sign, increment: step, lower: 0, upper: 2000)
+            weight = jsNumber(next)
+        } else {
+            reps = String(max(1, min(100, (Int(reps) ?? 0) + sign)))
+        }
     }
 
     private func save() {

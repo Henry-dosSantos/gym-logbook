@@ -114,6 +114,7 @@ struct RestTimerSheet: View {
                             Text("\u{2212}15")
                         }
                         .buttonStyle(GlassCapsuleStyle(fullWidth: true))
+                        .holdToRepeat { model.addRest(-15) }
                         .accessibilityLabel("15 seconds less")
 
                         Button {
@@ -122,6 +123,7 @@ struct RestTimerSheet: View {
                             Text("+15")
                         }
                         .buttonStyle(GlassCapsuleStyle(fullWidth: true))
+                        .holdToRepeat { model.addRest(15) }
                         .accessibilityLabel("15 seconds more")
                     }
                     Button("Skip rest") {

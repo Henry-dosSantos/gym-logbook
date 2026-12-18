@@ -167,9 +167,11 @@ struct GoalSheet: View {
     private func stepper(minus: @escaping () -> Void, plus: @escaping () -> Void, label: String) -> some View {
         HStack(spacing: 8) {
             Button(action: { typing = false; minus() }) { Image(systemName: "minus") }
+                .holdToRepeat { typing = false; minus() }
                 .buttonStyle(GlassSquircleStyle(height: Theme.tap, radius: Theme.radiusSmall))
                 .accessibilityLabel("Less \(label)")
             Button(action: { typing = false; plus() }) { Image(systemName: "plus") }
+                .holdToRepeat { typing = false; plus() }
                 .buttonStyle(GlassSquircleStyle(height: Theme.tap, radius: Theme.radiusSmall))
                 .accessibilityLabel("More \(label)")
         }
