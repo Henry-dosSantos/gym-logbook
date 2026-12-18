@@ -602,6 +602,7 @@ final class AppModel: ObservableObject {
 
     private func enter(_ staged: String, newSession: Bool) {
         stagedOrder = []
+        if opening == nil { editedDrafts.removeAll() }
         if let original = opening, newSession && !original.newSession {
             opening = Opening(text: original.text, doc: original.doc, selected: original.selected,
                               current: original.current, date: original.date, newSession: true)
@@ -636,7 +637,9 @@ final class AppModel: ObservableObject {
     /// screen become today's plan, which the next Start uses.
     func leftWorkoutTab() {
         guard let original = opening, original.newSession, today.started, !workoutFinished else { return }
+        rememberDraft()
         let plan = provisionalPlan()
+        editedDrafts.removeAll()
         leaveWorkout()
         if let plan {
             try? PlanStore.shared.set(plan)
@@ -663,15 +666,13 @@ final class AppModel: ObservableObject {
                                   units: prefs.logUnit)
                 sets = Array(repeating: one, count: max(1, targetCount(name)))
             }
-            // The weight and reps changed on screen for the exercise showing: its sets that matched the suggestion
-            // take the new values.
-            if let current, key(current) == key(name) {
-                let working = warmupMode ? (workingDraft ?? draft) : draft
-                if let suggested, working.weight != suggested.weight || working.reps != suggested.reps {
-                    changed = true
-                    sets = sets.enumerated().map { i, set in
-                        i == 0 || (set.weight == suggested.weight && set.reps == suggested.reps) ? working : set
-                    }
+            // Weight and reps changed on screen (any exercise this session): its sets that matched the suggestion take
+            // the new values.
+            if let edit = editedDrafts[key(name)] {
+                changed = true
+                let (suggested, working) = (edit.suggested, edit.draft)
+                sets = sets.enumerated().map { i, set in
+                    i == 0 || (set.weight == suggested.weight && set.reps == suggested.reps) ? working : set
                 }
             }
             return PlannedExercise(name: name, sets: sets)
@@ -1031,6 +1032,7 @@ final class AppModel: ObservableObject {
     }
 
     func select(_ name: String) {
+        rememberDraft()
         current = properName(name)
         let selected = key(name)
         if today.started, hasSessionOrder, prefs.selectedLift != selected {
@@ -1038,7 +1040,26 @@ final class AppModel: ObservableObject {
         }
         showLightPrompt = false
         refreshCurrent()
-        if cardioSpec(name) == nil { draft = fill(name) }
+        if cardioSpec(name) == nil {
+            draft = fill(name)
+            // Numbers changed earlier this session for this exercise (and not logged yet) come back.
+            if let kept = editedDrafts[key(name)], kept.index == currentSets.count { draft = kept.draft }
+        }
+    }
+
+    /// Weight and reps changed on screen but not logged, per exercise (key), for the whole session: switching
+    /// exercises keeps them, and leaving an unlogged workout turns them into today's plan.
+    private var editedDrafts: [String: (index: Int, suggested: SetInput, draft: SetInput)] = [:]
+
+    private func rememberDraft() {
+        guard let current, cardioSpec(current) == nil, let suggested else { return }
+        let working = warmupMode ? (workingDraft ?? draft) : draft
+        let k = key(current)
+        if working.weight != suggested.weight || working.reps != suggested.reps {
+            editedDrafts[k] = (currentSets.count, suggested, working)
+        } else {
+            editedDrafts[k] = nil
+        }
     }
 
     func cardio(on entry: Int) -> [CardioEntry] {
@@ -1076,6 +1097,7 @@ final class AppModel: ObservableObject {
         guard let current, cardioSpec(current) == nil else { return }
         let missed = todayEffort == .full && suggested.map { missedBadly(suggested: $0, logged: draft) } == true
         apply(logSet(text, current, draft, settings, now))
+        editedDrafts[key(current)] = nil
         touch(current)
         lastSetAt = now
         draft = fill(current)
