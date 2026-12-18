@@ -53,6 +53,9 @@ struct WorkoutView: View {
     @State private var openWarmup: Int?
     /// The warm-up just deleted, for Undo.
     @State private var deletedWarmup: DeletedWarmup?
+    /// Where a hold-and-drag on the weight or reps started.
+    @State private var weightDragStart: Double = 0
+    @State private var repsDragStart = 8
     /// Which way the name last moved, so the slide comes from that side.
     @State private var pageForward = true
     @Environment(AppRoute.self) private var route
@@ -678,7 +681,13 @@ struct WorkoutView: View {
                 spoken: spokenWeight,
                 tapHint: "Type the weight",
                 switchTitle: model.currentSupportsEach ? (model.draft.pair ? "Each" : "Total") : nil,
-                unitAction: model.toggleLiftUnit
+                unitAction: model.toggleLiftUnit,
+                dragBegin: {
+                    guard let start = model.dragWeightStart else { return false }
+                    weightDragStart = start
+                    return true
+                },
+                dragApply: { model.dragWeight(from: weightDragStart, steps: $0) }
             )
             ValueTile(
                 label: "reps",
@@ -690,7 +699,9 @@ struct WorkoutView: View {
                 plus: { withAnimation(Theme.quick) { model.repsUp() } },
                 noun: "reps",
                 spoken: model.draft.reps == 1 ? "1 rep" : "\(model.draft.reps) reps",
-                tapHint: "Type the reps"
+                tapHint: "Type the reps",
+                dragBegin: { repsDragStart = model.draft.reps; return true },
+                dragApply: { model.dragReps(from: repsDragStart, steps: $0) }
             )
         }
         .fixedSize(horizontal: false, vertical: true)
@@ -982,6 +993,9 @@ struct ValueTile: View {
     /// When set, the label is a Total / Each switch with this title.
     var switchTitle: String? = nil
     var unitAction: (() -> Void)? = nil
+    /// Hold and drag the number: capture the start (false = not now), then show the value n steps from it.
+    var dragBegin: (() -> Bool)? = nil
+    var dragApply: ((Int) -> Void)? = nil
 
     /// The giant number: 80% of its 76 pt row (about 60 pt), scaled with Dynamic Type.
     @ScaledMetric(relativeTo: .largeTitle) private var numberSize: CGFloat = 96
@@ -1039,6 +1053,9 @@ struct ValueTile: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.fluid)
+                // Hold, then drag up or down to change it. The draft's own tick is the per-step haptic.
+                .dragAdjust(enabled: dragBegin != nil, haptic: false,
+                            begin: { dragBegin?() ?? false }, apply: { dragApply?($0) })
                 // Swipe up and down to change it; double tap opens the keypad or wheel.
                 .accessibilityLabel(noun.capitalized)
                 .accessibilityValue(spoken ?? value)
@@ -1816,11 +1833,23 @@ private struct WarmupSheet: View {
     private func tile(_ label: String, _ value: Binding<String>, _ load: Bool) -> some View {
         VStack(spacing: 4) {
             Text(label).font(.footnote.bold())
+            let field: Field = load ? .weight : .reps
             TextField("–", text: value, selection: load ? $weightSelection : $repsSelection)
                 .keyboardType(load ? .decimalPad : .numberPad)
-                .focused($editingNumber, equals: load ? .weight : .reps)
+                .focused($editingNumber, equals: field)
                 .font(Theme.number(44)).minimumScaleFactor(0.45).multilineTextAlignment(.center)
                 .frame(minHeight: 55).accessibilityLabel(load ? "Weight in \(label)" : "Reps")
+                // Until it is being typed in, the number is a tap-to-type, hold-and-drag-to-adjust surface.
+                .allowsHitTesting(editingNumber == field)
+                .overlay {
+                    if editingNumber != field {
+                        Color.clear
+                            .contentShape(Rectangle())
+                            .onTapGesture { editingNumber = field }
+                            .dragAdjust(begin: { beginDrag(load) }, apply: { dragTo(load, $0) })
+                            .accessibilityHidden(true)
+                    }
+                }
             HStack(spacing: 7) {
                 ForEach([-1, 1], id: \.self) { sign in
                     Button { bump(load, sign) } label: {
@@ -1835,6 +1864,28 @@ private struct WarmupSheet: View {
         }
         .padding(8)
         .background(Color.warmWell, in: RoundedRectangle(cornerRadius: 21))
+    }
+
+    @State private var dragStart: Double = 0
+
+    private func beginDrag(_ load: Bool) -> Bool {
+        if load {
+            guard weight != "Max" else { return false }
+            dragStart = Double(weight.replacingOccurrences(of: ",", with: ".")) ?? 0
+        } else {
+            dragStart = Double(Int(reps) ?? 1)
+        }
+        return true
+    }
+
+    private func dragTo(_ load: Bool, _ steps: Int) {
+        if load {
+            let value = dragAdjustedValue(start: dragStart, steps: steps, increment: unit == "kg" ? 2.5 : 5,
+                                          lower: 0, upper: 2000)
+            weight = jsNumber(value)
+        } else {
+            reps = String(Int(dragAdjustedValue(start: dragStart, steps: steps, increment: 1, lower: 1, upper: 100)))
+        }
     }
 
     /// One step of a warm-up value: the exercise's unit step for weight (5 lb, 2.5 kg), one rep.

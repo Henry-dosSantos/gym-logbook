@@ -27,6 +27,7 @@ struct HoldRepeat: UIGestureRecognizerRepresentable {
         private var wasScrollEnabled = true
         private let feedback = UISelectionFeedbackGenerator()
         private var resign: NSObjectProtocol?
+        private var holding = false
 
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
                                shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
@@ -43,6 +44,8 @@ struct HoldRepeat: UIGestureRecognizerRepresentable {
             }
             resign = NotificationCenter.default.addObserver(forName: UIApplication.willResignActiveNotification,
                                                             object: nil, queue: .main) { [weak self] _ in self?.stop() }
+            PageGesture.hold()
+            holding = true
             feedback.prepare()
             step = 0
             fire()
@@ -63,6 +66,8 @@ struct HoldRepeat: UIGestureRecognizerRepresentable {
         }
 
         func stop() {
+            if holding { PageGesture.release() }
+            holding = false
             timer?.invalidate()
             timer = nil
             if let resign { NotificationCenter.default.removeObserver(resign) }
@@ -72,6 +77,7 @@ struct HoldRepeat: UIGestureRecognizerRepresentable {
         }
 
         deinit {
+            if holding { DispatchQueue.main.async { PageGesture.release() } }
             timer?.invalidate()
             if let resign { NotificationCenter.default.removeObserver(resign) }
             if let scroll = lockedScroll {

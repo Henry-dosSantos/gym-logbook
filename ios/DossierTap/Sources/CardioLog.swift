@@ -20,7 +20,8 @@ struct CardioForm: View {
     @State private var stepsDragged = 0
     @State private var scrubField: Field?
     @State private var displacement: CGFloat = 0
-    @GestureState private var scrubbing = false
+    @State private var scrubbing = false
+    @State private var scrubOrigin: CGPoint?
     @State private var distance: Double
     @State private var pace: Int
     @State private var resistance: Int
@@ -184,37 +185,37 @@ struct CardioForm: View {
         .frame(maxWidth: .infinity, minHeight: 98)
         .background(Theme.tile, in: Theme.squircle)
         .contentShape(Rectangle())
-        .simultaneousGesture(LongPressGesture(minimumDuration: 0.22, maximumDistance: 14)
-            .sequenced(before: DragGesture(minimumDistance: 0))
-            .updating($scrubbing) { phase, state, _ in
-                if case .second(true, _) = phase { state = true }
+        // Same hold-then-drag ownership as every number in the app (HoldToDrag): moving before the hold scrolls,
+        // a still hold locks this tile until release. Horizontal or vertical, locked on the first 12 pt.
+        .gesture(HoldToDrag(coordinateSpace: .global, began: { point in
+            scrubOrigin = point
+            scrubField = field
+            scrubbing = true
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        }, changed: { point in
+            guard let origin = scrubOrigin else { return }
+            let t = CGSize(width: point.x - origin.x, height: point.y - origin.y)
+            // Lock on the first step. A diagonal drift must not reverse all prior ticks.
+            guard max(abs(t.width), abs(t.height)) >= 12 || dragAxis != nil else { return }
+            let axis = dragAxis ?? (abs(t.width) > abs(t.height) ? .horizontal : .vertical)
+            dragAxis = axis
+            let offset = axis == .horizontal ? t.width : -t.height
+            displacement = offset
+            let ticks = Int(offset / 12)
+            guard ticks != stepsDragged else { return }
+            let direction = ticks > stepsDragged ? 1.0 : -1.0
+            for _ in 0..<abs(ticks - stepsDragged) {
+                let prior = valueText(field)
+                change(field, by: direction)
+                if prior != valueText(field) { Haptics.row() }
             }
-            .onChanged { phase in
-                guard case .second(true, let drag) = phase else { return }
-                if scrubField != field { scrubField = field }
-                guard let drag else { return }
-                let t = drag.translation
-                // Lock on the first step. A diagonal drift must not reverse all prior ticks.
-                guard max(abs(t.width), abs(t.height)) >= 12 || dragAxis != nil else { return }
-                let axis = dragAxis ?? (abs(t.width) > abs(t.height) ? .horizontal : .vertical)
-                dragAxis = axis
-                let offset = axis == .horizontal ? t.width : -t.height
-                displacement = offset
-                let ticks = Int(offset / 12)
-                guard ticks != stepsDragged else { return }
-                let direction = ticks > stepsDragged ? 1.0 : -1.0
-                for _ in 0..<abs(ticks - stepsDragged) {
-                    let prior = valueText(field)
-                    change(field, by: direction)
-                    if prior != valueText(field) { Haptics.row() }
-                }
-                stepsDragged = ticks
-            }
-            .onEnded { _ in endScrub() })
-        .onChange(of: scrubbing) { _, active in if !active { endScrub() } }
+            stepsDragged = ticks
+        }, ended: { _ in endScrub() }))
     }
 
     private func endScrub() {
+        scrubbing = false
+        scrubOrigin = nil
         dragAxis = nil
         scrubField = nil
         displacement = 0

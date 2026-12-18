@@ -89,6 +89,13 @@ struct StepperRow: View {
     let canIncrease: Bool
     let decrease: () -> Void
     let increase: () -> Void
+    /// Steps taken by the current hold-and-drag, so the value follows the finger back to where it started.
+    @State private var applied = 0
+
+    private func follow(_ steps: Int) {
+        while applied < steps, canIncrease { increase(); applied += 1; if !canIncrease { break } }
+        while applied > steps, canDecrease { decrease(); applied -= 1; if !canDecrease { break } }
+    }
 
     var body: some View {
         HStack(spacing: Theme.group) {
@@ -102,6 +109,9 @@ struct StepperRow: View {
                     .monospacedDigit()
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+            // Hold the value, then drag up or down to step through it.
+            .dragAdjust(begin: { applied = 0; return true }, apply: follow)
             GlassEffectContainer(spacing: 8) {
                 HStack(spacing: 8) {
                     Button(action: decrease) { Image(systemName: "minus") }

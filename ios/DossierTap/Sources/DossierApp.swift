@@ -311,6 +311,11 @@ enum PageGesture {
     @MainActor static private(set) var tracking = false
     @MainActor static func began() { tracking = true; lastActivity = Date() }
     @MainActor static func ended() { tracking = false; lastActivity = Date() }
+    /// Holds in progress (a number being dragged, a row lifted, a button repeating). The pager never begins
+    /// while one is, so a finger drifting sideways during a hold can't change tabs.
+    @MainActor static private(set) var holds = 0
+    @MainActor static func hold() { holds += 1 }
+    @MainActor static func release() { holds = max(0, holds - 1) }
     /// True while a page drag runs and briefly after it settles.
     @MainActor static var ownsRecentTouch: Bool { tracking || Date().timeIntervalSince(lastActivity) < 0.35 }
 }
@@ -466,6 +471,7 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
 
     func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
         guard let pan = gestureRecognizer as? PageDrag else { return true }
+        guard PageGesture.holds == 0 else { return false }
         let dx = pan.location(in: nil).x - pan.origin.x
         guard abs(dx) > abs(pan.location(in: nil).y - pan.origin.y) * 1.35 else { return false }
         return (viewControllers ?? []).indices.contains(selectedIndex + (dx < 0 ? 1 : -1))

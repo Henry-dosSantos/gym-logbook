@@ -1199,6 +1199,31 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Hold-and-drag on the weight tile: the weight on screen as a number in the lift's unit (0 for bodyweight),
+    /// or nil when it can't be dragged (Max).
+    var dragWeightStart: Double? {
+        switch displayWeight(draft.weight) {
+        case nil: return 0
+        case let .number(w): return w
+        case .max: return nil
+        }
+    }
+
+    /// The weight `steps` increments from `start` (display units), within bounds: bodyweight at the bottom for
+    /// exercises that allow it, one step otherwise. Computed from the start every time, so no rounding builds up.
+    func dragWeight(from start: Double, steps: Int) {
+        let lower = bodyweightOK ? 0 : liftStep
+        let value = dragAdjustedValue(start: start, steps: steps, increment: liftStep, lower: lower, upper: 2000)
+        let next: Weight? = value <= 0 ? nil : logWeight(.number(snap(value)))
+        if next != draft.weight { draft.weight = next }
+    }
+
+    /// Hold-and-drag on the reps tile: one rep per step, 1 to 100.
+    func dragReps(from start: Int, steps: Int) {
+        let next = Int(dragAdjustedValue(start: Double(start), steps: steps, increment: 1, lower: 1, upper: 100))
+        if next != draft.reps { draft.reps = next }
+    }
+
     /// Down to the previous multiple of the step: 122 goes to 120, 120 to 115. Below one step it becomes
     /// bodyweight only for an exercise that can be done without weight; otherwise it stays at one step.
     func weightDown() {
