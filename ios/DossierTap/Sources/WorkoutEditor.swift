@@ -1,0 +1,243 @@
+import DossierCore
+import SwiftUI
+
+/// A logged workout to edit from History.
+struct WorkoutEditTarget: Identifiable {
+    let entry: Int
+    let date: DayDate
+    var id: Int { entry }
+}
+
+/// The whole logged workout on one screen: warm-ups and sets of every exercise, cardio, and the ways to change it.
+/// Every change is written straight to the log (no Save step): tap a set to fix it, add an exercise or a set,
+/// remove an exercise or a bout, or delete the workout. Deleting asks on the spot (the button turns red) rather
+/// than with another card.
+struct WorkoutEditor: View {
+    let target: WorkoutEditTarget
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var picking = false
+    @State private var cardioPick: String?
+    @State private var editing: LoggedSet?
+    /// The delete waiting for its second tap: "ex-<key>", "bout-<n>" or "workout".
+    @State private var armed: String?
+
+    private struct LoggedSet: Identifiable {
+        let name: String
+        let index: Int
+        let set: SetInput
+        var id: String { "\(name)-\(index)" }
+    }
+
+    private var workout: WorkoutDay? { model.history.first { $0.entry == target.entry } }
+    private var bouts: [CardioEntry] { model.cardio(on: target.entry) }
+    private var animation: Animation? { reduceMotion ? nil : Theme.spring }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: Theme.group) {
+                    header
+                    ForEach(workout?.exercises ?? [], id: \.key) { exercise in
+                        exerciseCard(exercise)
+                            .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .top)))
+                    }
+                    ForEach(Array(bouts.enumerated()), id: \.offset) { index, bout in
+                        boutCard(index, bout)
+                            .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .top)))
+                    }
+                    if workout == nil {
+                        Text("Nothing logged on this day now.").font(.body).foregroundStyle(Theme.mid)
+                    }
+                    Button("Add exercise", systemImage: "plus") { picking = true }
+                        .buttonStyle(.glassSquircle)
+                    deleteWorkout.padding(.top, Theme.section)
+                }
+                .padding(.horizontal, Theme.margin)
+                .padding(.top, 8)
+                .padding(.bottom, Theme.section)
+                .animation(animation, value: model.text)
+                .animation(reduceMotion ? nil : Theme.snappy, value: armed)
+            }
+            .scrollIndicators(.hidden)
+            .background(Theme.background)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                Button("Done", systemImage: "checkmark") { dismiss() }
+                    .buttonStyle(.primary)
+                    .padding(.horizontal, Theme.margin)
+                    .padding(.bottom, 8)
+                    .background(Theme.background)
+            }
+            .navigationTitle("Edit workout")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close", systemImage: "xmark") { dismiss() }
+                }
+            }
+            .cardCover(isPresented: $picking, tall: true) {
+                ZStack {
+                    if let cardioPick {
+                        CardioForm(name: cardioPick, standalone: true) { entry in
+                            withAnimation(animation) { model.addToWorkout(entry: target.entry, [], cardio: [entry]) }
+                            picking = false
+                        }
+                        .transition(.move(edge: .trailing).combined(with: .opacity))
+                    } else {
+                        ExercisePicker(onPick: add, dismissesOnPick: false)
+                            .transition(.move(edge: .leading).combined(with: .opacity))
+                    }
+                }
+                .animation(reduceMotion ? nil : Theme.snappy, value: cardioPick)
+                .environmentObject(model)
+            }
+            .onChange(of: picking) { _, open in if !open { cardioPick = nil } }
+            .cardCover(item: $editing) { edit in
+                SetEditSheet(index: edit.index, original: model.scale(for: edit.name).set(edit.set),
+                             allowsBodyweight: bodyweightPossible(model.doc, model.settings, edit.name),
+                             displayUnit: model.unit(edit.name)) { set in
+                    withAnimation(animation) {
+                        model.editSet(entry: target.entry, edit.name, at: edit.index,
+                                      to: model.scale(for: edit.name).edit(set, original: edit.set))
+                    }
+                }
+                .environmentObject(model)
+            }
+            .sensoryFeedback(.impact(weight: .light), trigger: armed) { _, new in new != nil }
+        }
+    }
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(target.date.date().formatted(.dateTime.weekday(.wide).month(.abbreviated).day()))
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Theme.mid)
+            Text(workout?.dayName ?? "Workout")
+                .font(.largeTitle.bold()).fontDesign(.rounded)
+                .accessibilityAddTraits(.isHeader)
+        }
+    }
+
+    private func exerciseCard(_ exercise: TodayExercise) -> some View {
+        let id = "ex-\(exercise.key)"
+        let scale = model.scale(for: exercise.name)
+        let unit = model.unit(exercise.name)
+        let warmups = model.warmups(entry: target.entry, exercise.name)
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(properName(exercise.name)).font(.headline)
+                Spacer(minLength: 8)
+                removeButton(id, label: "Remove \(properName(exercise.name))") {
+                    model.removeExercise(entry: target.entry, exercise.name)
+                }
+            }
+            ForEach(warmups.indices, id: \.self) { i in
+                HStack {
+                    Text("Warm-up").font(.footnote.weight(.bold)).textCase(.uppercase)
+                    Spacer()
+                    Text(Format.set(scale.set(warmups[i]), units: unit)).monospacedDigit()
+                }
+                .font(.subheadline)
+                .foregroundStyle(Theme.mid)
+                .frame(minHeight: 32)
+            }
+            if exercise.sets.isEmpty {
+                Text("No working sets").font(.subheadline)
+            } else {
+                SetRows(sets: exercise.sets.map(scale.set), units: unit, onTap: { index in
+                    editing = LoggedSet(name: exercise.name, index: index, set: exercise.sets[index])
+                }, recordIndex: model.recordIndex(entry: target.entry, exercise.name))
+            }
+            Button("Add set", systemImage: "plus") {
+                let next = exercise.sets.last ?? model.suggestedSets(exercise.name).first ?? SetInput(weight: nil, reps: 8)
+                withAnimation(animation) {
+                    model.addToWorkout(entry: target.entry, [PlannedExercise(name: exercise.name, sets: [next])])
+                }
+            }
+            .font(.subheadline.weight(.semibold))
+            .buttonStyle(.glassCapsule)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.tile, in: Theme.squircle)
+    }
+
+    private func boutCard(_ index: Int, _ bout: CardioEntry) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(bout.name).font(.headline)
+                Text(bout.summary).font(.subheadline).monospacedDigit()
+            }
+            Spacer(minLength: 8)
+            removeButton("bout-\(index)", label: "Remove \(bout.name)") {
+                model.removeCardio(entry: target.entry, bout: index)
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.tile, in: Theme.squircle)
+    }
+
+    /// A minus that turns into a red Delete on the first tap; the second tap removes. Tapping elsewhere disarms.
+    private func removeButton(_ id: String, label: String, remove: @escaping () -> Void) -> some View {
+        let on = armed == id
+        return Button {
+            if on {
+                armed = nil
+                withAnimation(animation) { remove() }
+            } else {
+                armed = id
+            }
+        } label: {
+            Group {
+                if on {
+                    Text("Delete").font(.subheadline.weight(.bold)).foregroundStyle(.white)
+                        .padding(.horizontal, 14).frame(minHeight: 34)
+                        .background(Color.red, in: Capsule())
+                        .transition(.scale(scale: 0.8).combined(with: .opacity))
+                } else {
+                    Image(systemName: "minus.circle").font(.title3)
+                        .transition(.scale(scale: 0.8).combined(with: .opacity))
+                }
+            }
+            .frame(minWidth: Theme.tap, minHeight: Theme.tap)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(on ? "Confirm delete" : label)
+    }
+
+    private var deleteWorkout: some View {
+        let on = armed == "workout"
+        return Button {
+            if on {
+                armed = nil
+                withAnimation(animation) { model.deleteWorkout(entry: target.entry) }
+                dismiss()
+            } else {
+                armed = "workout"
+            }
+        } label: {
+            Label(on ? "Tap again to delete this workout" : "Delete workout", systemImage: "trash")
+                .font(.body.weight(.semibold))
+                .foregroundStyle(on ? Color.white : Color.red)
+                .frame(maxWidth: .infinity, minHeight: 52)
+                .background(on ? Color.red : Color.red.opacity(0.12), in: Theme.squircleSmall)
+                .contentShape(Theme.squircleSmall)
+        }
+        .buttonStyle(.fluid)
+        .disabled(workout == nil && bouts.isEmpty)
+    }
+
+    private func add(_ name: String) {
+        if cardioSpec(name) != nil {
+            cardioPick = name
+            return
+        }
+        picking = false
+        withAnimation(animation) {
+            model.addToWorkout(entry: target.entry, [PlannedExercise(name: name, sets: model.suggestedSets(name))])
+        }
+    }
+}

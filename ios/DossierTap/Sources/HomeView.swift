@@ -80,7 +80,7 @@ struct HomeView: View {
             trainToday.cardCover(isPresented: $naming) { namePrompt }
         }
         .cardCover(isPresented: $showCardio, tall: true) {
-            CardioForm(name: cardioCatalogue[0], units: model.prefs.units, picksType: true) {
+            CardioCard {
                 model.logCardio($0)
                 showCardio = false
             }
@@ -358,8 +358,7 @@ struct HomeView: View {
                     layout {
                         Text(properName(exercise.name)).font(.body.weight(.medium))
                         Spacer(minLength: 8)
-                        Text(Format.setCount(exercise.sets.count)).font(.subheadline).foregroundStyle(Theme.mid)
-                            .fixedSize(horizontal: true, vertical: false)
+                        PlanTargets(name: exercise.name, sets: exercise.sets)
                     }
                     .foregroundStyle(Theme.text)
                     .padding(.vertical, 6)
@@ -455,8 +454,7 @@ struct HomeView: View {
         HStack(spacing: 4) {
             ForEach(model.weekStrip(), id: \.date) { day in
                 Button {
-                    route.historyDay = day.date
-                    route.tab = .history
+                    route.openDay(day.date)
                 } label: {
                     WeekCell(day: day, todayName: today, tight: tight)
                 }
@@ -923,6 +921,52 @@ enum Format {
 
     /// "3 sets".
     static func setCount(_ n: Int) -> String { n == 1 ? "1 set" : "\(n) sets" }
+}
+
+/// A planned exercise's weights and the reps to aim for. Reps sit in a dashed outline, the calendar's mark for
+/// "planned", so they read as a target and not as something already done. Runs of the same set are one line.
+private struct PlanTargets: View {
+    @EnvironmentObject private var model: AppModel
+    let name: String
+    let sets: [SetInput]
+
+    private var runs: [(set: SetInput, count: Int)] {
+        var out: [(set: SetInput, count: Int)] = []
+        for set in sets {
+            if let last = out.last, last.set == set { out[out.count - 1].count += 1 } else { out.append((set, 1)) }
+        }
+        return out
+    }
+
+    var body: some View {
+        let scale = model.scale(for: name)
+        let unit = model.unit(name)
+        VStack(alignment: .trailing, spacing: 4) {
+            if sets.isEmpty {
+                Text("No sets yet").font(.subheadline)
+            }
+            ForEach(Array(runs.prefix(3).enumerated()), id: \.offset) { _, run in
+                let set = scale.set(run.set)
+                HStack(spacing: 6) {
+                    Text([run.count > 1 ? Format.setCount(run.count) : nil, Format.weight(set, units: unit) ?? "Bodyweight"]
+                        .compactMap { $0 }.joined(separator: " · "))
+                        .font(.subheadline.weight(.semibold))
+                    Text(set.reps == 1 ? "1 rep" : "\(set.reps) reps")
+                        .font(.footnote.weight(.semibold))
+                        .padding(.horizontal, 8)
+                        .frame(minHeight: 22)
+                        .overlay(Capsule().strokeBorder(Theme.text, style: StrokeStyle(lineWidth: 1, dash: [3, 3])))
+                }
+                .monospacedDigit()
+            }
+            if runs.count > 3 {
+                Text("+ \(Format.setCount(runs.dropFirst(3).reduce(0) { $0 + $1.count }))").font(.footnote)
+            }
+        }
+        .fixedSize()
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(sets.map { "target " + Format.set(scale.set($0), units: unit) }.joined(separator: ", "))
+    }
 }
 
 // MARK: - Week strip

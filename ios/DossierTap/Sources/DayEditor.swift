@@ -94,8 +94,8 @@ struct DayEditor: View {
     @State private var expanded: UUID?
     @State private var choosingDay = false
     @State private var bouts: [CardioEntry] = []
-    @State private var cardioName = cardioCatalogue[0]
-    @State private var showingCardio = false
+    /// A cardio exercise picked from the list: its numbers replace the list on the same card.
+    @State private var cardioPick: String?
     @State private var customDay = ""
     @State private var discarding = false
     @FocusState private var focused: PlanField?
@@ -229,16 +229,26 @@ struct DayEditor: View {
                     }
                     .padding(20).background(Theme.background, in: Theme.squircle)
                 } else {
-                    ExercisePicker(onPick: add).environmentObject(model)
+                    ZStack {
+                        if let cardioPick {
+                            CardioForm(name: cardioPick, standalone: true) { entry in
+                                withAnimation(Theme.spring) {
+                                    bouts.append(entry)
+                                    if dayName.isEmpty || resting { dayName = "Cardio" }
+                                }
+                                picking = false
+                            }
+                            .transition(.move(edge: .trailing).combined(with: .opacity))
+                        } else {
+                            ExercisePicker(onPick: add, dismissesOnPick: false)
+                                .transition(.move(edge: .leading).combined(with: .opacity))
+                        }
+                    }
+                    .animation(reduceMotion ? nil : Theme.snappy, value: cardioPick)
+                    .environmentObject(model)
                 }
             }
-            .cardCover(isPresented: $showingCardio, tall: true) {
-                CardioForm(name: cardioName, units: model.prefs.units, picksType: true) { entry in
-                    bouts.append(entry)
-                    if dayName.isEmpty || resting { dayName = "Cardio" }
-                    showingCardio = false
-                }
-            }
+            .onChange(of: picking) { _, open in if !open { cardioPick = nil } }
             .cardCover(item: $editingSet) { edit in
                 SetEditSheet(index: edit.index, original: model.scale(for: edit.name).set(edit.set),
                              allowsBodyweight: bodyweightPossible(model.doc, model.settings, edit.name), displayUnit: model.unit(edit.name)) { set in
@@ -299,15 +309,14 @@ struct DayEditor: View {
                             Text(bout.summary).font(.subheadline)
                         }
                         Spacer()
-                        Button("Remove \(bout.name)", systemImage: "trash") { bouts.remove(at: index) }
-                            .labelStyle(.iconOnly).frame(minWidth: Theme.tap, minHeight: Theme.tap)
+                        Button("Remove \(bout.name)", systemImage: "minus.circle") {
+                            withAnimation(Theme.spring) { _ = bouts.remove(at: index) }
+                        }
+                        .labelStyle(.iconOnly).font(.title3).frame(minWidth: Theme.tap, minHeight: Theme.tap)
                     }
-                }
-                if !resting {
-                    Button("Add cardio", systemImage: "waveform.path.ecg") {
-                        cardioName = cardioCatalogue[0]
-                        showingCardio = true
-                    }.buttonStyle(.glassSquircle)
+                    .padding(16)
+                    .background(Theme.tile, in: Theme.squircle)
+                    .transition(.opacity.combined(with: .scale(scale: 0.97)))
                 }
                 ForEach(Array(exercises.enumerated()), id: \.element.id) { index, exercise in
                     exerciseCard(index, exercise)
@@ -782,9 +791,8 @@ struct DayEditor: View {
 
     private func add(_ name: String) {
         if cardioSpec(name) != nil {
-            cardioName = name
-            picking = false
-            showingCardio = true
+            guard !planning else { return }
+            cardioPick = name
             return
         }
         let k = model.key(name)
@@ -793,6 +801,7 @@ struct DayEditor: View {
             if resting { dayName = "Workout" }
             let row = DraftExercise(PlannedExercise(name: name, sets: model.suggestedSets(name)))
             exercises.append(row)
+            if !planning { picking = false }
             if planning {
                 picking = false
                 expanded = row.id

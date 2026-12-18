@@ -1,152 +1,126 @@
 import DossierCore
 import SwiftUI
 
-/// The fields for one cardio bout, as the same big tiles as a set. Time can be typed. Optional fields start empty
-/// and are left off the log until they are changed.
+/// The fields for one cardio bout. The exercise was already picked from the list, so the activity and place come
+/// from its name. Speed or distance units come from Settings; the one switch here is speed vs pace. Each number has
+/// a slider that drags straight away (no hold) and always sits where the number is. Optional fields start empty and
+/// are left off the log until they are changed.
 struct CardioForm: View {
-    let units: String
-    var picksType: Bool
+    let name: String
+    /// On its own card: the exercise name as the title, and a Close button.
+    var standalone: Bool
     let logged: Bool
     let onLog: (CardioEntry) -> Void
+    @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    @State private var activity: CardioActivity
-    @State private var place: CardioPlace
-    @State private var minutes: Double
+    private let activity: CardioActivity
+    private let place: CardioPlace
+    @State private var minutes: Double = 20
     @State private var incline: Double
-    @State private var speed: Double
-    @State private var speedMode: String
-    @State private var dragAxis: Axis?
-    @State private var stepsDragged = 0
-    @State private var scrubField: Field?
-    @State private var displacement: CGFloat = 0
-    @State private var scrubbing = false
-    @State private var scrubOrigin: CGPoint?
-    @State private var distance: Double
-    @State private var pace: Int
-    @State private var resistance: Int
-    @State private var cadence: Int
+    /// In the Settings speed unit (mph or km/h).
+    @State private var speed: Double?
+    /// Pace mode: seconds per mile, or per kilometre in metric.
+    @State private var pace: Double?
+    @AppStorage("cardio.rateMode") private var rateMode = "speed"
+    @State private var distance: Double = 0
+    @State private var rowPace: Double = 120
+    @State private var resistance: Double = 5
+    @State private var cadence: Double = 80
     /// Optional fields the user has touched. Required fields are always saved.
     @State private var touched: Set<Field>
     @State private var typing: Field?
+    @State private var sliding = false
 
-    private enum Field: String, Identifiable {
+    enum Field: String, Identifiable, CaseIterable {
         case minutes, incline, speed, distance, pace, resistance, cadence
         var id: String { rawValue }
     }
 
-    init(name: String, units: String, picksType: Bool, logged: Bool = false, onLog: @escaping (CardioEntry) -> Void) {
+    init(name: String, standalone: Bool, logged: Bool = false, onLog: @escaping (CardioEntry) -> Void) {
         let spec = cardioSpec(name) ?? (.walk, .indoor)
-        self.units = units
-        self.picksType = picksType
+        self.name = cardioName(spec.activity, spec.place)
+        self.standalone = standalone
         self.logged = logged
         self.onLog = onLog
-        _activity = State(initialValue: spec.activity)
-        _place = State(initialValue: spec.place)
-        _minutes = State(initialValue: 20)
-        _incline = State(initialValue: spec.place == .indoor && (spec.activity == .walk || spec.activity == .jog) ? 1 : 0)
-        _speedMode = State(initialValue: UserDefaults.standard.string(forKey: "cardio.speedMode") ?? (units == "kg" ? "km/h" : "mph"))
-        _speed = State(initialValue: units == "kg" ? 3 / 1.609344 : 3)
-        _distance = State(initialValue: 0)
-        _pace = State(initialValue: 120)
-        _resistance = State(initialValue: 5)
-        _cadence = State(initialValue: 80)
+        activity = spec.activity
+        place = spec.place
+        let treadmill = spec.place == .indoor && (spec.activity == .walk || spec.activity == .jog)
+        _incline = State(initialValue: treadmill ? 1 : 0)
         var start: Set<Field> = [.minutes]
-        if spec.activity == .walk || spec.activity == .jog, spec.place == .indoor {
-            start.formUnion([.incline, .speed])
-        }
+        if treadmill { start.formUnion([.incline, .speed]) }
         if spec.activity == .row { start.insert(.pace) }
         if spec.activity == .cycling, spec.place == .indoor { start.formUnion([.resistance, .cadence]) }
         if spec.activity == .stairClimber || spec.activity == .elliptical { start.insert(.resistance) }
         _touched = State(initialValue: start)
     }
 
-    // Keep one speed in miles per hour while switching display modes.
-    private var shownSpeed: Double { speedMode == "km/h" ? speed * 1.609344 : speed }
-    private var mileSeconds: Int { Int((3600 / max(speed, 0.1)).rounded()) }
-    private var speedUnit: String { speedMode == "min/mi" ? "mph" : speedMode }
-    private var distanceUnit: String { units == "kg" ? "km" : "mi" }
+    private var metric: Bool { model.speedUnit == "km/h" }
+    private var paceMode: Bool { rateMode == "pace" }
+    private var distanceUnit: String { metric ? "km" : "mi" }
+    private var speedValue: Double { speed ?? (metric ? 5 : 3) }
+    /// Seconds per mile or km, worked out from the speed until pace is set itself.
+    private var paceValue: Double { pace ?? (3600 / max(speedValue, 0.5) / 5).rounded() * 5 }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.group) {
-            if picksType {
-                Text("Cardio")
+            if standalone {
+                Text(name)
                     .font(.title2.bold())
                     .fontDesign(.rounded)
-                typeRow
-                placeRow
+                    .accessibilityAddTraits(.isHeader)
             }
             if shown.contains(.speed) {
-                ChoiceBar(options: [("mph", "mph"), ("km/h", "km/h"), ("min/mi", "min/mi")],
-                          selection: $speedMode)
-                    .onChange(of: speedMode) { _, mode in
-                        UserDefaults.standard.set(mode, forKey: "cardio.speedMode")
-                        if mode == "min/mi" && speed == 0 { speed = 3 }
-                    }
+                ChoiceBar(options: [(model.speedUnit, "speed"), (model.paceUnit, "pace")],
+                          selection: Binding(get: { rateMode }, set: switchRate))
             }
-            if picksType {
+            if standalone {
                 ScrollView {
                     VStack(spacing: Theme.group) { ForEach(shown) { field in tile(field) } }
                 }
                 .scrollBounceBehavior(.basedOnSize)
-                .scrollDisabled(scrubbing)
+                .scrollDisabled(sliding)
             } else {
                 ForEach(shown) { field in tile(field) }
             }
             Button(logged ? "Log another" : "Log") { onLog(entry) }
                 .buttonStyle(.primary)
                 .disabled(minutes < 1)
-            if picksType {
+            if standalone {
                 Button("Close") { dismiss() }
                     .font(.body.weight(.semibold))
                     .frame(maxWidth: .infinity, minHeight: Theme.tap)
             }
         }
-        .padding(picksType ? 20 : 0)
-        .frame(maxWidth: .infinity, maxHeight: picksType ? .infinity : nil, alignment: .topLeading)
-        .background(picksType ? Theme.background : Color.clear)
+        .padding(standalone ? 20 : 0)
+        .frame(maxWidth: .infinity, maxHeight: standalone ? .infinity : nil, alignment: .topLeading)
+        .background(standalone ? Theme.background : Color.clear)
+        .animation(reduceMotion ? nil : Theme.snappy, value: rateMode)
         .cardCover(item: $typing) { field in
             typeCard(field)
         }
     }
 
-    private var typeRow: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(CardioActivity.allCases, id: \.self) { item in
-                    Button(item.title) {
-                        activity = item
-                    }
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(item == activity ? Theme.onText : Theme.text)
-                    .padding(.horizontal, 14)
-                    .frame(minHeight: Theme.tap)
-                    .glassEffect(.choice(selected: item == activity), in: Capsule())
-                }
-            }
+    /// Speed and pace are one number shown two ways: switching converts, so the slider stays put in meaning.
+    private func switchRate(_ mode: String) {
+        guard mode != rateMode else { return }
+        if mode == "pace" {
+            pace = paceValue
+        } else if let pace {
+            speed = ((3600 / max(pace, 60)) * 10).rounded() / 10
         }
-    }
-
-    private var placeRow: some View {
-        HStack(spacing: 8) {
-            ForEach(CardioPlace.allCases, id: \.self) { item in
-                Button(item.title) { place = item }
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(item == place ? Theme.onText : Theme.text)
-                    .frame(maxWidth: .infinity, minHeight: Theme.tap)
-                    .glassEffect(.choice(selected: item == place), in: Capsule())
-            }
-        }
+        rateMode = mode
     }
 
     private var shown: [Field] {
         switch activity {
         case .walk, .jog:
-            return place == .indoor ? [.incline, .speed, .minutes] : [.incline, .speed, .distance, .minutes]
+            return place == .indoor ? [.incline, .speed, .minutes] : [.speed, .distance, .minutes]
         case .row:
             return [.pace, .distance, .minutes]
         case .cycling:
-            return place == .indoor ? [.resistance, .cadence, .minutes] : [.resistance, .speed, .distance, .minutes]
+            return place == .indoor ? [.resistance, .cadence, .minutes] : [.speed, .distance, .minutes]
         case .stairClimber, .elliptical:
             return [.resistance, .minutes]
         case .other:
@@ -155,71 +129,41 @@ struct CardioForm: View {
     }
 
     private func tile(_ field: Field) -> some View {
-        let optional = !touched.contains(field) && isOptional(field)
-        let adjustable = field == .minutes || field == .speed || field == .incline
-        return HStack(spacing: 8) {
-            stepButton("minus") { change(field, by: -1) }
-                .background(Theme.text.opacity(0.08), in: Circle())
-            VStack(spacing: 1) {
-                Text(label(field))
-                    .font(.footnote.weight(.bold))
-                    .textCase(.uppercase)
-                Text(optional ? "–" : valueText(field))
-                    .font(Theme.number(40))
-                    .monospacedDigit()
-                    .lineLimit(1).minimumScaleFactor(0.55)
-                    .frame(maxWidth: .infinity, minHeight: 48)
-                    .contentShape(Rectangle())
-                    .onTapGesture { if field == .minutes || field == .pace { typing = field } }
+        let empty = !touched.contains(field) && isOptional(field)
+        let spec = range(field)
+        return VStack(spacing: 4) {
+            HStack(spacing: 8) {
+                stepButton("minus") { step(field, by: -1) }
+                VStack(spacing: 1) {
+                    Text(label(field))
+                        .font(.footnote.weight(.bold))
+                        .textCase(.uppercase)
+                    Text(empty ? "–" : valueText(field))
+                        .font(Theme.number(40))
+                        .monospacedDigit()
+                        .contentTransition(.numericText(value: value(field)))
+                        .lineLimit(1).minimumScaleFactor(0.55)
+                        .frame(maxWidth: .infinity, minHeight: 48)
+                        .contentShape(Rectangle())
+                        .onTapGesture { if field == .minutes || field == .pace || (field == .speed && paceMode) { typing = field } }
+                }
+                stepButton("plus") { step(field, by: 1) }
             }
-            stepButton("plus") { change(field, by: 1) }
-                .background(Theme.text.opacity(0.08), in: Circle())
-            if adjustable {
-                CardioRail(active: scrubField == field, displacement: scrubField == field ? displacement : 0)
-                    .padding(.leading, 6)
-                    .accessibilityHidden(true)
-            }
+            CardioSlider(value: Binding(get: { value(field) }, set: { set(field, $0) }),
+                         range: spec.bounds, step: spec.step, empty: empty, sliding: $sliding)
+                .accessibilityHidden(true)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 9)
-        .frame(maxWidth: .infinity, minHeight: 98)
+        .padding(.horizontal, 12)
+        .padding(.top, 9)
+        .padding(.bottom, 4)
+        .frame(maxWidth: .infinity)
         .background(Theme.tile, in: Theme.squircle)
-        .contentShape(Rectangle())
-        // Same hold-then-drag ownership as every number in the app (HoldToDrag): moving before the hold scrolls,
-        // a still hold locks this tile until release. Horizontal or vertical, locked on the first 12 pt.
-        .gesture(HoldToDrag(coordinateSpace: .global, began: { point in
-            scrubOrigin = point
-            scrubField = field
-            scrubbing = true
-            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        }, changed: { point in
-            guard let origin = scrubOrigin else { return }
-            let t = CGSize(width: point.x - origin.x, height: point.y - origin.y)
-            // Lock on the first step. A diagonal drift must not reverse all prior ticks.
-            guard max(abs(t.width), abs(t.height)) >= 12 || dragAxis != nil else { return }
-            let axis = dragAxis ?? (abs(t.width) > abs(t.height) ? .horizontal : .vertical)
-            dragAxis = axis
-            let offset = axis == .horizontal ? t.width : -t.height
-            displacement = offset
-            let ticks = Int(offset / 12)
-            guard ticks != stepsDragged else { return }
-            let direction = ticks > stepsDragged ? 1.0 : -1.0
-            for _ in 0..<abs(ticks - stepsDragged) {
-                let prior = valueText(field)
-                change(field, by: direction)
-                if prior != valueText(field) { Haptics.row() }
-            }
-            stepsDragged = ticks
-        }, ended: { _ in endScrub() }))
-    }
-
-    private func endScrub() {
-        scrubbing = false
-        scrubOrigin = nil
-        dragAxis = nil
-        scrubField = nil
-        displacement = 0
-        stepsDragged = 0
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(label(field))
+        .accessibilityValue(empty ? "Not set" : valueText(field))
+        .accessibilityAdjustableAction { direction in
+            step(field, by: direction == .increment ? 1 : -1)
+        }
     }
 
     private func stepButton(_ symbol: String, action: @escaping () -> Void) -> some View {
@@ -227,7 +171,8 @@ struct CardioForm: View {
             Image(systemName: symbol)
                 .font(.body.weight(.semibold))
                 .frame(width: Theme.tap, height: Theme.tap)
-                .contentShape(Rectangle())
+                .background(Theme.text.opacity(0.08), in: Circle())
+                .contentShape(Circle())
         }
         .buttonStyle(.plain)
         .holdToRepeat(action)
@@ -248,7 +193,7 @@ struct CardioForm: View {
         switch field {
         case .minutes: return "Minutes"
         case .incline: return "Incline %"
-        case .speed: return speedMode
+        case .speed: return paceMode ? model.paceUnit : model.speedUnit
         case .distance: return distanceUnit
         case .pace: return "500 m pace"
         case .resistance: return activity == .stairClimber ? "Level" : "Resistance"
@@ -256,72 +201,157 @@ struct CardioForm: View {
         }
     }
 
-    private func valueText(_ field: Field) -> String {
+    /// The slider's whole range is the field's whole range, so the thumb always matches the number.
+    private func range(_ field: Field) -> (bounds: ClosedRange<Double>, step: Double) {
         switch field {
-        case .minutes: return jsNumber(minutes)
-        case .incline: return jsNumber(incline)
-        case .speed: return speedMode == "min/mi" ? CardioEntry.paceText(mileSeconds) : jsNumber((shownSpeed * 10).rounded() / 10)
-        case .distance: return jsNumber(distance)
-        case .pace: return CardioEntry.paceText(pace)
-        case .resistance: return "\(resistance)"
-        case .cadence: return "\(cadence)"
+        case .minutes: return (1...180, 1)
+        case .incline: return (0...20, 0.5)
+        case .speed:
+            if paceMode { return metric ? (180...1200, 5) : (300...1800, 5) }
+            return metric ? (1...20, 0.1) : (0.5...12, 0.1)
+        case .distance: return metric ? (0...40, 0.1) : (0...25, 0.1)
+        case .pace: return (60...240, 1)
+        case .resistance: return (1...30, 1)
+        case .cadence: return (20...160, 1)
         }
     }
 
-    private func change(_ field: Field, by direction: Double) {
+    private func value(_ field: Field) -> Double {
+        switch field {
+        case .minutes: return minutes
+        case .incline: return incline
+        case .speed: return paceMode ? paceValue : speedValue
+        case .distance: return distance
+        case .pace: return rowPace
+        case .resistance: return resistance
+        case .cadence: return cadence
+        }
+    }
+
+    private func set(_ field: Field, _ raw: Double) {
+        let spec = range(field)
+        let v = min(spec.bounds.upperBound, max(spec.bounds.lowerBound, (raw / spec.step).rounded() * spec.step))
+        let clean = (v * 10).rounded() / 10
         touched.insert(field)
         switch field {
-        case .minutes: minutes = min(300, max(1, minutes + direction))
-        case .incline: incline = min(40, max(0, incline + direction * 0.5))
-        case .speed:
-            if speedMode == "min/mi" {
-                speed = 3600 / Double(max(90, min(36000, mileSeconds + Int(direction) * 5)))
-            } else {
-                let next = max(0, ((shownSpeed + direction * 0.1) * 10).rounded() / 10)
-                speed = min(40, speedMode == "km/h" ? next / 1.609344 : next)
-            }
-        case .distance: distance = min(200, max(0, ((distance + direction * 0.1) * 10).rounded() / 10))
-        case .pace: pace = min(600, max(60, pace + Int(direction) * 5))
-        case .resistance: resistance = min(30, max(1, resistance + Int(direction)))
-        case .cadence: cadence = min(200, max(20, cadence + Int(direction)))
+        case .minutes: minutes = clean
+        case .incline: incline = clean
+        case .speed: if paceMode { pace = v.rounded() } else { speed = clean }
+        case .distance: distance = clean
+        case .pace: rowPace = v.rounded()
+        case .resistance: resistance = v.rounded()
+        case .cadence: cadence = v.rounded()
+        }
+    }
+
+    private func step(_ field: Field, by direction: Double) {
+        withAnimation(reduceMotion ? nil : Theme.quick) {
+            set(field, value(field) + direction * range(field).step)
+        }
+    }
+
+    private func valueText(_ field: Field) -> String {
+        switch field {
+        case .speed: return paceMode ? CardioEntry.paceText(Int(paceValue)) : jsNumber(speedValue)
+        case .pace: return CardioEntry.paceText(Int(rowPace))
+        case .resistance, .cadence: return "\(Int(value(field)))"
+        default: return jsNumber(value(field))
         }
     }
 
     private var entry: CardioEntry {
-        func keep(_ field: Field) -> Bool { touched.contains(field) || !isOptional(field) }
+        func keep(_ field: Field) -> Bool { shown.contains(field) && (touched.contains(field) || !isOptional(field)) }
+        let rate = keep(.speed)
         return CardioEntry(
             activity: activity, place: place, minutes: minutes,
-            incline: keep(.incline) && shown.contains(.incline) ? incline : nil,
-            speed: keep(.speed) && shown.contains(.speed) && speedMode != "min/mi" ? (shownSpeed * 10).rounded() / 10 : nil,
-            speedUnit: keep(.speed) && shown.contains(.speed) && speedMode != "min/mi" ? speedUnit : nil,
-            milePaceSeconds: keep(.speed) && shown.contains(.speed) && speedMode == "min/mi" ? mileSeconds : nil,
-            distance: keep(.distance) && shown.contains(.distance) && distance > 0 ? distance : nil,
-            distanceUnit: keep(.distance) && shown.contains(.distance) && distance > 0 ? distanceUnit : nil,
-            paceSeconds: keep(.pace) && shown.contains(.pace) ? pace : nil,
-            resistance: keep(.resistance) && shown.contains(.resistance) ? resistance : nil,
-            cadence: keep(.cadence) && shown.contains(.cadence) ? cadence : nil
+            incline: keep(.incline) ? incline : nil,
+            speed: rate && !paceMode ? speedValue : nil,
+            speedUnit: rate && !paceMode ? model.speedUnit : nil,
+            milePaceSeconds: rate && paceMode && !metric ? Int(paceValue) : nil,
+            distance: keep(.distance) && distance > 0 ? distance : nil,
+            distanceUnit: keep(.distance) && distance > 0 ? distanceUnit : nil,
+            paceSeconds: keep(.pace) ? Int(rowPace) : nil,
+            resistance: keep(.resistance) ? Int(resistance) : nil,
+            cadence: keep(.cadence) ? Int(cadence) : nil,
+            kmPaceSeconds: rate && paceMode && metric ? Int(paceValue) : nil
         )
     }
 
     private func typeCard(_ field: Field) -> some View {
-        TypeValueCard(title: label(field), text: field == .pace ? CardioEntry.paceText(pace) : jsNumber(minutes)) { raw in
-            if field == .pace {
-                pace = CardioForm.parsePace(raw) ?? pace
-            } else if let n = Double(raw), n > 0 {
-                minutes = min(300, n)
+        TypeValueCard(title: label(field), text: valueText(field)) { raw in
+            if field == .minutes {
+                if let n = Double(raw), n > 0 { set(.minutes, n) }
+            } else if let seconds = CardioForm.parsePace(raw, max: field == .pace ? 600 : 3600) {
+                set(field, Double(seconds))
             }
-            touched.insert(field)
             typing = nil
         } cancel: { typing = nil }
     }
 
-    static func parsePace(_ text: String) -> Int? {
+    static func parsePace(_ text: String, max limit: Int = 600) -> Int? {
         let parts = text.split(separator: ":").map(String.init)
         if parts.count == 2, let m = Int(parts[0]), let s = Int(parts[1]), s < 60 {
-            return min(600, max(0, m * 60 + s))
+            return min(limit, max(0, m * 60 + s))
         }
-        if let seconds = Int(text) { return min(600, max(0, seconds)) }
+        if let seconds = Int(text) { return min(limit, max(0, seconds)) }
         return nil
+    }
+}
+
+/// A slider that moves the moment the finger does: the drag is relative (grab anywhere, no jump), a tap jumps to
+/// the spot, and the thumb is always drawn at the value, so it never stops short of the number. A light tick on
+/// every step.
+private struct CardioSlider: View {
+    @Binding var value: Double
+    let range: ClosedRange<Double>
+    let step: Double
+    var empty = false
+    @Binding var sliding: Bool
+    @State private var start: Double?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        GeometryReader { geo in
+            let width = max(1, geo.size.width - 24)
+            let span = range.upperBound - range.lowerBound
+            let fraction = empty ? 0 : min(1, max(0, (value - range.lowerBound) / span))
+            ZStack(alignment: .leading) {
+                Capsule().fill(Theme.text.opacity(0.14)).frame(height: 6)
+                    .padding(.horizontal, 12)
+                Capsule().fill(Theme.text.opacity(empty ? 0 : 0.9))
+                    .frame(width: width * fraction, height: 6)
+                    .padding(.leading, 12)
+                Circle().fill(Color.white)
+                    .shadow(color: .black.opacity(0.25), radius: 3, y: 1)
+                    .frame(width: start == nil ? 24 : 30, height: start == nil ? 24 : 30)
+                    .frame(width: 24, height: 24)
+                    .offset(x: width * fraction)
+                    .opacity(empty ? 0.5 : 1)
+            }
+            .frame(width: geo.size.width, height: geo.size.height)
+            .contentShape(Rectangle())
+            .highPriorityGesture(DragGesture(minimumDistance: 0, coordinateSpace: .local)
+                .onChanged { drag in
+                    if start == nil {
+                        withAnimation(reduceMotion ? nil : Theme.quick) { start = empty ? range.lowerBound : value }
+                        sliding = true
+                    }
+                    guard let start, abs(drag.translation.width) > 0.5 else { return }
+                    value = start + Double(drag.translation.width / width) * span
+                }
+                .onEnded { drag in
+                    // A tap (no travel) jumps the thumb to where it landed.
+                    if abs(drag.translation.width) < 3 {
+                        let target = range.lowerBound + Double((drag.location.x - 12) / width) * span
+                        withAnimation(reduceMotion ? nil : Theme.snappy) { value = target }
+                    }
+                    withAnimation(reduceMotion ? nil : Theme.quick) { start = nil }
+                    sliding = false
+                })
+        }
+        .frame(height: Theme.tap)
+        .reservesHorizontalDrag()
+        .sensoryFeedback(.selection, trigger: (value / step).rounded())
     }
 }
 
@@ -364,27 +394,67 @@ private struct TypeValueCard: View {
     }
 }
 
-/// Position describes this drag only. The center is the value at touch-down, independent of the machine.
-private struct CardioRail: View {
-    let active: Bool
-    let displacement: CGFloat
+/// Log cardio from Home: the cardio exercises as a list (the ones you do first), then the bout's numbers on the
+/// same card. No second card slides up.
+struct CardioCard: View {
+    let onLog: (CardioEntry) -> Void
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var pick: String?
+
+    /// Cardio you have logged, most recent first, then the rest of the catalogue.
+    private var names: [String] {
+        var seen = Set<String>()
+        var out: [String] = []
+        for day in model.history.reversed().prefix(120) {
+            for bout in model.cardio(on: day.entry) where seen.insert(bout.name).inserted { out.append(bout.name) }
+        }
+        return out + cardioCatalogue.filter { !seen.contains($0) }
+    }
 
     var body: some View {
-        let travel = 33 * tanh(displacement / 56)
         ZStack {
-            Capsule().fill(Theme.text.opacity(0.2)).frame(width: 3, height: 70)
-            ForEach(-4...4, id: \.self) { tick in
-                Capsule().fill(Theme.text.opacity(tick == 0 ? 0.85 : 0.4))
-                    .frame(width: tick == 0 ? 14 : 8, height: 1.5)
-                    .offset(y: CGFloat(tick) * 8.5)
+            if let pick {
+                CardioForm(name: pick, standalone: true, onLog: onLog)
+                    .transition(.move(edge: .trailing).combined(with: .opacity))
+            } else {
+                list.transition(.move(edge: .leading).combined(with: .opacity))
             }
-            Capsule().fill(Theme.text).frame(width: 4, height: max(1, abs(travel)))
-                .offset(y: -travel / 2)
-            Circle().fill(Theme.text).frame(width: active ? 20 : 12)
-                .offset(y: -travel)
         }
-        .frame(width: 24, height: 78)
-        .animation(active || reduceMotion ? nil : .smooth(duration: 0.18), value: active)
+        .animation(reduceMotion ? nil : Theme.snappy, value: pick)
+        .background(Theme.background)
+    }
+
+    private var list: some View {
+        VStack(alignment: .leading, spacing: Theme.group) {
+            Text("Cardio").font(.title2.bold()).fontDesign(.rounded).accessibilityAddTraits(.isHeader)
+            ScrollView {
+                VStack(spacing: 8) {
+                    ForEach(names, id: \.self) { name in
+                        Button { pick = name } label: {
+                            HStack {
+                                Text(name).font(.body.weight(.semibold))
+                                Spacer()
+                                Image(systemName: "chevron.right").font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(Theme.mid)
+                            }
+                            .foregroundStyle(Theme.text)
+                            .padding(.horizontal, 16)
+                            .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+                            .background(Theme.tile, in: Theme.squircleSmall)
+                            .contentShape(Theme.squircleSmall)
+                        }
+                        .buttonStyle(.fluid)
+                    }
+                }
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            Button("Close") { dismiss() }
+                .font(.body.weight(.semibold))
+                .frame(maxWidth: .infinity, minHeight: Theme.tap)
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 }

@@ -17,14 +17,15 @@ struct HistoryScreen: View {
     @State private var planTarget: PlanTarget?
     /// Compute only through the displayed month, including trailing days in week view.
     @State private var suggestions: [DayDate: String] = [:]
-    /// A workout whose Delete was tapped, waiting for the confirm.
-    @State private var deleting: WorkoutDay?
     @State private var expandedExercise: String?
-    @State private var removingExercise: FinishedExercise?
+    @State private var editingWorkout: WorkoutEditTarget?
     /// One calendar day: scale the text within the available column width.
     @ScaledMetric(relativeTo: .body) private var cellSize: CGFloat = 32
 
     private let calendar = Calendar.current
+    /// The ring keeps its speed when the finger changes direction (a spring retargets, a curve restarts).
+    static let ring = Animation.interactiveSpring(response: 0.3, dampingFraction: 0.84)
+    static let scrub = Animation.smooth(duration: 0.24)
     /// How far ahead the calendar goes.
     static let monthsAhead = 24
 
@@ -63,10 +64,15 @@ struct HistoryScreen: View {
                     .padding(.horizontal, 10)
                     .padding(.vertical, 8)
                     .background(Theme.tile, in: Theme.squircle)
-                    if let selected {
-                        dayList(selected, workouts: byDate[selected] ?? [], today: today)
-                            .id(selected)
-                            .transition(.opacity)
+                    // Stacked, so the old day fades out over the new one instead of pushing it down.
+                    ZStack(alignment: .top) {
+                        if let selected {
+                            dayList(selected, workouts: byDate[selected] ?? [], today: today)
+                                .id(selected)
+                                .transition(reduceMotion ? .opacity : .asymmetric(
+                                    insertion: .opacity.combined(with: .offset(y: 6)),
+                                    removal: .opacity))
+                        }
                     }
                 }
                 .scrollTargetLayout()
@@ -114,22 +120,8 @@ struct HistoryScreen: View {
                 .environmentObject(model)
         }
         .planEditor($planTarget)
-        .cardCover(item: $removingExercise) { ref in
-            ConfirmCard(title: "Delete \(ref.name)?", confirmTitle: "Delete", confirm: {
-                removingExercise = nil
-                guard model.currentEntry == ref.entry else { return }
-                expandedExercise = nil
-                model.deleteExercise(ref.name)
-            }, cancel: { removingExercise = nil })
-        }
-        .cardCover(isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })) {
-            ConfirmCard(title: deleting.map { "Delete \($0.dayName ?? "this workout")?" } ?? "Delete this workout?",
-                        confirmTitle: "Delete", confirm: {
-                if let day = deleting {
-                    withAnimation(Theme.spring) { model.deleteWorkout(entry: day.entry) }
-                }
-                deleting = nil
-            }, cancel: { deleting = nil })
+        .fullScreenCover(item: $editingWorkout) { target in
+            WorkoutEditor(target: target).environmentObject(model)
         }
     }
 
@@ -314,15 +306,17 @@ struct HistoryScreen: View {
                     let y = max(0, Int(value.location.y / rowHeight))
                     let i = 7 * y + x
                     guard cells.indices.contains(i), let date = cells[i], selected != date else { return }
-                    selected = date
+                    // The details crossfade while the ring glides, instead of snapping on every day crossed.
+                    withAnimation(reduceMotion ? nil : Self.scrub) { selected = date }
                 })
+                .sensoryFeedback(.selection, trigger: selected)
                 if let selected, let i = cells.firstIndex(of: selected) {
                     Circle().strokeBorder(Theme.accent, lineWidth: 2.5)
                         .frame(width: min(stride - 1, min(cellSize, 36) + 7),
                                height: min(rowHeight, min(cellSize, 36) + 7))
                         .position(x: (CGFloat(i % 7) + 0.5) * stride - 2,
                                   y: (CGFloat(i / 7) + 0.5) * rowHeight)
-                        .animation(reduceMotion ? nil : .smooth(duration: 0.13), value: i)
+                        .animation(reduceMotion ? nil : Self.ring, value: i)
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
                 }
@@ -405,19 +399,13 @@ struct HistoryScreen: View {
                 .accessibilityAddTraits(.isHeader)
             if !workouts.isEmpty {
                 ForEach(workouts, id: \.entry) { workout in
-                    loggedWorkout(workout).id("session-\(workout.entry)")
-                }
-                if day < today, let last = workouts.last {
-                    Button("Add exercise", systemImage: "plus") {
-                        editor = DayEditorTarget(mode: .addTo(entry: last.entry), date: day,
-                            start: PlannedWorkout(date: day, dayName: last.dayName ?? "", exercises: []))
-                    }
-                    .buttonStyle(.glassSquircle)
+                    loggedWorkout(workout, on: day).id("session-\(workout.entry)")
                 }
             } else if day < today {
                 let rest = plans.plan(on: day)?.isRest == true
                 Text(rest ? "Rest day" : "No workout logged").font(.headline)
-                Button(rest ? "Edit day" : "Add workout", systemImage: "plus") {
+                // A rest day can still get a walk or a workout: the editor renames the day when something is added.
+                Button("Log workout", systemImage: "plus") {
                     editor = DayEditorTarget(mode: .past, date: day,
                         start: PlannedWorkout(date: day, dayName: rest ? restDayName : "", exercises: []))
                 }
@@ -472,7 +460,7 @@ struct HistoryScreen: View {
         }
     }
 
-    private func loggedWorkout(_ workout: WorkoutDay) -> some View {
+    private func loggedWorkout(_ workout: WorkoutDay, on day: DayDate) -> some View {
         let active = workout.entry == model.currentEntry && !model.workoutFinished
         return VStack(alignment: .leading, spacing: 0) {
             title(workout.dayName ?? "Workout", status: active ? "In progress" : "Completed")
@@ -483,31 +471,37 @@ struct HistoryScreen: View {
                 Button {
                     withAnimation(Theme.snappy) { expandedExercise = open ? nil : id }
                 } label: {
-                    compactRow(properName(exercise.name), detail: setDescription(exercise.sets, exercise.name))
+                    compactRow(properName(exercise.name), detail: setDescription(exercise.sets, exercise.name),
+                               warmups: warmupDescription(warmups, exercise.name))
                 }
                 .buttonStyle(.plain)
                 .accessibilityHint(open ? "Hide sets" : "Show sets to edit")
-                WarmupLines(name: exercise.name, sets: warmups)
                 if open {
                     SetRows(sets: exercise.sets.map(model.scale(for: exercise.name).set), units: model.unit(exercise.name), onTap: { index in
                         editing = PastEdit(entry: workout.entry, name: exercise.name,
                                            index: index, set: exercise.sets[index])
                     }, recordIndex: model.recordIndex(entry: workout.entry, exercise.name))
                     .padding(.bottom, Theme.group)
-                    if workout.entry == model.currentEntry, model.workoutFinished {
-                        Button("Delete exercise", systemImage: "trash") {
-                            removingExercise = FinishedExercise(entry: workout.entry, name: exercise.name)
-                        }
-                        .buttonStyle(.glassCapsule)
-                        .padding(.bottom, Theme.group)
-                    }
+                    .transition(.opacity.combined(with: .move(edge: .top)))
                 }
             }
             ForEach(Array(model.cardio(on: workout.entry).enumerated()), id: \.offset) { _, bout in
                 compactRow(bout.name, detail: bout.summary)
             }
-            deleteButton(workout).frame(maxWidth: .infinity, alignment: .trailing)
+            // Adding, removing and deleting all live in one place.
+            Button("Edit workout", systemImage: "square.and.pencil") {
+                editingWorkout = WorkoutEditTarget(entry: workout.entry, date: day)
+            }
+            .buttonStyle(.glassSquircle)
+            .padding(.top, Theme.group)
         }
+    }
+
+    /// Warm-ups go on the right, above the working sets.
+    private func warmupDescription(_ sets: [SetInput], _ name: String) -> String? {
+        guard !sets.isEmpty else { return nil }
+        return sets.map { "Warm-up · " + Format.set(model.scale(for: name).set($0), units: model.unit(name)) }
+            .joined(separator: "\n")
     }
 
     private func setDescription(_ sets: [SetInput], _ name: String) -> String {
@@ -515,17 +509,22 @@ struct HistoryScreen: View {
         return sets.map { Format.set(model.scale(for: name).set($0), units: model.unit(name)) }.joined(separator: "\n")
     }
 
-    private func compactRow(_ name: String, detail: String) -> some View {
+    private func compactRow(_ name: String, detail: String, warmups: String? = nil) -> some View {
         VStack(spacing: 0) {
             Divider()
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
                     Text(name).font(.body.weight(.semibold)).fixedSize()
                     Spacer(minLength: 0)
-                    Text(detail).multilineTextAlignment(.trailing).fixedSize()
+                    VStack(alignment: .trailing, spacing: 2) {
+                        if let warmups { Text(warmups).foregroundStyle(Theme.mid) }
+                        Text(detail)
+                    }
+                    .multilineTextAlignment(.trailing).fixedSize()
                 }
                 VStack(alignment: .leading, spacing: 5) {
                     Text(name).font(.body.weight(.semibold))
+                    if let warmups { Text(warmups).foregroundStyle(Theme.mid) }
                     Text(detail)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -539,17 +538,6 @@ struct HistoryScreen: View {
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
-
-    private func deleteButton(_ day: WorkoutDay) -> some View {
-        Button {
-            deleting = day
-        } label: {
-            Image(systemName: "trash")
-        }
-        .buttonStyle(GlassCircleStyle())
-        .accessibilityLabel("Delete \(day.dayName ?? "workout")")
-    }
-
 }
 
 /// A set in a past workout, tapped to fix.
