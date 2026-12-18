@@ -747,19 +747,10 @@ struct WorkoutList: View {
     private func moveReorder(_ key: String, _ keys: [String], to y: CGFloat, _ scroll: ScrollViewProxy) {
         guard lifted == key, let from = keys.firstIndex(of: key), let frame = frames[key] else { return }
         translation = y - holdStart
-        let center = frame.midY + translation
-        var next = destination
         // Cross the neighbor’s original midpoint, then require 12 points of reverse travel.
-        while next + 1 < keys.count {
-            let neighbor = next < from ? next : next + 1
-            guard let row = frames[keys[neighbor]], center > row.midY + 6 else { break }
-            next += 1
-        }
-        while next > 0 {
-            let neighbor = next > from ? next : next - 1
-            guard let row = frames[keys[neighbor]], center < row.midY - 6 else { break }
-            next -= 1
-        }
+        let mids = keys.map { Double(frames[$0]?.midY ?? .infinity) }
+        guard mids.allSatisfy(\.isFinite) else { return }
+        let next = reorderDestination(mids: mids, from: from, current: destination, center: Double(frame.midY + translation))
         if next != destination {
             withAnimation(reduceMotion ? nil : Theme.snappy) { destination = next }
             scroll.scrollTo(keys[next])

@@ -1,3 +1,4 @@
+import DossierCore
 import SwiftUI
 import UIKit.UIGestureRecognizerSubclass
 
@@ -361,6 +362,7 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         var list = fixed.map(\.1)
         if let workoutPage { list.insert(workoutPage, at: 1) }
         setViewControllers(list, animated: false)
+        assert(pages.map(\.rawValue) == tabOrder(sessionActive: workoutPage != nil))
         if let selected, list.contains(where: { $0 === selected }) {
             selectedViewController = selected
         } else {
@@ -493,8 +495,7 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
             return
         }
         let velocity = -CGFloat(direction) * pan.velocity(in: nil).x
-        let projected = travel + velocity * 0.16
-        let commit = pan.state == .ended && travel > 0 && projected > width * 0.24
+        let commit = pageCommits(travel: travel, velocity: velocity, width: width, released: pan.state == .ended)
         guard let animator = transition else {
             PageGesture.ended()
             return
@@ -516,12 +517,9 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
             complete(!ctx.isCancelled && commit)
         } ?? false
         // Settle with the finger's speed: a flick finishes quickly, a slow release eases in a little slower.
-        let remaining = (commit ? 1 - progress : progress) * width
-        let speed = commit ? max(0, velocity) : max(0, -velocity)
-        let natural = Slide.duration * (commit ? 1 - progress : progress)
-        let wanted = min(0.42, max(0.2, speed > 1 ? Double(remaining / speed) * 1.6 : 0.36))
         animator.completionCurve = .easeOut
-        animator.completionSpeed = natural > 0 ? max(0.4, min(2.5, natural / wanted)) : 1
+        animator.completionSpeed = pageSettleSpeed(progress: progress, commit: commit, velocity: velocity,
+                                                   width: width, duration: Slide.duration)
         if commit { animator.finish() } else { animator.cancel() }
         if !registered { complete(commit) }
     }
