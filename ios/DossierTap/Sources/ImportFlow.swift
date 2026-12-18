@@ -33,6 +33,8 @@ struct ImportFlow: View {
     private enum Stage: Equatable {
         case source
         case ask
+        /// A text box to paste (or type, or fix up) a log by hand.
+        case write
         case preview(String, LogSummary, CSVInfo?, [ImportIssue])
         case empty
     }
@@ -43,6 +45,8 @@ struct ImportFlow: View {
     @State private var confirming = false
     @State private var importFailed = false
     @State private var aiText = ""
+    @State private var pastedText = ""
+    @FocusState private var writing: Bool
     @State private var copied = false
     @State private var mergeOnImport = false
     /// The action buttons morph between stages: Choose a file becomes Import, Back stays Back.
@@ -59,6 +63,7 @@ struct ImportFlow: View {
             switch stage {
             case .source: source
             case .ask: ask
+            case .write: write
             case let .preview(_, summary, csv, issues): preview(summary, csv, issues)
             case .empty: empty
             }
@@ -224,6 +229,45 @@ struct ImportFlow: View {
         }
     }
 
+    /// Paste with a long press (or the keyboard's paste), edit if needed, then Review. The same reader as files:
+    /// a Dossier log or a Strong/Hevy CSV.
+    private var write: some View {
+        VStack(alignment: .leading, spacing: Theme.group) {
+            Text("Paste your log")
+                .font(.largeTitle.bold())
+                .fontDesign(.rounded)
+            Text("Touch and hold in the box, then Paste. A Dossier log or a CSV from Strong or Hevy both work.")
+                .font(.body)
+                .fixedSize(horizontal: false, vertical: true)
+            ZStack(alignment: .topLeading) {
+                TextEditor(text: $pastedText)
+                    .font(.system(.footnote, design: .monospaced))
+                    .scrollContentBackground(.hidden)
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                    .focused($writing)
+                    .padding(8)
+                    .accessibilityLabel("Log to import")
+                if pastedText.isEmpty {
+                    // An example of the format, in full colour (no faint placeholder text).
+                    Text("11/21\nPush\nBench-290-3/270-5/")
+                        .font(.system(.footnote, design: .monospaced))
+                        .padding(.horizontal, 13)
+                        .padding(.vertical, 16)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
+            .frame(minHeight: 200, maxHeight: .infinity)
+            .background(Theme.tile, in: Theme.squircleSmall)
+            if !pastedText.isEmpty {
+                Button("Clear", systemImage: "xmark.circle") { pastedText = "" }
+                    .buttonStyle(GlassCapsuleStyle())
+            }
+        }
+        .onAppear { writing = true }
+    }
+
     private var empty: some View {
         VStack(alignment: .leading, spacing: Theme.group) {
             Text("No workouts found in that text.")
@@ -249,10 +293,15 @@ struct ImportFlow: View {
                         Task { @MainActor in show(text) }
                     }
                     .buttonBorderShape(.roundedRectangle(radius: Theme.radiusButton))
-                    .tint(.white)
+                    // Follows the appearance: white in Dark Mode, black in Light (white on white was invisible).
+                    .tint(Theme.text)
                     .labelStyle(.titleAndIcon)
                     .controlSize(.large)
                     .frame(maxWidth: .infinity, minHeight: Theme.actionHeight)
+                    Button("Paste into a text box", systemImage: "doc.on.clipboard") {
+                        withAnimation(Theme.spring) { stage = .write }
+                    }
+                    .buttonStyle(.glassSquircle)
                     Button("Ask an AI") {
                         mergeOnImport = true
                         withAnimation(Theme.spring) { stage = .ask }
@@ -262,6 +311,15 @@ struct ImportFlow: View {
                         .buttonStyle(.glassSquircle)
                         .glassEffectID("main", in: glass)
                     back("Back", to: nil)
+                case .write:
+                    Button("Review") {
+                        writing = false
+                        show(normalizeImportedText(pastedText))
+                    }
+                    .buttonStyle(.primary)
+                    .glassEffectID("main", in: glass)
+                    .disabled(pastedText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    back("Back", to: .source)
                 case .ask:
                     Button("Review") { show(aiText, merge: true) }
                         .buttonStyle(.primary)
@@ -273,9 +331,10 @@ struct ImportFlow: View {
                     }
                     .buttonStyle(.primary)
                     .glassEffectID("main", in: glass)
-                    back("Back", to: .source)
+                    // Back to the text box when that's where it came from, with the text still there to fix.
+                    back("Back", to: pastedText.isEmpty ? .source : .write)
                 case .empty:
-                    back("Back", to: .source)
+                    back("Back", to: pastedText.isEmpty ? .source : .write)
                 }
             }
         }

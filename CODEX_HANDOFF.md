@@ -225,6 +225,15 @@ p95 18 ms, first Progress-to-Settings max gap 182 ms. No Phase 1 measurements we
   notifications, preference decoding: not touched by this branch except `inWorkout` callers (reviewed).
   iPad: unchanged path (`AppRoute.usesWorkoutTab` false).
 
+## Extra request: paste text to import (2026-12-18)
+
+- `ImportFlow.swift`: new "Paste into a text box" step (`Stage.write`): a monospaced `TextEditor`, focused on
+  open, with a full-colour format example when empty, Clear, and Review (same reader as files: Dossier log or
+  Strong/Hevy CSV, via `normalizeImportedText` then `show`). Back from the preview returns to the text box with the
+  text kept. The one-tap system Paste button stays.
+- The system Paste button was tinted `.white`, so it was invisible in Light appearance; it now uses `Theme.text`.
+- Needs a device check: PasteButton contrast in both appearances, keyboard not covering Review.
+
 ## Relevant files
 
 - `ios/DossierTap/Sources/DossierApp.swift`: RootView, `PhonePages`, `PhoneTabs`, `PageDrag`, `PageGesture`,
