@@ -21,9 +21,11 @@ open DossierTap.xcodeproj
 The log is still the same plain text as the web app (`11/21`, `Push`, `Bench-290-3/270-5/`). Every tap is one
 edit to that text, so a log moves between the web app and this one by copy and paste, and nothing is lost.
 
-**Structure.** On iPhone, a native UITabBarController hosts Today, History, Progress and Settings.
-A horizontal pan drives an interactive UIKit transition. Nested controls reserve their own drags.
-Today hides the bar during a workout. iPad keeps its sidebar-adaptable TabView.
+**Structure.** On iPhone, a native UITabBarController hosts Today, History, Progress and Settings, plus a
+Workout tab after Today while a session is underway (it appears on Start and goes on Finish). `AppRoute.tab` is the
+one source of navigation truth. A horizontal pan drives an interactive UIKit transition; controls that own a
+sideways drag reserve only their visible area, decided at touch-down. The tab bar stays visible while logging and
+hides only for the keyboard. iPad keeps its sidebar-adaptable TabView, with Today showing Home or the workout.
 
 **Home.** Top to bottom: the weekday as a large title; a row of day capsules (the predicted day first and selected,
 the other days, then "+" for a new day; selecting only selects); the plan card (the selected day, how many exercises,
@@ -46,7 +48,8 @@ card and a glass "Keep going".
 - Hold + or − to repeat. After a typed weight they snap to the step: 122 goes up to 125 or down to 120. Bodyweight
   is offered only for exercises that can be done without weight (`bodyweightPossible`); for a lift with no weight
   yet, Log set opens the keypad.
-- Home (top left) leaves the workout without finishing it; Home then says "In progress" with Back to workout.
+- Today (the tab on iPhone, Home top left on iPad) leaves the workout without finishing it; Today then says
+  "In progress" with Back to workout.
   After Finish its title reads "Completed".
 - Suggested names read in title case (`properName`, "DB Row", "Bench Press"); the key is unchanged.
 - **History** tab (`HistoryScreen.swift`): a month calendar from the first logged month to two years ahead (chevrons,

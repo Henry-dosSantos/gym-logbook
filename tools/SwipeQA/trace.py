@@ -7,7 +7,7 @@ p.write_text(s.replace('var prefs = Prefs()', 'let text = '+repr(log).replace("'
 p=Path('Sources/DossierApp.swift')
 s=p.read_text().replace('RestNotifications.observe(model)','Trace.shared.start(); if CommandLine.arguments.contains("training") && !model.inWorkout {model.start("Push")}; RestNotifications.observe(model)').replace('origin = touch.location','auditMark("down"); origin = touch.location').replace('let dx = pan.location','auditMark("pan"+String(pan.state.rawValue)); let dx = pan.location').replace('controls.frames = $0','auditMark("frames"); controls.frames = $0').replace('        content\n            .offset','        let _ = auditMark("motion")\n        content\n            .offset')
 s=s.replace('startIndex = selectedIndex','Trace.shared.moving = selectedViewController?.view; startIndex = selectedIndex')
-s=s.replace("route.tab = pages[selectedIndex]", "auditMark(\"tapSelect\"); route.tab = pages[selectedIndex]").replace("self.transition = nil","auditMark(\"settled\"); self.transition = nil")
+s=s.replace("        route.tab = tab\n", "        auditMark(\"tapSelect\"); route.tab = tab\n").replace("self.transition = nil","auditMark(\"settled\"); self.transition = nil")
 p.write_text(s+"""
 func auditMark(_ label:String){Trace.shared.rows += String(CACurrentMediaTime())+" "+label+"\\n"}
 final class Trace:NSObject {
