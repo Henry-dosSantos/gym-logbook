@@ -1,0 +1,165 @@
+import SwiftUI
+import UIKit.UIGestureRecognizerSubclass
+
+/// A sideways pan that decides in the first few points, from where it started: mostly sideways (and, when the row
+/// is closed, leftward) begins; anything else fails at once so the scroll view keeps vertical drags. The scroll
+/// view waits only for that decision, the same way the tab pager does.
+final class RowSwipePan: UIPanGestureRecognizer {
+    /// Rightward drags are only wanted while the Delete button is showing.
+    var allowsRightward = false
+    private var origin = CGPoint.zero
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        if numberOfTouches == 0, let touch = touches.first { origin = touch.location(in: nil) }
+        super.touchesBegan(touches, with: event)
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+        super.touchesMoved(touches, with: event)
+        guard state == .possible, let touch = touches.first else { return }
+        let point = touch.location(in: nil)
+        let dx = point.x - origin.x
+        let dy = abs(point.y - origin.y)
+        guard max(abs(dx), dy) >= 6 else { return }
+        let sideways = abs(dx) > dy * 1.3
+        state = sideways && (dx < 0 || allowsRightward) ? .began : .failed
+    }
+}
+
+struct RowSwipe: UIGestureRecognizerRepresentable {
+    var allowsRightward: Bool
+    let changed: (CGFloat) -> Void
+    /// Translation and velocity at release, or nil when the system cancelled the swipe.
+    let ended: (CGFloat, CGFloat) -> Void
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                               shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+            // The scroll view waits for this pan to decide (6 pt), so a vertical drag still scrolls.
+            (other.view as? UIScrollView)?.panGestureRecognizer === other
+        }
+    }
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+
+    func makeUIGestureRecognizer(context: Context) -> RowSwipePan {
+        let pan = RowSwipePan()
+        pan.maximumNumberOfTouches = 1
+        pan.allowsRightward = allowsRightward
+        pan.delegate = context.coordinator
+        return pan
+    }
+
+    func updateUIGestureRecognizer(_ pan: RowSwipePan, context: Context) {
+        pan.allowsRightward = allowsRightward
+    }
+
+    func handleUIGestureRecognizerAction(_ pan: RowSwipePan, context: Context) {
+        let dx = pan.translation(in: nil).x
+        switch pan.state {
+        case .began, .changed: changed(dx)
+        case .ended: ended(dx, pan.velocity(in: nil).x)
+        case .cancelled, .failed: ended(0, 0)
+        default: break
+        }
+    }
+}
+
+/// Swipe left to reveal a red Delete; swipe further (or flick) to delete. Tap the row to act on it, tap it while
+/// Delete shows to close. One row open at a time (`open` is shared by the list). The row reserves its sideways
+/// drags from the tab pager, so revealing Delete never changes tabs; vertical drags still scroll.
+struct SwipeToDelete<ID: Hashable, Content: View>: View {
+    let id: ID
+    @Binding var open: ID?
+    let deleteLabel: String
+    let onTap: () -> Void
+    let onDelete: () -> Void
+    @ViewBuilder let content: () -> Content
+
+    @State private var offset: CGFloat = 0
+    @State private var width: CGFloat = 320
+    @State private var removing = false
+    /// Where the row sat when this swipe began (0 closed, -reveal open).
+    @State private var dragBase: CGFloat?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private let reveal: CGFloat = 88
+    private var isOpen: Bool { open == id }
+    private var settle: Animation? { reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.86) }
+
+    var body: some View {
+        ZStack(alignment: .trailing) {
+            if offset < 0 {
+                Button(role: .destructive) { delete() } label: {
+                    Image(systemName: "trash.fill")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: max(reveal, -offset), alignment: .center)
+                        .frame(maxHeight: .infinity)
+                        .background(Color.red, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(deleteLabel)
+                .transition(.opacity)
+            }
+            Button {
+                if isOpen || offset != 0 { close() } else { onTap() }
+            } label: {
+                content()
+                    .background(Theme.tile)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .offset(x: offset)
+        }
+        .clipped()
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = max(1, $0) }
+        .gesture(RowSwipe(allowsRightward: isOpen || offset < 0, changed: track, ended: release))
+        .reservesHorizontalDrag()
+        .onChange(of: open) { _, now in
+            if now != id, offset != 0, !removing { withAnimation(settle) { offset = 0 } }
+        }
+        .sensoryFeedback(.impact(weight: .medium), trigger: removing) { _, new in new }
+        .accessibilityAction(named: deleteLabel) { delete() }
+    }
+
+    private func track(_ dx: CGFloat) {
+        guard !removing else { return }
+        if open != id { open = id }
+        let base = dragBase ?? (offset <= -reveal + 1 ? -reveal : 0)
+        dragBase = base
+        // Follows the finger; rubber-bands to the right of closed.
+        let raw = base + dx
+        offset = raw > 0 ? raw * 0.2 : raw
+    }
+
+    private func release(_ dx: CGFloat, _ velocity: CGFloat) {
+        dragBase = nil
+        guard !removing else { return }
+        if offset < -width * 0.55 || (velocity < -1100 && offset < -reveal) {
+            delete()
+        } else if offset < -reveal * 0.5 || velocity < -400 {
+            withAnimation(settle) { offset = -reveal }
+            open = id
+        } else {
+            close()
+        }
+    }
+
+    private func close() {
+        withAnimation(settle) { offset = 0 }
+        if open == id { open = nil }
+    }
+
+    private func delete() {
+        removing = true
+        withAnimation(reduceMotion ? nil : .easeIn(duration: 0.18)) { offset = -width }
+        DispatchQueue.main.asyncAfter(deadline: .now() + (reduceMotion ? 0 : 0.18)) {
+            if open == id { open = nil }
+            onDelete()
+            offset = 0
+            removing = false
+        }
+    }
+}

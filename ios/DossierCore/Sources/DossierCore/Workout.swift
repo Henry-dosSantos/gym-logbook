@@ -874,6 +874,57 @@ public func deleteWarmup(_ text: String, entry entryIndex: Int, _ name: String, 
     return text
 }
 
+/// Replaces warm-up set `index` of `name` in workout `entry` with `set`, in place. Its position, the other
+/// warm-ups and every working set stay as they are. Out of range (or an unreadable line) leaves the text alone.
+public func editWarmup(_ text: String, entry entryIndex: Int, _ name: String, _ index: Int, _ set: SetInput,
+                       _ settings: Settings) -> String {
+    guard index >= 0 else { return text }
+    let doc = parseDoc(text)
+    guard doc.entries.indices.contains(entryIndex) else { return text }
+    let key = exerciseKey(name, settings.aliases)
+    var start = 0
+    for line in warmupLines(doc.entries[entryIndex], key, settings) {
+        let sets = (line.sets ?? []).compactMap(SetInput.init)
+        guard index < start + sets.count else {
+            start += sets.count
+            continue
+        }
+        guard sets.count == line.sets?.count else { return text }
+        var revised = sets
+        revised[index - start] = set
+        let new = (line.name ?? cleanExerciseName(name)) + " (warm-up)-" + revised.map(\.logText).joined(separator: "/") + "/"
+        return replace(text, line.from, line.to, new)
+    }
+    return text
+}
+
+/// Puts a warm-up set back at position `index` of `name` in workout `entry` (the undo of `deleteWarmup`).
+/// With no warm-up line left it writes a new one at the end of the entry; past the end it appends.
+public func insertWarmup(_ text: String, entry entryIndex: Int, _ name: String, at index: Int, _ set: SetInput,
+                         _ settings: Settings) -> String {
+    let doc = parseDoc(text)
+    guard doc.entries.indices.contains(entryIndex), index >= 0 else { return text }
+    let entry = doc.entries[entryIndex]
+    let key = exerciseKey(name, settings.aliases)
+    let lines = warmupLines(entry, key, settings)
+    var start = 0
+    for (n, line) in lines.enumerated() {
+        let sets = (line.sets ?? []).compactMap(SetInput.init)
+        guard sets.count == line.sets?.count else { return text }
+        if index <= start + sets.count && (index < start + sets.count || n == lines.count - 1) {
+            var revised = sets
+            revised.insert(set, at: index - start)
+            let new = (line.name ?? cleanExerciseName(name)) + " (warm-up)-" + revised.map(\.logText).joined(separator: "/") + "/"
+            return replace(text, line.from, line.to, new)
+        }
+        start += sets.count
+    }
+    guard lines.isEmpty else { return text }
+    let newLine = cleanExerciseName(name) + " (warm-up)-" + set.logText + "/"
+    let end = entry.lines.last(where: { $0.kind != .blank }) ?? entry.dateLine
+    return replace(text, end.to, end.to, "\n" + newLine)
+}
+
 /// Takes back the last set of `name` logged today; removes the line when it was the only set on it.
 public func undoSet(_ text: String, _ name: String, _ settings: Settings, _ now: Date,
                     calendar: Calendar = .current) -> String {

@@ -770,12 +770,42 @@ final class AppModel: ObservableObject {
 
     /// Removes today's warm-up set `index` of the exercise on screen.
     func deleteWarmup(_ index: Int) {
-        guard let current, let entry = todayEntry(doc, now) else { return }
-        if case let .warmup(id, position) = restSource, id == key(current) {
+        guard let current else { return }
+        deleteWarmup(index, of: current)
+    }
+
+    /// Changes today's warm-up `index` of `name` in place. Never starts, restarts or stops a rest, and never
+    /// touches the working-set draft or the exercise on screen.
+    @discardableResult
+    func editWarmup(_ index: Int, of name: String, to set: SetInput) -> Bool {
+        guard let entry = todayEntry(doc, now) else { return false }
+        let revised = DossierCore.editWarmup(text, entry: entry.index, name, index, set, settings)
+        // Saving unchanged values is still a successful save, as long as the warm-up exists.
+        guard revised != text else { return todayWarmups(doc, settings, name, now).indices.contains(index) }
+        apply(revised)
+        return true
+    }
+
+    /// Puts a deleted warm-up back where it was (Undo). A warm-up rest still running for a later warm-up of the
+    /// same exercise keeps pointing at the same set.
+    func restoreWarmup(_ set: SetInput, of name: String, at index: Int) {
+        guard let entry = todayEntry(doc, now) else { return }
+        let revised = DossierCore.insertWarmup(text, entry: entry.index, name, at: index, set, settings)
+        guard revised != text else { return }
+        if case let .warmup(id, position) = restSource, id == key(name), position >= index {
+            restSource = .warmup(id, position + 1)
+        }
+        apply(revised)
+    }
+
+    /// Removes today's warm-up `index` of `name` (not necessarily the exercise on screen).
+    func deleteWarmup(_ index: Int, of name: String) {
+        guard let entry = todayEntry(doc, now) else { return }
+        if case let .warmup(id, position) = restSource, id == key(name) {
             if position == index { skipRest() }
             else if position > index { restSource = .warmup(id, position - 1) }
         }
-        applyRemoval(DossierCore.deleteWarmup(text, entry: entry.index, current, index, settings))
+        applyRemoval(DossierCore.deleteWarmup(text, entry: entry.index, name, index, settings))
     }
 
     /// The warm-up sets of `name` in any workout, for the calendar.

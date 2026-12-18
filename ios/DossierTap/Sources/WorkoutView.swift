@@ -8,7 +8,6 @@ private enum WorkoutCover: Identifiable {
     case wheel(WheelTarget)
     case deleteExercise(ExerciseRef)
     case writeNote(NoteTarget)
-    case warmup(Int)
 
     var id: String {
         switch self {
@@ -24,7 +23,6 @@ private enum WorkoutCover: Identifiable {
         case .wheel(let target): return "wheel-\(target.id)"
         case .deleteExercise(let ref): return "delete-\(ref.id)"
         case .writeNote(let target): return "write-\(target.id)"
-        case .warmup(let index): return "warmup-\(index)"
         }
     }
 
@@ -49,7 +47,12 @@ struct WorkoutView: View {
     @State private var sessionName = ""
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var scrollPosition = ScrollPosition()
-    @State private var showingWarmup = false
+    /// The warm-up sheet: logging a new warm-up or editing one already logged.
+    @State private var warmupSheet: WarmupEditor?
+    /// The warm-up row whose Delete is showing (one at a time).
+    @State private var openWarmup: Int?
+    /// The warm-up just deleted, for Undo.
+    @State private var deletedWarmup: DeletedWarmup?
     /// Which way the name last moved, so the slide comes from that side.
     @State private var pageForward = true
     @Environment(AppRoute.self) private var route
@@ -67,11 +70,16 @@ struct WorkoutView: View {
         content
             // Start the iCloud Drive mirror (once; it does nothing without the iCloud capability).
             .task { await CloudSync.shared.attach(model) }
-            .sheet(isPresented: $showingWarmup) {
-                if let name = model.current {
+            .sheet(item: $warmupSheet) { sheet in
+                switch sheet {
+                case let .new(name):
                     WarmupSheet(name: name, draft: model.draft, unit: model.liftUnit,
                                 scale: model.scale(for: name), bodyweight: model.bodyweightOK,
                                 rest: model.prefs.warmupSeconds)
+                case let .edit(name, index, set):
+                    WarmupSheet(name: name, draft: set, unit: model.unit(name),
+                                scale: model.scale(for: name), bodyweight: model.bodyweightOK,
+                                rest: model.prefs.warmupSeconds, editing: index)
                 }
             }
     }
@@ -409,11 +417,6 @@ struct WorkoutView: View {
             ConfirmCard(title: "Finish this workout?", message: finishMessage, confirmTitle: "Finish workout",
                         confirm: { cover = nil; finish() },
                         cancel: { cover = nil })
-        case .warmup(let index):
-            ConfirmCard(title: "Delete this warm-up?", confirmTitle: "Delete warm-up", confirm: {
-                withAnimation(reduceMotion ? nil : Theme.spring) { model.deleteWarmup(index) }
-                cover = nil
-            }, cancel: { cover = nil })
         }
     }
 
@@ -708,7 +711,8 @@ struct WorkoutView: View {
     private var todaysSets: some View {
         let sets = model.currentSets
         let warmups = warmupRows
-        if !sets.isEmpty || !warmups.isEmpty, let name = model.current {
+        let undoable = deletedWarmup != nil && deletedWarmup?.name == model.current
+        if !sets.isEmpty || !warmups.isEmpty || undoable, let name = model.current {
             let exercise = model.currentExercise
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
@@ -751,7 +755,7 @@ struct WorkoutView: View {
                     .accessibilityLabel("Note: \(note)")
                     .accessibilityHint("Edit the note")
                 }
-                if !warmups.isEmpty { warmupRowsView(warmups) }
+                if !warmups.isEmpty || undoable { warmupRowsView(warmups) }
                 SetRows(sets: sets.map(model.displaySet), units: model.liftUnit, notes: exercise?.setNotes ?? [], onTap: { i in
                     cover = .edit(SetEdit(index: i, set: sets[i]))
                 }, highlightCurrent: true, recordIndex: model.recordIndex(entry: model.currentEntry, model.current ?? ""))
@@ -767,28 +771,78 @@ struct WorkoutView: View {
         model.currentWarmups.enumerated().map { ($0.offset, $0.element) }
     }
 
+    private func openWarmupSheet() {
+        if let name = model.current { warmupSheet = .new(name) }
+    }
+
+    /// Tap a warm-up to edit it; swipe it left to delete (with Undo). Rows are identified by position in today's
+    /// warm-ups of this exercise, so the right one changes even when several have the same weight and reps.
     private func warmupRowsView(_ rows: [(index: Int, set: SetInput)]) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(rows, id: \.index) { row in
-                Button {
-                    cover = .warmup(row.index)
-                } label: {
+                let text = Format.set(model.displaySet(row.set), units: model.liftUnit)
+                SwipeToDelete(id: row.index, open: $openWarmup, deleteLabel: "Delete warm-up", onTap: {
+                    guard let name = model.current else { return }
+                    warmupSheet = .edit(name, row.index, row.set)
+                }, onDelete: {
+                    deleteWarmup(row.index, row.set)
+                }) {
                     HStack(spacing: 8) {
                         Text("Warm-up").font(.subheadline.bold())
-                        Text(Format.set(model.displaySet(row.set), units: model.liftUnit))
+                        Text(text)
                             .font(.subheadline)
                             .foregroundStyle(Theme.text)
                             .monospacedDigit()
                         Spacer(minLength: 0)
                     }
+                    .foregroundStyle(Theme.text)
                     .frame(minHeight: 44)
-                    .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Warm-up, \(Format.set(model.displaySet(row.set), units: model.liftUnit))")
-                .accessibilityHint("Remove this warm-up")
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("Warm-up, \(text)")
+                .accessibilityHint("Edit this warm-up. Swipe left to delete.")
+                .contextMenu {
+                    Button("Edit warm-up", systemImage: "pencil") {
+                        if let name = model.current { warmupSheet = .edit(name, row.index, row.set) }
+                    }
+                    Button("Delete warm-up", systemImage: "trash", role: .destructive) {
+                        deleteWarmup(row.index, row.set)
+                    }
+                }
+                .transition(.opacity)
+            }
+            if let deleted = deletedWarmup, deleted.name == model.current {
+                HStack {
+                    Text("Warm-up deleted").font(.subheadline)
+                    Spacer()
+                    Button("Undo") { undoWarmupDelete() }
+                        .font(.subheadline.weight(.semibold))
+                        .frame(minWidth: Theme.tap, minHeight: Theme.tap)
+                }
+                .transition(.opacity)
+                .accessibilityElement(children: .contain)
             }
         }
+        .animation(reduceMotion ? nil : Theme.snappy, value: rows.map(\.index))
+        .animation(reduceMotion ? nil : Theme.snappy, value: deletedWarmup?.id)
+    }
+
+    private func deleteWarmup(_ index: Int, _ set: SetInput) {
+        guard let name = model.current else { return }
+        model.deleteWarmup(index, of: name)
+        let deleted = DeletedWarmup(name: name, index: index, set: set)
+        deletedWarmup = deleted
+        AccessibilityNotification.Announcement("Warm-up deleted. Undo is available.").post()
+        // Undo stays for a few seconds, then the row goes quietly.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 6) {
+            if deletedWarmup?.id == deleted.id { deletedWarmup = nil }
+        }
+    }
+
+    private func undoWarmupDelete() {
+        guard let deleted = deletedWarmup else { return }
+        deletedWarmup = nil
+        model.restoreWarmup(deleted.set, of: deleted.name, at: deleted.index)
     }
 
     @ViewBuilder
@@ -859,12 +913,12 @@ struct WorkoutView: View {
                 .buttonStyle(.primary)
                 .glassEffectID("primary", in: glass)
                 .contextMenu {
-                    Button("Log as warm-up", systemImage: "flame") { showingWarmup = true }
+                    Button("Log as warm-up", systemImage: "flame") { openWarmupSheet() }
                 }
                 .accessibilityAction(named: "Log as warm-up") {
-                    showingWarmup = true
+                    openWarmupSheet()
                 }
-                Button { showingWarmup = true } label: {
+                Button { openWarmupSheet() } label: {
                     secondaryAction("Warm-up", symbol: "flame")
                 }
                 .buttonStyle(.plain)
@@ -1689,7 +1743,12 @@ private struct WarmupSheet: View {
     @State private var weightSelection: TextSelection?
     @State private var repsSelection: TextSelection?
 
-    init(name: String, draft: SetInput, unit: String, scale: WeightScale, bodyweight: Bool, rest: Int) {
+    /// The position of the warm-up being edited, or nil when logging a new one.
+    let editing: Int?
+
+    init(name: String, draft: SetInput, unit: String, scale: WeightScale, bodyweight: Bool, rest: Int,
+         editing: Int? = nil) {
+        self.editing = editing
         self.name = name
         original = draft
         self.unit = unit
@@ -1705,28 +1764,31 @@ private struct WarmupSheet: View {
             VStack(spacing: 0) {
                 HStack {
                     VStack(alignment: .leading, spacing: 4) {
-                        Label("Warm-up", systemImage: "flame").font(.title2.bold())
+                        Label(editing == nil ? "Warm-up" : "Edit warm-up", systemImage: "flame").font(.title2.bold())
                         Text(name).font(.subheadline)
                     }
                     Spacer()
                     Button { dismiss() } label: {
                         Image(systemName: "xmark").font(.headline).frame(width: 44, height: 44)
                             .background(Color.warmWell, in: Circle())
-                    }.accessibilityLabel("Cancel warm-up")
+                    }.accessibilityLabel(editing == nil ? "Cancel warm-up" : "Close without saving")
                 }.padding(.bottom, 12)
                 let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
                 layout {
                     tile(unit + (original.pair ? " each" : ""), $weight, true)
                     tile("REPS", $reps, false)
                 }
-                WarmupDuration(seconds: $seconds, invalid: $invalidRest).frame(minHeight: 68)
+                // Editing a logged warm-up never touches the rest timer or its setting.
+                if editing == nil {
+                    WarmupDuration(seconds: $seconds, invalid: $invalidRest).frame(minHeight: 68)
+                }
                 if invalid { Text("Check the weight and reps.").font(.subheadline.bold()) }
             }.padding(.horizontal, 15).padding(.top, 16)
         }
         .scrollBounceBehavior(.basedOnSize)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             Button(action: save) {
-                Text("Log warm-up").font(.headline)
+                Text(editing == nil ? "Log warm-up" : "Save changes").font(.headline)
                     .frame(maxWidth: .infinity, minHeight: 52)
                     .foregroundStyle(Theme.onText).background(Theme.text, in: RoundedRectangle(cornerRadius: 20))
             }.disabled(saved || invalidRest).padding(.horizontal, 15).padding(.bottom, 8)
@@ -1747,7 +1809,7 @@ private struct WarmupSheet: View {
             if field == .reps { repsSelection = TextSelection(range: reps.startIndex..<reps.endIndex) }
         }
         .presentationCornerRadius(30)
-        .presentationDetents(type.isAccessibilitySize ? [.large] : [.height(362), .large])
+        .presentationDetents(type.isAccessibilitySize ? [.large] : [.height(editing == nil ? 362 : 294), .large])
     }
 
     private func tile(_ label: String, _ value: Binding<String>, _ load: Bool) -> some View {
@@ -1787,7 +1849,32 @@ private struct WarmupSheet: View {
             return
         }
         let set = SetInput(weight: scale.input(load, original: original.weight), pair: load != nil && original.pair, reps: count)
-        saved = model.logWarmup(set, for: name, seconds: seconds)
+        if let editing {
+            saved = model.editWarmup(editing, of: name, to: set)
+        } else {
+            saved = model.logWarmup(set, for: name, seconds: seconds)
+        }
         if saved { dismiss() }
     }
+}
+
+/// What the warm-up sheet is for. Editing names the warm-up by its position among today's warm-ups of `name`.
+enum WarmupEditor: Identifiable {
+    case new(String)
+    case edit(String, Int, SetInput)
+
+    var id: String {
+        switch self {
+        case let .new(name): return "new-\(name)"
+        case let .edit(name, index, _): return "edit-\(name)-\(index)"
+        }
+    }
+}
+
+/// A deleted warm-up, kept for Undo.
+struct DeletedWarmup: Equatable {
+    let id = UUID()
+    let name: String
+    let index: Int
+    let set: SetInput
 }
