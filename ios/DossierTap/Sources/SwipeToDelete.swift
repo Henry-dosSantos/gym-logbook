@@ -32,7 +32,7 @@ struct RowSwipe: UIGestureRecognizerRepresentable {
     /// Translation and velocity at release, or nil when the system cancelled the swipe.
     let ended: (CGFloat, CGFloat) -> Void
 
-    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+    @MainActor final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
                                shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
             // The scroll view waits for this pan to decide (6 pt), so a vertical drag still scrolls.

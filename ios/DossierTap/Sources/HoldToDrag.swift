@@ -17,7 +17,7 @@ struct HoldToDrag<Space: CoordinateSpaceProtocol>: UIGestureRecognizerRepresenta
     /// `true` when the system cancelled the hold (a call, the view went away) rather than the finger lifting.
     let ended: (_ cancelled: Bool) -> Void
 
-    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+    @MainActor final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         weak var lockedScroll: UIScrollView?
         var wasScrollEnabled = true
         /// Holds the tab pager off while this card owns the touch.

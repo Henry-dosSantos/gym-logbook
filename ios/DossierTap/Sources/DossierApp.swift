@@ -306,18 +306,19 @@ private final class PageDrag: UIPanGestureRecognizer {
 
 /// Which gesture owns the current touch. A page drag claims it at recognition, so a control under the finger
 /// (the exercise name, the workout name) never acts on a touch the pager already took.
+/// Touched only on the main thread (gesture callbacks); plain statics so UIKit coordinators can use them.
 enum PageGesture {
-    @MainActor static private(set) var lastActivity = Date.distantPast
-    @MainActor static private(set) var tracking = false
-    @MainActor static func began() { tracking = true; lastActivity = Date() }
-    @MainActor static func ended() { tracking = false; lastActivity = Date() }
+    static private(set) var lastActivity = Date.distantPast
+    static private(set) var tracking = false
+    static func began() { tracking = true; lastActivity = Date() }
+    static func ended() { tracking = false; lastActivity = Date() }
     /// Holds in progress (a number being dragged, a row lifted, a button repeating). The pager never begins
     /// while one is, so a finger drifting sideways during a hold can't change tabs.
-    @MainActor static private(set) var holds = 0
-    @MainActor static func hold() { holds += 1 }
-    @MainActor static func release() { holds = max(0, holds - 1) }
+    static private(set) var holds = 0
+    static func hold() { holds += 1 }
+    static func release() { holds = max(0, holds - 1) }
     /// True while a page drag runs and briefly after it settles.
-    @MainActor static var ownsRecentTouch: Bool { tracking || Date().timeIntervalSince(lastActivity) < 0.35 }
+    static var ownsRecentTouch: Bool { tracking || Date().timeIntervalSince(lastActivity) < 0.35 }
 }
 
 /// UIKit owns both interactive and programmatic tab transitions. The route changes only on commit.

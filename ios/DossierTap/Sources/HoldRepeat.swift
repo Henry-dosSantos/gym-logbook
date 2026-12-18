@@ -17,7 +17,7 @@ struct HoldRepeat: UIGestureRecognizerRepresentable {
     let action: () -> Void
     var haptic: Bool
 
-    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+    @MainActor final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var action: () -> Void = {}
         var haptic = true
         private var timer: Timer?
@@ -43,7 +43,9 @@ struct HoldRepeat: UIGestureRecognizerRepresentable {
                 scroll.isScrollEnabled = false
             }
             resign = NotificationCenter.default.addObserver(forName: UIApplication.willResignActiveNotification,
-                                                            object: nil, queue: .main) { [weak self] _ in self?.stop() }
+                                                            object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.stop() }
+            }
             PageGesture.hold()
             holding = true
             feedback.prepare()
@@ -59,7 +61,9 @@ struct HoldRepeat: UIGestureRecognizerRepresentable {
             }
             let wait = repeatInterval(step: step)
             step += 1
-            let next = Timer(timeInterval: wait, repeats: false) { [weak self] _ in self?.fire() }
+            let next = Timer(timeInterval: wait, repeats: false) { [weak self] _ in
+                MainActor.assumeIsolated { self?.fire() }
+            }
             // Common mode: keeps firing while UIKit is tracking touches.
             RunLoop.main.add(next, forMode: .common)
             timer = next
