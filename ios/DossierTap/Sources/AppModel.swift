@@ -577,8 +577,14 @@ final class AppModel: ObservableObject {
         guard revised != text else { return }
         apply(revised)
         guard let origin = undoOrigin, origin.original.date == todayDate, revised == origin.staged else { return }
+        // Everything was undone: the workout is provisional again, keeping the order chosen while logging.
+        let keptOrder = prefs.workoutOrderDate == sessionID ? prefs.workoutOrder : []
+        let keptPins = prefs.pinnedKeys
         opening = origin.original
         undoOrigin = nil
+        stagedOrder = keptOrder
+        stagedPins = keptPins
+        cachedSteps = nil
         setPrefs {
             $0.finished = origin.finished
             $0.workoutOrder = origin.order
@@ -623,6 +629,54 @@ final class AppModel: ObservableObject {
     func startSession(_ day: String) {
         enter(DossierCore.startSession(opening?.text ?? text, day, now, effort: effort, apartment: apartment),
               newSession: true)
+    }
+
+    /// The Workout tab was left for another tab. With nothing logged (or everything undone) the workout quietly ends,
+    /// so Today looks as if it was never started, but what was changed stays: the order and the weight and reps on
+    /// screen become today's plan, which the next Start uses.
+    func leftWorkoutTab() {
+        guard let original = opening, original.newSession, today.started, !workoutFinished else { return }
+        let plan = provisionalPlan()
+        leaveWorkout()
+        if let plan {
+            try? PlanStore.shared.set(plan)
+            selectDay(nil)
+            refreshAll()
+        }
+    }
+
+    /// Today's workout as it stands on screen, as a plan, when it differs from what Start would have given.
+    private func provisionalPlan() -> PlannedWorkout? {
+        guard let day = today.day else { return nil }
+        let steps = workoutSteps
+        guard !steps.isEmpty else { return nil }
+        // An exercise was dragged: the order is a change worth keeping.
+        var changed = !stagedPins.isEmpty
+        let exercises = steps.map { step -> PlannedExercise in
+            let name = step.name
+            if cardioSpec(name) != nil { return PlannedExercise(name: name, sets: plannedSets(name) ?? []) }
+            var sets = plannedSets(name)
+                ?? predictedSets(doc, settings, name, now, effort: todayEffort, apartment: apartment, units: prefs.logUnit)
+                ?? []
+            if sets.isEmpty {
+                let one = prefill(doc, settings, name, today: [], now, effort: todayEffort, apartment: apartment,
+                                  units: prefs.logUnit)
+                sets = Array(repeating: one, count: max(1, targetCount(name)))
+            }
+            // The weight and reps changed on screen for the exercise showing: its sets that matched the suggestion
+            // take the new values.
+            if let current, key(current) == key(name) {
+                let working = warmupMode ? (workingDraft ?? draft) : draft
+                if let suggested, working.weight != suggested.weight || working.reps != suggested.reps {
+                    changed = true
+                    sets = sets.enumerated().map { i, set in
+                        i == 0 || (set.weight == suggested.weight && set.reps == suggested.reps) ? working : set
+                    }
+                }
+            }
+            return PlannedExercise(name: name, sets: sets)
+        }
+        return changed ? PlannedWorkout(date: todayDate, dayName: day, exercises: exercises) : nil
     }
 
     /// Back to Home. A session with nothing logged yet is discarded; a logged one waits.

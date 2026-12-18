@@ -355,6 +355,17 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         guard active != (workoutPage != nil) else { pendingWorkout = nil; return }
         // Never change the page list under an interactive or settling transition: indexes would shift mid-swipe.
         guard transition == nil, !settling else { pendingWorkout = active; return }
+        // Nor under a tapped tab's slide: apply it once the slide lands.
+        if let running = transitionCoordinator {
+            pendingWorkout = active
+            _ = running.animate(alongsideTransition: nil) { [weak self] _ in
+                DispatchQueue.main.async {
+                    guard let self, let pending = self.pendingWorkout else { return }
+                    self.setWorkout(pending)
+                }
+            }
+            return
+        }
         pendingWorkout = nil
         let selected = selectedViewController
         if active {
