@@ -13,8 +13,9 @@ Bundle id `com.henrydossantos.dossier.tap`, app group `group.com.henrydossantos.
 
 ## Current phase
 
-Phase 2 (navigation, scrolling, gesture conflicts) of the "Remaining Implementation Phases 2-5" prompt is done in
-source. **Phases 3, 4 and 5 are not started on this branch** (the owner asked for Phase 2 only in this session).
+Phases 2 (navigation, scrolling, gestures) and 3 (direct plan editing, warm-up edit/delete) of the "Remaining
+Implementation Phases 2-5" prompt are done in source. Phase 4 (hold-to-repeat, hold-and-drag numbers) is next.
+**Phase 5 is out of scope for this run** (the owner asked to stop after Phase 4).
 
 Starting point: `codex/dossier-tap-build-10-checkpoint` (80f71d9), the newest branch on GitHub on 2026-12-18.
 No `codex/dossier-tap-refinements` branch, no `CODEX_HANDOFF.md` and no Phase 1 report existed on GitHub. The
@@ -95,6 +96,46 @@ this branch before building and re-check `DossierApp.swift` (most likely conflic
 - Not re-measured (no simulator here). Build 10 baseline to compare: first workout swipe max gap 34 ms, median
   workout movement delay 148 ms, workout tracking p95 18 ms, first Progress-to-Settings max gap 182 ms.
 
+## Phase 3 status
+
+| Item | Status |
+|---|---|
+| 3.1 Tap a planned exercise to edit it | Done in source; needs device check |
+| 3.2 Edit a completed warm-up | Done in source; core logic tested |
+| 3.3 Swipe left to delete a warm-up, Undo | Done in source; core logic tested |
+| 3.4 Warm-up gesture arbitration | Done in source; needs device check |
+| 3.5 Existing warm-up sheet kept | Same sheet, same look; edit mode only changes title/button and hides the timer |
+| 3.6 Regression tests | Core tests pass; `tools/SwipeQA/QA/Phase3.swift` written, not run |
+
+### 3.1 Direct plan editing
+
+- `PlanTarget.focus` / `DayEditorTarget.focus`: an exercise name. `DayEditor` expands the row whose key matches
+  (case/spacing-insensitive) and its existing `onChange(of: expanded)` scrolls it into view. No new editor.
+- Today: plan card rows and heading are buttons (`HomeView.planCard`, `editPlan(_:focus:)`). The "Train today"
+  sheet's copy of the card is not tappable (`editable: false`), since a full-screen cover can't open from a sheet.
+- History: planned/suggested day rows open the editor on that exercise; the day title opens the whole plan.
+  The Plan day / Edit plan buttons stay. Logged workouts are untouched (they still expand to edit sets).
+- Save/Cancel/discard, drafts, units and rep ranges are the editor's existing behaviour.
+
+### 3.2-3.4 Warm-ups
+
+- Core (`Workout.swift`): `editWarmup(text, entry:, name, index, set, settings)` replaces one warm-up in place;
+  `insertWarmup(..., at:)` puts one back (Undo), writing a new warm-up line if none is left. Identity is the
+  warm-up's position among today's warm-ups of that exercise, so identical warm-ups are told apart.
+- Model (`AppModel`): `editWarmup(_:of:to:)` (never touches rest, draft or current exercise),
+  `deleteWarmup(_:of:)` (stops a rest only if it belongs to that warm-up, shifts a later warm-up's rest index),
+  `restoreWarmup(_:of:at:)` (shifts the rest index back).
+- UI (`WorkoutView`): `warmupSheet: WarmupEditor?` (`.new` / `.edit(name, index, set)`) drives the same
+  `WarmupSheet`. Edit mode: "Edit warm-up", "Save changes", close = "Close without saving", the timer control is
+  hidden so the timer setting can't change by opening a warm-up. The delete confirm card was removed in favour of
+  swipe + Undo; a context menu offers Edit / Delete.
+- `SwipeToDelete.swift`: `RowSwipePan` decides within 6 pt (sideways and leftward begins, anything else fails, so
+  the scroll view keeps vertical drags); the row `.reservesHorizontalDrag()` so the tab pager never moves while
+  revealing Delete. Reveal 88 pt; past 55% width or a fast flick deletes; swiping back or tapping closes; one row
+  open at a time (`openWarmup`). A completed swipe cancels the row's tap, so the editor never opens after a swipe.
+- Undo row ("Warm-up deleted · Undo") shows for 6 s under the warm-ups, also when the last one was deleted.
+- Not done: a warm-up's own rest is not restarted on Undo (deliberate: Undo never starts a timer).
+
 ## Relevant files
 
 - `ios/DossierTap/Sources/DossierApp.swift`: RootView, `PhonePages`, `PhoneTabs`, `PageDrag`, `PageGesture`,
@@ -104,12 +145,14 @@ this branch before building and re-check `DossierApp.swift` (most likely conflic
 - `ios/DossierTap/Sources/AppModel.swift`: `inWorkout`, `sessionActive`, `atHome`, `enter`, `leaveWorkout`, `finish`.
 - `ios/DossierTap/Sources/WorkoutView.swift` (name header, Home button), `HomeView.swift` (`WorkoutList`, names).
 - `ios/DossierCore/Sources/DossierCore/Paging.swift` + `Tests/DossierCoreTests/PagingTests.swift`.
-- `tools/SwipeQA/QA/Phase2.swift`: Phase 2 UI regression tests (synthetic data only).
+- `ios/DossierTap/Sources/SwipeToDelete.swift`, `DayEditor.swift`, `HistoryScreen.swift`.
+- `tools/SwipeQA/QA/Phase2.swift`, `Phase3.swift`: UI regression tests (synthetic data only). `trace.py` now
+  honours a `relaunch` launch argument that reads the saved (synthetic) log instead of regenerating it.
 
 ## Test results (Linux, Docker swift:6.1-noble, 2026-12-18)
 
-- DossierCore + DossierStore: 385 tests, 362 passed, 23 skipped (private fixture absent), 0 failures.
-  Build 10 baseline was 370 (347 + 23); the 15 new tests are `PagingTests`.
+- DossierCore + DossierStore after Phase 3: 391 tests, 368 passed, 23 skipped (private fixture absent),
+  0 failures. Build 10 baseline was 370 (347 + 23); new: 15 `PagingTests`, 6 warm-up tests in `EditTests`.
 - `swiftc -parse` passes on every changed app source, on `Phase2.swift`, and on `DossierApp.swift` after
   `trace.py` instrumentation. SwiftUI/UIKit cannot type-check on Linux: **the app has not been compiled.**
 
@@ -144,6 +187,5 @@ Branch `claude/project-thread-981afb`, verified with `git ls-remote` after each 
 ## Exact next task
 
 1. On a Mac, build and run the verification list above; fix compile errors first.
-2. Then start Phase 3 (direct plan editing, editable and swipe-to-delete warm-ups) from this branch.
-   Notes from Phase 2: reuse `HoldToDrag` for numeric hold-and-drag (4.2) and move the cardio scrubber onto it;
-   warm-up swipe-to-delete must reserve its row with `.reservesHorizontalDrag()` so the tab pager yields.
+2. Continue at Phase 4 (see the Phase 4 section once written). Reuse `HoldToDrag` for numeric hold-and-drag
+   and move the cardio scrubber onto it.

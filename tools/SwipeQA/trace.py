@@ -1,9 +1,9 @@
 from pathlib import Path
 import datetime
 p=Path('Sources/AppModel.swift')
-s=p.read_text().replace('let text = ((try?', 'let _ = ((try?')
+s=p.read_text().replace('let text = ((try?', 'let savedText = ((try?')
 log=''.join((datetime.date(2026,12,16)-datetime.timedelta(days=i)).strftime('%m/%d/%y')+'\nPush\nBench Press-180-5/170-6/\nSquat-200-5/\nLeg Press-210-6/\n\n' for i in reversed(range(180)))
-p.write_text(s.replace('var prefs = Prefs()', 'let text = '+repr(log).replace("'",'"')+'\n        var prefs = Prefs()').replace('self.prefs = prefs','prefs.tutorialSeen=true; self.prefs = prefs',1))
+p.write_text(s.replace('var prefs = Prefs()', 'let text = CommandLine.arguments.contains("relaunch") ? savedText : '+repr(log).replace("'",'"')+'\n        var prefs = Prefs()').replace('self.prefs = prefs','prefs.tutorialSeen=true; self.prefs = prefs',1))
 p=Path('Sources/DossierApp.swift')
 s=p.read_text().replace('RestNotifications.observe(model)','Trace.shared.start(); if CommandLine.arguments.contains("training") && !model.inWorkout {model.start("Push")}; RestNotifications.observe(model)').replace('origin = touch.location','auditMark("down"); origin = touch.location').replace('let dx = pan.location','auditMark("pan"+String(pan.state.rawValue)); let dx = pan.location').replace('controls.frames = $0','auditMark("frames"); controls.frames = $0').replace('        content\n            .offset','        let _ = auditMark("motion")\n        content\n            .offset')
 s=s.replace('startIndex = selectedIndex','Trace.shared.moving = selectedViewController?.view; startIndex = selectedIndex')
