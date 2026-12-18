@@ -13,10 +13,10 @@ Bundle id `com.henrydossantos.dossier.tap`, app group `group.com.henrydossantos.
 
 ## Current phase
 
-Phases 2 (navigation, scrolling, gestures), 3 (direct plan editing, warm-up edit/delete) and 4 (hold-to-repeat,
-hold-and-drag numbers) of the "Remaining Implementation Phases 2-5" prompt are done in source.
-**Phase 5 (final integration, performance runs, build 11, LOCAL_DEPLOYMENT.md) is not started**: the owner asked
-to stop after Phase 4 in this run. Nothing here has been compiled; Phase 5 starts with an Xcode build.
+All phases of the "Remaining Implementation Phases 2-5" prompt that can be done without a Mac are done:
+Phases 2, 3 and 4 in source, and Phase 5's review, test tooling, build 11 and `LOCAL_DEPLOYMENT.md`.
+**Still needed on a Mac:** compile, simulator UI tests, performance traces and the device install. Nothing in
+this branch has been compiled; the cloud has no Xcode.
 
 Starting point: `codex/dossier-tap-build-10-checkpoint` (80f71d9), the newest branch on GitHub on 2026-12-18.
 No `codex/dossier-tap-refinements` branch, no `CODEX_HANDOFF.md` and no Phase 1 report existed on GitHub. The
@@ -194,6 +194,37 @@ this branch before building and re-check `DossierApp.swift` (most likely conflic
 `PageGesture.holds` counts active holds (number drag, row reorder, repeating button); `PageDrag` never begins
 while it is non-zero. VoiceOver keeps the adjustable actions on the tiles and the exercise name.
 
+## Phase 5 status
+
+| Item | Status |
+|---|---|
+| 5.1 Review of the whole diff | Done. Fixed: `leaveWorkout` jumped to Today when a removal happened from History. Coordinators made `@MainActor`, timers hop with `MainActor.assumeIsolated`; no production QA modes (`grep CommandLine Sources` is empty). |
+| 5.2 Feature checklist | Source-level only, below. Device behaviour unverified. |
+| 5.3 Performance | Not measured (no simulator). `tools/SwipeQA/run.sh swipe` produces the traces and `swipe_metrics.py` prints every requested metric; compare with build 10 below. |
+| 5.4 Build and tests | Linux core/store: 403 tests, 380 pass, 23 private-fixture skips, 0 failures. App build, widget build, UI tests, Release config, warnings: not run. |
+| 5.5 Build 11 | `CURRENT_PROJECT_VERSION: "11"` in `project.yml`. Bundle ids, app group, team, storage unchanged. Not deployed. |
+| 5.6 `LOCAL_DEPLOYMENT.md` | Written: backup-first, install-over, compare, report. |
+
+Build 10 numbers to beat: first workout swipe max gap 34 ms, median workout movement delay 148 ms, workout tracking
+p95 18 ms, first Progress-to-Settings max gap 182 ms. No Phase 1 measurements were available.
+
+### 5.2 checklist (source review; "device" = needs a device or simulator check)
+
+- Performance: settle curve changed (device); no new first-visit work (source); Progress cold hitch untouched
+  (device, open item from build 10).
+- Navigation: Today/Workout tabs, native bar, swipe Today<->Workout, state kept across tabs, name gestures limited,
+  keyboard hides the bar, repeat-tap scroll-to-top (Workout added), deep links (`workout` added), safe area via
+  hosting controllers (all source; device for feel).
+- Scrolling: exercise, numeric and warm-up cards scroll (UIKit holds and a 6 pt row swipe decision); reorder by
+  still hold; no selection after reorder (source; device).
+- Planning: tap a planned exercise opens and expands it; Save/Cancel unchanged; plans untouched otherwise.
+- Warm-ups: sheet unchanged for new warm-ups; edit, swipe delete, full swipe, Undo, identical warm-ups, no timer
+  restart on edit, persistence through the normal log save (core tests + source).
+- Numbers: hold-to-repeat, hold-and-drag, cancellation, increments and units (core tests + source).
+- Existing features: powerlifter mode, unit overrides, ordering, history, calendar, charts, Live Activities, rest
+  notifications, preference decoding: not touched by this branch except `inWorkout` callers (reviewed).
+  iPad: unchanged path (`AppRoute.usesWorkoutTab` false).
+
 ## Relevant files
 
 - `ios/DossierTap/Sources/DossierApp.swift`: RootView, `PhonePages`, `PhoneTabs`, `PageDrag`, `PageGesture`,
@@ -251,7 +282,8 @@ Branch `claude/project-thread-981afb`, verified with `git ls-remote` after each 
 
 ## Exact next task
 
-1. On a Mac, build and run the verification list above; fix compile errors first.
-2. Then Phase 5 of the original prompt (integration review, performance runs against build 10, build 11,
-   LOCAL_DEPLOYMENT.md). Tune by feel on device: `repeatInterval`, `dragStep` points per step (14), and the page
-   settle clamp (0.2-0.42 s) are the knobs.
+1. On Henry's Mac, follow `LOCAL_DEPLOYMENT.md` steps 1-2: build, fix compile errors, run
+   `tools/SwipeQA/run.sh all` on a disposable simulator, and record metrics against build 10.
+2. Fix what the UI tests and a hands-on pass find. Tuning knobs: `repeatInterval`, `dragStep` (14 pt per step),
+   the page settle clamp (0.2-0.42 s), `SwipeToDelete` thresholds (88 pt reveal, 55% delete).
+3. Only then, with Henry present and his workout finished, steps 3-10 of `LOCAL_DEPLOYMENT.md`.
