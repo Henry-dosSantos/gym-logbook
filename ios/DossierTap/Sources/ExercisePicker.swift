@@ -9,6 +9,8 @@ import SwiftUI
 struct ExercisePicker: View {
     /// When set (planning a day on the calendar), a pick goes here instead of onto the workout screen.
     var onPick: ((String) -> Void)? = nil
+    var inline = false
+    var excludedKeys: Set<String> = []
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @State private var search = ""
@@ -58,7 +60,7 @@ struct ExercisePicker: View {
         let name = cleanExerciseName(search)
         guard !name.isEmpty else { return nil }
         let k = model.key(name)
-        let known = yourNames + exerciseCatalogue
+        let known = yourNames + exerciseCatalogue + cardioCatalogue
         return known.contains(where: { model.key($0) == k }) ? nil : name
     }
 
@@ -69,6 +71,36 @@ struct ExercisePicker: View {
     }
 
     var body: some View {
+        if inline {
+            inlinePicker.onAppear { searching = true }
+        } else {
+            fullPicker
+        }
+    }
+
+    private var inlinePicker: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            searchField
+            ForEach(Array(inlineMatches.prefix(12)), id: \.self) { name in
+                row(name, icon: "plus")
+            }
+        }
+    }
+
+    private var inlineMatches: [String] {
+        var seen = excludedKeys
+        return (suggested + atApartment + rest + catalogue).filter { name in
+            cardioSpec(name) == nil && seen.insert(model.key(name)).inserted
+        }
+    }
+
+    private var canAddTypedName: Bool {
+        let name = cleanExerciseName(search)
+        guard !name.isEmpty else { return false }
+        return !inline || (cardioSpec(name) == nil && !excludedKeys.contains(model.key(name)))
+    }
+
+    private var fullPicker: some View {
         VStack(spacing: 0) {
             header
             ScrollView {
@@ -167,7 +199,7 @@ struct ExercisePicker: View {
                 Image(systemName: "plus")
                     .fontWeight(.bold)
                     .accessibilityHidden(true)
-                TextField("Search or add", text: $search)
+                TextField(inline ? "Search exercises" : "Search or add", text: $search)
                     .focused($searching)
                     .textInputAutocapitalization(.sentences)
                     .autocorrectionDisabled()
@@ -190,19 +222,18 @@ struct ExercisePicker: View {
             .background(Theme.tile, in: Theme.squircleSmall)
 
             // Only there once there is a name to add, so it never shows greyed out.
-            if !cleanExerciseName(search).isEmpty {
+            if canAddTypedName {
                 Button("Add", action: add)
                     .buttonStyle(PrimaryButtonStyle(fullWidth: false))
                     .accessibilityLabel(newName.map { "Add \($0)" } ?? "Add exercise")
                     .transition(.scale.combined(with: .opacity))
             }
         }
-        .animation(Theme.snappy, value: cleanExerciseName(search).isEmpty)
+        .animation(Theme.snappy, value: canAddTypedName)
     }
 
     private func add() {
-        let name = cleanExerciseName(search)
-        if !name.isEmpty { choose(name) }
+        if canAddTypedName { choose(cleanExerciseName(search)) }
     }
 
     /// Return on the keyboard: the top match in the list on screen when there is one ("ben" picks Bench Press),
@@ -218,7 +249,8 @@ struct ExercisePicker: View {
 
     /// The first row of the list on screen for the typed text.
     private var topMatch: String? {
-        let mine = suggested + atApartment + rest
+        if inline { return inlineMatches.first }
+        let mine = suggested + atApartment + rest + (query.isEmpty ? [] : cardioCatalogue.filter(matches))
         switch tab {
         case .yours: return mine.first ?? catalogue.first
         case .catalogue: return catalogue.first ?? mine.first
@@ -269,7 +301,12 @@ struct ExercisePicker: View {
 
     @ViewBuilder
     private var yours: some View {
-        if suggested.isEmpty && atApartment.isEmpty && rest.isEmpty {
+        let bouts = query.isEmpty ? [] : cardioCatalogue.filter(matches)
+        if !bouts.isEmpty {
+            Text("Cardio").font(.headline)
+            ForEach(bouts, id: \.self) { name in row(name, icon: nil) }
+        }
+        if suggested.isEmpty && atApartment.isEmpty && rest.isEmpty && bouts.isEmpty {
             if newName == nil {
                 Text(query.isEmpty ? "No exercises yet. Type a name above and tap Add."
                                    : "None of yours match. Tap Add to make it.")
@@ -382,9 +419,13 @@ struct ExercisePicker: View {
     private func choose(_ name: String) {
         let pick = model.canonicalName(name)
         guard !pick.isEmpty else { return }
-        if cardioSpec(pick) != nil {
-            if onPick == nil { withAnimation(Theme.spring) { model.select(pick) } }
-        } else if let onPick {
+        if inline {
+            guard cardioSpec(pick) == nil, !excludedKeys.contains(model.key(pick)) else { return }
+            onPick?(pick)
+            search = ""
+            return
+        }
+        if let onPick {
             onPick(pick)
         } else {
             withAnimation(Theme.spring) { model.select(pick) }

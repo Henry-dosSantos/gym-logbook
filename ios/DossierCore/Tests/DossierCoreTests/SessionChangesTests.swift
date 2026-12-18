@@ -1,0 +1,76 @@
+import XCTest
+@testable import DossierCore
+
+final class SessionChangesTests: XCTestCase {
+    func testCompletionAndManualPlacement() {
+        let plan = ["rdl", "press", "curl"]
+        func order(_ saved: [String], _ previous: [String], _ done: Set<String>, auto: Bool = true) -> SessionOrder {
+            SessionOrder(saved: saved, available: plan, previous: previous, done: done, automatic: auto)
+        }
+        let result = order(plan, ["rdl"], ["rdl", "curl"])
+        XCTAssertEqual(result.keys, ["rdl", "curl", "press"])
+        XCTAssertEqual(result.completed, ["rdl", "curl"])
+        XCTAssertEqual(order(plan, result.completed, Set(result.completed)).keys, plan)
+        XCTAssertEqual(order(plan, [], ["curl"], auto: false).keys, plan)
+        let undone = order(result.keys, result.completed, ["curl"])
+        XCTAssertEqual(undone.completed, ["curl"])
+        XCTAssertEqual(order(undone.keys, undone.completed, ["rdl", "curl"]).keys, ["curl", "rdl", "press"])
+        XCTAssertEqual(order(["gone", "press", "press"], [], []).keys, ["press", "rdl", "curl"])
+    }
+
+    func testUnits() {
+        func unit(_ name: String, _ overrides: [String: String] = [:], power: Bool = true) -> String {
+            exerciseUnit(name, aliases: [["BP", "Bench Press"]], overrides: overrides, powerlifter: power, general: "lb")
+        }
+        for name in ["Squat", "BP", "Bench Press", "Deadlift", "Front Squat", "Sumo Deadlift",
+                     "Romanian Deadlift", "Overhead Press", "Barbell Row"] {
+            XCTAssertEqual(unit(name), "kg")
+        }
+        for name in ["Press", "Dumbbell Bench Press", "Machine Squat", "Curl", "Henry's row"] {
+            XCTAssertEqual(unit(name), "lb")
+        }
+        XCTAssertEqual(unit("Bench press", ["bp": "lb"]), "lb")
+        XCTAssertEqual(unit("BP", ["bench press": "lb"]), "lb")
+        XCTAssertEqual(unit("Curl", ["curl": "kg"], power: false), "kg")
+        let scale = WeightScale(from: "lb", to: "kg")
+        XCTAssertEqual(scale.shown(180), 81.65)
+        for load in [Weight.number(180), .max, nil] {
+            let set = SetInput(weight: load, pair: true, reps: 6)
+            XCTAssertEqual(scale.edit(scale.set(set), original: set), set)
+        }
+    }
+
+    func testRest() {
+        XCTAssertEqual(WarmupRest.initial, 60)
+        XCTAssertEqual(WarmupRest.parse("1:15"), 75)
+        XCTAssertEqual(WarmupRest.parse("Off"), 0)
+        XCTAssertEqual(WarmupRest.parse("90"), 90)
+        XCTAssertNil(WarmupRest.parse("1:60"))
+        XCTAssertNil(WarmupRest.parse(""))
+        let warm = RestSource.warmup("bench", 0)
+        XCTAssertNil(warm.duration(enabled: false, working: 90, warmup: 75))
+        XCTAssertNil(warm.duration(enabled: true, working: 90, warmup: 0))
+        XCTAssertEqual(warm.duration(enabled: true, working: 90, warmup: 75), 75)
+        XCTAssertEqual(RestSource.working.duration(enabled: true, working: 90, warmup: 75), 90)
+    }
+
+    func testEverySession() {
+        var settings = defaultSettings
+        settings.aliases = [["Bench Press", "BP"]]
+        var log = ""
+        for i in 0..<180 {
+            log += "\(i / 25 + 1)/\(i % 25 + 1)/26\nPush\nBP-180-5/\n\n"
+        }
+        log += "8/5/26 #2\nPush\nBench Press (warm-up)-500-5/\n"
+        let doc = parseDoc(log)
+        let now = local(2026, 8, 5, 18)
+        let rows = exerciseHistory(doc, settings, "bench press", now)
+        XCTAssertEqual(rows.count, 181)
+        XCTAssertEqual(rows.map(\.entryIndex), Array((0...180).reversed()))
+        XCTAssertTrue(rows.last?.dayLabel.contains("2026") == true)
+        XCTAssertEqual(rows.first?.warmups.count, 1)
+        XCTAssertEqual(rows.first?.sets.count, 0)
+        XCTAssertEqual(progressPoints(doc, settings, "bench press", now).count, 180)
+        XCTAssertEqual(todayState(doc, settings, now).setCount, 0)
+    }
+}

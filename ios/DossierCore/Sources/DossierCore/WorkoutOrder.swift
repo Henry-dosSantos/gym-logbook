@@ -85,3 +85,53 @@ public func swipeWorkout(
     let next = forward ? min(index + 1, order.count - 1) : max(index - 1, 0)
     return (order, next)
 }
+
+/// Keys are canonical. A manual move changes only the order, never the completion ledger.
+public struct SessionOrder: Equatable, Sendable {
+    public var keys: [String]
+    public var completed: [String]
+
+    public init(saved: [String], available: [String], previous: [String], done: Set<String>, automatic: Bool) {
+        let valid = Set(available)
+        var seen = Set<String>()
+        keys = (saved + available).filter { valid.contains($0) && seen.insert($0).inserted }
+        seen.removeAll()
+        completed = previous.filter { valid.contains($0) && done.contains($0) && seen.insert($0).inserted }
+        for key in available where done.contains(key) && seen.insert(key).inserted {
+            if automatic {
+                keys.removeAll { $0 == key }
+                let prior = Set(completed)
+                let destination = keys.lastIndex(where: { prior.contains($0) }).map { $0 + 1 } ?? 0
+                keys.insert(key, at: destination)
+            }
+            completed.append(key)
+        }
+    }
+}
+
+public enum RestSource: Equatable, Sendable {
+    case working
+    case warmup(String, Int)
+
+    public func duration(enabled: Bool, working: Int, warmup: Int) -> Int? {
+        guard enabled else { return nil }
+        let seconds = self == .working ? working : warmup
+        return seconds > 0 ? seconds : nil
+    }
+}
+
+public enum WarmupRest {
+    public static let initial = 60
+
+    public static func parse(_ input: String) -> Int? {
+        let text = input.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if text == "off" { return 0 }
+        let parts = text.split(separator: ":", omittingEmptySubsequences: false)
+        guard parts.allSatisfy({ !$0.isEmpty && $0.allSatisfy(\.isNumber) }),
+              let first = Int(parts[0]) else { return nil }
+        if parts.count == 1 { return text.count <= 4 && first <= 5999 ? first : nil }
+        guard parts.count == 2, parts[0].count <= 2, parts[1].count == 2,
+              let seconds = Int(parts[1]), seconds < 60 else { return nil }
+        return 60 * first + seconds
+    }
+}

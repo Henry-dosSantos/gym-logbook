@@ -3,7 +3,46 @@ import XCTest
 @testable import DossierCore
 
 final class ProgressOrganizeTests: XCTestCase {
+    func testCustomProgressMembershipAndResetsPreservePins() throws {
+        let press = ExerciseProgress(key: "bench", name: "Bench Press", latest: nil, spark: [])
+        let curl = ExerciseProgress(key: "curl", name: "Hammer Curl", latest: nil, spark: [])
+        var layout = ProgressOrganization()
+        layout.togglePin(press.key)
+        layout.assign(["Chest", "Shoulders", "Arms"], to: press)
+        layout.assign(["Shoulders"], to: curl)
+        let decoded = try JSONDecoder().decode(ProgressOrganization.self, from: JSONEncoder().encode(layout))
+        XCTAssertEqual(decoded, layout)
+        layout.reset("Shoulders", in: [press, curl])
+        XCTAssertEqual(layout.groups(for: press), ["Chest", "Arms"])
+        XCTAssertEqual(layout.groups(for: curl), ["Arms"])
+        layout.assign([], to: press)
+        XCTAssertEqual(layout.groups(for: press), ["Chest"])
+        layout.assign(["Back"], to: curl)
+        layout.reset(nil, in: [press, curl])
+        XCTAssertEqual(layout.groups(for: curl), ["Arms"])
+        XCTAssertEqual(layout.pins, ["bench"])
+        layout.togglePin("bench")
+        XCTAssertTrue(layout.pins.isEmpty)
+    }
+
     // MARK: Periods
+
+    func testContinuousPeriodScalePreservesStopsAndIntermediateDates() {
+        let now = local(2026, 12, 16, 12)
+        let first = local(2022, 2, 3, 12)
+        let scale = PeriodScale(now: now, first: first)
+        for stop in scale.stops {
+            XCTAssertEqual(scale.start(at: stop.position), periodStart(stop.period, now: now, first: first))
+        }
+        for (left, right) in zip(scale.stops, scale.stops.dropFirst()) {
+            let middle = scale.start(at: (left.position + right.position) / 2)
+            XCTAssertGreaterThan(middle, scale.start(at: right.position))
+            XCTAssertLessThan(middle, scale.start(at: left.position))
+        }
+        XCTAssertEqual(scale.start(at: -1), scale.start(at: 0))
+        XCTAssertEqual(scale.start(at: 2), first)
+        XCTAssertEqual(PeriodScale(now: now, first: nil).start(at: 1), now)
+    }
 
     func testStopsInOrderWithYTDBetween9MAnd1YInMidDecember() {
         let stops = periodStops(now: local(2026, 12, 14))
@@ -37,7 +76,9 @@ final class ProgressOrganizeTests: XCTestCase {
     func testBodyParts() {
         let cases: [(String, BodyPart)] = [
             ("WP weighted pull ups", .back), ("Wide weighted pull ups", .back), ("Bench", .chest),
-            ("Incline DB", .chest), ("Leg curls", .legs), ("Seated calf raises", .legs), ("Hammer curl", .biceps),
+            ("Incline DB", .chest), ("Incline Dumbbell Press", .chest), ("Incline DB press", .chest),
+            ("Incline DB row", .back), ("Incline Dumbbell Curl", .biceps),
+            ("Leg curls", .legs), ("Seated calf raises", .legs), ("Hammer curl", .biceps),
             ("Tricep pushdowns", .triceps), ("Close grip bench press", .triceps), ("Db lat raises", .shoulders),
             ("Rear delt fly", .shoulders), ("Romanian deadlift", .legs), ("Deadlift", .back),
             ("Hanging leg raises", .core), ("Lat pulldown", .back), ("Squat", .legs), ("Face pulls", .shoulders),

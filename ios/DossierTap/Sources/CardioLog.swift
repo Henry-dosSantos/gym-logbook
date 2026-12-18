@@ -6,6 +6,7 @@ import SwiftUI
 struct CardioForm: View {
     let units: String
     var picksType: Bool
+    let logged: Bool
     let onLog: (CardioEntry) -> Void
     @Environment(\.dismiss) private var dismiss
 
@@ -14,6 +15,12 @@ struct CardioForm: View {
     @State private var minutes: Double
     @State private var incline: Double
     @State private var speed: Double
+    @State private var speedMode: String
+    @State private var dragAxis: Axis?
+    @State private var stepsDragged = 0
+    @State private var scrubField: Field?
+    @State private var displacement: CGFloat = 0
+    @GestureState private var scrubbing = false
     @State private var distance: Double
     @State private var pace: Int
     @State private var resistance: Int
@@ -27,16 +34,18 @@ struct CardioForm: View {
         var id: String { rawValue }
     }
 
-    init(name: String, units: String, picksType: Bool, onLog: @escaping (CardioEntry) -> Void) {
+    init(name: String, units: String, picksType: Bool, logged: Bool = false, onLog: @escaping (CardioEntry) -> Void) {
         let spec = cardioSpec(name) ?? (.walk, .indoor)
         self.units = units
         self.picksType = picksType
+        self.logged = logged
         self.onLog = onLog
         _activity = State(initialValue: spec.activity)
         _place = State(initialValue: spec.place)
         _minutes = State(initialValue: 20)
         _incline = State(initialValue: spec.place == .indoor && (spec.activity == .walk || spec.activity == .jog) ? 1 : 0)
-        _speed = State(initialValue: 3)
+        _speedMode = State(initialValue: UserDefaults.standard.string(forKey: "cardio.speedMode") ?? (units == "kg" ? "km/h" : "mph"))
+        _speed = State(initialValue: units == "kg" ? 3 / 1.609344 : 3)
         _distance = State(initialValue: 0)
         _pace = State(initialValue: 120)
         _resistance = State(initialValue: 5)
@@ -51,7 +60,10 @@ struct CardioForm: View {
         _touched = State(initialValue: start)
     }
 
-    private var speedUnit: String { units == "kg" ? "km/h" : "mph" }
+    // Keep one speed in miles per hour while switching display modes.
+    private var shownSpeed: Double { speedMode == "km/h" ? speed * 1.609344 : speed }
+    private var mileSeconds: Int { Int((3600 / max(speed, 0.1)).rounded()) }
+    private var speedUnit: String { speedMode == "min/mi" ? "mph" : speedMode }
     private var distanceUnit: String { units == "kg" ? "km" : "mi" }
 
     var body: some View {
@@ -63,10 +75,24 @@ struct CardioForm: View {
                 typeRow
                 placeRow
             }
-            ForEach(shown) { field in
-                tile(field)
+            if shown.contains(.speed) {
+                ChoiceBar(options: [("mph", "mph"), ("km/h", "km/h"), ("min/mi", "min/mi")],
+                          selection: $speedMode)
+                    .onChange(of: speedMode) { _, mode in
+                        UserDefaults.standard.set(mode, forKey: "cardio.speedMode")
+                        if mode == "min/mi" && speed == 0 { speed = 3 }
+                    }
             }
-            Button("Log") { onLog(entry) }
+            if picksType {
+                ScrollView {
+                    VStack(spacing: Theme.group) { ForEach(shown) { field in tile(field) } }
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .scrollDisabled(scrubbing)
+            } else {
+                ForEach(shown) { field in tile(field) }
+            }
+            Button(logged ? "Log another" : "Log") { onLog(entry) }
                 .buttonStyle(.primary)
                 .disabled(minutes < 1)
             if picksType {
@@ -129,25 +155,70 @@ struct CardioForm: View {
 
     private func tile(_ field: Field) -> some View {
         let optional = !touched.contains(field) && isOptional(field)
-        return VStack(spacing: 6) {
-            Text(label(field))
-                .font(.footnote.weight(.bold))
-                .textCase(.uppercase)
-                .foregroundStyle(Theme.mid)
-            Text(optional ? "–" : valueText(field))
-                .font(Theme.number(44))
-                .monospacedDigit()
-                .frame(maxWidth: .infinity, minHeight: 56)
-                .contentShape(Rectangle())
-                .onTapGesture { if field == .minutes || field == .pace { typing = field } }
-            HStack(spacing: 12) {
-                stepButton("minus") { change(field, by: -1) }
-                stepButton("plus") { change(field, by: 1) }
+        let adjustable = field == .minutes || field == .speed || field == .incline
+        return HStack(spacing: 8) {
+            stepButton("minus") { change(field, by: -1) }
+                .background(Theme.text.opacity(0.08), in: Circle())
+            VStack(spacing: 1) {
+                Text(label(field))
+                    .font(.footnote.weight(.bold))
+                    .textCase(.uppercase)
+                Text(optional ? "–" : valueText(field))
+                    .font(Theme.number(40))
+                    .monospacedDigit()
+                    .lineLimit(1).minimumScaleFactor(0.55)
+                    .frame(maxWidth: .infinity, minHeight: 48)
+                    .contentShape(Rectangle())
+                    .onTapGesture { if field == .minutes || field == .pace { typing = field } }
+            }
+            stepButton("plus") { change(field, by: 1) }
+                .background(Theme.text.opacity(0.08), in: Circle())
+            if adjustable {
+                CardioRail(active: scrubField == field, displacement: scrubField == field ? displacement : 0)
+                    .padding(.leading, 6)
+                    .accessibilityHidden(true)
             }
         }
-        .padding(12)
-        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 9)
+        .frame(maxWidth: .infinity, minHeight: 98)
         .background(Theme.tile, in: Theme.squircle)
+        .contentShape(Rectangle())
+        .simultaneousGesture(LongPressGesture(minimumDuration: 0.22, maximumDistance: 14)
+            .sequenced(before: DragGesture(minimumDistance: 0))
+            .updating($scrubbing) { phase, state, _ in
+                if case .second(true, _) = phase { state = true }
+            }
+            .onChanged { phase in
+                guard case .second(true, let drag) = phase else { return }
+                if scrubField != field { scrubField = field }
+                guard let drag else { return }
+                let t = drag.translation
+                // Lock on the first step. A diagonal drift must not reverse all prior ticks.
+                guard max(abs(t.width), abs(t.height)) >= 12 || dragAxis != nil else { return }
+                let axis = dragAxis ?? (abs(t.width) > abs(t.height) ? .horizontal : .vertical)
+                dragAxis = axis
+                let offset = axis == .horizontal ? t.width : -t.height
+                displacement = offset
+                let ticks = Int(offset / 12)
+                guard ticks != stepsDragged else { return }
+                let direction = ticks > stepsDragged ? 1.0 : -1.0
+                for _ in 0..<abs(ticks - stepsDragged) {
+                    let prior = valueText(field)
+                    change(field, by: direction)
+                    if prior != valueText(field) { Haptics.row() }
+                }
+                stepsDragged = ticks
+            }
+            .onEnded { _ in endScrub() })
+        .onChange(of: scrubbing) { _, active in if !active { endScrub() } }
+    }
+
+    private func endScrub() {
+        dragAxis = nil
+        scrubField = nil
+        displacement = 0
+        stepsDragged = 0
     }
 
     private func stepButton(_ symbol: String, action: @escaping () -> Void) -> some View {
@@ -175,7 +246,7 @@ struct CardioForm: View {
         switch field {
         case .minutes: return "Minutes"
         case .incline: return "Incline %"
-        case .speed: return speedUnit
+        case .speed: return speedMode
         case .distance: return distanceUnit
         case .pace: return "500 m pace"
         case .resistance: return activity == .stairClimber ? "Level" : "Resistance"
@@ -187,7 +258,7 @@ struct CardioForm: View {
         switch field {
         case .minutes: return jsNumber(minutes)
         case .incline: return jsNumber(incline)
-        case .speed: return jsNumber(speed)
+        case .speed: return speedMode == "min/mi" ? CardioEntry.paceText(mileSeconds) : jsNumber((shownSpeed * 10).rounded() / 10)
         case .distance: return jsNumber(distance)
         case .pace: return CardioEntry.paceText(pace)
         case .resistance: return "\(resistance)"
@@ -200,7 +271,13 @@ struct CardioForm: View {
         switch field {
         case .minutes: minutes = min(300, max(1, minutes + direction))
         case .incline: incline = min(40, max(0, incline + direction * 0.5))
-        case .speed: speed = min(40, max(0, ((speed + direction * 0.1) * 10).rounded() / 10))
+        case .speed:
+            if speedMode == "min/mi" {
+                speed = 3600 / Double(max(90, min(36000, mileSeconds + Int(direction) * 5)))
+            } else {
+                let next = max(0, ((shownSpeed + direction * 0.1) * 10).rounded() / 10)
+                speed = min(40, speedMode == "km/h" ? next / 1.609344 : next)
+            }
         case .distance: distance = min(200, max(0, ((distance + direction * 0.1) * 10).rounded() / 10))
         case .pace: pace = min(600, max(60, pace + Int(direction) * 5))
         case .resistance: resistance = min(30, max(1, resistance + Int(direction)))
@@ -213,8 +290,9 @@ struct CardioForm: View {
         return CardioEntry(
             activity: activity, place: place, minutes: minutes,
             incline: keep(.incline) && shown.contains(.incline) ? incline : nil,
-            speed: keep(.speed) && shown.contains(.speed) ? speed : nil,
-            speedUnit: keep(.speed) && shown.contains(.speed) ? speedUnit : nil,
+            speed: keep(.speed) && shown.contains(.speed) && speedMode != "min/mi" ? (shownSpeed * 10).rounded() / 10 : nil,
+            speedUnit: keep(.speed) && shown.contains(.speed) && speedMode != "min/mi" ? speedUnit : nil,
+            milePaceSeconds: keep(.speed) && shown.contains(.speed) && speedMode == "min/mi" ? mileSeconds : nil,
             distance: keep(.distance) && shown.contains(.distance) && distance > 0 ? distance : nil,
             distanceUnit: keep(.distance) && shown.contains(.distance) && distance > 0 ? distanceUnit : nil,
             paceSeconds: keep(.pace) && shown.contains(.pace) ? pace : nil,
@@ -281,5 +359,30 @@ private struct TypeValueCard: View {
         .background(Theme.background, in: RoundedRectangle(cornerRadius: 36, style: .continuous))
         .padding(.horizontal, 8)
         .padding(.bottom, 8)
+    }
+}
+
+/// Position describes this drag only. The center is the value at touch-down, independent of the machine.
+private struct CardioRail: View {
+    let active: Bool
+    let displacement: CGFloat
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let travel = 33 * tanh(displacement / 56)
+        ZStack {
+            Capsule().fill(Theme.text.opacity(0.2)).frame(width: 3, height: 70)
+            ForEach(-4...4, id: \.self) { tick in
+                Capsule().fill(Theme.text.opacity(tick == 0 ? 0.85 : 0.4))
+                    .frame(width: tick == 0 ? 14 : 8, height: 1.5)
+                    .offset(y: CGFloat(tick) * 8.5)
+            }
+            Capsule().fill(Theme.text).frame(width: 4, height: max(1, abs(travel)))
+                .offset(y: -travel / 2)
+            Circle().fill(Theme.text).frame(width: active ? 20 : 12)
+                .offset(y: -travel)
+        }
+        .frame(width: 24, height: 78)
+        .animation(active || reduceMotion ? nil : .smooth(duration: 0.18), value: active)
     }
 }

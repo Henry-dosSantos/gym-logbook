@@ -133,6 +133,7 @@ final class CSVImportTests: XCTestCase {
 
         1/17/26
         Leg Day
+        Barbell Squat (warm-up)-95-5/
         Barbell Squat-225-5/102.5-5/
 
         """)
@@ -168,6 +169,7 @@ final class CSVImportTests: XCTestCase {
         XCTAssertEqual(csv.log, """
         1/15/26
         Pull Day
+        Cable Lat Pulldown (warm-up)-50-12/
         Cable Lat Pulldown-100-10/110-8/
         Barbell Row-135-8/
         Note: Good session, short rest
@@ -182,7 +184,9 @@ final class CSVImportTests: XCTestCase {
         XCTAssertEqual(exercises(doc.entries[0]).map(\.0), ["Cable Lat Pulldown", "Barbell Row"])
         XCTAssertEqual(exercises(doc.entries[0])[0].1, [SetInput(weight: .number(100), reps: 10),
                                                         SetInput(weight: .number(110), reps: 8)],
-                       "the warm-up set is left out")
+                       "the warm-up set is left out of working sets")
+        XCTAssertEqual(warmups(doc.entries[0], "Cable Lat Pulldown", defaultSettings),
+                       [SetInput(weight: .number(50), reps: 12)])
         XCTAssertEqual(summarize(csv.log, now, calendar: cal).workouts, 2)
     }
 

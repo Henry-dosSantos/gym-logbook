@@ -149,6 +149,16 @@ public func renameExercise(_ text: String, from: String, to: String, _ settings:
     return out
 }
 
+/// Remove a single logged bout, including when two walks have the same duration.
+public func deleteCardio(_ text: String, entry index: Int, bout: Int) -> String {
+    let doc = parseDoc(text)
+    guard doc.entries.indices.contains(index) else { return text }
+    let lines = doc.entries[index].lines.filter { $0.kind == .cardio && $0.cardio != nil }
+    guard lines.indices.contains(bout) else { return text }
+    let line = lines[bout]
+    return splice(text, max(0, line.from - 1), line.to, "")
+}
+
 /// Removes a whole workout: its date line and every line up to the next date line. Returns the text unchanged when
 /// there is no such entry.
 public func deleteWorkout(_ text: String, entry entryIndex: Int) -> String {
@@ -175,7 +185,7 @@ public struct WorkoutDay: Equatable, Sendable {
     public let exercises: [TodayExercise]
 }
 
-/// Every workout with at least one set, oldest first. A date written without a year ("12/2") takes the year of
+/// Every workout with a working set or a cardio entry, oldest first. A date written without a year ("12/2") takes the year of
 /// the workout after it, one less when it falls later in the year than that one (the log runs oldest first); the
 /// last one takes `now`'s year, or the one before if it would be in the future.
 public func workoutDays(_ doc: Doc, _ settings: Settings, _ now: Date, calendar: Calendar = .current) -> [WorkoutDay] {
@@ -190,8 +200,8 @@ public func workoutDays(_ doc: Doc, _ settings: Settings, _ now: Date, calendar:
             year = (entry.month, entry.day) > (later.month, later.day) ? later.year - 1 : later.year
         }
         later = (year, entry.month, entry.day)
-        let exercises = exercisesOf(entry, settings)
-        if exercises.isEmpty { continue }
+        let exercises = exercisesOf(entry, settings, includeWarmups: true)
+        if exercises.isEmpty && cardioEntries(entry).isEmpty { continue }
         out.append(WorkoutDay(entry: entry.index, year: year, month: entry.month, day: entry.day,
                               dayName: entry.dayRaw, exercises: exercises))
     }
@@ -199,7 +209,7 @@ public func workoutDays(_ doc: Doc, _ settings: Settings, _ now: Date, calendar:
 }
 
 /// An entry's exercises in order, lines of the same exercise merged.
-func exercisesOf(_ entry: Entry, _ settings: Settings) -> [TodayExercise] {
+public func exercisesOf(_ entry: Entry, _ settings: Settings, includeWarmups: Bool = false) -> [TodayExercise] {
     var order: [String] = []
     var names: [String: String] = [:]
     var sets: [String: [SetInput]] = [:]
@@ -219,6 +229,17 @@ func exercisesOf(_ entry: Entry, _ settings: Settings) -> [TodayExercise] {
         let own = read?.sets ?? []
         for (i, set) in raw.enumerated() where SetInput(set) != nil {
             setNotes[key, default: []].append(i < own.count ? own[i] : nil)
+        }
+    }
+    if includeWarmups {
+        for line in entry.lines where isWarmupLine(line) {
+            guard let name = line.name else { continue }
+            let key = exerciseKey(name, settings.aliases)
+            if names[key] == nil {
+                order.append(key)
+                names[key] = name
+                sets[key] = []
+            }
         }
     }
     return order.map { key in

@@ -11,6 +11,11 @@ public func isRestDay(_ name: String?) -> Bool {
     return key == "rest" || key == "rest day"
 }
 
+public func isCardioDay(_ name: String?) -> Bool {
+    guard let name, let key = normalizeDay(name).key else { return false }
+    return key == "cardio" || key == "cardio day"
+}
+
 extension PlannedWorkout {
     /// A planned rest day.
     public var isRest: Bool { isRestDay(dayName) }
@@ -357,6 +362,10 @@ public struct ProgressionHint: Equatable, Sendable {
     public let last: SetInput
     public let next: SetInput
     public let range: ClosedRange<Int>
+
+    public func displayed(_ scale: WeightScale) -> ProgressionHint {
+        ProgressionHint(last: scale.set(last), next: scale.set(next), range: range)
+    }
 
     private func weightText(_ s: SetInput) -> String? {
         if case let .number(w)? = s.weight, w > 0 { return jsNumber(w) }

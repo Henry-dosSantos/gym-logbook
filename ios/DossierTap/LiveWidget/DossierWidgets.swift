@@ -37,6 +37,8 @@ extension WidgetSnapshot {
     static var preview: WidgetSnapshot {
         var s = WidgetSnapshot()
         s.day = "Push"
+        let next = Calendar.current.date(byAdding: .day, value: 1, to: .now) ?? .now
+        s.schedule = [Self.dayKey(.now): "Rest", Self.dayKey(next): "Pull"]
         s.items = [.init(name: "Bench Press", detail: "185 lb"), .init(name: "Incline DB Press", detail: "60 lb each"),
                    .init(name: "Cable Fly", detail: "40 lb"), .init(name: "Lateral Raise", detail: "25 lb each"),
                    .init(name: "Triceps Pushdown", detail: "70 lb"), .init(name: "Dips", detail: nil)]
@@ -131,7 +133,7 @@ private struct NextWorkoutView: View {
         let day = s.day ?? "Workout"
         switch s.phase {
         case .next: return "\(day) next"
-        case .inWorkout: return "\(day) \u{00B7} \(sets(s.setsToday))"
+        case .inWorkout: return day
         case .finished: return "\(day) done"
         }
     }
@@ -179,7 +181,7 @@ private struct Header: View {
                 Text(s.items.count == 1 ? "1 exercise" : "\(s.items.count) exercises")
                     .font(.system(.subheadline, design: .rounded, weight: .semibold))
             } else {
-                Text(sets(s.setsToday))
+                Text(s.phase == .inWorkout ? "In progress" : "Completed")
                     .font(.system(.subheadline, design: .rounded, weight: .semibold))
             }
         }
@@ -335,5 +337,83 @@ private struct WeekView: View {
             return "Last: " + last.formatted(.dateTime.weekday(.abbreviated))
         }
         return "No workouts yet"
+    }
+}
+
+// MARK: - Today and tomorrow
+
+struct ScheduleWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "DossierTwoDays", provider: SnapshotProvider()) { entry in
+            ScheduleWidgetView(entry: entry, columns: false)
+                .containerBackground(.black, for: .widget)
+                .widgetURL(URL(string: "dossier://today"))
+        }
+        .configurationDisplayName("Today & Tomorrow")
+        .description("Your workout or rest day today and what’s scheduled tomorrow.")
+        .supportedFamilies([.systemSmall, .systemMedium])
+    }
+}
+
+struct TwoColumnWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "DossierTwoDaysColumns", provider: SnapshotProvider()) { entry in
+            ScheduleWidgetView(entry: entry, columns: true)
+                .containerBackground(.black, for: .widget)
+                .widgetURL(URL(string: "dossier://today"))
+        }
+        .configurationDisplayName("Side by side")
+        .description("Today and tomorrow in two columns.")
+        .supportedFamilies([.systemMedium])
+    }
+}
+
+private struct ScheduleWidgetView: View {
+    let entry: SnapshotEntry
+    let columns: Bool
+    @Environment(\.widgetFamily) private var family
+
+    var body: some View {
+        if let snapshot = entry.snapshot, snapshot.schedule != nil {
+            let small = family == .systemSmall
+            let date = entry.date
+            let next = Calendar.current.date(byAdding: .day, value: 1, to: date) ?? date
+            let today = Text(snapshot.workout(on: date))
+                .font(.system(size: small ? 35 : 40, weight: .bold, design: .rounded))
+                .lineLimit(2).minimumScaleFactor(0.47)
+                .multilineTextAlignment(.leading)
+            let tomorrow = snapshot.workout(on: next)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Today").font(.system(.headline, design: .rounded, weight: .bold))
+                Text(date.formatted(.dateTime.weekday(small ? .abbreviated : .wide)
+                    .month(small ? .abbreviated : .wide).day()))
+                    .font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+                    .lineLimit(1).minimumScaleFactor(0.76)
+                Spacer(minLength: 2)
+                if columns {
+                    HStack(spacing: 15) {
+                        today.frame(maxWidth: .infinity, alignment: .leading)
+                        Divider().frame(height: 48)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Tomorrow:").font(.subheadline).foregroundStyle(.secondary)
+                            Text(tomorrow).font(.system(.title2, design: .rounded, weight: .bold))
+                                .lineLimit(2).minimumScaleFactor(0.6)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                } else {
+                    today
+                    Spacer(minLength: 2)
+                    if !small { Divider().padding(.bottom, 4) }
+                    Text("Tomorrow: \(Text(tomorrow).bold().foregroundStyle(.white))")
+                        .font(small ? .footnote : .subheadline)
+                        .foregroundStyle(.secondary).lineLimit(2).minimumScaleFactor(0.8)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .foregroundStyle(.white)
+        } else {
+            EmptyState()
+        }
     }
 }

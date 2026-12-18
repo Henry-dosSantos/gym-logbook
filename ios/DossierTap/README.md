@@ -3,9 +3,8 @@
 The App Store version of Dossier, rebuilt around buttons instead of typing. `ios/Dossier` (the text editor) is the
 untouched original it was copied from.
 
-> **Status:** the logic in `ios/DossierCore` is compiled and tested (Swift 6.1 on Linux). The SwiftUI
-> app in `Sources/` is syntax-checked and its model type-checks against the core, but it has **never been built
-> against the iOS SDK**: there was no Mac. Expect a short round of compile fixes in Xcode.
+> The DossierTap scheme builds the iPhone app and embedded widget. Run the package tests in
+> `ios/DossierCore` and check touch tracking and haptics separately on a physical iPhone.
 
 ## Requirements
 
@@ -22,9 +21,9 @@ open DossierTap.xcodeproj
 The log is still the same plain text as the web app (`11/21`, `Push`, `Bench-290-3/270-5/`). Every tap is one
 edit to that text, so a log moves between the web app and this one by copy and paste, and nothing is lost.
 
-**Structure.** A native `TabView` (floating glass tab bar) with two tabs. **Today** is a `NavigationStack`: Home
-until you start, then the Workout with the tab bar hidden so it has the whole screen. **Progress** has its own stack.
-Settings is the one gear button on Home.
+**Structure.** On iPhone, a native UITabBarController hosts Today, History, Progress and Settings.
+A horizontal pan drives an interactive UIKit transition. Nested controls reserve their own drags.
+Today hides the bar during a workout. iPad keeps its sidebar-adaptable TabView.
 
 **Home.** Top to bottom: the weekday as a large title; a row of day capsules (the predicted day first and selected,
 the other days, then "+" for a new day; selecting only selects); the plan card (the selected day, how many exercises,
@@ -51,19 +50,18 @@ card and a glass "Keep going".
   After Finish its title reads "Completed".
 - Suggested names read in title case (`properName`, "DB Row", "Bench Press"); the key is unchanged.
 - **History** tab (`HistoryScreen.swift`): a month calendar from the first logged month to two years ahead (chevrons,
-  a sideways swipe, Today in the toolbar). Filled day: a workout; ring: planned; dashed ring: suggested; dot: today.
+  a sideways swipe, Today in the toolbar). A dot marks a workout. Planned days have a dotted ring. Suggestions appear in the details.
   Every day can be tapped. A workout shows every exercise and set (tap a set to fix it, `editSet(entry:)`) and, on a
   past day, Add exercise. A past day with nothing reads "Nothing logged." with Add workout, to fill in a missed day
   (`insertWorkout` writes it where it belongs by date, with its year). Today with nothing reads "Nothing yet today.";
   a coming day reads "Nothing planned." with Plan workout.
-- **Plans** (`DayEditor.swift`, `PlanStore.swift`, `plans.json`): a day type, exercises in order (Move up / down /
-  Remove in each card's menu), and sets (tap to change, Add set). An added exercise starts with the sets the
+- **Plans** (`DayEditor.swift`, `PlanStore.swift`, `plans.json`): a day type, exercises in order (hold and drag, or use accessible move actions), and sets. Tap the unit header to switch an exercise between lb and kg. Save commits that choice. An added exercise starts with the sets the
   workout screen would offer; picking a usual day type on an empty plan fills that day's whole workout. Plans live
   apart from the log, so a plan never counts as a workout; past plans drop off on launch. Today's plan steers Home
   (its day first, its exercises on the plan card) and the workout (planned order, sets and set count).
 - **Suggestions** (`trainingPattern`, `suggestedDays`, `suggestedWorkout` in `Plans.swift`): once the last eight
   weeks show a rhythm (4+ workouts over 3+ weeks; a weekday trained in at least half the weeks), coming training
-  days get a dashed ring and a suggested workout: Plan it saves it as is, Edit changes it first. Each training
+  days get a suggested workout. Plan it saves it as is, Edit changes it first. Each training
   weekday keeps its own day type when it has one (Push on Mondays); otherwise day types rotate from the last
   workout, in the Split setting's order or the log's own.
 - Tap the weight to type it on the number pad (0 is bodyweight); tap the reps for a wheel.
@@ -78,7 +76,9 @@ card and a glass "Keep going".
   yours logs under yours. Rename the exercise on screen from its card, or any of yours with a long press
   (`renameExercise` rewrites the log; its settings, goal and apartment flag follow; renaming onto another exercise
   joins the two).
-- **Moving on.** Swipe the exercise name left or right. The line under it reads "3 of 6". The list is fixed for the session: swipe to the next one, swipe back, and you are on the same exercise. Nothing is moved to the end for being skipped. The chevron opens search. The name is not a button.
+- **Moving on.** Swipe the exercise name or choose a row. Hold and drag the row to reorder it.
+  Order exercises by completion is on by default. Each exercise moves once when its working target is reached.
+  You can change this in Settings. The plan stays intact.
 - **Delete an exercise.** The trash circle beside the exercise name, or Delete on a Today row, or (after Finish) hold a
   row on the Completed card for its trash button. Each asks first on the app's own sheet ("Delete Bench?", Yes,
   delete / Cancel) and removes every set and note of it from today (`deleteExercise`).
@@ -92,8 +92,8 @@ card and a glass "Keep going".
   words are set aside, so after Calf raises it will not suggest Calf raise machine or Seated calf raises (`related`).
 - Tap the title (the day) for effort, Apartment, or to rename the day. The rest timer capsule sits at the top left
   while it runs.
-- The primary button is "Log set"; the small capsule under it is "Skip to ..." (and "One more set" once the
-  exercise is done, when the primary becomes "Next: ...").
+- After the working target, Log set changes to Next when there is another exercise.
+  One more set remains available.
 - Note and Finish sit apart at the top right; Finish is the solid white one. The note button writes one note for the workout, kept in the log as a `Note: ...` line. It shows on
   the workout, the summary and the finished card.
 - Sets read as words everywhere: "290 lb for 4 reps", "60 lb each for 10 reps", "Max for 6 reps" (`Format.set`).
@@ -149,7 +149,7 @@ state with a plain fade. The green (`Theme.reward`) is the one deliberate except
 only here and on the small check on Home's finished card.
 
 **Progress** (its own tab): every exercise with a trend line; tap for a chart, the goal card (the only way to set
-or edit a goal) and the last three sessions as set tables (up to six on a tall wide screen).
+or edit a goal) and every session as a lazy list of set tables, newest first.
 
 **Set tables.** `SetTable.swift` is the one view for a list of sets: date left and day plus tags ("Push · Light")
 right, then a row per set (number in a circle, 12 pt, the weight right after it, reps at the trailing edge, a star on the session's best estimated 1RM). Used for
@@ -190,7 +190,7 @@ Black and white only, Dark Mode only (like Apple's Fitness app). SF Pro Rounded 
   `GlassEffectContainer` (day capsules, chart ranges, weekday toggles, steppers, rest buttons, the workout's bottom
   area, Welcome and Import buttons); `.glassEffect` comes last, after layout and appearance; `.interactive()` only on
   things you can tap (the save-error capsule is plain glass); buttons that replace each other share a
-  `glassEffectID` so the glass morphs (Log set into Next, Skip to into One more set, Choose a file into Import);
+  `glassEffectID` so the glass morphs (Log set into Next, Choose a file into Import);
   a selected choice is `Glass.choice(selected:)`; every 60 pt action uses `Theme.actionHeight` and
   `Theme.radiusButton`. No `#available(iOS 26, *)` fallbacks: the deployment target is iOS 26.
 - **The app's own controls over stock ones** where Apple's would look generic: `ChoiceBar` (glass capsules) for
@@ -215,8 +215,8 @@ Black and white only, Dark Mode only (like Apple's Fitness app). SF Pro Rounded 
   as their contents (it scrolls when the content is taller); wide or
   short is two columns, exercise, last time and the large tiles on the left, sets, note, an Up next card (tap to switch; starting weights, then "N more") filling the rest, the Tough day banner
   and the Log set / Next buttons at the bottom of the right. **Progress**: wide is a `NavigationSplitView` (exercises
-  in the sidebar, the first selected), with a chart 40% of the height, the goal and Recent side by side under it (Recent shows as many sessions as fit, up to 10);
-  compact pushes. **Finish** is centred in its height (wide: check and counts left, bests and goals right, Close
+  in the sidebar, the first selected), with a chart 40% of the height, the goal and full exercise history side by side under it.
+  Compact width pushes the detail. **Finish** is centred in its height (wide: check and counts left, bests and goals right, Close
   across the bottom). The timer ring is 60% of the smaller side. Settings, picker, goal and note are form sheets on
   iPad (`presentationSizing(.form)`), sheets with detents on iPhone. The tab bar is `.sidebarAdaptable`.
 - One spring for every change, numbers roll (`numericText`), haptics on every set, step and selection.
@@ -226,7 +226,7 @@ Black and white only, Dark Mode only (like Apple's Fitness app). SF Pro Rounded 
 | Where                                              | Feel                                                     |
 | -------------------------------------------------- | -------------------------------------------------------- |
 | Primary buttons (Start, Log set, Close)              | Medium impact on touch-down                              |
-| Glass buttons (Skip to, Undo, day capsules, banner)       | Light impact on touch-down                               |
+| Glass buttons (Undo, day capsules, banner)       | Light impact on touch-down                               |
 | + / − steppers                                     | None on press; one selection tick per value change       |
 | Toolbar buttons, exercise name, number tile        | Light impact when the sheet opens                        |
 | Effort picker, day capsules, exercise switch, draft changes | Selection tick                                  |
@@ -280,11 +280,15 @@ The remaining cost is the parser; a log tap is about 2.5 frames, the rest of a t
 
 ## Import, dates, units, accessibility
 
-- **Import.** The welcome screen's "Import my history" and Settings > Your log > Import take a Dossier log or a Strong / Hevy CSV export (a `.csv` file or pasted text). Those replace the log after a confirm. "Ask an AI" (also "Bring a log with AI" on an empty log) copies a prompt any chatbot can follow. The prompt requires Dossier's format and "output only the result": a date line (`11/21/26`), a day type, then `Name-weight-reps/weight-reps/`. Dumbbell pairs end in `s` (`60s`). Bodyweight omits the weight. The whole stack is `max`. A warm-up is its own line, `Name (warm-up)-95-5/135-3/`. The pasted answer is validated, previewed (sessions, exercises, working sets, new sessions, errors), and added only when that date and session number are not already in the log. A second workout the same day is `11/21/26 #2`. CSV columns are found by header name; warm-up sets in a CSV are dropped; the preview says where it came from and how many rows were skipped, and the units preference follows the CSV. Equipment moves into the name ("Bench Press (Barbell)" becomes "Barbell Bench Press"), so barbell, dumbbell and machine variants stay separate exercises.
-- **Warm-ups.** Tap Warm-up under Log set (or long-press Log set). The set is written as `Name (warm-up)-…` and left out of volume, bests, targets, and progress. It does not start the rest timer or the Lock Screen countdown. A W marks it, in secondary text. Settings > Warm-ups > "Hide warm-ups after completing" is on by default: the row leaves after a short moment. Off, the rows stay and a tap removes one.
+- **Import.** The welcome screen's "Import my history" and Settings > Your log > Import take a Dossier log or a Strong / Hevy CSV export (a `.csv` file or pasted text). Those replace the log after a confirm. "Ask an AI" (also "Bring a log with AI" on an empty log) copies a prompt any chatbot can follow. The prompt requires Dossier's format and "output only the result": a date line (`11/21/26`), a day type, then `Name-weight-reps/weight-reps/`. Dumbbell pairs end in `s` (`60s`). Bodyweight omits the weight. The whole stack is `max`. A warm-up is its own line, `Name (warm-up)-95-5/135-3/`. The pasted answer is validated, previewed (sessions, exercises, working sets, new sessions, errors), and added only when that date and session number are not already in the log. A second workout the same day is `11/21/26 #2`. CSV columns are found by header name; CSV warm-ups keep their warm-up tag; the preview says where it came from and how many rows were skipped, and the units preference follows the CSV. Equipment moves into the name ("Bench Press (Barbell)" becomes "Barbell Bench Press"), so barbell, dumbbell and machine variants stay separate exercises.
+- **Warm-ups.** Tap Warm-up or hold Log set and choose Log as warm-up. Edit the separate draft and rest duration.
+  Type seconds or minutes and seconds, adjust by 15 seconds, or enter 0 for Off. The initial duration is 1:00.
+  Saving remembers the duration in Settings. The master timer switch controls both kinds of rest.
+  Warm-ups stay visible, with tap-to-delete in the logger. They never count as working sets.
 - **Dates.** New entries are written with the year (`12/2/26`). Older year-less entries still work: their year is inferred from the written years around them and from today. A second workout on the same date is a new entry whose date line ends in `#2` (`11/21/26 #2`), then `#3`. The first session that day has no suffix, so an old log is never rewritten. History lists each session. Streaks and the week dots count the day once. Import keeps a session when that date and session number are not already there.
 - **Finish.** The summary leads with one line (`workoutInsight`): the most salient of a PR (Epley), a stall, a missed planned exercise, a volume change of about 10% or more, a long or short gap, fatigue on the main lift, a weekly milestone, or a first time doing that day. With no earlier workouts it says what was logged and nothing more. The new-best list under it is unchanged.
-- **Units.** lb or kg. With kg and no custom setting, the step and the progression increment are 2.5.
+- **Units.** Explicit exercise choices in Plan or logging take priority over the optional Powerlifter kg
+  defaults for barbell compounds, then the general lb or kg setting. All conversions use the original log unit. With kg and no custom setting, the step and the progression increment are 2.5.
 - **Accessibility.** Each set row reads as one sentence ("Set 1, 290 lb for 4 reps, best set"); the weight and reps tiles are adjustable (swipe up or down); the steppers say "Increase weight" and so on; the finish summary, the finished card and the goal card each read as one element.
 - **Goals on the finish screen.** A goal reached in today's workout shows as "Goal reached" after the new bests, with the green check and a success haptic, once.
 

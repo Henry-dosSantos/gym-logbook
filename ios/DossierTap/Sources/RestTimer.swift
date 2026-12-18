@@ -21,7 +21,7 @@ extension AppModel {
     /// "Bench · 275 lb for 5 reps": the set the buttons are building, for the timer sheet and the notification.
     var restNextText: String? {
         guard let current else { return nil }
-        return "\(current) · \(Format.set(draft, units: prefs.units))"
+        return "\(current) · \(Format.set(displaySet(draft), units: liftUnit))"
     }
 }
 

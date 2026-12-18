@@ -35,6 +35,7 @@ public struct CardioEntry: Codable, Equatable, Sendable {
     public var speed: Double?
     /// "mph" or "km/h", as logged. Nil when there is no speed.
     public var speedUnit: String?
+    public var milePaceSeconds: Int?
     public var distance: Double?
     /// "mi" or "km", as logged.
     public var distanceUnit: String?
@@ -45,7 +46,7 @@ public struct CardioEntry: Codable, Equatable, Sendable {
     public var cadence: Int?
 
     public init(activity: CardioActivity, place: CardioPlace, minutes: Double, incline: Double? = nil,
-                speed: Double? = nil, speedUnit: String? = nil, distance: Double? = nil, distanceUnit: String? = nil,
+                speed: Double? = nil, speedUnit: String? = nil, milePaceSeconds: Int? = nil, distance: Double? = nil, distanceUnit: String? = nil,
                 paceSeconds: Int? = nil, resistance: Int? = nil, cadence: Int? = nil) {
         self.activity = activity
         self.place = place
@@ -53,6 +54,7 @@ public struct CardioEntry: Codable, Equatable, Sendable {
         self.incline = incline
         self.speed = speed
         self.speedUnit = speedUnit
+        self.milePaceSeconds = milePaceSeconds
         self.distance = distance
         self.distanceUnit = distanceUnit
         self.paceSeconds = paceSeconds
@@ -68,6 +70,7 @@ public struct CardioEntry: Codable, Equatable, Sendable {
         var parts: [String] = []
         if let incline { parts.append("Incline \(jsNumber(incline))%") }
         if let speed { parts.append("\(jsNumber(speed)) \(speedUnit ?? "mph")") }
+        if let milePaceSeconds { parts.append("\(CardioEntry.paceText(milePaceSeconds)) min/mi") }
         if let paceSeconds { parts.append("\(CardioEntry.paceText(paceSeconds)) /500 m") }
         if let resistance {
             let word = activity == .stairClimber ? "Level" : "Resistance"

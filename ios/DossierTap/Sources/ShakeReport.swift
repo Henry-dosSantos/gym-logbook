@@ -120,6 +120,7 @@ enum ShakeContext {
             return model.today.started ? "Today, in progress" : "Today"
         case .history: return "History"
         case .progress: return "Progress"
+        case .settings: return "Settings"
         }
     }
 
@@ -128,7 +129,7 @@ enum ShakeContext {
         let day = model.today.day ?? "Workout"
         let exercise = model.current ?? "none"
         let logged = model.currentSets.count
-        let next = Format.set(model.draft, units: model.prefs.units)
+        let next = Format.set(model.displaySet(model.draft), units: model.liftUnit)
         return "Workout: \(day) · \(exercise) · \(logged) sets logged · next \(next)"
     }
 

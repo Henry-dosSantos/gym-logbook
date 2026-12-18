@@ -22,7 +22,7 @@ extension AppModel {
     }
 
     /// The exercise `goNext()` would pick.
-    var liveNext: String? { next.first }
+    var liveNext: String? { workoutNextName }
 
     func goPrevious() {
         if let name = livePrevious { select(name) }
@@ -30,20 +30,25 @@ extension AppModel {
 
     /// The Live Activity's content for the model as it is now; nil when there is nothing to show.
     var liveState: WorkoutActivityAttributes.ContentState? {
-        guard inWorkout, let current else { return nil }
+        guard today.started, !workoutFinished, let current else { return nil }
         let end = restEnds.flatMap { $0.timeIntervalSinceNow > 0 ? $0 : nil }
+        guard prefs.lockScreen.showsDetails(timerRunning: end != nil) ||
+              prefs.island.showsDetails(timerRunning: end != nil) else { return nil }
+        let cardio = cardioSpec(current) != nil
+        let weight = cardio ? (todayCardio.last(where: { key($0.name) == key(current) })?.summary ?? "Cardio") :
+            (needsWeight ? "Set \(currentSets.count + 1)" : Format.set(displaySet(draft), units: liftUnit))
         return WorkoutActivityAttributes.ContentState(
             exercise: current,
             setNumber: currentSets.count + 1,
             targetSets: target,
-            weight: Format.weight(draft, units: prefs.units) ?? "Bodyweight",
+            weight: weight,
             reps: draft.reps,
             previous: livePrevious,
             next: liveNext,
             restEnd: end,
             restTotal: end == nil ? 0 : restTotal,
-            units: prefs.units,
+            units: liftUnit,
             setsLogged: today.setCount,
-            justLogged: false)
+            justLogged: false, lockScreen: prefs.lockScreen, island: prefs.island, cardio: cardio)
     }
 }

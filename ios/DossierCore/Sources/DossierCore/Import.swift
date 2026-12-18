@@ -324,13 +324,13 @@ private struct CSVWorkout {
 /// above). Rows become workouts by calendar day and workout name, oldest first; each workout is a dated line (with
 /// the year), the workout name as the day, one line per exercise in the order first seen with its sets as
 /// `weight-reps/`, and the workout notes as a last `Note:` line. A weight of 0 with reps is a bodyweight set (reps
-/// only). Warm-up sets, rows with no exercise and rows without reps are left out; rows with an unreadable date are
+/// only). Warm-ups retain their own tagged lines. Rows without exercise or reps are skipped. Bad dates are
 /// counted in `skippedRows`.
 ///
 /// Exercise names take their equipment into the name ("Bench Press (Barbell)" becomes "Barbell Bench Press"), so
 /// barbell and dumbbell variants stay separate exercises (see `csvExerciseName`). A workout named like one of its exercises gets " day"
 /// added: the parser would otherwise take every such exercise line for a day name and leave it out of the history.
-public func convertCSV(_ text: String, units: String) -> CSVImport? {
+public func convertCSV(_ text: String, units: String, storeIn: String? = nil) -> CSVImport? {
     let clean = normalizeImportedText(text)
     guard let headerLine = clean.split(separator: "\n", omittingEmptySubsequences: true)
         .first(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty }) else { return nil }
@@ -370,9 +370,10 @@ public func convertCSV(_ text: String, units: String) -> CSVImport? {
     var skipped = 0
     for row in csvRows(clean, delimiter: delimiter).dropFirst() {
         if row.allSatisfy({ $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) { continue }
-        let exercise = csvExerciseName(cell(row, exerciseColumn))
-        if exercise.isEmpty { continue }
-        if csvWarmups.contains(cell(row, typeColumn).lowercased()) || cell(row, orderColumn).lowercased() == "w" { continue }
+        let name = csvExerciseName(cell(row, exerciseColumn))
+        if name.isEmpty { continue }
+        let warm = csvWarmups.contains(cell(row, typeColumn).lowercased()) || cell(row, orderColumn).lowercased() == "w"
+        let exercise = warm ? name + " (warm-up)" : name
         // A set needs reps; no weight, or 0, is a bodyweight set.
         guard let reps = csvNumber(cell(row, repsColumn)), reps >= 0.5 else { continue }
         let weight = csvNumber(cell(row, weightColumn)) ?? 0
@@ -391,7 +392,8 @@ public func convertCSV(_ text: String, units: String) -> CSVImport? {
                                        order: workouts.count, name: day))
         }
         let i = index!
-        let set = SetInput(weight: weight > 0 ? .number(weight) : nil, reps: Int(reps.rounded()))
+        let scale = WeightScale(from: storeIn ?? outUnits, to: outUnits)
+        let set = SetInput(weight: weight > 0 ? .number(scale.stored(weight)) : nil, reps: Int(reps.rounded()))
         let exerciseKey = exercise.lowercased()
         if let position = workouts[i].positions[exerciseKey] {
             workouts[i].exercises[position].sets.append(set)
@@ -426,7 +428,7 @@ public func convertCSV(_ text: String, units: String) -> CSVImport? {
         blocks.append(lines.joined(separator: "\n"))
     }
     let log = blocks.isEmpty ? "" : blocks.joined(separator: "\n\n") + "\n"
-    return CSVImport(log: log, units: outUnits, workouts: workouts.count, skippedRows: skipped, source: source)
+    return CSVImport(log: log, units: storeIn ?? outUnits, workouts: workouts.count, skippedRows: skipped, source: source)
 }
 
 // MARK: - Merging a converted log

@@ -53,7 +53,7 @@ final class InsightTests: XCTestCase {
         Row-100-8/100-8/
         """
         let line = workoutInsight(parseDoc(text), settings, local(2026, 11, 10, 18)).headline
-        XCTAssertEqual(line, "Pull logged. 1 exercise, 2 sets.")
+        XCTAssertEqual(line, "Pull logged. 1 exercise.")
     }
 
     func testASecondSessionTheSameDayStaysItsOwnWorkout() {
@@ -83,6 +83,17 @@ final class InsightTests: XCTestCase {
         let days = workoutDays(doc, settings, local(2026, 11, 10, 21))
         XCTAssertEqual(days.count, 2)
         XCTAssertEqual(Set(days.map { "\($0.year)-\($0.month)-\($0.day)" }).count, 1)
+    }
+
+    func testMidnightResumeAndNewSessionUseDifferentDates() {
+        let last = "12/31/26\nPush\nBench-135-8/\n"
+        let now = local(2027, 1, 1, 1)
+        XCTAssertEqual(todayEntry(parseDoc(last), now)?.day, 31)
+        XCTAssertEqual(startDay(last, "Push", now), last)
+        let next = startSession(last, "Pull", now)
+        XCTAssertEqual(next, last + "\n1/1/27\nPull\n")
+        XCTAssertEqual(todayEntry(parseDoc(next), now)?.day, 1)
+        XCTAssertTrue(startSession(next, "Core", now).contains("1/1/27 #2"))
     }
 
     func testAnOldDateLineIsUnchanged() {

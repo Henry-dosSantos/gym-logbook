@@ -1,5 +1,51 @@
+import Accessibility
 import DossierCore
 import SwiftUI
+
+struct PlanTarget: Identifiable {
+    let date: DayDate
+    var dayName: String? = nil
+    /// Home can preview a specific selection, including apartment substitutions.
+    var preview: PlannedWorkout? = nil
+    var id: DayDate { date }
+}
+
+private struct PlanEditorPresentation: ViewModifier {
+    @Binding var target: PlanTarget?
+    @EnvironmentObject private var model: AppModel
+
+    func body(content: Content) -> some View {
+        content.fullScreenCover(item: $target) { target in
+            DayEditor(target: DayEditorTarget(mode: .plan, date: target.date, start: start(target)))
+                .environmentObject(model)
+        }
+    }
+
+    private func start(_ target: PlanTarget) -> PlannedWorkout {
+        if let preview = target.preview, preview.date == target.date { return preview }
+        if let name = target.dayName, !name.isEmpty {
+            if let saved = PlanStore.shared.plan(on: target.date),
+               normalizeDay(name).key == normalizeDay(saved.dayName).key {
+                return saved
+            }
+            if isRestDay(name) {
+                return PlannedWorkout(date: target.date, dayName: restDayName, exercises: [])
+            }
+            return model.suggestedPlan(name, on: target.date)
+        }
+        switch model.dayContents(target.date) {
+        case let .workout(plan, _): return plan
+        case .rest: return PlannedWorkout(date: target.date, dayName: restDayName, exercises: [])
+        default: return PlannedWorkout(date: target.date, dayName: "", exercises: [])
+        }
+    }
+}
+
+extension View {
+    func planEditor(_ target: Binding<PlanTarget?>) -> some View {
+        modifier(PlanEditorPresentation(target: target))
+    }
+}
 
 /// What the day editor is for: planning a coming day, filling in a past day that was never logged, or adding
 /// exercises to a past workout.
@@ -17,22 +63,56 @@ struct DayEditorTarget: Identifiable {
     var id: String { "\(date.logText)-\(mode)" }
 }
 
-/// Build a day: its day type, then exercises in order, each with its sets. An added exercise starts with the sets
-/// the workout screen would offer, so most days need only a tap or two. Tap a set to change it, move or remove an
-/// exercise from its menu. Nothing is written until the button at the bottom.
+/// Build a day from the predicted sets and edit its exercises before saving.
 struct DayEditor: View {
     let target: DayEditorTarget
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @State private var dayName = ""
-    @State private var exercises: [PlannedExercise] = []
+    @State private var exercises: [DraftExercise] = []
     @State private var picking = false
     @State private var editingSet: EditorSet?
     @State private var loaded = false
-    /// The exercises were changed by hand, so picking another day type no longer replaces them.
-    @State private var touched = false
     @State private var rangeEdit: RangeEdit?
     @State private var removing = false
+    @State private var removeFailed = false
+    @State private var saveFailed = false
+    @State private var drafts: [String: PlanDraft] = [:]
+    @State private var previousDay: String?
+
+    private struct PlanDraft {
+        let expanded: UUID?
+        let rows: [DraftExercise]
+        let removed: (row: DraftExercise, index: Int)?
+        let ranges: [String: ClosedRange<Int>]
+    }
+
+    @State private var expanded: UUID?
+    @State private var choosingDay = false
+    @State private var bouts: [CardioEntry] = []
+    @State private var cardioName = cardioCatalogue[0]
+    @State private var showingCardio = false
+    @State private var customDay = ""
+    @State private var discarding = false
+    @FocusState private var focused: PlanField?
+    @State private var units: [String: String] = [:]
+
+    private func unit(_ name: String) -> String { units[model.key(name)] ?? model.unit(name) }
+    private func scale(_ name: String) -> WeightScale { WeightScale(from: model.prefs.logUnit, to: unit(name)) }
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var removed: (row: DraftExercise, index: Int)?
+    @State private var repRanges: [String: ClosedRange<Int>] = [:]
+
+    private struct DraftExercise: Identifiable {
+        let id = UUID()
+        let name: String
+        var sets: [SetInput]
+
+        init(_ exercise: PlannedExercise) {
+            name = exercise.name
+            sets = exercise.sets
+        }
+    }
 
     private struct RangeEdit: Identifiable {
         let name: String
@@ -40,21 +120,25 @@ struct DayEditor: View {
     }
 
     private struct EditorSet: Identifiable {
-        let exercise: Int
+        let exerciseID: UUID
+        let name: String
         let index: Int
         let set: SetInput
-        var id: String { "\(exercise)-\(index)" }
+        var id: String { "\(exerciseID)-\(index)" }
     }
 
     private var planning: Bool { target.mode == .plan }
-    private var resting: Bool { planning && isRestDay(dayName) }
-    private var canSave: Bool { resting || (!isRestDay(dayName) && exercises.contains { !$0.sets.isEmpty }) }
+    private var resting: Bool { !addsToWorkout && isRestDay(dayName) }
+    private var canSave: Bool {
+        if resting { return planning || (exercises.isEmpty && bouts.isEmpty) }
+        return (planning && isCardioDay(dayName)) || !bouts.isEmpty || exercises.contains { !$0.sets.isEmpty }
+    }
     private var hasPlan: Bool { planning && PlanStore.shared.plan(on: target.date) != nil }
 
     private var title: String {
         let date = target.date.date().formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
         switch target.mode {
-        case .plan: return "Plan \(date)"
+        case .plan: return hasPlan ? "Edit plan" : "Plan workout"
         case .past: return "Log \(date)"
         case .addTo: return "Add to \(date)"
         }
@@ -62,50 +146,24 @@ struct DayEditor: View {
 
     private var saveLabel: String {
         switch target.mode {
-        case .plan: return "Save plan"
-        case .past: return "Save workout"
+        case .plan: return resting ? "Done" : "Save plan"
+        case .past: return resting ? "Save rest day" : "Save workout"
         case .addTo: return "Add to workout"
         }
     }
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: Theme.section) {
-                    if !addsToWorkout { dayField }
-                    if resting {
-                        Text("Rest day. Nothing to do.")
-                            .font(.title3.weight(.semibold))
-                            .fontDesign(.rounded)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(20)
-                            .background(Theme.tile, in: Theme.squircle)
-                    } else {
-                        ForEach(Array(exercises.enumerated()), id: \.offset) { i, ex in
-                            exerciseCard(i, ex)
-                        }
-                        Button("Add exercise", systemImage: "plus") { picking = true }
-                            .buttonStyle(.glassSquircle)
-                    }
-                    if hasPlan {
-                        Button("Remove plan", systemImage: "trash", role: .destructive) { removing = true }
-                            .buttonStyle(.glassSquircle)
-                    }
+            Group {
+                if planning {
+                    planList
+                } else {
+                    workoutForm
                 }
-                .padding(.horizontal, Theme.margin)
-                .padding(.top, 8)
-                .padding(.bottom, Theme.section)
             }
             .scrollDismissesKeyboard(.interactively)
-            .safeAreaInset(edge: .bottom) {
-                // Only once there is something to save: no dimmed button.
-                if canSave {
-                    Button(saveLabel, action: save)
-                        .buttonStyle(.primary)
-                        .padding(.horizontal, Theme.margin)
-                        .padding(.bottom, 8)
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
-                }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                saveActions
             }
             .animation(Theme.spring, value: canSave)
             .background(Theme.background)
@@ -113,41 +171,261 @@ struct DayEditor: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel", systemImage: "xmark") { dismiss() }
+                    Button("Cancel", systemImage: "xmark") {
+                        if planning && hasEdits { discarding = true } else { dismiss() }
+                    }
+                }
+                ToolbarItemGroup(placement: .keyboard) {
+                    if let field = focused, let row = exercises.first(where: { $0.id == field.row }),
+                       row.sets.indices.contains(field.index) {
+                        if field.weight {
+                            Button("Max") { changeSet(field) { $0.weight = .max }; focused = nil }
+                            if bodyweightPossible(model.doc, model.settings, row.name) {
+                                Button("BW") { changeSet(field) { $0.weight = nil }; focused = nil }
+                            }
+                        }
+                        Spacer()
+                        if field.weight || field.index + 1 < row.sets.count {
+                            Button("Next") {
+                                focused = PlanField(row: field.row, index: field.index + (field.weight ? 0 : 1),
+                                                    weight: !field.weight)
+                            }
+                        }
+                        Button("Done") { focused = nil }
+                    }
+                }
+                if hasPlan {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("Remove plan", systemImage: "trash") {
+                            removeFailed = false
+                            removing = true
+                        }
+                    }
                 }
             }
+            .cardCover(isPresented: $discarding) {
+                ConfirmCard(title: "Discard changes?", confirmTitle: "Discard changes",
+                            confirm: { discarding = false; dismiss() }, cancel: { discarding = false })
+            }
+            .cardCover(isPresented: $choosingDay) { dayPicker }
+
             .cardCover(isPresented: $picking, tall: true) {
-                ExercisePicker(onPick: add)
-                    .environmentObject(model)
+                if planning {
+                    VStack(alignment: .leading, spacing: Theme.group) {
+                        HStack {
+                            Text("Add exercise").font(.title2.bold())
+                            Spacer()
+                            Button("Close", systemImage: "xmark") { picking = false }
+                                .labelStyle(.iconOnly).frame(width: Theme.tap, height: Theme.tap)
+                        }
+                        ScrollView {
+                            ExercisePicker(onPick: add, inline: true,
+                                           excludedKeys: Set(exercises.map { model.key($0.name) }))
+                        }
+                    }
+                    .padding(20).background(Theme.background, in: Theme.squircle)
+                } else {
+                    ExercisePicker(onPick: add).environmentObject(model)
+                }
+            }
+            .cardCover(isPresented: $showingCardio, tall: true) {
+                CardioForm(name: cardioName, units: model.prefs.units, picksType: true) { entry in
+                    bouts.append(entry)
+                    if dayName.isEmpty || resting { dayName = "Cardio" }
+                    showingCardio = false
+                }
             }
             .cardCover(item: $editingSet) { edit in
-                SetEditSheet(index: edit.index, original: edit.set,
-                             allowsBodyweight: bodyweightPossible(model.doc, model.settings,
-                                                                  exercises[edit.exercise].name)) { set in
-                    update(edit.exercise, edit.index, set)
+                SetEditSheet(index: edit.index, original: model.scale(for: edit.name).set(edit.set),
+                             allowsBodyweight: bodyweightPossible(model.doc, model.settings, edit.name), displayUnit: model.unit(edit.name)) { set in
+                    update(edit, model.scale(for: edit.name).edit(set, original: edit.set))
                 }
                 .environmentObject(model)
             }
             .sensoryFeedback(.selection, trigger: exercises.count)
-            .cardCover(item: $rangeEdit) { edit in
-                RepRangeSheet(name: edit.name, range: model.repRange(edit.name)) { model.setRepRange(edit.name, $0) }
+            .sheet(item: $rangeEdit) { edit in
+                RepRangeSheet(name: edit.name, range: range(for: edit.name)) { range in
+                    if planning {
+                        repRanges[model.key(edit.name)] = range
+                    } else {
+                        model.setRepRange(edit.name, range)
+                    }
+                }
             }
             .cardCover(isPresented: $removing) {
-                ConfirmCard(title: "Remove this plan?", confirmTitle: "Remove plan", confirm: {
-                    model.removePlan(on: target.date)
-                    removing = false
-                    dismiss()
+                ConfirmCard(title: removeFailed ? "Couldn’t remove this plan" : "Remove this plan?",
+                            confirmTitle: removeFailed ? "Try again" : "Remove plan", confirm: {
+                    do {
+                        try model.removePlan(on: target.date)
+                        removing = false
+                        dismiss()
+                    } catch {
+                        removeFailed = true
+                    }
                 }, cancel: { removing = false })
             }
         }
-        .presentationDetents([.large])
-        .presentationSizing(.form)
         .onAppear {
             guard !loaded else { return }
             loaded = true
             dayName = target.start.dayName
-            exercises = target.start.exercises
+            exercises = target.start.exercises.map(DraftExercise.init)
+            if planning { expanded = exercises.first?.id }
         }
+    }
+
+    private var workoutForm: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Theme.section) {
+                if !addsToWorkout { dayField }
+                if resting && (!exercises.isEmpty || !bouts.isEmpty) {
+                    Text("Remove the entries below to save a rest day.")
+                }
+                ForEach(Array(bouts.enumerated()), id: \.offset) { index, bout in
+                    HStack {
+                        VStack(alignment: .leading) {
+                            Text(bout.name).font(.headline)
+                            Text(bout.summary).font(.subheadline)
+                        }
+                        Spacer()
+                        Button("Remove \(bout.name)", systemImage: "trash") { bouts.remove(at: index) }
+                            .labelStyle(.iconOnly).frame(minWidth: Theme.tap, minHeight: Theme.tap)
+                    }
+                }
+                if !resting {
+                    Button("Add cardio", systemImage: "waveform.path.ecg") {
+                        cardioName = cardioCatalogue[0]
+                        showingCardio = true
+                    }.buttonStyle(.glassSquircle)
+                }
+                ForEach(Array(exercises.enumerated()), id: \.element.id) { index, exercise in
+                    exerciseCard(index, exercise)
+                }
+                Button("Add exercise", systemImage: "plus") { picking = true }
+                    .buttonStyle(.glassSquircle)
+            }
+            .padding(.horizontal, Theme.margin)
+            .padding(.top, 8)
+            .padding(.bottom, Theme.section)
+        }
+    }
+
+    private var hasEdits: Bool {
+        dayName != target.start.dayName || !units.isEmpty || !repRanges.isEmpty || !drafts.isEmpty ||
+        exercises.map { PlannedExercise(name: $0.name, sets: $0.sets) } != target.start.exercises
+    }
+
+    private var planList: some View {
+        ScrollViewReader { proxy in
+            List {
+                planHeader
+                    .listRowInsets(EdgeInsets(top: 8, leading: Theme.margin, bottom: 14, trailing: Theme.margin))
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Theme.background)
+                if !resting {
+                    ForEach(exercises) { exercise in
+                        planRow(exercise)
+                            .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
+                            .listRowSeparator(.hidden)
+                            .listRowBackground(Theme.background)
+                            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                                Button(role: .destructive) { remove(exercise.id) } label: {
+                                    Label("Remove exercise", systemImage: "trash.fill").foregroundStyle(.white)
+                                }
+                                .tint(.red)
+                            }
+                    }
+                    .onMove { offsets, destination in
+                        exercises.move(fromOffsets: offsets, toOffset: destination)
+                    }
+                }
+            }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .onChange(of: expanded) { _, id in
+                guard let id else { return }
+                withAnimation(reduceMotion ? nil : Theme.snappy) { proxy.scrollTo(id) }
+            }
+        }
+    }
+
+    private var planHeader: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(target.date.date().formatted(.dateTime.weekday(.wide).month(.abbreviated).day()))
+                .font(.subheadline.weight(.semibold))
+            HStack {
+                Button {
+                    customDay = ""
+                    choosingDay = true
+                } label: {
+                    HStack(spacing: 8) {
+                        Text(resting ? "Rest day" : dayName.isEmpty ? "Workout" : dayName)
+                            .font(.largeTitle.bold()).fontDesign(.rounded)
+                        Image(systemName: "chevron.down").font(.headline)
+                    }
+                    .frame(minHeight: Theme.tap)
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Choose workout or name this day")
+                Spacer()
+
+            }
+            if resting {
+                if let previousDay {
+                    Text("Your \(previousDay) edits are kept until you save.")
+                    Button("Restore \(previousDay)", systemImage: "arrow.uturn.backward") {
+                        pickDay(previousDay)
+                    }
+                    .buttonStyle(.glassCapsule)
+                }
+            } else {
+                if isCardioDay(dayName), exercises.isEmpty {
+                    Text("Choose the activity and duration when you train.").font(.subheadline)
+                } else if let basis = basisText { Text(basis).font(.subheadline) }
+                Button { picking = true } label: {
+                    HStack {
+                        Image(systemName: "magnifyingglass")
+                        Text("Search exercises")
+                        Spacer()
+                        Image(systemName: "plus").fontWeight(.semibold)
+                    }
+                    .padding(.horizontal, 16)
+                    .frame(minHeight: 50)
+                    .background(Theme.tile, in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Search exercises")
+                .padding(.top, 4)
+            }
+        }
+    }
+
+    private var saveActions: some View {
+        VStack(spacing: 0) {
+            if let removed, !resting {
+                HStack {
+                    Text("\(properName(removed.row.name)) removed")
+                        .font(.subheadline)
+                    Spacer()
+                    Button("Undo") { undoRemoval() }
+                        .font(.subheadline.weight(.semibold))
+                        .frame(minHeight: Theme.tap)
+                }
+                .accessibilityElement(children: .contain)
+            }
+            if saveFailed {
+                Text("Couldn’t save the plan. Your edits are still here.")
+                    .font(.subheadline.weight(.semibold))
+                    .padding(.vertical, 8)
+            }
+            if canSave {
+                Button(saveFailed ? "Try again" : saveLabel, systemImage: "checkmark", action: save)
+                    .buttonStyle(.primary)
+                    .padding(.bottom, 8)
+            }
+        }
+        .padding(.horizontal, Theme.margin)
+        .background(Theme.background)
     }
 
     private var addsToWorkout: Bool {
@@ -192,21 +470,74 @@ struct DayEditor: View {
                 }
                 .scrollClipDisabled()
             }
-            if let basis = basisText {
-                Text(basis)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.secondary)
-            }
         }
     }
 
-    /// The chips: the usual day types, and Rest when planning.
+    private var dayPicker: some View {
+        let names = ["Push", "Pull", "Legs", "Cardio", restDayName]
+        let extra = dayTypes.filter { name in
+            !names.contains { normalizeDay($0).key == normalizeDay(name).key }
+        }
+        return VStack(alignment: .leading, spacing: Theme.group) {
+            Text("Workout").font(.title2.bold())
+            HStack {
+                TextField("Custom workout name", text: $customDay)
+                    .textInputAutocapitalization(.words)
+                    .padding(.horizontal, 14).frame(minHeight: 48)
+                    .background(Theme.tile, in: Theme.squircleSmall)
+                    .submitLabel(.done)
+                    .onSubmit(commitName)
+                Button("Done", action: commitName).buttonStyle(.glassCapsule)
+            }
+            ScrollView {
+                VStack(spacing: 0) {
+                    ForEach(names + extra, id: \.self) { name in
+                        Button {
+                            pickDay(name)
+                            choosingDay = false
+                        } label: {
+                            HStack {
+                                Text(name).font(.headline)
+                                Spacer()
+                                if normalizeDay(dayName).key == normalizeDay(name).key {
+                                    Image(systemName: "checkmark")
+                                }
+                            }
+                            .frame(minHeight: 48).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            .frame(maxHeight: 320)
+            Button("Cancel") { choosingDay = false }.buttonStyle(.glassCapsule)
+        }
+        .padding(20).background(Theme.background, in: Theme.squircle)
+    }
+
+    private func commitName() {
+        let rest = isRestDay(customDay)
+        applyName()
+        if planning && rest { save() }
+    }
+
+    private func applyName() {
+        let name = customDay.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        if resting || isRestDay(name) || exercises.isEmpty || drafts[normalizeDay(name).key ?? name.lowercased()] != nil {
+            pickDay(name)
+        } else {
+            dayName = name
+        }
+        choosingDay = false
+    }
+
     private var dayTypes: [String] {
-        var names = model.choices.map(\.name)
-        for usual in ["Push", "Pull", "Legs"] where !names.contains(where: { normalizeDay($0).key == normalizeDay(usual).key }) {
+        var names = [restDayName, "Cardio"]
+        for usual in model.choices.map(\.name) + ["Push", "Pull", "Legs"] where !names.contains(where: { normalizeDay($0).key == normalizeDay(usual).key }) {
             names.append(usual)
         }
-        return planning ? names + [restDayName] : names
+        return names
     }
 
     /// "Push day, based on Dec 14": the session the suggested exercises come from; just "Push day" with none.
@@ -219,19 +550,167 @@ struct DayEditor: View {
 
     private func pickDay(_ name: String) {
         withAnimation(Theme.spring) {
-            dayName = name
-            if isRestDay(name) {
-                exercises = []
-            } else if exercises.isEmpty || (planning && !touched) {
-                exercises = model.suggestedPlan(name, on: target.date).exercises
-                touched = false
+            if planning {
+                let old = dayName.trimmingCharacters(in: .whitespacesAndNewlines)
+                let oldKey = normalizeDay(old).key ?? old.lowercased()
+                let key = normalizeDay(name).key ?? name.lowercased()
+                guard oldKey != key else { return }
+                if !resting || !exercises.isEmpty {
+                    let label = old.isEmpty || resting ? "Workout" : old
+                    drafts[normalizeDay(label).key ?? label.lowercased()] = PlanDraft(
+                        expanded: expanded, rows: exercises, removed: removed, ranges: repRanges)
+                    previousDay = label
+                }
+                dayName = name
+                let draft = drafts[key]
+                exercises = draft?.rows ?? (isRestDay(name) ? [] :
+                    model.suggestedPlan(name, on: target.date).exercises.map(DraftExercise.init))
+                removed = draft?.removed
+                repRanges = draft?.ranges ?? [:]
+                expanded = draft == nil ? exercises.first?.id : draft?.expanded
+                saveFailed = false
+            } else {
+                dayName = name
+                if exercises.isEmpty && !resting && !isCardioDay(name) {
+                    exercises = model.suggestedPlan(name, on: target.date).exercises.map(DraftExercise.init)
+                }
             }
         }
     }
 
     // MARK: Exercises
 
-    private func exerciseCard(_ i: Int, _ ex: PlannedExercise) -> some View {
+    private func planRow(_ exercise: DraftExercise) -> some View {
+        let open = expanded == exercise.id
+        let name = properName(exercise.name)
+        return VStack(spacing: 0) {
+            HStack(spacing: 4) {
+                // Keep the handle outside the disclosure button so List can lift the row.
+                Image(systemName: "line.3.horizontal").font(.title3)
+                    .frame(width: Theme.tap, height: Theme.tap).contentShape(Rectangle())
+                    .accessibilityElement()
+                    .accessibilityLabel("Move \(name)")
+                    .accessibilityAction(named: "Move up") {
+                        if let i = exercises.firstIndex(where: { $0.id == exercise.id }) { move(i, by: -1) }
+                    }
+                    .accessibilityAction(named: "Move down") {
+                        if let i = exercises.firstIndex(where: { $0.id == exercise.id }) { move(i, by: 1) }
+                    }
+                Button {
+                    withAnimation(reduceMotion ? nil : Theme.snappy) { expanded = open ? nil : exercise.id }
+                } label: {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(name).font(.headline)
+                            if !open {
+                                Text(planSummary(exercise)).font(.subheadline).monospacedDigit()
+                                    .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                        Spacer(minLength: 0)
+                        Image(systemName: open ? "chevron.up" : "chevron.down")
+                            .font(.subheadline.weight(.semibold)).accessibilityHidden(true)
+                    }
+                    .padding(.trailing, 12)
+                    .padding(.vertical, 10)
+                    .frame(minHeight: open ? 52 : 64)
+                    .contentShape(Rectangle())
+                }
+                .accessibilityValue(open ? "Expanded" : "Collapsed")
+            }
+            .buttonStyle(.plain)
+            if open {
+                inlineSets(exercise)
+                    .padding(.horizontal, 8).padding(.bottom, 10)
+            }
+        }
+        .padding(.horizontal, 4)
+        .background(Theme.tile, in: Theme.squircleSmall)
+    }
+
+    private func planSummary(_ exercise: DraftExercise) -> String {
+        guard !exercise.sets.isEmpty else { return "No sets yet" }
+        let scale = scale(exercise.name)
+        let missingWeight = exercise.sets.contains { $0.weight == nil } &&
+            !bodyweightPossible(model.doc, model.settings, exercise.name)
+        return exercise.sets.map { set in
+            let line = Format.set(scale.set(set), units: unit(exercise.name))
+            return missingWeight && set.weight == nil ? "Weight unset · \(line)" : line
+        }.joined(separator: "\n")
+    }
+
+    private func inlineSets(_ row: DraftExercise) -> some View {
+        let reps = range(for: row.name)
+        let allowsBW = bodyweightPossible(model.doc, model.settings, row.name)
+        let scale = scale(row.name)
+        let paired = !row.sets.isEmpty && row.sets.allSatisfy(\.pair)
+        return VStack(spacing: 6) {
+            HStack(spacing: 6) {
+                Text("Set").frame(width: 38)
+                Button {
+                    focused = nil // Valid edits already updated the stored value. Drop incomplete buffers.
+                    units[model.key(row.name)] = unit(row.name) == "lb" ? "kg" : "lb"
+                } label: {
+                    Label(unit(row.name) + (paired ? " each" : ""), systemImage: "arrow.left.arrow.right")
+                        .frame(maxWidth: .infinity, minHeight: Theme.tap)
+                }
+                .buttonStyle(.borderless)
+                .accessibilityHint("Switch pounds and kilograms for this exercise")
+                Text("Reps").frame(maxWidth: .infinity)
+                Color.clear.frame(width: Theme.tap, height: 1)
+            }
+            .font(.subheadline.weight(.medium))
+            ForEach(row.sets.indices, id: \.self) { index in
+                let set = row.sets[index]
+                let weightField = PlanField(row: row.id, index: index, weight: true)
+                let repsField = PlanField(row: row.id, index: index, weight: false)
+                let weight = set.weight == nil && !allowsBW ? "–" : Format.weight(scale.weight(set.weight))
+                HStack(spacing: 6) {
+                    Text("\(index + 1)").frame(width: 38)
+                    PlanNumberField(value: weight, field: weightField, focus: $focused) { text in
+                        guard let w = NumberField.typedWeight(text), w != nil || allowsBW else { return false }
+                        changeSet(weightField) { $0.weight = scale.input(w, original: $0.weight) }
+                        return true
+                    }
+                    PlanNumberField(value: String(set.reps), field: repsField, focus: $focused) { text in
+                        guard let reps = NumberField.typedReps(text) else { return false }
+                        changeSet(repsField) { $0.reps = reps }
+                        return true
+                    }
+                    Button {
+                        focused = nil
+                        if row.sets.count == 1 {
+                            remove(row.id)
+                        } else {
+                            update(EditorSet(exerciseID: row.id, name: row.name, index: index, set: set), nil)
+                        }
+                    } label: {
+                        Image(systemName: "minus.circle").font(.title3)
+                            .frame(width: Theme.tap, height: Theme.tap).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(row.sets.count == 1 ? "Remove exercise" : "Remove set \(index + 1)")
+                }
+            }
+            HStack {
+                Button("Add set", systemImage: "plus") { addSet(row.id) }
+                Spacer()
+                Button("Rep range \(reps.lowerBound)–\(reps.upperBound)") {
+                    rangeEdit = RangeEdit(name: row.name)
+                }
+            }
+            .font(.subheadline.weight(.semibold))
+            .buttonStyle(.glassCapsule)
+        }
+    }
+
+    private func changeSet(_ field: PlanField, _ mutate: (inout SetInput) -> Void) {
+        guard let i = exercises.firstIndex(where: { $0.id == field.row }),
+              exercises[i].sets.indices.contains(field.index) else { return }
+        mutate(&exercises[i].sets[field.index])
+    }
+
+    private func exerciseCard(_ i: Int, _ ex: DraftExercise) -> some View {
         VStack(alignment: .leading, spacing: Theme.group) {
             HStack(alignment: .firstTextBaseline) {
                 Text(properName(ex.name)).font(.headline)
@@ -248,8 +727,7 @@ struct DayEditor: View {
                         Button("Move down", systemImage: "arrow.down") { move(i, by: 1) }
                     }
                     Button("Remove", systemImage: "trash", role: .destructive) {
-                        touched = true
-                        withAnimation(Theme.spring) { _ = exercises.remove(at: i) }
+                        remove(ex.id)
                     }
                 } label: {
                     Image(systemName: "ellipsis")
@@ -266,67 +744,167 @@ struct DayEditor: View {
                     Text(hint.tryText).font(.footnote).foregroundStyle(.secondary)
                 }
             }
-            if ex.sets.isEmpty {
-                Text("No sets yet.").font(.body)
-            } else {
-                SetRows(sets: ex.sets, units: model.prefs.units) { s in
-                    editingSet = EditorSet(exercise: i, index: s, set: ex.sets[s])
-                }
-            }
-            Button("Add set", systemImage: "plus") { addSet(i) }
-                .buttonStyle(.glassCapsule)
+            exerciseSets(ex)
         }
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.tile, in: Theme.squircle)
     }
 
+    @ViewBuilder
+    private func exerciseSets(_ exercise: DraftExercise) -> some View {
+        if exercise.sets.isEmpty {
+            Text("No sets yet.").font(.body)
+        } else {
+            SetRows(sets: exercise.sets.map(model.scale(for: exercise.name).set), units: model.unit(exercise.name)) { index in
+                editingSet = EditorSet(exerciseID: exercise.id, name: exercise.name,
+                                       index: index, set: exercise.sets[index])
+            }
+        }
+        Button("Add set", systemImage: "plus") { addSet(exercise.id) }
+            .buttonStyle(.glassCapsule)
+    }
+
+    private func range(for name: String) -> ClosedRange<Int> {
+        repRanges[model.key(name)] ?? model.repRange(name)
+    }
+
     private func add(_ name: String) {
+        if cardioSpec(name) != nil {
+            cardioName = name
+            picking = false
+            showingCardio = true
+            return
+        }
         let k = model.key(name)
         guard !exercises.contains(where: { model.key($0.name) == k }) else { return }
-        touched = true
         withAnimation(Theme.spring) {
-            exercises.append(PlannedExercise(name: name, sets: model.suggestedSets(name)))
+            if resting { dayName = "Workout" }
+            let row = DraftExercise(PlannedExercise(name: name, sets: model.suggestedSets(name)))
+            exercises.append(row)
+            if planning {
+                picking = false
+                expanded = row.id
+                if let removed, model.key(removed.row.name) == k { self.removed = nil }
+            }
         }
     }
 
     /// Another set like the last one (or the suggested first set when there is none).
-    private func addSet(_ i: Int) {
+    private func addSet(_ id: UUID) {
+        guard let i = exercises.firstIndex(where: { $0.id == id }) else { return }
         let next = exercises[i].sets.last ?? model.suggestedSets(exercises[i].name).first
             ?? SetInput(weight: nil, reps: 8)
-        touched = true
         withAnimation(Theme.spring) { exercises[i].sets.append(next) }
     }
 
-    private func update(_ i: Int, _ index: Int, _ set: SetInput?) {
-        guard exercises.indices.contains(i), exercises[i].sets.indices.contains(index) else { return }
-        touched = true
-        if let set { exercises[i].sets[index] = set } else { exercises[i].sets.remove(at: index) }
+    private func update(_ edit: EditorSet, _ set: SetInput?) {
+        guard let i = exercises.firstIndex(where: { $0.id == edit.exerciseID }),
+              exercises[i].sets.indices.contains(edit.index) else { return }
+        if let set { exercises[i].sets[edit.index] = set } else { exercises[i].sets.remove(at: edit.index) }
+    }
+
+    private func remove(_ id: UUID) {
+        guard let index = exercises.firstIndex(where: { $0.id == id }) else { return }
+        focused = nil
+        withAnimation(Theme.spring) {
+            let exercise = exercises.remove(at: index)
+            if planning { removed = (exercise, index) }
+            if expanded == id { expanded = nil }
+        }
+    }
+
+    private func undoRemoval() {
+        guard let removed else { return }
+        let key = model.key(removed.row.name)
+        withAnimation(Theme.spring) {
+            if !exercises.contains(where: { model.key($0.name) == key }) {
+                exercises.insert(removed.row, at: min(removed.index, exercises.count))
+            }
+            self.removed = nil
+        }
     }
 
     private func move(_ i: Int, by: Int) {
         let j = i + by
         guard exercises.indices.contains(j) else { return }
-        touched = true
         withAnimation(Theme.spring) { exercises.swapAt(i, j) }
     }
 
     private func save() {
-        let kept = exercises.filter { !$0.sets.isEmpty }
+        let kept = exercises.filter { !$0.sets.isEmpty }.map { PlannedExercise(name: $0.name, sets: $0.sets) }
         let name = dayName.trimmingCharacters(in: .whitespacesAndNewlines)
         switch target.mode {
         case .plan:
-            if isRestDay(name) {
-                model.savePlan(PlannedWorkout(date: target.date, dayName: restDayName, exercises: []))
-            } else {
-                model.savePlan(PlannedWorkout(date: target.date, dayName: name.isEmpty ? "Workout" : name, exercises: kept))
+            let plan = PlannedWorkout(date: target.date,
+                                      dayName: resting ? restDayName : (name.isEmpty ? "Workout" : name),
+                                      exercises: resting ? [] : kept)
+            do {
+                try model.savePlan(plan)
+                model.saveUnits(units.filter { pair in plan.exercises.contains { model.key($0.name) == pair.key } })
+            } catch {
+                saveFailed = true
+                AccessibilityNotification.Announcement("Couldn’t save the plan. Your edits are still here.").post()
+                return
+            }
+            for exercise in plan.exercises {
+                if let range = repRanges[model.key(exercise.name)] {
+                    model.setRepRange(exercise.name, range)
+                }
             }
         case .past:
-            model.logPastWorkout(on: target.date, dayName: name, kept)
+            if resting {
+                do {
+                    try model.savePlan(PlannedWorkout(date: target.date, dayName: restDayName, exercises: []))
+                } catch { saveFailed = true; return }
+            } else {
+                model.logPastWorkout(on: target.date, dayName: name, kept, cardio: bouts)
+            }
         case let .addTo(entry):
-            model.addToWorkout(entry: entry, kept)
+            model.addToWorkout(entry: entry, kept, cardio: bouts)
         }
         dismiss()
+    }
+}
+
+private struct PlanField: Hashable {
+    let row: UUID
+    let index: Int
+    let weight: Bool
+}
+
+/// Keep a trailing decimal or an empty keypad buffer only while editing. Valid input updates the
+/// draft immediately, including when Save or another row is tapped with the keyboard still up.
+private struct PlanNumberField: View {
+    let value: String
+    let field: PlanField
+    let focus: FocusState<PlanField?>.Binding
+    let apply: (String) -> Bool
+    @State private var buffer: String?
+    @State private var selection: TextSelection?
+
+    var body: some View {
+        let active = focus.wrappedValue == field
+        TextField("", text: Binding(get: { active ? buffer ?? value : value }, set: { text in
+            let number = text.replacingOccurrences(of: ",", with: ".")
+            if text.isEmpty || apply(text) || (field.weight && ["0", ".", "0."].contains(number)) {
+                buffer = text
+            }
+        }), selection: $selection)
+        .focused(focus, equals: field)
+        .keyboardType(field.weight ? .decimalPad : .numberPad)
+        .submitLabel(.done)
+        .onSubmit { focus.wrappedValue = nil }
+        .font(.body.weight(.semibold)).monospacedDigit()
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity, minHeight: Theme.tap)
+        .background(Color(uiColor: .tertiarySystemBackground), in: RoundedRectangle(cornerRadius: 11))
+        .overlay { if active { RoundedRectangle(cornerRadius: 11).stroke(Theme.text, lineWidth: 1.5) } }
+        .onChange(of: active) { _, editing in
+            buffer = nil
+            selection = editing ? TextSelection(range: value.startIndex..<value.endIndex) : nil
+        }
+        .accessibilityLabel("Set \(field.index + 1) \(field.weight ? "weight" : "reps")")
     }
 }
 
@@ -337,6 +915,7 @@ private struct RepRangeSheet: View {
     let onSave: (ClosedRange<Int>) -> Void
     @State private var low: Int
     @State private var high: Int
+    @State private var saved = false
 
     init(name: String, range: ClosedRange<Int>, onSave: @escaping (ClosedRange<Int>) -> Void) {
         self.name = name
@@ -347,28 +926,29 @@ private struct RepRangeSheet: View {
 
     var body: some View {
         NavigationStack {
-            VStack(alignment: .leading, spacing: Theme.group) {
-                Text("Work this exercise between these reps. Reach the top and the next suggestion adds weight.")
-                    .font(.subheadline)
-                Stepper("From \(low) reps", value: $low, in: 1...30)
-                    .onChange(of: low) { _, new in if high < new { high = new } }
-                Stepper("To \(high) reps", value: $high, in: 1...40)
-                    .onChange(of: high) { _, new in if low > new { low = new } }
-                Spacer(minLength: 0)
+            ScrollView {
+                VStack(alignment: .leading, spacing: Theme.group) {
+                    Text("Reach the top of this range to increase the suggested weight.")
+                    Stepper("From \(low) reps", value: $low, in: 1...30)
+                        .onChange(of: low) { _, n in high = max(n, high) }
+                    Stepper("To \(high) reps", value: $high, in: 1...40)
+                        .onChange(of: high) { _, n in low = min(n, low) }
+                }.padding(20)
             }
-            .font(.body.weight(.semibold))
-            .padding(20)
+            .background(Theme.background)
+            .safeAreaInset(edge: .bottom) {
+                Button("Done") {
+                    guard !saved else { return }
+                    saved = true
+                    onSave(low...max(low, high))
+                    dismiss()
+                }.buttonStyle(.primary).padding(20)
+            }
             .navigationTitle(properName(name))
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") {
-                        onSave(low...high)
-                        dismiss()
-                    }
-                }
-            }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
         }
-        .presentationDetents([.height(300)])
+        .presentationBackground(Theme.background)
+        .presentationDetents([.medium, .large])
     }
 }

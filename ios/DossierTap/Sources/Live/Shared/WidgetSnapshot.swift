@@ -33,6 +33,18 @@ struct WidgetSnapshot: Codable, Equatable {
     /// "lb" or "kg" (labels only).
     var units = "lb"
     var updated = Date.distantPast
+    /// Optional so snapshots from earlier app versions still decode. Calendar keys survive time zone changes.
+    var schedule: [String: String]?
+
+    static func dayKey(_ date: Date, calendar: Calendar = .current) -> String {
+        let c = calendar.dateComponents([.year, .month, .day], from: date)
+        return "\(c.year ?? 0)-\(c.month ?? 0)-\(c.day ?? 0)"
+    }
+
+    func workout(on date: Date) -> String {
+        schedule?[Self.dayKey(date)] ?? "Unplanned"
+    }
+
 
     static let appGroup = "group.com.henrydossantos.dossier.tap"
     private static let fileName = "widget-snapshot.json"

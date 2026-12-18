@@ -285,6 +285,8 @@ public func recentProgress(_ list: [ExerciseProgress], _ doc: Doc, _ settings: S
 }
 
 public struct RecentSession: Equatable, Sendable {
+    public var entryIndex = -1
+    public var warmups: [SetInput] = []
     /// "Nov 17".
     public let dayLabel: String
     public let sets: [SetInput]
@@ -309,6 +311,27 @@ public func recentSessions(_ doc: Doc, _ settings: Settings, _ key: String, _ no
     return sessionsOf(doc, key, doc.entries.count, settings.aliases, true).suffix(limit).reversed().map {
         RecentSession(dayLabel: dates.indices.contains($0.entry.index) ? label.string(from: dates[$0.entry.index]) : "",
                       sets: setInputs($0.sets), day: $0.entry.dayRaw, tags: tagsOf($0.entry))
+    }
+}
+
+/// Keep repeated dates separate. Warm-ups are independent of the statistics series.
+public func exerciseHistory(_ doc: Doc, _ settings: Settings, _ key: String, _ now: Date,
+                            calendar: Calendar = .current) -> [RecentSession] {
+    let dates = entryDates(doc, now, calendar: calendar)
+    let label = dayFormatter(calendar)
+    label.setLocalizedDateFormatFromTemplate("MMMdyyyy")
+    let sessions = sessionsOf(doc, key, doc.entries.count, settings.aliases, true)
+    var working: [Int: [SetInput]] = [:]
+    for session in sessions { working[session.entry.index, default: []] += setInputs(session.sets) }
+    return doc.entries.reversed().compactMap { entry in
+        let warm = warmups(entry, key, settings)
+        let sets = working[entry.index] ?? []
+        guard !sets.isEmpty || !warm.isEmpty else { return nil }
+        var row = RecentSession(dayLabel: label.string(from: dates[entry.index]), sets: sets,
+                                day: entry.dayRaw, tags: tagsOf(entry))
+        row.entryIndex = entry.index
+        row.warmups = warm
+        return row
     }
 }
 

@@ -14,17 +14,11 @@ enum Theme {
     static let success = Color(red: 48 / 255, green: 209 / 255, blue: 88 / 255)
     /// Same green. Older call sites; new ones use `success`.
     static let reward = success
-    /// The app's accent, system blue: the selected day on Home and in History, the Progress scrub and newest
-    /// dot, a new-best value, and the current set number. Nowhere else.
-    static let accent = Color.blue
+    /// Shared with the rest timer and Live Activity.
+    static let accent = LivePalette.timer
+    static let timer = LivePalette.timer
     /// A little brighter than `.secondary`, for the line read while logging a set.
     static let mid = Color.primary.opacity(0.72)
-    /// The rest timer's orange (the Clock app's), the second exception: only on the in-app rest ring.
-    /// The Lock Screen uses system colours so it stays legible on a wallpaper.
-    static let timer = Theme.accent2
-    /// The rest timer's orange (the Clock app's), the app's second accent: the rest ring, and the goal marker on the
-    /// Progress chart.
-    static let accent2 = LivePalette.timer
     /// Grouped tiles behind the numbers (#1C1C1E in Dark Mode).
     static let tile = Color(uiColor: .secondarySystemBackground)
 

@@ -2,6 +2,37 @@ import XCTest
 @testable import DossierCore
 
 final class CardioTests: XCTestCase {
+    func testBackdatedWalkAndUndoRepeatedWalk() {
+        let walk = CardioEntry(activity: .walk, place: .indoor, minutes: 24, incline: 6, speed: 3, speedUnit: "mph")
+        let later = "12/15/26\nLegs\nSquat-405-5/405-4/\n"
+        let day = DayDate(now).adding(days: -1)
+        let first = insertWorkout(later, on: day, dayName: "Cardio", [], now, cardio: [walk])
+        let second = insertWorkout(first, on: day, dayName: "Cardio", [], now, cardio: [walk])
+        let doc = parseDoc(second)
+        XCTAssertEqual(workoutDays(doc, defaultSettings, now).count, 2)
+        XCTAssertEqual(cardioEntries(doc.entries[0]), [walk, walk])
+        XCTAssertEqual(deleteCardio(second, entry: 0, bout: 1), first)
+        XCTAssertEqual(deleteCardio(second, entry: 1, bout: 0), second)
+        XCTAssertTrue(second.hasSuffix(later))
+    }
+
+    func testWalkAfterLiftingIsReversible() {
+        let lift = "12/15/26\nPush\nBench-405-5/405-4/\n"
+        let walk = CardioEntry(activity: .walk, place: .indoor, minutes: 20)
+        let mixed = logCardio(lift, walk, now)
+        XCTAssertEqual(deleteCardio(mixed, entry: 0, bout: 0), lift)
+        XCTAssertEqual(todayState(parseDoc(mixed), defaultSettings, now).setCount, 2)
+        XCTAssertTrue(isCardioDay("Cardio day"))
+        XCTAssertFalse(isCardioDay("Upper"))
+    }
+
+    func testMilePaceRoundTrip() {
+        let run = CardioEntry(activity: .jog, place: .indoor, minutes: 23, milePaceSeconds: 495)
+        XCTAssertEqual(CardioEntry.read(run.logText), run)
+        XCTAssertEqual(run.summary, "8:15 min/mi · 23 min")
+        XCTAssertNil(run.paceSeconds)
+    }
+
     private let now = local(2026, 12, 15, 9)
 
     func testOldLogDecodesWithoutCardio() {
@@ -64,6 +95,17 @@ final class CardioTests: XCTestCase {
         XCTAssertEqual(cardioSpec("Indoor Other cardio")?.activity, .other)
         XCTAssertNil(cardioSpec("Bench Press"))
         XCTAssertNil(cardioSpec("Barbell Row"))
+    }
+
+    func testCardioOnlyWorkoutAppearsInHistory() throws {
+        let walk = CardioEntry(activity: .walk, place: .indoor, minutes: 20)
+        let doc = parseDoc(logCardio("", walk, now))
+        let history = workoutDays(doc, defaultSettings, now)
+        XCTAssertEqual(history.count, 1)
+        let day = try XCTUnwrap(history.first)
+        XCTAssertEqual(day.dayName, "Cardio")
+        XCTAssertTrue(day.exercises.isEmpty)
+        XCTAssertEqual(cardioEntries(doc.entries[day.entry]), [walk])
     }
 
     func testPaceSummary() {

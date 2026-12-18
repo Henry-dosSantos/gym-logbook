@@ -4,7 +4,7 @@ import SwiftUI
 /// Group other exercises into this one ("WP weighted pull ups" and "Wide weighted pull ups" as one), or take a
 /// grouped name back out. The log is not rewritten: grouping only tells the app the names are the same exercise.
 struct GroupSheet: View {
-    /// The exercise the others join.
+    /// The exercise being combined into the selected destination.
     let name: String
 
     @EnvironmentObject private var model: AppModel
@@ -39,7 +39,7 @@ struct GroupSheet: View {
             header
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.section) {
-                    Text("Combined exercises share one history, chart and goal. Your log stays as you wrote it, and you can separate them any time.")
+                    Text("Choose the exercise name to keep. Both histories will appear on its chart. Your log stays as you wrote it, and you can separate them any time.")
                         .font(.subheadline)
                         .fixedSize(horizontal: false, vertical: true)
                     if !members.isEmpty { groupedTile }
@@ -53,8 +53,9 @@ struct GroupSheet: View {
         }
         .safeAreaInset(edge: .bottom) {
             if !picked.isEmpty {
-                Button(picked.count == 1 ? "Combine 1 exercise" : "Combine \(picked.count) exercises") {
-                    model.groupExercises(primary: name, others: Array(picked))
+                Button("Combine into \(picked.first ?? "")", systemImage: "arrow.triangle.merge") {
+                    guard let destination = picked.first else { return }
+                    model.groupExercises(primary: destination, others: [name])
                     Haptics.success()
                     dismiss()
                 }
@@ -75,7 +76,7 @@ struct GroupSheet: View {
                 .buttonStyle(.glassCapsule)
             Spacer()
             VStack(spacing: 2) {
-                Text("Combine with").font(.subheadline.weight(.semibold))
+                Text("Combine into…").font(.subheadline.weight(.semibold))
                 Text(name).font(.headline).lineLimit(1)
             }
             Spacer()
@@ -141,7 +142,7 @@ struct GroupSheet: View {
                     if i > 0 { Divider().padding(.leading, 18) }
                     let on = picked.contains(ex.name)
                     Button {
-                        if on { picked.remove(ex.name) } else { picked.insert(ex.name) }
+                        picked = on ? [] : [ex.name]
                     } label: {
                         HStack(spacing: 12) {
                             VStack(alignment: .leading, spacing: 2) {

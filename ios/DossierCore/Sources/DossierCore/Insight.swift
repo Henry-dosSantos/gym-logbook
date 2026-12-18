@@ -21,14 +21,16 @@ public func epley1RM(_ weight: Double, _ reps: Double) -> Double? {
 /// The one insight for the session `now` lands in (the latest entry that day). `planned` is the exercise names
 /// the day was supposed to include; pass none when there is no plan.
 public func workoutInsight(_ doc: Doc, _ settings: Settings, _ now: Date, planned: [String] = [],
-                           calendar: Calendar = .current) -> WorkoutInsight {
+                           calendar: Calendar = .current,
+                           formatSet: (String, Double, Int) -> String = { _, weight, reps in
+                               "\(jsNumber(weight))x\(reps)"
+                           }) -> WorkoutInsight {
     guard let current = todayEntry(doc, now, calendar: calendar) else {
         return WorkoutInsight(headline: "Nothing logged yet.")
     }
     let label = current.dayRaw ?? "Workout"
     let exercises = exercisesOf(current, settings)
-    let sets = exercises.reduce(0) { $0 + $1.sets.count }
-    let neutral = WorkoutInsight(headline: summaryLine(label, exercises: exercises.count, sets: sets, first: false))
+    let neutral = WorkoutInsight(headline: summaryLine(label, exercises: exercises.count, first: false))
     let prior = Array(doc.entries[..<current.index])
     guard !prior.isEmpty else { return neutral }
 
@@ -38,15 +40,15 @@ public func workoutInsight(_ doc: Doc, _ settings: Settings, _ now: Date, planne
     let comparable = comparableEntries(doc, current, prior, dates, windowStart, settings, calendar)
 
     var candidates: [Scored] = []
-    if let pr = prLine(current, prior, settings) { candidates.append(pr) }
-    if let stall = stallLine(current, comparable, settings) { candidates.append(stall) }
+    if let pr = prLine(current, prior, settings, formatSet) { candidates.append(pr) }
+    if let stall = stallLine(current, comparable, settings, formatSet) { candidates.append(stall) }
     if let missed = missedLine(current, planned, settings) { candidates.append(missed) }
     if let volume = volumeLine(current, comparable, label, settings) { candidates.append(volume) }
     if let gap = gapLine(currentDate, comparable, dates, label, calendar) { candidates.append(gap) }
     if let drop = dropLine(current, settings) { candidates.append(drop) }
     if current.session == 1, let week = weekLine(doc, currentDate, dates, settings, calendar) { candidates.append(week) }
     if comparable.isEmpty {
-        candidates.append(Scored(score: 20, rank: 8, headline: summaryLine(label, exercises: exercises.count, sets: sets, first: true)))
+        candidates.append(Scored(score: 20, rank: 8, headline: summaryLine(label, exercises: exercises.count, first: true)))
     }
     candidates.append(Scored(score: 10, rank: 9, headline: neutral.headline))
 
@@ -73,11 +75,10 @@ private struct LiftSet {
     var estimate: Double
 }
 
-private func summaryLine(_ label: String, exercises: Int, sets: Int, first: Bool) -> String {
+private func summaryLine(_ label: String, exercises: Int, first: Bool) -> String {
     let exerciseText = exercises == 1 ? "1 exercise" : "\(exercises) exercises"
-    let setText = sets == 1 ? "1 set" : "\(sets) sets"
-    if first { return "First \(label). \(exerciseText), \(setText)." }
-    return "\(label) logged. \(exerciseText), \(setText)."
+    if first { return "First \(label). \(exerciseText)." }
+    return "\(label) logged. \(exerciseText)."
 }
 
 private func comparableEntries(_ doc: Doc, _ current: Entry, _ prior: [Entry], _ dates: [Date], _ windowStart: Date,
@@ -134,7 +135,8 @@ private func bestLift(_ sets: [(name: String, key: String, weight: Double, reps:
     return best
 }
 
-private func prLine(_ current: Entry, _ prior: [Entry], _ settings: Settings) -> Scored? {
+private func prLine(_ current: Entry, _ prior: [Entry], _ settings: Settings,
+                      _ formatSet: (String, Double, Int) -> String) -> Scored? {
     let nowSets = keyedSets(current, settings)
     let currentBest = bestLift(nowSets)
     guard !currentBest.isEmpty else { return nil }
@@ -162,14 +164,15 @@ private func prLine(_ current: Entry, _ prior: [Entry], _ settings: Settings) ->
     let lead = ordered[0]
     let line: String
     if ordered.count == 1 {
-        line = "\(lead.name) PR: \(jsNumber(lead.weight))x\(lead.reps)."
+        line = "\(lead.name) PR: \(formatSet(lead.name, lead.weight, lead.reps))."
     } else {
-        line = "\(ordered.count) PRs. \(lead.name) \(jsNumber(lead.weight))x\(lead.reps) led them."
+        line = "\(ordered.count) PRs. \(lead.name) \(formatSet(lead.name, lead.weight, lead.reps)) led them."
     }
     return Scored(score: 100 + min(30, (ordered.count - 1) * 10), rank: 0, headline: line)
 }
 
-private func stallLine(_ current: Entry, _ comparable: [Entry], _ settings: Settings) -> Scored? {
+private func stallLine(_ current: Entry, _ comparable: [Entry], _ settings: Settings,
+                      _ formatSet: (String, Double, Int) -> String) -> Scored? {
     guard comparable.count >= 2 else { return nil }
     let currentSets = keyedSets(current, settings)
     let byKey = Dictionary(grouping: currentSets, by: \.key)
@@ -187,7 +190,7 @@ private func stallLine(_ current: Entry, _ comparable: [Entry], _ settings: Sett
         let drop = top.weight >= 20 ? 5.0 : 2.5
         let nextWeight = top.weight - drop
         let nextReps = top.reps + 2
-        let line = "\(top.name) stalled at \(jsNumber(top.weight))x\(top.reps) for \(run) sessions; try \(jsNumber(nextWeight))x\(nextReps) next time."
+        let line = "\(top.name) stalled at \(formatSet(top.name, top.weight, top.reps)) for \(run) sessions; try \(formatSet(top.name, nextWeight, nextReps)) next time."
         return Scored(score: 70, rank: 1, headline: line)
     }
     return nil

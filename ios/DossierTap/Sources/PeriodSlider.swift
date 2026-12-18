@@ -1,25 +1,17 @@
 import DossierCore
 import SwiftUI
 
-/// The chart's period on one slider: 1M 3M 6M 9M 1Y 2Y 3Y All, evenly spaced, and YTD wherever today puts it (its
-/// label sits above the track, so it never collides with the others). The thumb is magnetic: it sticks to a stop
-/// until the finger moves well past it, with a heavy tick at each one. Only letting go chooses a period, so the
-/// chart does not change while the finger is still moving.
+/// Track the finger continuously, then settle on the nearest named period.
 struct PeriodSlider: View {
     let stops: [PeriodStop]
     let selected: ProgressPeriod
-    /// Called once, when the finger lifts on a stop other than the selected one (or a label is tapped).
+    @Binding var dragPosition: Double?
     let onCommit: (ProgressPeriod) -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// While dragging: the thumb's position, 0...1.
-    @State private var dragPosition: Double?
-    /// The stop under the thumb while dragging, for the label highlight and the tick.
-    @State private var hovered: ProgressPeriod?
+    @GestureState private var tracking = false
 
-    /// How close, in points, the thumb must come to a stop to stick to it.
-    private let magnet: CGFloat = 16
-    private let thumb: CGFloat = 28
+    private let thumb: CGFloat = 18
     private let inset: CGFloat = 16
 
     private func position(of period: ProgressPeriod) -> Double {
@@ -29,7 +21,7 @@ struct PeriodSlider: View {
     var body: some View {
         GeometryReader { geo in
             let width = max(1, geo.size.width - inset * 2)
-            let shownPeriod = hovered ?? selected
+            let shownPeriod = dragPosition.flatMap { nearestStop(stops, to: $0)?.period } ?? selected
             let thumbPosition = dragPosition ?? position(of: selected)
             ZStack(alignment: .topLeading) {
                 // YTD label, above the track.
@@ -55,28 +47,41 @@ struct PeriodSlider: View {
                 }
                 // Thumb.
                 Circle()
-                    .fill(Color.white)
+                    .fill(Theme.text)
                     .frame(width: thumb, height: thumb)
-                    .glassEffect(.regular.interactive(), in: Circle())
-                    .scaleEffect(dragPosition == nil ? 1 : 1.18)
+                    .overlay { Circle().strokeBorder(Theme.background, lineWidth: 2) }
                     .position(x: inset + width * thumbPosition, y: 34)
-                    .animation(reduceMotion ? nil : .spring(duration: 0.22, bounce: 0.3), value: dragPosition == nil)
                 // Labels of the fixed stops, below the track.
                 ForEach(stops.filter { $0.period != .ytd }, id: \.period) { stop in
                     label(stop.period, highlighted: shownPeriod == stop.period)
-                        .position(x: inset + width * stop.position, y: 60)
-                        .onTapGesture { commit(stop.period) }
+                        .position(x: inset + width * stop.position, y: 65)
+
                 }
             }
             .contentShape(Rectangle())
             .gesture(
                 DragGesture(minimumDistance: 0)
-                    .onChanged { value in drag(to: value.location.x, width: width) }
-                    .onEnded { _ in release() }
+                    .updating($tracking) { _, active, _ in active = true }
+                    .onChanged { value in
+                        if abs(value.translation.width) > 1 {
+                            dragPosition = min(1, max(0, (value.location.x - inset) / width))
+                        }
+                    }
+                    .onEnded { value in
+                        let x = min(1, max(0, (value.location.x - inset) / width))
+                        let tap = abs(value.translation.width) <= 2
+                        let candidates = tap && value.location.y > 50 ? stops.filter { $0.period != .ytd } : stops
+                        let target = tap && value.location.y < 20 ? .ytd : nearestStop(candidates, to: x)?.period
+                        settle(target ?? selected)
+                    }
             )
         }
-        .frame(height: 74)
-        .sensoryFeedback(.impact(weight: .heavy, intensity: 1), trigger: hovered) { old, new in
+        .frame(height: 80)
+        .reservesHorizontalDrag()
+        .onChange(of: tracking) { _, active in
+            if !active && dragPosition != nil { settle(selected) }
+        }
+        .sensoryFeedback(.selection, trigger: dragPosition.flatMap { nearestStop(stops, to: $0)?.period }) { old, new in
             old != nil && new != nil && old != new
         }
         .accessibilityElement()
@@ -85,7 +90,7 @@ struct PeriodSlider: View {
         .accessibilityAdjustableAction { direction in
             guard let i = stops.firstIndex(where: { $0.period == selected }) else { return }
             let j = direction == .increment ? min(stops.count - 1, i + 1) : max(0, i - 1)
-            if j != i { onCommit(stops[j].period) }
+            if j != i { settle(stops[j].period) }
         }
     }
 
@@ -103,26 +108,10 @@ struct PeriodSlider: View {
             .animation(Theme.quick, value: highlighted)
     }
 
-    private func drag(to x: CGFloat, width: CGFloat) {
-        let raw = min(1, max(0, Double((x - inset) / width)))
-        guard let nearest = nearestStop(stops, to: raw) else { return }
-        let sticky = abs(nearest.position - raw) * width <= magnet
-        dragPosition = sticky ? nearest.position : raw
-        hovered = nearest.period
-    }
-
-    private func release() {
-        let target = hovered ?? nearestStop(stops, to: dragPosition ?? 0)?.period
-        if let target { commit(target) }
-        // The thumb springs from where the finger left it onto the chosen stop.
-        withAnimation(reduceMotion ? nil : .spring(duration: 0.3, bounce: 0.25)) {
+    private func settle(_ target: ProgressPeriod) {
+        withAnimation(reduceMotion ? nil : .smooth(duration: dragPosition == nil ? 0.33 : 0.18)) {
             dragPosition = nil
-            hovered = nil
+            if target != selected { onCommit(target) }
         }
-    }
-
-    private func commit(_ period: ProgressPeriod) {
-        guard period != selected else { return }
-        onCommit(period)
     }
 }

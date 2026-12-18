@@ -1,60 +1,83 @@
 import DossierCore
 import SwiftUI
 
+enum RecapLayout: String, CaseIterable {
+    case overview = "Overview", sets = "Set details"
+    static let key = "home.recapLayout"
+}
+
 /// Before a workout: what the app expects today to be (day, plan, options) and one dominant Start button.
 /// After Finish: today's summary and a way back in.
 struct HomeView: View {
+    let onViewSummary: () -> Void
     @EnvironmentObject private var model: AppModel
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @AppStorage(RecapLayout.key) private var recapLayout = RecapLayout.overview
+    @State private var bounce = RecapBounce()
+    @ObservedObject private var plans = PlanStore.shared
+    @State private var trainAnyway = false
+    @State private var overrideKey: String?
     @State private var naming = false
     @State private var newDay = ""
     @State private var namingSession = false
     @State private var sessionName = ""
-    @State private var showSettings = false
-    /// The day picked in the week strip, shown in the day block; nil is today.
-    @State private var pickedDate: DayDate?
-    /// The last page of today's pager (naming a new day) is showing.
-    @State private var onNewPage = false
-    /// The day whose plan card is open, from the day block's Edit or Plan this day.
     @State private var planTarget: PlanTarget?
-    /// The exercise list under the day name is open.
-    @State private var expanded = false
-    /// The page the pager is showing (follows the swipe before it is committed).
-    @State private var shownKey: String?
-    /// Train anyway was tapped on a rest day.
-    @State private var trainAnyway = false
     @State private var showCardio = false
-    @EnvironmentObject private var route: AppRoute
+    @Environment(AppRoute.self) private var route
     @Environment(\.horizontalSizeClass) private var hSize
     @Environment(\.verticalSizeClass) private var vSize
 
     private var screen: ScreenSize { ScreenSize(horizontal: hSize, vertical: vSize) }
 
     var body: some View {
-        content
-            // Start the iCloud Drive mirror (once; it does nothing without the iCloud capability).
-            .task { await CloudSync.shared.attach(model) }
+        content.task { await CloudSync.shared.attach(model) }
     }
 
-    /// One screen, no scrolling. Top to bottom: Today, then the day and its Start button (the point of the screen),
-    /// the other days, and low down the small things: Recent, Effort and Settings. On a small phone everything
-    /// tightens a little; a landscape phone has no room and scrolls.
+    /// Keep the summary within thumb reach. Longer recaps and expanded plans scroll above the tabs.
     @ViewBuilder
     private var content: some View {
         GeometryReader { geo in
             let height = geo.size.height
             let tight = height < 640
-            if height < 440 {
-                ScrollView { stack(tight: true, minHeight: 0) }
+            if model.workoutFinished {
+                VStack(spacing: 0) {
+                    GeometryReader { room in
+                        ScrollView {
+                            completedWorkout(tight: tight)
+                                .frame(minHeight: room.size.height, alignment: .top)
+                        }
+                        // The footer moves on overscroll. Clip at the page edge so rows
+                        // can follow it into the space it leaves behind.
+                        .scrollClipDisabled()
+                        .scrollBounceBehavior(.always)
+                        .onScrollGeometryChange(for: CGFloat.self) { metrics in
+                            let top = metrics.contentOffset.y + metrics.contentInsets.top
+                            let bottom = max(0, metrics.contentSize.height + metrics.contentInsets.top + metrics.contentInsets.bottom - metrics.containerSize.height)
+                            return max(0, top - bottom) + min(0, top)
+                        } action: { _, distance in bounce.offset = -distance }
+                        .returnToTop(on: .today)
+                    }
+                    Button("View summary", systemImage: "list.clipboard", action: onViewSummary)
+                        .buttonStyle(PrimaryButtonStyle(height: 68, radius: 30))
+                        .padding(.top, 15)
+                        .padding(.bottom, 10)
+                        .background(Theme.background)
+                        .modifier(RecapOffset(bounce: bounce))
+                }
+                .clipped()
+                .frame(maxWidth: 640)
+                .padding(.horizontal, screen.margin)
+                .frame(maxWidth: .infinity)
+            } else if model.today.started {
+                activeWorkout(tight: tight)
             } else {
-                stack(tight: tight, minHeight: height)
+                preparation(tight: tight)
             }
         }
         .background(Theme.background)
-        // No navigation title: the large "Today" in the content is the only one.
         .toolbar(.hidden, for: .navigationBar)
-        .cardCover(isPresented: $showSettings, tall: true) {
-            SettingsScreen()
-                .environmentObject(model)
+        .sheet(isPresented: $trainAnyway) {
+            trainToday.cardCover(isPresented: $naming) { namePrompt }
         }
         .cardCover(isPresented: $showCardio, tall: true) {
             CardioForm(name: cardioCatalogue[0], units: model.prefs.units, picksType: true) {
@@ -63,22 +86,18 @@ struct HomeView: View {
             }
             .environmentObject(model)
         }
-        .planCard($planTarget)
-        .toolbar(planTarget == nil && !model.inWorkout ? .visible : .hidden, for: .tabBar)
-        .onChange(of: model.today.started) { _, _ in pickedDate = nil }
-        .sensoryFeedback(.selection, trigger: pickedDate)
-        .animation(Theme.spring, value: model.apartment)
-        .cardCover(isPresented: $naming) {
-            PromptCard(title: "New day", message: "Upper, Arms, Full body\u{2026}", placeholder: "Name",
-                       text: $newDay, actionTitle: "Start", action: {
-                let day = newDay.trimmingCharacters(in: .whitespaces)
-                if !day.isEmpty { withAnimation(Theme.spring) { model.start(day) } }
-                newDay = ""
-                naming = false
-            }, cancel: { newDay = ""; naming = false })
+        .planEditor($planTarget)
+        .toolbar(model.inWorkout ? .hidden : .visible, for: .tabBar)
+        .onChange(of: model.todayDate) { _, _ in
+            trainAnyway = false
+            model.restOverride = nil
+            model.selectDay(nil)
         }
+        .onChange(of: plans.plans[model.todayDate]) { _, _ in model.restOverride = nil }
+        .animation(Theme.spring, value: model.apartment)
+        .cardCover(isPresented: Binding(get: { naming && !trainAnyway }, set: { naming = $0 })) { namePrompt }
         .cardCover(isPresented: $namingSession) {
-            PromptCard(title: "Add another workout today", message: "A separate workout, same day.",
+            PromptCard(title: "New workout", message: "This workout will be logged on \(newSessionDate).",
                        placeholder: "Abs, Arms, Cardio\u{2026}", text: $sessionName, actionTitle: "Start", action: {
                 let day = sessionName.trimmingCharacters(in: .whitespaces)
                 if !day.isEmpty { withAnimation(Theme.spring) { model.startSession(day) } }
@@ -88,25 +107,23 @@ struct HomeView: View {
         }
     }
 
-    // MARK: Homepage
-
-    private var homeHeader: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text("Today")
-                .font(.system(size: todaySize, weight: .bold, design: .rounded))
-            Text(model.now.formatted(.dateTime.weekday(.wide).month(.wide).day()))
-                .font(.system(size: dateSize, weight: .semibold))
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
+    private var namePrompt: some View {
+            PromptCard(title: "New day", message: "Upper, Arms, Full body\u{2026}", placeholder: "Name",
+                       text: $newDay, actionTitle: "Start", action: {
+                let day = newDay.trimmingCharacters(in: .whitespaces)
+                if !day.isEmpty { trainAnyway = false; withAnimation(Theme.spring) { model.start(day) } }
+                newDay = ""
+                naming = false
+            }, cancel: { newDay = ""; naming = false })
     }
 
+    // MARK: Homepage
+
     @State private var effortOpen = false
-    @ScaledMetric(relativeTo: .largeTitle) private var todaySize: CGFloat = 40
-    @ScaledMetric(relativeTo: .body) private var dateSize: CGFloat = 17
 
     private var effortMenu: some View {
         Button { effortOpen = true } label: {
-            Text(model.effort.title)
+            Label(model.effort.title, systemImage: "gauge.with.dots.needle.50percent")
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(Theme.mid)
                 .padding(.horizontal, 4)
@@ -150,372 +167,466 @@ struct HomeView: View {
         }
     }
 
-    /// Recent: the label and the last three workouts on one line, each a tap to its page in History.
-    private func recentLine() -> some View {
-        let days = Array(workoutDays(model.doc, model.settings, model.now).suffix(3).reversed())
-        return HStack(spacing: 0) {
-            Text("Recent")
-                .font(.system(size: 15))
-                .foregroundStyle(.secondary)
-                .padding(.trailing, 16)
-            ForEach(days, id: \.entry) { day in
-                Button {
-                    route.historyDay = day.date
-                    route.tab = .history
-                } label: {
-                    Text("\(day.dayName ?? "Workout") \(monthDay(day))")
-                        .font(.system(size: 15, weight: .semibold))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                        .padding(.trailing, 16)
-                        .frame(minHeight: Theme.tap)
-                        .contentShape(Rectangle())
+    // MARK: Before a workout
+
+    /// Show the saved workout if there is one, even when the rotation skips that date.
+    private func nextPlan(after today: DayDate) -> PlannedWorkout {
+        let suggestions = model.suggestedDayTypes(through: today.adding(days: 14))
+        for offset in 1...14 {
+            let day = today.adding(days: offset)
+            if let saved = plans.plan(on: day) {
+                if !saved.isRest { return saved }
+            } else if let name = suggestions[day], !isRestDay(name) {
+                return model.suggestedPlan(name, on: day)
+            }
+        }
+        // Even without a rotation there is a concrete day the user can plan.
+        let tomorrow = today.adding(days: 1)
+        return plans.plan(on: tomorrow) ?? PlannedWorkout(date: tomorrow, dayName: suggestions[tomorrow] ?? "", exercises: [])
+    }
+
+    private func trainingPlan(_ choice: DayChoice?) -> PlannedWorkout {
+        let items = choice.map { model.plan(for: $0) } ?? []
+        return PlannedWorkout(date: model.todayDate, dayName: choice?.name ?? "",
+                              exercises: items.map { PlannedExercise(name: $0.name, sets: $0.sets) })
+    }
+
+    private var trainingChoices: [DayChoice] {
+        var options = model.choices.filter { !isRestDay($0.name) }
+        if !options.contains(where: { isCardioDay($0.name) }) {
+            options.append(DayChoice(key: "cardio", name: "Cardio", last: nil, exerciseCount: 0))
+        }
+        return options
+    }
+
+    private var currentChoice: DayChoice? {
+        trainingChoices.first { $0.key == model.selectedDayKey } ?? trainingChoices.first
+    }
+
+    private func upcomingLabel(_ date: DayDate) -> String {
+        date == model.todayDate ? "Today" : date == model.todayDate.adding(days: 1) ? "Tomorrow" : date.date().formatted(.dateTime.weekday(.wide).month(.abbreviated).day())
+    }
+
+    private func preparation(tight: Bool) -> some View {
+        let resting = model.restOverride ?? model.todayRest
+        let choice = currentChoice
+        let plan = resting ? nextPlan(after: model.todayDate) : trainingPlan(choice)
+        return GeometryReader { available in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    if resting {
+                        workoutName("Rest day", tight: tight)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
+                            .gesture(nameSwipe(nil))
+                            .reservesHorizontalDrag()
+                    } else {
+                        workoutPicker(choice, tight: tight)
+                        preferences.padding(.top, tight ? 6 : 14)
+                    }
+                    trainingNote
+                    Spacer(minLength: 16)
+                    planCard(plan, upcoming: resting, tight: tight)
+                    Spacer(minLength: 16)
+                    weekStrip(tight: tight, today: resting ? restDayName : choice?.name)
+                    Spacer(minLength: 16)
+                    preparationActions(plan, resting: resting)
                 }
-                .buttonStyle(.fluid)
-                .accessibilityHint("Opens this workout in History")
+                .padding(.top, 8)
+                .frame(maxWidth: .infinity, minHeight: max(0, available.size.height - 10), alignment: .topLeading)
             }
-            Spacer(minLength: 0)
+            .scrollBounceBehavior(.always)
+            .returnToTop(on: .today)
+            .scrollIndicators(.hidden)
+            .padding(.bottom, 10)
+            .frame(maxWidth: 640)
+            .padding(.horizontal, screen.margin)
+            .frame(maxWidth: .infinity)
         }
     }
 
-    // MARK: Day block
-
-    /// One page of the day block's pager: a day type (or Rest), one line about it, and its exercises for the expanded list.
-    fileprivate struct DayPage {
-        let key: String
-        let name: String
-        let line: String
-        var rows: [DayRow] = []
+    @ViewBuilder private var trainingNote: some View {
+        let sessions = model.prefs.training(on: model.now)
+        if !sessions.isEmpty {
+            Label(sessions.map(\.name).joined(separator: " · "), systemImage: "figure.mixed.cardio")
+                .font(.subheadline.weight(.medium)).padding(.top, 10)
+        }
     }
 
-    fileprivate struct DayRow: Equatable {
-        let name: String
-        let detail: String
+    private func workoutName(_ title: String, tight: Bool) -> some View {
+        Text(title)
+            .font(.system(size: tight ? 48 : 57, weight: .bold, design: .rounded))
+            .lineLimit(1)
+            .minimumScaleFactor(0.5)
+            .accessibilityAddTraits(.isHeader)
     }
 
-    private struct DayBlock {
-        let label: String
-        let pages: [DayPage]
-        let selected: String
-        /// False for a past day: it is shown, not changed.
-        let swipe: Bool
-    }
-
-    private func countText(_ n: Int) -> String { n == 1 ? "1 exercise" : "\(n) exercises" }
-
-    /// "4 exercises \u{00B7} RDLs, Leg Curls +2".
-    private func summary(_ names: [String]) -> String {
-        names.isEmpty ? countText(0) : "\(countText(names.count)) \u{00B7} \(exerciseSummaryLine(names, maxChars: 28))"
-    }
-
-    /// "135 lb \u{00D7} 8 \u{00B7} 3 sets": the first set's weight and reps, and how many sets.
-    /// "185-210 lb . 3 sets", or "210 lb x 2 . 2 sets" when every set matches: the per-set plan.
-    private func targetText(_ sets: [SetInput]) -> String {
-        plannedSetsSummary(sets, units: model.prefs.units)
-    }
-
-    /// What the day block shows. Worked out again only when the log, the plans or the picked day change, not on
-    /// every swipe: the pager keeps its own selection while a swipe is under way.
-    private func dayBlock() -> DayBlock {
-        guard let date = pickedDate else {
-            var pages = model.choices.map { c -> DayPage in
-                let plan = model.plan(for: c)
-                let rows = plan.map { DayRow(name: $0.name, detail: targetText($0.sets)) }
-                return DayPage(key: c.key, name: c.name, line: summary(plan.map(\.name)), rows: rows)
+    private func workoutPicker(_ choice: DayChoice?, tight: Bool) -> some View {
+        Menu {
+            ForEach(trainingChoices, id: \.key) { day in
+                Button {
+                    if trainAnyway { overrideKey = day.key } else { model.selectDay(day.key) }
+                } label: {
+                    if day.key == choice?.key { Label(day.name, systemImage: "checkmark") }
+                    else { Text(day.name) }
+                }
             }
-            pages.append(DayPage(key: "new", name: "New day", line: "Name a new kind of day"))
-            return DayBlock(label: "Up next", pages: pages, selected: onNewPage ? "new" : (model.selectedChoice?.key ?? ""), swipe: true)
-        }
-        let label = date.date().formatted(.dateTime.weekday(.wide).month(.wide).day())
-        func page(_ name: String, _ plan: PlannedWorkout) -> DayPage {
-            DayPage(key: normalizeDay(name).key ?? name.lowercased(), name: name, line: summary(plan.exercises.map(\.name)),
-                    rows: plan.exercises.map { DayRow(name: $0.name, detail: targetText($0.sets)) })
-        }
-        var pages = model.choices.map { page($0.name, model.suggestedPlan($0.name, on: date)) }
-        pages.append(DayPage(key: "rest", name: "Rest", line: "Rest day"))
-        switch model.dayContents(date) {
-        case let .logged(days):
-            let exercises = days.flatMap(\.exercises)
-            let only = DayPage(key: "logged", name: days.last?.dayName ?? "Workout", line: summary(exercises.map(\.name)),
-                               rows: exercises.map { DayRow(name: $0.name, detail: targetText($0.sets)) })
-            return DayBlock(label: label, pages: [only], selected: "logged", swipe: false)
-        case .missed:
-            return DayBlock(label: label, pages: [DayPage(key: "missed", name: "Nothing", line: "Nothing logged")],
-                            selected: "missed", swipe: false)
-        case .rest:
-            return DayBlock(label: label, pages: pages, selected: "rest", swipe: true)
-        case let .workout(plan, _):
-            let current = page(plan.dayName, plan)
-            if let i = pages.firstIndex(where: { $0.key == current.key }) {
-                pages[i] = current
-            } else {
-                pages.insert(current, at: 0)
+            Button("Rest", systemImage: "bed.double") { chooseName(nil) }
+            Button("New workout", systemImage: "plus") { naming = true }
+        } label: {
+            HStack(spacing: 10) {
+                workoutName(choice?.name ?? "Workout", tight: tight)
+                Image(systemName: "chevron.down").font(.title3.bold()).foregroundStyle(Theme.mid)
             }
-            return DayBlock(label: label, pages: pages, selected: current.key, swipe: true)
-        case .nothing:
-            let none = DayPage(key: "", name: "Nothing", line: "Nothing planned \u{00B7} swipe to pick a day type")
-            return DayBlock(label: label, pages: [none] + pages, selected: "", swipe: true)
+        }
+        .buttonStyle(.plain)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+        .simultaneousGesture(nameSwipe(choice))
+        .reservesHorizontalDrag()
+        .accessibilityLabel("Change workout, \(choice?.name ?? "New workout")")
+    }
+
+    private func nameSwipe(_ choice: DayChoice?) -> some Gesture {
+        DragGesture(minimumDistance: 18).onEnded { value in
+            let d = value.translation
+            guard abs(d.width) > 38, abs(d.width) > 1.4 * abs(d.height) else { return }
+            let options: [String?] = trainingChoices.map { $0.key } + [nil]
+            let index = options.firstIndex(of: choice?.key) ?? 0
+            chooseName(options[(index + (d.width < 0 ? 1 : -1) + options.count) % options.count])
         }
     }
 
-    /// The swipe settled on a page. It only changes what is on screen. A plan is saved from the plan card.
-    private func commitSwipe(_ key: String) {
-        model.markDayHintSeen()
-        if pickedDate != nil {
-            guard !key.isEmpty else { return }
-            shownKey = key
-        } else if key == "new" {
-            onNewPage = true
-        } else {
-            onNewPage = false
+    private func chooseName(_ key: String?) {
+        withAnimation(Theme.snappy) {
+            if trainAnyway, let key { overrideKey = key; return }
+            trainAnyway = false
+            model.restOverride = key == nil
             model.selectDay(key)
         }
     }
 
-    /// The day on show: a label row (with Edit on a coming day), then the day type and one line about it, and the
-    /// full list when it is expanded. Today's day types, or the day picked in the week strip.
-    private func dayBlockView(tight: Bool) -> some View {
-        let block = dayBlock()
-        return VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 0) {
-                Text(block.label)
-                    .font(.system(size: 15))
-                    .foregroundStyle(.secondary)
-                Spacer(minLength: 8)
-                if let date = pickedDate, block.swipe {
-                    Button("Edit") {
-                        let name = shownPage(block)?.name
-                        planTarget = PlanTarget(date: date, dayName: name == "Rest" ? restDayName : name)
-                    }
-                        .font(.system(size: 15, weight: .semibold))
-                        .buttonStyle(.plain)
-                        .frame(minWidth: Theme.tap, minHeight: Theme.tap, alignment: .trailing)
-                        .padding(.vertical, -12)
-                        .accessibilityHint("Opens the plan card for this day")
+    private var preferences: some View {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout(spacing: 8))
+        return layout {
+            placeSwitch.padding(.horizontal, 14).background(Theme.tile, in: Capsule())
+            effortMenu.padding(.horizontal, 10).background(Theme.tile, in: Capsule())
+        }
+    }
+
+    private func planCard(_ plan: PlannedWorkout, upcoming: Bool, tight: Bool) -> some View {
+        let exercises = plan.exercises
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout(spacing: 8))
+        return VStack(alignment: .leading, spacing: 0) {
+            if upcoming {
+                Text(upcomingLabel(plan.date)).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.mid)
+                    .padding(.bottom, 4)
+            }
+            layout {
+                Text(upcoming ? (plan.isRest ? "Rest day" : plan.dayName.isEmpty ? "No plan yet" : plan.dayName) : "Plan")
+                    .font(upcoming ? .title2.bold() : .headline)
+                    .fontDesign(.rounded)
+                    .accessibilityAddTraits(.isHeader)
+                if !exercises.isEmpty {
+                    Spacer(minLength: 0)
+                    Text("\(countText(exercises.count))")
+                        .font(.subheadline.weight(.medium)).foregroundStyle(Theme.mid)
                 }
             }
-            .frame(height: 20)
-            if block.swipe {
-                DayPager(pages: block.pages, selected: block.selected, size: tight ? 40 : 48, label: block.label,
-                         expanded: $expanded, shown: $shownKey, onCommit: commitSwipe)
-                    .id(pickedDate?.logText ?? "today")
-            } else if let only = block.pages.first {
-                DayPageText(page: only, size: tight ? 40 : 48)
-                    .frame(height: tight ? 68 : 76)
-                    .contentShape(Rectangle())
-                    .onTapGesture { toggleExpanded(only) }
-                    .onAppear { shownKey = only.key }
+            .padding(.bottom, 12)
+            if exercises.isEmpty && !plan.isRest {
+                Text(isCardioDay(plan.dayName) ? "Choose the activity and duration when you train." : "Add exercises in Edit plan.")
+                    .font(.subheadline).padding(.bottom, 10)
             }
-            if !model.prefs.seenDayHint, pickedDate == nil {
-                Text("Swipe the name for another day, or tap it to see the exercises.")
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.mid)
-                    .fixedSize(horizontal: false, vertical: true)
+            ForEach(Array(exercises.enumerated()), id: \.offset) { _, exercise in
+                Divider()
+                layout {
+                    Text(properName(exercise.name)).font(.body.weight(.medium))
+                    Spacer(minLength: 8)
+                    Text(Format.setCount(exercise.sets.count)).font(.subheadline).foregroundStyle(Theme.mid)
+                        .fixedSize(horizontal: true, vertical: false)
+                }
+                .padding(.vertical, 6)
+                .frame(minHeight: tight ? 38 : 46)
+                .accessibilityElement(children: .combine)
             }
-            if expanded, let page = shownPage(block), !page.rows.isEmpty {
+        }
+        .padding(.horizontal, 18).padding(.top, 16).padding(.bottom, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.tile, in: Theme.squircle)
+    }
+
+    private func preparationActions(_ plan: PlannedWorkout, resting: Bool) -> some View {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
+        return VStack(spacing: 14) {
+            layout {
+                actionTile("Edit plan", "square.and.pencil", detail: resting ? upcomingLabel(plan.date) : nil) {
+                    planTarget = PlanTarget(date: plan.date, preview: plan)
+                }
+                if resting || !isCardioDay(plan.dayName) || !plan.exercises.isEmpty {
+                    actionTile("Log cardio", "waveform.path.ecg", detail: resting ? "Today" : nil) { showCardio = true }
+                }
+            }
+            if resting {
+                Button("Train anyway", systemImage: "play.fill") {
+                    overrideKey = trainingChoices.first { $0.key == normalizeDay(plan.dayName).key }?.key
+                    trainAnyway = true
+                }
+                .buttonStyle(PrimaryButtonStyle(height: 74, radius: 30))
+            } else {
+                startButton(currentChoice)
+            }
+        }
+    }
+
+    private func actionTile(_ name: String, _ symbol: String, detail: String?, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 9) {
+                Image(systemName: symbol).font(.title3.weight(.medium))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(name).font(.callout.weight(.semibold))
+                    if let detail { Text(detail).font(.footnote).foregroundStyle(Theme.mid) }
+                }
+            }
+            .padding(8)
+            .frame(maxWidth: .infinity, minHeight: 65)
+            .background(Theme.tile, in: Theme.squircleSmall)
+        }
+        .buttonStyle(.fluid)
+    }
+
+    private func startButton(_ choice: DayChoice?) -> some View {
+        Button(choice.map { "Start \($0.name)" } ?? "New workout", systemImage: "play.fill") {
+            guard let choice else { naming = true; return }
+            trainAnyway = false
+            if isCardioDay(choice.name), model.plan(for: choice).isEmpty {
+                showCardio = true
+            } else {
+                withAnimation(Theme.spring) { model.start(choice.name) }
+            }
+        }
+        .buttonStyle(PrimaryButtonStyle(height: 74, radius: 30))
+    }
+
+    /// Choosing an extra workout doesn't edit tomorrow or turn the rest day into a saved plan.
+    private var trainToday: some View {
+        let choice = trainingChoices.first { $0.key == overrideKey } ?? currentChoice
+        return VStack(alignment: .leading, spacing: 14) {
+            Text("Train today").font(.headline)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    workoutPicker(choice, tight: true)
+                    preferences
+                    planCard(trainingPlan(choice), upcoming: false, tight: true)
+                }
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            startButton(choice)
+            Button("Keep rest day") { trainAnyway = false }
+                .font(.headline)
+                .frame(maxWidth: .infinity, minHeight: Theme.tap)
+        }
+        .padding(screen.margin)
+        .frame(maxWidth: 640)
+        .presentationDetents([.large])
+    }
+
+    private func weekStrip(tight: Bool, today: String?) -> some View {
+        HStack(spacing: 4) {
+            ForEach(model.weekStrip(), id: \.date) { day in
+                Button {
+                    route.historyDay = day.date
+                    route.tab = .history
+                } label: {
+                    WeekCell(day: day, todayName: today, tight: tight)
+                }
+                .buttonStyle(.fluid)
+            }
+        }
+    }
+
+    private func countText(_ n: Int) -> String { n == 1 ? "1 exercise" : "\(n) exercises" }
+
+    private func activeWorkout(tight: Bool) -> some View {
+        VStack(spacing: 12) {
+            ScrollViewReader { scroll in
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 0) {
-                        ForEach(Array(page.rows.enumerated()), id: \.offset) { _, row in
-                            HStack(alignment: .firstTextBaseline) {
-                                Text(row.name)
-                                    .font(.system(size: 17, weight: .semibold))
-                                    .lineLimit(1)
-                                Spacer(minLength: 8)
-                                Text(row.detail)
-                                    .font(.system(size: 15))
-                                    .foregroundStyle(.secondary)
-                                    .monospacedDigit()
-                                    .lineLimit(1)
-                                    .minimumScaleFactor(0.7)
-                            }
-                            .frame(minHeight: 36)
+                    VStack(alignment: .leading, spacing: 16) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            workoutName(model.today.day ?? "Workout", tight: tight)
+                            let bouts = model.todayCardio
+                            let counts = [bouts.isEmpty ? nil : "\(jsNumber(bouts.reduce(0) { $0 + $1.minutes })) min cardio"]
+                            Text((["In progress"] + counts.compactMap { $0 }).joined(separator: " · "))
+                                .font(.subheadline.weight(.medium))
+                        }
+                        WorkoutList { name in
+                            if model.current.map(model.key) != model.key(name) { model.select(name) }
+                            model.atHome = false
                         }
                     }
+                    .padding(.top, tight ? 4 : 10)
+                    .padding(.bottom, 8)
                 }
-                .scrollIndicators(.hidden)
-                .frame(height: min(CGFloat(page.rows.count) * 36, tight ? 120 : 240))
-                .transition(.opacity.combined(with: .move(edge: .top)))
+                .scrollBounceBehavior(.always)
+                .returnToTop(on: .today)
+                .onAppear {
+                    if let current = model.current, (model.workoutIndex ?? 0) >= 4 {
+                        scroll.scrollTo(model.key(current), anchor: .center)
+                    }
+                }
             }
-        }
-    }
-
-    private func shownPage(_ block: DayBlock) -> DayPage? {
-        block.pages.first { $0.key == (shownKey ?? block.selected) } ?? block.pages.first { $0.key == block.selected }
-    }
-
-    private func toggleExpanded(_ page: DayPage) {
-        guard !page.rows.isEmpty else { return }
-        model.markDayHintSeen()
-        withAnimation(Theme.spring) { expanded.toggle() }
-    }
-
-    private func pick(_ date: DayDate) {
-        withAnimation(Theme.spring) {
-            pickedDate = date == model.todayDate ? nil : date
-            expanded = false
-            shownKey = nil
-        }
-    }
-
-    /// The week on one row: tap a day to see it in the block above. A check marks a done day, an outline a planned
-    /// one; today has a ring and the day on show is solid blue.
-    private func weekStrip() -> some View {
-        HStack(spacing: 8) {
-            ForEach(model.weekStrip(), id: \.date) { day in
-                Button { pick(day.date) } label: { WeekCell(day: day, selected: pickedDate == day.date || (pickedDate == nil && day.isToday)) }
-                    .buttonStyle(.fluid)
-            }
-        }
-    }
-
-    /// Under the strip: Start for today; for a picked day what that day offers.
-    @ViewBuilder
-    private func pickedAction(_ date: DayDate) -> some View {
-        switch model.dayContents(date) {
-        case .nothing:
-            Button { planTarget = PlanTarget(date: date) } label: { Text("Plan this day") }
-                .buttonStyle(PrimaryButtonStyle(height: 56))
-        case .logged, .missed:
             Button {
-                route.historyDay = date
-                route.tab = .history
-            } label: { Text("View in History") }
-                .buttonStyle(GlassSquircleStyle(height: 56))
-        case let .workout(_, planned):
-            if planned {
-                Button {
-                    let name = dayBlock().pages.first { $0.key == shownKey }?.name
-                    planTarget = PlanTarget(date: date, dayName: name)
-                } label: { Text("Change plan") }
-                    .buttonStyle(PrimaryButtonStyle(height: 56))
-            } else {
-                Button { withAnimation(Theme.spring) { pickedDate = nil } } label: { Text("Back to today") }
-                    .buttonStyle(GlassSquircleStyle(height: 56))
+                model.atHome = false
+            } label: {
+                Label(previousSessionDate.map { "Back to workout · \($0)" } ?? "Back to workout",
+                      systemImage: "play.fill")
             }
-        case .rest:
-            Button { planTarget = PlanTarget(date: date, dayName: restDayName) } label: { Text("Add exercise") }
-                .buttonStyle(GlassSquircleStyle(height: 56))
+            .buttonStyle(PrimaryButtonStyle(height: tight ? 56 : 68, radius: 30))
         }
-    }
-
-    private func stack(tight: Bool, minHeight: CGFloat) -> some View {
-        let resting = model.todayRest && !model.today.started && !trainAnyway
-        let idle = !model.today.started && !resting
-        return VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .top, spacing: 0) {
-                Button { pick(model.todayDate) } label: { homeHeader }
-                    .buttonStyle(.plain)
-                    .accessibilityHint("Back to today")
-                Spacer(minLength: 8)
-                if idle {
-                    placeSwitch
-                    effortMenu
-                }
-                Button { showSettings = true } label: {
-                    Image(systemName: "gearshape").font(.title3).foregroundStyle(.secondary)
-                        .frame(width: Theme.tap, height: Theme.tap).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Settings")
-            }
-            if idle {
-                dayBlockView(tight: tight)
-                    .padding(.top, 16)
-                recentLine()
-                    .padding(.top, 4)
-                Button("Log cardio") { showCardio = true }
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Theme.mid)
-                    .frame(minHeight: Theme.tap, alignment: .leading)
-                    .buttonStyle(.plain)
-                Spacer(minLength: 16)
-                weekStrip()
-                    .padding(.bottom, 16)
-                if let date = pickedDate {
-                    pickedAction(date)
-                } else if onNewPage {
-                    Button { naming = true } label: { Text("Name a new day") }
-                        .buttonStyle(PrimaryButtonStyle(height: 56))
-                } else {
-                    bottomAction
-                }
-            } else {
-                Spacer(minLength: 16)
-                recentLine()
-                Button("Log cardio") { showCardio = true }
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Theme.mid)
-                    .frame(minHeight: Theme.tap, alignment: .leading)
-                    .buttonStyle(.plain)
-                hero(tight: tight, resting: resting)
-                    .padding(.top, 8)
-            }
-        }
+        .padding(.bottom, 10)
+        .frame(maxWidth: 640)
         .padding(.horizontal, screen.margin)
-        .padding(.top, tight ? 4 : 8)
-        .padding(.bottom, 8)
-        .frame(maxWidth: screen.columns ? 640 : .infinity, alignment: .leading)
-        .frame(maxWidth: .infinity, minHeight: minHeight, maxHeight: minHeight == 0 ? nil : minHeight, alignment: .top)
+        .frame(maxWidth: .infinity)
     }
 
-    /// The day and its Start button: the biggest thing on the screen. A rest day says so, with a quiet way to train
-    /// anyway.
-    @ViewBuilder
-    private func hero(tight: Bool, resting: Bool) -> some View {
-        let name = model.today.started ? (model.today.day ?? "Workout") : (model.selectedChoice?.name ?? "Workout")
-        let count = model.today.started ? model.today.exercises.count : (model.selectedChoice.map { model.plan(for: $0).count } ?? 0)
-        let detail: String = {
-            if model.workoutFinished { return "Done \u{00B7} \(count == 1 ? "1 exercise" : "\(count) exercises")" }
-            if model.today.started { return count == 1 ? "1 exercise logged" : "\(count) exercises logged" }
-            return count == 1 ? "1 exercise" : "\(count) exercises"
-        }()
-        VStack(alignment: .leading, spacing: tight ? 4 : 8) {
-            if resting {
-                Text("Rest day")
-                    .font(.system(size: tight ? 44 : 56, weight: .bold, design: .rounded))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.5)
-                Text(nextTrainingLine)
-                    .font(.title3.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                HStack(spacing: 20) {
-                    Button("Train anyway") { withAnimation(Theme.spring) { trainAnyway = true } }
-                    Button("Add exercise") { planTarget = PlanTarget(date: model.todayDate, dayName: restDayName) }
+    private var newSessionDate: String {
+        model.now.formatted(.dateTime.month(.abbreviated).day())
+    }
+
+    /// Before 4 a.m. the last session may still belong to the preceding calendar day.
+    private var previousSessionDate: String? {
+        let now = model.now
+        guard let entry = todayEntry(model.doc, now),
+              entry.month != Calendar.current.component(.month, from: now)
+                || entry.day != Calendar.current.component(.day, from: now) else { return nil }
+        return DayDate(now).adding(days: -1).date().formatted(.dateTime.month(.abbreviated).day())
+    }
+
+    private func openCompleted(_ exercise: String? = nil) {
+        guard let entry = model.currentEntry, let day = model.history.last(where: { $0.entry == entry }) else { return }
+        route.showWorkout(day, exercise: exercise)
+    }
+
+    private func completedWorkout(tight: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button { openCompleted() } label: {
+                workoutName(model.today.day ?? "Workout", tight: tight)
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Show this workout in History")
+            trainingNote
+            if let date = previousSessionDate {
+                Text("Last night · \(date)").font(.subheadline.weight(.semibold))
+            }
+            Spacer(minLength: 17)
+            finishedCard
+            Spacer(minLength: 17)
+            weekStrip(tight: tight, today: nil)
+            Spacer(minLength: 17)
+            completedActions
+        }
+        .padding(.top, 8)
+    }
+
+    private var finishedCard: some View {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+        return VStack(alignment: .leading, spacing: 0) {
+            Button { openCompleted() } label: {
+                layout {
+                    Text("Completed").font(.headline)
+                    Spacer(minLength: 4)
+                    if !model.today.exercises.isEmpty {
+                        Text("\(countText(model.today.exercises.count))")
+                            .font(.subheadline.weight(.medium)).foregroundStyle(Theme.mid)
+                    }
+                    Image(systemName: "chevron.right").font(.subheadline.bold())
                 }
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .buttonStyle(.plain)
+                .contentShape(Rectangle())
                 .frame(minHeight: Theme.tap)
-                .padding(.top, tight ? 0 : 6)
-            } else {
-                Text(name)
-                    .font(.system(size: tight ? 44 : 60, weight: .bold, design: .rounded))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.5)
-                Text(detail)
-                    .font(.title3.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                bottomAction
-                    .padding(.top, tight ? 6 : 12)
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Show this workout in History")
+            ForEach(model.loggedSteps) { step in
+                if let exercise = step.lift {
+                    Button {
+                        openCompleted(exercise.key)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 0) {
+                            recapRow(exercise.name, exercise.sets.isEmpty ? "Warm-up" : Format.setCount(exercise.sets.count))
+                            if recapLayout == .sets {
+                                if let entry = model.currentEntry {
+                                    WarmupLines(name: exercise.name, sets: model.warmups(entry: entry, exercise.name))
+                                }
+                                ForEach(Array(exercise.sets.enumerated()), id: \.offset) { index, set in
+                                    HStack {
+                                        Text("\(index + 1)").font(.caption.bold())
+                                            .frame(width: 26, height: 26)
+                                            .background(Theme.text.opacity(0.12), in: Circle())
+                                        Text(Format.set(model.scale(for: exercise.name).set(set), units: model.unit(exercise.name))).font(.subheadline.monospacedDigit())
+                                    }
+                                    .padding(.bottom, 8)
+                                }
+                            }
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.fluid)
+                    .accessibilityHint("Show sets in History")
+                }
+                ForEach(Array(step.bouts.enumerated()), id: \.offset) { _, entry in
+                    Button { openCompleted() } label: {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Divider()
+                            Text(entry.name).font(.headline)
+                            Text(entry.summary).font(.subheadline.monospacedDigit())
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: Theme.tap, alignment: .leading)
+                        .padding(.vertical, 6).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
             }
         }
+        .padding(.horizontal, 18).padding(.top, 6).padding(.bottom, 9)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.tile, in: Theme.squircle)
     }
 
-    /// "Back at it tomorrow: Pull": the next day on the schedule that is not a rest day.
-    private var nextTrainingLine: String {
-        let today = model.todayDate
-        let upcoming = model.suggestedDayTypes(through: today.adding(days: 8))
-        for offset in 1...8 {
-            let day = today.adding(days: offset)
-            if let name = upcoming[day], !isRestDay(name) {
-                let when = offset == 1 ? "tomorrow" : day.date().formatted(.dateTime.weekday(.wide))
-                return "Back at it \(when): \(name)"
+    private var completedActions: some View {
+        VStack(spacing: 10) {
+            Button {
+                withAnimation(Theme.spring) { model.resume() }
+            } label: {
+                Label(previousSessionDate.map { "Continue workout · \($0)" } ?? "Continue workout",
+                      systemImage: "play.fill")
             }
+            .buttonStyle(GlassSquircleStyle(height: 56, radius: 21))
+            let layout = typeSize.isAccessibilitySize || previousSessionDate != nil
+                ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
+            layout {
+                Button { namingSession = true } label: {
+                    Label(previousSessionDate == nil ? "New workout" : "New workout · \(newSessionDate)",
+                          systemImage: "plus")
+                }
+                Button("Log cardio", systemImage: "waveform.path.ecg") { showCardio = true }
+            }
+            .buttonStyle(GlassSquircleStyle(height: 55, radius: 21))
+            .multilineTextAlignment(.center)
         }
-        return "Take it easy today"
+    }
+
+    @ViewBuilder
+    private func recapRow(_ name: String, _ value: String) -> some View {
+        Divider()
+        HStack(alignment: .firstTextBaseline) {
+            Text(name).font(.body.weight(.medium))
+            Spacer()
+            Text(value).foregroundStyle(Theme.mid).multilineTextAlignment(.trailing)
+        }
+        .font(.subheadline)
+        .frame(minHeight: 45)
+        .accessibilityElement(children: .combine)
     }
 
     /// Gym or Apartment, quiet, only before a workout starts.
@@ -523,7 +634,7 @@ struct HomeView: View {
         Button {
             withAnimation(Theme.spring) { model.setApartment(!model.apartment) }
         } label: {
-            Text(model.apartment ? "Apartment" : "Gym")
+            Label(model.apartment ? "Apartment" : "Gym", systemImage: model.apartment ? "house" : "dumbbell")
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(Theme.mid)
                 .frame(minHeight: Theme.tap)
@@ -534,47 +645,184 @@ struct HomeView: View {
         .accessibilityHint("Switches where you train today")
     }
 
-    private func monthDay(_ day: WorkoutDay) -> String {
-        "\(day.month)/\(day.day)"
-    }
+}
 
+/// Both views use the same order and selection. Never substitute a planned set for a logged one.
+struct WorkoutList: View {
+    @EnvironmentObject private var model: AppModel
+    var onNote: ((String, String?) -> Void)? = nil
+    var onDelete: ((String, Int) -> Void)? = nil
+    let choose: (String) -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var frames: [String: CGRect] = [:]
+    @State private var lifted: String?
+    @State private var consumedPress = false
+    @State private var destination = 0
+    @State private var translation: CGFloat = 0
+    @GestureState private var holding = false
 
-    /// The one dominant element: Start (or, after Finish, a quiet Keep going). Unpadded; the caller places it.
-    @ViewBuilder
-    private var bottomAction: some View {
-        VStack(spacing: 4) {
-            if model.today.started && !model.workoutFinished {
-                // Home in the middle of a workout: straight back to it.
-                Button {
-                    withAnimation(Theme.spring) { model.atHome = false }
-                } label: {
-                    Text("Back to workout")
+    var body: some View {
+        let steps = model.workoutSteps
+        let bouts = model.todayCardio
+        let current = model.current.map(model.key)
+        let plan = model.choices.first { $0.key == normalizeDay(model.today.day ?? "").key }.map { model.plan(for: $0) } ?? []
+        let keys = steps.map { model.key($0.name) }
+        ScrollViewReader { scroll in
+            VStack(spacing: 10) {
+                ForEach(steps, id: \.name) { step in
+                    let key = model.key(step.name)
+                    let lift = model.today.exercises.first { $0.key == key }
+                    let logged = lift?.sets ?? []
+                    let planned = plan.first { model.key($0.name) == key }?.sets ?? []
+                    let cardio = bouts.filter { model.key($0.name) == key }
+                    let selected = current == key
+                    HStack(spacing: 4) {
+                        Button {
+                            if !consumedPress { choose(step.name) }
+                        } label: {
+                            row(step.name, selected: selected, logged: logged, planned: planned, cardio: cardio)
+                        }
+                            .buttonStyle(.plain)
+                            .accessibilityAddTraits(selected ? .isSelected : [])
+                            .accessibilityAction(named: "Move up") {
+                                if let i = keys.firstIndex(of: key), i > 0 { model.moveStep(key, to: i - 1) }
+                            }
+                            .accessibilityAction(named: "Move down") {
+                                if let i = keys.firstIndex(of: key), i + 1 < keys.count { model.moveStep(key, to: i + 1) }
+                            }
+                        if let onNote, let onDelete, !logged.isEmpty {
+                            Menu {
+                                Button(lift?.note == nil ? "Add note" : "Edit note", systemImage: "square.and.pencil") {
+                                    onNote(step.name, lift?.note)
+                                }
+                                Button("Delete", systemImage: "trash", role: .destructive) {
+                                    onDelete(step.name, logged.count)
+                                }
+                            } label: {
+                                Image(systemName: "ellipsis").frame(width: 44, height: 44)
+                            }.accessibilityLabel("Options for \(step.name)")
+                        }
+                    }
+                    .contentShape(Rectangle())
+                    .simultaneousGesture(reorder(key, keys, scroll))
+                    .offset(y: offset(key, keys))
+                    .zIndex(lifted == key ? 1 : 0)
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("workoutRows")) } action: {
+                        frames[key] = $0
+                    }
+                    .id(key)
                 }
-                .buttonStyle(PrimaryButtonStyle(height: 56))
-            } else if model.today.started {
-                Button {
-                    withAnimation(Theme.spring) { model.resume() }
-                } label: {
-                    Label("Keep going", systemImage: "arrow.uturn.backward")
-                }
-                .buttonStyle(GlassSquircleStyle(height: 56))
-            } else if let selected = model.selectedChoice {
-                Button {
-                    withAnimation(Theme.spring) { model.start(selected.name) }
-                } label: {
-                    Text("Start \(selected.name)")
-                }
-                .buttonStyle(PrimaryButtonStyle(height: 56))
             }
-            if model.today.started {
-                Button("Add another workout today") { namingSession = true }
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Theme.mid)
-                    .buttonStyle(.plain)
-                    .frame(minHeight: Theme.tap)
-                    .accessibilityHint("Starts another workout today")
+            .coordinateSpace(name: "workoutRows")
+            .animation(reduceMotion ? nil : Theme.snappy, value: keys)
+            .onDisappear { if lifted != nil { model.endReorder() } }
+            .onChange(of: holding) { _, active in
+                if !active && consumedPress {
+                    lifted = nil
+                    model.endReorder()
+                    // Button and drag callbacks share the same release event.
+                    DispatchQueue.main.async { consumedPress = false }
+                }
             }
         }
+    }
+
+    private func offset(_ key: String, _ keys: [String]) -> CGFloat {
+        guard let lifted, let from = keys.firstIndex(of: lifted), let i = keys.firstIndex(of: key),
+              let height = frames[lifted]?.height else { return 0 }
+        if lifted == key { return translation }
+        if i > from && i <= destination { return -height - 10 }
+        if i < from && i >= destination { return height + 10 }
+        return 0
+    }
+
+    private func reorder(_ key: String, _ keys: [String], _ scroll: ScrollViewProxy) -> some Gesture {
+        LongPressGesture(minimumDuration: 0.38, maximumDistance: 9)
+            .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .named("workoutRows")))
+            .updating($holding) { _, state, _ in state = true }
+            .onChanged { phase in
+                guard case .second(true, let drag?) = phase, let from = keys.firstIndex(of: key),
+                      let frame = frames[key] else { return }
+                if lifted == nil {
+                    consumedPress = true
+                    model.beginReorder()
+                    lifted = key
+                    destination = from
+                }
+                translation = drag.translation.height
+                let center = frame.midY + translation
+                var next = destination
+                // Cross the neighbor’s original midpoint, then require 12 points of reverse travel.
+                while next + 1 < keys.count {
+                    let neighbor = next < from ? next : next + 1
+                    guard let row = frames[keys[neighbor]], center > row.midY + 6 else { break }
+                    next += 1
+                }
+                while next > 0 {
+                    let neighbor = next > from ? next : next - 1
+                    guard let row = frames[keys[neighbor]], center < row.midY - 6 else { break }
+                    next -= 1
+                }
+                if next != destination {
+                    withAnimation(reduceMotion ? nil : Theme.snappy) { destination = next }
+                    scroll.scrollTo(keys[next])
+                }
+            }
+            .onEnded { _ in
+                guard lifted == key else { return }
+                lifted = nil
+                model.moveStep(key, to: destination)
+            }
+    }
+
+    private func row(_ name: String, selected: Bool, logged: [SetInput], planned: [SetInput],
+                     cardio: [CardioEntry]) -> some View {
+        let count = model.targetCount(name)
+        let sets = logged.isEmpty ? planned : logged
+        let done = !cardio.isEmpty || (!logged.isEmpty && logged.count >= count)
+        return HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(name).font(.headline)
+                    Spacer(minLength: 2)
+                    if selected {
+                        Text("Now").font(.subheadline.bold())
+                    } else if done {
+                        Image(systemName: "checkmark").font(.subheadline.bold()).accessibilityLabel("Done")
+                    }
+                }
+                if let entry = model.currentEntry {
+                    WarmupLines(name: name, sets: model.warmups(entry: entry, name))
+                }
+                if !cardio.isEmpty {
+                    ForEach(Array(cardio.enumerated()), id: \.offset) { _, bout in Text(bout.summary) }
+                } else if !sets.isEmpty {
+                    let prefix = logged.isEmpty ? "Planned" : count > 0 ? "\(logged.count) of \(count) sets" : Format.setCount(logged.count)
+                    if logged.isEmpty && sets.allSatisfy({ $0 == sets.first }) {
+                        Text("\(Format.setCount(count)) of \(sets[0].reps) reps" +
+                             (Format.weight(model.scale(for: name).set(sets[0]), units: model.unit(name)).map { " at \($0)" } ?? ""))
+                    } else {
+                        Text(prefix)
+                        ForEach(sets.indices, id: \.self) { i in
+                            Text(Format.set(model.scale(for: name).set(sets[i]), units: model.unit(name)))
+                        }
+                    }
+                } else if cardioSpec(name) == nil {
+                    Text("No sets logged")
+                }
+            }
+            .font(.subheadline)
+            .monospacedDigit()
+            .multilineTextAlignment(.leading)
+        }
+        .foregroundStyle(Theme.text)
+        .padding(.horizontal, 18).padding(.vertical, 14)
+        .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
+        .background(selected ? Theme.text.opacity(0.17) : Theme.tile, in: Theme.squircleSmall)
+        .overlay {
+            if selected { Theme.squircleSmall.strokeBorder(Theme.text, lineWidth: 1.5) }
+        }
+        .contentShape(Theme.squircleSmall)
     }
 }
 
@@ -670,151 +918,73 @@ enum Format {
 
 // MARK: - Week strip
 
-/// One day: weekday letter, date, and what it holds. A done day has a check, a planned one an outline, Rest is dim.
-/// Today has a white ring; the day on show above (today, unless another is picked) is solid blue, the one bright
-/// fill. The app has no accent colour, so the blue is only for this strip.
 private struct WeekCell: View {
     let day: WeekDay
-    let selected: Bool
+    let todayName: String?
+    let tight: Bool
 
-    private var label: String {
-        switch day.state {
-        case let .done(name), let .planned(name): return name.split(separator: " ").first.map(String.init) ?? name
-        case .rest: return "Rest"
-        case .none: return " "
+    private var state: WeekDay.State {
+        if day.isToday, let todayName {
+            return isRestDay(todayName) ? .rest : .planned(todayName)
         }
+        return day.state
     }
 
     private var spoken: String {
         let date = day.date.date().formatted(.dateTime.weekday(.wide).month(.wide).day())
-        switch day.state {
+        switch state {
         case let .done(name): return "\(date), \(name), done"
-        case let .planned(name): return "\(date), \(name) planned"
+        case let .planned(name): return "\(date), \(name)"
         case .rest: return "\(date), rest day"
         case .none: return "\(date), nothing planned"
         }
     }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
-        let done: Bool = { if case .done = day.state { return true } else { return false } }()
-        let planned: Bool = { if case .planned = day.state { return true } else { return false } }()
-        let quiet: Bool = { switch day.state { case .rest, .none: return true; default: return false } }()
-        VStack(spacing: 0) {
-            Text(day.date.date().formatted(.dateTime.weekday(.narrow)))
-                .font(.footnote)
-            Text("\(day.date.day)")
-                .font(.body.weight(.semibold))
-                .fontDesign(.rounded)
-            HStack(spacing: 2) {
-                if done { Image(systemName: "checkmark").font(.caption2.weight(.bold)) }
-                Text(label)
-                    .font(.footnote)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
+        let shape = RoundedRectangle(cornerRadius: 17, style: .continuous)
+        VStack(spacing: 5) {
+            Text(day.date.date().formatted(.dateTime.weekday(.narrow))).font(.caption.weight(.medium))
+            Text("\(day.date.day)").font(.body.bold()).fontDesign(.rounded)
+            Group {
+                switch state {
+                case .done: Image(systemName: "checkmark").fontWeight(.bold)
+                case let .planned(name): Text(name.split(separator: " ").first.map(String.init) ?? name)
+                case .rest: Text("Rest")
+                case .none: Text(" ")
+                }
             }
+            .font(.caption2.weight(.semibold))
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
         }
-        .foregroundStyle(selected ? Color.white : (quiet ? Color.secondary : Theme.text))
-        .frame(maxWidth: .infinity, minHeight: 56)
-        .background(selected ? Theme.accent : Color.clear, in: shape)
-        .overlay {
-            if day.isToday {
-                shape.strokeBorder(Theme.text, lineWidth: 1.5)
-            } else if planned && !selected {
-                shape.strokeBorder(Color.secondary.opacity(0.5), lineWidth: 1)
-            }
-        }
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+        .foregroundStyle(day.isToday ? Theme.onText : Theme.text)
+        .frame(maxWidth: .infinity, minHeight: tight ? 68 : 80)
+        .background(day.isToday ? Theme.text : Theme.tile, in: shape)
+        .overlay { if day.isToday { shape.strokeBorder(Theme.accent, lineWidth: 2) } }
         .contentShape(shape)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(spoken)
-        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
-        .accessibilityHint("Shows this day above")
+        .accessibilityAddTraits(day.isToday ? [.isButton, .isSelected] : .isButton)
+        .accessibilityHint("Opens this day in History")
     }
 }
 
-// MARK: - Day pager
-
-/// The name and its line, as one page. Text only, so a swipe stays light.
-private struct DayPageText: View {
-    let page: HomeView.DayPage
-    let size: CGFloat
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(page.name)
-                .font(.system(size: size, weight: .bold, design: .rounded))
-                .lineLimit(1)
-                .minimumScaleFactor(0.5)
-            Text(page.line)
-                .font(.system(size: 15))
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-    }
+struct FinishedExercise: Identifiable {
+    let entry: Int
+    let name: String
+    var id: String { "\(entry)-\(name)" }
 }
 
-/// The swipeable day name. It keeps its own selection while a swipe is under way and tells Home only once the
-/// swipe has settled, so nothing is saved or recomputed mid-swipe. One prepared haptic per change. A tap on the
-/// name expands the list.
-private struct DayPager: View {
-    let pages: [HomeView.DayPage]
-    let selected: String
-    let size: CGFloat
-    let label: String
-    @Binding var expanded: Bool
-    @Binding var shown: String?
-    let onCommit: (String) -> Void
+// Only the pinned button needs updates during overscroll.
+@Observable private final class RecapBounce {
+    var offset: CGFloat = 0
+}
 
-    @State private var current: String?
-    @State private var settle: Task<Void, Never>?
+private struct RecapOffset: ViewModifier {
+    let bounce: RecapBounce
 
-    private var key: String { current ?? selected }
-
-    var body: some View {
-        TabView(selection: Binding(get: { key }, set: { current = $0 })) {
-            ForEach(pages, id: \.key) { page in
-                DayPageText(page: page, size: size)
-                    .contentShape(Rectangle())
-                    .onTapGesture {
-                        guard !page.rows.isEmpty else { return }
-                        withAnimation(Theme.spring) { expanded.toggle() }
-                    }
-                    .tag(page.key)
-            }
-        }
-        .tabViewStyle(.page(indexDisplayMode: .never))
-        .frame(height: size > 44 ? 76 : 68)
-        .onAppear {
-            Haptics.prepare()
-            shown = key
-        }
-        .onChange(of: current) { _, new in
-            guard let new else { return }
-            shown = new
-            Haptics.lightTap()
-            settle?.cancel()
-            settle = Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(300))
-                guard !Task.isCancelled else { return }
-                if new != selected { onCommit(new) }
-            }
-        }
-        .onChange(of: selected) { _, new in
-            // Changed from outside (a plan saved elsewhere): follow it.
-            if settle == nil || settle?.isCancelled == true { current = new }
-        }
-        .onDisappear { settle?.cancel() }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(pages.first { $0.key == key }.map { "\(label), \($0.name), \($0.line)" } ?? label)
-        .accessibilityHint("Swipe left or right to change the day")
-        .accessibilityAction(named: expanded ? "Hide the exercises" : "Show the exercises") {
-            withAnimation(Theme.spring) { expanded.toggle() }
-        }
-        .accessibilityAdjustableAction { direction in
-            let by = direction == .increment ? 1 : -1
-            guard let i = pages.firstIndex(where: { $0.key == key }), pages.indices.contains(i + by) else { return }
-            current = pages[i + by].key
-        }
+    func body(content: Content) -> some View {
+        content.offset(y: bounce.offset)
     }
 }

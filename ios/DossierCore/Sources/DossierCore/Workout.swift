@@ -756,32 +756,23 @@ public func startDay(_ text: String, _ day: String, _ now: Date, effort: Effort 
                      calendar: Calendar = .current) -> String {
     let doc = parseDoc(text)
     if todayEntry(doc, now, calendar: calendar) != nil { return text }
+    return appendSession(text, day, now, 1, effort, apartment, calendar)
+}
+
+/// A new workout always starts on the calendar date, even while the previous workout can still be resumed.
+public func startSession(_ text: String, _ day: String, _ now: Date, effort: Effort = .full, apartment: Bool = false,
+                         calendar: Calendar = .current) -> String {
+    let same = parseDoc(text).entries.filter { $0.isOn(now, calendar) }
+    let next = (same.map(\.session).max() ?? 0) + 1
+    return appendSession(text, day, now, next, effort, apartment, calendar)
+}
+
+private func appendSession(_ text: String, _ day: String, _ now: Date, _ session: Int, _ effort: Effort,
+                           _ apartment: Bool, _ calendar: Calendar) -> String {
     let c = calendar.dateComponents([.year, .month, .day], from: now)
     let yy = (c.year ?? 0) % 100
     let date = "\(c.month ?? 0)/\(c.day ?? 0)/" + (yy < 10 ? "0\(yy)" : "\(yy)")
-    let body = text.jsTrimEnd()
-    let name = day.trimmingCharacters(in: .whitespacesAndNewlines)
-    let dayLine = name.isEmpty ? "" : "\n" + name + tagText(DayTags(effort: effort, apartment: apartment))
-    return (body.isEmpty ? "" : body + "\n\n") + date + dayLine + "\n"
-}
-
-/// Appends another workout on today's date. The first session's header is unchanged ("11/21/26"). A later one is
-/// "11/21/26 #2", then "#3", so the two stay distinct and an old log never grows a suffix it did not have.
-public func startSession(_ text: String, _ day: String, _ now: Date, effort: Effort = .full, apartment: Bool = false,
-                         calendar: Calendar = .current) -> String {
-    let doc = parseDoc(text)
-    guard let anchor = todayEntry(doc, now, calendar: calendar) else {
-        return startDay(text, day, now, effort: effort, apartment: apartment, calendar: calendar)
-    }
-    let when = calendar.date(from: DateComponents(
-        year: anchor.year ?? calendar.component(.year, from: now),
-        month: anchor.month, day: anchor.day, hour: 12
-    )) ?? now
-    let same = doc.entries.filter { $0.isOn(when, calendar) }
-    let next = (same.map(\.session).max() ?? 1) + 1
-    let year = anchor.year ?? calendar.component(.year, from: now)
-    let yy = year % 100
-    let date = "\(anchor.month)/\(anchor.day)/" + (yy < 10 ? "0\(yy)" : "\(yy)") + (next > 1 ? " #\(next)" : "")
+        + (session > 1 ? " #\(session)" : "")
     let body = text.jsTrimEnd()
     let name = day.trimmingCharacters(in: .whitespacesAndNewlines)
     let dayLine = name.isEmpty ? "" : "\n" + name + tagText(DayTags(effort: effort, apartment: apartment))

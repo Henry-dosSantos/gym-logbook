@@ -1,6 +1,14 @@
 import ActivityKit
 import Foundation
 
+enum WorkoutVisibility: String, Codable {
+    case workout, timer, off
+
+    func showsDetails(timerRunning: Bool) -> Bool {
+        self == .workout || (self == .timer && timerRunning)
+    }
+}
+
 /// The Live Activity's data. Compiled into the app and the widget extension (see project.yml).
 struct WorkoutActivityAttributes: ActivityAttributes {
     struct ContentState: Codable, Hashable {
@@ -24,6 +32,10 @@ struct WorkoutActivityAttributes: ActivityAttributes {
         /// The rest has just run out (it ran out within the last two minutes and no new one started): the green check.
         /// A rest that runs out while the app sleeps shows the same check through the activity going stale.
         var restDone: Bool = false
+        // Optional so an activity started on an older build still decodes.
+        var lockScreen: WorkoutVisibility?
+        var island: WorkoutVisibility?
+        var cardio: Bool?
     }
 
     /// The day, e.g. "Push". Fixed when the activity starts.

@@ -61,6 +61,29 @@ final class BackupTests: XCTestCase {
         XCTAssertEqual(list.filter { $0.kind == .before }.map(\.reason), ["b"])
     }
 
+    func testFailedSafetyCopyBlocksReplacement() throws {
+        let store = TextStore(directory: root)
+        try store.save(logFileName, "original")
+        let blocked = BackupStore(directory: store.url(for: logFileName))
+        let pruned = BackupStore(directory: root.appendingPathComponent("Backups"), keepBefore: 0)
+        for backups in [nil, blocked, pruned] {
+            XCTAssertThrowsError(try BackupStore.replaceLog(in: store, backups: backups, current: "original",
+                                                           replacement: "new", reason: "restore", now: day(1)))
+            XCTAssertEqual(try store.load(logFileName), "original")
+        }
+    }
+
+    func testTwoReplacementsInOneSecondKeepBothVersions() throws {
+        let store = TextStore(directory: root)
+        let backups = BackupStore(directory: root.appendingPathComponent("Backups"))
+        for (old, new) in [("a", "b"), ("b", "c")] {
+            try BackupStore.replaceLog(in: store, backups: backups, current: old, replacement: new,
+                                       reason: "import", now: day(1))
+        }
+        XCTAssertEqual(try store.load(logFileName), "c")
+        XCTAssertEqual(try backups.list().map { try backups.read($0) }.sorted(), ["a", "b"])
+    }
+
     func testIgnoresOtherFiles() throws {
         let b = BackupStore(directory: root)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

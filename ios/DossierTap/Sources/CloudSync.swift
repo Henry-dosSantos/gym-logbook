@@ -111,8 +111,7 @@ final class CloudSync: ObservableObject {
         }
         let cloudIsNewer = (result.cloudDate ?? .distantPast) > (result.localDate ?? .distantPast)
         if cloudIsNewer || model.text.isEmpty {
-            lastPushed = cloudText
-            model.adoptFromCloud(cloudText)
+            if model.adoptFromCloud(cloudText) { lastPushed = cloudText }
         } else {
             push(model.text)
         }

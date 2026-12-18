@@ -1,0 +1,21 @@
+--- project.yml
++++ project.yml
+@@ -98,8 +98,18 @@
+         TARGETED_DEVICE_FAMILY: "1"
+         SWIFT_ACTIVE_COMPILATION_CONDITIONS: LIVE_EXTENSION # intents are stubs here; the app's copy does the work
+         SKIP_INSTALL: YES
++  SwipeQA:
++    type: bundle.ui-testing
++    platform: iOS
++    sources: [QA]
++    dependencies:
++      - target: DossierTap
++    settings:
++      GENERATE_INFOPLIST_FILE: YES
+ schemes:
+   DossierTap:
+     build:
+       targets:
+         DossierTap: all
++    test:
++      targets: [SwipeQA]

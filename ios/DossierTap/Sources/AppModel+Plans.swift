@@ -8,7 +8,7 @@ extension AppModel {
 
     /// The plan for today, while it still fits: before starting, or once started on the planned day type.
     var todayPlan: PlannedWorkout? {
-        guard let planned = PlanStore.shared.plan(on: todayDate), !planned.exercises.isEmpty else { return nil }
+        guard let planned = PlanStore.shared.plan(on: todayDate), !planned.exercises.isEmpty || isCardioDay(planned.dayName) else { return nil }
         if today.started, let day = today.day,
            normalizeDay(day).key != normalizeDay(planned.dayName).key { return nil }
         return planned
@@ -46,13 +46,15 @@ extension AppModel {
 
     // MARK: Plans
 
-    func savePlan(_ plan: PlannedWorkout) {
-        PlanStore.shared.set(plan)
+    func savePlan(_ plan: PlannedWorkout) throws {
+        try PlanStore.shared.set(plan)
+        if plan.date == todayDate { selectDay(nil) }
         refreshAll()
     }
 
-    func removePlan(on day: DayDate) {
-        PlanStore.shared.remove(on: day)
+    func removePlan(on day: DayDate) throws {
+        try PlanStore.shared.remove(on: day)
+        if day == todayDate { selectDay(nil) }
         refreshAll()
     }
 
@@ -72,6 +74,7 @@ extension AppModel {
 
     /// This week as done, planned, rest or none for Home's strip (see `weekStrip`). Plans and the schedule fill the coming days.
     func weekStrip() -> [WeekDay] {
+        if let week = cachedWeek, week.date == todayDate { return week.days }
         let split: [String]? = {
             switch prefs.split {
             case .auto: return nil
@@ -80,7 +83,9 @@ extension AppModel {
             }
         }()
         let planned = PlanStore.shared.plans.mapValues(\.dayName)
-        return DossierCore.weekStrip(doc, settings, schedule, now, split: split, planned: planned)
+        let days = DossierCore.weekStrip(doc, settings, schedule, now, split: split, planned: planned)
+        cachedWeek = (todayDate, days)
+        return days
     }
 
     /// What a day holds, for Home's day block and the overview sheet: a logged workout, a past day with none, Rest
@@ -108,7 +113,7 @@ extension AppModel {
 
     /// The nudge for an exercise: what the last session reached and the next small step (see `progressionHint`).
     func progressionHint(_ name: String) -> ProgressionHint? {
-        DossierCore.progressionHint(doc, settings, name, now, units: prefs.units)
+        DossierCore.progressionHint(doc, settings, name, now, units: prefs.logUnit)?.displayed(scale(for: name))
     }
 
     func repRange(_ name: String) -> ClosedRange<Int> { DossierCore.repRange(settings, name) }
@@ -130,29 +135,33 @@ extension AppModel {
 
     /// A full workout of `dayName` for `day`: the exercises, sets and weights the workout screen would offer now.
     func suggestedPlan(_ dayName: String, on day: DayDate) -> PlannedWorkout {
-        suggestedWorkout(doc, settings, dayName: dayName, on: day, now, effort: effort, apartment: apartment,
-                         units: prefs.units)
+        if isCardioDay(dayName) { return PlannedWorkout(date: day, dayName: dayName, exercises: []) }
+        if let cachedPreview, cachedPreview.date == day, cachedPreview.dayName == dayName { return cachedPreview }
+        let result = suggestedWorkout(doc, settings, dayName: dayName, on: day, now, effort: effort,
+                                      apartment: apartment, units: prefs.logUnit)
+        cachedPreview = result
+        return result
     }
 
     /// The sets an exercise added to a plan or a past day starts with: what the workout screen would offer.
     func suggestedSets(_ name: String) -> [SetInput] {
         if let predicted = predictedSets(doc, settings, name, now, effort: effort, apartment: apartment,
-                                         units: prefs.units) { return predicted }
+                                         units: prefs.logUnit) { return predicted }
         let n = targetSets(doc, settings, name, now)
         var sets: [SetInput] = []
-        for _ in 0..<max(1, n) { sets.append(prefill(doc, settings, name, today: sets, now, units: prefs.units)) }
+        for _ in 0..<max(1, n) { sets.append(prefill(doc, settings, name, today: sets, now, units: prefs.logUnit)) }
         return sets
     }
 
     // MARK: Past days
 
     /// Writes a workout on a past day that was never logged (or adds to the one there).
-    func logPastWorkout(on day: DayDate, dayName: String, _ exercises: [PlannedExercise]) {
-        apply(insertWorkout(text, on: day, dayName: dayName, exercises, now))
+    func logPastWorkout(on day: DayDate, dayName: String, _ exercises: [PlannedExercise], cardio: [CardioEntry] = []) {
+        apply(insertWorkout(text, on: day, dayName: dayName, exercises, now, cardio: cardio))
     }
 
     /// Adds exercises to a workout already in the log (`entry` as `WorkoutDay.entry` gives it).
-    func addToWorkout(entry: Int, _ exercises: [PlannedExercise]) {
-        apply(addExercises(text, entry: entry, exercises))
+    func addToWorkout(entry: Int, _ exercises: [PlannedExercise], cardio: [CardioEntry] = []) {
+        apply(addExercises(text, entry: entry, exercises, cardio: cardio))
     }
 }

@@ -25,8 +25,8 @@ struct GoalSheet: View {
     @FocusState private var typing: Bool
 
     /// 5 lb or 2.5 kg, the same step as the workout's − and +.
-    private var step: Double { model.step }
-    private var units: String { model.prefs.units }
+    private var step: Double { units == "kg" ? 2.5 : 5 }
+    private var units: String { model.unit(key) }
     private var existing: Goal? { goals.goals[key] }
     private var calendar: Calendar { .current }
     private var tomorrow: Date {
@@ -252,7 +252,7 @@ struct GoalSheet: View {
 
     // MARK: Summary and remove
 
-    private var current: Goal { Goal(weight: weight, reps: reps, date: date, mode: mode) }
+    private var current: Goal { Goal(weight: model.scale(for: key).stored(weight, original: existing?.weight), reps: reps, date: date, mode: mode) }
 
     /// "315 lb for 3 reps by May 1 ≈ 333 lb est. 1RM", or "315 lb for 1 rep on the bar by Dec 31".
     private var summary: String {
@@ -280,14 +280,14 @@ struct GoalSheet: View {
         guard !loaded else { return }
         loaded = true
         if let goal = existing {
-            setWeight(goal.weight)
+            setWeight(model.scale(for: key).shown(goal.weight))
             reps = min(30, max(1, goal.reps))
             date = max(goal.date, tomorrow)
             mode = goal.mode
         } else {
             let latest = points.last
             let w = latest?.best.weight?.value ?? 0
-            setWeight(roundedUp(w))
+            setWeight(roundedUp(model.scale(for: key).shown(w)))
             reps = min(30, max(1, latest?.best.reps ?? 5))
             date = calendar.date(byAdding: .weekOfYear, value: 12, to: tomorrow) ?? tomorrow
         }

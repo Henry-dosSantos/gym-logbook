@@ -47,15 +47,14 @@ struct WorkoutView: View {
     @State private var cover: WorkoutCover?
     @State private var newDay = ""
     @State private var sessionName = ""
-    /// Today's other exercises: one summary line until opened.
-    @State private var showTodayList = false
-    /// A warm-up just logged, shown for a moment when completed warm-ups are hidden.
-    @State private var flashingWarmup = false
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var scrollPosition = ScrollPosition()
+    @State private var showingWarmup = false
     /// Which way the name last moved, so the slide comes from that side.
     @State private var pageForward = true
-    @EnvironmentObject private var route: AppRoute
+    @Environment(AppRoute.self) private var route
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// The bottom buttons morph into each other: Log set into Next, Skip to into One more set, Go light out of them.
+    /// Namespace for the primary workout controls.
     @Namespace private var glass
     /// One Up next row, 44 pt at the default text size.
     @ScaledMetric(relativeTo: .body) private var upNextRow: CGFloat = 44
@@ -68,7 +67,13 @@ struct WorkoutView: View {
         content
             // Start the iCloud Drive mirror (once; it does nothing without the iCloud capability).
             .task { await CloudSync.shared.attach(model) }
-            .onChange(of: model.current) { _, _ in flashingWarmup = false }
+            .sheet(isPresented: $showingWarmup) {
+                if let name = model.current {
+                    WarmupSheet(name: name, draft: model.draft, unit: model.liftUnit,
+                                scale: model.scale(for: name), bodyweight: model.bodyweightOK,
+                                rest: model.prefs.warmupSeconds)
+                }
+            }
     }
 
     @ViewBuilder
@@ -96,7 +101,7 @@ struct WorkoutView: View {
             }
             ToolbarItem(placement: .topBarLeading) {
                 Button("Home", systemImage: "house") {
-                    withAnimation(Theme.spring) { model.atHome = true }
+                    withAnimation(Theme.spring) { model.leaveWorkout() }
                 }
             }
             if model.prefs.restTimer, model.restEnds != nil {
@@ -132,7 +137,6 @@ struct WorkoutView: View {
         .sensoryFeedback(trigger: model.today.setCount) { old, new in
             new > old ? SensoryFeedback.success : SensoryFeedback.impact(weight: .light)
         }
-        .sensoryFeedback(.selection, trigger: model.current)
         // A light tick at 3, 2, 1 and a success when the rest is over.
         .sensoryFeedback(.impact(weight: .light), trigger: model.restRemaining) { old, new in
             (1...3).contains(new) && new < old
@@ -148,19 +152,17 @@ struct WorkoutView: View {
     /// Compact width, portrait: the name, then the weight and reps with Log set toward the middle,
     /// and the sets below that.
     private var oneColumn: some View {
-        FillOrScroll { fill in
+        ScrollView {
             VStack(alignment: .leading, spacing: Theme.group) {
                 pager
-                if fill { Spacer(minLength: 20) }
                 if let name = model.current, cardioSpec(name) != nil {
-                    CardioForm(name: name, units: model.prefs.units, picksType: false) { model.logCardio($0) }
+                    cardioLogger(name)
                         .id(name)
                 } else if model.current != nil {
                     tiles
                     lastTime
                     bottomArea
                 }
-                if fill { Spacer(minLength: 12) }
                 if model.current != nil { todaysSets }
                 doneToday
                 noteCard
@@ -169,6 +171,10 @@ struct WorkoutView: View {
             .padding(.horizontal, screen.margin)
             .padding(.top, 4)
             .padding(.bottom, Theme.group)
+        }
+        .scrollPosition($scrollPosition)
+        .onChange(of: model.current) { _, _ in
+            withAnimation(reduceMotion ? nil : Theme.snappy) { scrollPosition.scrollTo(edge: .top) }
         }
     }
 
@@ -182,11 +188,11 @@ struct WorkoutView: View {
                         pager
                         if fill { Spacer(minLength: 16) }
                         if let name = model.current, cardioSpec(name) != nil {
-                            CardioForm(name: name, units: model.prefs.units, picksType: false) { model.logCardio($0) }
+                            cardioLogger(name)
                                 .id(name)
                         } else if model.current != nil {
-                            lastTime
                             tiles
+                            lastTime
                         }
                     }
                     .padding(.leading, screen.margin)
@@ -239,7 +245,7 @@ struct WorkoutView: View {
                                     .font(.body.weight(.semibold))
                                     .lineLimit(1)
                                 Spacer(minLength: 8)
-                                if let set = item.set, let weight = Format.weight(set, units: model.prefs.units) {
+                                if let set = item.set, let weight = Format.weight(model.scale(for: item.name).set(set), units: model.unit(item.name)) {
                                     Text(weight)
                                         .font(.body)
                                         .monospacedDigit()
@@ -341,10 +347,14 @@ struct WorkoutView: View {
         case .picker:
             ExercisePicker().environmentObject(model)
         case .edit(let edit):
-            SetEditSheet(index: edit.index, original: edit.set, allowsBodyweight: model.bodyweightOK,
+            SetEditSheet(index: edit.index, original: model.displaySet(edit.set), allowsBodyweight: model.bodyweightOK, displayUnit: model.liftUnit,
                          note: model.currentExercise?.setNote(edit.index),
                          onNote: { model.setSetNote(at: edit.index, $0) }) { set in
-                model.editSet(at: edit.index, to: set)
+                var revised = set
+                if let set {
+                    revised?.weight = set.weight == model.displayWeight(edit.set.weight) ? edit.set.weight : model.logWeight(set.weight)
+                }
+                model.editSet(at: edit.index, to: revised)
             }
             .environmentObject(model)
         case .wheel(let target):
@@ -352,6 +362,7 @@ struct WorkoutView: View {
                 switch target {
                 case .weight: WeightEntrySheet()
                 case .weightThenLog: WeightEntrySheet(logAfter: true)
+
                 case .reps: RepsEntrySheet()
                 }
             }
@@ -400,17 +411,17 @@ struct WorkoutView: View {
     }
 
     private func finish() {
-        model.finish()
-        onFinish()
+        if model.finish() { onFinish() }
     }
 
     /// Asked only when it looks like a slip: nothing logged today, or the exercise on screen is part-way through.
     private var finishNeedsConfirm: Bool {
-        model.today.setCount == 0 || (1..<max(model.target, 1)).contains(model.currentSets.count)
+        let hasCardio = model.currentEntry.map { !model.cardio(on: $0).isEmpty } ?? false
+        return (model.today.setCount == 0 && !hasCardio) || (1..<max(model.target, 1)).contains(model.currentSets.count)
     }
 
     private var finishMessage: String {
-        if model.today.setCount == 0 { return "Nothing is logged yet." }
+        if model.today.setCount == 0 { return model.visibleLifts.isEmpty ? "Nothing is logged yet." : "Only warm-ups are logged." }
         let name = model.current ?? "This exercise"
         let n = model.currentSets.count
         if n == 0 { return "\(name) has no sets yet. You can still finish." }
@@ -444,6 +455,29 @@ struct WorkoutView: View {
         .accessibilityHint("Opens the timer")
     }
 
+    private func cardioLogger(_ name: String) -> some View {
+        let logged = model.todayCardio.filter { model.key($0.name) == model.key(name) }
+        return VStack(spacing: 12) {
+            if let last = logged.last {
+                HStack {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Label(logged.count == 1 ? "Logged" : "\(logged.count) logged", systemImage: "checkmark.circle.fill")
+                            .font(.headline)
+                        Text(last.summary).font(.subheadline)
+                    }
+                    Spacer()
+                    Button("Undo") { model.undoCardio(named: name) }
+                        .buttonStyle(.glassCapsule)
+                        .accessibilityLabel("Undo last cardio")
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            CardioForm(name: name, units: model.prefs.units, picksType: false, logged: !logged.isEmpty) {
+                model.logCardio($0)
+            }
+        }
+    }
+
     /// The exercise name. Swipe sideways to move through today's workout.
     private var pager: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -461,7 +495,7 @@ struct WorkoutView: View {
     }
 
     /// Runs beside the scroll view, so a vertical drag still scrolls. Only a sideways drag on the name turns the page.
-    /// The name itself is not a button: a drag cannot open exercise search.
+    /// Taps share the same band with swipes.
     private var pageSwipe: some Gesture {
         DragGesture(minimumDistance: 24, coordinateSpace: .local)
             .onEnded { value in
@@ -485,11 +519,13 @@ struct WorkoutView: View {
                         .frame(maxWidth: .infinity, minHeight: Theme.tap, alignment: .leading)
                         .padding(.vertical, 4)
                         .contentShape(Rectangle())
+                        .onTapGesture { cover = .picker }
                         .simultaneousGesture(pageSwipe)
+                        .reservesHorizontalDrag()
                         .id(name)
                         .transition(reduceMotion ? .opacity : .push(from: pageForward ? .trailing : .leading))
-                        .accessibilityAddTraits(.isHeader)
-                        .accessibilityHint("Swipe for the next or previous exercise")
+                        .accessibilityAddTraits([.isHeader, .isButton])
+                        .accessibilityHint("Tap to change exercise or swipe for the next or previous exercise")
                         .accessibilityAdjustableAction { direction in
                             switch direction {
                             case .increment: turnPage(forward: true)
@@ -497,16 +533,6 @@ struct WorkoutView: View {
                             default: break
                             }
                         }
-                    Button {
-                        cover = .picker
-                    } label: {
-                        Image(systemName: "chevron.down")
-                            .font(.headline.weight(.semibold))
-                            .frame(width: 44, height: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Choose exercise")
                 } else {
                     Button {
                         cover = .picker
@@ -519,7 +545,7 @@ struct WorkoutView: View {
                     .buttonStyle(.plain)
                 }
 
-                if let name = model.current {
+                if let name = model.current, cardioSpec(name) == nil {
                     Button {
                         withAnimation(Theme.spring) { route.progressExercise = name }
                     } label: {
@@ -548,10 +574,8 @@ struct WorkoutView: View {
     }
 
     private func turnPage(forward: Bool) {
-        let before = model.current
         pageForward = forward
         withAnimation(reduceMotion ? nil : Theme.spring) { model.pageWorkout(forward: forward) }
-        if model.current != before { Haptics.row() }
     }
 
     /// Offered after a set falls well short on a full day: switch the rest of the day to Light.
@@ -589,30 +613,32 @@ struct WorkoutView: View {
     /// What the same set was last time, the number to lift against.
     @ViewBuilder
     private var lastTime: some View {
-        if let last = model.last {
-            let setNumber = model.currentSets.count + 1
-            HStack(spacing: 16) {
-                if setNumber <= last.sets.count {
-                    Text("Last time, set \(setNumber): \(shortSet(last.sets[setNumber - 1]))")
-                        .monospacedDigit()
-                } else {
-                    Text("Last time: \(Format.setCount(last.sets.count))")
-                        .monospacedDigit()
-                }
-                Text("Next: \(shortSet(model.draft))")
-                    .monospacedDigit()
-            }
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(Theme.mid)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .animation(Theme.spring, value: setNumber)
+        let number = model.currentSets.count + 1
+        let last = model.last
+        let previous = last.flatMap { number <= $0.sets.count ? shortSet($0.sets[number - 1]) : nil }
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) :
+            AnyLayout(HStackLayout(alignment: .top, spacing: 8))
+        layout {
+            comparison("Last time, set \(number)", previous ?? "—")
+            comparison("This time, set \(number)", model.needsWeight ? "\(model.draft.reps) reps" : shortSet(model.draft))
         }
+        .foregroundStyle(Theme.text)
+        .monospacedDigit()
+    }
+
+    private func comparison(_ label: String, _ value: String) -> some View {
+        VStack(spacing: 3) {
+            Text(label + ":").font(.subheadline.weight(.medium))
+            Text(value).font(.headline)
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .combine)
     }
 
     /// "275 × 3", or "12 reps" with no weight.
     private func shortSet(_ set: SetInput) -> String {
         let times = " \u{00D7} "
-        switch set.weight {
+        switch model.displayWeight(set.weight) {
         case let .number(n): return "\(jsNumber(n))\(times)\(set.reps)"
         case .max: return "Max\(times)\(set.reps)"
         case nil: return set.reps == 1 ? "1 rep" : "\(set.reps) reps"
@@ -625,10 +651,10 @@ struct WorkoutView: View {
     private var tiles: some View {
         HStack(spacing: Theme.group) {
             ValueTile(
-                label: model.draft.pair ? "\(model.prefs.units) each" : model.prefs.units,
+                label: model.liftUnit,
                 // A lift with no weight yet shows a dash, not a "0" that reads like a real value.
-                value: model.needsWeight ? "\u{2013}" : Format.weight(model.draft.weight),
-                numeric: model.draft.weight?.value ?? 0,
+                value: model.needsWeight ? "\u{2013}" : Format.weight(model.displayWeight(model.draft.weight)),
+                numeric: model.displayWeight(model.draft.weight)?.value ?? 0,
                 labelAction: model.currentSupportsEach ? { withAnimation(Theme.quick) { model.togglePair() } } : nil,
                 tap: { cover = .wheel(.weight) },
                 minus: { withAnimation(Theme.quick) { model.weightDown() } },
@@ -636,7 +662,8 @@ struct WorkoutView: View {
                 noun: "weight",
                 spoken: spokenWeight,
                 tapHint: "Type the weight",
-                switchTitle: model.currentSupportsEach ? (model.draft.pair ? "Each" : "Total") : nil
+                switchTitle: model.currentSupportsEach ? (model.draft.pair ? "Each" : "Total") : nil,
+                unitAction: model.toggleLiftUnit
             )
             ValueTile(
                 label: "reps",
@@ -652,15 +679,14 @@ struct WorkoutView: View {
             )
         }
         .fixedSize(horizontal: false, vertical: true)
-        .sensoryFeedback(.selection, trigger: model.draft)
     }
 
     /// "135 lb", "60 lb each", "Max", "Bodyweight": the weight tile's value for VoiceOver.
     private var spokenWeight: String {
-        switch model.draft.weight {
+        switch model.displayWeight(model.draft.weight) {
         case nil: return model.bodyweightOK ? "Bodyweight" : "No weight yet"
         case .max: return "Max"
-        case let .number(n): return "\(jsNumber(n)) \(model.prefs.units)\(model.draft.pair ? " each" : "")"
+        case let .number(n): return "\(jsNumber(n)) \(model.liftUnit)\(model.draft.pair ? " each" : "")"
         }
     }
 
@@ -687,12 +713,13 @@ struct WorkoutView: View {
                         Button {
                             model.undo()
                         } label: {
-                            Image(systemName: "arrow.uturn.backward")
+                            Label("Undo", systemImage: "arrow.uturn.backward")
                                 .font(.body.weight(.semibold))
                                 .foregroundStyle(Theme.text)
-                                .frame(width: Theme.tap, height: Theme.tap)
-                                .background(Theme.text.opacity(0.10), in: Circle())
-                                .contentShape(Circle())
+                                .padding(.horizontal, 14)
+                                .frame(minHeight: Theme.tap)
+                                .background(Theme.text.opacity(0.10), in: Capsule())
+                                .contentShape(Capsule())
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Undo last set")
@@ -713,38 +740,21 @@ struct WorkoutView: View {
                     .accessibilityHint("Edit the note")
                 }
                 if !warmups.isEmpty { warmupRowsView(warmups) }
-                SetRows(sets: sets, units: model.prefs.units, notes: exercise?.setNotes ?? [], onTap: { i in
+                SetRows(sets: sets.map(model.displaySet), units: model.liftUnit, notes: exercise?.setNotes ?? [], onTap: { i in
                     cover = .edit(SetEdit(index: i, set: sets[i]))
                 }, highlightCurrent: true, recordIndex: model.recordIndex(entry: model.currentEntry, model.current ?? ""))
             }
             .padding(12)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Theme.text)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Theme.tile, in: Theme.squircle)
         }
     }
 
-    /// Warm-ups on screen: all of them, or only the one just logged when they hide after completing.
     private var warmupRows: [(index: Int, set: SetInput)] {
-        let all = model.currentWarmups
-        if !model.prefs.hideWarmups { return all.enumerated().map { ($0.offset, $0.element) } }
-        guard flashingWarmup, let last = all.indices.last else { return [] }
-        return [(last, all[last])]
+        model.currentWarmups.enumerated().map { ($0.offset, $0.element) }
     }
 
-    /// Logs a warm-up. It does not start the rest timer. When hiding is on, the row leaves after a moment.
-    private func logWarmupAnimated() {
-        guard !model.needsWeight else { return }
-        withAnimation(reduceMotion ? nil : Theme.spring) { model.logWarmup() }
-        guard model.prefs.hideWarmups else { return }
-        flashingWarmup = true
-        Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(reduceMotion ? 0 : 700))
-            withAnimation(reduceMotion ? nil : Theme.spring) { flashingWarmup = false }
-        }
-    }
-
-    /// A completed warm-up: a W, lower contrast, tap to remove.
     private func warmupRowsView(_ rows: [(index: Int, set: SetInput)]) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(rows, id: \.index) { row in
@@ -752,13 +762,10 @@ struct WorkoutView: View {
                     cover = .warmup(row.index)
                 } label: {
                     HStack(spacing: 8) {
-                        Text("W")
-                            .font(.caption2.weight(.bold))
-                            .foregroundStyle(.secondary)
-                            .frame(width: 16)
-                        Text(Format.set(row.set, units: model.prefs.units))
+                        Text("Warm-up").font(.subheadline.bold())
+                        Text(Format.set(model.displaySet(row.set), units: model.liftUnit))
                             .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Theme.text)
                             .monospacedDigit()
                         Spacer(minLength: 0)
                     }
@@ -766,114 +773,40 @@ struct WorkoutView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Warm-up, \(Format.set(row.set, units: model.prefs.units))")
+                .accessibilityLabel("Warm-up, \(Format.set(model.displaySet(row.set), units: model.liftUnit))")
                 .accessibilityHint("Remove this warm-up")
             }
         }
     }
 
-    /// Today's exercises, out of the way: one line ("5 exercises · 2 done") until it is opened. The exercise
-    /// on screen is already the header, so the rows are a slim list, not a second set of tiles.
     @ViewBuilder
     private var doneToday: some View {
-        let rows = todayRows
-        if rows.count > 1 || (rows.count == 1 && !rows[0].isCurrent) {
-            let done = rows.filter { $0.sets > 0 }.count
-            VStack(alignment: .leading, spacing: 0) {
-                Button {
-                    withAnimation(reduceMotion ? nil : Theme.snappy) { showTodayList.toggle() }
-                } label: {
-                    HStack(spacing: 8) {
-                        Text(todaySummary(rows.count, done))
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(2)
-                            .multilineTextAlignment(.leading)
-                        Spacer(minLength: 8)
-                        Image(systemName: "chevron.down")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                            .rotationEffect(.degrees(showTodayList ? 180 : 0))
-                            .accessibilityHidden(true)
-                    }
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(todaySummary(rows.count, done))
-                .accessibilityValue(showTodayList ? "Expanded" : "Collapsed")
-                .accessibilityHint("Shows today's exercises")
-                .sensoryFeedback(.selection, trigger: showTodayList)
-
-                if showTodayList {
-                    ForEach(rows) { row in
-                        todayLine(row)
-                    }
+        if model.workoutSteps.count > 1 {
+            Text("Workout").font(.title3.bold()).padding(.top, 8)
+            WorkoutList(onNote: { cover = .writeNote(.exercise($0, $1)) },
+                        onDelete: { cover = .deleteExercise(ExerciseRef(name: $0, sets: $1)) }) { name in
+                withAnimation(reduceMotion ? nil : Theme.snappy) {
+                    if model.current.map(model.key) != model.key(name) { model.select(name) }
+                    scrollPosition.scrollTo(edge: .top)
                 }
             }
-            .animation(reduceMotion ? nil : Theme.snappy, value: showTodayList)
-        }
-    }
-
-    /// "5 exercises · 2 done".
-    private func todaySummary(_ count: Int, _ done: Int) -> String {
-        let exercises = count == 1 ? "1 exercise" : "\(count) exercises"
-        return "\(exercises) · \(done) done"
-    }
-
-    /// One line: the name and how many sets, or Now for the exercise on screen. Hold for Note and Delete.
-    private func todayLine(_ row: TodayRow) -> some View {
-        Button {
-            guard !row.isCurrent else { return }
-            withAnimation(reduceMotion ? nil : Theme.spring) { model.select(row.name) }
-        } label: {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(row.name)
-                    .font(.subheadline.weight(row.isCurrent ? .semibold : .regular))
-                    .lineLimit(1)
-                Spacer(minLength: 8)
-                Text(row.sets == 0 ? "Now" : Format.setCount(row.sets))
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .monospacedDigit()
-                    .lineLimit(1)
-            }
-            .padding(.vertical, 4)
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(row.isCurrent ? .isSelected : [])
-        .contextMenu {
-            if row.sets > 0 {
-                Button(row.note == nil ? "Add note" : "Edit note", systemImage: "square.and.pencil") {
-                    cover = .writeNote(.exercise(row.name, row.note))
-                }
-            }
-            Button("Delete", systemImage: "trash", role: .destructive) {
-                cover = .deleteExercise(ExerciseRef(name: row.name, sets: row.sets))
-            }
-        }
-    }
-
-    /// Today's exercises for the Today list, with the one on screen marked (and added at the end before its
-    /// first set).
-    private var todayRows: [TodayRow] {
-        let currentKey = model.current.map(model.key)
-        return model.workoutSteps.map { step in
-            let k = model.key(step.name)
-            let logged = model.today.exercises.first { $0.key == k }
-            return TodayRow(key: k, name: step.name, sets: step.sets, note: logged?.note,
-                            isCurrent: k == currentKey)
         }
     }
 
     // MARK: Actions
 
-    /// Log set and Next swap places once the exercise has as many sets as last time. One dominant button; the
-    /// small glass capsule under it is the alternative. The primary always carries the glass id "primary" and the
-    /// capsule "secondary", so when one becomes the other (Log set to Next, Skip to to One more set) the glass
-    /// morphs in place instead of cross-fading.
+    @ViewBuilder
+    private func secondaryAction(_ title: String, symbol: String) -> some View {
+        Label(title, systemImage: symbol)
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(Theme.text)
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 8).padding(.vertical, 6)
+            .frame(maxWidth: .infinity, minHeight: 54)
+            .background(Theme.tile, in: Theme.squircleSmall)
+            .contentShape(Theme.squircleSmall)
+    }
+
     @ViewBuilder
     private var actions: some View {
         let nextName = model.workoutNextName
@@ -914,47 +847,18 @@ struct WorkoutView: View {
                 .buttonStyle(.primary)
                 .glassEffectID("primary", in: glass)
                 .contextMenu {
-                    if !model.needsWeight {
-                        Button("Log as warm-up", systemImage: "flame") {
-                            logWarmupAnimated()
-                        }
-                    }
+                    Button("Log as warm-up", systemImage: "flame") { showingWarmup = true }
                 }
                 .accessibilityAction(named: "Log as warm-up") {
-                    logWarmupAnimated()
+                    showingWarmup = true
                 }
-
-                Button("Warm-up") { logWarmupAnimated() }
-                    .buttonStyle(.plain)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .frame(minHeight: 44)
-                    .disabled(model.needsWeight)
-
-                if let nextName {
-                    Button {
-                        withAnimation(Theme.spring) { model.goNext() }
-                    } label: {
-                        Text("Skip to \(nextName)")
-                            .font(.subheadline)
-                            .foregroundStyle(Theme.mid)
-                            .frame(minHeight: Theme.tap)
-                    }
-                    .buttonStyle(.plain)
+                Button { showingWarmup = true } label: {
+                    secondaryAction("Warm-up", symbol: "flame")
                 }
+                .buttonStyle(.plain)
             }
         }
     }
-}
-
-/// One row of the workout's Today list.
-private struct TodayRow: Identifiable {
-    let key: String
-    let name: String
-    let sets: Int
-    let note: String?
-    let isCurrent: Bool
-    var id: String { key }
 }
 
 /// An exercise to delete, with how many sets go with it (for the question).
@@ -1011,6 +915,7 @@ struct ValueTile: View {
     var tapHint = "Type the value"
     /// When set, the label is a Total / Each switch with this title.
     var switchTitle: String? = nil
+    var unitAction: (() -> Void)? = nil
 
     /// The giant number: 80% of its 76 pt row (about 60 pt), scaled with Dynamic Type.
     @ScaledMetric(relativeTo: .largeTitle) private var numberSize: CGFloat = 96
@@ -1018,7 +923,21 @@ struct ValueTile: View {
 
     var body: some View {
         VStack(spacing: 6) {
-            Group {
+            HStack(spacing: 5) {
+                if let unitAction {
+                    Button(action: unitAction) {
+                        HStack(spacing: 4) {
+                            Text(label)
+                            Image(systemName: "arrow.left.arrow.right").font(.caption2.bold())
+                        }
+                        .padding(.horizontal, 9)
+                        .frame(minWidth: 48, minHeight: Theme.tap)
+                        .background(Theme.text.opacity(0.1), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Switch between pounds and kilograms")
+                    .accessibilityValue(label)
+                }
                 if let labelAction {
                     // A swap icon so it reads as a switch, not a caption: the only way to log a dumbbell pair.
                     Button(action: labelAction) {
@@ -1032,7 +951,7 @@ struct ValueTile: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel(switchTitle ?? label)
                     .accessibilityHint("Switches between the total weight and the weight in each hand")
-                } else {
+                } else if unitAction == nil {
                     Text(label)
                         .textCase(.uppercase)
                 }
@@ -1182,6 +1101,7 @@ extension View {
 /// (Log set tapped on a lift with no weight yet), Done also logs the set.
 struct WeightEntrySheet: View {
     var logAfter = false
+
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
@@ -1191,10 +1111,10 @@ struct WeightEntrySheet: View {
     var body: some View {
         NavigationStack {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                NumberField(label: "Weight", text: $text, start: NumberField.weightText(model.draft.weight),
+                NumberField(label: "Weight", text: $text, start: NumberField.weightText(model.displayWeight(model.draft.weight)),
                             size: 56, onSubmit: save)
                     .focused($focused)
-                Text(model.draft.pair ? "\(model.prefs.units) each" : model.prefs.units)
+                Text(model.draft.pair ? "\(model.liftUnit) each" : model.liftUnit)
                     .font(.title3.weight(.semibold))
                     .fixedSize()
             }
@@ -1225,8 +1145,9 @@ struct WeightEntrySheet: View {
     private func save() {
         // 0 means bodyweight, only for an exercise that can be done that way.
         if let weight = NumberField.typedWeight(text), weight != nil || model.bodyweightOK {
-            withAnimation(Theme.quick) { model.draft.weight = weight }
+            withAnimation(Theme.quick) { if weight != model.displayWeight(model.draft.weight) { model.draft.weight = model.logWeight(weight) } }
         }
+
         if logAfter, !model.needsWeight {
             let first = model.today.setCount == 0
             withAnimation(Theme.spring) { model.logDraft() }
@@ -1336,6 +1257,7 @@ struct SetEditSheet: View {
     let original: SetInput
     /// Typing 0 makes it bodyweight only when the exercise can be done without weight.
     var allowsBodyweight = true
+    var displayUnit: String? = nil
     /// The set's note now, and where a changed note goes. No note field when `onNote` is nil.
     var note: String? = nil
     var onNote: ((String) -> Void)? = nil
@@ -1358,7 +1280,7 @@ struct SetEditSheet: View {
         NavigationStack {
             VStack(spacing: Theme.group) {
                 HStack(spacing: Theme.group) {
-                    box(label: original.pair ? "\(model.prefs.units) each" : model.prefs.units, focus: .weight) {
+                    box(label: original.pair ? "\((displayUnit ?? model.prefs.units)) each" : (displayUnit ?? model.prefs.units), focus: .weight) {
                         NumberField(label: "Weight", text: $weight, start: NumberField.weightText(original.weight),
                                     onSubmit: { field = .reps })
                             .focused($field, equals: .weight)
@@ -1411,7 +1333,7 @@ struct SetEditSheet: View {
             }
             .cardCover(isPresented: $confirmingDelete) {
                 ConfirmCard(title: "Delete set \(index + 1)?",
-                            message: Format.set(original, units: model.prefs.units),
+                            message: Format.set(original, units: (displayUnit ?? model.prefs.units)),
                             confirmTitle: "Delete set", confirm: {
                     confirmingDelete = false
                     withAnimation(Theme.spring) { onSave(nil) }
@@ -1678,12 +1600,7 @@ struct WorkoutProgressCard: View {
 
     var body: some View {
         GeometryReader { geo in
-            ZStack(alignment: .bottom) {
-                Color.black.opacity(0.55)
-                    .ignoresSafeArea()
-                    .onTapGesture { onClose() }
-                    .accessibilityLabel("Close")
-                    .accessibilityAddTraits(.isButton)
+            CardStage(onDismiss: onClose) {
                 VStack(spacing: 0) {
                     HStack {
                         Spacer(minLength: 0)
@@ -1709,10 +1626,10 @@ struct WorkoutProgressCard: View {
                     ExerciseDetail(
                         key: key,
                         name: name,
-                        points: progressPoints(model.doc, model.settings, key, model.now),
-                        recent: recentSessions(model.doc, model.settings, key, model.now, limit: 10),
-                        reps: repsPoints(model.doc, model.settings, key, model.now),
-                        firstDate: entryDates(model.doc, model.now).first,
+                        points: model.chart(for: key).points,
+                        recent: model.chart(for: key).history,
+                        reps: model.chart(for: key).reps,
+                        firstDate: model.chart(for: key).firstDate,
                         showsCombine: false
                     )
                 }
@@ -1728,6 +1645,137 @@ struct WorkoutProgressCard: View {
                 .padding(.bottom, 8)
             }
         }
-        .ignoresSafeArea()
+    }
+}
+
+extension Color {
+    static let warmWell = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 49/255, green: 49/255, blue: 52/255, alpha: 1)
+            : UIColor(red: 241/255, green: 241/255, blue: 245/255, alpha: 1)
+    })
+}
+
+private struct WarmupSheet: View {
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var type
+    let name: String
+    let original: SetInput
+    let unit: String
+    let scale: WeightScale
+    let bodyweight: Bool
+    @State private var weight: String
+    @State private var reps: String
+    @State private var seconds: Int
+    @State private var saved = false
+    @State private var invalid = false
+    @State private var invalidRest = false
+    private enum Field { case weight, reps }
+    @FocusState private var editingNumber: Field?
+    @State private var weightSelection: TextSelection?
+    @State private var repsSelection: TextSelection?
+
+    init(name: String, draft: SetInput, unit: String, scale: WeightScale, bodyweight: Bool, rest: Int) {
+        self.name = name
+        original = draft
+        self.unit = unit
+        self.scale = scale
+        self.bodyweight = bodyweight
+        _weight = State(initialValue: draft.weight == nil && !bodyweight ? "" : NumberField.weightText(scale.weight(draft.weight)))
+        _reps = State(initialValue: String(draft.reps))
+        _seconds = State(initialValue: rest)
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Label("Warm-up", systemImage: "flame").font(.title2.bold())
+                        Text(name).font(.subheadline)
+                    }
+                    Spacer()
+                    Button { dismiss() } label: {
+                        Image(systemName: "xmark").font(.headline).frame(width: 44, height: 44)
+                            .background(Color.warmWell, in: Circle())
+                    }.accessibilityLabel("Cancel warm-up")
+                }.padding(.bottom, 12)
+                let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
+                layout {
+                    tile(unit + (original.pair ? " each" : ""), $weight, true)
+                    tile("REPS", $reps, false)
+                }
+                WarmupDuration(seconds: $seconds, invalid: $invalidRest).frame(minHeight: 68)
+                if invalid { Text("Check the weight and reps.").font(.subheadline.bold()) }
+            }.padding(.horizontal, 15).padding(.top, 16)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            Button(action: save) {
+                Text("Log warm-up").font(.headline)
+                    .frame(maxWidth: .infinity, minHeight: 52)
+                    .foregroundStyle(Theme.onText).background(Theme.text, in: RoundedRectangle(cornerRadius: 20))
+            }.disabled(saved || invalidRest).padding(.horizontal, 15).padding(.bottom, 8)
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(Theme.text)
+        .presentationBackground(scheme == .dark ? Color(red: 32/255, green: 32/255, blue: 34/255) : Color.white)
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("Done") { editingNumber = nil }
+            }
+        }
+        .onChange(of: weight) { invalid = false }
+        .onChange(of: reps) { invalid = false }
+        .onChange(of: editingNumber) { _, field in
+            if field == .weight { weightSelection = TextSelection(range: weight.startIndex..<weight.endIndex) }
+            if field == .reps { repsSelection = TextSelection(range: reps.startIndex..<reps.endIndex) }
+        }
+        .presentationCornerRadius(30)
+        .presentationDetents(type.isAccessibilitySize ? [.large] : [.height(362), .large])
+    }
+
+    private func tile(_ label: String, _ value: Binding<String>, _ load: Bool) -> some View {
+        VStack(spacing: 4) {
+            Text(label).font(.footnote.bold())
+            TextField("–", text: value, selection: load ? $weightSelection : $repsSelection)
+                .keyboardType(load ? .decimalPad : .numberPad)
+                .focused($editingNumber, equals: load ? .weight : .reps)
+                .font(Theme.number(44)).minimumScaleFactor(0.45).multilineTextAlignment(.center)
+                .frame(minHeight: 55).accessibilityLabel(load ? "Weight in \(label)" : "Reps")
+            HStack(spacing: 7) {
+                ForEach([-1, 1], id: \.self) { sign in
+                    Button {
+                        if load {
+                            let n = Double(weight.replacingOccurrences(of: ",", with: ".")) ?? 0
+                            weight = jsNumber(max(0, min(2000, n + Double(sign) * (unit == "kg" ? 2.5 : 5))))
+                        } else { reps = String(max(1, min(100, (Int(reps) ?? 0) + sign))) }
+                    } label: {
+                        Image(systemName: sign < 0 ? "minus" : "plus").font(.title3)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .background(Theme.text.opacity(0.1), in: RoundedRectangle(cornerRadius: 18))
+                    }.accessibilityLabel((sign < 0 ? "Decrease " : "Increase ") + (load ? "weight" : "reps"))
+                }
+            }
+        }
+        .padding(8)
+        .background(Color.warmWell, in: RoundedRectangle(cornerRadius: 21))
+    }
+
+    private func save() {
+        guard !saved else { return }
+        let number = Double(weight.replacingOccurrences(of: ",", with: "."))
+        let entered: Weight?? = weight == "Max" ? .some(.max) : NumberField.typedWeight(weight)
+        guard !invalidRest, (number ?? 0) <= 2000, let load = entered, load != nil || bodyweight,
+              let count = NumberField.typedReps(reps) else {
+            invalid = true
+            return
+        }
+        let set = SetInput(weight: scale.input(load, original: original.weight), pair: load != nil && original.pair, reps: count)
+        saved = model.logWarmup(set, for: name, seconds: seconds)
+        if saved { dismiss() }
     }
 }

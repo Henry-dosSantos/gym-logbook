@@ -3,22 +3,31 @@ import DossierCore
 import SwiftUI
 import UIKit
 
-/// The app's three tabs, as the tab bar, widgets, quick actions and Shortcuts name them.
+/// The app's tabs, as the tab bar, widgets, quick actions and Shortcuts name them.
 enum AppTab: String, Hashable {
-    case today, history, progress
+    case today, history, progress, settings
 }
 
 /// Where the app should be: the selected tab, set by the tab bar and by everything that opens the app at a place
 /// (a widget's `dossier://` link, a quick action on the Home Screen icon, a Shortcut).
 @MainActor
-final class AppRoute: ObservableObject {
+@Observable final class AppRoute {
     static let shared = AppRoute()
 
-    @Published var tab: AppTab = .today
-    /// A workout day History should open on, set by a tap on Home's Recent list. History takes it and clears it.
-    @Published var historyDay: DayDate?
+    var tab: AppTab = .today
+    /// A workout day History should open on, requested from Home. History takes it and clears it.
+    var historyDay: DayDate?
+    var historyEntry: Int?
+    var historyExercise: String?
+
+    func showWorkout(_ day: WorkoutDay, exercise: String? = nil) {
+        historyEntry = day.entry
+        historyExercise = exercise.map { "\(day.entry)-\($0)" }
+        historyDay = day.date
+        tab = .history
+    }
     /// The exercise whose progress card is drawn over the whole app, above the tab bar. Nil hides it.
-    @Published var progressExercise: String?
+    var progressExercise: String?
 
     /// `dossier://today`, `dossier://start`, `dossier://history`, `dossier://progress`. Unknown links are ignored.
     func open(_ url: URL) {

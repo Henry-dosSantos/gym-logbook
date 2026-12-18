@@ -141,13 +141,13 @@ private func lines(_ exercises: [PlannedExercise]) -> [String] {
 /// day type stays as written). Exercises without sets or a usable name are left out; with none left, the text is
 /// unchanged. The date is written with its year ("12/2/26").
 public func insertWorkout(_ text: String, on date: DayDate, dayName: String, _ exercises: [PlannedExercise],
-                          _ now: Date, calendar: Calendar = .current) -> String {
-    let body = lines(exercises)
+                          _ now: Date, calendar: Calendar = .current, cardio: [CardioEntry] = []) -> String {
+    let body = lines(exercises) + cardio.map(\.logText)
     guard !body.isEmpty else { return text }
     let doc = parseDoc(text)
     let dates = entryDays(doc, now, calendar: calendar)
     if let i = dates.lastIndex(of: date) {
-        return addExercises(text, entry: i, exercises)
+        return addExercises(text, entry: i, exercises, cardio: cardio)
     }
     let name = dayName.trimmingCharacters(in: .whitespacesAndNewlines)
     let block = ([date.logText] + (name.isEmpty ? [] : [name]) + body).joined(separator: "\n")
@@ -160,8 +160,9 @@ public func insertWorkout(_ text: String, on date: DayDate, dayName: String, _ e
 }
 
 /// Adds exercises to the end of entry `entry` (its position in `Doc.entries`), one line each.
-public func addExercises(_ text: String, entry index: Int, _ exercises: [PlannedExercise]) -> String {
-    let body = lines(exercises)
+public func addExercises(_ text: String, entry index: Int, _ exercises: [PlannedExercise],
+                         cardio: [CardioEntry] = []) -> String {
+    let body = lines(exercises) + cardio.map(\.logText)
     let doc = parseDoc(text)
     guard !body.isEmpty, doc.entries.indices.contains(index) else { return text }
     let entry = doc.entries[index]

@@ -122,6 +122,9 @@ final class RestSpeaker: NSObject, AVSpeechSynthesizerDelegate {
     /// A silent buffer on a running engine. With the audio background mode, this is what keeps the app
     /// awake until the rest ends. It is not audible.
     private func startSilence() {
+        // Simulator RemoteIO can abort the process on an audio service timeout.
+        // Background audio assertions only need to be held on the device.
+        #if !targetEnvironment(simulator)
         stopSilence()
         let engine = AVAudioEngine()
         let node = AVAudioPlayerNode()
@@ -142,6 +145,7 @@ final class RestSpeaker: NSObject, AVSpeechSynthesizerDelegate {
         } catch {
             engine.stop()
         }
+        #endif
     }
 
     private func stopSilence() {

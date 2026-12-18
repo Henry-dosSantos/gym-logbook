@@ -55,8 +55,9 @@ private let bodyPartWords: [(BodyPart, [String])] = [
     (.shoulders, ["shoulder", "overhead press", "ohp", "military", "arnold", "lateral", "lat raise", "side raise",
                   "front raise", "rear delt", "reverse fly", "reverse pec", "face pull", "upright row", "delt",
                   "shrug", "landmine press"]),
-    (.chest, ["bench", "chest", "pec", "fly", "flye", "dip", "push up", "pushup", "press up", "incline db",
-              "incline press", "decline"]),
+    (.chest, ["bench", "chest", "pec", "fly", "flye", "dip", "push up", "pushup", "press up",
+              "incline press", "incline dumbbell press", "incline dumbell press", "incline db press",
+              "incline barbell press", "decline"]),
     (.back, ["deadlift", "pull up", "pullup", "chin up", "chinup", "pulldown", "pull down", "row", "lat ", "lats", "back ext",
              "hyperext", "pullover", "rack pull", "muscle up", "t bar", "back"]),
     (.fullBody, ["clean", "snatch", "jerk", "thruster", "burpee", "swing", "carry", "turkish", "box jump"]),
@@ -70,6 +71,8 @@ private func padded(_ name: String) -> String {
 /// What the exercise mainly works, from its name ("WP weighted pull ups" is back, "Leg curl" legs).
 public func bodyPart(_ name: String) -> BodyPart {
     let n = padded(name)
+    // The short log name means a press. Longer names such as “Incline DB row” use the movement.
+    if n == " incline db " { return .chest }
     for (part, words) in bodyPartWords where words.contains(where: { n.contains($0.hasPrefix(" ") ? $0 : " " + $0) }) {
         return part
     }
@@ -131,4 +134,44 @@ public func ungroupExercise(_ s: Settings, _ member: String) -> Settings {
     let n = normName(member)
     let groups = s.aliases.map { group in group.filter { normName($0) != n } }
     return setAliasGroups(s, groups)
+}
+
+/// Progress preferences are keyed by the canonical exercise key. Group changes never edit the log.
+public struct ProgressOrganization: Equatable, Codable, Sendable {
+    public static let groups = ["Chest", "Back", "Shoulders", "Arms", "Legs", "Core", "Full body", "Other"]
+    public private(set) var pins: [String] = []
+    private var overrides: [String: Set<String>] = [:]
+
+    public init() {}
+
+    public static func original(_ item: ExerciseProgress) -> String {
+        switch bodyPart(item.name) {
+        case .biceps, .triceps, .forearms: return "Arms"
+        case let part: return part.title
+        }
+    }
+
+    public func groups(for item: ExerciseProgress) -> Set<String> {
+        overrides[item.key] ?? [Self.original(item)]
+    }
+
+    public mutating func togglePin(_ key: String) {
+        if pins.contains(key) { pins.removeAll { $0 == key } }
+        else { pins.insert(key, at: 0) }
+    }
+
+    public mutating func assign(_ groups: Set<String>, to item: ExerciseProgress) {
+        let selected = groups.intersection(Self.groups)
+        overrides[item.key] = selected.isEmpty || selected == [Self.original(item)] ? nil : selected
+    }
+
+    public mutating func reset(_ group: String?, in items: [ExerciseProgress]) {
+        guard let group else { overrides.removeAll(); return }
+        for item in items where overrides[item.key] != nil {
+            var selected = groups(for: item)
+            if Self.original(item) == group { selected.insert(group) }
+            else { selected.remove(group) }
+            assign(selected, to: item)
+        }
+    }
 }

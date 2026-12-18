@@ -5,6 +5,7 @@ import SwiftUI
 /// any goal the workout reached. The whole thing is one `phase` stepped from `.task`, about 1.2 seconds, every
 /// element on its own spring.
 struct SummarySheet: View {
+    let celebrate: Bool
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -12,6 +13,7 @@ struct SummarySheet: View {
     /// 0 empty, 1 ring draws, 2 disc fills and check draws, 3 title and numbers, 4 + i: row i, the new bests first
     /// and then the goals reached.
     @State private var phase = 0
+    @State private var remove: FinishedExercise?
     /// The goals this workout reached, worked out once when the sheet opens (marking them celebrated would
     /// otherwise empty the list while it is on screen).
     @State private var reached: [ReachedGoal] = []
@@ -20,6 +22,11 @@ struct SummarySheet: View {
     @Environment(\.verticalSizeClass) private var vSize
 
     private var screen: ScreenSize { ScreenSize(horizontal: hSize, vertical: vSize) }
+
+    private var cardioMinutes: Double {
+        guard let entry = model.currentEntry else { return 0 }
+        return model.cardio(on: entry).reduce(0) { $0 + $1.minutes }
+    }
 
     private var bests: [Best] { newBests(model.doc, model.settings, model.now) }
 
@@ -37,12 +44,27 @@ struct SummarySheet: View {
                         .accessibilityElement(children: .ignore)
                         .accessibilityLabel(summaryLabel(bests))
 
-                    if let entry = todayEntry(model.doc, model.now) {
-                        workoutOverview(entry)
-                            .opacity(phase >= 3 ? 1 : 0)
-                            .accessibilityHidden(phase < 3)
-                            .animation(motion(Theme.spring), value: phase)
+                    VStack(alignment: .leading, spacing: Theme.group) {
+                        Text("Summary")
+                            .font(.title2.bold())
+                            .accessibilityAddTraits(.isHeader)
+                        if bests.isEmpty && model.today.setCount > 0 {
+                            Text(model.insightHeadline)
+                                .font(.body)
+                                .multilineTextAlignment(.leading)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        if let note = model.note {
+                            Text(note).font(.body)
+                        }
+                        if let entry = todayEntry(model.doc, model.now) {
+                            workoutOverview(entry)
+                        }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .opacity(phase >= 3 ? 1 : 0)
+                    .accessibilityHidden(phase < 3)
+                    .animation(motion(Theme.spring), value: phase)
                 }
                 .frame(maxWidth: .infinity)
             }
@@ -55,6 +77,15 @@ struct SummarySheet: View {
         .padding(.top, 8)
         .padding(.bottom, 8)
         .background(Theme.background, in: Theme.squircleLarge)
+        .cardCover(item: $remove) { ref in
+            ConfirmCard(title: "Delete \(ref.name)?", message: "Remove its sets, warm-ups and notes from this workout?",
+                        confirmTitle: "Delete", confirm: {
+                remove = nil
+                guard model.currentEntry == ref.entry else { return }
+                model.deleteExercise(ref.name)
+                reached.removeAll { $0.key == model.key(ref.name) }
+            }, cancel: { remove = nil })
+        }
         .task { await play() }
     }
 
@@ -76,56 +107,39 @@ struct SummarySheet: View {
     }
 
     private func workoutOverview(_ entry: Entry) -> some View {
-        let exercises = model.orderedToday
-        let cardio = cardioEntries(entry)
-        // Warm-ups are kept out of TodayState's working sets. Include exercises logged only as warm-ups too.
-        let warmupOnlyNames = warmupOnlyExercises(entry, excluding: Set(exercises.map(\.key)))
-
-        return LazyVStack(spacing: 12) {
-            ForEach(exercises, id: \.key) { exercise in
-                exerciseCard(exercise.name, sets: exercise.sets, warmups: warmups(entry, exercise.name, model.settings))
-            }
-            ForEach(warmupOnlyNames, id: \.self) { name in
-                exerciseCard(name, sets: [], warmups: warmups(entry, name, model.settings))
-            }
-            ForEach(Array(cardio.enumerated()), id: \.offset) { _, bout in
-                overviewCard(bout.name) {
-                    Text(bout.summary)
-                        .font(.subheadline)
+        LazyVStack(alignment: .leading, spacing: 12) {
+            ForEach(model.loggedSteps) { step in
+                if let exercise = step.lift {
+                    exerciseCard(exercise.name, sets: exercise.sets,
+                                 warmups: warmups(entry, exercise.name, model.settings))
+                }
+                ForEach(Array(step.bouts.enumerated()), id: \.offset) { _, bout in
+                    overviewCard(bout.name) { Text(bout.summary).font(.subheadline) }
                 }
             }
-        }
-    }
-
-    private func warmupOnlyExercises(_ entry: Entry, excluding logged: Set<String>) -> [String] {
-        var seen = logged
-        return entry.lines.compactMap { line in
-            guard isWarmupLine(line), let name = line.name,
-                  seen.insert(exerciseKey(name, model.settings.aliases)).inserted,
-                  !warmups(entry, name, model.settings).isEmpty else { return nil }
-            return name
         }
     }
 
     private func exerciseCard(_ name: String, sets: [SetInput], warmups: [SetInput]) -> some View {
         overviewCard(name) {
             ForEach(Array(warmups.enumerated()), id: \.offset) { index, set in
-                setRow("Warm-up \(index + 1)", set)
+                setRow("Warm-up \(index + 1)", set, name)
             }
             ForEach(Array(sets.enumerated()), id: \.offset) { index, set in
-                setRow("Set \(index + 1)", set)
+                setRow("Set \(index + 1)", set, name)
             }
         }
+        .modifier(SummarySwipeDelete {
+            if let entry = model.currentEntry { remove = FinishedExercise(entry: entry, name: name) }
+        })
     }
 
-    private func setRow(_ label: String, _ set: SetInput) -> some View {
-        let value = Format.set(set, units: model.prefs.units)
-        return LabeledContent(label) {
-            Text(set.weight == nil ? "Bodyweight · \(value)" : value)
-                .monospacedDigit()
-        }
-        .font(.subheadline)
-        .foregroundStyle(Theme.text)
+    private func setRow(_ label: String, _ set: SetInput, _ name: String) -> some View {
+        let value = Format.set(model.scale(for: name).set(set), units: model.unit(name))
+        let setText = set.weight == nil ? "Bodyweight · \(value)" : value
+        return Text("\(Text(label).foregroundStyle(Theme.mid)) · \(Text(setText).monospacedDigit())")
+            .font(.subheadline)
+            .multilineTextAlignment(.leading)
     }
 
     private func overviewCard<Content: View>(_ name: String, @ViewBuilder content: () -> Content) -> some View {
@@ -152,36 +166,25 @@ struct SummarySheet: View {
             .offset(y: phase >= 3 || reduceMotion ? 0 : 14)
             .animation(motion(Theme.spring), value: phase)
 
-        Text(model.insightHeadline)
-            .font(.title3.weight(.semibold))
-            .multilineTextAlignment(.center)
-            .fixedSize(horizontal: false, vertical: true)
-            .opacity(phase >= 3 ? 1 : 0)
-            .offset(y: phase >= 3 || reduceMotion ? 0 : 14)
-            .animation(motion(Theme.spring), value: phase)
+        HStack(spacing: 32) {
+            if model.today.setCount > 0 || cardioMinutes == 0 {
+                Stat(value: "\(phase >= 3 ? model.today.exercises.count : 0)", label: "Exercises",
+                     number: Double(phase >= 3 ? model.today.exercises.count : 0))
 
-        HStack(spacing: 40) {
-            Stat(value: "\(phase >= 3 ? model.today.exercises.count : 0)", label: "Exercises",
-                 number: Double(phase >= 3 ? model.today.exercises.count : 0))
-            Stat(value: "\(phase >= 3 ? model.today.setCount : 0)", label: "Sets",
-                 number: Double(phase >= 3 ? model.today.setCount : 0))
+            }
+            if cardioMinutes > 0 {
+                let minutes = phase >= 3 ? cardioMinutes : 0
+                Stat(value: jsNumber(minutes), label: "Cardio min", number: minutes)
+            }
         }
         .opacity(phase >= 3 ? 1 : 0)
         .offset(y: phase >= 3 || reduceMotion ? 0 : 14)
         .animation(motion(Theme.spring), value: phase)
     }
 
-    /// The note, the new bests and the goals reached.
+    /// Highlights above the workout breakdown.
     @ViewBuilder
     private func details(_ bests: [Best]) -> some View {
-        if let note = model.note {
-            Text(note)
-                .font(.body)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .opacity(phase >= 3 ? 1 : 0)
-                .animation(motion(Theme.spring), value: phase)
-        }
-
         if !bests.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
                 Text(bests.count == 1 ? "New best" : "New bests")
@@ -193,7 +196,7 @@ struct SummarySheet: View {
                         .animation(motion(Theme.spring), value: phase)
                 }
             }
-            .padding(20)
+            .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Theme.tile, in: Theme.squircle)
             .opacity(phase >= 4 ? 1 : 0)
@@ -219,17 +222,18 @@ struct SummarySheet: View {
         }
     }
 
-    /// "Workout done. Push, 5 exercises, 17 sets. Note: ... New best: Bench, 290 lb for 4 reps. Goal reached: ..."
+    /// "Workout done. Push, 5 exercises. Note: ... New best: Bench, 290 lb for 4 reps. Goal reached: ..."
     private func summaryLabel(_ bests: [Best]) -> String {
-        let units = model.prefs.units
         let n = model.today.exercises.count
         let exerciseText = n == 1 ? "1 exercise" : "\(n) exercises"
-        var parts = ["Workout done", model.insightHeadline,
-                     "\(model.today.day ?? "Workout"), \(exerciseText), \(Format.setCount(model.today.setCount))"]
-        if let note = model.note { parts.append("Note: \(note)") }
+        var parts = ["Workout done", model.today.day ?? "Workout"]
+        if model.today.setCount > 0 {
+            parts += [exerciseText]
+        }
+        if cardioMinutes > 0 { parts.append("\(jsNumber(cardioMinutes)) minutes of cardio") }
         if !bests.isEmpty {
             let word = bests.count == 1 ? "New best" : "New bests"
-            parts.append(word + ": " + bests.map { "\($0.name), \(Format.set($0.set, units: units))" }.joined(separator: "; "))
+            parts.append(word + ": " + bests.map { "\($0.name), \(Format.set(model.scale(for: $0.name).set($0.set), units: model.unit($0.name)))" }.joined(separator: "; "))
         }
         if !reached.isEmpty {
             parts.append("Goal reached: " + reached.map { "\($0.name), \(goalText($0))" }.joined(separator: "; "))
@@ -239,7 +243,7 @@ struct SummarySheet: View {
 
     /// "315 lb for 3 reps".
     private func goalText(_ item: ReachedGoal) -> String {
-        Format.set(SetInput(weight: .number(item.goal.weight), reps: item.goal.reps), units: model.prefs.units)
+        Format.set(SetInput(weight: .number(model.scale(for: item.name).shown(item.goal.weight)), reps: item.goal.reps), units: model.unit(item.name))
     }
 
     // MARK: Pieces
@@ -279,7 +283,7 @@ struct SummarySheet: View {
                 .foregroundStyle(Theme.text)
             Text(best.name).font(.body.weight(.semibold))
             Spacer(minLength: 8)
-            Text(Format.set(best.set, units: model.prefs.units))
+            Text(Format.set(model.scale(for: best.name).set(best.set), units: model.unit(best.name)))
                 .font(.body.monospacedDigit())
                 .foregroundStyle(Theme.accent)
                 .lineLimit(1)
@@ -313,9 +317,14 @@ struct SummarySheet: View {
     /// check lands, a light tap per new best and a success per goal reached.
     @MainActor
     private func play() async {
+        let store = GoalStore.shared
+        if !celebrate {
+            reached = goalsReachedToday(model.doc, model.settings, store.goals, model.now)
+            phase = 4 + bests.count + reached.count
+            return
+        }
         Haptics.prepare()
         // Worked out and marked once: a goal is celebrated here or on its Progress page, never twice.
-        let store = GoalStore.shared
         reached = goalsReachedToday(model.doc, model.settings, store.goals, model.now,
                                     skipping: Set(store.celebrated.filter { $0.value }.keys))
         for goal in reached { store.markCelebrated(goal.key) }
@@ -347,5 +356,35 @@ private struct Checkmark: Shape {
         path.addLine(to: CGPoint(x: rect.width * 0.36, y: rect.maxY))
         path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
         return path
+    }
+}
+
+private struct SummarySwipeDelete: ViewModifier {
+    let request: () -> Void
+    @GestureState private var offset: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        content
+            .offset(x: offset)
+            .background(alignment: .trailing) {
+                if offset < -8 {
+                    Image(systemName: "trash.fill").font(.title2)
+                        .foregroundStyle(.white)
+                        .frame(width: 64).frame(maxHeight: .infinity)
+                        .background(.red, in: Theme.squircleSmall)
+                        .accessibilityHidden(true)
+                }
+            }
+            .contentShape(Rectangle())
+            .simultaneousGesture(DragGesture(minimumDistance: 14)
+                .updating($offset) { value, offset, _ in
+                    let d = value.translation
+                    if -d.width > abs(d.height) * 1.4 { offset = max(-78, d.width) }
+                }
+                .onEnded { value in
+                    let d = value.translation
+                    if d.width < -50, -d.width > abs(d.height) * 1.4 { request() }
+                })
+            .accessibilityAction(named: "Delete exercise", request)
     }
 }

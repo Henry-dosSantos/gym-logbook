@@ -41,6 +41,7 @@ struct ImportFlow: View {
     @State private var choosing = false
     @State private var confirmFile = false
     @State private var confirming = false
+    @State private var importFailed = false
     @State private var aiText = ""
     @State private var copied = false
     @State private var mergeOnImport = false
@@ -79,13 +80,19 @@ struct ImportFlow: View {
         .fileImporter(isPresented: $choosing, allowedContentTypes: Self.fileTypes, allowsMultipleSelection: false) { result in
             if case let .success(urls) = result, let url = urls.first { load(url) }
         }
+        .alert("Import paused", isPresented: $importFailed) {
+            Button("Try again") { commit() }
+            Button("Keep current log", role: .cancel) {}
+        } message: {
+            Text("Couldn’t back up or save the log. Your current workouts are unchanged.")
+        }
         .cardCover(isPresented: $confirming) {
             ConfirmCard(title: mergeOnImport ? "Add these sessions?" : "Replace your log?",
                         message: mergeOnImport
                             ? "Sessions already in your log stay as they are. A backup is saved first."
                             : "Your current log is saved as a backup first.",
                         confirmTitle: mergeOnImport ? "Import" : "Replace log",
-                        confirm: { confirming = false; commit() },
+                        confirm: { commit() },
                         cancel: { confirming = false })
         }
     }
@@ -135,8 +142,6 @@ struct ImportFlow: View {
                         .font(.headline)
                     if mergeOnImport, case let .preview(text, _, _, _) = stage {
                         let counts = importCounts(model.text, text, Date())
-                        Text(counts.sets == 1 ? "1 set" : "\(counts.sets) sets")
-                            .font(.headline)
                         Text(counts.newSessions == 1 ? "1 new session" : "\(counts.newSessions) new sessions")
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(.secondary)
@@ -292,7 +297,7 @@ struct ImportFlow: View {
     /// taken as a Dossier log.
     private func show(_ text: String, merge: Bool = false) {
         mergeOnImport = merge
-        if let csv = convertCSV(text, units: model.prefs.units) {
+        if let csv = convertCSV(text, units: model.prefs.units, storeIn: model.text.isEmpty ? nil : model.prefs.logUnit) {
             let summary = summarize(csv.log, Date())
             withAnimation(Theme.spring) {
                 stage = csv.workouts == 0
@@ -310,9 +315,16 @@ struct ImportFlow: View {
 
     private func commit(_ text: String? = nil) {
         guard let text = text ?? previewText else { return }
-        if mergeOnImport { model.importMerged(text) } else { model.replaceLog(text) }
-        // A CSV says which units its weights are in.
-        if case let .preview(_, _, csv, _) = stage, let csv { model.setUnits(csv.units) }
+        do {
+            let empty = model.text.isEmpty
+            try model.importLog(text, merge: mergeOnImport)
+            if empty, case let .preview(_, _, csv, _) = stage, let csv { model.useImportedUnit(csv.units) }
+        } catch {
+            importFailed = true
+            confirming = false
+            return
+        }
+        confirming = false
         onImported()
     }
 
@@ -356,6 +368,7 @@ private struct WelcomeSetup: View {
                 .frame(maxWidth: 160)
             }
             .frame(minHeight: Theme.tap)
+            PowerlifterOption()
             HStack {
                 Text("Split").font(.headline)
                 Spacer(minLength: 8)

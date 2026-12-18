@@ -55,7 +55,7 @@ final class LiveWorkoutController {
     func sync() async {
         guard let model else { return }
         guard var state = model.liveState else {
-            await end()
+            if activity != nil || lastSent != nil || armedEnd != nil { await end() }
             return
         }
         // A set was just logged (here or from the lock screen): show the check for a moment.
@@ -81,11 +81,14 @@ final class LiveWorkoutController {
                 lastRestEnd = nil
             }
         }
-        guard state != lastSent else {
+        if let running = activity, running.activityState == .ended || running.activityState == .dismissed {
+            activity = nil
+            lastSent = nil
+        }
+        guard state != lastSent || activity == nil else {
             if let end = state.restEnd { arm(end) }
             return
         }
-        lastSent = state
         let alerting = makeAlert(state)
         if alerting != nil, let end = lastRestEnd { alertedEnd = end }
         // Stale at the rest's end, so the bell can replace the countdown even if this process is asleep.
@@ -96,20 +99,24 @@ final class LiveWorkoutController {
         )
         if let activity {
             await activity.update(content, alertConfiguration: alerting)
-        } else if ActivityAuthorizationInfo().areActivitiesEnabled, model.inWorkout {
+        } else if ActivityAuthorizationInfo().areActivitiesEnabled {
             activity = try? Activity.request(
                 attributes: WorkoutActivityAttributes(day: model.today.day ?? "Workout"),
                 content: content,
                 pushType: nil)
         }
-        if alerting != nil { RestNotifications.cancel() }
+        if activity != nil {
+            lastSent = state
+            if alerting != nil { RestNotifications.cancel() }
+        }
         if let end = state.restEnd { arm(end) } else { disarm() }
     }
 
     /// The Island opens, with the system sound and haptic, only in the first 20 seconds after zero.
     /// Later than that the person is already on the next set.
     private func makeAlert(_ state: WorkoutActivityAttributes.ContentState) -> AlertConfiguration? {
-        guard state.restDone, let end = lastRestEnd, alertedEnd != end else { return nil }
+        guard model?.prefs.restNotify == true, state.lockScreen == .workout, state.island == .workout,
+              state.restDone, let end = lastRestEnd, alertedEnd != end else { return nil }
         let since = Date.now.timeIntervalSince(end)
         guard since >= -1, since <= 20 else { return nil }
         if state.weight.isEmpty {

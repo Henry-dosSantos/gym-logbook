@@ -108,3 +108,27 @@ public func periodStops(now: Date, calendar: Calendar = .current) -> [PeriodStop
 public func nearestStop(_ stops: [PeriodStop], to position: Double) -> PeriodStop? {
     stops.min { abs($0.position - position) < abs($1.position - position) }
 }
+
+/// A continuously zoomable time scale. Interpolate the span proportionally so a movement
+/// near 1M has the same feel as one near 3Y. Named stops keep their exact calendar dates.
+public struct PeriodScale: Sendable {
+    public let stops: [PeriodStop]
+    private let starts: [Date]
+    private let now: Date
+
+    public init(now: Date, first: Date?, calendar: Calendar = .current) {
+        self.now = now
+        stops = periodStops(now: now, calendar: calendar)
+        starts = stops.map { periodStart($0.period, now: now, first: first, calendar: calendar) }
+    }
+
+    public func start(at position: Double) -> Date {
+        guard let hi = stops.firstIndex(where: { $0.position >= position }) else { return starts.last ?? now }
+        guard hi > 0, position < stops[hi].position else { return starts[hi] }
+        let lo = hi - 1
+        let fraction = (position - stops[lo].position) / (stops[hi].position - stops[lo].position)
+        let a = log1p(max(0, now.timeIntervalSince(starts[lo])) / 86400)
+        let b = log1p(max(0, now.timeIntervalSince(starts[hi])) / 86400)
+        return now.addingTimeInterval(-86400 * expm1(a + (b - a) * fraction))
+    }
+}

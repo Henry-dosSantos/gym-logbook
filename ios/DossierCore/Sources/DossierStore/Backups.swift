@@ -111,9 +111,28 @@ public struct BackupStore: Sendable {
         guard !text.isEmpty else { return nil }
         let f = Self.formatter("yyyy-MM-dd HH.mm.ss")
         f.timeZone = calendar.timeZone
-        let written = try write(text, name: "\(logFileName) \(f.string(from: now)) before \(reason)")
-        try prune()
+        let name = "\(logFileName) \(f.string(from: now)) before \(reason)"
+        var candidate = name
+        var count = 1
+        while FileManager.default.fileExists(atPath: directory.appendingPathComponent(candidate + ".txt").path) {
+            count += 1
+            candidate = "\(name) (\(count))"
+        }
+        let written = try write(text, name: candidate)
+        try prune(calendar: calendar)
+        // Check the actual file after retention, before the caller replaces the live log.
+        guard try Data(contentsOf: written) == Data(text.utf8) else { throw CocoaError(.fileReadCorruptFile) }
         return written
+    }
+
+    /// Leave the live log untouched if its recovery copy cannot be written and read back.
+    public static func replaceLog(in store: TextStore, backups: BackupStore?, current: String,
+                                  replacement: String, reason: String, now: Date) throws {
+        if !current.isEmpty {
+            guard let backups else { throw CocoaError(.fileWriteUnknown) }
+            try backups.snapshotBefore(reason, current, now)
+        }
+        try store.save(logFileName, replacement)
     }
 
     /// Every snapshot, newest first.

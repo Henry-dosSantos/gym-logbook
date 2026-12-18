@@ -10,35 +10,57 @@ private typealias State = WorkoutActivityAttributes.ContentState
 struct WorkoutLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: WorkoutActivityAttributes.self) { context in
-            LockScreenRest(state: context.state, stale: context.isStale)
+            let state = context.state
+            if state.visible(state.lockScreen, stale: context.isStale) {
+                LockScreenRest(state: state, stale: context.isStale)
+            } else {
+                Label("Dossier", systemImage: "dumbbell.fill").font(.headline).padding(14)
+            }
         } dynamicIsland: { context in
             let state = context.state
-            let rest = RestPhase(state: state, stale: context.isStale)
+            let visible = state.visible(state.island, stale: context.isStale)
+            let rest: RestPhase = visible ? RestPhase(state: state, stale: context.isStale) : .idle
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
                     Image(systemName: rest.symbol)
                         .font(.title3.weight(.semibold))
                         .foregroundStyle(.white)
-                        .accessibilityLabel(rest.isDone ? "Time to lift" : "Rest")
+                        .accessibilityLabel(visible ? (rest.isDone ? "Time to lift" : "Workout") : "Dossier")
                 }
                 DynamicIslandExpandedRegion(.trailing) {
                     IslandTime(rest: rest)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    RestCaption(state: state)
+                    if visible { RestCaption(state: state) }
                 }
             } compactLeading: {
                 Image(systemName: rest.symbol)
                     .font(.body.weight(.semibold))
                     .foregroundStyle(.white)
-                    .accessibilityLabel(rest.isDone ? "Time to lift" : "Rest")
+                    .accessibilityLabel(visible ? (rest.isDone ? "Time to lift" : "Workout") : "Dossier")
             } compactTrailing: {
-                CompactTime(rest: rest)
+                if visible {
+                    if case .idle = rest {
+                        if state.cardio == true {
+                            Image(systemName: "waveform.path.ecg")
+                        } else {
+                            Text("S\(state.setNumber)").monospacedDigit().accessibilityLabel("Set \(state.setNumber)")
+                        }
+                    } else {
+                        CompactTime(rest: rest)
+                    }
+                }
             } minimal: {
                 MinimalRest(rest: rest)
             }
             .keylineTint(.white.opacity(0.5))
         }
+    }
+}
+
+private extension WorkoutActivityAttributes.ContentState {
+    func visible(_ mode: WorkoutVisibility?, stale: Bool) -> Bool {
+        (mode ?? .workout).showsDetails(timerRunning: !stale && (restEnd.map { $0 > .now } ?? false))
     }
 }
 

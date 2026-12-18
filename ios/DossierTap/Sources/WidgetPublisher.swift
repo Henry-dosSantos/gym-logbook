@@ -57,14 +57,33 @@ final class WidgetPublisher {
             s.phase = .next
             if let day = model.selectedChoice {
                 s.day = day.name
-                s.items = model.plan(for: day).map {
-                    .init(name: $0.name, detail: $0.set.flatMap { Format.weight($0, units: model.prefs.units) })
+                s.items = model.plan(for: day).map { item in
+                    .init(name: item.name, detail: item.set.flatMap { Format.weight(model.scale(for: item.name).set($0), units: model.unit(item.name)) })
                 }
             }
         }
         s.items = Array(s.items.prefix(8))
 
         let calendar = Calendar.current
+        // Carry future dates across midnight even when the app is closed.
+        let today = model.todayDate
+        let suggestions = model.suggestedDayTypes(through: today.adding(days: 31))
+        var schedule: [String: String] = [:]
+        for offset in 0...31 {
+            let date = today.adding(days: offset)
+            var name = PlanStore.shared.plan(on: date)?.dayName ?? suggestions[date]
+            if offset == 0 {
+                if let logged = model.history.last(where: { $0.date == date }) {
+                    name = logged.dayName ?? "Workout"
+                } else if name == nil, !model.today.started {
+                    name = model.todayRest ? restDayName : model.selectedChoice?.name
+                }
+            }
+            if let name {
+                schedule[WidgetSnapshot.dayKey(date.date())] = isRestDay(name) ? restDayName : name
+            }
+        }
+        s.schedule = schedule
         let cutoff = calendar.date(byAdding: .day, value: -60, to: calendar.startOfDay(for: .now)) ?? .distantPast
         s.workoutDays = model.history.compactMap {
             calendar.date(from: DateComponents(year: $0.year, month: $0.month, day: $0.day))

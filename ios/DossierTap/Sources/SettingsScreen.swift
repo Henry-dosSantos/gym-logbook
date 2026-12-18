@@ -5,16 +5,19 @@ import SwiftUI
 /// The few settings there are, each with a line saying what it does, and the log itself: import, export, read.
 /// Built from the app's own cards and controls (Controls.swift) rather than a stock Form.
 struct SettingsScreen: View {
+    var isTab = false
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @Environment(\.horizontalSizeClass) private var hSize
     @State private var importing = false
+    @State private var search = ""
+    @State private var previewLayout = RecapLayout.overview
+    @AppStorage(RecapLayout.key) private var recapLayout = RecapLayout.overview
     @State private var exportURL: URL?
     @State private var addingDay = false
     @State private var newDay = ""
     @State private var tutorial = false
     /// Units tapped in the picker, waiting for the confirm (switching only relabels the numbers).
-    @State private var pendingUnits: String?
     @ObservedObject private var cloud = CloudSync.shared
     /// The spoken cue. `@AppStorage` so it survives apart from the log file. Default on, default phrase.
     @AppStorage(RestSpeech.enabledKey) private var speakWhenRestEnds = true
@@ -27,35 +30,222 @@ struct SettingsScreen: View {
     /// The rest lengths offered, in seconds.
     private static let restChoices = [60, 90, 120, 150, 180, 240, 300]
 
+    // Preparing a share file should not run every time a set changes on another tab.
+    private struct ExportKey: Equatable {
+        let log: String
+        let unit: String
+        let stored: String
+    }
+
+    private var logExportCard: some View {
+        logCard
+            .task(id: ExportKey(log: model.text, unit: model.prefs.units, stored: model.prefs.logUnit)) {
+                guard !model.inWorkout else { return }
+                await prepareExport()
+            }
+    }
+
+    private var recapCard: some View {
+        VStack(spacing: 16) {
+            Text(previewLayout.rawValue).font(.title2.bold())
+            TabView(selection: $previewLayout) {
+                ForEach(RecapLayout.allCases, id: \.self) { layout in
+                    recapPreview(layout)
+                        .padding(12)
+                        .background(Theme.background, in: Theme.squircle)
+                        .overlay(Theme.squircle.strokeBorder(Theme.text, lineWidth: 1.5))
+                        .padding(6).tag(layout)
+                }
+            }
+            .tabViewStyle(.page(indexDisplayMode: .always))
+            .indexViewStyle(.page(backgroundDisplayMode: .always))
+            .frame(height: 530)
+            .reservesHorizontalDrag()
+            Button(recapLayout == previewLayout ? "Selected" : "Use \(previewLayout.rawValue)", systemImage: "checkmark") {
+                recapLayout = previewLayout
+            }
+            .buttonStyle(.primary)
+            .disabled(recapLayout == previewLayout)
+        }
+        .onAppear { previewLayout = recapLayout }
+    }
+
+    /// Show each layout's distinguishing content above the fold, even on a long or cardio-only day.
+    private func recapPreview(_ layout: RecapLayout) -> some View {
+        let live = model.workoutFinished
+        let lifts = live ? model.orderedToday : []
+        let cardio = live ? model.currentEntry.map { model.cardio(on: $0) } ?? [] : []
+        let week = model.weekStrip()
+        let title = live ? model.today.day ?? "Workout" : "Push"
+        let sample = [("Bench Press", 135.0), ("Incline DB Press", 50.0)]
+        let rows: [(String, String, String)] = live
+            ? lifts.map { lift in
+                (lift.name, Format.setCount(lift.sets.count),
+                 lift.sets.prefix(2).map { Format.set(model.scale(for: lift.name).set($0), units: model.unit(lift.name)) }.joined(separator: "\n"))
+            } + cardio.map { ($0.name, "\(jsNumber($0.minutes)) min", $0.summary) }
+            : sample.map { name, weight in
+                (name, "2 sets", [8, 7].map { Format.set(model.scale(for: name).set(SetInput(weight: .number(weight), reps: $0)), units: model.unit(name)) }.joined(separator: "\n"))
+            }
+        let weekRow = HStack(spacing: 4) {
+            ForEach(Array(week.enumerated()), id: \.offset) { i, day in
+                VStack(spacing: 4) {
+                    Text(day.date.date().formatted(.dateTime.weekday(.narrow)))
+                    Text("\(day.date.day)").font(.subheadline.bold())
+                    Text(live ? previewDay(day) : ["✓","✓","✓","✓","Pull","Legs","Rest"][i])
+                }
+                .font(.caption2).minimumScaleFactor(0.65).lineLimit(1)
+                .frame(maxWidth: .infinity, minHeight: 54)
+                .foregroundStyle(day.isToday ? Theme.onText : Theme.text)
+                .background(day.isToday ? Theme.text : Theme.tile, in: RoundedRectangle(cornerRadius: 12))
+                .overlay { if day.isToday { RoundedRectangle(cornerRadius: 12).stroke(Theme.accent, lineWidth: 2) } }
+            }
+        }
+        return VStack(alignment: .leading, spacing: 12) {
+            Text(title).font(.largeTitle.bold()).fontDesign(.rounded).lineLimit(1).minimumScaleFactor(0.7)
+            VStack(alignment: .leading, spacing: 7) {
+                HStack { Text("Completed").bold(); Spacer(); Image(systemName: "chevron.right") }
+                ForEach(Array(rows.prefix(2).enumerated()), id: \.offset) { _, row in
+                    Divider()
+                    HStack { Text(row.0).lineLimit(1); Spacer(); Text(row.1) }
+                    if layout == .sets { Text(row.2).font(.caption.monospacedDigit()).lineLimit(2) }
+                }
+                if rows.count > 2 { Text("+ \(rows.count - 2) more").font(.caption) }
+            }.font(.subheadline).padding(13).background(Theme.tile, in: Theme.squircleSmall)
+            weekRow
+            Spacer(minLength: 0)
+            Label("Continue workout", systemImage: "play.fill").frame(maxWidth: .infinity, minHeight: 32).background(Theme.tile, in: Capsule())
+            HStack {
+                Label("New workout", systemImage: "plus").frame(maxWidth: .infinity, minHeight: 32).background(Theme.tile, in: Capsule())
+                Label("Log cardio", systemImage: "waveform.path.ecg").frame(maxWidth: .infinity, minHeight: 32).background(Theme.tile, in: Capsule())
+            }
+            Text("View summary").foregroundStyle(Theme.onText).frame(maxWidth: .infinity, minHeight: 40).background(Theme.text, in: Capsule())
+        }
+        .font(.footnote.weight(.semibold))
+        .dynamicTypeSize(...DynamicTypeSize.large)
+        .padding(.horizontal, 8).padding(.bottom, 40)
+        .allowsHitTesting(false)
+    }
+
+    private func previewDay(_ day: WeekDay) -> String {
+        switch day.state {
+        case .done: return "✓"
+        case let .planned(name): return name
+        case .rest: return "Rest"
+        case .none: return "–"
+        }
+    }
+
+    private func matches(_ keywords: String) -> Bool {
+        search.split(separator: " ").allSatisfy { keywords.localizedCaseInsensitiveContains(String($0)) }
+    }
+
+    @ViewBuilder private var settingsIndex: some View {
+        HStack {
+            Image(systemName: "magnifyingglass")
+            TextField("Search settings", text: $search).autocorrectionDisabled()
+            if !search.isEmpty {
+                Button("Clear", systemImage: "xmark.circle.fill") { search = "" }.labelStyle(.iconOnly)
+            }
+        }
+        .padding(.horizontal, 16).frame(minHeight: 48).background(Theme.tile, in: Capsule())
+        let schedule = matches("training schedule other training sport BJJ split days repeat rotation weekly")
+        let progression = matches("training progression weight reps")
+        let live = matches("live activity activities lock screen lockscreen dynamic island timer workout")
+        let timer = matches("training rest timer notifications voice speak")
+        let warmups = matches("training warm-up rest timer warm-ups warmups")
+        let recap = matches("display after a workout summary overview set details")
+        let appearance = matches("display appearance light dark system")
+        let units = matches("display powerlifter? units lb kg weight pounds kilograms")
+        let ordering = matches("training workout order exercises by completion")
+        let log = matches("workout data your log import export AI view")
+        let backups = matches("workout data backups iCloud earlier versions restore")
+        if schedule || recap {
+            SettingsCard(title: "Workout setup") {
+                if schedule { destination("Schedule", "calendar") { splitCard; scheduleCard; sportCard } }
+                if recap { destination("After a workout", "rectangle.grid.1x2", recapLayout.rawValue) { recapCard } }
+            }
+        }
+        if units { unitsCard }
+        if ordering { orderCard }
+        if appearance { appearanceCard }
+        if warmups { warmupCard }
+        if live { liveCard }
+        if timer { restCard }
+        if progression { progressionCard }
+        if log { logExportCard }
+        if backups { backupCard }
+        if matches("how dossier works tutorial") { tutorialRow }
+        if matches("feedback shake reports") { feedbackCard }
+        if !(schedule || progression || live || timer || warmups || recap || appearance || units || ordering || log || backups || matches("how dossier works tutorial") || matches("feedback shake reports")) {
+            Text("No matching settings").foregroundStyle(Theme.mid)
+        }
+    }
+
+    private func destination<Details: View>(_ name: String, _ icon: String, _ value: String? = nil,
+                                            @ViewBuilder details: @escaping () -> Details) -> some View {
+        NavigationLink {
+            ScrollView {
+                VStack(alignment: .leading, spacing: Theme.section) { details() }
+                    .frame(maxWidth: columnWidth)
+                    .padding(.horizontal, margin)
+                    .padding(.vertical, Theme.group)
+            }
+            .returnToTop(on: .settings)
+            .navigationTitle(name)
+            .navigationBarTitleDisplayMode(.inline)
+        } label: {
+            HStack(spacing: 10) {
+                Label(name, systemImage: icon).font(.body.weight(.medium))
+                Spacer(minLength: 0)
+                if let value { Text(value).font(.subheadline).foregroundStyle(Theme.mid) }
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold))
+            }
+            .frame(minHeight: Theme.tap)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: Theme.section) {
-                    tutorialRow
-                    progressionCard
-                    unitsCard
-                    appearanceCard
-                    sportCard
-                    splitCard
-                    scheduleCard
-                    restCard
-                    warmupCard
-                    logCard
-                    backupCard
-                    feedbackCard
+                LazyVStack(alignment: .leading, spacing: Theme.section) {
+                    if isTab {
+                        settingsIndex
+                    } else {
+                        tutorialRow
+                        progressionCard
+                        unitsCard
+                        orderCard
+                        appearanceCard
+                        recapCard
+                        sportCard
+                        splitCard
+                        scheduleCard
+                        liveCard
+                        restCard
+                        warmupCard
+                        logExportCard
+                        backupCard
+                        feedbackCard
+                    }
                 }
                 .frame(maxWidth: columnWidth)
                 .padding(.horizontal, margin)
                 .padding(.vertical, Theme.group)
                 .frame(maxWidth: .infinity)
             }
+            .returnToTop(on: .settings)
+            .scrollDismissesKeyboard(.interactively)
             .background(Theme.background)
             .tint(Theme.text)
             .navigationTitle("Settings")
-            .navigationBarTitleDisplayMode(.inline)
+            .navigationBarTitleDisplayMode(isTab ? .large : .inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Close", systemImage: "xmark") { dismiss() }
+                if !isTab {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Close", systemImage: "xmark") { dismiss() }
+                    }
                 }
             }
             .cardCover(isPresented: $importing, tall: true) {
@@ -65,16 +255,6 @@ struct SettingsScreen: View {
             .cardCover(isPresented: $tutorial, tall: true) {
                 TutorialView(onDone: { tutorial = false })
             }
-            .cardCover(isPresented: Binding(get: { pendingUnits != nil }, set: { if !$0 { pendingUnits = nil } })) {
-                ConfirmCard(title: pendingUnits.map { "Switch the label to \($0)?" } ?? "Switch units?",
-                            message: "Logged numbers stay as they are. Only the word next to them changes.",
-                            confirmTitle: "Switch", confirm: {
-                    if let units = pendingUnits { model.setUnits(units) }
-                    pendingUnits = nil
-                }, cancel: { pendingUnits = nil })
-            }
-            .onAppear(perform: prepareExport)
-            .onChange(of: model.text) { _, _ in prepareExport() }
             .cardCover(isPresented: $addingDay) {
                 PromptCard(title: "New day", placeholder: "Name", text: $newDay, actionTitle: "Add", action: {
                     let day = newDay.trimmingCharacters(in: .whitespaces)
@@ -94,8 +274,13 @@ struct SettingsScreen: View {
 
 extension SettingsScreen {
     /// The readable Markdown export, written to a temporary file for the share sheet.
-    fileprivate func prepareExport() {
-        let text = readableExport(model.doc, model.settings, model.now, units: model.prefs.units)
+    fileprivate func prepareExport() async {
+        let source = model.text, settings = model.settings, now = model.now, units = model.prefs.units
+        let stored = model.prefs.logUnit
+        let text = await Task.detached(priority: .utility) {
+            readableExport(parseDoc(source), settings, now, units: units, from: stored)
+        }.value
+        guard !Task.isCancelled else { return }
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("Dossier log.md")
         do {
             try text.write(to: url, atomically: true, encoding: .utf8)
@@ -117,34 +302,44 @@ extension SettingsScreen {
 
     @ViewBuilder
     fileprivate var progressionCard: some View {
-        let rule = globalRule(model.settings, units: model.prefs.units)
+        let rule = globalRule(model.settings, units: model.prefs.logUnit)
+        let increment = model.scale.shown(rule.increment)
         let units = model.prefs.units
         SettingsCard(title: "Progression",
-                     explain: "One more rep, up to the top of the range. After two sessions in a row at the top, add \(jsNumber(rule.increment)) \(units) and aim for one rep under it.") {
+                     explain: "One more rep, up to the top of the range. After two sessions in a row at the top, add \(jsNumber(increment)) \(units) and aim for one rep under it.") {
             StepperRow(title: "Reps to move up", value: jsNumber(rule.target),
                        canDecrease: rule.target > 1, canIncrease: rule.target < 30,
                        decrease: { setRule(.target, rule.target - 1) },
                        increase: { setRule(.target, rule.target + 1) })
             Divider()
             // The same step as the workout's − and +: 5 lb or 2.5 kg.
-            StepperRow(title: "Weight to add", value: "\(jsNumber(rule.increment)) \(units)",
-                       canDecrease: rule.increment > model.step, canIncrease: rule.increment < 50,
-                       decrease: { setRule(.increment, max(model.step, rule.increment - model.step)) },
-                       increase: { setRule(.increment, min(50, rule.increment + model.step)) })
+            StepperRow(title: "Weight to add", value: "\(jsNumber(increment)) \(units)",
+                       canDecrease: increment > model.step, canIncrease: increment < 50,
+                       decrease: { setRule(.increment, model.scale.stored(max(model.step, increment - model.step))) },
+                       increase: { setRule(.increment, model.scale.stored(min(50, increment + model.step))) })
         }
     }
 
     private func setRule(_ field: RuleField, _ value: Double) {
         withAnimation(Theme.quick) {
-            model.updateSettings(setGlobal(model.settings, field, value, units: model.prefs.units))
+            model.updateSettings(setGlobal(model.settings, field, value, units: model.prefs.logUnit))
         }
     }
 
     fileprivate var unitsCard: some View {
         SettingsCard(title: "Units",
-                     explain: "The word next to a weight, and how far − and + move it.") {
+                     explain: "Convert all weights, including plans, history and goals. Your original numbers stay saved.") {
             ChoiceBar(options: [("lb", "lb"), ("kg", "kg")],
-                      selection: Binding(get: { model.prefs.units }, set: { if $0 != model.prefs.units { pendingUnits = $0 } }))
+                      selection: Binding(get: { model.prefs.units }, set: { model.setUnits($0) }))
+            PowerlifterOption()
+        }
+    }
+
+    private var orderCard: some View {
+        SettingsCard(title: "Workout order", explain: "You can always hold and drag an exercise to move it.") {
+            Toggle("Order exercises by completion", isOn: Binding(
+                get: { model.prefs.automaticOrder }, set: model.setAutomaticOrder))
+                .toggleStyle(.dossier)
         }
     }
 
@@ -196,6 +391,36 @@ extension SettingsScreen {
             ChoiceBar(options: [("Maintain", Effort.maintain), ("Light", Effort.light)],
                       selection: Binding(get: { model.prefs.sportEffort }, set: { model.setSportEffort($0) }))
         }
+        ForEach(model.prefs.additionalTraining) { entry in
+            let binding = Binding<ExtraTraining>(get: {
+                model.prefs.additionalTraining.first { $0.id == entry.id } ?? entry
+            }, set: { value in
+                model.setExtraTraining(model.prefs.additionalTraining.map { $0.id == value.id ? value : $0 })
+            })
+            SettingsCard(title: "Other training") {
+                TextField("Activity, e.g. Swimming", text: binding.name).frame(minHeight: Theme.tap)
+                HStack(spacing: 6) {
+                    ForEach(0..<7, id: \.self) { i in
+                        let day = (i + Calendar.current.firstWeekday - 1) % 7 + 1
+                        let selected = entry.days.contains(day)
+                        Button {
+                            binding.days.wrappedValue = selected ? entry.days.filter { $0 != day } : entry.days + [day]
+                        } label: { Text(Calendar.current.veryShortStandaloneWeekdaySymbols[day - 1]) }
+                        .buttonStyle(DayToggleStyle(selected: selected))
+                        .frame(maxWidth: .infinity)
+                        .accessibilityLabel(Calendar.current.weekdaySymbols[day - 1])
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                    }
+                }
+                ChoiceBar(options: [("Maintain", Effort.maintain), ("Light", Effort.light)], selection: binding.effort)
+                Button("Remove activity", systemImage: "trash", role: .destructive) {
+                    model.setExtraTraining(model.prefs.additionalTraining.filter { $0.id != entry.id })
+                }.frame(minHeight: Theme.tap)
+            }
+        }
+        Button("Add training session", systemImage: "plus") {
+            model.setExtraTraining(model.prefs.additionalTraining + [ExtraTraining()])
+        }.buttonStyle(.glassSquircle)
     }
 
     /// Rotation (a rest day after every N workout days) or Weekly (a day type or Rest for each weekday).
@@ -260,7 +485,7 @@ extension SettingsScreen {
     /// The day types a weekday can be set to: the ones in use, Push, Pull and Legs, then Rest.
     private func scheduleDayOptions(including current: String) -> [String] {
         var names: [String] = []
-        for name in model.choices.map(\.name) + ["Push", "Pull", "Legs", current] where !isRestDay(name) {
+        for name in model.choices.map(\.name) + ["Push", "Pull", "Legs", "Cardio", current] where !isRestDay(name) {
             if !names.contains(where: { normalizeDay($0).key == normalizeDay(name).key }) { names.append(name) }
         }
         return names + [restDayName]
@@ -330,13 +555,31 @@ extension SettingsScreen {
         .buttonStyle(GlassCapsuleStyle())
     }
 
+    private var liveCard: some View {
+        SettingsCard(title: "Live Activity") {
+            visibility("Lock Screen", \.lockScreen)
+            visibility("Dynamic Island", \.island)
+            Text("Workout shows details even between timers. Timer only shows them during rest. iOS may still show the app icon or name on the other display. Set both to Off to stop the Live Activity.")
+                .font(.footnote)
+        }
+    }
+
+    private func visibility(_ title: String, _ key: WritableKeyPath<Prefs, WorkoutVisibility>) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title).font(.body.weight(.semibold))
+            ChoiceBar(options: [("Workout", WorkoutVisibility.workout), ("Timer only", .timer), ("Off", .off)],
+                      selection: Binding(get: { model.prefs[keyPath: key] },
+                                         set: { model.setVisibility(key, $0) }))
+        }
+    }
+
     @ViewBuilder
     fileprivate var restCard: some View {
         let seconds = model.prefs.restSeconds
         let choices = Self.restChoices
         let index = choices.firstIndex(of: seconds) ?? choices.firstIndex(where: { $0 >= seconds }) ?? choices.count - 1
         SettingsCard(title: "Rest timer",
-                     explain: "Counts down after Log set, on the Lock Screen too.") {
+                     explain: "Counts down after each working set.") {
             Toggle("Rest timer", isOn: Binding(
                 get: { model.prefs.restTimer },
                 set: { on in
@@ -401,12 +644,8 @@ extension SettingsScreen {
 
     fileprivate var warmupCard: some View {
         SettingsCard(title: "Warm-ups",
-                     explain: "Saved, but it does not count and it does not start the timer.") {
-            Toggle("Hide warm-ups after completing", isOn: Binding(
-                get: { model.prefs.hideWarmups },
-                set: { model.setHideWarmups($0) }
-            ))
-            .toggleStyle(.dossier)
+                     explain: "Uses the rest timer when enabled. Working sets keep their own duration.") {
+            WarmupDuration(seconds: Binding(get: { model.prefs.warmupSeconds }, set: model.setWarmupSeconds))
         }
     }
 
@@ -434,23 +673,23 @@ extension SettingsScreen {
     /// has Copy.
     fileprivate var logCard: some View {
         SettingsCard(title: "Your log",
-                     explain: "Plain text on this phone. Nothing is uploaded.") {
+                     explain: "Your original log is stored on this phone.") {
             Button { importing = true } label: {
                 SettingsRowLabel(title: "Import", systemImage: "square.and.arrow.down",
-                                 detail: "A Dossier log, a Strong or Hevy CSV, or a log an AI converted. Paste and file replace this log after asking. Ask an AI adds only new dates.")
+                                 detail: "Review a file or pasted log before replacing your data.")
             }
             .buttonStyle(.plain)
             Divider()
             ShareLink(item: model.text, preview: SharePreview("Dossier log")) {
                 SettingsRowLabel(title: "Export", systemImage: "square.and.arrow.up",
-                                 detail: "Your whole log as text, to keep or move to another phone.")
+                                 detail: "Save a plain text copy.")
             }
             .buttonStyle(.plain)
             if let exportURL {
                 Divider()
                 ShareLink(item: exportURL) {
                     SettingsRowLabel(title: "Export for AI", systemImage: "sparkles",
-                                     detail: "A readable summary of your training to give an AI or a coach.")
+                                     detail: "Share a readable training summary.")
                 }
                 .buttonStyle(.plain)
             }
@@ -458,8 +697,7 @@ extension SettingsScreen {
             NavigationLink {
                 LogText(text: model.text)
             } label: {
-                SettingsRowLabel(title: "View log", systemImage: "text.alignleft",
-                                 detail: "The plain text behind every tap.")
+                SettingsRowLabel(title: "View log", systemImage: "text.alignleft")
             }
             .buttonStyle(.plain)
         }
@@ -468,17 +706,18 @@ extension SettingsScreen {
     fileprivate var backupCard: some View {
         SettingsCard(title: "Backups",
                      explain: "A copy before each training day, import, and restore.") {
-            // Only when it is on: the iCloud capability needs a paid developer account, so a Personal Team
-            // build never has it, and an "Off" row would only raise the question.
-            if cloud.status == .on {
-                HStack {
-                    Label("iCloud Drive", systemImage: "icloud").font(.body.weight(.semibold))
-                    Spacer()
-                    Text("On").font(.body.weight(.semibold))
-                }
-                .frame(minHeight: Theme.tap)
+            VStack(alignment: .leading, spacing: 8) {
+                Label("On this iPhone", systemImage: "iphone").font(.headline)
+                Text("A local copy is saved before the first change each day.").font(.subheadline)
                 Divider()
-            }
+                Label("iCloud Drive", systemImage: "icloud").font(.headline)
+                switch cloud.status {
+                case .starting: Text("Checking availability…")
+                case .on: Text("Sync is on. One log is updated when it changes. Daily copies stay on this device.")
+                case .unavailable: Text("Off. Dossier Tap is not saving daily copies to iCloud Drive.")
+                }
+            }.font(.subheadline)
+            Divider()
             NavigationLink {
                 SnapshotList()
             } label: {
@@ -528,6 +767,7 @@ private struct SnapshotList: View {
     @EnvironmentObject private var model: AppModel
     @State private var picked: Snapshot?
     @State private var restored = false
+    @State private var restoreFailed = false
 
     var body: some View {
         let snapshots = model.snapshots
@@ -563,14 +803,22 @@ private struct SnapshotList: View {
         .navigationTitle("Earlier versions")
         .navigationBarTitleDisplayMode(.inline)
         .cardCover(isPresented: Binding(get: { picked != nil }, set: { if !$0 { picked = nil } })) {
-            ConfirmCard(title: "Put this version back?",
-                        message: "Your current log is saved as a backup first, so you can undo this.",
-                        confirmTitle: "Restore", confirm: {
-                if let picked { model.restore(picked) }
-                picked = nil
-                restored = true
+            ConfirmCard(title: restoreFailed ? "Restore paused" : "Put this version back?",
+                        message: restoreFailed
+                            ? "Couldn’t read, back up or save the log. Your current workouts are unchanged."
+                            : "Your current log is saved as a backup first, so you can undo this.",
+                        confirmTitle: restoreFailed ? "Try again" : "Restore", confirm: {
+                guard let picked else { return }
+                do {
+                    try model.restore(picked)
+                    self.picked = nil
+                    restored.toggle()
+                } catch {
+                    restoreFailed = true
+                }
             }, cancel: { picked = nil })
         }
+        .onChange(of: picked) { _, _ in restoreFailed = false }
         .sensoryFeedback(.success, trigger: restored)
     }
 
@@ -590,5 +838,87 @@ private struct SnapshotList: View {
             default: return "Before change"
             }
         }
+    }
+}
+
+struct WarmupDuration: View {
+    @Binding var seconds: Int
+    var invalid: Binding<Bool> = .constant(false)
+    @State private var editing: String?
+    @State private var selection: TextSelection?
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        VStack {
+            ViewThatFits(in: .horizontal) {
+                HStack {
+                    label.fixedSize()
+                    Spacer()
+                    controls
+                }
+                VStack { label; controls }
+            }
+            if let editing, WarmupRest.parse(editing) == nil {
+                Text("Enter seconds, 1:15, or 0 for Off.").font(.subheadline)
+            }
+        }
+    }
+
+    private var label: some View {
+        Label("Warm-up rest", systemImage: "clock").font(.subheadline.weight(.semibold))
+    }
+
+    private var controls: some View {
+        HStack(spacing: 0) {
+            step(-15)
+            TextField("Off", text: Binding(get: {
+                editing ?? (seconds == 0 ? "Off" : RestFormat.clock(seconds))
+            }, set: {
+                editing = $0
+                invalid.wrappedValue = WarmupRest.parse($0) == nil
+                if let value = WarmupRest.parse($0) { seconds = value }
+            }), selection: $selection)
+            .keyboardType(.numbersAndPunctuation)
+            .multilineTextAlignment(.center)
+            .font(.headline.monospacedDigit()).fontDesign(.rounded)
+            .frame(width: 66, height: 44)
+            .focused($focused)
+            .onSubmit { focused = false }
+            .onChange(of: focused) { _, active in
+                if active {
+                    let text = editing ?? (seconds == 0 ? "Off" : RestFormat.clock(seconds))
+                    selection = TextSelection(range: text.startIndex..<text.endIndex)
+                } else if !invalid.wrappedValue {
+                    editing = nil
+                }
+            }
+            .accessibilityLabel("Warm-up rest, enter seconds or minutes and seconds")
+            step(15)
+        }
+        .background(Color.warmWell, in: RoundedRectangle(cornerRadius: 18))
+        .contextMenu { Button("Off") { editing = nil; invalid.wrappedValue = false; seconds = 0 } }
+    }
+
+    private func step(_ amount: Int) -> some View {
+        Button {
+            editing = nil
+            invalid.wrappedValue = false
+            focused = false
+            seconds = min(5999, max(0, seconds + amount))
+        } label: {
+            Image(systemName: amount < 0 ? "minus" : "plus").frame(width: 44, height: 44)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(amount < 0 ? "Decrease rest by 15 seconds" : "Increase rest by 15 seconds")
+    }
+}
+
+struct PowerlifterOption: View {
+    @EnvironmentObject private var model: AppModel
+    var body: some View {
+        Toggle("Powerlifter?", isOn: Binding(get: { model.prefs.powerlifter }, set: model.setPowerlifter))
+            .toggleStyle(.dossier)
+        Text("Compound barbell lifts default to kg. Other exercises use your general unit unless you choose one for that exercise.")
+            .font(.subheadline)
     }
 }

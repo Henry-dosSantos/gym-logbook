@@ -75,14 +75,14 @@ private func weightText(_ w: Weight?) -> String {
 }
 
 /// "290×4", "BW×10", "max×8", "60 s", "25×60 s". Nil for a set with nothing in it.
-private func setText(_ set: SetEntry, markPair: Bool) -> String? {
+private func setText(_ set: SetEntry, markPair: Bool, scale: WeightScale) -> String? {
     var out: String
     if let seconds = set.seconds {
-        out = (set.weight == nil ? "" : weightText(set.weight) + "×") + jsNumber(seconds) + " s"
+        out = (set.weight == nil ? "" : weightText(scale.weight(set.weight)) + "×") + jsNumber(seconds) + " s"
     } else if let reps = set.reps {
-        out = weightText(set.weight) + "×" + jsNumber(reps)
+        out = weightText(scale.weight(set.weight)) + "×" + jsNumber(reps)
     } else if set.weight != nil {
-        out = weightText(set.weight)
+        out = weightText(scale.weight(set.weight))
     } else {
         return nil
     }
@@ -120,9 +120,10 @@ private func tagWords(_ tags: DayTags) -> [String] {
 // MARK: - Export
 
 /// The log as Markdown: a header, how to read it, progress per exercise, then every workout, newest first.
-/// `units` is only a label ("lb" or "kg"); the numbers are as logged.
+/// `units` specifies the display unit for a readable copy.
 public func readableExport(_ doc: Doc, _ settings: Settings, _ now: Date, units: String = "lb",
-                           calendar: Calendar = .current) -> String {
+                           calendar: Calendar = .current, from storedUnit: String? = nil) -> String {
+    let scale = WeightScale(from: storedUnit ?? units, to: units)
     let long = formatter("EEE, MMM d, yyyy", calendar)
     let short = formatter("MMM d", calendar)
     let dates = entryDates(doc, now, calendar: calendar)
@@ -145,13 +146,13 @@ public func readableExport(_ doc: Doc, _ settings: Settings, _ now: Date, units:
         guard let firstSession = sessions.first, let lastSession = sessions.last else { continue }
         func day(_ s: Session) -> String { short.string(from: dates[s.entry.index]) }
         func describe(_ s: Session) -> (text: String, oneRm: Double?) {
-            guard let b = bestSet(s.sets), let text = setText(b.set, markPair: true) else { return ("–", nil) }
+            guard let b = bestSet(s.sets), let text = setText(b.set, markPair: true, scale: scale) else { return ("–", nil) }
             return ("\(day(s)): \(text)", b.oneRm)
         }
         let a = describe(firstSession)
         let z = describe(lastSession)
-        let overall = bestSet(sessions.flatMap(\.sets)).flatMap { setText($0.set, markPair: true) } ?? "–"
-        let oneRm = a.oneRm == nil && z.oneRm == nil ? "–" : "\(rounded(a.oneRm)) → \(rounded(z.oneRm))"
+        let overall = bestSet(sessions.flatMap(\.sets)).flatMap { setText($0.set, markPair: true, scale: scale) } ?? "–"
+        let oneRm = a.oneRm == nil && z.oneRm == nil ? "–" : "\(rounded(a.oneRm.map(scale.shown))) → \(rounded(z.oneRm.map(scale.shown)))"
         let name = cleanName(ex.name).replacingOccurrences(of: "|", with: "/")
         rows.append("| \(name) | \(sessions.count) | \(a.text) | \(z.text) | \(overall) | \(oneRm) |")
     }
@@ -190,7 +191,7 @@ public func readableExport(_ doc: Doc, _ settings: Settings, _ now: Date, units:
                     let allPair = !weighted.isEmpty && weighted.allSatisfy(\.pair)
                     pairLine[key] = (pairLine[key] ?? true) && allPair
                     let mixed = !allPair && weighted.contains(where: \.pair)
-                    parts[key, default: []] += sets.compactMap { setText($0, markPair: mixed) }
+                    parts[key, default: []] += sets.compactMap { setText($0, markPair: mixed, scale: scale) }
                 }
             case .cardio:
                 if let cardio = line.cardio { notes.append(cardio.name + ": " + cardio.summary) }
