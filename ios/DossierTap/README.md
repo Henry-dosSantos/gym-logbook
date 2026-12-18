@@ -45,7 +45,8 @@ card and a glass "Keep going".
 | + / − step            | Always 5 lb (2.5 kg). Odd jumps such as a 7.5 cable stack are typed in            |
 | How many sets         | As many as last time; then **Log set** turns into **Next: exercise**             |
 
-- Hold + or − to repeat. After a typed weight they snap to the step: 122 goes up to 125 or down to 120. Bodyweight
+- Hold + or − to repeat, faster the longer you hold. Hold a number still for a moment, then drag up or down to
+  change it (any number with + and −). A quick drag still scrolls or changes tabs. After a typed weight they snap to the step: 122 goes up to 125 or down to 120. Bodyweight
   is offered only for exercises that can be done without weight (`bodyweightPossible`); for a lift with no weight
   yet, Log set opens the keypad.
 - Today (the tab on iPhone, Home top left on iPad) leaves the workout without finishing it; Today then says

@@ -13,9 +13,10 @@ Bundle id `com.henrydossantos.dossier.tap`, app group `group.com.henrydossantos.
 
 ## Current phase
 
-Phases 2 (navigation, scrolling, gestures) and 3 (direct plan editing, warm-up edit/delete) of the "Remaining
-Implementation Phases 2-5" prompt are done in source. Phase 4 (hold-to-repeat, hold-and-drag numbers) is next.
-**Phase 5 is out of scope for this run** (the owner asked to stop after Phase 4).
+Phases 2 (navigation, scrolling, gestures), 3 (direct plan editing, warm-up edit/delete) and 4 (hold-to-repeat,
+hold-and-drag numbers) of the "Remaining Implementation Phases 2-5" prompt are done in source.
+**Phase 5 (final integration, performance runs, build 11, LOCAL_DEPLOYMENT.md) is not started**: the owner asked
+to stop after Phase 4 in this run. Nothing here has been compiled; Phase 5 starts with an Xcode build.
 
 Starting point: `codex/dossier-tap-build-10-checkpoint` (80f71d9), the newest branch on GitHub on 2026-12-18.
 No `codex/dossier-tap-refinements` branch, no `CODEX_HANDOFF.md` and no Phase 1 report existed on GitHub. The
@@ -136,6 +137,63 @@ this branch before building and re-check `DossierApp.swift` (most likely conflic
 - Undo row ("Warm-up deleted · Undo") shows for 6 s under the warm-ups, also when the last one was deleted.
 - Not done: a warm-up's own rest is not restarted on Undo (deliberate: Undo never starts a timer).
 
+## Phase 4 status
+
+| Item | Status |
+|---|---|
+| 4.1 Hold plus/minus to repeat | Done in source; timing tested in core |
+| 4.2 Hold and drag numeric cards | Done in source; step/value math tested in core |
+| 4.3 Gesture priority | Reviewed; see table below; needs device check |
+| 4.4 Regression tests | Core tests pass; `tools/SwipeQA/QA/Phase4.swift` written, not run |
+
+### 4.1 Hold-to-repeat (`HoldRepeat.swift`, `.holdToRepeat`)
+
+- UIKit long press (`repeatHoldDelay` 0.4 s, 10 pt tolerance) beside the button's own tap. A tap = one step
+  (the button's action). A hold fires one step at once, then `repeatInterval(step:)` (0.13 s easing to 0.04 s over
+  20 repeats, about 2 s). The hold cancels the button's touch, so release never adds a step.
+- Stops on release, cancel, view removal (coordinator deinit) and `willResignActive`. Timer only exists while held.
+  Locks the scroll view and the tab pager while repeating.
+- Bounds and increments stay in the existing actions (model `weightUp/Down`, `repsUp/Down`, clamps everywhere).
+- Applied to: workout weight/reps +/- (replaced `.buttonRepeatBehavior(.enabled)`; no extra haptic, the draft
+  already ticks), warm-up sheet weight/reps +/-, warm-up rest +/-15 (`WarmupDuration`), Settings `StepperRow`
+  (rest between sets, progression reps/weight), goal sheet, cardio fields, running rest -15/+15.
+- Not changed: native `Stepper`s (rep range sheet) already repeat with acceleration. Planned sets in `DayEditor`
+  are typed fields, not steppers.
+- Warm-up weight +/- now snaps an off-step typed weight to the grid (122 -> 125/120), like the workout buttons.
+
+### 4.2 Hold and drag (`DragAdjust.swift`, `.dragAdjust`)
+
+- Built on `HoldToDrag` (made generic over coordinate space). Still hold 0.38 s, then drag: up raises, down
+  lowers. `dragStep` (core): 14 pt per step, 6 pt dead zone, 3 pt hysteresis. Values always from the start
+  (`dragAdjustedValue`): reversing is exact, returning restores the start, no rounding drift, off-grid starts snap on
+  the first step. A system cancel (call, backgrounding) restores the start value.
+- Feedback: light impact on activation; selection ticks rate-limited to 20/s (off on the workout tiles, whose
+  draft already ticks); a subtle highlight and 5% lift (no lift with Reduce Motion).
+- Applied to: workout weight (`AppModel.dragWeightStart`/`dragWeight`, bodyweight at the bottom only where
+  allowed, Max not draggable) and reps (`dragReps`, 1-100); warm-up sheet weight and reps (the field becomes
+  tap-to-type + hold-to-drag until focused); Settings `StepperRow` (steps through its choices).
+- Not applied: the warm-up rest field (`WarmupDuration`) keeps its long-press "Off" context menu; giving it a
+  drag would make the two fight. Informational cards have no drag.
+- Cardio scrubber moved from a SwiftUI long-press+drag onto `HoldToDrag` (0.22 s -> 0.38 s activation, same axis
+  lock and 12 pt ticks), so it no longer blocks scrolling.
+
+### 4.3 Gesture ownership (all decided at touch-down or by a still hold)
+
+| Gesture | Owner |
+|---|---|
+| Tap number | its Button: keypad / wheel (holds cancel this tap) |
+| Tap +/- | one step; hold = `HoldRepeat` |
+| Move before 0.38-0.4 s, vertical | scroll view |
+| Move before the hold, horizontal | tab pager (`PageDrag`), unless the touch began in a reserved region |
+| Still hold + drag on a number | `DragAdjust`; scroll and pager locked until release |
+| Still hold + drag on an exercise row | reorder (`WorkoutList`, `HoldToDrag`) |
+| Tap warm-up / swipe left / full swipe | edit / reveal Delete / delete with Undo (`SwipeToDelete`, reserved region) |
+| Sideways on the exercise name | switch exercise (reserved region = visible name only) |
+| Tap planned exercise | plan editor on that exercise |
+
+`PageGesture.holds` counts active holds (number drag, row reorder, repeating button); `PageDrag` never begins
+while it is non-zero. VoiceOver keeps the adjustable actions on the tiles and the exercise name.
+
 ## Relevant files
 
 - `ios/DossierTap/Sources/DossierApp.swift`: RootView, `PhonePages`, `PhoneTabs`, `PageDrag`, `PageGesture`,
@@ -146,13 +204,16 @@ this branch before building and re-check `DossierApp.swift` (most likely conflic
 - `ios/DossierTap/Sources/WorkoutView.swift` (name header, Home button), `HomeView.swift` (`WorkoutList`, names).
 - `ios/DossierCore/Sources/DossierCore/Paging.swift` + `Tests/DossierCoreTests/PagingTests.swift`.
 - `ios/DossierTap/Sources/SwipeToDelete.swift`, `DayEditor.swift`, `HistoryScreen.swift`.
-- `tools/SwipeQA/QA/Phase2.swift`, `Phase3.swift`: UI regression tests (synthetic data only). `trace.py` now
+- `ios/DossierTap/Sources/HoldRepeat.swift`, `DragAdjust.swift`, `Controls.swift` (`StepperRow`), `CardioLog.swift`.
+- `ios/DossierCore/Sources/DossierCore/NumericAdjust.swift` + `Tests/DossierCoreTests/NumericAdjustTests.swift`.
+- `tools/SwipeQA/QA/Phase2.swift`, `Phase3.swift`, `Phase4.swift`: UI regression tests (synthetic data only). `trace.py` now
   honours a `relaunch` launch argument that reads the saved (synthetic) log instead of regenerating it.
 
 ## Test results (Linux, Docker swift:6.1-noble, 2026-12-18)
 
-- DossierCore + DossierStore after Phase 3: 391 tests, 368 passed, 23 skipped (private fixture absent),
-  0 failures. Build 10 baseline was 370 (347 + 23); new: 15 `PagingTests`, 6 warm-up tests in `EditTests`.
+- DossierCore + DossierStore after Phase 4: 403 tests, 380 passed, 23 skipped (private fixture absent),
+  0 failures. Build 10 baseline was 370 (347 + 23); new: 15 `PagingTests`, 6 warm-up tests in `EditTests`,
+  12 `NumericAdjustTests`.
 - `swiftc -parse` passes on every changed app source, on `Phase2.swift`, and on `DossierApp.swift` after
   `trace.py` instrumentation. SwiftUI/UIKit cannot type-check on Linux: **the app has not been compiled.**
 
@@ -167,15 +228,19 @@ Linux: `docker run --rm -v $PWD/ios/DossierCore:/src -w /src swift:6.1-noble swi
 
 ## Remaining macOS / Xcode verification (none of this has run)
 
-1. Build DossierTap and the widget; fix any type errors (most likely spots: `HoldToDrag` API signatures,
-   `PageGesture` main-actor statics, the `assert` in `PhoneTabs.setWorkout`).
-2. Run Phase 2 UI tests on a disposable iPhone 17 simulator, in a temporary instrumented copy, with the same
+1. Build DossierTap and the widget; fix any type errors. Most likely spots: `UIGestureRecognizerRepresentable`
+   signatures in `HoldToDrag`, `HoldRepeat`, `RowSwipe` (iOS 18 API: `makeCoordinator(converter:)`,
+   `handleUIGestureRecognizerAction(_:context:)`, `context.converter.location(in:)`); main-actor statics on
+   `PageGesture`; `let` inside the `WarmupSheet.tile` ViewBuilder; the `assert` in `PhoneTabs.setWorkout`.
+2. Confirm on device that a SwiftUI `Button` still taps normally with a `.gesture(UIKit representable)` attached
+   (holdToRepeat, dragAdjust) and that a completed hold cancels the tap (no keypad / no extra step).
+3. Run Phase 2-4 UI tests on a disposable iPhone 17 simulator, in a temporary instrumented copy, with the same
    steps as the build 10 swipe tests in `DEVELOPMENT_HANDOFF.md` but `-only-testing:SwipeQA/Phase2`
    (180 synthetic sessions from `trace.py`, a workout running).
-3. Re-run `-only-testing:SwipeQA/Swipe/testSwipe` and `swipe_metrics.py`; compare with the build 10 table.
+4. Re-run `-only-testing:SwipeQA/Swipe/testSwipe` and `swipe_metrics.py`; compare with the build 10 table.
    In "training" mode there are now 5 tabs, so the fixed tab-bar tap x-positions in `Test.swift` select
    different tabs than in build 10; the "taps" mode (no workout) is unchanged.
-4. On device: scroll starting on weight/reps tiles, set rows, warm-up rows and exercise rows; long-press reorder
+5. On device: scroll starting on weight/reps tiles, set rows, warm-up rows and exercise rows; long-press reorder
    still works and does not select; swipe beside vs. on the exercise name; the number pad hides the bar and
    restores it; rest countdown keeps running across tabs; Finish lands on Today with the summary; iPad layout
    unchanged; VoiceOver adjustable action on the exercise name.
@@ -187,5 +252,6 @@ Branch `claude/project-thread-981afb`, verified with `git ls-remote` after each 
 ## Exact next task
 
 1. On a Mac, build and run the verification list above; fix compile errors first.
-2. Continue at Phase 4 (see the Phase 4 section once written). Reuse `HoldToDrag` for numeric hold-and-drag
-   and move the cardio scrubber onto it.
+2. Then Phase 5 of the original prompt (integration review, performance runs against build 10, build 11,
+   LOCAL_DEPLOYMENT.md). Tune by feel on device: `repeatInterval`, `dragStep` points per step (14), and the page
+   settle clamp (0.2-0.42 s) are the knobs.
