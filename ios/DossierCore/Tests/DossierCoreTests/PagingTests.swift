@@ -83,4 +83,23 @@ final class PagingTests: XCTestCase {
         XCTAssertEqual(tabOrder(sessionActive: false), ["today", "history", "progress", "settings"])
         XCTAssertEqual(tabOrder(sessionActive: true), ["today", "workout", "history", "progress", "settings"])
     }
+
+    func testSpringSettleIsQuickAndFollowsTheFinger() {
+        let flick = pageSettleDuration(progress: 0.3, commit: true, velocity: 2500, width: 400)
+        let still = pageSettleDuration(progress: 0.6, commit: true, velocity: 0, width: 400)
+        XCTAssertLessThan(flick, still)
+        XCTAssertEqual(still, 0.3, accuracy: 1e-9)
+        for p in stride(from: 0.0, through: 1.0, by: 0.1) {
+            for v in [-3000.0, 0, 3000] {
+                for c in [true, false] {
+                    let d = pageSettleDuration(progress: p, commit: c, velocity: v, width: 400)
+                    XCTAssertGreaterThanOrEqual(d, 0.16)
+                    XCTAssertLessThanOrEqual(d, 0.3)
+                    XCTAssertGreaterThanOrEqual(pageSettleVelocity(progress: p, commit: c, velocity: v, width: 400), 0)
+                }
+            }
+        }
+        XCTAssertEqual(pageSettleVelocity(progress: 0.5, commit: true, velocity: 400, width: 400), 2, accuracy: 1e-9)
+        XCTAssertEqual(pageSettleVelocity(progress: 0.5, commit: true, velocity: -400, width: 400), 0)
+    }
 }

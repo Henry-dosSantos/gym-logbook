@@ -17,21 +17,23 @@ enum AppTab: String, Hashable {
     /// iPhone shows the workout as its own tab while a session is underway. iPad keeps Today showing Home or the workout.
     static let usesWorkoutTab = UIDevice.current.userInterfaceIdiom != .pad
 
-    var tab: AppTab = .today
+    var tab: AppTab = .today {
+        didSet {
+            // Leaving the Workout tab with nothing logged ends the provisional workout (its changes become today's plan).
+            guard oldValue == .workout, tab != .workout, Self.usesWorkoutTab else { return }
+            Task { @MainActor in AppModel.shared.leftWorkoutTab() }
+        }
+    }
     /// A workout day History should open on, requested from Home. History takes it and clears it.
     var historyDay: DayDate?
     var historyEntry: Int?
     var historyExercise: String?
 
-    /// The next tab change slides like a swipe instead of cutting. Read once by the tab controller.
-    @ObservationIgnored var slideNextTab = false
-
-    /// A day tapped on Home: History slides in with that day open.
+    /// A day tapped on Home: History slides in with that day open (every tab change slides).
     func openDay(_ date: DayDate) {
         historyEntry = nil
         historyExercise = nil
         historyDay = date
-        slideNextTab = true
         tab = .history
     }
 

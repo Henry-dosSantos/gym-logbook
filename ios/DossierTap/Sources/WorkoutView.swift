@@ -47,8 +47,6 @@ struct WorkoutView: View {
     @State private var sessionName = ""
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var scrollPosition = ScrollPosition()
-    /// The warm-up sheet: logging a new warm-up or editing one already logged.
-    @State private var warmupSheet: WarmupEditor?
     /// The warm-up row whose Delete is showing (one at a time).
     @State private var openWarmup: Int?
     /// The warm-up just deleted, for Undo.
@@ -73,18 +71,8 @@ struct WorkoutView: View {
         content
             // Start the iCloud Drive mirror (once; it does nothing without the iCloud capability).
             .task { await CloudSync.shared.attach(model) }
-            .sheet(item: $warmupSheet) { sheet in
-                switch sheet {
-                case let .new(name):
-                    WarmupSheet(name: name, draft: model.draft, unit: model.liftUnit,
-                                scale: model.scale(for: name), bodyweight: model.bodyweightOK,
-                                rest: model.prefs.warmupSeconds)
-                case let .edit(name, index, set):
-                    WarmupSheet(name: name, draft: set, unit: model.unit(name),
-                                scale: model.scale(for: name), bodyweight: model.bodyweightOK,
-                                rest: model.prefs.warmupSeconds, editing: index)
-                }
-            }
+            .animation(reduceMotion ? nil : Theme.snappy, value: model.warmupMode)
+            .animation(reduceMotion ? nil : Theme.snappy, value: model.warmupEditing)
     }
 
     @ViewBuilder
@@ -342,6 +330,7 @@ struct WorkoutView: View {
         }
         .animation(Theme.spring, value: model.showLightPrompt)
         .animation(Theme.spring, value: model.currentDone)
+        .animation(Theme.spring, value: model.warmupMode)
     }
 
     // MARK: Navigation
@@ -525,7 +514,7 @@ struct WorkoutView: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .center, spacing: 4) {
                 if let name = model.current {
-                    Text(name)
+                    headerName(name)
                         .font(.largeTitle.bold())
                         .fontDesign(.rounded)
                         .multilineTextAlignment(.leading)
@@ -591,6 +580,13 @@ struct WorkoutView: View {
         .animation(reduceMotion ? nil : Theme.spring, value: model.current)
     }
 
+    /// The exercise name; in warm-up mode "WARM UP - Bench Press", the prefix in the warm-up colour.
+    private func headerName(_ name: String) -> Text {
+        guard model.warmupMode else { return Text(name) }
+        let prefix = model.warmupEditing == nil ? "WARM UP - " : "EDIT WARM UP - "
+        return Text("\(Text(prefix).foregroundStyle(Theme.warmup))\(name)")
+    }
+
     private func turnPage(forward: Bool) {
         pageForward = forward
         withAnimation(reduceMotion ? nil : Theme.spring) { model.pageWorkout(forward: forward) }
@@ -637,8 +633,14 @@ struct WorkoutView: View {
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) :
             AnyLayout(HStackLayout(alignment: .top, spacing: 8))
         layout {
-            comparison("Last time, set \(number)", previous ?? "—")
-            comparison("This time, set \(number)", model.needsWeight ? "\(model.draft.reps) reps" : shortSet(model.draft))
+            if model.warmupMode {
+                let index = model.warmupEditing ?? model.currentWarmups.count
+                comparison("Warm-up \(index + 1)", model.needsWeight ? "\(model.draft.reps) reps" : shortSet(model.draft))
+                comparison("Then set \(number)", model.workingSet.map(shortSet) ?? "—")
+            } else {
+                comparison("Last time, set \(number)", previous ?? "—")
+                comparison("This time, set \(number)", model.needsWeight ? "\(model.draft.reps) reps" : shortSet(model.draft))
+            }
         }
         .foregroundStyle(Theme.text)
         .monospacedDigit()
@@ -687,7 +689,8 @@ struct WorkoutView: View {
                     weightDragStart = start
                     return true
                 },
-                dragApply: { model.dragWeight(from: weightDragStart, steps: $0) }
+                dragApply: { model.dragWeight(from: weightDragStart, steps: $0) },
+                tint: model.warmupMode ? Theme.warmup.opacity(0.16) : nil
             )
             ValueTile(
                 label: "reps",
@@ -701,7 +704,8 @@ struct WorkoutView: View {
                 spoken: model.draft.reps == 1 ? "1 rep" : "\(model.draft.reps) reps",
                 tapHint: "Type the reps",
                 dragBegin: { repsDragStart = model.draft.reps; return true },
-                dragApply: { model.dragReps(from: repsDragStart, steps: $0) }
+                dragApply: { model.dragReps(from: repsDragStart, steps: $0) },
+                tint: model.warmupMode ? Theme.warmup.opacity(0.16) : nil
             )
         }
         .fixedSize(horizontal: false, vertical: true)
@@ -782,8 +786,14 @@ struct WorkoutView: View {
         model.currentWarmups.enumerated().map { ($0.offset, $0.element) }
     }
 
-    private func openWarmupSheet() {
-        if let name = model.current { warmupSheet = .new(name) }
+    /// Warm-up mode: same screen, warm-up colour, the button logs warm-ups. No sheet.
+    private func enterWarmupMode() {
+        withAnimation(reduceMotion ? nil : Theme.snappy) { model.setWarmupMode(true) }
+    }
+
+    private func logWarmupFromTiles() {
+        if model.needsWeight { cover = .wheel(.weight); return }
+        withAnimation(Theme.spring) { _ = model.logWarmupDraft() }
     }
 
     /// Tap a warm-up to edit it; swipe it left to delete (with Undo). Rows are identified by position in today's
@@ -793,13 +803,13 @@ struct WorkoutView: View {
             ForEach(rows, id: \.index) { row in
                 let text = Format.set(model.displaySet(row.set), units: model.liftUnit)
                 SwipeToDelete(id: row.index, open: $openWarmup, deleteLabel: "Delete warm-up", onTap: {
-                    guard let name = model.current else { return }
-                    warmupSheet = .edit(name, row.index, row.set)
+                    withAnimation(reduceMotion ? nil : Theme.snappy) { model.beginEditingWarmup(row.index) }
+                    scrollPosition.scrollTo(edge: .top)
                 }, onDelete: {
                     deleteWarmup(row.index, row.set)
                 }) {
                     HStack(spacing: 8) {
-                        Text("Warm-up").font(.subheadline.bold())
+                        Text("Warm-up").font(.subheadline.bold()).foregroundStyle(Theme.warmup)
                         Text(text)
                             .font(.subheadline)
                             .foregroundStyle(Theme.text)
@@ -814,7 +824,8 @@ struct WorkoutView: View {
                 .accessibilityHint("Edit this warm-up. Swipe left to delete.")
                 .contextMenu {
                     Button("Edit warm-up", systemImage: "pencil") {
-                        if let name = model.current { warmupSheet = .edit(name, row.index, row.set) }
+                        withAnimation(reduceMotion ? nil : Theme.snappy) { model.beginEditingWarmup(row.index) }
+                        scrollPosition.scrollTo(edge: .top)
                     }
                     Button("Delete warm-up", systemImage: "trash", role: .destructive) {
                         deleteWarmup(row.index, row.set)
@@ -840,6 +851,8 @@ struct WorkoutView: View {
 
     private func deleteWarmup(_ index: Int, _ set: SetInput) {
         guard let name = model.current else { return }
+        // Deleting the warm-up being changed: back to logging a new one.
+        if model.warmupEditing != nil { model.setWarmupMode(true) }
         model.deleteWarmup(index, of: name)
         let deleted = DeletedWarmup(name: name, index: index, set: set)
         deletedWarmup = deleted
@@ -900,6 +913,21 @@ struct WorkoutView: View {
                 }
                 .buttonStyle(.primary)
                 .glassEffectID("primary", in: glass)
+            } else if model.warmupMode {
+                // Warm-up mode: the same two buttons in the same places, in the warm-up colour.
+                Button(action: logWarmupFromTiles) {
+                    Text(model.warmupEditing == nil ? "Log warm-up" : "Save warm-up")
+                }
+                .buttonStyle(PrimaryButtonStyle(tint: Theme.warmup))
+                .glassEffectID("primary", in: glass)
+                Button {
+                    withAnimation(reduceMotion ? nil : Theme.snappy) { model.setWarmupMode(false) }
+                } label: {
+                    secondaryAction(model.warmupEditing == nil ? "Done warming up" : "Cancel edit",
+                                    symbol: model.warmupEditing == nil ? "checkmark" : "xmark")
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(model.warmupEditing == nil ? "Done warming up" : "Cancel edit")
             } else if model.currentDone, let nextName {
                 Button {
                     withAnimation(Theme.spring) { model.goNext() }
@@ -923,16 +951,14 @@ struct WorkoutView: View {
                 }
                 .buttonStyle(.primary)
                 .glassEffectID("primary", in: glass)
-                .contextMenu {
-                    Button("Log as warm-up", systemImage: "flame") { openWarmupSheet() }
-                }
                 .accessibilityAction(named: "Log as warm-up") {
-                    openWarmupSheet()
+                    enterWarmupMode()
                 }
-                Button { openWarmupSheet() } label: {
+                Button { enterWarmupMode() } label: {
                     secondaryAction("Warm-up", symbol: "flame")
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("Warm-up")
             }
         }
     }
@@ -996,6 +1022,8 @@ struct ValueTile: View {
     /// Hold and drag the number: capture the start (false = not now), then show the value n steps from it.
     var dragBegin: (() -> Bool)? = nil
     var dragApply: ((Int) -> Void)? = nil
+    /// The tile's colour when not the usual one (warm-up mode).
+    var tint: Color? = nil
 
     /// The giant number: 80% of its 76 pt row (about 60 pt), scaled with Dynamic Type.
     @ScaledMetric(relativeTo: .largeTitle) private var numberSize: CGFloat = 96
@@ -1053,8 +1081,8 @@ struct ValueTile: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.fluid)
-                // Hold, then drag up or down to change it. The draft's own tick is the per-step haptic.
-                .dragAdjust(enabled: dragBegin != nil, haptic: false,
+                // Hold, then drag up or down to change it: a tick per step, the same as the warm-up numbers.
+                .dragAdjust(enabled: dragBegin != nil, haptic: true,
                             begin: { dragBegin?() ?? false }, apply: { dragApply?($0) })
                 // Swipe up and down to change it; double tap opens the keypad or wheel.
                 .accessibilityLabel(noun.capitalized)
@@ -1079,7 +1107,7 @@ struct ValueTile: View {
             .padding([.horizontal, .bottom], 10)
         }
         .frame(maxWidth: .infinity)
-        .background(Theme.tile, in: Theme.squircleLarge)
+        .background(tint ?? Theme.tile, in: Theme.squircleLarge)
     }
 
     private func step(_ symbol: String, _ action: @escaping () -> Void) -> some View {
@@ -1738,200 +1766,6 @@ extension Color {
             ? UIColor(red: 49/255, green: 49/255, blue: 52/255, alpha: 1)
             : UIColor(red: 241/255, green: 241/255, blue: 245/255, alpha: 1)
     })
-}
-
-private struct WarmupSheet: View {
-    @EnvironmentObject private var model: AppModel
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.dynamicTypeSize) private var type
-    let name: String
-    let original: SetInput
-    let unit: String
-    let scale: WeightScale
-    let bodyweight: Bool
-    @State private var weight: String
-    @State private var reps: String
-    @State private var seconds: Int
-    @State private var saved = false
-    @State private var invalid = false
-    @State private var invalidRest = false
-    private enum Field { case weight, reps }
-    @FocusState private var editingNumber: Field?
-    @State private var weightSelection: TextSelection?
-    @State private var repsSelection: TextSelection?
-
-    /// The position of the warm-up being edited, or nil when logging a new one.
-    let editing: Int?
-
-    init(name: String, draft: SetInput, unit: String, scale: WeightScale, bodyweight: Bool, rest: Int,
-         editing: Int? = nil) {
-        self.editing = editing
-        self.name = name
-        original = draft
-        self.unit = unit
-        self.scale = scale
-        self.bodyweight = bodyweight
-        _weight = State(initialValue: draft.weight == nil && !bodyweight ? "" : NumberField.weightText(scale.weight(draft.weight)))
-        _reps = State(initialValue: String(draft.reps))
-        _seconds = State(initialValue: rest)
-    }
-
-    var body: some View {
-        ScrollView {
-            VStack(spacing: 0) {
-                HStack {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Label(editing == nil ? "Warm-up" : "Edit warm-up", systemImage: "flame").font(.title2.bold())
-                        Text(name).font(.subheadline)
-                    }
-                    Spacer()
-                    Button { dismiss() } label: {
-                        Image(systemName: "xmark").font(.headline).frame(width: 44, height: 44)
-                            .background(Color.warmWell, in: Circle())
-                    }.accessibilityLabel(editing == nil ? "Cancel warm-up" : "Close without saving")
-                }.padding(.bottom, 12)
-                let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
-                layout {
-                    tile(unit + (original.pair ? " each" : ""), $weight, true)
-                    tile("REPS", $reps, false)
-                }
-                // Editing a logged warm-up never touches the rest timer or its setting.
-                if editing == nil {
-                    WarmupDuration(seconds: $seconds, invalid: $invalidRest).frame(minHeight: 68)
-                }
-                if invalid { Text("Check the weight and reps.").font(.subheadline.bold()) }
-            }.padding(.horizontal, 15).padding(.top, 16)
-        }
-        .scrollBounceBehavior(.basedOnSize)
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            Button(action: save) {
-                Text(editing == nil ? "Log warm-up" : "Save changes").font(.headline)
-                    .frame(maxWidth: .infinity, minHeight: 52)
-                    .foregroundStyle(Theme.onText).background(Theme.text, in: RoundedRectangle(cornerRadius: 20))
-            }.disabled(saved || invalidRest).padding(.horizontal, 15).padding(.bottom, 8)
-        }
-        .buttonStyle(.plain)
-        .foregroundStyle(Theme.text)
-        .presentationBackground(scheme == .dark ? Color(red: 32/255, green: 32/255, blue: 34/255) : Color.white)
-        .toolbar {
-            ToolbarItemGroup(placement: .keyboard) {
-                Spacer()
-                Button("Done") { editingNumber = nil }
-            }
-        }
-        .onChange(of: weight) { invalid = false }
-        .onChange(of: reps) { invalid = false }
-        .onChange(of: editingNumber) { _, field in
-            if field == .weight { weightSelection = TextSelection(range: weight.startIndex..<weight.endIndex) }
-            if field == .reps { repsSelection = TextSelection(range: reps.startIndex..<reps.endIndex) }
-        }
-        .presentationCornerRadius(30)
-        .presentationDetents(type.isAccessibilitySize ? [.large] : [.height(editing == nil ? 362 : 294), .large])
-    }
-
-    private func tile(_ label: String, _ value: Binding<String>, _ load: Bool) -> some View {
-        VStack(spacing: 4) {
-            Text(label).font(.footnote.bold())
-            let field: Field = load ? .weight : .reps
-            TextField("–", text: value, selection: load ? $weightSelection : $repsSelection)
-                .keyboardType(load ? .decimalPad : .numberPad)
-                .focused($editingNumber, equals: field)
-                .font(Theme.number(44)).minimumScaleFactor(0.45).multilineTextAlignment(.center)
-                .frame(minHeight: 55).accessibilityLabel(load ? "Weight in \(label)" : "Reps")
-                // Until it is being typed in, the number is a tap-to-type, hold-and-drag-to-adjust surface.
-                .allowsHitTesting(editingNumber == field)
-                .overlay {
-                    if editingNumber != field {
-                        Color.clear
-                            .contentShape(Rectangle())
-                            .onTapGesture { editingNumber = field }
-                            .dragAdjust(begin: { beginDrag(load) }, apply: { dragTo(load, $0) })
-                            .accessibilityHidden(true)
-                    }
-                }
-            HStack(spacing: 7) {
-                ForEach([-1, 1], id: \.self) { sign in
-                    Button { bump(load, sign) } label: {
-                        Image(systemName: sign < 0 ? "minus" : "plus").font(.title3)
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                            .background(Theme.text.opacity(0.1), in: RoundedRectangle(cornerRadius: 18))
-                    }
-                    .holdToRepeat { bump(load, sign) }
-                    .accessibilityLabel((sign < 0 ? "Decrease " : "Increase ") + (load ? "weight" : "reps"))
-                }
-            }
-        }
-        .padding(8)
-        .background(Color.warmWell, in: RoundedRectangle(cornerRadius: 21))
-    }
-
-    @State private var dragStart: Double = 0
-
-    private func beginDrag(_ load: Bool) -> Bool {
-        if load {
-            guard weight != "Max" else { return false }
-            dragStart = Double(weight.replacingOccurrences(of: ",", with: ".")) ?? 0
-        } else {
-            dragStart = Double(Int(reps) ?? 1)
-        }
-        return true
-    }
-
-    private func dragTo(_ load: Bool, _ steps: Int) {
-        if load {
-            let value = dragAdjustedValue(start: dragStart, steps: steps, increment: unit == "kg" ? 2.5 : 5,
-                                          lower: 0, upper: 2000)
-            weight = jsNumber(value)
-        } else {
-            reps = String(Int(dragAdjustedValue(start: dragStart, steps: steps, increment: 1, lower: 1, upper: 100)))
-        }
-    }
-
-    /// One step of a warm-up value: the exercise's unit step for weight (5 lb, 2.5 kg), one rep.
-    /// A typed off-step weight snaps to the step grid, like the workout's own buttons.
-    private func bump(_ load: Bool, _ sign: Int) {
-        editingNumber = nil
-        if load {
-            let step = unit == "kg" ? 2.5 : 5
-            let n = Double(weight.replacingOccurrences(of: ",", with: ".")) ?? 0
-            let next = dragAdjustedValue(start: n, steps: sign, increment: step, lower: 0, upper: 2000)
-            weight = jsNumber(next)
-        } else {
-            reps = String(max(1, min(100, (Int(reps) ?? 0) + sign)))
-        }
-    }
-
-    private func save() {
-        guard !saved else { return }
-        let number = Double(weight.replacingOccurrences(of: ",", with: "."))
-        let entered: Weight?? = weight == "Max" ? .some(.max) : NumberField.typedWeight(weight)
-        guard !invalidRest, (number ?? 0) <= 2000, let load = entered, load != nil || bodyweight,
-              let count = NumberField.typedReps(reps) else {
-            invalid = true
-            return
-        }
-        let set = SetInput(weight: scale.input(load, original: original.weight), pair: load != nil && original.pair, reps: count)
-        if let editing {
-            saved = model.editWarmup(editing, of: name, to: set)
-        } else {
-            saved = model.logWarmup(set, for: name, seconds: seconds)
-        }
-        if saved { dismiss() }
-    }
-}
-
-/// What the warm-up sheet is for. Editing names the warm-up by its position among today's warm-ups of `name`.
-enum WarmupEditor: Identifiable {
-    case new(String)
-    case edit(String, Int, SetInput)
-
-    var id: String {
-        switch self {
-        case let .new(name): return "new-\(name)"
-        case let .edit(name, index, _): return "edit-\(name)-\(index)"
-        }
-    }
 }
 
 /// A deleted warm-up, kept for Undo.

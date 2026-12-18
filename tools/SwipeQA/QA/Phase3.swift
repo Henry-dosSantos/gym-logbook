@@ -1,6 +1,8 @@
 import XCTest
 
 /// Phase 3 regressions: warm-up edit, swipe-to-delete with Undo, and direct plan editing.
+/// Warm-ups are logged in warm-up mode on the workout screen itself (no sheet): "Warm-up" switches the screen,
+/// "Log warm-up" logs from the same tiles, tapping a warm-up row edits it in place ("Save warm-up" / "Cancel edit").
 /// "training" launch: 180 synthetic Push sessions, Bench Press in progress. "evidence": a saved synthetic plan.
 final class Phase3: XCTestCase {
     private var a: XCUIApplication!
@@ -17,14 +19,29 @@ final class Phase3: XCTestCase {
     }
     private var warmups: XCUIElementQuery { a.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Warm-up,'")) }
 
-    private func logWarmup(reps: Int? = nil) {
-        a.buttons["Warm-up"].firstMatch.tap(); sleep(1)
-        if let reps {
-            let field = a.textFields["Reps"].firstMatch
-            field.tap(); field.typeText("\(reps)")
-            a.buttons["Done"].firstMatch.tap()
-        }
+    private func logWarmup() {
+        if !a.buttons["Log warm-up"].firstMatch.exists { a.buttons["Warm-up"].firstMatch.tap(); sleep(1) }
         a.buttons["Log warm-up"].firstMatch.tap(); sleep(1)
+    }
+
+    /// Warm-up mode keeps the layout: the same tiles, and the warm-up button sits where Log set was.
+    @MainActor func testWarmupModeReplacesTheSheet() {
+        launch("training")
+        let log = a.buttons["Log set"].firstMatch
+        XCTAssertTrue(log.waitForExistence(timeout: 5))
+        let frame = log.frame
+        a.buttons["Warm-up"].firstMatch.tap(); sleep(1)
+        let warm = a.buttons["Log warm-up"].firstMatch
+        XCTAssertTrue(warm.exists)
+        XCTAssertFalse(a.buttons["Log set"].exists)
+        XCTAssertEqual(warm.frame.midY, frame.midY, accuracy: 4, "the button moved")
+        XCTAssertTrue(a.staticTexts.containing(NSPredicate(format: "label BEGINSWITH 'WARM UP - '")).firstMatch.exists)
+        snap("warmup-mode")
+        warm.tap(); sleep(1)
+        XCTAssertEqual(warmups.count, 1)
+        XCTAssertTrue(a.buttons["Log warm-up"].exists, "warm-up mode ended after one warm-up")
+        a.buttons["Done warming up"].firstMatch.tap(); sleep(1)
+        XCTAssertTrue(a.buttons["Log set"].exists)
     }
 
     @MainActor func testEditAWarmupOnce() {
@@ -34,13 +51,13 @@ final class Phase3: XCTestCase {
         let rest = a.buttons["Rest timer"].firstMatch
         let restBefore = rest.exists ? rest.value as? String : nil
         warmups.element(boundBy: 0).tap(); sleep(1)
-        XCTAssertTrue(a.staticTexts["Edit warm-up"].exists)
-        XCTAssertTrue(a.buttons["Save changes"].exists)
+        XCTAssertTrue(a.buttons["Save warm-up"].exists)
         XCTAssertFalse(a.buttons["Log warm-up"].exists)
         a.buttons["Increase reps"].firstMatch.tap()
         a.buttons["Increase weight"].firstMatch.tap()
-        snap("edit-sheet")
-        a.buttons["Save changes"].firstMatch.tap(); sleep(1)
+        snap("edit-in-place")
+        a.buttons["Save warm-up"].firstMatch.tap(); sleep(1)
+        a.buttons["Done warming up"].firstMatch.tap(); sleep(1)
         XCTAssertEqual(warmups.count, 1, "editing appended a warm-up")
         if let restBefore { XCTAssertNotEqual(rest.value as? String, restBefore, "rest froze") }
         // Working-set draft untouched.
@@ -53,7 +70,7 @@ final class Phase3: XCTestCase {
         let before = warmups.element(boundBy: 0).label
         warmups.element(boundBy: 0).tap(); sleep(1)
         a.buttons["Increase reps"].firstMatch.tap()
-        a.buttons["Close without saving"].firstMatch.tap(); sleep(1)
+        a.buttons["Cancel edit"].firstMatch.tap(); sleep(1)
         XCTAssertEqual(warmups.element(boundBy: 0).label, before)
     }
 
@@ -64,7 +81,7 @@ final class Phase3: XCTestCase {
         let same = warmups.element(boundBy: 0).label
         warmups.element(boundBy: 1).tap(); sleep(1)
         a.buttons["Increase weight"].firstMatch.tap()
-        a.buttons["Save changes"].firstMatch.tap(); sleep(1)
+        a.buttons["Save warm-up"].firstMatch.tap(); sleep(1)
         XCTAssertEqual(warmups.element(boundBy: 0).label, same)
         XCTAssertNotEqual(warmups.element(boundBy: 1).label, same)
         XCTAssertEqual(warmups.element(boundBy: 2).label, same)
@@ -107,7 +124,7 @@ final class Phase3: XCTestCase {
         sleep(1)
         XCTAssertEqual(warmups.count, 1, "a scroll deleted a warm-up")
         XCTAssertLessThan(row.frame.minY, top, "a drag starting on a warm-up did not scroll")
-        XCTAssertFalse(a.staticTexts["Edit warm-up"].exists, "a scroll opened the editor")
+        XCTAssertFalse(a.buttons["Save warm-up"].exists, "a scroll opened the editor")
     }
 
     @MainActor func testWarmupEditSurvivesRelaunch() {
@@ -115,7 +132,7 @@ final class Phase3: XCTestCase {
         logWarmup()
         warmups.element(boundBy: 0).tap(); sleep(1)
         a.buttons["Increase reps"].firstMatch.tap()
-        a.buttons["Save changes"].firstMatch.tap(); sleep(1)
+        a.buttons["Save warm-up"].firstMatch.tap(); sleep(1)
         let label = warmups.element(boundBy: 0).label
         XCUIDevice.shared.press(.home); sleep(1)
         a.terminate()

@@ -16,6 +16,8 @@ enum Theme {
     static let reward = success
     /// Shared with the rest timer and Live Activity.
     static let accent = LivePalette.timer
+    /// Warm-up mode on the workout screen: its title prefix, tiles and button.
+    static let warmup = LivePalette.timer
     static let timer = LivePalette.timer
     /// A little brighter than `.secondary`, for the line read while logging a set.
     static let mid = Color.primary.opacity(0.72)
@@ -102,6 +104,8 @@ struct PrimaryButtonStyle: ButtonStyle {
     /// False for a compact button that sits beside other things.
     var fullWidth = true
     var radius: CGFloat = Theme.radiusButton
+    /// The glass tint (the text colour unless a mode asks for another, like warm-up).
+    var tint: Color = Theme.text
 
     func makeBody(configuration: Configuration) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
@@ -117,7 +121,7 @@ struct PrimaryButtonStyle: ButtonStyle {
             .padding(.vertical, 8)
             .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: height)
             .contentShape(shape)
-            .glassEffect(.regular.tint(Theme.text).interactive(), in: shape)
+            .glassEffect(.regular.tint(tint).interactive(), in: shape)
             .modifier(PressHaptic(feedback: haptic, isPressed: configuration.isPressed))
     }
 }
