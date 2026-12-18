@@ -603,7 +603,8 @@ final class AppModel: ObservableObject {
     /// Back to Home. A session with nothing logged yet is discarded; a logged one waits.
     func leaveWorkout() {
         guard let original = opening else { atHome = true; return }
-        defer { if AppRoute.usesWorkoutTab { AppRoute.shared.tab = .today } }
+        // Only off the Workout tab: a removal made from History must not pull the user to Today.
+        defer { if AppRoute.usesWorkoutTab, AppRoute.shared.tab == .workout { AppRoute.shared.tab = .today } }
         opening = nil
         stagedOrder = []
         if text != original.text {
