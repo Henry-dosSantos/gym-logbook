@@ -164,4 +164,19 @@ extension AppModel {
     func addToWorkout(entry: Int, _ exercises: [PlannedExercise], cardio: [CardioEntry] = []) {
         apply(addExercises(text, entry: entry, exercises, cardio: cardio))
     }
+
+    /// Removes an exercise (sets, warm-ups, notes) from any logged workout. Today's goes through the workout's own
+    /// delete, which also resets the timer and selection.
+    func removeExercise(entry: Int, _ name: String) {
+        if entry == currentEntry {
+            deleteExercise(name)
+        } else {
+            apply(DossierCore.deleteExercise(text, entry: entry, name, settings))
+        }
+    }
+
+    /// Removes one cardio bout (its position among the workout's cardio lines).
+    func removeCardio(entry: Int, bout: Int) {
+        apply(DossierCore.deleteCardio(text, entry: entry, bout: bout))
+    }
 }

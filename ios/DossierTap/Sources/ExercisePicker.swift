@@ -11,6 +11,8 @@ struct ExercisePicker: View {
     var onPick: ((String) -> Void)? = nil
     var inline = false
     var excludedKeys: Set<String> = []
+    /// Off when the screen that opened the picker closes it itself (it may show more on the same card).
+    var dismissesOnPick = true
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @State private var search = ""
@@ -301,10 +303,10 @@ struct ExercisePicker: View {
 
     @ViewBuilder
     private var yours: some View {
-        let bouts = query.isEmpty ? [] : cardioCatalogue.filter(matches)
-        if !bouts.isEmpty {
-            Text("Cardio").font(.headline)
-            ForEach(bouts, id: \.self) { name in row(name, icon: nil) }
+        // Cardio is part of the list like any exercise: first when the search names it, else after yours.
+        let bouts = cardioCatalogue.filter(matches)
+        if !query.isEmpty && !bouts.isEmpty {
+            section("Cardio", bouts, owned: false)
         }
         if suggested.isEmpty && atApartment.isEmpty && rest.isEmpty && bouts.isEmpty {
             if newName == nil {
@@ -317,6 +319,7 @@ struct ExercisePicker: View {
             section("Up next", suggested)
             section("At the apartment", atApartment)
             section("All exercises", rest)
+            if query.isEmpty { section("Cardio", bouts, owned: false) }
         }
     }
 
@@ -348,12 +351,12 @@ struct ExercisePicker: View {
     }
 
     @ViewBuilder
-    private func section(_ title: String, _ names: [String]) -> some View {
+    private func section(_ title: String, _ names: [String], owned: Bool = true) -> some View {
         if !names.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 Text(title).font(.headline)
                 ForEach(names, id: \.self) { name in
-                    row(name, icon: unavailable(name) ? "slash.circle" : nil, owned: true)
+                    row(name, icon: unavailable(name) ? "slash.circle" : nil, owned: owned)
                 }
             }
         }
@@ -427,9 +430,10 @@ struct ExercisePicker: View {
         }
         if let onPick {
             onPick(pick)
+            if dismissesOnPick { dismiss() }
         } else {
             withAnimation(Theme.spring) { model.select(pick) }
+            dismiss()
         }
-        dismiss()
     }
 }

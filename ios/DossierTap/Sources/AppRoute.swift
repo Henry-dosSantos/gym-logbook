@@ -23,6 +23,18 @@ enum AppTab: String, Hashable {
     var historyEntry: Int?
     var historyExercise: String?
 
+    /// The next tab change slides like a swipe instead of cutting. Read once by the tab controller.
+    @ObservationIgnored var slideNextTab = false
+
+    /// A day tapped on Home: History slides in with that day open.
+    func openDay(_ date: DayDate) {
+        historyEntry = nil
+        historyExercise = nil
+        historyDay = date
+        slideNextTab = true
+        tab = .history
+    }
+
     func showWorkout(_ day: WorkoutDay, exercise: String? = nil) {
         historyEntry = day.entry
         historyExercise = exercise.map { "\(day.entry)-\($0)" }

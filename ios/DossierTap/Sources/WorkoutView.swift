@@ -485,7 +485,7 @@ struct WorkoutView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            CardioForm(name: name, units: model.prefs.units, picksType: false, logged: !logged.isEmpty) {
+            CardioForm(name: name, standalone: false, logged: !logged.isEmpty) {
                 model.logCardio($0)
             }
         }

@@ -441,9 +441,42 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         guard transition == nil, !settling else { return }
         // Workout asked for before its tab exists (or after it is gone) falls back to Today.
         let target = self.page(for: tab) ?? self.page(for: .today)
-        if let target, selectedViewController !== target { selectedViewController = target }
+        let slide = route.slideNextTab
+        route.slideNextTab = false
+        if let target, selectedViewController !== target {
+            let from = selectedViewController
+            let snapshot = slide && !UIAccessibility.isReduceMotionEnabled && view.window != nil
+                ? from?.view.snapshotView(afterScreenUpdates: false) : nil
+            selectedViewController = target
+            if let snapshot, let from { slideIn(target, over: snapshot, from: from) }
+        }
         // The bar stays visible while logging; it hides only for the keyboard.
         if isTabBarHidden != typing { setTabBarHidden(typing, animated: false) }
+    }
+
+    /// A programmatic switch (a day tapped on Home) moving like the swipe: the old page leaves on a snapshot while
+    /// the new one comes in from the side, on a critically damped spring.
+    private func slideIn(_ target: UIViewController, over snapshot: UIView, from: UIViewController) {
+        let list = viewControllers ?? []
+        let forward = (list.firstIndex(of: target) ?? 0) > (list.firstIndex(of: from) ?? 0)
+        let width = view.bounds.width * (forward ? 1 : -1)
+        snapshot.frame = target.view.frame
+        view.insertSubview(snapshot, belowSubview: tabBar)
+        target.view.transform = CGAffineTransform(translationX: width, y: 0)
+        settling = true
+        let animator = UIViewPropertyAnimator(duration: 0.42, dampingRatio: 1) {
+            snapshot.transform = CGAffineTransform(translationX: -width, y: 0)
+            target.view.transform = .identity
+        }
+        animator.addCompletion { [weak self] _ in
+            snapshot.removeFromSuperview()
+            target.view.transform = .identity
+            self?.settling = false
+            guard let self else { return }
+            if let pending = self.pendingWorkout { self.setWorkout(pending) }
+            self.show(self.route.tab)
+        }
+        animator.startAnimation()
     }
 
     func tabBarController(_ controller: UITabBarController, shouldSelect page: UIViewController) -> Bool {

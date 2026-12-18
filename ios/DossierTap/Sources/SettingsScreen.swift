@@ -155,7 +155,7 @@ struct SettingsScreen: View {
         let warmups = matches("training warm-up rest timer warm-ups warmups")
         let recap = matches("display after a workout summary overview set details")
         let appearance = matches("display appearance light dark system")
-        let units = matches("display powerlifter? units lb kg weight pounds kilograms")
+        let units = matches("display powerlifter? units lb kg weight pounds kilograms cardio speed mph km/h pace")
         let ordering = matches("training workout order exercises by completion")
         let log = matches("workout data your log import export AI view")
         let backups = matches("workout data backups iCloud earlier versions restore")
@@ -331,6 +331,9 @@ extension SettingsScreen {
                      explain: "Convert all weights, including plans, history and goals. Your original numbers stay saved.") {
             ChoiceBar(options: [("lb", "lb"), ("kg", "kg")],
                       selection: Binding(get: { model.prefs.units }, set: { model.setUnits($0) }))
+            Text("Cardio speed").font(.subheadline.weight(.semibold)).padding(.top, 4)
+            ChoiceBar(options: [("mph · min/mi", "mph"), ("km/h · min/km", "km/h")],
+                      selection: Binding(get: { model.speedUnit }, set: { model.setSpeedUnit($0) }))
             PowerlifterOption()
         }
     }

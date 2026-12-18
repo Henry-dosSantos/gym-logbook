@@ -87,6 +87,8 @@ struct Prefs: Codable, Equatable {
     /// The first hint that the day name swipes and taps has been seen.
     var seenDayHint = false
     var organization = ProgressOrganization()
+    /// Cardio speed: "mph" or "km/h". Nil until chosen in Settings: it follows the weight units.
+    var speedUnit: String?
 
     init() {}
 
@@ -131,12 +133,14 @@ struct Prefs: Codable, Equatable {
         schedule = try c.decodeIfPresent(Schedule.self, forKey: .schedule)
         organization = (try? c.decode(ProgressOrganization.self, forKey: .organization)) ?? ProgressOrganization()
         seenDayHint = try c.decodeIfPresent(Bool.self, forKey: .seenDayHint) ?? false
+        speedUnit = try c.decodeIfPresent(String.self, forKey: .speedUnit)
     }
 
     private enum CodingKeys: String, CodingKey {
         case finished, exerciseUnits, additionalTraining, units, baseUnits, effort, lightPromptDismissed, sportName, sportDays, sportEffort, apartmentDate, apartmentUnavailable
         case split, customSplit, lockScreen, island, restTimer, restSeconds, restNotify, onboarded, hiddenExercises, appearance, tutorialSeen
         case workoutOrder, workoutOrderDate, warmupSeconds, powerlifter, automaticOrder, completedKeys, selectedLift, shakeToReport, schedule, seenDayHint, organization
+        case speedUnit
     }
 
     private enum LegacyKeys: String, CodingKey {
@@ -1296,6 +1300,16 @@ final class AppModel: ObservableObject {
     func ungroupExercise(_ member: String) {
         planCache.removeAll()
         updateSettings(DossierCore.ungroupExercise(settings, member))
+    }
+
+    /// "mph" or "km/h" for cardio, from Settings (kilograms imply km/h until it is chosen).
+    var speedUnit: String { prefs.speedUnit ?? (prefs.units == "kg" ? "km/h" : "mph") }
+    /// The pace that goes with the speed unit: minutes per mile, or per kilometre in metric.
+    var paceUnit: String { speedUnit == "km/h" ? "min/km" : "min/mi" }
+
+    func setSpeedUnit(_ unit: String) {
+        guard ["mph", "km/h"].contains(unit) else { return }
+        setPrefs { $0.speedUnit = unit }
     }
 
     func setUnits(_ units: String) {
