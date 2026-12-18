@@ -296,3 +296,7 @@ Branch `claude/project-thread-981afb`, verified with `git ls-remote` after each 
 2. Fix what the UI tests and a hands-on pass find. Tuning knobs: `repeatInterval`, `dragStep` (14 pt per step),
    the page settle clamp (0.2-0.42 s), `SwipeToDelete` thresholds (88 pt reveal, 55% delete).
 3. Only then, with Henry present and his workout finished, steps 3-10 of `LOCAL_DEPLOYMENT.md`.
+
+## Build 12 (combined)
+
+Branch `claude/project-thread-981afb` now also contains PR 12 (Progress), PR 13 (swipes, logging, Settings) and PR 14 (History, Home, cardio). Build number 12. Merge notes: Prefs keeps `speedUnit` plus `pinnedKeys/lastActivity/activityDate`; Home's day tap uses PR 13's `Slide` for programmatic tab changes (PR 14's snapshot slide removed to avoid a double animation). Core tests: 408, 385 pass, 23 skipped, 0 failures (Linux).
