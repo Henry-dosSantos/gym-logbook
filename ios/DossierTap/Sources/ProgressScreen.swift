@@ -22,6 +22,13 @@ enum ProgressFilter: Hashable {
         }
     }
 
+    /// Muscle filters and equipment filters are separate kinds: picks of one kind widen the list (Chest or Back),
+    /// picks of both kinds narrow it (Chest or Back, done with a barbell).
+    var isGear: Bool {
+        if case .gear = self { return true }
+        return false
+    }
+
     func matches(_ item: ExerciseProgress, _ layout: ProgressOrganization) -> Bool {
         let groups = layout.groups(for: item)
         switch self {
@@ -31,6 +38,16 @@ enum ProgressFilter: Hashable {
         case let .part(p): return groups.contains("Arms") && bodyPart(item.name) == p
         case let .gear(e): return equipment(item.name) == e
         }
+    }
+}
+
+extension Set where Element == ProgressFilter {
+    /// Every kind picked must match: any one of the picked muscles, and any one of the picked equipment.
+    func matches(_ item: ExerciseProgress, _ layout: ProgressOrganization) -> Bool {
+        let muscles = filter { !$0.isGear }
+        let gear = filter(\.isGear)
+        return (muscles.isEmpty || muscles.contains { $0.matches(item, layout) })
+            && (gear.isEmpty || gear.contains { $0.matches(item, layout) })
     }
 }
 
@@ -68,8 +85,7 @@ struct ProgressScreen: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var selection: String?
     @State private var query = ""
-    @State private var bodyFilter: ProgressFilter?
-    @State private var gearFilter: ProgressFilter?
+    @State private var filters: Set<ProgressFilter> = []
     @State private var filtersOpen = false
     @State private var panel: ProgressPanel?
     private var layout: ProgressOrganization { model.prefs.organization }
@@ -78,7 +94,8 @@ struct ProgressScreen: View {
     @FocusState private var searching: Bool
 
     private var screen: ScreenSize { ScreenSize(horizontal: hSize, vertical: vSize) }
-    private var hasFilters: Bool { bodyFilter != nil || gearFilter != nil }
+    private var hasFilters: Bool { !filters.isEmpty }
+    private var motion: Animation? { reduceMotion ? nil : Theme.snappy }
 
     var body: some View {
         let all = model.progressExercises
@@ -105,8 +122,7 @@ struct ProgressScreen: View {
         let kept = items.filter { item in
             let name = normName(item.name)
             return words.allSatisfy { name.contains($0) }
-                && (bodyFilter?.matches(item, layout) ?? true)
-                && (gearFilter?.matches(item, layout) ?? true)
+                && filters.matches(item, layout)
         }
         guard let first = words.first else { return kept }
         return kept.stableSorted { a, b in
@@ -136,14 +152,19 @@ struct ProgressScreen: View {
             }
             if !all.isEmpty {
                 searchBar
-                if hasFilters {
+                if filtersOpen {
+                    FilterChips(all: all, layout: layout, selection: $filters)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                } else if hasFilters {
                     HStack {
-                        Text([bodyFilter?.title, gearFilter?.title].compactMap { $0 }.joined(separator: " · "))
+                        Text(filterSummary)
                             .font(.subheadline.weight(.semibold))
+                            .lineLimit(1)
                         Spacer()
-                        Button("Clear filters") { bodyFilter = nil; gearFilter = nil }
+                        Button("Clear filters") { withAnimation(motion) { filters = [] } }
                             .font(.subheadline.bold()).frame(minHeight: Theme.tap)
                     }
+                    .transition(.opacity)
                 }
             }
             ScrollView {
@@ -154,6 +175,7 @@ struct ProgressScreen: View {
                     } else if hasFilters || !query.trimmingCharacters(in: .whitespaces).isEmpty {
                         exerciseRows(items)
                             .background(Theme.tile, in: Theme.squircleSmall)
+                            .transition(.opacity)
                     } else {
                         let groups = sections(all)
                         pinSection(all)
@@ -178,6 +200,9 @@ struct ProgressScreen: View {
         .padding(.horizontal, screen.margin)
         .padding(.top, 10)
         .background(Theme.background)
+        .animation(motion, value: filters)
+        .animation(motion, value: filtersOpen)
+        .sensoryFeedback(.selection, trigger: filters)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .navigationBar)
         .cardCover(isPresented: Binding(get: { resetGroup != nil }, set: { if !$0 { resetGroup = nil } })) {
@@ -193,14 +218,14 @@ struct ProgressScreen: View {
             ProgressOrganizer(route: route, all: all)
                 .environmentObject(model)
         }
-        .sheet(isPresented: $filtersOpen) {
-            ProgressFilters(all: all, query: query, layout: layout, part: bodyFilter, gear: gearFilter) { part, gear in
-                bodyFilter = part
-                gearFilter = gear
-            }
-            .presentationDetents([.medium, .large])
-            .presentationDragIndicator(.visible)
-        }
+    }
+
+    /// "Chest, Back · Barbell": the muscle picks, then the equipment picks.
+    private var filterSummary: String {
+        let order = FilterChips.options(model.progressExercises, layout)
+        let muscles = order.muscles.filter(filters.contains).map(\.title)
+        let gear = order.gear.filter(filters.contains).map(\.title)
+        return [muscles, gear].filter { !$0.isEmpty }.map { $0.joined(separator: ", ") }.joined(separator: " · ")
     }
 
     private var searchBar: some View {
@@ -221,18 +246,21 @@ struct ProgressScreen: View {
             .padding(.horizontal, 12)
             .frame(minHeight: 46)
             .background(Theme.tile, in: Capsule())
+            // Opens the chips in place, under the search: no sheet, and each pick filters the list at once.
             Button {
                 searching = false
-                filtersOpen = true
+                withAnimation(motion) { filtersOpen.toggle() }
             } label: {
-                Label("Filters", systemImage: "slider.horizontal.3")
+                Label(filtersOpen ? "Done" : hasFilters ? "Filters \(filters.count)" : "Filters",
+                      systemImage: filtersOpen ? "chevron.up" : "slider.horizontal.3")
                     .font(.subheadline.weight(.semibold))
+                    .contentTransition(.numericText())
                     .padding(.horizontal, 12).frame(minHeight: 46)
-                    .foregroundStyle(hasFilters ? Theme.onText : Theme.text)
-                    .background(hasFilters ? Theme.text : Theme.tile, in: Capsule())
+                    .modifier(ChipStyle(active: hasFilters && !filtersOpen))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.fluid)
             .fixedSize(horizontal: true, vertical: false)
+            .accessibilityValue(hasFilters ? "\(filters.count) on" : "")
         }
     }
 
@@ -500,80 +528,97 @@ private struct ProgressOrganizer: View {
     }
 }
 
-private struct ProgressFilters: View {
+/// A picked filter chip: white with black text, in Dark and Light Mode (in Light Mode it gets a black edge so it
+/// still stands out from the white screen). Unpicked: the tile colour.
+struct ChipStyle: ViewModifier {
+    let active: Bool
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View {
+        content
+            .foregroundStyle(active ? Color.black : Theme.text)
+            .background(active ? Color.white : Theme.tile, in: Capsule())
+            .overlay {
+                if active && scheme == .light { Capsule().strokeBorder(Color.black, lineWidth: 1.5) }
+            }
+            .animation(Theme.quick, value: active)
+    }
+}
+
+/// The filter chips, in place under the search. Pick as many as you like; each tap filters the list at once.
+private struct FilterChips: View {
     let all: [ExerciseProgress]
-    let query: String
     let layout: ProgressOrganization
-    @State var part: ProgressFilter?
-    @State var gear: ProgressFilter?
-    let apply: (ProgressFilter?, ProgressFilter?) -> Void
-    @Environment(\.dismiss) private var dismiss
+    @Binding var selection: Set<ProgressFilter>
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    static func options(_ all: [ExerciseProgress], _ layout: ProgressOrganization)
+        -> (muscles: [ProgressFilter], gear: [ProgressFilter]) {
+        let groups = Set(all.flatMap { layout.groups(for: $0) })
+        var muscles = ProgressOrganization.groups.filter(groups.contains).map { ProgressFilter.group($0) }
+        if !groups.isDisjoint(with: ["Chest", "Back", "Shoulders", "Arms"]) { muscles.insert(.upper, at: 0) }
+        if groups.contains("Legs") { muscles.insert(.lower, at: 0) }
+        for part in [BodyPart.biceps, .triceps, .forearms] {
+            let filter = ProgressFilter.part(part)
+            if all.contains(where: { filter.matches($0, layout) }) { muscles.append(filter) }
+        }
+        let equipmentSet = Set(all.compactMap { equipment($0.name) })
+        let gear = Equipment.allCases.filter { equipmentSet.contains($0) }.map { ProgressFilter.gear($0) }
+        return (muscles, gear)
+    }
 
     var body: some View {
-        let groups = Set(all.flatMap { layout.groups(for: $0) })
-        let equipmentSet = Set(all.compactMap { equipment($0.name) })
-        var types: [ProgressFilter] {
-            var options = ProgressOrganization.groups.filter(groups.contains).map { ProgressFilter.group($0) }
-            if !groups.isDisjoint(with: ["Chest", "Back", "Shoulders", "Arms"]) { options.insert(.upper, at: 0) }
-            if groups.contains("Legs") { options.insert(.lower, at: 0) }
-            for part in [BodyPart.biceps, .triceps, .forearms] {
-                let filter = ProgressFilter.part(part)
-                if all.contains(where: { filter.matches($0, layout) }) { options.append(filter) }
-            }
-            return options
+        let options = Self.options(all, layout)
+        VStack(alignment: .leading, spacing: 8) {
+            row(options.muscles, clear: true)
+            row(options.gear, clear: false)
         }
-        let tools = Equipment.allCases.filter { equipmentSet.contains($0) }.map { ProgressFilter.gear($0) }
-        let words = normName(query).split(separator: " ").map(String.init)
-        let count = all.filter { item in
-            let name = normName(item.name)
-            return words.allSatisfy { name.contains($0) } && (part?.matches(item, layout) ?? true)
-                && (gear?.matches(item, layout) ?? true)
-        }.count
-        VStack(spacing: 12) {
-            HStack {
-                Text("Filters").font(.title2.bold())
-                Spacer()
-                Button("Close", systemImage: "xmark") { dismiss() }
-                    .labelStyle(.iconOnly).frame(width: Theme.tap, height: Theme.tap)
-            }
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    choices("Muscle group", types, $part)
-                    choices("Equipment", tools, $gear)
-                }
-            }
-            Button("Show \(count) \(count == 1 ? "exercise" : "exercises")") {
-                apply(part, gear)
-                dismiss()
-            }
-            .buttonStyle(PrimaryButtonStyle(height: 52))
-            Button("Clear filters") { part = nil; gear = nil }.frame(minHeight: Theme.tap)
-        }
-        .padding(.horizontal, Theme.margin)
-        .padding(.top, 16)
-        .background(Theme.background)
     }
 
     @ViewBuilder
-    private func choices(_ title: String, _ options: [ProgressFilter], _ selection: Binding<ProgressFilter?>) -> some View {
+    private func row(_ options: [ProgressFilter], clear: Bool) -> some View {
         if !options.isEmpty {
-            Text(title).font(.headline)
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 99))], spacing: 8) {
-                ForEach(options, id: \.self) { option in
-                    let active = selection.wrappedValue == option
-                    Button {
-                        selection.wrappedValue = active ? nil : option
-                    } label: {
-                        Text(option.title)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(active ? Theme.onText : Theme.text)
-                            .frame(maxWidth: .infinity, minHeight: Theme.tap)
-                            .background(active ? Theme.text : Theme.tile, in: Capsule())
+            ScrollView(.horizontal) {
+                HStack(spacing: 8) {
+                    if clear && !selection.isEmpty {
+                        Button {
+                            withAnimation(reduceMotion ? nil : Theme.snappy) { selection = [] }
+                        } label: {
+                            Label("Clear", systemImage: "xmark")
+                                .font(.subheadline.weight(.semibold))
+                                .padding(.horizontal, 14).frame(minHeight: 38)
+                                .modifier(ChipStyle(active: false))
+                        }
+                        .buttonStyle(.fluid)
+                        .transition(.scale(scale: 0.6).combined(with: .opacity))
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(active ? .isSelected : [])
+                    ForEach(options, id: \.self) { option in
+                        let active = selection.contains(option)
+                        Button {
+                            withAnimation(reduceMotion ? nil : Theme.snappy) {
+                                if active { selection.remove(option) } else { selection.insert(option) }
+                            }
+                        } label: {
+                            HStack(spacing: 5) {
+                                if active {
+                                    Image(systemName: "checkmark").font(.caption.bold())
+                                        .transition(.scale.combined(with: .opacity))
+                                }
+                                Text(option.title)
+                            }
+                            .font(.subheadline.weight(.semibold))
+                            .padding(.horizontal, 14).frame(minHeight: 38)
+                            .modifier(ChipStyle(active: active))
+                        }
+                        .buttonStyle(.fluid)
+                        .accessibilityAddTraits(active ? .isSelected : [])
+                    }
                 }
+                .padding(.vertical, 3)
             }
+            .scrollIndicators(.hidden)
+            .scrollClipDisabled()
+            .reservesHorizontalDrag()
         }
     }
 }
@@ -653,8 +698,10 @@ struct ExerciseDetail: View {
         self.reps = reps
         self.firstDate = firstDate
         self.showsCombine = showsCombine
-        let start = periodStart(.threeMonths, now: Date(), first: firstDate)
-        _period = State(initialValue: points.filter { $0.date >= start }.count >= 2 ? .threeMonths : .all)
+        let now = Date()
+        let start = periodStart(.threeMonths, now: now, first: firstDate)
+        let offered = availablePeriods(now: now, first: firstDate ?? points.first?.date).contains(.threeMonths)
+        _period = State(initialValue: offered && points.filter { $0.date >= start }.count >= 2 ? .threeMonths : .all)
     }
 
     private var screen: ScreenSize { ScreenSize(horizontal: hSize, vertical: vSize) }
@@ -715,15 +762,19 @@ struct ExerciseDetail: View {
                         recentTile
                     }
                     if showsCombine {
-                        // Quiet, at the bottom: most people never need it.
+                        // At the bottom: most people never need it. Filled and outlined so it reads as a button.
                         Button { showGroup = true } label: {
                             Label("Combine into another exercise", systemImage: "arrow.triangle.merge")
                                 .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(Theme.mid)
-                                .frame(maxWidth: .infinity, minHeight: Theme.tap, alignment: .leading)
-                                .contentShape(Rectangle())
+                                .foregroundStyle(Theme.text)
+                                .frame(maxWidth: .infinity, minHeight: 52)
+                                .background(Theme.tile, in: Theme.squircleSmall)
+                                .overlay {
+                                    Theme.squircleSmall.strokeBorder(Theme.text.opacity(0.35), lineWidth: 1)
+                                }
+                                .contentShape(Theme.squircleSmall)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.fluid)
                     }
                 }
                 .padding(.horizontal, screen.margin)
@@ -1028,8 +1079,13 @@ private struct TrendExplorer: View {
     var body: some View {
         let timeline = scale ?? PeriodScale(now: now, first: first)
         let stops = timeline.stops
-        let raw = position ?? stops.first(where: { $0.period == period })?.position ?? 1
+        // A period the log no longer offers (the stops follow how long the log runs) shows as All.
+        let current = stops.contains { $0.period == period } ? period : .all
+        let raw = position ?? stops.first(where: { $0.period == current })?.position ?? 1
         let start = timeline.start(at: raw)
+        // While dragging, the stop under the finger; else the chosen one.
+        let showing = position.flatMap { nearestStop(stops, to: $0)?.period } ?? current
+        let wholeLog = showing == .all && first != nil
         let end = target ?? now
         let duration = max(86400, end.timeIntervalSince(start))
         let visible = series.drop { $0.date < start }
@@ -1037,8 +1093,10 @@ private struct TrendExplorer: View {
         let shown = selected.flatMap { date in
             visible.min { abs($0.date.timeIntervalSince(date)) < abs($1.date.timeIntervalSince(date)) }
         } ?? visible.last
-        let dateText = formatted(start)
+        let dateText = wholeLog && position == nil ? fullDate(start) : formatted(start)
         let endText = target.map(formatted) ?? "Today"
+        // All, down to the day: "2 years, 3 months, 5 days".
+        let span = first.map { spanText(from: $0, to: now) }
         return VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(shown.map { Format.set($0.best, units: units) } ?? "No sets in this period")
@@ -1067,19 +1125,34 @@ private struct TrendExplorer: View {
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel("\(name), \(visible.count) sessions, \(dateText) to \(endText)")
                     .accessibilityChartDescriptor(OneRMChartDescriptor(name: name, units: units, points: Array(visible)))
-                HStack {
-                    Text(dateText)
-                    Spacer()
+                HStack(spacing: 8) {
+                    Text(dateText).contentTransition(.numericText())
+                    Spacer(minLength: 4)
+                    if wholeLog, let span {
+                        Label(span, systemImage: "calendar")
+                            .lineLimit(1).minimumScaleFactor(0.75)
+                            .transition(.scale(scale: 0.85).combined(with: .opacity))
+                            .accessibilityLabel("All is \(span)")
+                        Spacer(minLength: 4)
+                    }
                     Text(endText)
                 }
                 .font(.footnote.weight(.semibold))
+                .animation(Theme.snappy, value: wholeLog)
             }
-            PeriodSlider(stops: stops, selected: period, dragPosition: $position) { period = $0 }
+            if stops.count > 1 {
+                PeriodSlider(stops: stops, selected: current, dragPosition: $position) { period = $0 }
+                    .transition(.opacity)
+            }
         }
         .sensoryFeedback(.selection, trigger: inspection == nil ? nil : shown?.date) { _, new in new != nil }
         .onAppear { scale = timeline }
         .onChange(of: first) { _, date in scale = PeriodScale(now: now, first: date) }
         .onChange(of: DayDate(now)) { _, _ in scale = PeriodScale(now: now, first: first) }
+    }
+
+    private func fullDate(_ date: Date) -> String {
+        date.formatted(.dateTime.month(.abbreviated).day().year())
     }
 
     private func formatted(_ date: Date) -> String {
@@ -1095,7 +1168,8 @@ private struct TrendExplorer: View {
         if points.count == 1 { return "\(shown.dayLabel) · Log another session to see a trend" }
         if position != nil { return "\(points.count) sessions since \(start)" }
         let change = shown.load - first.load
-        let tail = period == .all ? "since \(first.dayLabel)" : period.phrase
+        let current = scale?.stops.contains { $0.period == period } == false ? .all : period
+        let tail = current == .all ? "since \(first.dayLabel)" : current.phrase
         return changeText(change, tail, units: units) ?? ""
     }
 }

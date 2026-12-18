@@ -71,6 +71,38 @@ final class ProgressOrganizeTests: XCTestCase {
         XCTAssertEqual(nearestStop(periodStops(now: now), to: 0.98)?.period, .all)
     }
 
+    func testStopsFollowHowLongTheLogRuns() {
+        let now = local(2026, 12, 14)
+        // Three months of log: no 3M, 6M or longer stop, and the week stops fill in.
+        XCTAssertEqual(periodStops(now: now, first: local(2026, 9, 14)).map(\.period.title),
+                       ["1W", "2W", "1M", "All"])
+        // Five years: yearly stops up to 4Y, no weeks, no 9M, All is the whole five years.
+        let five = periodStops(now: now, first: local(2021, 12, 14)).map(\.period.title)
+        XCTAssertEqual(five, ["1M", "3M", "6M", "YTD", "1Y", "2Y", "3Y", "4Y", "All"])
+        // Twenty months: up to 1Y, then All.
+        XCTAssertEqual(periodStops(now: now, first: local(2025, 4, 14)).map(\.period.title),
+                       ["1M", "3M", "6M", "9M", "YTD", "1Y", "All"])
+        // Started this week: All alone, at the right end.
+        let fresh = periodStops(now: now, first: local(2026, 12, 11))
+        XCTAssertEqual(fresh.map(\.period), [.all])
+        XCTAssertEqual(fresh.first?.position, 1)
+        // Started this year: YTD would be the same as All, so it is left out.
+        XCTAssertFalse(periodStops(now: now, first: local(2026, 2, 1)).map(\.period).contains(.ytd))
+        for stops in [periodStops(now: now, first: local(2026, 9, 14)), periodStops(now: now, first: local(2021, 12, 14))] {
+            XCTAssertEqual(stops.first?.position, 0)
+            XCTAssertEqual(stops.last?.period, .all)
+            XCTAssertEqual(stops.last?.position, 1)
+        }
+    }
+
+    func testSpanText() {
+        XCTAssertEqual(spanText(from: local(2024, 9, 9), to: local(2026, 12, 14, 18)), "2 years, 3 months, 5 days")
+        XCTAssertEqual(spanText(from: local(2026, 9, 14, 20), to: local(2026, 12, 14, 7)), "3 months")
+        XCTAssertEqual(spanText(from: local(2026, 12, 2), to: local(2026, 12, 14)), "12 days")
+        XCTAssertEqual(spanText(from: local(2026, 12, 13, 23), to: local(2026, 12, 14, 1)), "1 day")
+        XCTAssertEqual(spanText(from: local(2026, 12, 14, 6), to: local(2026, 12, 14, 9)), "Today")
+    }
+
     // MARK: Kinds
 
     func testBodyParts() {
