@@ -936,8 +936,11 @@ struct ExerciseDetail: View {
     @ScaledMetric(relativeTo: .largeTitle) private var readoutSize: CGFloat = 60
     /// 0 nothing, 1 ring draws, 2 disc fills and check draws. Nil: settled (already celebrated or not reached).
     @State private var badgePhase: Int?
-    /// Progress's place filter. Nil: the default line (the gym, or every session for an exercise never done there).
-    @State private var placeFilter: Place?
+    /// The places shown (any number of them). Nil: the default line (the gym, or every session for an exercise
+    /// never done there).
+    @State private var placeFilter: Set<Place>?
+    /// The filter's place choices are popped out.
+    @State private var filterOpen = false
     /// The session the chart is stopped on (or under the finger): its card below gets the orange outline.
     @State private var focus: Date?
     /// Set by a tap on the chart's readout: scrolls down to that session's card.
@@ -972,23 +975,91 @@ struct ExerciseDetail: View {
     /// Places this exercise was done at. The filter shows only when there are two or more.
     private var places: [Place] { model.places(for: key) }
 
-    /// The place the filter shows as picked.
-    private var shownPlace: Place {
-        placeFilter ?? (places.contains(.gym) ? .gym : places.first ?? .gym)
-    }
+    /// The place the default line is.
+    private var defaultPlace: Place { places.contains(.gym) ? .gym : places.first ?? .gym }
 
-    /// The sessions charted: the picked place's, or the default line.
+    /// The places the filter shows as on.
+    private var shownPlaces: Set<Place> { placeFilter ?? [defaultPlace] }
+
+    /// The sessions charted: every picked place's, oldest first, or the default line.
     private var points: [ProgressPoint] {
-        guard let placeFilter, places.count > 1 else { return basePoints }
-        return model.chartPoints(for: key, at: placeFilter)
+        guard let placeFilter, places.count > 1, placeFilter != [defaultPlace] else { return basePoints }
+        if placeFilter.count == 1, let only = placeFilter.first { return model.chartPoints(for: key, at: only) }
+        return places.filter(placeFilter.contains)
+            .flatMap { model.chartPoints(for: key, at: $0) }
+            .sorted { $0.date < $1.date }
     }
 
-    /// Gym, Apartment, Home: which place's sessions the chart and numbers use.
+    /// Turns a place on or off. The last one on stays on.
+    private func togglePlace(_ place: Place) {
+        var next = shownPlaces
+        if next.contains(place) {
+            guard next.count > 1 else { return }
+            next.remove(place)
+        } else {
+            next.insert(place)
+        }
+        withAnimation(reduceMotion ? nil : Theme.snappy) { placeFilter = next }
+    }
+
+    /// A filter icon; tapping it pops out Gym, Apartment and Home, each turned on or off on its own, so any mix of
+    /// places shows on the chart and in the numbers.
     private var placeFilterBar: some View {
-        ChoiceBar(options: places.map { ($0.title, $0) },
-                  selection: Binding(get: { shownPlace },
-                                     set: { new in withAnimation(reduceMotion ? nil : Theme.snappy) { placeFilter = new } }))
-            .accessibilityLabel("Place")
+        let filtered = shownPlaces != [defaultPlace]
+        return HStack {
+            Spacer(minLength: 0)
+            Button {
+                withAnimation(reduceMotion ? nil : Theme.spring) { filterOpen.toggle() }
+            } label: {
+                Image(systemName: "line.3.horizontal.decrease")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(filterOpen || filtered ? Theme.onText : Theme.text)
+                    .frame(width: Theme.tap, height: Theme.tap)
+                    .background(filterOpen || filtered ? Theme.text : Theme.tile, in: Circle())
+            }
+            .buttonStyle(.fluid)
+            .accessibilityLabel("Places shown, \(places.filter(shownPlaces.contains).map(\.title).joined(separator: ", "))")
+            .overlay(alignment: .topTrailing) {
+                VStack(alignment: .trailing, spacing: 6) {
+                    if filterOpen {
+                        ForEach(Array(places.enumerated()), id: \.element) { index, place in
+                            placeChip(place)
+                                .transition(reduceMotion ? .opacity
+                                    : .scale(scale: 0.2, anchor: .topTrailing)
+                                        .combined(with: .offset(y: -CGFloat(index + 1) * 50))
+                                        .combined(with: .opacity)
+                                        .animation(Theme.spring.delay(Double(index) * 0.03)))
+                        }
+                    }
+                }
+                .fixedSize()
+                .offset(y: Theme.tap + 6)
+            }
+        }
+        .zIndex(1)
+        .sensoryFeedback(.selection, trigger: placeFilter)
+    }
+
+    private func placeChip(_ place: Place) -> some View {
+        let on = shownPlaces.contains(place)
+        return Button { togglePlace(place) } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "checkmark").frame(width: 20).opacity(on ? 1 : 0)
+                Text(place.title).lineLimit(1)
+                Image(systemName: place.symbol).frame(width: 24)
+            }
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(on ? Theme.onText : Theme.text)
+            .padding(.leading, 12)
+            .padding(.trailing, 10)
+            .frame(height: Theme.tap)
+            .background(on ? Theme.text : Color(uiColor: .tertiarySystemBackground), in: Capsule())
+            .overlay { if !on { Capsule().strokeBorder(Theme.text.opacity(0.14), lineWidth: 1) } }
+            .shadow(color: .black.opacity(0.35), radius: 10, y: 4)
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.fluid)
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
     private var goal: Goal? { goals.goals[key] }
     /// What the chart plots: the weight of the best set each session (reps, when there is no weight).
