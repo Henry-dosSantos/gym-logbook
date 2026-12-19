@@ -315,14 +315,15 @@ final class AppModel: ObservableObject {
         let text = logFile?.load() ?? ((try? store?.load("text")) ?? nil) ?? ""
         self.logFile = logFile
         var settings = defaultSettings
-        if let data = (try? store?.loadData("settings")) ?? nil,
-           let saved = try? JSONDecoder().decode(Settings.self, from: data) {
-            settings = saved
+        // A file that is there but does not decode is set aside before defaults can be saved over it.
+        if let found = store?.loadJSON("settings", as: Settings.self) {
+            if let saved = found.value { settings = saved }
+            if case .unreadable(let kept) = found { StorageProblem.unreadable("Your settings", kept: kept != nil) }
         }
         var prefs = Prefs()
-        if let data = (try? store?.loadData("prefs")) ?? nil,
-           let saved = try? JSONDecoder().decode(Prefs.self, from: data) {
-            prefs = saved
+        if let found = store?.loadJSON("prefs", as: Prefs.self) {
+            if let saved = found.value { prefs = saved }
+            if case .unreadable(let kept) = found { StorageProblem.unreadable("Your preferences", kept: kept != nil) }
         }
         // A log that already has workouts means the welcome screen has nothing to offer.
         if !text.isEmpty { prefs.onboarded = true }
@@ -660,7 +661,7 @@ final class AppModel: ObservableObject {
         editedDrafts.removeAll()
         leaveWorkout()
         if let plan {
-            try? PlanStore.shared.set(plan)
+            do { try PlanStore.shared.set(plan) } catch { StorageProblem.saveFailed("plans", error) }
             selectDay(nil)
             refreshAll()
         }
@@ -1042,7 +1043,8 @@ final class AppModel: ObservableObject {
             restSource = nil
             restRemaining = 0
             restFinished += 1
-            RestSpeaker.shared.finish()
+            // Spoken only when the rest has just ended with the app on screen (see RestSpeaker).
+            RestSpeaker.shared.finish(late: -left)
             return false
         }
         let whole = Int(left.rounded(.up))
@@ -1166,7 +1168,7 @@ final class AppModel: ObservableObject {
                 if s.exercises[newKey] == nil { s.exercises[newKey] = rule }
                 s.exercises[oldKey] = nil
                 settings = s
-                if let data = try? JSONEncoder().encode(s) { try? store?.saveData("settings", data) }
+                persist("settings", s)
             }
             GoalStore.shared.move(from: oldKey, to: newKey)
             setPrefs {
@@ -1459,8 +1461,35 @@ final class AppModel: ObservableObject {
 
     func updateSettings(_ new: Settings) {
         settings = new
-        if let data = try? JSONEncoder().encode(new) { try? store?.saveData("settings", data) }
+        persist("settings", new)
         refreshAll()
+    }
+
+    /// Writes settings or prefs beside the log. A failure is shown, never dropped.
+    private func persist<Value: Encodable>(_ name: String, _ value: Value) {
+        do {
+            guard let store else { throw CocoaError(.fileWriteUnknown) }
+            try store.saveJSON(name, value)
+            StorageProblem.recovered(name)
+        } catch {
+            StorageProblem.saveFailed(name, error)
+        }
+    }
+
+    /// A storage message for the banner (see StorageProblem). It clears itself; a failed log save stays until fixed.
+    @Published private(set) var storageNote: String?
+    private var storageNoteTask: Task<Void, Never>?
+
+    func showStorageProblems() {
+        guard storageNote == nil, let message = StorageProblem.next() else { return }
+        storageNote = message
+        storageNoteTask?.cancel()
+        storageNoteTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(8))
+            guard !Task.isCancelled else { return }
+            self?.storageNote = nil
+            self?.showStorageProblems()
+        }
     }
 
     /// Makes `others` the same exercise as `primary` without rewriting the log: they become one alias group, so
@@ -1629,7 +1658,12 @@ final class AppModel: ObservableObject {
         guard logProblem == nil else { return }
         guard new != text else { return }
         // The first change of each day keeps the log as the day started, so any day can be gone back to.
-        _ = try? backups?.snapshotBeforeFirstChangeToday(opening?.text ?? text, now)
+        do {
+            guard let backups else { throw CocoaError(.fileWriteUnknown) }
+            try backups.snapshotBeforeFirstChangeToday(opening?.text ?? text, now)
+        } catch {
+            StorageProblem.report("Today’s backup copy of the log couldn’t be written.")
+        }
         if let original = opening {
             let manual = stagedOrder
             let pins = stagedPins
@@ -1764,7 +1798,7 @@ final class AppModel: ObservableObject {
         cachedPreview = nil
         cachedWeek = nil
         planCache.removeAll()
-        if let data = try? JSONEncoder().encode(prefs) { try? store?.saveData("prefs", data) }
+        persist("prefs", prefs)
     }
 
     private func scheduleSave() {

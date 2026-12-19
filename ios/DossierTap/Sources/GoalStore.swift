@@ -20,11 +20,12 @@ final class GoalStore: ObservableObject {
 
     init() {
         store = try? TextStore.applicationSupport()
-        if let data = (try? store?.loadData("goals")) ?? nil,
-           let saved = try? JSONDecoder().decode(Saved.self, from: data) {
+        guard let found = store?.loadJSON("goals", as: Saved.self) else { return }
+        if let saved = found.value {
             goals = saved.goals
             celebrated = saved.celebrated
         }
+        if case .unreadable(let kept) = found { StorageProblem.unreadable("Your goals", kept: kept != nil) }
     }
 
     /// Saves a goal; a new or changed goal can be celebrated again.
@@ -59,6 +60,12 @@ final class GoalStore: ObservableObject {
 
     private func save() {
         let saved = Saved(goals: goals, celebrated: celebrated)
-        if let data = try? JSONEncoder().encode(saved) { try? store?.saveData("goals", data) }
+        do {
+            guard let store else { throw CocoaError(.fileWriteUnknown) }
+            try store.saveJSON("goals", saved)
+            StorageProblem.recovered("goals")
+        } catch {
+            StorageProblem.saveFailed("goals", error)
+        }
     }
 }

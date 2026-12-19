@@ -116,7 +116,7 @@ struct RootView: View {
                 .environmentObject(model)
         }
         .overlay(alignment: .top) {
-            if let error = model.saveError {
+            if let error = model.saveError ?? model.storageNote {
                 Text(error)
                     .font(.footnote.weight(.semibold))
                     .padding(.horizontal, 16)
@@ -140,7 +140,20 @@ struct RootView: View {
         .onChange(of: model.saveError) { _, error in
             if let error { AccessibilityNotification.Announcement(error).post() }
         }
+        .animation(Theme.spring, value: model.storageNote)
+        .onChange(of: model.storageNote) { _, note in
+            if let note { AccessibilityNotification.Announcement(note).post() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .dossierStorageProblem)) { _ in
+            model.showStorageProblems()
+        }
+        // The date can change with the app open (midnight, a new time zone): pick up the new day straight away.
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
+            model.wake()
+        }
         .onAppear {
+            // Anything reported while the stores loaded, before this view could listen.
+            model.showStorageProblems()
             ShakeCapture.install()
             ShakeCapture.enabled = model.prefs.shakeToReport
         }

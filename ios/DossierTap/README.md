@@ -209,6 +209,7 @@ Black and white only, Dark Mode only (like Apple's Fitness app). SF Pro Rounded 
   from `Theme.swift`: they give under the finger and spring back past their size before settling (not with Reduce
   Motion). It is driven by the press state, not a drag gesture, because a drag gesture on a row inside a ScrollView
   steals the scroll.
+- **1.0 ships iPhone-only, portrait-only** (`project.yml`). The layouts below stay in source for later.
 - **Every size.** iPhone (portrait and landscape), the foldable Duo's small and near-square screens, and iPad, from
   size classes and the real available size, never a device check: regular width is `wide`, compact height is
   `short` (`Layout.swift`); margins are 20 pt, or 32 pt when wide; nothing is capped to a narrow column except
@@ -337,9 +338,10 @@ and shows a countdown after Log set. It ends on Finish.
 - Minimal: a `ProgressView(timerInterval:)` ring that fills as the rest elapses.
 - Expanded: the countdown large, the exercise and the load underneath.
 - At zero Dossier speaks the phrase ("Time's up. Next set." unless Settings has another), through whatever is
-  playing audio now, AirPods included. The audio session is up only during the rest, so the phrase can fire with
-  the phone locked, and it is released when the phrase finishes (`notifyOthersOnDeactivation`). Music is ducked
-  only while the phrase plays. The notification and the success haptic stay as the fallback. Settings has
+  playing audio now, AirPods included, but only while the app is open and on screen and the rest has just ended.
+  The audio session is up only for the phrase (`notifyOthersOnDeactivation` afterwards) and music is ducked only
+  while it plays. The app has no audio background mode and plays nothing to stay awake (App Review guideline
+  2.5.4): with the phone locked, the notification and the Live Activity are the cue. Settings has
   "Speak when rest ends" (on by default), the phrase, and Test. An empty phrase is put back to the default.
 - At zero the symbol is a bell. `staleDate` is the rest's end, so the bell can appear even if the app is asleep.
   If the process is still running, a local update (no push) opens the Island and plays the system sound and haptic,

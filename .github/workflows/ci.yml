@@ -1,0 +1,54 @@
+# Core tests on Linux and an unsigned simulator build of the app and its widget on macOS.
+# Cloud sessions cannot compile SwiftUI, so the macOS job is what catches type errors before a Mac install.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  core:
+    name: Core tests (Linux)
+    runs-on: ubuntu-latest
+    container: swift:6.1-noble
+    steps:
+      - uses: actions/checkout@v4
+      - name: swift test
+        working-directory: ios/DossierCore
+        run: swift test
+
+  app:
+    name: App build (iOS Simulator)
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - name: Xcode version
+        run: xcodebuild -version
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate project
+        working-directory: ios/DossierTap
+        run: xcodegen generate
+      - name: Build Debug
+        working-directory: ios/DossierTap
+        run: |
+          set -o pipefail
+          xcodebuild -scheme DossierTap -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO build | tail -n 200
+      - name: Build Release
+        working-directory: ios/DossierTap
+        run: |
+          set -o pipefail
+          xcodebuild -scheme DossierTap -configuration Release \
+            -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO build | tail -n 200
