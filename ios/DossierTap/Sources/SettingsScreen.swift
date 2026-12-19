@@ -66,6 +66,7 @@ struct SettingsScreen: View {
         let ordering = matches("training workout order exercises by completion finished first keep my order drag")
         let log = matches("workout data your log import export AI view")
         let backups = matches("workout data backups iCloud earlier versions restore")
+        let advanced = matches("training advanced lifter rpe effort 1rm one rep max estimated")
         if schedule {
             SettingsCard(title: "Workout setup") {
                 destination("Schedule", "calendar") { splitCard; scheduleCard; sportCard }
@@ -78,11 +79,13 @@ struct SettingsScreen: View {
         if live { liveCard }
         if timer { restCard }
         if progression { progressionCard }
+        if matches("training rep ranges reps progression every exercise") { repRangesCard }
+        if advanced { advancedCard }
         if log { logExportCard }
         if backups { backupCard }
         if matches("how dossier works tutorial") { tutorialRow }
         if matches("feedback shake reports") { feedbackCard }
-        if !(schedule || progression || live || timer || warmups || appearance || units || ordering || log || backups || matches("how dossier works tutorial") || matches("feedback shake reports")) {
+        if !(schedule || progression || advanced || matches("training rep ranges reps progression every exercise") || live || timer || warmups || appearance || units || ordering || log || backups || matches("how dossier works tutorial") || matches("feedback shake reports")) {
             Text("No matching settings").foregroundStyle(Theme.mid)
         }
     }
@@ -120,6 +123,8 @@ struct SettingsScreen: View {
                     } else {
                         tutorialRow
                         progressionCard
+                        repRangesCard
+                        advancedCard
                         unitsCard
                         orderCard
                         appearanceCard
@@ -221,6 +226,37 @@ extension SettingsScreen {
                        canDecrease: increment > model.step, canIncrease: increment < 50,
                        decrease: { setRule(.increment, model.scale.stored(max(model.step, increment - model.step))) },
                        increase: { setRule(.increment, model.scale.stored(min(50, increment + model.step))) })
+        }
+    }
+
+    /// Every exercise's rep range, on its own page.
+    fileprivate var repRangesCard: some View {
+        SettingsCard(title: "Rep ranges") {
+            destination("Rep ranges", "arrow.up.and.down.text.horizontal") { RepRangeList() }
+        }
+    }
+
+    /// Advanced lifter: off, nothing changes anywhere. On, RPE and 1RM each get their own switch.
+    fileprivate var advancedCard: some View {
+        SettingsCard(title: "Advanced lifter",
+                     explain: model.prefs.advanced
+                        ? "RPE adds a 6 to 10 row under the weight and reps, and shows on logged sets. 1RM shows the estimate for the set you're on and for every logged set."
+                        : "Adds RPE and 1RM to logging, History and Progress.") {
+            Toggle("Advanced", isOn: Binding(get: { model.prefs.advanced },
+                                             set: { on in withAnimation(Theme.snappy) { model.setAdvanced(on) } }))
+                .toggleStyle(.dossier)
+            if model.prefs.advanced {
+                Divider()
+                Toggle("RPE", isOn: Binding(get: { model.prefs.showRPE },
+                                            set: { on in withAnimation(Theme.snappy) { model.setShowRPE(on) } }))
+                    .toggleStyle(.dossier)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+                Divider()
+                Toggle("1RM", isOn: Binding(get: { model.prefs.showOneRM },
+                                            set: { on in withAnimation(Theme.snappy) { model.setShowOneRM(on) } }))
+                    .toggleStyle(.dossier)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+            }
         }
     }
 

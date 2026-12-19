@@ -105,6 +105,15 @@ struct DayEditor: View {
     private func scale(_ name: String) -> WeightScale { WeightScale(from: model.prefs.logUnit, to: unit(name)) }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var removed: (row: DraftExercise, index: Int)?
+    /// Reordering from the handle: the row held, where it would land, and how far the finger has moved.
+    @State private var lifted: UUID?
+    @State private var dropIndex = 0
+    @State private var dragStart: CGFloat = 0
+    @State private var dragTranslation: CGFloat = 0
+    @State private var rowFrames: [UUID: CGRect] = [:]
+    @State private var scrollProxy: ScrollViewProxy?
+    /// The plan row whose Remove is showing (one at a time).
+    @State private var swipeOpen: UUID?
     @State private var repRanges: [String: ClosedRange<Int>] = [:]
 
     private struct DraftExercise: Identifiable {
@@ -338,35 +347,90 @@ struct DayEditor: View {
 
     private var planList: some View {
         ScrollViewReader { proxy in
-            List {
-                planHeader
-                    .listRowInsets(EdgeInsets(top: 8, leading: Theme.margin, bottom: 14, trailing: Theme.margin))
-                    .listRowSeparator(.hidden)
-                    .listRowBackground(Theme.background)
-                if !resting {
-                    ForEach(exercises) { exercise in
-                        planRow(exercise)
-                            .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
-                            .listRowSeparator(.hidden)
-                            .listRowBackground(Theme.background)
-                            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                                Button(role: .destructive) { remove(exercise.id) } label: {
-                                    Label("Remove exercise", systemImage: "trash.fill").foregroundStyle(.white)
-                                }
-                                .tint(.red)
+            ScrollView {
+                VStack(spacing: 10) {
+                    planHeader
+                        .padding(.horizontal, Theme.margin - 16)
+                        .padding(.top, 8)
+                        .padding(.bottom, 4)
+                    if !resting {
+                        let ids = exercises.map(\.id)
+                        ForEach(exercises) { exercise in
+                            // Swipe left to remove; the row keeps its own buttons and fields.
+                            SwipeToDelete(id: exercise.id, open: $swipeOpen, deleteLabel: "Remove exercise",
+                                          onTap: nil, onDelete: { remove(exercise.id) }) {
+                                planRow(exercise, ids)
                             }
-                    }
-                    .onMove { offsets, destination in
-                        exercises.move(fromOffsets: offsets, toOffset: destination)
+                            .offset(y: dragOffset(exercise.id, ids))
+                            .zIndex(lifted == exercise.id ? 1 : 0)
+                            .scaleEffect(lifted == exercise.id ? 1.02 : 1)
+                            .shadow(color: .black.opacity(lifted == exercise.id ? 0.25 : 0), radius: 12, y: 4)
+                            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("planRows")) } action: {
+                                rowFrames[exercise.id] = $0
+                            }
+                            .id(exercise.id)
+                        }
                     }
                 }
+                .padding(.horizontal, 16)
+                .padding(.bottom, Theme.section)
+                .coordinateSpace(name: "planRows")
+                .animation(reduceMotion ? nil : Theme.snappy, value: exercises.map(\.id))
             }
-            .listStyle(.plain)
-            .scrollContentBackground(.hidden)
             .onChange(of: expanded) { _, id in
-                guard let id else { return }
+                guard let id, lifted == nil else { return }
                 withAnimation(reduceMotion ? nil : Theme.snappy) { proxy.scrollTo(id) }
             }
+            .onAppear { scrollProxy = proxy }
+        }
+        .sensoryFeedback(.impact(weight: .medium), trigger: lifted) { _, new in new != nil }
+        .sensoryFeedback(.selection, trigger: dropIndex)
+    }
+
+    // MARK: Reorder from the handle
+
+    /// Where the lifted row sits, and how far the others step aside to make room.
+    private func dragOffset(_ id: UUID, _ ids: [UUID]) -> CGFloat {
+        guard let lifted, let from = ids.firstIndex(of: lifted), let i = ids.firstIndex(of: id),
+              let height = rowFrames[lifted]?.height else { return 0 }
+        if lifted == id { return dragTranslation }
+        if i > from && i <= dropIndex { return -height - 10 }
+        if i < from && i >= dropIndex { return height + 10 }
+        return 0
+    }
+
+    /// The handle owns the touch from the moment it lands: no hold, and the card itself never starts a drag.
+    private func beginDrag(_ id: UUID, _ ids: [UUID], at y: CGFloat) {
+        guard lifted == nil, let from = ids.firstIndex(of: id) else { return }
+        focused = nil
+        swipeOpen = nil
+        withAnimation(reduceMotion ? nil : Theme.quick) { lifted = id }
+        dropIndex = from
+        dragStart = y
+        dragTranslation = 0
+    }
+
+    private func moveDrag(_ id: UUID, _ ids: [UUID], to y: CGFloat) {
+        guard lifted == id, let from = ids.firstIndex(of: id), let frame = rowFrames[id] else { return }
+        dragTranslation = y - dragStart
+        let mids = ids.map { Double(rowFrames[$0]?.midY ?? .infinity) }
+        guard mids.allSatisfy(\.isFinite) else { return }
+        let next = reorderDestination(mids: mids, from: from, current: dropIndex, center: Double(frame.midY + dragTranslation))
+        if next != dropIndex {
+            withAnimation(reduceMotion ? nil : Theme.snappy) { dropIndex = next }
+            scrollProxy?.scrollTo(ids[next])
+        }
+    }
+
+    private func endDrag(_ id: UUID, _ ids: [UUID], cancelled: Bool) {
+        guard lifted == id, let from = ids.firstIndex(of: id) else { return }
+        withAnimation(reduceMotion ? nil : Theme.snappy) {
+            if !cancelled && dropIndex != from {
+                let row = exercises.remove(at: from)
+                exercises.insert(row, at: min(dropIndex, exercises.count))
+            }
+            lifted = nil
+            dragTranslation = 0
         }
     }
 
@@ -603,14 +667,18 @@ struct DayEditor: View {
 
     // MARK: Exercises
 
-    private func planRow(_ exercise: DraftExercise) -> some View {
+    private func planRow(_ exercise: DraftExercise, _ ids: [UUID]) -> some View {
         let open = expanded == exercise.id
         let name = properName(exercise.name)
         return VStack(spacing: 0) {
             HStack(spacing: 4) {
-                // Keep the handle outside the disclosure button so List can lift the row.
+                // The handle drags at once (no hold); the card around it only scrolls and opens.
                 Image(systemName: "line.3.horizontal").font(.title3)
                     .frame(width: Theme.tap, height: Theme.tap).contentShape(Rectangle())
+                    .gesture(HoldToDrag(minimumDuration: 0, coordinateSpace: .named("planRows"),
+                                        began: { beginDrag(exercise.id, ids, at: $0.y) },
+                                        changed: { moveDrag(exercise.id, ids, to: $0.y) },
+                                        ended: { endDrag(exercise.id, ids, cancelled: $0) }))
                     .accessibilityElement()
                     .accessibilityLabel("Move \(name)")
                     .accessibilityAction(named: "Move up") {

@@ -20,6 +20,17 @@ struct HomeView: View {
     /// The Today control whose choices are popped out (the workout name, the place or the effort). One at a time.
     @State private var openControl: HomeControl?
     @State private var remembered = PreparationMemory()
+    /// The workout name list: the row under a held finger, the row whose actions are showing, the name being merged
+    /// or renamed, the last change (for Undo), and whether merged and hidden names are listed.
+    @State private var nameHighlight: Int?
+    @State private var nameSwipeOpen: String?
+    @State private var merging: DayChoice?
+    @State private var renaming: DayChoice?
+    @State private var renameText = ""
+    /// The name the rename card is for, kept while the card slides away.
+    @State private var renameShown: DayChoice?
+    @State private var undo: NameUndo?
+    @State private var showSetAside = false
     @Environment(AppRoute.self) private var route
     @Environment(\.horizontalSizeClass) private var hSize
     @Environment(\.verticalSizeClass) private var vSize
@@ -94,8 +105,11 @@ struct HomeView: View {
         }
         .onChange(of: plans.plans[model.todayDate]) { _, _ in model.restOverride = nil }
         .onChange(of: route.tab) { _, _ in openControl = nil }
-        .animation(Theme.spring, value: model.apartment)
+        .animation(Theme.spring, value: model.place)
         .cardCover(isPresented: Binding(get: { naming && !trainAnyway }, set: { naming = $0 })) { namePrompt }
+        .cardCover(isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
+            if let day = renaming ?? renameShown { renamePrompt(day) }
+        }
         .cardCover(isPresented: $namingSession) {
             PromptCard(title: "New workout", message: "This workout will be logged on \(newSessionDate).",
                        placeholder: "Abs, Arms, Cardio\u{2026}", text: $sessionName, actionTitle: "Start", action: {
@@ -136,18 +150,25 @@ struct HomeView: View {
 
     private func closeControls() {
         guard openControl != nil else { return }
-        withAnimation(Theme.snappy) { openControl = nil }
+        withAnimation(Theme.snappy) {
+            openControl = nil
+            merging = nil
+            nameSwipeOpen = nil
+            showSetAside = false
+        }
+        undo = nil
     }
 
-    /// Gym or Apartment: an icon, whose two choices pop out beneath it.
+    /// Gym, Apartment or Home: an icon, whose choices pop out beneath it.
     private var placeControl: some View {
         PopOutControl(name: "Place", options: [
-            PopOutOption(value: false, title: "Gym", symbol: "dumbbell"),
-            PopOutOption(value: true, title: "Apartment", symbol: "house")
-        ], selection: model.apartment, isOpen: openControl == .place, toggle: { toggle(.place) }) { apartment in
+            PopOutOption(value: Place.gym, title: "Gym", symbol: "dumbbell"),
+            PopOutOption(value: Place.apartment, title: "Apartment", symbol: "building.2"),
+            PopOutOption(value: Place.home, title: "Home", symbol: "house")
+        ], selection: model.place, isOpen: openControl == .place, toggle: { toggle(.place) }) { place in
             withAnimation(Theme.spring) {
                 openControl = nil
-                if apartment != model.apartment { model.setApartment(apartment) }
+                if place != model.place { model.setPlace(place) }
             }
         }
     }
@@ -266,6 +287,8 @@ struct HomeView: View {
             .scrollBounceBehavior(.always)
             .returnToTop(on: .today)
             .scrollIndicators(.hidden)
+            // Scrolling Today puts away whatever is popped out (the name list, place, effort).
+            .onScrollPhaseChange { _, phase in if phase.isScrolling { closeControls() } }
             .padding(.bottom, 10)
             .frame(maxWidth: 640)
             .padding(.horizontal, screen.margin)
@@ -316,30 +339,196 @@ struct HomeView: View {
 
     private func nameMenu(_ choice: DayChoice?) -> some View {
         let days = trainingChoices
+        // Every row, in order, for the hold-and-slide: index -> its action.
+        let rows: [NameMenuRow] = merging != nil
+            ? days.filter { $0.key != merging?.key }.map { .day($0) }
+            : days.map { .day($0) } + [.rest, .new]
+        let extras = (undo != nil ? 1 : 0) + (merging != nil ? 1 : 0)
+            + (merging == nil && hasSetAside ? 1 : 0)
         return ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                ForEach(days, id: \.key) { day in
-                    nameRow(day.name, symbol: day.key == choice?.key ? "checkmark" : nil) {
-                        withAnimation(Theme.snappy) {
-                            if trainAnyway { overrideKey = day.key } else { model.selectDay(day.key) }
-                        }
+                if let merging {
+                    HStack {
+                        Text("Merge \(merging.name) into\u{2026}").font(.subheadline.weight(.semibold)).lineLimit(1)
+                        Spacer(minLength: 8)
+                        Button("Cancel") { withAnimation(Theme.snappy) { self.merging = nil } }
+                            .font(.subheadline.weight(.semibold))
                     }
+                    .padding(.horizontal, 18)
+                    .frame(height: 48)
                 }
-                nameRow("Rest", symbol: "bed.double") { chooseName(nil) }
-                nameRow("New workout", symbol: "plus") { naming = true }
+                ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                    nameMenuRow(row, choice: choice, highlighted: nameHighlight == index)
+                }
+                if let undo {
+                    HStack(spacing: 8) {
+                        Text(undo.title).font(.subheadline).lineLimit(2)
+                        Spacer(minLength: 4)
+                        Button("Undo") { undoNameChange(undo) }.font(.subheadline.weight(.bold))
+                    }
+                    .padding(.horizontal, 18)
+                    .frame(minHeight: 48)
+                    .transition(.opacity)
+                }
+                if merging == nil && hasSetAside {
+                    nameRow(showSetAside ? "Hide merged and hidden" : "Merged and hidden",
+                            symbol: showSetAside ? "chevron.up" : "arrow.uturn.backward", closes: false) {
+                        withAnimation(Theme.snappy) { showSetAside.toggle() }
+                    }
+                    if showSetAside { setAsideRows }
+                }
             }
             .padding(.vertical, 6)
+            .coordinateSpace(name: "nameMenu")
+            // Hold, then slide over the names: each one lights up with a tick, and letting go picks it. A drag that
+            // starts moving at once still scrolls the list.
+            .gesture(HoldToDrag(coordinateSpace: .named("nameMenu"),
+                                began: { nameHighlight = rowIndex(at: $0.y, merging: merging != nil, count: rows.count) },
+                                changed: { nameHighlight = rowIndex(at: $0.y, merging: merging != nil, count: rows.count) },
+                                ended: { cancelled in
+                                    let picked = nameHighlight
+                                    nameHighlight = nil
+                                    guard !cancelled, let picked, rows.indices.contains(picked) else { return }
+                                    act(rows[picked], choice: choice)
+                                }))
         }
+        .scrollIndicators(.hidden)
         .scrollBounceBehavior(.basedOnSize)
-        .frame(width: 260, height: min(CGFloat(days.count + 2) * 48 + 12, 396))
+        .frame(width: 260, height: min(CGFloat(rows.count + extras + (showSetAside ? setAsideCount : 0)) * 48 + 12, 396))
         .background(raisedFill, in: Theme.squircle)
         .overlay(Theme.squircle.strokeBorder(Theme.text.opacity(0.14), lineWidth: 1))
         .clipShape(Theme.squircle)
+        .sensoryFeedback(.selection, trigger: nameHighlight) { _, new in new != nil }
+        .animation(Theme.snappy, value: undo?.title)
     }
 
-    private func nameRow(_ title: String, symbol: String?, action: @escaping () -> Void) -> some View {
-        Button {
+    /// The row under `y` in the menu's own space (6 pt padding, 48 pt rows, the merge header first when merging).
+    private func rowIndex(at y: CGFloat, merging: Bool, count: Int) -> Int? {
+        let i = Int(((y - 6) / 48).rounded(.down)) - (merging ? 1 : 0)
+        return (0..<count).contains(i) ? i : nil
+    }
+
+    private func act(_ row: NameMenuRow, choice: DayChoice?) {
+        switch row {
+        case let .day(day):
+            if let merging {
+                closeControls()
+                let from = merging
+                self.merging = nil
+                if let merge = model.mergeDayName(from.name, into: day.name) {
+                    withAnimation(Theme.snappy) { undo = .merge(merge) }
+                    // Keep the list up, so Undo is right there.
+                    withAnimation(Theme.spring) { openControl = .name }
+                }
+                return
+            }
             closeControls()
+            withAnimation(Theme.snappy) {
+                if trainAnyway { overrideKey = day.key } else { model.selectDay(day.key) }
+            }
+        case .rest:
+            closeControls()
+            chooseName(nil)
+        case .new:
+            closeControls()
+            naming = true
+        }
+    }
+
+    @ViewBuilder
+    private func nameMenuRow(_ row: NameMenuRow, choice: DayChoice?, highlighted: Bool) -> some View {
+        switch row {
+        case let .day(day) where merging == nil:
+            // Swipe left for Rename, Merge and Hide.
+            NameSwipeRow(id: day.key, open: $nameSwipeOpen, actions: [
+                .init(label: "Rename \(day.name)", symbol: "pencil", tint: Color(uiColor: .systemGray)) {
+                    renameText = day.name
+                    renameShown = day
+                    renaming = day
+                },
+                .init(label: "Merge \(day.name) into another", symbol: "arrow.triangle.merge", tint: .blue) {
+                    withAnimation(Theme.snappy) { merging = day; undo = nil }
+                },
+                .init(label: "Hide \(day.name)", symbol: "eye.slash", tint: .red) {
+                    withAnimation(Theme.snappy) {
+                        model.setDayHidden(day.key, true)
+                        undo = .hide(day.key, day.name)
+                    }
+                }
+            ]) {
+                nameRow(day.name, symbol: day.key == choice?.key ? "checkmark" : nil, highlighted: highlighted) {
+                    act(row, choice: choice)
+                }
+            }
+        case let .day(day):
+            nameRow(day.name, symbol: nil, highlighted: highlighted, closes: false) { act(row, choice: choice) }
+        case .rest:
+            nameRow("Rest", symbol: "bed.double", highlighted: highlighted) { act(row, choice: choice) }
+        case .new:
+            nameRow("New workout", symbol: "plus", highlighted: highlighted) { act(row, choice: choice) }
+        }
+    }
+
+    private func renamePrompt(_ day: DayChoice) -> some View {
+        PromptCard(title: "Rename \(day.name)", message: "Every \(day.name) workout in your log gets the new name.",
+                   placeholder: "Name", text: $renameText, actionTitle: "Rename", action: {
+            let new = renameText.trimmingCharacters(in: .whitespaces)
+            renaming = nil
+            guard !new.isEmpty, new != day.name else { return }
+            let isMerge = model.choices.contains { $0.key == normalizeDay(new).key }
+            withAnimation(Theme.snappy) {
+                if isMerge {
+                    if let merge = model.mergeDayName(day.name, into: new) { undo = .merge(merge) }
+                } else {
+                    model.renameDayName(day.name, to: new)
+                    undo = .rename(old: day.name, new: new)
+                }
+            }
+        }, cancel: { renaming = nil })
+        }
+
+    private var hasSetAside: Bool { !model.prefs.dayMerges.isEmpty || !model.prefs.hiddenDays.isEmpty }
+    private var setAsideCount: Int { model.prefs.dayMerges.count + model.prefs.hiddenDays.count }
+
+    /// Merges that can be undone and names that were hidden, newest first.
+    @ViewBuilder private var setAsideRows: some View {
+        ForEach(model.prefs.dayMerges.reversed()) { merge in
+            setAsideRow("\(merge.from) \u{2192} \(merge.into)", action: "Unmerge") {
+                withAnimation(Theme.snappy) { model.unmerge(merge) }
+            }
+        }
+        ForEach(model.prefs.hiddenDays.reversed(), id: \.self) { key in
+            setAsideRow("\(properName(key)) (hidden)", action: "Show") {
+                withAnimation(Theme.snappy) { model.setDayHidden(key, false) }
+            }
+        }
+    }
+
+    private func setAsideRow(_ title: String, action: String, perform: @escaping () -> Void) -> some View {
+        HStack(spacing: 8) {
+            Text(title).font(.subheadline).lineLimit(1)
+            Spacer(minLength: 4)
+            Button(action, action: perform).font(.subheadline.weight(.bold))
+        }
+        .padding(.horizontal, 18)
+        .frame(height: 48)
+        .transition(.opacity)
+    }
+
+    private func undoNameChange(_ change: NameUndo) {
+        withAnimation(Theme.snappy) {
+            switch change {
+            case let .merge(merge): model.unmerge(merge)
+            case let .hide(key, _): model.setDayHidden(key, false)
+            case let .rename(old, new): model.renameDayName(new, to: old)
+            }
+            undo = nil
+        }
+    }
+
+    private func nameRow(_ title: String, symbol: String?, highlighted: Bool = false, closes: Bool = true,
+                         action: @escaping () -> Void) -> some View {
+        Button {
             action()
         } label: {
             HStack(spacing: 12) {
@@ -350,6 +539,7 @@ struct HomeView: View {
             .foregroundStyle(Theme.text)
             .padding(.horizontal, 18)
             .frame(height: 48)
+            .background(highlighted ? Theme.text.opacity(0.14) : Color.clear)
             .contentShape(Rectangle())
         }
         .buttonStyle(.fluid)
@@ -907,6 +1097,33 @@ extension Effort {
 
 private enum HomeControl { case name, place, effort }
 
+/// A row of the workout name list.
+private enum NameMenuRow: Identifiable {
+    case day(DayChoice), rest, new
+    var id: String {
+        switch self {
+        case let .day(d): return "day-" + d.key
+        case .rest: return "rest"
+        case .new: return "new"
+        }
+    }
+}
+
+/// The last change to a workout name, for the list's Undo.
+private enum NameUndo {
+    case merge(DayMerge)
+    case hide(String, String)
+    case rename(old: String, new: String)
+
+    var title: String {
+        switch self {
+        case let .merge(m): return "Merged \(m.from) into \(m.into)"
+        case let .hide(_, name): return "Hid \(name)"
+        case let .rename(old, new): return "Renamed \(old) to \(new)"
+        }
+    }
+}
+
 /// The fill of something drawn over a tile (the name list, a popped-out choice): one step lighter than the tile.
 private let raisedFill = Color(uiColor: .tertiarySystemBackground)
 
@@ -1091,18 +1308,29 @@ private struct PlanTargets: View {
         return out
     }
 
+    /// The heaviest planned weight, when the sets don't all share one weight (a top set and back-offs). Nil for
+    /// straight sets, where every set is the top set and saying so would only add words.
+    private var topWeight: Double? {
+        let weights = Set(sets.compactMap { $0.weight?.value })
+        return weights.count > 1 ? weights.max() : nil
+    }
+
     var body: some View {
         let scale = model.scale(for: name)
         let unit = model.unit(name)
+        let top = topWeight
         VStack(alignment: .trailing, spacing: 6) {
             if sets.isEmpty {
                 Text("No sets yet").font(.subheadline)
             }
             ForEach(Array(runs.prefix(3).enumerated()), id: \.offset) { _, run in
                 let set = scale.set(run.set)
+                let isTop = top != nil && run.set.weight?.value == top
                 HStack(spacing: 8) {
                     // Each piece keeps its one-line size, so a long name squeezes the name, never the numbers.
-                    Text([run.count > 1 ? Format.setCount(run.count) : nil, Format.weight(set, units: unit) ?? "Bodyweight"]
+                    // The top set says so in place of the count, so the row gets no wider.
+                    Text([isTop ? (run.count > 1 ? "\(run.count) top sets" : "Top set") : run.count > 1 ? Format.setCount(run.count) : nil,
+                          Format.weight(set, units: unit) ?? "Bodyweight"]
                         .compactMap { $0 }.joined(separator: " · "))
                         .font(.subheadline.weight(.semibold))
                         .lineLimit(1)
@@ -1118,7 +1346,7 @@ private struct PlanTargets: View {
         .monospacedDigit()
         .fixedSize()
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(sets.map { "target " + Format.set(scale.set($0), units: unit) }.joined(separator: ", "))
+        .accessibilityLabel(sets.map { (top != nil && $0.weight?.value == top ? "top set " : "target ") + Format.set(scale.set($0), units: unit) }.joined(separator: ", "))
     }
 }
 

@@ -11,6 +11,8 @@ struct SetTable: View {
     var detail: String?
     let sets: [SetInput]
     let units: String
+    var rpes: [Double?] = []
+    var showsOneRM = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.group) {
@@ -29,7 +31,7 @@ struct SetTable: View {
                 .accessibilityLabel(headerLabel)
                 .accessibilityAddTraits(.isHeader)
             }
-            SetRows(sets: sets, units: units)
+            SetRows(sets: sets, units: units, rpes: rpes, showsOneRM: showsOneRM)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -46,7 +48,7 @@ struct SetTable: View {
         var parts: [String] = []
         if let day, !day.isEmpty { parts.append(day) }
         if tags.effort != .full { parts.append(tags.effort.title) }
-        if tags.apartment { parts.append("Apartment") }
+        if tags.place != .gym { parts.append(tags.place.title) }
         return parts.isEmpty ? nil : parts.joined(separator: " \u{00B7} ")
     }
 }
@@ -63,6 +65,10 @@ struct SetRows: View {
     var highlightCurrent = false
     /// The set that set a personal record in this session (see recordStars); nil for none. Planned sets pass nil.
     var recordIndex: Int? = nil
+    /// The RPE on each set (same order as `sets`), shown after its reps; empty for none. Pass it only with RPE on.
+    var rpes: [Double?] = []
+    /// Show each set's estimated 1RM after its weight (Advanced lifter, 1RM on).
+    var showsOneRM = false
 
     @ScaledMetric(relativeTo: .footnote) private var circle: CGFloat = 26
 
@@ -90,6 +96,7 @@ struct SetRows: View {
     }
 
     private func note(_ i: Int) -> String? { notes.indices.contains(i) ? notes[i] : nil }
+    private func rpe(_ i: Int) -> Double? { rpes.indices.contains(i) ? rpes[i] : nil }
 
     private func row(_ i: Int, _ set: SetInput, best: Int?) -> some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -109,6 +116,8 @@ struct SetRows: View {
         // One element per row: "Set 1, 290 lb for 4 reps, best set, note: paused".
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Set \(i + 1), \(Format.set(set, units: units))\(best == i ? ", personal record" : "")"
+            + (rpe(i).map { ", RPE \(RPE.label($0))" } ?? "")
+            + (showsOneRM ? AdvancedFormat.oneRM(set).map { ", estimated \($0)" } ?? "" : "")
             + (note(i).map { ", note: \($0)" } ?? ""))
     }
 
@@ -127,10 +136,28 @@ struct SetRows: View {
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
+            if showsOneRM, let oneRM = AdvancedFormat.oneRM(set) {
+                Text(oneRM)
+                    .font(.footnote.weight(.semibold))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .fixedSize()
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .overlay(Capsule().strokeBorder(Theme.text.opacity(0.35), lineWidth: 1))
+                    .padding(.leading, 8)
+            }
             Spacer(minLength: 8)
             Text(Self.reps(set))
                 .font(.body)
                 .monospacedDigit()
+            if !rpes.isEmpty {
+                // Its own column, so reps line up whether or not a set has an RPE.
+                Text(rpe(i).map(AdvancedFormat.rpe) ?? "")
+                    .font(.subheadline.weight(.semibold))
+                    .monospacedDigit()
+                    .frame(width: 40, alignment: .trailing)
+            }
             Group {
                 if best == i {
                     Image(systemName: "star.fill")

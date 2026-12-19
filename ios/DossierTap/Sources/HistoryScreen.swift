@@ -505,7 +505,8 @@ struct HistoryScreen: View {
                     SetRows(sets: exercise.sets.map(model.scale(for: exercise.name).set), units: model.unit(exercise.name), onTap: { index in
                         editing = PastEdit(entry: workout.entry, name: exercise.name,
                                            index: index, set: exercise.sets[index])
-                    }, recordIndex: model.recordIndex(entry: workout.entry, exercise.name))
+                    }, recordIndex: model.recordIndex(entry: workout.entry, exercise.name),
+                       rpes: model.prefs.rpeOn ? exercise.rpes : [], showsOneRM: model.prefs.oneRMOn)
                     .padding(.bottom, Theme.group)
                     .transition(.opacity.combined(with: .move(edge: .top)))
                 }

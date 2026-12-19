@@ -56,6 +56,8 @@ struct WorkoutView: View {
     @State private var repsDragStart = 8
     /// Which way the name last moved, so the slide comes from that side.
     @State private var pageForward = true
+    /// The rep range steppers are open under "Set N · to beat".
+    @State private var rangeOpen = false
     @Environment(AppRoute.self) private var route
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Namespace for the primary workout controls.
@@ -162,6 +164,7 @@ struct WorkoutView: View {
                         .id(name)
                 } else if model.current != nil {
                     tiles
+                    rpeRow
                     lastTime
                     bottomArea
                 }
@@ -198,6 +201,7 @@ struct WorkoutView: View {
                                 .id(name)
                         } else if model.current != nil {
                             tiles
+                            rpeRow
                             lastTime
                         }
                     }
@@ -340,7 +344,7 @@ struct WorkoutView: View {
     private var titleText: String {
         var parts = [model.today.day ?? "Workout"]
         if model.todayEffort != .full { parts.append(model.todayEffort.title) }
-        if model.apartment { parts.append("Apartment") }
+        if model.place != .gym { parts.append(model.place.title) }
         return parts.joined(separator: " \u{00B7} ")
     }
 
@@ -358,7 +362,9 @@ struct WorkoutView: View {
             SetEditSheet(index: edit.index, original: model.displaySet(edit.set), allowsBodyweight: model.bodyweightOK, displayUnit: model.liftUnit,
                          allowsMax: model.current.map(offersMax) ?? true,
                          note: model.currentExercise?.setNote(edit.index),
-                         onNote: { model.setSetNote(at: edit.index, $0) }) { set in
+                         onNote: { model.setSetNote(at: edit.index, $0) },
+                         rpe: model.currentExercise?.rpe(edit.index),
+                         onRPE: model.prefs.rpeOn ? { model.setSetRPE(at: edit.index, $0) } : nil) { set in
                 var revised = set
                 if let set {
                     revised?.weight = set.weight == model.displayWeight(edit.set.weight) ? edit.set.weight : model.logWeight(set.weight)
@@ -647,9 +653,45 @@ struct WorkoutView: View {
             } else {
                 comparison("Set \(number)", "First time")
             }
+            if !model.warmupMode, let name = model.current {
+                // The rep range, changed right here: tap to open its steppers under this row.
+                let range = model.repRange(name)
+                Button {
+                    withAnimation(reduceMotion ? nil : Theme.snappy) { rangeOpen.toggle() }
+                } label: {
+                    VStack(spacing: 3) {
+                        Text("Range").font(.subheadline.weight(.medium))
+                        Text("\(range.lowerBound)\u{2013}\(range.upperBound)")
+                            .font(.headline)
+                            .padding(.horizontal, 8)
+                            .padding(.bottom, 2)
+                            .overlay(alignment: .bottom) { Capsule().fill(Theme.text).frame(height: 1.5) }
+                            .contentTransition(.numericText())
+                    }
+                    .frame(maxWidth: .infinity)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.fluid)
+                .accessibilityLabel("Rep range, \(range.lowerBound) to \(range.upperBound) reps")
+                .accessibilityHint(rangeOpen ? "Hide" : "Change the rep range")
+            }
+            if model.prefs.oneRMOn && !model.warmupMode {
+                // The estimate for the set on the tiles, moving with every change to the weight or reps.
+                let set = model.displaySet(model.draft)
+                comparison(set.reps == 1 ? "1RM" : "Est. 1RM",
+                           model.needsWeight ? "\u{2014}" : shownOneRM(set).map { "\(jsNumber($0.rounded())) \(model.liftUnit)" } ?? "\u{2014}")
+                    .contentTransition(.numericText())
+                    .animation(reduceMotion ? nil : Theme.quick, value: model.draft)
+            }
         }
         .foregroundStyle(Theme.text)
         .monospacedDigit()
+        if rangeOpen, !model.warmupMode, let name = model.current {
+            RepRangeSteppers(name: name)
+                .padding(.horizontal, 16)
+                .background(Theme.tile, in: Theme.squircleSmall)
+                .transition(.opacity.combined(with: .move(edge: .top)))
+        }
     }
 
     private func comparison(_ label: String, _ value: String) -> some View {
@@ -672,6 +714,15 @@ struct WorkoutView: View {
     }
 
     // MARK: Numbers
+
+    /// Advanced lifter, RPE on: the RPE for the set about to be logged. Not in warm-up mode.
+    @ViewBuilder
+    private var rpeRow: some View {
+        if model.prefs.rpeOn && !model.warmupMode {
+            RPEStrip(selection: $model.draftRPE)
+                .transition(.opacity.combined(with: .move(edge: .top)))
+        }
+    }
 
     /// Both tiles at the height their contents need: no stretching to fill the screen.
     private var tiles: some View {
@@ -779,7 +830,8 @@ struct WorkoutView: View {
                 if !warmups.isEmpty || undoable { warmupRowsView(warmups) }
                 SetRows(sets: sets.map(model.displaySet), units: model.liftUnit, notes: exercise?.setNotes ?? [], onTap: { i in
                     cover = .edit(SetEdit(index: i, set: sets[i]))
-                }, highlightCurrent: true, recordIndex: model.recordIndex(entry: model.currentEntry, model.current ?? ""))
+                }, highlightCurrent: true, recordIndex: model.recordIndex(entry: model.currentEntry, model.current ?? ""),
+                        rpes: model.prefs.rpeOn ? exercise?.rpes ?? [] : [], showsOneRM: model.prefs.oneRMOn)
             }
             .padding(12)
             .foregroundStyle(Theme.text)
@@ -1339,6 +1391,9 @@ struct SetEditSheet: View {
     /// The set's note now, and where a changed note goes. No note field when `onNote` is nil.
     var note: String? = nil
     var onNote: ((String) -> Void)? = nil
+    /// The set's RPE now, and where a changed one goes. No RPE row when `onRPE` is nil (RPE off).
+    var rpe: Double? = nil
+    var onRPE: ((Double?) -> Void)? = nil
     /// The fixed set, or nil to delete it.
     let onSave: (SetInput?) -> Void
     @EnvironmentObject private var model: AppModel
@@ -1347,6 +1402,7 @@ struct SetEditSheet: View {
     @State private var reps = ""
     @State private var confirmingDelete = false
     @State private var noteText = ""
+    @State private var rpeValue: Double?
     /// Max (the whole stack) was tapped.
     @State private var useMax = false
     @FocusState private var field: Field?
@@ -1366,6 +1422,9 @@ struct SetEditSheet: View {
                                 onSubmit: save)
                         .focused($field, equals: .reps)
                 }
+            }
+            if onRPE != nil {
+                RPEStrip(selection: $rpeValue)
             }
             if onNote != nil {
                 TextField("Note for this set", text: $noteText, axis: .vertical)
@@ -1405,6 +1464,7 @@ struct SetEditSheet: View {
         }
         .onAppear {
             noteText = note ?? ""
+            rpeValue = rpe
             field = .weight
         }
     }
@@ -1438,6 +1498,7 @@ struct SetEditSheet: View {
             withAnimation(Theme.spring) { onSave(set) }
         }
         if let onNote, cleanNote(noteText) != cleanNote(note ?? "") { onNote(noteText) }
+        if let onRPE, rpeValue != rpe { onRPE(rpeValue) }
         dismiss()
     }
 }
@@ -1565,8 +1626,10 @@ private struct WorkoutOptionsSheet: View {
             Text("Normal uses your usual weights. Steady holds them. Light drops them.")
                 .font(.footnote)
                 .foregroundStyle(Theme.mid)
-            Toggle(isOn: Binding(get: { model.apartment }, set: { model.setApartment($0) })) {
-                labeled("Apartment gym", "A smaller room, with the exercises that fit in it")
+            VStack(alignment: .leading, spacing: 8) {
+                labeled("Where", "Each place keeps its own weights, so a home bar never sets your gym numbers")
+                ChoiceBar(options: Place.allCases.map { ($0.title, $0) },
+                          selection: Binding(get: { model.place }, set: { model.setPlace($0) }))
             }
             Toggle(isOn: Binding(get: { model.prefs.restTimer }, set: { on in
                 if on { RestNotifications.requestPermission() }

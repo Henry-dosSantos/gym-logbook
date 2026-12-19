@@ -113,7 +113,7 @@ private func progressPoints(_ sessions: [Session], _ dates: [Date], _ label: Dat
         let tags = tagsOf(s.entry)
         all.append((ProgressPoint(date: date, oneRm: best.oneRm, best: best.set, setsText: s.setsText,
                                   dayLabel: label.string(from: date), sets: setInputs(s.sets)),
-                    tags.effort == .full && !tags.apartment))
+                    tags.effort == .full && tags.place == .gym))
     }
     let plain = all.filter(\.plain)
     let chosen = (plain.isEmpty ? all : plain).map(\.point)

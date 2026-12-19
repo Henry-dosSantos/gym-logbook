@@ -943,6 +943,7 @@ struct ExerciseDetail: View {
                         TrendExplorer(name: name, units: units, series: displayedSeries, goal: displayedGoal,
                                       first: firstDate ?? points.first?.date, now: now,
                                       height: chartHeight(available), period: $period)
+                        if model.prefs.oneRMOn { oneRMSummary }
                         if screen.wide {
                             HStack(alignment: .top, spacing: Theme.section) {
                                 goalSection(fill: true)
@@ -1113,6 +1114,37 @@ struct ExerciseDetail: View {
         }
     }
 
+    // MARK: 1RM
+
+    /// Advanced lifter, 1RM on: the best estimated 1RM of all time and the heaviest single actually lifted.
+    @ViewBuilder
+    private var oneRMSummary: some View {
+        let series = displayedSeries
+        if let best = series.max(by: { $0.oneRm < $1.oneRm }) {
+            let single = series.flatMap { point in
+                point.sets.filter { $0.reps == 1 }.compactMap { set in set.weight?.value.map { (weight: $0, label: point.dayLabel) } }
+            }.max { $0.weight < $1.weight }
+            HStack(alignment: .top, spacing: Theme.group) {
+                oneRMTile("Best est. 1RM", "\(jsNumber(best.oneRm.rounded())) \(units)", best.dayLabel)
+                if let single {
+                    oneRMTile("Heaviest single", "\(jsNumber(single.weight)) \(units)", single.label)
+                }
+            }
+        }
+    }
+
+    private func oneRMTile(_ title: String, _ value: String, _ date: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.subheadline.weight(.semibold))
+            Text(value).font(.title2.bold()).fontDesign(.rounded).monospacedDigit()
+            Text(date).font(.footnote)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.tile, in: Theme.squircle)
+        .accessibilityElement(children: .combine)
+    }
+
     // MARK: Recent
 
     @ViewBuilder
@@ -1125,7 +1157,9 @@ struct ExerciseDetail: View {
                     if !session.sets.isEmpty {
                         SetTable(title: session.dayLabel,
                                  detail: SetTable.detail(day: session.day, tags: session.tags),
-                                 sets: session.sets.map(model.scale(for: key).set), units: units)
+                                 sets: session.sets.map(model.scale(for: key).set), units: units,
+                                 rpes: model.prefs.rpeOn ? model.rpes(entry: session.entryIndex, key) : [],
+                                 showsOneRM: model.prefs.oneRMOn)
                     }
                 }
                 .padding(20)

@@ -113,7 +113,7 @@ private func tagWords(_ tags: DayTags) -> [String] {
     case .light: words.append("Light")
     case .maintain: words.append("Maintain")
     }
-    if tags.apartment { words.append("Apartment") }
+    if tags.place != .gym { words.append(tags.place.title) }
     return words
 }
 
@@ -137,7 +137,8 @@ public func readableExport(_ doc: Doc, _ settings: Settings, _ now: Date, units:
     out += "How to read this: each workout lists its exercises in order, one set per entry as weight × reps. "
         + "\"BW\" is bodyweight. \"(pair)\" means dumbbells and the weight is per hand. \"max\" is the whole stack. "
         + "Tags after the day: Light (about 85% of normal weight, one fewer set), Maintain (same weights, one fewer "
-        + "set), Apartment (a small apartment gym with limited equipment).\n\n"
+        + "set), Apartment (a small apartment gym with limited equipment), Home (training at home, with its own bar and "
+        + "plates).\n\n"
 
     // Progress.
     var rows: [String] = []

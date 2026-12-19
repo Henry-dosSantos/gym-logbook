@@ -69,7 +69,7 @@ final class ExportTextTests: XCTestCase {
         XCTAssertEqual(lines[0], "# Training log")
         XCTAssertEqual(lines[2], "Exported Mon, Jan 5, 2026 · 3 workouts from Sat, Dec 20, 2025 to Fri, Jan 2, 2026 · weights in lb")
         XCTAssertTrue(lines[4].hasPrefix("How to read this: each workout lists its exercises in order, one set per entry as weight × reps."))
-        XCTAssertTrue(lines[4].contains("Apartment (a small apartment gym with limited equipment)."))
+        XCTAssertTrue(lines[4].contains("Apartment (a small apartment gym with limited equipment), Home (training at home"))
         XCTAssertTrue(readableExport(parseDoc(exportLog), s, now, units: "kg").contains("weights in kg"))
         XCTAssertFalse(text.contains("\u{2014}"), "no em dashes")
     }

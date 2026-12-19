@@ -138,14 +138,14 @@ extension AppModel {
         if isCardioDay(dayName) { return PlannedWorkout(date: day, dayName: dayName, exercises: []) }
         if let cachedPreview, cachedPreview.date == day, cachedPreview.dayName == dayName { return cachedPreview }
         let result = suggestedWorkout(doc, settings, dayName: dayName, on: day, now, effort: effort,
-                                      apartment: apartment, units: prefs.logUnit)
+                                      place: place, units: prefs.logUnit)
         cachedPreview = result
         return result
     }
 
     /// The sets an exercise added to a plan or a past day starts with: what the workout screen would offer.
     func suggestedSets(_ name: String) -> [SetInput] {
-        if let predicted = predictedSets(doc, settings, name, now, effort: effort, apartment: apartment,
+        if let predicted = predictedSets(doc, settings, name, now, effort: effort, place: place,
                                          units: prefs.logUnit) { return predicted }
         let n = targetSets(doc, settings, name, now)
         var sets: [SetInput] = []
