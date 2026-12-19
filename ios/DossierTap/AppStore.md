@@ -83,7 +83,7 @@ No account. No analytics. No network. Your log stays on your iPhone.
 
 workout,strength,weightlifting,training,sets,reps,1rm,progressive,overload,rest,timer,barbell,pr
 
-(97 characters. "gym", "log", "lifting" and "tracker" are in the name and subtitle, which Apple indexes separately.)
+(96 characters. "gym", "log", "lifting" and "tracker" are in the name and subtitle, which Apple indexes separately.)
 
 ## What's New
 
