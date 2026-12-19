@@ -28,17 +28,13 @@ jobs:
 
   app:
     name: App build (iOS Simulator)
-    runs-on: macos-26
+    # The Live Activity uses iOS 27 SDK API behind @available, so this needs Xcode 27 (the macos-26 image stops
+    # at Xcode 26.x).
+    runs-on: xcode-27
     steps:
       - uses: actions/checkout@v4
-      # The Live Activity uses iOS 27 SDK API behind @available, so the build needs the newest Xcode on the image,
-      # not the image's default.
-      - name: Select the newest Xcode
-        run: |
-          ls -d /Applications/Xcode*.app
-          newest=$(ls -d /Applications/Xcode_*.app | grep -vi beta | sort -V | tail -n 1)
-          sudo xcode-select -s "$newest"
-          xcodebuild -version
+      - name: Xcode version
+        run: xcodebuild -version
       - name: Install XcodeGen
         run: brew install xcodegen
       - name: Generate project
