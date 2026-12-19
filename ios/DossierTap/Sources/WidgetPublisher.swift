@@ -20,7 +20,11 @@ final class WidgetPublisher {
                 guard let self, let model else { return }
                 self.publish(model)
             }
-        publish(model)
+        // The first snapshot (built from the whole log, then a file write) waits for the launch intro to finish.
+        LaunchGate.afterIntro { [weak self, weak model] in
+            guard let self, let model else { return }
+            self.publish(model)
+        }
     }
 
     func publish(_ model: AppModel) {
