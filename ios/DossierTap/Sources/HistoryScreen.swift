@@ -21,6 +21,8 @@ struct HistoryScreen: View {
     @State private var editing: PastEdit?
     @State private var editor: DayEditorTarget?
     @State private var planTarget: PlanTarget?
+    /// The upcoming day whose workout-name list is open under its title.
+    @State private var switchingName: DayDate?
     /// Compute only through the displayed month, including trailing days in week view.
     @State private var suggestions: [DayDate: String] = [:]
     @State private var expandedExercise: String?
@@ -603,12 +605,19 @@ struct HistoryScreen: View {
         let workout = saved ?? name.flatMap { rest ? nil : model.suggestedPlan($0, on: day) }
         return VStack(alignment: .leading, spacing: 0) {
             if let name {
-                Button { planTarget = PlanTarget(date: day) } label: {
+                // The name switches the workout; the exercises below and Edit plan open the editor.
+                Button {
+                    withAnimation(Theme.spring) { switchingName = switchingName == day ? nil : day }
+                } label: {
                     title(rest ? "Rest day" : name, status: saved == nil ? "Suggested" : "Planned")
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityHint("Edit this plan")
+                .accessibilityHint("Shows the other workouts")
+                if switchingName == day {
+                    nameSwitcher(day, current: rest ? restDayName : name)
+                        .transition(.scale(scale: 0.9, anchor: .top).combined(with: .opacity))
+                }
                 if let workout, !rest {
                     ForEach(Array(workout.exercises.enumerated()), id: \.offset) { _, exercise in
                         // Tap an exercise to edit it directly: the editor opens with it expanded.
@@ -626,6 +635,46 @@ struct HistoryScreen: View {
             Button(saved == nil ? "Plan day" : "Edit plan") { planTarget = PlanTarget(date: day) }
                 .buttonStyle(.glassSquircle)
                 .padding(.top, Theme.group)
+        }
+    }
+
+    /// The workouts this day can be, one tap each. Picking one plans it with that workout's suggested exercises.
+    private func nameSwitcher(_ day: DayDate, current: String) -> some View {
+        var names = model.choices.map(\.name).filter { !isRestDay($0) }
+        if !names.contains(where: { isCardioDay($0) }) { names.append("Cardio") }
+        names.append(restDayName)
+        return VStack(spacing: 0) {
+            ForEach(names, id: \.self) { name in
+                let on = normalizeDay(name).key == normalizeDay(current).key
+                Button { switchPlan(day, to: name, from: current) } label: {
+                    HStack(spacing: 8) {
+                        Text(isRestDay(name) ? "Rest" : name).font(.body.weight(.semibold)).lineLimit(1)
+                        Spacer(minLength: 8)
+                        if on { Image(systemName: "checkmark").font(.subheadline.weight(.semibold)) }
+                        else if isRestDay(name) { Image(systemName: "bed.double").font(.subheadline.weight(.semibold)) }
+                    }
+                    .padding(.horizontal, 18)
+                    .frame(height: 48)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.fluid)
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+        .padding(.vertical, 6)
+        .background(Color(uiColor: .tertiarySystemBackground), in: Theme.squircle)
+        .overlay(Theme.squircle.strokeBorder(Theme.text.opacity(0.14), lineWidth: 1))
+        .padding(.bottom, Theme.group)
+        .sensoryFeedback(.selection, trigger: plans.plan(on: day)?.dayName)
+    }
+
+    private func switchPlan(_ day: DayDate, to name: String, from current: String) {
+        withAnimation(Theme.spring) {
+            switchingName = nil
+            guard normalizeDay(name).key != normalizeDay(current).key || plans.plan(on: day) == nil else { return }
+            let plan = isRestDay(name) ? PlannedWorkout(date: day, dayName: restDayName, exercises: [])
+                : model.suggestedPlan(name, on: day)
+            do { try model.savePlan(plan) } catch { StorageProblem.saveFailed("plans", error) }
         }
     }
 

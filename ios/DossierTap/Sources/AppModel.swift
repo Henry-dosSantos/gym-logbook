@@ -225,7 +225,7 @@ struct PlanItem: Identifiable {
 @MainActor
 final class AppModel: ObservableObject {
     @Published private(set) var text: String
-    @Published private(set) var settings: Settings { didSet { progressCache = nil; historyCache = nil; chartCache.removeAll() } }
+    @Published private(set) var settings: Settings { didSet { progressCache = nil; historyCache = nil; chartCache.removeAll(); entryCache = nil } }
     @Published private(set) var prefs: Prefs
     @Published private(set) var saveError: String?
     /// Set when the log file is there but did not load. While it is set nothing is written to the log, so the
@@ -301,7 +301,7 @@ final class AppModel: ObservableObject {
     /// The set the buttons were prefilled with, to compare with what was logged.
     private var suggested: SetInput?
 
-    private(set) var doc: Doc { didSet { progressCache = nil; historyCache = nil; chartCache.removeAll() } }
+    private(set) var doc: Doc { didSet { progressCache = nil; historyCache = nil; chartCache.removeAll(); entryCache = nil } }
 
     // A query, filter change or tab swipe should never rescan all sessions.
     private var progressCache: (day: DayDate, items: [ExerciseProgress])?
@@ -444,6 +444,28 @@ final class AppModel: ObservableObject {
         _ = history
         return historyCache?.byDate ?? [:]
     }
+
+    /// Every entry's date as Progress's chart dates it (`entryDates`), and each workout by its entry index.
+    /// History's calendar works out years its own way (`workoutDays`), and the two disagree after an entry
+    /// written out of date order, so a chart point looked up by History's date often found no workout.
+    private var entryCache: (day: DayDate, dates: [Date], byEntry: [Int: WorkoutDay])?
+    private var entryLookup: (dates: [Date], byEntry: [Int: WorkoutDay]) {
+        let day = todayDate
+        if let hit = entryCache, hit.day == day { return (hit.dates, hit.byEntry) }
+        let dates = entryDates(doc, now)
+        let byEntry = Dictionary(history.map { ($0.entry, $0) }, uniquingKeysWith: { a, _ in a })
+        entryCache = (day, dates, byEntry)
+        return (dates, byEntry)
+    }
+
+    /// The entries a chart point's date belongs to, oldest first.
+    func entries(on date: Date) -> [Int] {
+        let dates = entryLookup.dates
+        return dates.indices.filter { Calendar.current.isDate(dates[$0], inSameDayAs: date) }
+    }
+
+    /// The workout written in entry `index`, if it has one.
+    func workout(entry index: Int) -> WorkoutDay? { entryLookup.byEntry[index] }
 
     var cachedWeek: (date: DayDate, days: [WeekDay])?
     var cachedPreview: PlannedWorkout?
