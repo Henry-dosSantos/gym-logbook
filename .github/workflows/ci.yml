@@ -28,7 +28,9 @@ jobs:
 
   app:
     name: App build (iOS Simulator)
-    runs-on: macos-26
+    # The Live Activity uses iOS 27 SDK API behind @available, so this needs Xcode 27 (the macos-26 image stops
+    # at Xcode 26.x).
+    runs-on: xcode-27
     steps:
       - uses: actions/checkout@v4
       - name: Xcode version
@@ -41,14 +43,26 @@ jobs:
       - name: Build Debug
         working-directory: ios/DossierTap
         run: |
-          set -o pipefail
+          # The full log is long: on failure print the compiler errors first, then the end of the log.
           xcodebuild -scheme DossierTap -configuration Debug \
             -destination 'generic/platform=iOS Simulator' \
-            CODE_SIGNING_ALLOWED=NO build | tail -n 200
+            CODE_SIGNING_ALLOWED=NO build > build-Debug.log 2>&1 || {
+              grep -E "error:|error :" build-Debug.log | sort -u | head -n 150
+              tail -n 60 build-Debug.log
+              exit 1
+            }
+          grep -E "warning:" build-Debug.log | sort -u | head -n 100 || true
+          tail -n 3 build-Debug.log
       - name: Build Release
         working-directory: ios/DossierTap
         run: |
-          set -o pipefail
+          # The full log is long: on failure print the compiler errors first, then the end of the log.
           xcodebuild -scheme DossierTap -configuration Release \
             -destination 'generic/platform=iOS Simulator' \
-            CODE_SIGNING_ALLOWED=NO build | tail -n 200
+            CODE_SIGNING_ALLOWED=NO build > build-Release.log 2>&1 || {
+              grep -E "error:|error :" build-Release.log | sort -u | head -n 150
+              tail -n 60 build-Release.log
+              exit 1
+            }
+          grep -E "warning:" build-Release.log | sort -u | head -n 100 || true
+          tail -n 3 build-Release.log
