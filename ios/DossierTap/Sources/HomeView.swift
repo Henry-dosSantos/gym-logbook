@@ -21,6 +21,12 @@ struct HomeView: View {
     /// The workout name list: the row under a held finger, the row whose actions are showing, the name being merged
     /// or renamed, the last change (for Undo), and whether merged and hidden names are listed.
     @State private var nameHighlight: Int?
+    /// The name list's frame on screen and how far it is scrolled, so a finger sliding down from the name can tell
+    /// which row it is over.
+    @State private var nameMenuFrame: CGRect = .zero
+    @State private var nameMenuScroll: CGFloat = 0
+    /// The current touch on the name pulled the list open by sliding down.
+    @State private var nameDragOpened = false
     @State private var nameSwipeOpen: String?
     @State private var merging: DayChoice?
     @State private var renaming: DayChoice?
@@ -170,11 +176,14 @@ struct HomeView: View {
 
     /// The workout name with the place and effort icons at the top right. Whatever is popped out draws over the
     /// rows below, and a tap anywhere else puts it away.
-    private func header(_ choice: DayChoice?, tight: Bool) -> some View {
+    private func header(_ choice: DayChoice?, tight: Bool, resting: Bool = false) -> some View {
         HStack(alignment: .center, spacing: 8) {
-            workoutPicker(choice, tight: tight)
-            placeControl
-            effortControl
+            workoutPicker(choice, tight: tight, title: resting ? "Rest day" : nil)
+            // A rest day has no place or effort.
+            if !resting {
+                placeControl
+                effortControl
+            }
         }
         .background {
             if openControl != nil {
@@ -246,16 +255,8 @@ struct HomeView: View {
         return GeometryReader { available in
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    if resting {
-                        // Only the title owns the swipe; the space beside it pages between tabs.
-                        workoutName("Rest day", tight: tight)
-                            .contentShape(Rectangle())
-                            .gesture(nameSwipe(nil))
-                            .reservesHorizontalDrag()
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    } else {
-                        header(choice, tight: tight)
-                    }
+                    // A rest day's title opens the same list as a workout's, so any workout is one tap (or slide) away.
+                    header(resting ? nil : choice, tight: tight, resting: resting)
                     trainingNote
                     Spacer(minLength: 16)
                     planCard(plan, upcoming: resting, tight: tight)
@@ -295,14 +296,15 @@ struct HomeView: View {
             .accessibilityAddTraits(.isHeader)
     }
 
-    /// The workout name. A tap drops the app's own list of workouts from it; a swipe on it steps through them.
-    private func workoutPicker(_ choice: DayChoice?, tight: Bool) -> some View {
-        Button { toggle(.name) } label: {
-            workoutName(choice?.name ?? "Workout", tight: tight)
-        }
-        .buttonStyle(.plain)
+    /// The workout name. A tap drops the app's own list of workouts from it; pressing and sliding down opens it
+    /// too and lights each name under the finger with a tick, and letting go picks it. A sideways swipe steps
+    /// through the names.
+    private func workoutPicker(_ choice: DayChoice?, tight: Bool, title: String? = nil) -> some View {
+        workoutName(title ?? choice?.name ?? "Workout", tight: tight)
         .contentShape(Rectangle())
-        .simultaneousGesture(nameSwipe(choice))
+        .gesture(nameDrag(choice))
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { toggle(.name) }
         // Reserve the visible name only, then fill the row: a swipe beside it pages tabs.
         .reservesHorizontalDrag()
         .overlay(alignment: .bottomLeading) {
@@ -317,15 +319,64 @@ struct HomeView: View {
             .alignmentGuide(.bottom) { $0[.top] - 4 }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityLabel("Change workout, \(choice?.name ?? "New workout")")
+        .accessibilityLabel("Change workout, \(title ?? choice?.name ?? "New workout")")
+    }
+
+    /// Every row of the name list, in order: index -> its action.
+    private var nameRows: [NameMenuRow] {
+        let days = trainingChoices
+        return merging != nil
+            ? days.filter { $0.key != merging?.key }.map { .day($0) }
+            : days.map { .day($0) } + [.rest, .new]
+    }
+
+    /// The list row under a point on screen, if the list is open and the point is on it.
+    private func nameRow(atGlobal point: CGPoint) -> Int? {
+        guard openControl == .name, nameMenuFrame.contains(point) else { return nil }
+        return rowIndex(at: point.y - nameMenuFrame.minY + nameMenuScroll, merging: merging != nil, count: nameRows.count)
+    }
+
+    /// One gesture for the name: tap opens or closes the list, a slide down opens it and picks on release, a
+    /// sideways swipe steps through the names.
+    private func nameDrag(_ choice: DayChoice?) -> some Gesture {
+        DragGesture(minimumDistance: 0, coordinateSpace: .global)
+            .onChanged { value in
+                let d = value.translation
+                if !nameDragOpened, d.height > 12, d.height > abs(d.width) {
+                    nameDragOpened = true
+                    if openControl != .name { toggle(.name) }
+                }
+                if nameDragOpened || openControl == .name {
+                    let row = nameRow(atGlobal: value.location)
+                    if row != nameHighlight { nameHighlight = row }
+                }
+            }
+            .onEnded { value in
+                let opened = nameDragOpened
+                nameDragOpened = false
+                let picked = nameHighlight
+                nameHighlight = nil
+                let rows = nameRows
+                if let picked, rows.indices.contains(picked) {
+                    act(rows[picked], choice: choice)
+                    return
+                }
+                let d = value.translation
+                if abs(d.width) > 38, abs(d.width) > 1.4 * abs(d.height) {
+                    guard !PageGesture.ownsRecentTouch else { return }
+                    let options: [String?] = trainingChoices.map { $0.key } + [nil]
+                    let index = options.firstIndex(of: choice?.key) ?? options.count - 1
+                    chooseName(options[(index + (d.width < 0 ? 1 : -1) + options.count) % options.count])
+                    return
+                }
+                // A tap. A slide that opened the list and let go off it leaves the list open.
+                if !opened, hypot(d.width, d.height) < 12 { toggle(.name) }
+            }
     }
 
     private func nameMenu(_ choice: DayChoice?) -> some View {
-        let days = trainingChoices
         // Every row, in order, for the hold-and-slide: index -> its action.
-        let rows: [NameMenuRow] = merging != nil
-            ? days.filter { $0.key != merging?.key }.map { .day($0) }
-            : days.map { .day($0) } + [.rest, .new]
+        let rows = nameRows
         let extras = (undo != nil ? 1 : 0) + (merging != nil ? 1 : 0)
             + (merging == nil && hasSetAside ? 1 : 0)
         return ScrollView {
@@ -383,10 +434,14 @@ struct HomeView: View {
         }
         .scrollIndicators(.hidden)
         .scrollBounceBehavior(.basedOnSize)
+        .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, y in
+            nameMenuScroll = y
+        }
         .frame(width: 260, height: min(CGFloat(rows.count + extras + (showSetAside ? setAsideCount : 0)) * 48 + 12, 396))
         .background(raisedFill, in: Theme.squircle)
         .overlay(Theme.squircle.strokeBorder(Theme.text.opacity(0.14), lineWidth: 1))
         .clipShape(Theme.squircle)
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { nameMenuFrame = $0 }
         .sensoryFeedback(.selection, trigger: nameHighlight) { _, new in new != nil }
         .animation(Theme.snappy, value: undo?.title)
     }
@@ -412,9 +467,8 @@ struct HomeView: View {
                 return
             }
             closeControls()
-            withAnimation(Theme.snappy) {
-                if trainAnyway { overrideKey = day.key } else { model.selectDay(day.key) }
-            }
+            // Through chooseName so a rest day switches back to training.
+            chooseName(day.key)
         case .rest:
             closeControls()
             chooseName(nil)
@@ -537,16 +591,6 @@ struct HomeView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.fluid)
-    }
-
-    private func nameSwipe(_ choice: DayChoice?) -> some Gesture {
-        DragGesture(minimumDistance: 18).onEnded { value in
-            let d = value.translation
-            guard !PageGesture.ownsRecentTouch, abs(d.width) > 38, abs(d.width) > 1.4 * abs(d.height) else { return }
-            let options: [String?] = trainingChoices.map { $0.key } + [nil]
-            let index = options.firstIndex(of: choice?.key) ?? 0
-            chooseName(options[(index + (d.width < 0 ? 1 : -1) + options.count) % options.count])
-        }
     }
 
     private func chooseName(_ key: String?) {
