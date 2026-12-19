@@ -372,8 +372,8 @@ struct HomeView: View {
                             .buttonStyle(.glassCapsule)
                     }
                     .padding(.leading, 18)
-                    .padding(.trailing, 8)
-                    .frame(minHeight: 56)
+                    .padding(.trailing, 4)
+                    .frame(height: 48)
                     .transition(.opacity)
                 }
                 if merging == nil && hasSetAside {
@@ -512,11 +512,16 @@ struct HomeView: View {
 
     private func setAsideRow(_ title: String, action: String, perform: @escaping () -> Void) -> some View {
         HStack(spacing: 8) {
-            Text(title).font(.subheadline).lineLimit(1)
-            Spacer(minLength: 4)
-            Button(action, action: perform).font(.subheadline.weight(.bold))
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button(action, action: perform)
+                .buttonStyle(.glassCapsule)
         }
-        .padding(.horizontal, 18)
+        .padding(.leading, 18)
+        .padding(.trailing, 4)
         .frame(height: 48)
         .transition(.opacity)
     }
