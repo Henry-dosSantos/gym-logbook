@@ -509,6 +509,21 @@ Cardio
 - activity is one of walk, jog, row, cycling, stairClimber, elliptical, other. place is indoor or outdoor (a treadmill or bike machine is indoor; a walk around the neighborhood is outdoor). minutes is required. Add only what the log says: speed with speedUnit (mph or km/h), incline in percent, distance with distanceUnit (mi or km), resistance, cadence.
 - A session with only cardio is named Cardio. Anything that is not a bout, such as a sauna, goes to the note.
 
+How to work. Do all four steps before you answer, in your own thinking if you have it. Your reply is only the final log from step 4.
+Step 1, read. Read the whole log first. Make two lists: every workout name and every exercise name, with how many times each appears. Merge spellings of the same thing into one (RDLS, Rdls and RDL's become RDLs; legs and Leg day become Legs). Note whether the log uses lb or kg, and the year, so a date like 3/4 gets the right year.
+Step 2, convert. Write the log in the format above, using only the names from your lists. Put sessions in date order, oldest first.
+Step 3, lint. Check every line of your draft against this list and write down each line that fails:
+- Each date line is month/day/year and nothing else (apart from #2 or #3). Dates never go backwards. No two sessions share a date unless the later one has #2.
+- The line after each date is a workout name of one to three words from your list. It holds no feelings, sleep, people, times or places other than the (light) and (home) tags.
+- Every exercise line is Name-weight-reps/ with a dash after the name and a slash after every set. The name never ends in a number. No set has more than one weight and one reps value. Weights are numbers, Ns, max, or left out for bodyweight; reps are whole numbers or failure.
+- No exercise is named after a workout day (Legs, Push, Pull) and no workout is named after an exercise.
+- Every exercise name is spelled the same as in your list.
+- Count the sets of each exercise in the original and in your draft. They must match, except warm-ups, which are on their own (warm-up) line.
+- Every remark from the original is in your draft once: in a Note line, or in parentheses after a name or a set. Nothing was dropped and nothing was made up. Note lines hold no - / or :.
+- Each cardio line is {cardio} followed by valid JSON with an activity from the list and minutes.
+- Nothing else is in the draft apart from Superset: lines: no headings, no commentary, no code fence, no blank line inside a session.
+Step 4, fix. Fix every failing line, then run step 3 again on the lines you changed. Repeat until nothing fails. Then reply with the finished log only.
+
 Example. This log:
 \(aiImportExampleInput)
 
