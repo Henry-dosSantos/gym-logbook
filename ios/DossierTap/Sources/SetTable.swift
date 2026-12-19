@@ -115,10 +115,17 @@ struct SetRows: View {
         .padding(.horizontal, -8)
         // One element per row: "Set 1, 290 lb for 4 reps, best set, note: paused".
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Set \(i + 1), \(Format.set(set, units: units))\(best == i ? ", personal record" : "")"
-            + (rpe(i).map { ", RPE \(RPE.label($0))" } ?? "")
-            + (showsOneRM ? AdvancedFormat.oneRM(set).map { ", estimated \($0)" } ?? "" : "")
-            + (note(i).map { ", note: \($0)" } ?? ""))
+        .accessibilityLabel(spoken(i, set, best: best))
+    }
+
+    /// "Set 1, 290 lb for 4 reps, personal record, RPE 8, estimated 1RM 318, note: paused".
+    private func spoken(_ i: Int, _ set: SetInput, best: Int?) -> String {
+        var parts = ["Set \(i + 1)", Format.set(set, units: units)]
+        if best == i { parts.append("personal record") }
+        if let rpe = rpe(i) { parts.append("RPE " + RPE.label(rpe)) }
+        if showsOneRM, let oneRM = AdvancedFormat.oneRM(set) { parts.append("estimated " + oneRM) }
+        if let note = note(i) { parts.append("note: " + note) }
+        return parts.joined(separator: ", ")
     }
 
     private func line(_ i: Int, _ set: SetInput, best: Int?) -> some View {
