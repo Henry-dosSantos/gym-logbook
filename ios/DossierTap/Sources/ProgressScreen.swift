@@ -1559,6 +1559,8 @@ private struct TrendExplorer: View {
     @State private var pinchFraction = 0.5
     /// This touch pinched, so lifting the last finger neither leaves a point nor zooms on a hold.
     @State private var pinched = false
+    /// What each zoom in (hold or pinch) came from, so the zoom-out button steps back one level per tap.
+    @State private var zoomTrail: [ZoomWindow?] = []
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var target: Date? { goal.flatMap { $0.date > now ? $0.date : nil } }
@@ -1619,7 +1621,7 @@ private struct TrendExplorer: View {
                             .transition(.opacity.combined(with: .scale(scale: 0.8)))
                     }
                     if zoom != nil {
-                        Button { zoomOut() } label: {
+                        Button { stepOut() } label: {
                             Image(systemName: "minus.magnifyingglass").font(.body.weight(.semibold))
                         }
                         .buttonStyle(GlassCapsuleStyle(height: 36))
@@ -1666,6 +1668,7 @@ private struct TrendExplorer: View {
                                             endHold()
                                             pinched = true
                                             pinchBase = start...end
+                                            zoomTrail.append(zoom)
                                             pinchFraction = fraction(value.startLocation.x)
                                         }
                                         pinch(value.magnification, bounds: periodStart...periodEnd)
@@ -1704,6 +1707,7 @@ private struct TrendExplorer: View {
         .onDisappear {
             pinned = nil
             zoom = nil
+            zoomTrail.removeAll()
             endHold()
         }
         .onChange(of: focusDate, initial: true) { _, date in focus = date }
@@ -1754,6 +1758,7 @@ private struct TrendExplorer: View {
             end = bounds.upperBound
             start = max(bounds.lowerBound, end.addingTimeInterval(-newSpan))
         }
+        zoomTrail.append(zoom)
         withAnimation(reduceMotion ? nil : .smooth(duration: 0.5)) { zoom = ZoomWindow(start: start, end: end) }
         zoomTick += 1
     }
@@ -1788,7 +1793,21 @@ private struct TrendExplorer: View {
         zoomTick += 1
     }
 
+    /// One tap on zoom out: back to the stretch shown before the last zoom in, so 1 to 3 taps reach the whole
+    /// period. Levels no wider than what is shown now (a pinch that already went back out) are skipped.
+    private func stepOut() {
+        let shown = zoom.map { $0.end.timeIntervalSince($0.start) } ?? .infinity
+        var target: ZoomWindow?? = nil
+        while let last = zoomTrail.popLast() {
+            let span = last.map { $0.end.timeIntervalSince($0.start) } ?? .infinity
+            if span > shown * 1.05 { target = .some(last); break }
+        }
+        withAnimation(reduceMotion ? nil : .smooth(duration: 0.45)) { zoom = target ?? nil }
+        zoomTick += 1
+    }
+
     private func zoomOut() {
+        zoomTrail.removeAll()
         guard zoom != nil else { return }
         withAnimation(reduceMotion ? nil : .smooth(duration: 0.45)) { zoom = nil }
     }
