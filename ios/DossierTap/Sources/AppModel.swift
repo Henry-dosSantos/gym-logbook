@@ -123,6 +123,10 @@ struct Prefs: Codable, Equatable {
     /// its name. Belongs to the session in `activityDate`.
     var lastActivity: [String: Double] = [:]
     var activityDate: String = ""
+    /// When this session's Start was tapped (seconds since 1970), for Home's Time tile. The log has no clock
+    /// times. Belongs to the session in `sessionStartDate`.
+    var sessionStart: Double?
+    var sessionStartDate: String = ""
     var selectedLift: String?
     /// Shake the phone to capture the screen and write a report. On unless turned off.
     var shakeToReport = true
@@ -188,6 +192,8 @@ struct Prefs: Codable, Equatable {
         pinnedKeys = try c.decodeIfPresent([String].self, forKey: .pinnedKeys) ?? []
         lastActivity = try c.decodeIfPresent([String: Double].self, forKey: .lastActivity) ?? [:]
         activityDate = try c.decodeIfPresent(String.self, forKey: .activityDate) ?? ""
+        sessionStart = try c.decodeIfPresent(Double.self, forKey: .sessionStart)
+        sessionStartDate = try c.decodeIfPresent(String.self, forKey: .sessionStartDate) ?? ""
         shakeToReport = try c.decodeIfPresent(Bool.self, forKey: .shakeToReport) ?? true
         schedule = try c.decodeIfPresent(Schedule.self, forKey: .schedule)
         organization = (try? c.decode(ProgressOrganization.self, forKey: .organization)) ?? ProgressOrganization()
@@ -203,7 +209,7 @@ struct Prefs: Codable, Equatable {
         case workoutOrder, workoutOrderDate, warmupSeconds, powerlifter, automaticOrder, completedKeys, selectedLift, shakeToReport, schedule, seenDayHint, organization
         case speedUnit, weekColors, finishedLayout
         case placeChoice, homeUnavailable, showRPE, showOneRM, dayMerges, hiddenDays
-        case pinnedKeys, lastActivity, activityDate
+        case pinnedKeys, lastActivity, activityDate, sessionStart, sessionStartDate
     }
 
     private enum LegacyKeys: String, CodingKey {
@@ -679,6 +685,8 @@ final class AppModel: ObservableObject {
     private var stagedOrder: [String] = []
     /// Exercises dragged while the new workout is still provisional.
     private var stagedPins: [String] = []
+    /// When Start was tapped for a session not yet saved; written to prefs with its first change.
+    private var stagedStart: Date?
     private var sessionID: String {
         "\(todayDate.logText)#\(todayEntry(doc, now)?.session ?? 1)"
     }
@@ -719,6 +727,7 @@ final class AppModel: ObservableObject {
     }
 
     private func enter(_ staged: String, newSession: Bool) {
+        if newSession && opening?.newSession != true { stagedStart = now }
         stagedOrder = []
         if opening == nil { editedDrafts.removeAll() }
         if let original = opening, newSession && !original.newSession {
@@ -1423,6 +1432,14 @@ final class AppModel: ObservableObject {
                             automatic: automatic, fixed: fixed)
     }
 
+    /// When the session underway started (Start tapped). Nil for one started before this was saved.
+    var sessionStartedAt: Date? {
+        guard sessionActive else { return nil }
+        if opening?.newSession == true { return stagedStart }
+        guard prefs.sessionStartDate == sessionID, let t = prefs.sessionStart else { return nil }
+        return Date(timeIntervalSince1970: t)
+    }
+
     /// When `name` was last logged or changed in this session.
     func lastActivity(_ name: String) -> Date? {
         guard today.started, prefs.activityDate == sessionID, let t = prefs.lastActivity[key(name)] else { return nil }
@@ -1868,6 +1885,7 @@ final class AppModel: ObservableObject {
             let manual = stagedOrder
             let pins = stagedPins
             let date = sessionID
+            let started = (stagedStart ?? now).timeIntervalSince1970
             stagedOrder = []
             stagedPins = []
             undoOrigin = (original, text, prefs.finished, prefs.workoutOrder, prefs.workoutOrderDate, prefs.completedKeys, prefs.selectedLift)
@@ -1882,6 +1900,8 @@ final class AppModel: ObservableObject {
                     $0.lastActivity = [:]
                     $0.activityDate = date
                     $0.workoutOrderDate = date
+                    $0.sessionStart = started
+                    $0.sessionStartDate = date
                 }
             }
         }

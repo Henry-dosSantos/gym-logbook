@@ -755,57 +755,201 @@ struct HomeView: View {
 
     private func countText(_ n: Int) -> String { n == 1 ? "1 exercise" : "\(n) exercises" }
 
+    /// Home while a workout is underway shows what the Workout screen doesn't: time in, sets done of the day's
+    /// target, what is still to do, and the week. The set-by-set list lives on the Workout screen only.
     private func activeWorkout(tight: Bool) -> some View {
-        VStack(spacing: 12) {
-            ScrollViewReader { scroll in
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                                workoutName(model.today.day ?? "Workout", tight: tight)
-                                Spacer(minLength: 0)
-                                // The workout's date, top right while it is underway.
-                                Text(model.todayDate.date().formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))
-                                    .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(Theme.mid)
-                                    .fixedSize()
-                            }
-                            let bouts = model.todayCardio
-                            let counts = [bouts.isEmpty ? nil : "\(jsNumber(bouts.reduce(0) { $0 + $1.minutes })) min cardio"]
-                            Text((["In progress"] + counts.compactMap { $0 }).joined(separator: " · "))
-                                .font(.subheadline.weight(.medium))
+        GeometryReader { room in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            workoutName(model.today.day ?? "Workout", tight: tight)
+                            Spacer(minLength: 0)
+                            // The workout's date, top right while it is underway.
+                            Text(model.todayDate.date().formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(Theme.mid)
+                                .fixedSize()
                         }
-                        WorkoutList { name in
-                            if model.current.map(model.key) != model.key(name) { model.select(name) }
-                            model.atHome = false
-                        }
+                        let bouts = model.todayCardio
+                        let started = model.sessionStartedAt.map { "started \($0.formatted(date: .omitted, time: .shortened))" }
+                        let cardio = bouts.isEmpty ? nil : "\(jsNumber(bouts.reduce(0) { $0 + $1.minutes })) min cardio"
+                        Text((["In progress"] + [started, cardio].compactMap { $0 }).joined(separator: " · "))
+                            .font(.subheadline.weight(.medium))
                     }
-                    .padding(.top, tight ? 4 : 10)
-                    .padding(.bottom, 8)
+                    let left = remainingSteps
+                    scoreTiles()
+                        .padding(.top, tight ? 14 : 20)
+                    Spacer(minLength: 14)
+                    stillToDo(left)
+                    Spacer(minLength: 14)
+                    weekStrip(model.weekStrip(), tight: tight, today: model.today.day)
                 }
-                .scrollBounceBehavior(.always)
-                .returnToTop(on: .today)
-                // Only the button floats over the list; the list scrolls under it with no band behind it.
-                .safeAreaInset(edge: .bottom, spacing: 12) {
-                    Button {
-                        model.atHome = false
-                    } label: {
-                        Label(previousSessionDate.map { "Back to workout · \($0)" } ?? "Back to workout",
-                              systemImage: "play.fill")
-                    }
-                    .buttonStyle(PrimaryButtonStyle(height: tight ? 56 : 68, radius: 30))
+                .padding(.top, tight ? 4 : 10)
+                .padding(.bottom, 8)
+                // A short day fills the page, so the week strip sits just above the button.
+                .frame(minHeight: max(room.size.height, 1), alignment: .top)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .returnToTop(on: .today)
+            .safeAreaInset(edge: .bottom, spacing: 12) {
+                Button {
+                    model.atHome = false
+                } label: {
+                    Label(previousSessionDate.map { "Back to workout · \($0)" } ?? "Back to workout",
+                          systemImage: "play.fill")
                 }
-                .onAppear {
-                    if let current = model.current, (model.workoutIndex ?? 0) >= 4 {
-                        scroll.scrollTo(model.key(current), anchor: .center)
-                    }
-                }
+                .buttonStyle(PrimaryButtonStyle(height: tight ? 56 : 68, radius: 30))
             }
         }
         .padding(.bottom, 10)
         .frame(maxWidth: 640)
         .padding(.horizontal, screen.margin)
         .frame(maxWidth: .infinity)
+    }
+
+    /// One strength exercise of today's workout with sets still to do.
+    private struct LeftStep: Identifiable {
+        let name: String
+        let logged: Int
+        let target: Int
+        var id: String { name }
+        var left: Int { max(target - logged, 0) }
+    }
+
+    /// Strength sets logged today, and the day's target: the plan's (or the usual) set count for each exercise,
+    /// never below what was logged. Cardio is left out.
+    private var setTotals: (done: Int, target: Int) {
+        model.workoutSteps.filter { cardioSpec($0.name) == nil }.reduce((0, 0)) { sum, step in
+            (sum.0 + step.sets, sum.1 + max(step.sets, model.targetCount(step.name)))
+        }
+    }
+
+    /// In workout order, the exercises not yet at their target.
+    private var remainingSteps: [LeftStep] {
+        model.workoutSteps
+            .filter { cardioSpec($0.name) == nil }
+            .map { LeftStep(name: $0.name, logged: $0.sets, target: model.targetCount($0.name)) }
+            .filter { $0.left > 0 }
+    }
+
+    private func scoreTiles() -> some View {
+        let totals = setTotals
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
+        return layout {
+            // Once a minute is enough for whole minutes.
+            TimelineView(.everyMinute) { context in
+                let start = model.sessionStartedAt
+                let minutes = start.map { max(Int(context.date.timeIntervalSince($0) / 60), 0) }
+                scoreTile("Time", value: minutes.map(elapsedValue) ?? "\u{2013}", unit: minutes.map { $0 >= 60 ? " h" : " min" },
+                          detail: start.map { "since \($0.formatted(date: .omitted, time: .shortened))" } ?? "Start not saved")
+            }
+            let percent = totals.target > 0 ? Int((Double(totals.done) / Double(totals.target) * 100).rounded()) : nil
+            scoreTile("Sets", value: "\(totals.done)", unit: totals.target > 0 ? " of \(totals.target)" : nil,
+                      detail: percent.map { "\($0)% done" } ?? (totals.done == 1 ? "set logged" : "sets logged"),
+                      dimUnit: true)
+        }
+    }
+
+    /// 42 min, or 1:12 h past the hour.
+    private func elapsedValue(_ minutes: Int) -> String {
+        minutes < 60 ? "\(minutes)" : String(format: "%d:%02d", minutes / 60, minutes % 60)
+    }
+
+    private func scoreTile(_ label: String, value: String, unit: String?, detail: String, dimUnit: Bool = false) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(label).font(.subheadline.weight(.medium)).foregroundStyle(Theme.mid)
+            HStack(alignment: .firstTextBaseline, spacing: 0) {
+                Text(value)
+                    .font(.system(size: 44, weight: .bold, design: .rounded))
+                    .contentTransition(.numericText())
+                    .animation(Theme.snappy, value: value)
+                if let unit {
+                    Text(unit)
+                        .font(.system(.title2, design: .rounded).weight(.semibold))
+                        .foregroundStyle(dimUnit ? Theme.mid : Theme.text)
+                }
+            }
+            .monospacedDigit()
+            .lineLimit(1)
+            .minimumScaleFactor(0.6)
+            Text(detail).font(.footnote.weight(.medium)).foregroundStyle(Theme.mid)
+        }
+        .padding(.horizontal, 18).padding(.vertical, 15)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.tile, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .accessibilityElement(children: .combine)
+    }
+
+    /// The rest of today's plan. A tap goes straight to that exercise.
+    private func stillToDo(_ left: [LeftStep]) -> some View {
+        let current = model.current.map(model.key)
+        let sets = left.reduce(0) { $0 + $1.left }
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text("Still to do").font(.headline).accessibilityAddTraits(.isHeader)
+                Spacer()
+                if sets > 0 {
+                    Text(Format.setCount(sets)).font(.subheadline.weight(.medium)).foregroundStyle(Theme.mid)
+                }
+            }
+            .frame(minHeight: 44)
+            if left.isEmpty {
+                Divider()
+                Text("Every planned set is done.")
+                    .font(.body)
+                    .foregroundStyle(Theme.mid)
+                    .frame(minHeight: 46)
+            }
+            ForEach(left) { step in
+                Divider()
+                Button {
+                    if model.current.map(model.key) != model.key(step.name) { model.select(step.name) }
+                    model.atHome = false
+                } label: {
+                    HStack(spacing: 8) {
+                        if current == model.key(step.name) {
+                            Circle().fill(Theme.accent).frame(width: 8, height: 8)
+                                .accessibilityLabel("Now")
+                        }
+                        Text(properName(step.name)).font(.body.weight(.medium))
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                        Spacer(minLength: 8)
+                        if step.logged > 0 {
+                            Text(step.left == 1 ? "1 set left" : "\(step.left) sets left")
+                                .font(.subheadline).foregroundStyle(Theme.mid)
+                        } else {
+                            targetPill(step)
+                        }
+                    }
+                    .foregroundStyle(Theme.text)
+                    .frame(minHeight: tightRows ? 40 : 46)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.fluid)
+                .accessibilityHint("Go to \(properName(step.name))")
+            }
+        }
+        .padding(.horizontal, 18).padding(.top, 4).padding(.bottom, 6)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.tile, in: Theme.squircle)
+    }
+
+    private var tightRows: Bool { remainingSteps.count > 5 }
+
+    /// "3 × 12" in the plan's dashed outline when every planned set has the same reps, else the set count.
+    private func targetPill(_ step: LeftStep) -> some View {
+        let planned = model.plannedSets(step.name) ?? []
+        let reps = planned.first.map(\.reps)
+        let same = planned.count == step.target && reps.map { r in r > 0 && planned.allSatisfy { $0.reps == r && !$0.failure } } == true
+        return Text(same ? "\(step.target) \u{00D7} \(reps ?? 0)" : Format.setCount(step.target))
+            .font(.subheadline.weight(.medium))
+            .monospacedDigit()
+            .foregroundStyle(Theme.mid)
+            .padding(.horizontal, 9).padding(.vertical, 3)
+            .overlay(Capsule().strokeBorder(Theme.mid, style: StrokeStyle(lineWidth: 1, dash: [3, 2.5])))
+            .fixedSize()
     }
 
     private var newSessionDate: String {
