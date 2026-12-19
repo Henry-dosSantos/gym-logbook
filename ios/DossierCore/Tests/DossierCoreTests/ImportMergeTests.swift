@@ -60,5 +60,46 @@ final class ImportMergeTests: XCTestCase {
         XCTAssertTrue(aiImportPrompt.contains("Output only the result"))
         XCTAssertTrue(aiImportPrompt.contains("60s"))
         XCTAssertTrue(aiImportPrompt.contains("max"))
+        XCTAssertTrue(aiImportPrompt.contains("keep names and notes apart"))
+        XCTAssertTrue(aiImportPrompt.contains(aiImportExampleOutput))
+    }
+
+    /// Read as written, the example input names a workout after a remark. That is the problem the prompt exists for.
+    func testExampleInputShowsNotesLandingInNames() {
+        let doc = parseDoc(aiImportExampleInput)
+        XCTAssertEqual(doc.entries[1].dayRaw, "Got 4 hours of sleep")
+        XCTAssertEqual(doc.entries[2].dayRaw, "Legs at home with my brother")
+    }
+
+    /// The example the chatbot copies must itself read cleanly: short names, notes where the app reads notes.
+    func testExampleOutputReadsCleanly() {
+        let doc = parseDoc(aiImportExampleOutput)
+        XCTAssertEqual(doc.flags, [])
+        XCTAssertEqual(doc.entries.count, 3)
+        XCTAssertEqual(doc.entries.map(\.dayRaw), ["Power push", "Legs", "Legs"])
+        XCTAssertEqual(doc.entries.map(\.dayKey), ["power push", "legs", "legs"])
+        XCTAssertEqual(doc.entries[2].dayLine?.text, "Legs (home)")
+        XCTAssertEqual(tagsOf(doc.entries[2]).place, .home)
+        XCTAssertEqual(tagsOf(doc.entries[0]).place, .gym)
+
+        let exercises = doc.lines.filter { $0.kind == .exercise }
+        XCTAssertEqual(exercises.map(\.name), ["Bench", "Incline DB", "Tricep pushdowns", "RDLs", "Leg extensions", "RDLs", "Leg curls"])
+        XCTAssertEqual(exercises.map { $0.sets?.count ?? 0 }, [2, 2, 3, 2, 2, 2, 3])
+        XCTAssertEqual(lineNotes(exercises[0].text)?.exercise, ["slow"])
+        XCTAssertEqual(lineNotes(exercises[3].text)?.sets, [nil, "grip gave out"])
+
+        // Every session's last line is its note, read as a note and not as a name or an exercise.
+        for entry in doc.entries {
+            let last = entry.lines.last { $0.kind != .blank }!
+            XCTAssertEqual(last.kind, .note)
+            XCTAssertTrue(last.text.hasPrefix("Note: "))
+        }
+
+        let cardio = doc.lines.first { $0.kind == .cardio }?.cardio
+        XCTAssertEqual(cardio?.activity, .walk)
+        XCTAssertEqual(cardio?.place, .indoor)
+        XCTAssertEqual(cardio?.minutes, 30)
+        XCTAssertEqual(cardio?.speed, 3.5)
+        XCTAssertEqual(cardio?.incline, 6)
     }
 }

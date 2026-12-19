@@ -433,19 +433,87 @@ public func convertCSV(_ text: String, units: String, storeIn: String? = nil) ->
 
 // MARK: - Merging a converted log
 
-/// Instructions for any chatbot. The user pastes a log after this. The app never calls a model itself.
-public let aiImportPrompt = """
-Convert the workout log I paste after this into Dossier's plain-text format. Output only the result. No commentary, no code fence.
+/// A short log written the way people keep gym notes: remarks mixed into the workout name and exercise lines.
+/// Shown in `aiImportPrompt` as the "before" half of its example.
+public let aiImportExampleInput = """
+3/4/26
+Power push-feeling fatigued from 2 exams today
+Bench(slow)275-3/255-4/
+Incline DB(higher incline)-95-6/95-6/
+Tricep pushdowns-170-6/180-6/190-5/
 
-Format:
-- A session starts with a date line: month/day or month/day/year. Example: 11/21/26
-- A second workout on the same date is its own session. Mark it on the date line: 11/21/26 #2. A third is #3. The first session that day has no mark.
-- The next line is the day type, such as Push, Pull, or Legs.
-- Then one exercise per line: Name-weight-reps/weight-reps/
-- Weight is a number in lb or kg, whichever the log uses. A dumbbell pair ends in s (60s). Bodyweight omits the weight (Chin ups-8/8/). The whole stack is max (Leg press-max-10/).
+3/6/26
+Got 4 hours of sleep. Taking it easy.
+RDLS-315-8/315-5/(grip gave out)
+Leg extensions
+max-10/max-9/
+
+3/7/26
+Legs at home with my brother
+Rdls-335-5/315-4/
+3x10 leg curls at 90
+30 minute walk 3.5 mph 6 degree incline
+"""
+
+/// `aiImportExampleInput` converted. Tests parse it, so the example the chatbot copies is known to read cleanly.
+public let aiImportExampleOutput = """
+3/4/26
+Power push
+Bench (slow)-275-3/255-4/
+Incline DB (higher incline)-95-6/95-6/
+Tricep pushdowns-170-6/180-6/190-5/
+Note: Feeling fatigued from 2 exams today.
+
+3/6/26
+Legs
+RDLs-315-8/315-5 (grip gave out)/
+Leg extensions-max-10/max-9/
+Note: Got 4 hours of sleep. Taking it easy.
+
+3/7/26
+Legs (home)
+RDLs-335-5/315-4/
+Leg curls-90-10/90-10/90-10/
+{cardio}{"activity":"walk","place":"indoor","minutes":30,"speed":3.5,"speedUnit":"mph","incline":6}
+Note: With my brother.
+"""
+
+/// Instructions for any chatbot. The user pastes a log after this. The app never calls a model itself.
+/// The main job is keeping names and notes apart: the line after a date becomes the workout's name, so a remark
+/// left there ("Got 4 hours of sleep") turns into a workout called that.
+public let aiImportPrompt = """
+Convert the workout log I paste after this into Dossier's plain-text format. Output only the result. No commentary, no code fence. If the log is too long for one reply, stop at the end of a session and I will ask you to continue.
+
+The most important rule: keep names and notes apart. Workout names and exercise names are short labels that repeat across many workouts. Everything else the person wrote is a note: how they felt, sleep, stress, where they trained, who with, the time, why a set went badly, plans for next time. Never leave a note inside a name, and never throw a note away.
+
+Sessions
+- A session starts with a date line: month/day/year, such as 11/21/26. Nothing else goes on it, except #2 for a second workout on the same date (11/21/26 #2) and #3 for a third. The first session that day has no mark.
+- The line right after the date is the workout name and nothing else: the training day in one to three words, such as Push, Pull, Legs, Upper, Heavy pull, Power push, Cardio. Words for the kind of training (Heavy, Power) stay in the name. A light or deload day gets the tag (light) after the name: Legs (light). A workout at home gets the tag (home): Push (home). Both together are one group: Push (light, home). Any other place (at the gym, at a friend's), people (with a friend), times (at 11 pm), and words like quick, short, again, continued move to the note.
+- Spell each workout name the same way everywhere (always Legs, never legs or Leg day in other sessions).
+- If that line has no training day in it, only a remark such as "Got 4 hours of sleep", name the session from its exercises, using a name the log already uses for that kind of day. The remark goes to the note.
+- The session note is the last line of the session and starts with Note: followed by every remark about that session, joined with periods, in the person's own words. This includes remarks written on their own lines between exercises. Inside a note write commas instead of - / or :. Leave the Note line out when there are no remarks.
+- Separate sessions with one blank line.
+
+Exercises
+- One exercise per line: Name-weight-reps/weight-reps/
+- Weight is a number in lb or kg, whichever the log uses. A dumbbell pair ends in s (60s). Bodyweight leaves the weight out (Chin ups-8/8/). The whole stack is max (Leg press-max-10/). A set taken to failure with no rep count is failure (Dips-failure/, Curls-35-failure/).
+- Every exercise line starts with its name. If the log puts the name on one line and the sets on the next, join them. Write out set counts: 3x8 at 135 is 135-8/135-8/135-8/.
+- An exercise name is the movement only. Use one spelling for each exercise across the whole log (RDLs, never RDLS or Rdls in other sessions). Keep words that make it a different movement: Neutral pull ups and Pull ups are two exercises.
+- A remark about the whole exercise goes in parentheses right after the name: Bench (felt heavy)-225-5/225-4/. A remark about one set goes in parentheses right after that set, before its slash: RDLs-315-5 (grip gave out)/295-6/. Parentheses inside a remark become square brackets.
 - A warm-up is its own line and is not a working set: Name (warm-up)-95-5/135-3/
-- Use one spelling for each exercise. Drop rest times, notes, and anything that is not a date, a day, or a set.
-- Separate sessions with a blank line.
+- For a superset, write a line Superset: and then each exercise on its own line below it.
+- Drop rest times.
+
+Cardio
+- A walk, run, ride, row or other cardio bout is one line: {cardio} and then JSON, such as {cardio}{"activity":"walk","place":"indoor","minutes":30,"speed":3.5,"speedUnit":"mph","incline":6}
+- activity is one of walk, jog, row, cycling, stairClimber, elliptical, other. place is indoor or outdoor (a treadmill or bike machine is indoor; a walk around the neighborhood is outdoor). minutes is required. Add only what the log says: speed with speedUnit (mph or km/h), incline in percent, distance with distanceUnit (mi or km), resistance, cadence.
+- A session with only cardio is named Cardio. Anything that is not a bout, such as a sauna, goes to the note.
+
+Example. This log:
+\(aiImportExampleInput)
+
+becomes:
+\(aiImportExampleOutput)
 
 Log:
 """
