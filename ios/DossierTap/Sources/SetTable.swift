@@ -163,7 +163,7 @@ struct SetRows: View {
                 Text(rpe(i).map(AdvancedFormat.rpe) ?? "")
                     .font(.subheadline.weight(.semibold))
                     .monospacedDigit()
-                    .frame(width: 40, alignment: .trailing)
+                    .frame(width: 46, alignment: .trailing)
             }
             Group {
                 if best == i {
