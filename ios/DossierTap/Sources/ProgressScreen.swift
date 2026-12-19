@@ -1020,14 +1020,11 @@ struct ExerciseDetail: View {
 
     /// Where this exercise fell in that day's logged order: "3rd of 5". Nil when the day can't be found.
     private func orderText(on date: Date) -> String? {
-        let workouts = model.historyByDate[DayDate(date)] ?? []
-        for workout in workouts.reversed() {
-            let keys = workout.exercises.map { model.key($0.name) }
-            guard let i = keys.firstIndex(of: key) else { continue }
-            let place = Self.ordinal.string(from: NSNumber(value: i + 1)) ?? "\(i + 1)"
-            return "\(place) of \(keys.count)"
-        }
-        return nil
+        guard let entry = entryIndex(on: date), let workout = model.workout(entry: entry) else { return nil }
+        let keys = workout.exercises.map { model.key($0.name) }
+        guard let i = keys.firstIndex(of: key) else { return nil }
+        let place = Self.ordinal.string(from: NSNumber(value: i + 1)) ?? "\(i + 1)"
+        return "\(place) of \(keys.count)"
     }
 
     private static let ordinal: NumberFormatter = {
@@ -1037,9 +1034,10 @@ struct ExerciseDetail: View {
     }()
 
     /// The workout (log entry) a point on the chart came from.
+    /// Matched by entry, the way the chart dates them, never by History's calendar date (see `AppModel.entries(on:)`).
     private func entryIndex(on date: Date) -> Int? {
-        let workouts = model.historyByDate[DayDate(date)] ?? []
-        return workouts.last(where: { $0.exercises.contains { $0.key == key } })?.entry
+        let sessions = Set(recent.map(\.entryIndex))
+        return model.entries(on: date).last { sessions.contains($0) }
     }
 
     /// The card of the session the chart is on, when it is in the list below.
@@ -1062,7 +1060,8 @@ struct ExerciseDetail: View {
     /// The session a point on the chart came from, opened in History with this exercise expanded.
     private func openWorkout(on date: Date) {
         let workouts = model.historyByDate[DayDate(date)] ?? []
-        guard let workout = workouts.last(where: { $0.exercises.contains { $0.key == key } }) ?? workouts.last else { return }
+        guard let workout = entryIndex(on: date).flatMap(model.workout(entry:))
+                ?? workouts.last(where: { $0.exercises.contains { $0.key == key } }) ?? workouts.last else { return }
         let route = AppRoute.shared
         // Over a workout the chart is a card: it closes as History slides in.
         route.progressExercise = nil
@@ -1319,6 +1318,8 @@ struct ExerciseDetail: View {
 
     @ViewBuilder
     private var recentTile: some View {
+        // Worked out once, not once per card.
+        let focused = focusedEntry
         LazyVStack(alignment: .leading, spacing: Theme.group) {
             ForEach(recent, id: \.entryIndex) { session in
                 VStack(alignment: .leading, spacing: 8) {
@@ -1338,9 +1339,9 @@ struct ExerciseDetail: View {
                 // The session the chart is stopped on: outlined where it is, nothing moves.
                 .overlay {
                     Theme.squircle.strokeBorder(Theme.accent, lineWidth: 2.5)
-                        .opacity(focusedEntry == session.entryIndex ? 1 : 0)
+                        .opacity(focused == session.entryIndex ? 1 : 0)
                 }
-                .animation(reduceMotion ? nil : Theme.snappy, value: focusedEntry == session.entryIndex)
+                .animation(reduceMotion ? nil : Theme.snappy, value: focused == session.entryIndex)
                 .id(session.entryIndex)
             }
         }
