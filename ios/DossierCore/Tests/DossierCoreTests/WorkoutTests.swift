@@ -478,10 +478,10 @@ final class WorkoutTagTests: XCTestCase {
     }
 
     func testStartDayWritesOneGroup() {
-        XCTAssertTrue(startDay(log, "Push", now, apartment: true).hasSuffix("12/2/26\nPush (apartment)\n"))
-        XCTAssertTrue(startDay(log, "Push", now, effort: .light, apartment: true).hasSuffix("12/2/26\nPush (light, apartment)\n"))
+        XCTAssertTrue(startDay(log, "Push", now, place: .apartment).hasSuffix("12/2/26\nPush (apartment)\n"))
+        XCTAssertTrue(startDay(log, "Push", now, effort: .light, place: .apartment).hasSuffix("12/2/26\nPush (light, apartment)\n"))
         XCTAssertTrue(startDay(log, "Push", now, effort: .maintain).hasSuffix("12/2/26\nPush (maintain)\n"))
-        XCTAssertEqual(startDay(log, "Push", now), startDay(log, "Push", now, effort: .full, apartment: false))
+        XCTAssertEqual(startDay(log, "Push", now), startDay(log, "Push", now, effort: .full, place: .gym))
     }
 
     func testSetTagsAddReplaceRemoveAndKeepOtherNotes() {
@@ -501,10 +501,10 @@ final class WorkoutTagTests: XCTestCase {
     }
 
     func testSetEffortKeepsApartmentAndSetDayKeepsBothTags() {
-        let both = startDay(log, "Push", now, effort: .light, apartment: true)
+        let both = startDay(log, "Push", now, effort: .light, place: .apartment)
         XCTAssertTrue(setEffort(both, .maintain, now).hasSuffix("Push (maintain, apartment)\n"))
         XCTAssertTrue(setEffort(both, .full, now).hasSuffix("Push (apartment)\n"))
-        let apt = startDay(log, "Push", now, apartment: true)
+        let apt = startDay(log, "Push", now, place: .apartment)
         XCTAssertTrue(setEffort(apt, .light, now).hasSuffix("Push (light, apartment)\n"))
         XCTAssertTrue(setDay(both, "Legs", now).hasSuffix("12/2/26\nLegs (light, apartment)\n"))
     }
@@ -512,15 +512,15 @@ final class WorkoutTagTests: XCTestCase {
     func testApartmentReferencesStayApart() {
         let doc = parseDoc(aptLog)
         XCTAssertEqual(lastTime(doc, s, "Bench", now)?.date, "11/28", "gym: the latest full gym session")
-        XCTAssertEqual(lastTime(doc, s, "Bench", now, apartment: true)?.date, "11/23", "apartment: full apartment")
-        XCTAssertEqual(lastTime(doc, s, "Bench", now, apartment: true)?.sets.first?.weight, .number(185))
-        XCTAssertEqual(lastTime(doc, s, "Cable fly", now, apartment: true)?.date, "11/26", "any-effort apartment")
+        XCTAssertEqual(lastTime(doc, s, "Bench", now, place: .apartment)?.date, "11/23", "apartment: full apartment")
+        XCTAssertEqual(lastTime(doc, s, "Bench", now, place: .apartment)?.sets.first?.weight, .number(185))
+        XCTAssertEqual(lastTime(doc, s, "Cable fly", now, place: .apartment)?.date, "11/26", "any-effort apartment")
         XCTAssertEqual(lastTime(doc, s, "Incline db", now)?.date, "11/23", "gym falls back to full sessions anywhere")
-        XCTAssertEqual(lastTime(doc, s, "Overhead press", now, apartment: true)?.date, "11/28", "gym fallback")
+        XCTAssertEqual(lastTime(doc, s, "Overhead press", now, place: .apartment)?.date, "11/28", "gym fallback")
         XCTAssertEqual(targetSets(doc, s, "Bench", now), 1)
-        XCTAssertEqual(targetSets(doc, s, "Bench", now, apartment: true), 2)
+        XCTAssertEqual(targetSets(doc, s, "Bench", now, place: .apartment), 2)
 
-        let apt = prefill(doc, s, "Bench", today: [], now, apartment: true)
+        let apt = prefill(doc, s, "Bench", today: [], now, place: .apartment)
         let gym = prefill(doc, s, "Bench", today: [], now)
         guard case let .number(a)? = apt.weight, case let .number(g)? = gym.weight else { return XCTFail() }
         XCTAssertLessThan(a, 200)
@@ -528,11 +528,11 @@ final class WorkoutTagTests: XCTestCase {
     }
 
     func testUpNextApartmentOrderAndUnavailable() {
-        let aptDay = startDay(aptLog + "\n\n", "Push", now, apartment: true)
+        let aptDay = startDay(aptLog + "\n\n", "Push", now, place: .apartment)
         let doc = parseDoc(aptDay)
-        XCTAssertEqual(upNext(doc, s, now, apartment: true), ["Bench", "Cable fly", "Incline db", "Overhead press"])
+        XCTAssertEqual(upNext(doc, s, now, place: .apartment), ["Bench", "Cable fly", "Incline db", "Overhead press"])
         XCTAssertEqual(upNext(doc, s, now), ["Bench", "Overhead press", "Cable fly", "Incline db"])
-        XCTAssertEqual(upNext(doc, s, now, apartment: true, unavailable: ["cable fly", "overhead press"]),
+        XCTAssertEqual(upNext(doc, s, now, place: .apartment, unavailable: ["cable fly", "overhead press"]),
                        ["Bench", "Incline db"])
         XCTAssertEqual(upNext(doc, s, now, unavailable: ["cable fly"]), upNext(doc, s, now),
                        "ignored at the gym")

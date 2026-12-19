@@ -69,14 +69,14 @@ final class ExportTextTests: XCTestCase {
         XCTAssertEqual(lines[0], "# Training log")
         XCTAssertEqual(lines[2], "Exported Mon, Jan 5, 2026 · 3 workouts from Sat, Dec 20, 2025 to Fri, Jan 2, 2026 · weights in lb")
         XCTAssertTrue(lines[4].hasPrefix("How to read this: each workout lists its exercises in order, one set per entry as weight × reps."))
-        XCTAssertTrue(lines[4].contains("Apartment (a small apartment gym with limited equipment)."))
+        XCTAssertTrue(lines[4].contains("Apartment (a small apartment gym with limited equipment), Home (training at home"))
         XCTAssertTrue(readableExport(parseDoc(exportLog), s, now, units: "kg").contains("weights in kg"))
         XCTAssertFalse(text.contains("\u{2014}"), "no em dashes")
     }
 
     func testNewestWorkoutBlockExactly() {
         let expected = """
-        ### Fri, Jan 2, 2026 · Push
+        ### Fri, Jan 2, 2026 · Push · Gym
         - Bench: 225×6, 215×8
         - Incline db (pair): 65×8
         - Pull ups: BW×10, BW×9
@@ -89,7 +89,7 @@ final class ExportTextTests: XCTestCase {
         - Bench: 190×5
         - Incline db (pair): 60×8, 60×8
 
-        ### Sat, Dec 20, 2025 · Push
+        ### Sat, Dec 20, 2025 · Push · Gym
         - Bench: 225×5, 215×8
         - Pull ups: BW×8, BW×7
 

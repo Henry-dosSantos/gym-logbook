@@ -3,7 +3,7 @@ import SwiftUI
 
 /// One card over the workout. A single cover, so SwiftUI is never asked to present several at once.
 private enum WorkoutCover: Identifiable {
-    case settings, options, picker, rest, note, rename, session, finish
+    case settings, options, picker, rest, note, rename, session, finish, calculator
     case edit(SetEdit)
     case wheel(WheelTarget)
     case deleteExercise(ExerciseRef)
@@ -19,6 +19,7 @@ private enum WorkoutCover: Identifiable {
         case .rename: return "rename"
         case .session: return "session"
         case .finish: return "finish"
+        case .calculator: return "calculator"
         case .edit(let edit): return "edit-\(edit.id)"
         case .wheel(let target): return "wheel-\(target.id)"
         case .deleteExercise(let ref): return "delete-\(ref.id)"
@@ -28,7 +29,7 @@ private enum WorkoutCover: Identifiable {
 
     var tall: Bool {
         switch self {
-        case .settings, .options, .picker, .rest: return true
+        case .settings, .picker, .rest: return true
         default: return false
         }
     }
@@ -43,6 +44,8 @@ struct WorkoutView: View {
 
     /// The one card over this workout.
     @State private var cover: WorkoutCover?
+    /// The place choices dropped down under the top bar from the icon beside the workout name.
+    @State private var placeOpen = false
     @State private var newDay = ""
     @State private var sessionName = ""
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -56,6 +59,8 @@ struct WorkoutView: View {
     @State private var repsDragStart = 8
     /// Which way the name last moved, so the slide comes from that side.
     @State private var pageForward = true
+    /// The rep range steppers are open under "Set N · to beat".
+    @State private var rangeOpen = false
     @Environment(AppRoute.self) private var route
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Namespace for the primary workout controls.
@@ -84,19 +89,23 @@ struct WorkoutView: View {
                 oneColumn
             }
         }
+        .overlay(alignment: .top) { placeDrop }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
-                Button {
-                    cover = .options
-                } label: {
-                    Text(titleText)
-                        .font(.headline)
-                        .foregroundStyle(Theme.text)
-                        .lineLimit(1)
+                HStack(spacing: 6) {
+                    Button {
+                        cover = .options
+                    } label: {
+                        Text(titleText)
+                            .font(.headline)
+                            .foregroundStyle(Theme.text)
+                            .lineLimit(1)
+                    }
+                    .accessibilityLabel("Workout options")
+                    .accessibilityHint("Opens the list of changes for this workout")
+                    placeMenu
                 }
-                .accessibilityLabel("Workout options")
-                .accessibilityHint("Opens the list of changes for this workout")
             }
             // iPhone has Today in the tab bar; iPad's Today shows either Home or this screen.
             if !AppRoute.usesWorkoutTab {
@@ -172,6 +181,7 @@ struct WorkoutView: View {
                         .id(name)
                 } else if model.current != nil {
                     tiles
+                    rpeRow
                     lastTime
                     bottomArea
                 }
@@ -208,6 +218,7 @@ struct WorkoutView: View {
                                 .id(name)
                         } else if model.current != nil {
                             tiles
+                            rpeRow
                             lastTime
                         }
                     }
@@ -346,12 +357,71 @@ struct WorkoutView: View {
 
     // MARK: Navigation
 
-    /// "Push", "Push \u{00B7} Light", "Push \u{00B7} Light \u{00B7} Apartment": parts that are the default are left out.
+    /// "Push", "Push \u{00B7} Light": the place is the icon beside it, so it isn't repeated in words.
     private var titleText: String {
         var parts = [model.today.day ?? "Workout"]
         if model.todayEffort != .full { parts.append(model.todayEffort.title) }
-        if model.apartment { parts.append("Apartment") }
         return parts.joined(separator: " \u{00B7} ")
+    }
+
+    /// Where this workout is (Gym, Apartment, Home), as an icon beside its name. Tapping it drops the three
+    /// choices under the top bar; picking one retags the whole workout, never one exercise.
+    private var placeMenu: some View {
+        Button {
+            withAnimation(reduceMotion ? nil : Theme.spring) { placeOpen.toggle() }
+        } label: {
+            Image(systemName: model.place.symbol)
+                .font(.subheadline.weight(.semibold))
+                .contentTransition(.symbolEffect(.replace))
+                .foregroundStyle(placeOpen ? Theme.onText : Theme.text)
+                .frame(width: 32, height: 32)
+                .background(placeOpen ? Theme.text : Color.clear, in: Circle())
+                .overlay { Circle().strokeBorder(Theme.text.opacity(0.35), lineWidth: 1) }
+                .frame(width: Theme.tap, height: Theme.tap)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Place, \(model.place.title)")
+        .accessibilityHint("Shows Gym, Apartment and Home for this whole workout")
+    }
+
+    /// The app's own pop-out: three labelled glass choices that drop from under the top bar, the nearest first.
+    /// Tapping outside them closes it.
+    @ViewBuilder private var placeDrop: some View {
+        if placeOpen {
+            ZStack(alignment: .top) {
+                Color.black.opacity(0.001)
+                    .contentShape(Rectangle())
+                    .onTapGesture { withAnimation(reduceMotion ? nil : Theme.spring) { placeOpen = false } }
+                HStack(spacing: 8) {
+                    ForEach(Array(Place.allCases.enumerated()), id: \.element) { index, place in
+                        let on = place == model.place
+                        Button {
+                            withAnimation(reduceMotion ? nil : Theme.spring) {
+                                if !on { model.setPlace(place) }
+                                placeOpen = false
+                            }
+                        } label: {
+                            Label(place.title, systemImage: place.symbol)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(on ? Theme.onText : Theme.text)
+                                .padding(.horizontal, 14)
+                                .frame(height: Theme.tap)
+                                .background(on ? Theme.text : Color.clear, in: Capsule())
+                                .glassEffect(.regular.interactive(), in: Capsule())
+                                .contentShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(on ? .isSelected : [])
+                        .transition(reduceMotion ? .opacity
+                                    : .move(edge: .top).combined(with: .opacity)
+                                        .animation(Theme.spring.delay(Double(index) * 0.04)))
+                    }
+                }
+                .padding(.top, 8)
+            }
+            .sensoryFeedback(.selection, trigger: model.place)
+        }
     }
 
     @ViewBuilder
@@ -359,6 +429,10 @@ struct WorkoutView: View {
         switch item {
         case .settings:
             SettingsScreen().environmentObject(model)
+        case .calculator:
+            let set = model.displaySet(model.draft)
+            OneRMCalculator(startWeight: set.weight?.value, startReps: set.reps, unit: model.liftUnit)
+                .environmentObject(model)
         case .options:
             WorkoutOptionsSheet(cover: $cover, newDay: $newDay, sessionName: $sessionName)
                 .environmentObject(model)
@@ -368,7 +442,9 @@ struct WorkoutView: View {
             SetEditSheet(index: edit.index, original: model.displaySet(edit.set), allowsBodyweight: model.bodyweightOK, displayUnit: model.liftUnit,
                          allowsMax: model.current.map(offersMax) ?? true,
                          note: model.currentExercise?.setNote(edit.index),
-                         onNote: { model.setSetNote(at: edit.index, $0) }) { set in
+                         onNote: { model.setSetNote(at: edit.index, $0) },
+                         rpe: model.currentExercise?.rpe(edit.index),
+                         onRPE: model.prefs.rpeOn ? { model.setSetRPE(at: edit.index, $0) } : nil) { set in
                 var revised = set
                 if let set {
                     revised?.weight = set.weight == model.displayWeight(edit.set.weight) ? edit.set.weight : model.logWeight(set.weight)
@@ -657,9 +733,51 @@ struct WorkoutView: View {
             } else {
                 comparison("Set \(number)", "First time")
             }
+            if !model.warmupMode, let name = model.current {
+                // The rep range, changed right here: tap to open its steppers under this row.
+                let range = model.repRange(name)
+                Button {
+                    withAnimation(reduceMotion ? nil : Theme.snappy) { rangeOpen.toggle() }
+                } label: {
+                    VStack(spacing: 3) {
+                        Text("Range").font(.subheadline.weight(.medium))
+                        Text("\(range.lowerBound)\u{2013}\(range.upperBound)")
+                            .font(.headline)
+                            .padding(.horizontal, 8)
+                            .padding(.bottom, 2)
+                            .overlay(alignment: .bottom) { Capsule().fill(Theme.text).frame(height: 1.5) }
+                            .contentTransition(.numericText())
+                    }
+                    .frame(maxWidth: .infinity)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.fluid)
+                .accessibilityLabel("Rep range, \(range.lowerBound) to \(range.upperBound) reps")
+                .accessibilityHint(rangeOpen ? "Hide" : "Change the rep range")
+            }
+            if model.prefs.oneRMOn && !model.warmupMode {
+                // The estimate for the set on the tiles, moving with every change to the weight or reps.
+                // Tap it for the calculator, filled in with this set.
+                let set = model.displaySet(model.draft)
+                Button { cover = .calculator } label: {
+                    comparison(set.reps == 1 ? "1RM" : "Est. 1RM",
+                               model.needsWeight ? "\u{2014}" : shownOneRM(set).map { "\(jsNumber($0.rounded())) \(model.liftUnit)" } ?? "\u{2014}")
+                        .contentTransition(.numericText())
+                        .animation(reduceMotion ? nil : Theme.quick, value: model.draft)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.fluid)
+                .accessibilityHint("Opens the 1RM calculator")
+            }
         }
         .foregroundStyle(Theme.text)
         .monospacedDigit()
+        if rangeOpen, !model.warmupMode, let name = model.current {
+            RepRangeSteppers(name: name)
+                .padding(.horizontal, 16)
+                .background(Theme.tile, in: Theme.squircleSmall)
+                .transition(.opacity.combined(with: .move(edge: .top)))
+        }
     }
 
     private func comparison(_ label: String, _ value: String) -> some View {
@@ -682,6 +800,15 @@ struct WorkoutView: View {
     }
 
     // MARK: Numbers
+
+    /// RPE switch on: the RPE for the set about to be logged. Not in warm-up mode.
+    @ViewBuilder
+    private var rpeRow: some View {
+        if model.prefs.rpeOn && !model.warmupMode {
+            RPEStrip(selection: $model.draftRPE)
+                .transition(.opacity.combined(with: .move(edge: .top)))
+        }
+    }
 
     /// Both tiles at the height their contents need: no stretching to fill the screen.
     private var tiles: some View {
@@ -789,7 +916,8 @@ struct WorkoutView: View {
                 if !warmups.isEmpty || undoable { warmupRowsView(warmups) }
                 SetRows(sets: sets.map(model.displaySet), units: model.liftUnit, notes: exercise?.setNotes ?? [], onTap: { i in
                     cover = .edit(SetEdit(index: i, set: sets[i]))
-                }, highlightCurrent: true, recordIndex: model.recordIndex(entry: model.currentEntry, model.current ?? ""))
+                }, highlightCurrent: true, recordIndex: model.recordIndex(entry: model.currentEntry, model.current ?? ""),
+                        rpes: model.prefs.rpeOn ? exercise?.rpes ?? [] : [], showsOneRM: model.prefs.oneRMOn)
             }
             .padding(12)
             .foregroundStyle(Theme.text)
@@ -1385,6 +1513,9 @@ struct SetEditSheet: View {
     /// The set's note now, and where a changed note goes. No note field when `onNote` is nil.
     var note: String? = nil
     var onNote: ((String) -> Void)? = nil
+    /// The set's RPE now, and where a changed one goes. No RPE row when `onRPE` is nil (RPE off).
+    var rpe: Double? = nil
+    var onRPE: ((Double?) -> Void)? = nil
     /// The fixed set, or nil to delete it.
     let onSave: (SetInput?) -> Void
     @EnvironmentObject private var model: AppModel
@@ -1393,6 +1524,7 @@ struct SetEditSheet: View {
     @State private var reps = ""
     @State private var confirmingDelete = false
     @State private var noteText = ""
+    @State private var rpeValue: Double?
     /// Max (the whole stack) was tapped.
     @State private var useMax = false
     /// Failure was tapped: the set is to failure, or (when it already was) back to the typed count.
@@ -1414,6 +1546,9 @@ struct SetEditSheet: View {
                                 decimal: false, onSubmit: save)
                         .focused($field, equals: .reps)
                 }
+            }
+            if onRPE != nil {
+                RPEStrip(selection: $rpeValue)
             }
             if onNote != nil {
                 TextField("Note for this set", text: $noteText, axis: .vertical)
@@ -1457,6 +1592,7 @@ struct SetEditSheet: View {
         }
         .onAppear {
             noteText = note ?? ""
+            rpeValue = rpe
             field = .weight
         }
     }
@@ -1497,6 +1633,7 @@ struct SetEditSheet: View {
             withAnimation(Theme.spring) { onSave(set) }
         }
         if let onNote, cleanNote(noteText) != cleanNote(note ?? "") { onNote(noteText) }
+        if let onRPE, rpeValue != rpe { onRPE(rpeValue) }
         dismiss()
     }
 }
@@ -1584,87 +1721,99 @@ struct DeleteExerciseSheet: View {
     }
 }
 
-/// What the workout title opens. Every row says what it does.
+/// What the workout title opens: a short card in the app's own controls. Effort and place as glass choice bars,
+/// the rest timer as one switch, then Rename, Add workout and Settings as three big glass buttons.
 private struct WorkoutOptionsSheet: View {
     @EnvironmentObject private var model: AppModel
     @Binding var cover: WorkoutCover?
     @Binding var newDay: String
     @Binding var sessionName: String
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// One line on what the picked effort does to the weights.
+    private var effortLine: String {
+        switch model.todayEffort {
+        case .full: return "Your usual weights."
+        case .maintain: return "Same weights, one fewer set."
+        case .light: return "About 85% of the weight, one fewer set."
+        }
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack {
+        VStack(alignment: .leading, spacing: Theme.group) {
+            HStack(spacing: Theme.group) {
                 Text(model.today.day ?? "Workout")
                     .font(.title2.bold())
                     .fontDesign(.rounded)
-                Spacer()
-                Button("Close") { cover = nil }
-                    .font(.body.weight(.semibold))
-                    .frame(minHeight: Theme.tap)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityAddTraits(.isHeader)
+                Button { cover = nil } label: { Image(systemName: "xmark") }
+                    .buttonStyle(GlassCircleStyle())
+                    .accessibilityLabel("Close")
             }
-            Text("Effort")
-                .font(.footnote.weight(.bold))
-                .foregroundStyle(Theme.mid)
-            ForEach(Effort.allCases, id: \.self) { effort in
-                Button {
-                    model.changeEffort(effort)
-                } label: {
-                    HStack {
-                        Text(effort.title).font(.body.weight(.semibold))
-                        Spacer()
-                        if model.todayEffort == effort {
-                            Image(systemName: "checkmark").font(.body.weight(.bold))
-                        }
-                    }
-                    .foregroundStyle(Theme.text)
-                    .frame(maxWidth: .infinity, minHeight: Theme.tap, alignment: .leading)
-                }
-                .buttonStyle(.plain)
+
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Effort").font(.subheadline.weight(.semibold))
+                ChoiceBar(options: Effort.allCases.map { ($0.title, $0) },
+                          selection: Binding(get: { model.todayEffort },
+                                             set: { new in withAnimation(reduceMotion ? nil : Theme.snappy) { model.changeEffort(new) } }),
+                          symbol: { $0.symbol })
+                Text(effortLine)
+                    .font(.footnote)
+                    .contentTransition(.opacity)
+                    .animation(reduceMotion ? nil : Theme.quick, value: model.todayEffort)
             }
-            Text("Normal uses your usual weights. Steady holds them. Light drops them.")
-                .font(.footnote)
-                .foregroundStyle(Theme.mid)
-            Toggle(isOn: Binding(get: { model.apartment }, set: { model.setApartment($0) })) {
-                labeled("Apartment gym", "A smaller room, with the exercises that fit in it")
+
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Place").font(.subheadline.weight(.semibold))
+                ChoiceBar(options: Place.allCases.map { ($0.title, $0) },
+                          selection: Binding(get: { model.place },
+                                             set: { new in withAnimation(reduceMotion ? nil : Theme.snappy) { model.setPlace(new) } }),
+                          symbol: { $0.symbol })
             }
+
             Toggle(isOn: Binding(get: { model.prefs.restTimer }, set: { on in
                 if on { RestNotifications.requestPermission() }
                 model.setRestTimer(on)
             })) {
-                labeled("Rest timer", "Starts when you log a set, and buzzes when it ends")
+                Label("Rest timer", systemImage: "timer")
             }
-            Button {
-                newDay = model.today.day ?? ""
-                cover = .rename
-            } label: { labeled("Rename workout", "The name at the top, such as Push or Legs") }
-            .buttonStyle(.plain)
-            Button {
-                sessionName = ""
-                cover = .session
-            } label: { labeled("Add another workout today", "Keeps this one and starts a separate one") }
-            .buttonStyle(.plain)
-            Button {
-                cover = .settings
-            } label: { labeled("Settings", "Units, import, warm-ups, and the rest length") }
-            .buttonStyle(.plain)
+            .font(.body.weight(.semibold))
+            .toggleStyle(.dossier)
+            .padding(.horizontal, 16)
+            .frame(minHeight: 56)
+            .background(Theme.tile, in: Theme.squircleSmall)
+
+            HStack(spacing: 8) {
+                action("Rename", "pencil") {
+                    newDay = model.today.day ?? ""
+                    cover = .rename
+                }
+                action("Add workout", "plus") {
+                    sessionName = ""
+                    cover = .session
+                }
+                action("Settings", "gearshape") { cover = .settings }
+            }
         }
-        .padding(20)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(Theme.background, in: RoundedRectangle(cornerRadius: 36, style: .continuous))
-        .padding(.horizontal, 8)
-        .padding(.bottom, 8)
+        .padding(.horizontal, 20)
+        .padding(.top, 22)
+        .padding(.bottom, 20)
+        .frame(maxWidth: .infinity)
+        .cardSurface()
     }
 
-    private func labeled(_ title: String, _ subtitle: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title)
-                .foregroundStyle(Theme.text)
-            Text(subtitle)
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+    /// An icon over its name on a big glass squircle.
+    private func action(_ title: String, _ symbol: String, perform: @escaping () -> Void) -> some View {
+        Button(action: perform) {
+            VStack(spacing: 4) {
+                Image(systemName: symbol).font(.body.weight(.semibold))
+                Text(title).font(.footnote.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
+            }
         }
-        .padding(.vertical, 2)
+        .buttonStyle(GlassSquircleStyle(height: 64, radius: Theme.radiusSmall))
     }
 }
 

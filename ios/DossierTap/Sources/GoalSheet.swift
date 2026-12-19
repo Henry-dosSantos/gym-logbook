@@ -168,11 +168,11 @@ struct GoalSheet: View {
         HStack(spacing: 8) {
             Button(action: { typing = false; minus() }) { Image(systemName: "minus") }
                 .holdToRepeat { typing = false; minus() }
-                .buttonStyle(GlassSquircleStyle(height: Theme.tap, radius: Theme.radiusSmall))
+                .buttonStyle(GlassSquircleStyle(height: 52, radius: Theme.radiusSmall + 2))
                 .accessibilityLabel("Less \(label)")
             Button(action: { typing = false; plus() }) { Image(systemName: "plus") }
                 .holdToRepeat { typing = false; plus() }
-                .buttonStyle(GlassSquircleStyle(height: Theme.tap, radius: Theme.radiusSmall))
+                .buttonStyle(GlassSquircleStyle(height: 52, radius: Theme.radiusSmall + 2))
                 .accessibilityLabel("More \(label)")
         }
     }

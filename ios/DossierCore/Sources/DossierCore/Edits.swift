@@ -32,8 +32,17 @@ public func editSet(_ text: String, entry entryIndex: Int, _ name: String, _ ind
 public func setSetNote(_ text: String, entry entryIndex: Int, _ name: String, _ index: Int, _ note: String,
                        _ settings: Settings) -> String {
     let clean = cleanNote(note)
-    return rewriteSet(text, entryIndex, name, index, settings) { _, notes, i in
-        notes[i] = clean.isEmpty ? nil : clean
+    // The set's RPE is kept in the same brackets ("@8; paused"); writing the note never drops it.
+    return rewriteSetNote(text, entry: entryIndex, name, index, settings) { old in
+        RPE.join(RPE.split(old).rpe, clean.isEmpty ? nil : clean)
+    }
+}
+
+/// Rewrites the whole bracketed note on set `index` (RPE and words together) from what it was.
+func rewriteSetNote(_ text: String, entry entryIndex: Int, _ name: String, _ index: Int, _ settings: Settings,
+                    _ change: (String?) -> String?) -> String {
+    rewriteSet(text, entryIndex, name, index, settings) { _, notes, i in
+        notes[i] = change(notes[i])
     }
 }
 
@@ -215,6 +224,7 @@ public func exercisesOf(_ entry: Entry, _ settings: Settings, includeWarmups: Bo
     var sets: [String: [SetInput]] = [:]
     var notes: [String: [String]] = [:]
     var setNotes: [String: [String?]] = [:]
+    var rpes: [String: [Double?]] = [:]
     for line in countingLines(entry) {
         let key = exerciseKey(line.name!, settings.aliases)
         if names[key] == nil {
@@ -228,7 +238,9 @@ public func exercisesOf(_ entry: Entry, _ settings: Settings, includeWarmups: Bo
         notes[key, default: []] += read?.exercise ?? []
         let own = read?.sets ?? []
         for (i, set) in raw.enumerated() where SetInput(set) != nil {
-            setNotes[key, default: []].append(i < own.count ? own[i] : nil)
+            let split = RPE.split(i < own.count ? own[i] : nil)
+            setNotes[key, default: []].append(split.note)
+            rpes[key, default: []].append(split.rpe)
         }
     }
     if includeWarmups {
@@ -245,8 +257,10 @@ public func exercisesOf(_ entry: Entry, _ settings: Settings, includeWarmups: Bo
     return order.map { key in
         let all = notes[key] ?? []
         let perSet = setNotes[key] ?? []
+        let perSetRPE = rpes[key] ?? []
         return TodayExercise(key: key, name: names[key]!, sets: sets[key]!,
                              note: all.isEmpty ? nil : all.joined(separator: "; "),
-                             setNotes: perSet.contains(where: { $0 != nil }) ? perSet : [])
+                             setNotes: perSet.contains(where: { $0 != nil }) ? perSet : [],
+                             rpes: perSetRPE.contains(where: { $0 != nil }) ? perSetRPE : [])
     }
 }

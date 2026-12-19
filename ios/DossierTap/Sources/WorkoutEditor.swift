@@ -147,7 +147,8 @@ struct WorkoutEditor: View {
             } else {
                 SetRows(sets: exercise.sets.map(scale.set), units: unit, onTap: { index in
                     editing = LoggedSet(name: exercise.name, index: index, set: exercise.sets[index])
-                }, recordIndex: model.recordIndex(entry: target.entry, exercise.name))
+                }, recordIndex: model.recordIndex(entry: target.entry, exercise.name),
+                   rpes: model.prefs.rpeOn ? exercise.rpes : [], showsOneRM: model.prefs.oneRMOn)
             }
             Button("Add set", systemImage: "plus") {
                 let next = exercise.sets.last ?? model.suggestedSets(exercise.name).first ?? SetInput(weight: nil, reps: 8)

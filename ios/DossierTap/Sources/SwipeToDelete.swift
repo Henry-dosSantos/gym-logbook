@@ -72,7 +72,8 @@ struct SwipeToDelete<ID: Hashable, Content: View>: View {
     let id: ID
     @Binding var open: ID?
     let deleteLabel: String
-    let onTap: () -> Void
+    /// Nil: the row has its own buttons and fields, so it is not wrapped in one (a swipe right closes Delete).
+    let onTap: (() -> Void)?
     let onDelete: () -> Void
     @ViewBuilder let content: () -> Content
 
@@ -103,14 +104,20 @@ struct SwipeToDelete<ID: Hashable, Content: View>: View {
                 .accessibilityLabel(deleteLabel)
                 .transition(.opacity)
             }
-            Button {
-                if isOpen || offset != 0 { close() } else { onTap() }
-            } label: {
-                content()
-                    .background(Theme.tile)
-                    .contentShape(Rectangle())
+            Group {
+                if let onTap {
+                    Button {
+                        if isOpen || offset != 0 { close() } else { onTap() }
+                    } label: {
+                        content()
+                            .background(Theme.tile)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    content()
+                }
             }
-            .buttonStyle(.plain)
             .offset(x: offset)
         }
         .clipped()
@@ -161,5 +168,90 @@ struct SwipeToDelete<ID: Hashable, Content: View>: View {
             offset = 0
             removing = false
         }
+    }
+}
+
+/// Swipe left to reveal a few actions (the workout name list's Rename, Merge and Hide). Tap one to do it; swipe
+/// back or tap another row to close. The row's own button keeps working. One row open at a time (`open`).
+struct NameSwipeRow<ID: Hashable, Content: View>: View {
+    struct Action {
+        let label: String
+        let symbol: String
+        let perform: () -> Void
+    }
+
+    let id: ID
+    @Binding var open: ID?
+    let actions: [Action]
+    @ViewBuilder let content: () -> Content
+
+    @State private var offset: CGFloat = 0
+    @State private var dragBase: CGFloat?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private let slot: CGFloat = 54
+    private var reveal: CGFloat { slot * CGFloat(actions.count) }
+    private var settle: Animation? { reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.86) }
+
+    var body: some View {
+        ZStack(alignment: .trailing) {
+            if offset < 0 {
+                HStack(spacing: 0) {
+                    ForEach(actions.indices, id: \.self) { i in
+                        let action = actions[i]
+                        // Black-and-white glass circles, the app's own control look (no system tints).
+                        Button {
+                            close()
+                            action.perform()
+                        } label: {
+                            Image(systemName: action.symbol)
+                        }
+                        .buttonStyle(GlassCircleStyle())
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .accessibilityLabel(action.label)
+                    }
+                }
+                .frame(width: max(reveal, -offset))
+                .transition(.opacity)
+            }
+            content()
+                .background(offset < 0 ? Color(uiColor: .tertiarySystemBackground) : Color.clear)
+                .offset(x: offset)
+        }
+        .clipped()
+        .gesture(RowSwipe(allowsRightward: open == id || offset < 0, changed: track, ended: release))
+        .reservesHorizontalDrag()
+        .onChange(of: open) { _, now in
+            if now != id, offset != 0 { withAnimation(settle) { offset = 0 } }
+        }
+        .sensoryFeedback(.impact(weight: .light), trigger: open == id) { _, new in new }
+        .accessibilityActions {
+            ForEach(actions.indices, id: \.self) { i in
+                Button(actions[i].label) { actions[i].perform() }
+            }
+        }
+    }
+
+    private func track(_ dx: CGFloat) {
+        if open != id { open = id }
+        let base = dragBase ?? (offset <= -reveal + 1 ? -reveal : 0)
+        dragBase = base
+        let raw = base + dx
+        offset = raw > 0 ? raw * 0.2 : max(raw, -reveal - 40)
+    }
+
+    private func release(_ dx: CGFloat, _ velocity: CGFloat) {
+        dragBase = nil
+        if offset < -reveal * 0.4 || velocity < -400 {
+            withAnimation(settle) { offset = -reveal }
+            open = id
+        } else {
+            close()
+        }
+    }
+
+    private func close() {
+        withAnimation(settle) { offset = 0 }
+        if open == id { open = nil }
     }
 }

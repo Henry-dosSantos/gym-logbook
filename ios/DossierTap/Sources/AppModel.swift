@@ -46,10 +46,42 @@ struct Prefs: Codable, Equatable {
     var sportName: String = ""
     var sportDays: [Int] = []
     var sportEffort: Effort = .maintain
-    /// The date ("12/2") apartment mode was switched on. It only counts on that date, so it resets every day.
+    /// The date ("12/2") a place other than the gym was picked on Home before the day started. It only counts on
+    /// that date, so it resets every day. (Named for the apartment, the first such place.)
     var apartmentDate: String?
+    /// The place picked on `apartmentDate`. Older files only had the apartment.
+    var placeChoice: Place = .apartment
     /// Exercise keys the apartment gym cannot do.
     var apartmentUnavailable: [String] = []
+    /// Exercise keys that can't be done at home.
+    var homeUnavailable: [String] = []
+    /// Rate each set's RPE when logging, and show it on logged sets. Off by default.
+    var showRPE = false
+    /// Workout names merged into another, newest last, so each can be undone later.
+    var dayMerges: [DayMerge] = []
+    /// Workout names taken off Today's list (day keys). The workouts stay in the log.
+    var hiddenDays: [String] = []
+    /// Show the estimated 1RM of the set being logged and of logged sets. Off by default.
+    var showOneRM = false
+    var rpeOn: Bool { showRPE }
+    var oneRMOn: Bool { showOneRM }
+
+    /// The exercises that can't be done at `place`; none at the gym.
+    func unavailable(at place: Place) -> [String] {
+        switch place {
+        case .gym: return []
+        case .apartment: return apartmentUnavailable
+        case .home: return homeUnavailable
+        }
+    }
+
+    /// Moves `old` (an exercise key) to `new` in every place's can't-do list.
+    mutating func moveUnavailable(_ old: String, to new: String) {
+        for path in [\Prefs.apartmentUnavailable, \Prefs.homeUnavailable] where self[keyPath: path].contains(old) {
+            self[keyPath: path].removeAll { $0 == old }
+            if !self[keyPath: path].contains(new) { self[keyPath: path].append(new) }
+        }
+    }
     /// How day types cycle, and the user's own list for `.custom`.
     var split: SplitPreset = .auto
     var customSplit: [String] = []
@@ -120,6 +152,12 @@ struct Prefs: Codable, Equatable {
             ?? old.decodeIfPresent(Effort.self, forKey: .bjjEffort) ?? .maintain
         apartmentDate = try c.decodeIfPresent(String.self, forKey: .apartmentDate)
         apartmentUnavailable = try c.decodeIfPresent([String].self, forKey: .apartmentUnavailable) ?? []
+        placeChoice = (try? c.decodeIfPresent(Place.self, forKey: .placeChoice)) ?? .apartment
+        homeUnavailable = try c.decodeIfPresent([String].self, forKey: .homeUnavailable) ?? []
+        showRPE = try c.decodeIfPresent(Bool.self, forKey: .showRPE) ?? false
+        dayMerges = (try? c.decodeIfPresent([DayMerge].self, forKey: .dayMerges)) ?? []
+        hiddenDays = try c.decodeIfPresent([String].self, forKey: .hiddenDays) ?? []
+        showOneRM = try c.decodeIfPresent(Bool.self, forKey: .showOneRM) ?? false
         split = try c.decodeIfPresent(SplitPreset.self, forKey: .split) ?? .auto
         customSplit = try c.decodeIfPresent([String].self, forKey: .customSplit) ?? []
         lockScreen = try c.decodeIfPresent(WorkoutVisibility.self, forKey: .lockScreen) ?? .workout
@@ -154,6 +192,7 @@ struct Prefs: Codable, Equatable {
         case split, customSplit, lockScreen, island, restTimer, restSeconds, restNotify, onboarded, hiddenExercises, appearance, tutorialSeen
         case workoutOrder, workoutOrderDate, warmupSeconds, powerlifter, automaticOrder, completedKeys, selectedLift, shakeToReport, schedule, seenDayHint, organization
         case speedUnit, weekColors
+        case placeChoice, homeUnavailable, showRPE, showOneRM, dayMerges, hiddenDays
         case pinnedKeys, lastActivity, activityDate
     }
 
@@ -195,7 +234,9 @@ final class AppModel: ObservableObject {
     @Published private(set) var target = 3
     /// Worked out together with `today` after each change, so views read them without scanning the log again.
     @Published private(set) var todayEffort: Effort = .full
-    @Published private(set) var apartment = false
+    /// Where today's workout is: the day line's tag once started, Home's pick before that.
+    @Published private(set) var place: Place = .gym
+    var apartment: Bool { place == .apartment }
     @Published private(set) var note: String?
     /// The schedule worked out from the log; used until the user picks one.
     @Published private(set) var inferredSchedule = Schedule()
@@ -206,7 +247,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var current: String? {
         didSet {
             cachedSteps = nil
-            if oldValue.map(key) != current.map(key) { warmupMode = false; warmupEditing = nil; workingDraft = nil }
+            if oldValue.map(key) != current.map(key) { warmupMode = false; warmupEditing = nil; workingDraft = nil; draftRPE = nil }
         }
     }
     /// The workout screen is logging warm-ups for the exercise on screen: the same tiles and button, its own colour.
@@ -218,6 +259,8 @@ final class AppModel: ObservableObject {
     /// In warm-up mode, the working set that comes after the warm-ups.
     var workingSet: SetInput? { warmupMode ? workingDraft : nil }
     @Published var draft = SetInput(weight: nil, reps: 8)
+    /// The RPE picked for the set about to be logged (RPE switch on). Cleared once the set is logged.
+    @Published var draftRPE: Double?
     /// What − and + move the weight by: 5 lb or 2.5 kg (the smallest plate pair), regardless of the jumps in the history.
     var step: Double { prefs.units == "kg" ? 2.5 : 5 }
     /// When the last set was logged, for the rest timer.
@@ -412,6 +455,14 @@ final class AppModel: ObservableObject {
         return data
     }
 
+    /// The places an exercise was logged at (Gym, Apartment, Home order), for Progress's place filter.
+    func places(for key: String) -> [Place] { progressPlaces(doc, settings, key) }
+
+    /// One place's progress line for an exercise: only sessions done there.
+    func chartPoints(for key: String, at place: Place) -> [ProgressPoint] {
+        progressPoints(doc, settings, key, now, place: place)
+    }
+
     var visibleLifts: [TodayExercise] {
         guard let index = currentEntry else { return today.exercises }
         return exercisesOf(doc.entries[index], settings, includeWarmups: true)
@@ -485,6 +536,19 @@ final class AppModel: ObservableObject {
         apply(DossierCore.setSetNote(text, entry: entry, current, index, note, settings))
     }
 
+    /// Sets or clears the RPE on set `index` of the exercise on screen.
+    func setSetRPE(at index: Int, _ rpe: Double?) {
+        guard let current, let entry = todayIndex else { return }
+        apply(DossierCore.setSetRPE(text, entry: entry, current, index, rpe, settings))
+    }
+
+    /// The RPE written on each set of `name` in a workout (empty when none has one).
+    func rpes(entry: Int, _ name: String) -> [Double?] {
+        guard doc.entries.indices.contains(entry) else { return [] }
+        let k = key(name)
+        return exercisesOf(doc.entries[entry], settings).first { $0.key == k }?.rpes ?? []
+    }
+
     /// The whole stack: written "max" in the log.
     func setMax() { draft.weight = .max }
 
@@ -499,11 +563,11 @@ final class AppModel: ObservableObject {
 
     var allNames: [String] { allExercises(doc, settings).map(properName) }
 
-    /// Exercise keys the apartment gym cannot do.
-    var unavailable: Set<String> { Set(prefs.apartmentUnavailable) }
+    /// Exercise keys today's place cannot do (none at the gym).
+    var unavailable: Set<String> { Set(prefs.unavailable(at: place)) }
 
-    /// Exercises done in apartment sessions, for the picker.
-    var apartmentNames: [String] { apartmentExercises(doc, settings).map(properName) }
+    /// Exercises done at today's place (apartment or home), for the picker.
+    var placeNames: [String] { place == .gym ? [] : placeExercises(doc, settings, place).map(properName) }
 
     func key(_ name: String) -> String { exerciseKey(name, settings.aliases) }
 
@@ -538,19 +602,19 @@ final class AppModel: ObservableObject {
         let now = self.now
         if isCardioDay(day.name) { return [] }
         // The 3-4 exercises this day usually has, not every exercise ever done on it.
-        let names = usualExercises(doc, settings, now, dayKey: day.key, apartment: apartment, unavailable: unavailable)
+        let names = usualExercises(doc, settings, now, dayKey: day.key, place: place, unavailable: unavailable)
             .map(properName)
         // The full list and its total need a set count for every exercise.
         let items = names.map { name -> PlanItem in
             // Every set the workout screen would offer, set by set, so a pyramid keeps its shape.
             var sets: [SetInput] = []
-            if let predicted = predictedSets(doc, settings, name, now, effort: effort, apartment: apartment,
+            if let predicted = predictedSets(doc, settings, name, now, effort: effort, place: place,
                                              units: prefs.logUnit) {
                 sets = predicted
             } else {
-                let n = targetSets(doc, settings, name, now, effort: effort, apartment: apartment)
+                let n = targetSets(doc, settings, name, now, effort: effort, place: place)
                 for _ in 0..<max(1, n) {
-                    sets.append(prefill(doc, settings, name, today: sets, now, effort: effort, apartment: apartment,
+                    sets.append(prefill(doc, settings, name, today: sets, now, effort: effort, place: place,
                                         units: prefs.logUnit))
                 }
             }
@@ -646,11 +710,11 @@ final class AppModel: ObservableObject {
 
     func start(_ day: String) {
         guard !today.started else { return }
-        enter(startDay(text, day, now, effort: effort, apartment: apartment), newSession: true)
+        enter(startDay(text, day, now, effort: effort, place: place), newSession: true)
     }
 
     func startSession(_ day: String) {
-        enter(DossierCore.startSession(opening?.text ?? text, day, now, effort: effort, apartment: apartment),
+        enter(DossierCore.startSession(opening?.text ?? text, day, now, effort: effort, place: place),
               newSession: true)
     }
 
@@ -681,10 +745,10 @@ final class AppModel: ObservableObject {
             let name = step.name
             if cardioSpec(name) != nil { return PlannedExercise(name: name, sets: plannedSets(name) ?? []) }
             var sets = plannedSets(name)
-                ?? predictedSets(doc, settings, name, now, effort: todayEffort, apartment: apartment, units: prefs.logUnit)
+                ?? predictedSets(doc, settings, name, now, effort: todayEffort, place: place, units: prefs.logUnit)
                 ?? []
             if sets.isEmpty {
-                let one = prefill(doc, settings, name, today: [], now, effort: todayEffort, apartment: apartment,
+                let one = prefill(doc, settings, name, today: [], now, effort: todayEffort, place: place,
                                   units: prefs.logUnit)
                 sets = Array(repeating: one, count: max(1, targetCount(name)))
             }
@@ -763,28 +827,42 @@ final class AppModel: ObservableObject {
         setPrefs { $0.lightPromptDismissed = today.date }
     }
 
-    /// Home's apartment switch before the day starts; the day menu's toggle once it has.
-    func toggleApartment() { setApartment(!apartment) }
+    func setApartment(_ on: Bool) { setPlace(on ? .apartment : .gym) }
 
-    func setApartment(_ on: Bool) {
+    /// Home's place pick before the day starts; the day menu's choice once it has (written on the day line).
+    func setPlace(_ new: Place) {
         if today.started {
-            changeHeader(setTags(text, DayTags(effort: todayEffort, apartment: on), now))
+            changeHeader(setTags(text, DayTags(effort: todayEffort, place: new), now))
             if let current { draft = fill(current) }
         } else {
-            setPrefs { $0.apartmentDate = on ? today.date : nil }
+            setPrefs {
+                $0.apartmentDate = new == .gym ? nil : today.date
+                if new != .gym { $0.placeChoice = new }
+            }
             refreshAll()
         }
     }
 
-    /// Marks an exercise as not possible at the apartment gym (or possible again).
+    /// Marks an exercise as not possible at today's place (or possible again).
     func setUnavailable(_ name: String, _ unavailable: Bool) {
         let k = key(name)
+        let place = place
         setPrefs {
-            $0.apartmentUnavailable.removeAll { $0 == k }
-            if unavailable { $0.apartmentUnavailable.append(k) }
+            switch place {
+            case .gym: return
+            case .apartment:
+                $0.apartmentUnavailable.removeAll { $0 == k }
+                if unavailable { $0.apartmentUnavailable.append(k) }
+            case .home:
+                $0.homeUnavailable.removeAll { $0 == k }
+                if unavailable { $0.homeUnavailable.append(k) }
+            }
         }
         refreshAll()
     }
+
+    func setShowRPE(_ on: Bool) { setPrefs { $0.showRPE = on } }
+    func setShowOneRM(_ on: Bool) { setPrefs { $0.showOneRM = on } }
 
     func setExtraTraining(_ sessions: [ExtraTraining]) {
         setPrefs { $0.additionalTraining = sessions }
@@ -820,6 +898,64 @@ final class AppModel: ObservableObject {
     func setSplit(_ new: SplitPreset) {
         setPrefs { $0.split = new }
         refresh()
+    }
+
+    // MARK: Workout names
+
+    /// Renames a workout everywhere in the log (tags and notes on the day line stay). Renaming to a name already in
+    /// use merges the two, so it can be unmerged later.
+    func renameDayName(_ old: String, to new: String) {
+        let name = new.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, normalizeDay(old).key != normalizeDay(name).key else { return }
+        if choices.contains(where: { $0.key == normalizeDay(name).key }) {
+            _ = mergeDayName(old, into: name)
+            return
+        }
+        apply(renameDay(text, from: old, to: name).text)
+        replaceInSplit(old, with: name)
+        refresh()
+    }
+
+    /// Merges `old` into `into`: every workout called `old` is called `into` from now on. Returns the record, for
+    /// Undo; it is also kept in prefs for Unmerge later.
+    @discardableResult
+    func mergeDayName(_ old: String, into: String) -> DayMerge? {
+        let result = mergeDays(text, from: old, into: into, now)
+        guard let merge = result.merge else { return nil }
+        apply(result.text)
+        setPrefs { $0.dayMerges.append(merge) }
+        replaceInSplit(old, with: nil)
+        refresh()
+        return merge
+    }
+
+    /// Gives the workouts a merge changed their old name back, and forgets the merge.
+    func unmerge(_ merge: DayMerge) {
+        apply(unmergeDays(text, merge))
+        setPrefs { $0.dayMerges.removeAll { $0.id == merge.id } }
+        refresh()
+    }
+
+    /// Takes a workout name off Today's list, or puts it back. Nothing in the log changes.
+    func setDayHidden(_ key: String, _ hidden: Bool) {
+        setPrefs {
+            $0.hiddenDays.removeAll { $0 == key }
+            if hidden { $0.hiddenDays.append(key) }
+        }
+        refresh()
+    }
+
+    /// The custom split follows a rename (nil: the name leaves it, after a merge).
+    private func replaceInSplit(_ old: String, with new: String?) {
+        let key = normalizeDay(old).key
+        guard prefs.customSplit.contains(where: { normalizeDay($0).key == key }) else { return }
+        setPrefs {
+            if let new {
+                $0.customSplit = $0.customSplit.map { normalizeDay($0).key == key ? new : $0 }
+            } else {
+                $0.customSplit.removeAll { normalizeDay($0).key == key }
+            }
+        }
     }
 
     func setCustomSplit(_ days: [String]) {
@@ -1120,7 +1256,8 @@ final class AppModel: ObservableObject {
     func logDraft() {
         guard let current, cardioSpec(current) == nil else { return }
         let missed = todayEffort == .full && suggested.map { missedBadly(suggested: $0, logged: draft) } == true
-        apply(logSet(text, current, draft, settings, now))
+        apply(logSet(text, current, draft, settings, now, rpe: prefs.rpeOn ? draftRPE : nil))
+        draftRPE = nil
         editedDrafts[key(current)] = nil
         touch(current)
         lastSetAt = now
@@ -1131,7 +1268,9 @@ final class AppModel: ObservableObject {
 
     func undo() {
         guard let current, let removed = currentSets.last else { return }
+        let removedRPE = currentExercise?.rpe(currentSets.count - 1)
         applyRemoval(undoSet(text, current, settings, now))
+        draftRPE = removedRPE
         touch(current)
         // Back to the set that was taken back, ready to fix and log again.
         draft = removed
@@ -1181,11 +1320,8 @@ final class AppModel: ObservableObject {
                 $0.workoutOrder = $0.workoutOrder.map { $0 == oldKey ? newKey : $0 }
                 $0.completedKeys = $0.completedKeys.map { $0 == oldKey ? newKey : $0 }
             }
-            if prefs.apartmentUnavailable.contains(oldKey) {
-                setPrefs {
-                    $0.apartmentUnavailable.removeAll { $0 == oldKey }
-                    if !$0.apartmentUnavailable.contains(newKey) { $0.apartmentUnavailable.append(newKey) }
-                }
+            if prefs.apartmentUnavailable.contains(oldKey) || prefs.homeUnavailable.contains(oldKey) {
+                setPrefs { $0.moveUnavailable(oldKey, to: newKey) }
             }
         }
         let onScreen = current.map { key($0) == oldKey } ?? false
@@ -1224,7 +1360,7 @@ final class AppModel: ObservableObject {
     }
 
     func targetCount(_ name: String) -> Int {
-        plannedSets(name)?.count ?? targetSets(doc, settings, name, now, effort: todayEffort, apartment: apartment)
+        plannedSets(name)?.count ?? targetSets(doc, settings, name, now, effort: todayEffort, place: place)
     }
 
     private func sessionOrder(_ steps: [WorkoutStep], automatic: Bool) -> SessionOrder {
@@ -1523,11 +1659,8 @@ final class AppModel: ObservableObject {
                 s.exercises[k] = nil
             }
             GoalStore.shared.move(from: k, to: primaryKey)
-            if prefs.apartmentUnavailable.contains(k) {
-                setPrefs {
-                    $0.apartmentUnavailable.removeAll { $0 == k }
-                    if !$0.apartmentUnavailable.contains(primaryKey) { $0.apartmentUnavailable.append(primaryKey) }
-                }
+            if prefs.apartmentUnavailable.contains(k) || prefs.homeUnavailable.contains(k) {
+                setPrefs { $0.moveUnavailable(k, to: primaryKey) }
             }
         }
         planCache.removeAll()
@@ -1650,13 +1783,13 @@ final class AppModel: ObservableObject {
         if let planned = plannedSets(name), done.count < planned.count {
             set = planned[done.count]
         } else if let predicted = predictedSets(doc, settings, name, now, effort: todayEffort,
-                                                apartment: apartment, units: prefs.logUnit),
+                                                place: place, units: prefs.logUnit),
                   done.count < predicted.count {
             // Nothing planned: the next set is the same index of the +1 prediction (eased on a light day).
             set = predicted[done.count]
         } else {
             set = prefill(doc, settings, name, today: done, now, effort: todayEffort,
-                          apartment: apartment, units: prefs.logUnit)
+                          place: place, units: prefs.logUnit)
         }
         suggested = set
         var out = set
@@ -1738,9 +1871,9 @@ final class AppModel: ObservableObject {
         let entry = todayEntry(doc, now)
         let tags = entry.map(tagsOf)
         todayEffort = tags?.effort ?? .full
-        apartment = tags?.apartment ?? (prefs.apartmentDate == today.date)
+        place = tags?.place ?? (prefs.apartmentDate == today.date ? prefs.placeChoice : .gym)
         note = workoutNote(doc, now)
-        choices = dayChoices(doc, split: splitDays)
+        choices = dayChoices(doc, split: splitDays).filter { !prefs.hiddenDays.contains($0.key) }
         inferredSchedule = inferSchedule(doc, settings, now)
         let scheduled = today.started ? nil : suggestedDayTypes(through: todayDate)[todayDate]
         if today.started {
@@ -1764,13 +1897,13 @@ final class AppModel: ObservableObject {
         next = nextUp(now)
         upNextPlan = next.map { name in
             PlanItem(name: name, set: prefill(doc, settings, name, today: [], now, effort: todayEffort,
-                                              apartment: apartment, units: prefs.logUnit))
+                                              place: place, units: prefs.logUnit))
         }
     }
 
     private func nextUp(_ now: Date) -> [String] {
         planOrdered(upNext(doc, settings, now, current: current, dayKey: today.started ? nil : choices.first?.key,
-                            apartment: apartment, unavailable: unavailable).map(properName), excluding: current)
+                            place: place, unavailable: unavailable).map(properName), excluding: current)
     }
 
     /// After the exercise on screen changed: up next and the values for it.
@@ -1787,7 +1920,7 @@ final class AppModel: ObservableObject {
             return
         }
         bodyweightOK = bodyweightPossible(doc, settings, current)
-        last = lastTime(doc, settings, current, now, apartment: apartment)
+        last = lastTime(doc, settings, current, now, place: place)
         target = targetCount(current)
     }
 
@@ -1802,13 +1935,13 @@ final class AppModel: ObservableObject {
             select(cardioCatalogue[0])
         } else if let latest = today.exercises.last,
            latest.sets.count < (plannedSets(latest.name)?.count
-               ?? targetSets(doc, settings, latest.name, now, effort: todayEffort, apartment: apartment)) {
+               ?? targetSets(doc, settings, latest.name, now, effort: todayEffort, place: place)) {
             select(latest.name)
         } else if today.started, hasSessionOrder,
                   let pending = workoutSteps.first(where: { !prefs.completedKeys.contains(key($0.name)) }) {
             select(pending.name)
         } else if today.started,
-                  let name = planOrdered(upNext(doc, settings, now, apartment: apartment, unavailable: unavailable),
+                  let name = planOrdered(upNext(doc, settings, now, place: place, unavailable: unavailable),
                                          excluding: nil).first {
             select(name)
         } else {

@@ -53,10 +53,13 @@ public struct ProgressPoint: Equatable, Sendable {
     public let dayLabel: String
     /// Every set of the session with a number of reps, in order.
     public let sets: [SetInput]
+    /// Where the session was (the day line's place tag).
+    public let place: Place
 
     public init(date: Date, oneRm: Double, best: SetInput, setsText: String, dayLabel: String,
-                sets: [SetInput] = []) {
+                sets: [SetInput] = [], place: Place = .gym) {
         self.sets = sets
+        self.place = place
         self.date = date
         self.oneRm = oneRm
         self.best = best
@@ -95,25 +98,35 @@ private func bestEstimate(_ sets: [SetEntry]) -> (set: SetInput, oneRm: Double)?
     return (SetInput(weight: .number(w), pair: set.pair, reps: Int((set.reps ?? 1).rounded())), oneRm)
 }
 
-/// One point per session of the exercise that has an estimate, oldest first. Full-effort sessions away from the
-/// apartment gym when there are any (so a light day never looks like a step back), else every session.
+/// One point per session of the exercise that has an estimate, oldest first. Full-effort sessions at the gym when
+/// there are any (so a light day never looks like a step back), else every session. With `place`, the same rule
+/// within that place's sessions only: full-effort ones there if any, else all of them.
 public func progressPoints(_ doc: Doc, _ settings: Settings, _ key: String, _ now: Date,
-                           calendar: Calendar = .current) -> [ProgressPoint] {
-    let sessions = sessionsOf(doc, key, doc.entries.count, settings.aliases, true)
+                           place: Place? = nil, calendar: Calendar = .current) -> [ProgressPoint] {
+    var sessions = sessionsOf(doc, key, doc.entries.count, settings.aliases, true)
+    if let place { sessions = sessions.filter { tagsOf($0.entry).place == place } }
     guard !sessions.isEmpty else { return [] }
-    return progressPoints(sessions, entryDates(doc, now, calendar: calendar), dayFormatter(calendar))
+    return progressPoints(sessions, entryDates(doc, now, calendar: calendar), dayFormatter(calendar),
+                          plainPlace: place ?? .gym)
+}
+
+/// The places an exercise has been logged at, in Place order (Gym, Apartment, Home).
+public func progressPlaces(_ doc: Doc, _ settings: Settings, _ key: String) -> [Place] {
+    let used = Set(sessionsOf(doc, key, doc.entries.count, settings.aliases, true).map { tagsOf($0.entry).place })
+    return Place.allCases.filter(used.contains)
 }
 
 /// The same from sessions, dates and a formatter worked out once (`progressList` does it for every exercise).
-private func progressPoints(_ sessions: [Session], _ dates: [Date], _ label: DateFormatter) -> [ProgressPoint] {
+private func progressPoints(_ sessions: [Session], _ dates: [Date], _ label: DateFormatter,
+                            plainPlace: Place = .gym) -> [ProgressPoint] {
     var all: [(point: ProgressPoint, plain: Bool)] = []
     for s in sessions {
         guard let best = bestEstimate(s.sets), dates.indices.contains(s.entry.index) else { continue }
         let date = dates[s.entry.index]
         let tags = tagsOf(s.entry)
         all.append((ProgressPoint(date: date, oneRm: best.oneRm, best: best.set, setsText: s.setsText,
-                                  dayLabel: label.string(from: date), sets: setInputs(s.sets)),
-                    tags.effort == .full && !tags.apartment))
+                                  dayLabel: label.string(from: date), sets: setInputs(s.sets), place: tags.place),
+                    tags.effort == .full && tags.place == plainPlace))
     }
     let plain = all.filter(\.plain)
     let chosen = (plain.isEmpty ? all : plain).map(\.point)

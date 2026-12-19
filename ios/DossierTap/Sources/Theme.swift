@@ -1,3 +1,4 @@
+import DossierCore
 import SwiftUI
 import UIKit
 
@@ -225,4 +226,15 @@ struct FluidButtonStyle: ButtonStyle {
 
 extension ButtonStyle where Self == FluidButtonStyle {
     static var fluid: FluidButtonStyle { FluidButtonStyle() }
+}
+
+extension Place {
+    /// The place's icon, the same everywhere it shows (Today's pop-out, the workout title, Progress).
+    var symbol: String {
+        switch self {
+        case .gym: return "dumbbell"
+        case .apartment: return "building.2"
+        case .home: return "house"
+        }
+    }
 }

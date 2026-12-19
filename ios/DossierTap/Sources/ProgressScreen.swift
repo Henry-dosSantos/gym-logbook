@@ -111,6 +111,7 @@ struct ProgressScreen: View {
     /// The pin button at the top right, in the "progress" space: where a dragged exercise is dropped.
     @State private var pinFrame: CGRect = .zero
     @State private var combine: CombineTarget?
+    @State private var calculator = false
     @FocusState private var searching: Bool
 
     private var screen: ScreenSize { ScreenSize(horizontal: hSize, vertical: vSize) }
@@ -174,6 +175,14 @@ struct ProgressScreen: View {
                 Text("Progress").font(.largeTitle.bold()).fontDesign(.rounded)
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
+                Button { calculator = true } label: {
+                    Image(systemName: "plus.forwardslash.minus")
+                        .font(.subheadline.weight(.semibold))
+                        .frame(minWidth: 46, minHeight: 46)
+                        .modifier(ChipStyle(active: false))
+                }
+                .buttonStyle(.fluid)
+                .accessibilityLabel("1RM calculator")
                 if !all.isEmpty { pinButton }
             }
             if !all.isEmpty {
@@ -244,6 +253,9 @@ struct ProgressScreen: View {
                 }
                 resetGroup = nil
             }, cancel: { resetGroup = nil })
+        }
+        .cardCover(isPresented: $calculator) {
+            OneRMCalculator().environmentObject(model)
         }
         .cardCover(item: $combine, tall: true) { target in
             GroupSheet(name: target.name)
@@ -836,7 +848,8 @@ struct ChartPoint: Identifiable {
 struct ExerciseDetail: View {
     let key: String
     let name: String
-    let points: [ProgressPoint]
+    /// The default line: full-effort gym sessions (or every session when there are none).
+    let basePoints: [ProgressPoint]
     let recent: [RecentSession]
     /// Bodyweight exercises (no 1RM): the most reps in a set per session, charted instead.
     let reps: [RepsPoint]
@@ -859,12 +872,14 @@ struct ExerciseDetail: View {
     @ScaledMetric(relativeTo: .largeTitle) private var readoutSize: CGFloat = 60
     /// 0 nothing, 1 ring draws, 2 disc fills and check draws. Nil: settled (already celebrated or not reached).
     @State private var badgePhase: Int?
+    /// Progress's place filter. Nil: the default line (the gym, or every session for an exercise never done there).
+    @State private var placeFilter: Place?
 
     init(key: String, name: String, points: [ProgressPoint], recent: [RecentSession], reps: [RepsPoint] = [],
          firstDate: Date?, showsCombine: Bool = true, scrolls: Bool = true) {
         self.key = key
         self.name = name
-        self.points = points
+        self.basePoints = points
         self.recent = recent
         self.reps = reps
         self.firstDate = firstDate
@@ -885,6 +900,28 @@ struct ExerciseDetail: View {
 
     private var now: Date { model.now }
     private var units: String { model.unit(key) }
+
+    /// Places this exercise was done at. The filter shows only when there are two or more.
+    private var places: [Place] { model.places(for: key) }
+
+    /// The place the filter shows as picked.
+    private var shownPlace: Place {
+        placeFilter ?? (places.contains(.gym) ? .gym : places.first ?? .gym)
+    }
+
+    /// The sessions charted: the picked place's, or the default line.
+    private var points: [ProgressPoint] {
+        guard let placeFilter, places.count > 1 else { return basePoints }
+        return model.chartPoints(for: key, at: placeFilter)
+    }
+
+    /// Gym, Apartment, Home: which place's sessions the chart and numbers use.
+    private var placeFilterBar: some View {
+        ChoiceBar(options: places.map { ($0.title, $0) },
+                  selection: Binding(get: { shownPlace },
+                                     set: { new in withAnimation(reduceMotion ? nil : Theme.snappy) { placeFilter = new } }))
+            .accessibilityLabel("Place")
+    }
     private var goal: Goal? { goals.goals[key] }
     /// What the chart plots: the weight of the best set each session (reps, when there is no weight).
     private var displayedSeries: [ProgressPoint] {
@@ -892,7 +929,7 @@ struct ExerciseDetail: View {
         guard model.unit(key) != model.prefs.logUnit else { return series }
         return series.map {
             ProgressPoint(date: $0.date, oneRm: scale.shown($0.oneRm), best: scale.set($0.best),
-                          setsText: $0.setsText, dayLabel: $0.dayLabel, sets: $0.sets.map(scale.set))
+                          setsText: $0.setsText, dayLabel: $0.dayLabel, sets: $0.sets.map(scale.set), place: $0.place)
         }
     }
 
@@ -967,11 +1004,13 @@ struct ExerciseDetail: View {
 
     private func sections(available: CGFloat) -> some View {
                 VStack(alignment: .leading, spacing: Theme.section) {
+                    if places.count > 1, !basePoints.isEmpty { placeFilterBar }
                     if !points.isEmpty {
                         TrendExplorer(name: name, units: units, series: displayedSeries, goal: displayedGoal,
                                       first: firstDate ?? points.first?.date, now: now,
                                       height: chartHeight(available), period: $period, open: openWorkout,
                                       order: orderText)
+                        if model.prefs.oneRMOn { oneRMSummary }
                         if screen.wide {
                             HStack(alignment: .top, spacing: Theme.section) {
                                 goalSection(fill: true)
@@ -1142,6 +1181,37 @@ struct ExerciseDetail: View {
         }
     }
 
+    // MARK: 1RM
+
+    /// 1RM switch on: the best estimated 1RM of all time and the heaviest single actually lifted.
+    @ViewBuilder
+    private var oneRMSummary: some View {
+        let series = displayedSeries
+        if let best = series.max(by: { $0.oneRm < $1.oneRm }) {
+            let single = series.flatMap { point in
+                point.sets.filter { $0.reps == 1 }.compactMap { set in set.weight?.value.map { (weight: $0, label: point.dayLabel) } }
+            }.max { $0.weight < $1.weight }
+            HStack(alignment: .top, spacing: Theme.group) {
+                oneRMTile("Best est. 1RM", "\(jsNumber(best.oneRm.rounded())) \(units)", best.dayLabel)
+                if let single {
+                    oneRMTile("Heaviest single", "\(jsNumber(single.weight)) \(units)", single.label)
+                }
+            }
+        }
+    }
+
+    private func oneRMTile(_ title: String, _ value: String, _ date: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.subheadline.weight(.semibold))
+            Text(value).font(.title2.bold()).fontDesign(.rounded).monospacedDigit()
+            Text(date).font(.footnote)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.tile, in: Theme.squircle)
+        .accessibilityElement(children: .combine)
+    }
+
     // MARK: Recent
 
     @ViewBuilder
@@ -1154,7 +1224,9 @@ struct ExerciseDetail: View {
                     if !session.sets.isEmpty {
                         SetTable(title: session.dayLabel,
                                  detail: SetTable.detail(day: session.day, tags: session.tags),
-                                 sets: session.sets.map(model.scale(for: key).set), units: units)
+                                 sets: session.sets.map(model.scale(for: key).set), units: units,
+                                 rpes: model.prefs.rpeOn ? model.rpes(entry: session.entryIndex, key) : [],
+                                 showsOneRM: model.prefs.oneRMOn)
                     }
                 }
                 .padding(20)
@@ -1412,7 +1484,8 @@ private struct TrendExplorer: View {
 
     private func subtitle(_ points: ArraySlice<ProgressPoint>, shown: ProgressPoint?, start: String) -> String {
         guard let shown, let first = points.first else { return "Choose a longer period" }
-        if inspection != nil { return shown.dayLabel }
+        // While dragging along the line: the session's day and where it was.
+        if inspection != nil { return "\(shown.dayLabel) · \(shown.place.title)" }
         if points.count == 1 { return "\(shown.dayLabel) · Log another session to see a trend" }
         if position != nil { return "\(points.count) sessions since \(start)" }
         let change = shown.load - first.load
