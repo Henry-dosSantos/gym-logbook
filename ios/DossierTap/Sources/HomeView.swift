@@ -154,10 +154,9 @@ struct HomeView: View {
                     .frame(maxWidth: .infinity, minHeight: Theme.tap)
             }
             .padding(20)
+            .padding(.top, 4)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.background, in: RoundedRectangle(cornerRadius: 36, style: .continuous))
-            .padding(.horizontal, 8)
-            .padding(.bottom, 8)
+            .cardSurface()
         }
     }
 
@@ -445,6 +444,7 @@ struct HomeView: View {
         .padding(screen.margin)
         .frame(maxWidth: 640)
         .presentationDetents([.large])
+        .presentationBackground(Theme.background)
     }
 
     private func weekStrip(tight: Bool, today: String?) -> some View {
@@ -554,7 +554,6 @@ struct HomeView: View {
                         Text("\(countText(model.today.exercises.count))")
                             .font(.subheadline.weight(.medium)).foregroundStyle(Theme.mid)
                     }
-                    Image(systemName: "chevron.right").font(.subheadline.bold())
                 }
                 .contentShape(Rectangle())
                 .frame(minHeight: Theme.tap)

@@ -96,15 +96,13 @@ struct RootView: View {
             }
         }
         .animation(Theme.spring, value: model.showWelcome)
-        .overlay {
-            if let name = route.progressExercise {
-                WorkoutProgressCard(name: name) {
-                    withAnimation(Theme.spring) { route.progressExercise = nil }
-                }
-                .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
+        // The chart of the exercise on screen, over the whole app like every other card.
+        .cardCover(item: Binding(get: { route.progressExercise.map(ProgressCardTarget.init) },
+                                 set: { if $0 == nil { route.progressExercise = nil } }),
+                   swipeAnywhere: false) { target in
+            WorkoutProgressCard(name: target.name)
+                .environmentObject(model)
         }
-        .animation(Theme.spring, value: route.progressExercise)
         .cardCover(isPresented: Binding(
             get: { model.showTutorial && !showIntro && model.logProblem == nil },
             set: { if !$0 { model.finishTutorial() } }

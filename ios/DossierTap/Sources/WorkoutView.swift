@@ -133,7 +133,7 @@ struct WorkoutView: View {
                 .accessibilityLabel("Finish workout")
             }
         }
-        .cardCover(item: $cover, tall: cover?.tall ?? false) { item in
+        .cardCover(item: $cover, tall: { $0.tall }) { item in
             coverBody(item)
         }
         .sensoryFeedback(trigger: model.today.setCount) { old, new in
@@ -322,8 +322,9 @@ struct WorkoutView: View {
         GlassEffectContainer(spacing: Theme.group) {
             VStack(spacing: Theme.group) {
                 if model.showLightPrompt {
+                    // In place: sliding down would carry its glass buttons across the white button under it.
                     lightPrompt
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                        .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
                 }
                 actions
             }
@@ -355,6 +356,7 @@ struct WorkoutView: View {
             ExercisePicker().environmentObject(model)
         case .edit(let edit):
             SetEditSheet(index: edit.index, original: model.displaySet(edit.set), allowsBodyweight: model.bodyweightOK, displayUnit: model.liftUnit,
+                         allowsMax: model.current.map(offersMax) ?? true,
                          note: model.currentExercise?.setNote(edit.index),
                          onNote: { model.setSetNote(at: edit.index, $0) }) { set in
                 var revised = set
@@ -554,7 +556,7 @@ struct WorkoutView: View {
 
                 if let name = model.current, cardioSpec(name) == nil {
                     Button {
-                        withAnimation(Theme.spring) { route.progressExercise = name }
+                        route.progressExercise = name
                     } label: {
                         Image(systemName: "chart.xyaxis.line")
                             .font(.system(size: 15, weight: .semibold))
@@ -611,6 +613,7 @@ struct WorkoutView: View {
             }
             .buttonStyle(.glassCapsule)
             .glassEffectID("goLight", in: glass)
+            .glassEffectTransition(.materialize)
             Button {
                 withAnimation(Theme.spring) { model.dismissLightPrompt() }
             } label: {
@@ -618,6 +621,7 @@ struct WorkoutView: View {
             }
             .buttonStyle(GlassCircleStyle())
             .glassEffectID("dismissLight", in: glass)
+            .glassEffectTransition(.materialize)
             .accessibilityLabel("Dismiss")
         }
         .padding(8)
@@ -742,7 +746,7 @@ struct WorkoutView: View {
                         .buttonStyle(GlassCircleStyle())
                         .accessibilityLabel(exercise?.note == nil ? "Add a note to \(name)" : "Edit the note on \(name)")
                         Button {
-                            model.undo()
+                            withAnimation(reduceMotion ? nil : Theme.spring) { model.undo() }
                         } label: {
                             Label("Undo", systemImage: "arrow.uturn.backward")
                                 .font(.body.weight(.semibold))
@@ -942,6 +946,9 @@ struct WorkoutView: View {
                 }
                 .buttonStyle(.glassCapsule)
                 .glassEffectID("secondary", in: glass)
+                // Fades where it stands. The default melts it into the white button above as it goes (Undo
+                // taking the exercise back under its target did that), which left a white blob on Log set.
+                .glassEffectTransition(.materialize)
             } else {
                 Button {
                     // A lift with no weight yet: ask for it, then log the set as soon as it is typed.
@@ -1186,31 +1193,9 @@ struct NumberField: View {
     }
 }
 
-/// The number pad has no Return key: this bar above it carries the action, where the thumb already is.
-private struct KeypadBar: ViewModifier {
-    let title: String
-    let action: () -> Void
-
-    func body(content: Content) -> some View {
-        content.toolbar {
-            ToolbarItemGroup(placement: .keyboard) {
-                Spacer()
-                Button(title, action: action)
-                    .font(.headline)
-                    .fontDesign(.rounded)
-            }
-        }
-    }
-}
-
-extension View {
-    fileprivate func keypadBar(_ title: String, action: @escaping () -> Void) -> some View {
-        modifier(KeypadBar(title: title, action: action))
-    }
-}
-
 /// Type the weight on the number pad. Empty keeps the weight as it was; 0 means bodyweight. With `logAfter`
-/// (Log set tapped on a lift with no weight yet), Done also logs the set.
+/// (Log set tapped on a lift with no weight yet), the button also logs the set. A short card right on top of
+/// the keypad, so the number and the keys are read together.
 struct WeightEntrySheet: View {
     var logAfter = false
 
@@ -1218,10 +1203,12 @@ struct WeightEntrySheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
     @FocusState private var focused: Bool
-    @ScaledMetric(relativeTo: .body) private var height: CGFloat = 180
+
+    /// The whole stack, for a machine or cable maxed out. Not offered on barbell, dumbbell or bodyweight lifts.
+    private var showsMax: Bool { model.draft.weight == .max || (model.current.map(offersMax) ?? false) }
 
     var body: some View {
-        NavigationStack {
+        SheetCard(title: "Weight", confirmTitle: logAfter ? "Log set" : "Done", onCancel: { dismiss() }, onConfirm: save) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 NumberField(label: "Weight", text: $text, start: NumberField.weightText(model.displayWeight(model.draft.weight)),
                             size: 56, onSubmit: save)
@@ -1230,27 +1217,19 @@ struct WeightEntrySheet: View {
                     .font(.title3.weight(.semibold))
                     .fixedSize()
             }
-            .padding(.horizontal, 20)
-            .frame(maxHeight: .infinity)
-            .toolbar {
-                // The whole stack, for a machine maxed out: logged as "max".
-                ToolbarItem(placement: .cancellationAction) {
-                    MaxButton(selected: model.draft.weight == .max, compact: true) {
-                        withAnimation(Theme.quick) { model.setMax() }
-                        dismiss()
-                    }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 6)
+            .background(Theme.tile, in: Theme.squircleSmall)
+            .contentShape(Theme.squircleSmall)
+            .onTapGesture { focused = true }
+            if showsMax {
+                MaxButton(selected: model.draft.weight == .max) {
+                    withAnimation(Theme.quick) { model.setMax() }
+                    dismiss()
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .navigationTitle("Weight")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(logAfter ? "Log set" : "Done", systemImage: "checkmark", action: save)
-                }
-            }
-            .keypadBar(logAfter ? "Log set" : "Done", action: save)
         }
-        .presentationDetents([.height(height)])
         .onAppear { focused = true }
     }
 
@@ -1275,10 +1254,9 @@ struct RepsEntrySheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
     @FocusState private var focused: Bool
-    @ScaledMetric(relativeTo: .body) private var height: CGFloat = 180
 
     var body: some View {
-        NavigationStack {
+        SheetCard(title: "Reps", onCancel: { dismiss() }, onConfirm: save) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 NumberField(label: "Reps", text: $text, start: "\(model.draft.reps)", decimal: false,
                             size: 56, onSubmit: save)
@@ -1287,18 +1265,12 @@ struct RepsEntrySheet: View {
                     .font(.title3.weight(.semibold))
                     .fixedSize()
             }
-            .padding(.horizontal, 20)
-            .frame(maxHeight: .infinity)
-            .navigationTitle("Reps")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done", systemImage: "checkmark", action: save)
-                }
-            }
-            .keypadBar("Done", action: save)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 6)
+            .background(Theme.tile, in: Theme.squircleSmall)
+            .contentShape(Theme.squircleSmall)
+            .onTapGesture { focused = true }
         }
-        .presentationDetents([.height(height)])
         .onAppear { focused = true }
     }
 
@@ -1314,27 +1286,16 @@ struct RepsEntrySheet: View {
 /// Solid when it is the weight now.
 struct MaxButton: View {
     var selected: Bool
-    /// In a toolbar, which gives it its own glass.
-    var compact = false
     let action: () -> Void
 
     var body: some View {
-        if compact {
-            Button(action: action) {
-                Label("Max", systemImage: selected ? "checkmark" : "arrow.up.to.line")
-                    .labelStyle(.titleAndIcon)
-                    .fontWeight(.semibold)
-            }
-            .accessibilityHint("Logs the whole stack")
-        } else {
-            Button(action: action) {
-                Label("Max", systemImage: selected ? "checkmark" : "arrow.up.to.line")
-                    .foregroundStyle(selected ? Theme.onText : Theme.text)
-            }
-            .buttonStyle(MaxCapsuleStyle(selected: selected))
-            .accessibilityHint("Logs the whole stack")
-            .accessibilityAddTraits(selected ? .isSelected : [])
+        Button(action: action) {
+            Label("Max", systemImage: selected ? "checkmark" : "arrow.up.to.line")
+                .foregroundStyle(selected ? Theme.onText : Theme.text)
         }
+        .buttonStyle(MaxCapsuleStyle(selected: selected))
+        .accessibilityHint("Logs the whole stack")
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
@@ -1363,13 +1324,16 @@ struct SetEdit: Identifiable {
 }
 
 /// Fix a set already logged: type the weight and reps, or delete it (asked first). The sets after it stay as
-/// they are.
+/// they are. A short card right on top of the keypad: the numbers, then Max and Delete set under them, nearest
+/// the keys.
 struct SetEditSheet: View {
     let index: Int
     let original: SetInput
     /// Typing 0 makes it bodyweight only when the exercise can be done without weight.
     var allowsBodyweight = true
     var displayUnit: String? = nil
+    /// Max is for machines and cables (`offersMax`). A set already logged as Max always shows it.
+    var allowsMax = true
     /// The set's note now, and where a changed note goes. No note field when `onNote` is nil.
     var note: String? = nil
     var onNote: ((String) -> Void)? = nil
@@ -1384,76 +1348,59 @@ struct SetEditSheet: View {
     /// Max (the whole stack) was tapped.
     @State private var useMax = false
     @FocusState private var field: Field?
-    @ScaledMetric(relativeTo: .body) private var height: CGFloat = 260
 
     private enum Field { case weight, reps, note }
 
     var body: some View {
-        NavigationStack {
-            VStack(spacing: Theme.group) {
+        SheetCard(title: "Set \(index + 1)", confirmTitle: "Save", onCancel: { dismiss() }, onConfirm: save) {
+            HStack(spacing: Theme.group) {
+                box(label: original.pair ? "\((displayUnit ?? model.prefs.units)) each" : (displayUnit ?? model.prefs.units), focus: .weight) {
+                    NumberField(label: "Weight", text: $weight, start: NumberField.weightText(original.weight),
+                                onSubmit: { field = .reps })
+                        .focused($field, equals: .weight)
+                }
+                box(label: "reps", focus: .reps) {
+                    NumberField(label: "Reps", text: $reps, start: "\(original.reps)", decimal: false,
+                                onSubmit: save)
+                        .focused($field, equals: .reps)
+                }
+            }
+            if onNote != nil {
+                TextField("Note for this set", text: $noteText, axis: .vertical)
+                    .font(.body)
+                    .lineLimit(1...3)
+                    .focused($field, equals: .note)
+                    .submitLabel(.done)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
+                    .background(Theme.tile, in: Theme.squircleSmall)
+            }
+            GlassEffectContainer(spacing: Theme.group) {
                 HStack(spacing: Theme.group) {
-                    box(label: original.pair ? "\((displayUnit ?? model.prefs.units)) each" : (displayUnit ?? model.prefs.units), focus: .weight) {
-                        NumberField(label: "Weight", text: $weight, start: NumberField.weightText(original.weight),
-                                    onSubmit: { field = .reps })
-                            .focused($field, equals: .weight)
-                    }
-                    box(label: "reps", focus: .reps) {
-                        NumberField(label: "Reps", text: $reps, start: "\(original.reps)", decimal: false,
-                                    onSubmit: save)
-                            .focused($field, equals: .reps)
-                    }
-                }
-                if onNote != nil {
-                    TextField("Note for this set", text: $noteText, axis: .vertical)
-                        .font(.body)
-                        .lineLimit(1...3)
-                        .focused($field, equals: .note)
-                        .submitLabel(.done)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 12)
-                        .background(Theme.tile, in: Theme.squircleSmall)
-                }
-                GlassEffectContainer(spacing: Theme.group) {
-                    HStack(spacing: Theme.group) {
-                        // Saves straight away with the reps as typed, like Done.
+                    if allowsMax || original.weight == .max {
+                        // Saves straight away with the reps as typed, like Save.
                         MaxButton(selected: original.weight == .max) {
                             useMax = true
                             save()
                         }
-                        Button("Delete set", systemImage: "trash", role: .destructive) {
-                            confirmingDelete = true
-                        }
-                        .buttonStyle(.glassCapsule)
                     }
+                    Spacer(minLength: 0)
+                    Button("Delete set", systemImage: "trash", role: .destructive) {
+                        confirmingDelete = true
+                    }
+                    .buttonStyle(.glassCapsule)
                 }
-            }
-            .padding(.horizontal, 20)
-            .frame(maxHeight: .infinity, alignment: .top)
-            .navigationTitle("Set \(index + 1)")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel", systemImage: "xmark") { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save", systemImage: "checkmark", action: save)
-                }
-            }
-            // Weight first, then Next to the reps, then Save.
-            .keypadBar(field == .weight ? "Next" : "Save") {
-                if field == .weight { field = .reps } else { save() }
-            }
-            .cardCover(isPresented: $confirmingDelete) {
-                ConfirmCard(title: "Delete set \(index + 1)?",
-                            message: Format.set(original, units: (displayUnit ?? model.prefs.units)),
-                            confirmTitle: "Delete set", confirm: {
-                    confirmingDelete = false
-                    withAnimation(Theme.spring) { onSave(nil) }
-                    dismiss()
-                }, cancel: { confirmingDelete = false })
             }
         }
-        .presentationDetents([.height(onNote == nil ? height : height + 70)])
+        .cardCover(isPresented: $confirmingDelete) {
+            ConfirmCard(title: "Delete set \(index + 1)?",
+                        message: Format.set(original, units: (displayUnit ?? model.prefs.units)),
+                        confirmTitle: "Delete set", confirm: {
+                confirmingDelete = false
+                withAnimation(Theme.spring) { onSave(nil) }
+                dismiss()
+            }, cancel: { confirmingDelete = false })
+        }
         .onAppear {
             noteText = note ?? ""
             field = .weight
@@ -1503,29 +1450,17 @@ struct NoteSheet: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        NavigationStack {
-            TextEditor(text: $text)
+        SheetCard(title: "Note", onCancel: { dismiss() }, onConfirm: {
+            withAnimation(Theme.spring) { model.saveNote(text) }
+            dismiss()
+        }) {
+            TextField("Note for this workout", text: $text, axis: .vertical)
                 .font(.body)
+                .lineLimit(4...8)
                 .focused($focused)
-                .scrollContentBackground(.hidden)
-                .padding(12)
+                .padding(16)
                 .background(Theme.tile, in: Theme.squircle)
-                .padding(.horizontal, 20)
-                .padding(.bottom, 12)
-                .navigationTitle("Note")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Done", systemImage: "checkmark") {
-                            withAnimation(Theme.spring) { model.saveNote(text) }
-                            dismiss()
-                        }
-                    }
-                }
         }
-        .presentationDetents([.medium])
-        .presentationDragIndicator(.visible)
-        .presentationSizing(.form)
         .onAppear {
             text = model.note ?? ""
             focused = true
@@ -1535,6 +1470,7 @@ struct NoteSheet: View {
 
 /// A note on one exercise or one set, kept in brackets on its line in the log. Empty removes it.
 struct TextNoteSheet: View {
+    /// The exercise's name or "Set 2".
     let title: String
     let initial: String
     let onSave: (String) -> Void
@@ -1543,31 +1479,22 @@ struct TextNoteSheet: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        NavigationStack {
+        SheetCard(title: "Note", onCancel: { dismiss() }, onConfirm: {
+            if text != initial { onSave(text) }
+            dismiss()
+        }) {
+            // The name on its own line: an exercise name is too long for the title between the two buttons.
+            Text(title)
+                .font(.title3.bold())
+                .fontDesign(.rounded)
+                .frame(maxWidth: .infinity, alignment: .leading)
             TextField("Note", text: $text, axis: .vertical)
                 .font(.body)
                 .lineLimit(3...8)
                 .focused($focused)
                 .padding(16)
                 .background(Theme.tile, in: Theme.squircle)
-                .padding(.horizontal, 20)
-                .frame(maxHeight: .infinity, alignment: .top)
-                .navigationTitle(title)
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("Cancel", systemImage: "xmark") { dismiss() }
-                    }
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Done", systemImage: "checkmark") {
-                            if text != initial { onSave(text) }
-                            dismiss()
-                        }
-                    }
-                }
         }
-        .presentationDetents([.medium])
-        .presentationSizing(.form)
         .onAppear {
             text = initial
             focused = true
@@ -1575,8 +1502,8 @@ struct TextNoteSheet: View {
     }
 }
 
-/// "Delete Bench?": the app's own question, not a system alert. Yes is the solid button at the bottom, in thumb
-/// reach; Cancel and a swipe down leave everything as it was.
+/// "Delete Bench?": the app's own question, not a system alert. Cancel, the grabber and a tap outside leave
+/// everything as it was.
 struct DeleteExerciseSheet: View {
     let name: String
     let sets: Int
@@ -1584,38 +1511,15 @@ struct DeleteExerciseSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        VStack(spacing: Theme.group) {
-            Image(systemName: "trash")
-                .font(.title2.weight(.semibold))
-                .frame(width: 56, height: 56)
-                .background(Theme.tile, in: Circle())
-                .padding(.top, 24)
-                .accessibilityHidden(true)
-            Text("Delete \(name)?")
-                .font(.title2.bold())
-                .fontDesign(.rounded)
-                .multilineTextAlignment(.center)
-            Text(sets == 0 ? "It comes off today's workout."
-                 : "\(Format.setCount(sets)) from today will be deleted.")
-                .font(.body)
-                .multilineTextAlignment(.center)
-            Spacer(minLength: Theme.group)
-            GlassEffectContainer(spacing: Theme.group) {
-                VStack(spacing: Theme.group) {
-                    Button("Yes, delete") {
+        ConfirmCard(title: "Delete \(name)?",
+                    message: sets == 0 ? "It comes off today's workout."
+                        : "\(Format.setCount(sets)) from today will be deleted.",
+                    confirmTitle: "Yes, delete",
+                    confirm: {
                         onConfirm()
                         dismiss()
-                    }
-                    .buttonStyle(.primary)
-                    Button("Cancel") { dismiss() }
-                        .buttonStyle(.glassCapsule)
-                }
-            }
-        }
-        .padding(.horizontal, 20)
-        .padding(.bottom, 8)
-        .presentationDetents([.height(340)])
-        .presentationDragIndicator(.visible)
+                    },
+                    cancel: { dismiss() })
     }
 }
 
@@ -1703,60 +1607,56 @@ private struct WorkoutOptionsSheet: View {
     }
 }
 
-/// The exercise chart, drawn by the root above the tab bar. A card inside the workout's own
-/// navigation stack never appeared, even as a plain overlay.
+/// The exercise whose chart card is up (`AppRoute.progressExercise`), for the root's card cover.
+struct ProgressCardTarget: Identifiable {
+    let name: String
+    var id: String { name }
+}
+
+/// The exercise chart, presented by the root over the whole app like every other card (it used to be an
+/// overlay of its own, which could not be opened a second time). The grabber sits on the card, the name is its
+/// first line, and the card is as tall as its contents: a short history gives a short card, a long one fills
+/// the screen and scrolls.
 struct WorkoutProgressCard: View {
     let name: String
-    let onClose: () -> Void
     @EnvironmentObject private var model: AppModel
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        GeometryReader { geo in
-            CardStage(onDismiss: onClose) {
-                VStack(spacing: 0) {
-                    HStack {
-                        Spacer(minLength: 0)
-                        Button(action: onClose) {
-                            Image(systemName: "xmark")
-                                .font(.system(size: 14, weight: .bold))
-                                .foregroundStyle(.secondary)
-                                .frame(width: Theme.tap, height: Theme.tap)
-                                .background(Theme.tile, in: Circle())
-                                .contentShape(Circle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Close progress")
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.top, 8)
-                    Text(name)
-                        .font(.title2.bold())
-                        .fontDesign(.rounded)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 20)
-                    let key = exerciseKey(name, model.settings.aliases)
-                    ExerciseDetail(
-                        key: key,
-                        name: name,
-                        points: model.chart(for: key).points,
-                        recent: model.chart(for: key).history,
-                        reps: model.chart(for: key).reps,
-                        firstDate: model.chart(for: key).firstDate,
-                        showsCombine: false
-                    )
-                }
-                .frame(maxWidth: .infinity)
-                .frame(height: min(680, geo.size.height * 0.88))
-                .background(Theme.background, in: RoundedRectangle(cornerRadius: 36, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 36, style: .continuous)
-                        .strokeBorder(Color.secondary.opacity(0.25), lineWidth: 1)
-                }
-                .clipShape(RoundedRectangle(cornerRadius: 36, style: .continuous))
-                .padding(.horizontal, 8)
-                .padding(.bottom, 8)
+        let shape = RoundedRectangle(cornerRadius: Theme.radiusLarge, style: .continuous)
+        VStack(spacing: Theme.group) {
+            HStack(alignment: .center, spacing: Theme.group) {
+                Text(name)
+                    .font(.title2.bold())
+                    .fontDesign(.rounded)
+                    .lineLimit(2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityAddTraits(.isHeader)
+                Button { dismiss() } label: { Image(systemName: "xmark") }
+                    .buttonStyle(GlassCircleStyle())
+                    .accessibilityLabel("Close progress")
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 22)
+            // The first that fits: everything at its own height, or else the scrolling version, full height.
+            ViewThatFits(in: .vertical) {
+                detail(scrolls: false)
+                detail(scrolls: true)
             }
         }
+        .frame(maxWidth: .infinity)
+        .background(Theme.background)
+        .clipShape(shape)
+        .overlay { shape.strokeBorder(Theme.text.opacity(0.16), lineWidth: 1) }
+        .padding(.horizontal, 8)
+        .padding(.bottom, 8)
+    }
+
+    private func detail(scrolls: Bool) -> some View {
+        let key = exerciseKey(name, model.settings.aliases)
+        let chart = model.chart(for: key)
+        return ExerciseDetail(key: key, name: name, points: chart.points, recent: chart.history, reps: chart.reps,
+                              firstDate: chart.firstDate, showsCombine: false, scrolls: scrolls)
     }
 }
 

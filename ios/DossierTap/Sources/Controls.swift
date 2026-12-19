@@ -169,12 +169,12 @@ struct SettingsCard<Content: View>: View {
     }
 }
 
-/// A tappable row inside a settings card: icon, title, an optional one-line detail, and a chevron.
+/// A tappable row inside a settings card: icon, title and an optional one-line detail. No chevron: rows are
+/// taken to be tappable.
 struct SettingsRowLabel: View {
     let title: String
     let systemImage: String
     var detail: String?
-    var chevron = true
 
     var body: some View {
         HStack(spacing: Theme.group) {
@@ -192,11 +192,6 @@ struct SettingsRowLabel: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            if chevron {
-                Image(systemName: "chevron.right")
-                    .font(.footnote.weight(.bold))
-                    .foregroundStyle(Theme.text)
-            }
         }
         .foregroundStyle(Theme.text)
         .frame(minHeight: Theme.tap)
