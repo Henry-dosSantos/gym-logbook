@@ -52,10 +52,6 @@ struct HistoryScreen: View {
                         Text("History").font(.largeTitle.bold()).fontDesign(.rounded)
                             .accessibilityAddTraits(.isHeader)
                         Spacer()
-                        Button("Today") { goToday() }.buttonStyle(.glassCapsule)
-                            .opacity(onToday(today) ? 0 : 1)
-                            .allowsHitTesting(!onToday(today))
-                            .accessibilityHidden(onToday(today))
                     }
                     VStack(spacing: 4) {
                         monthHeader(days)
@@ -277,6 +273,13 @@ struct HistoryScreen: View {
             cells = Array(repeating: nil, count: lead) + (1...count).map { DayDate(year: year, month: month, day: $0) }
         }
 
+        // Today lives inside the calendar, in the cells the month leaves empty: after the last day when two or more
+        // are free, else before the first day. A full grid (or the week view) gets it on a line under the days.
+        let rows = (cells.count + 6) / 7
+        let away = !onToday(today)
+        let spot: Alignment? = rows * 7 - cells.count >= 2 ? .bottomTrailing
+            : !weekOnly && lead >= 2 ? .topLeading : nil
+
         return VStack(spacing: 2) {
             HStack(spacing: 4) {
                 ForEach(Array(ordered.enumerated()), id: \.offset) { _, s in
@@ -322,8 +325,29 @@ struct HistoryScreen: View {
                 }
             }
             .frame(height: CGFloat((cells.count + 6) / 7) * Theme.tap)
+            .overlay(alignment: spot ?? .bottomTrailing) {
+                if away, spot != nil {
+                    todayButton
+                        .frame(height: Theme.tap)
+                        .padding(.horizontal, 2)
+                        .transition(.opacity.combined(with: .scale(scale: 0.8)))
+                }
+            }
             .reservesHorizontalDrag()
+            if away, spot == nil {
+                HStack {
+                    Spacer()
+                    todayButton
+                }
+                .padding(.horizontal, 2)
+                .transition(.opacity)
+            }
         }
+    }
+
+    private var todayButton: some View {
+        Button("Today") { goToday() }
+            .buttonStyle(GlassCapsuleStyle(height: 36))
     }
 
     private func cellView(_ d: DayDate, mark: Mark, isToday: Bool, isSelected: Bool,
