@@ -639,11 +639,13 @@ struct WorkoutView: View {
         layout {
             if model.warmupMode {
                 let index = model.warmupEditing ?? model.currentWarmups.count
-                comparison("Warm-up \(index + 1)", model.needsWeight ? "\(model.draft.reps) reps" : shortSet(model.draft))
-                comparison("Then set \(number)", model.workingSet.map(shortSet) ?? "—")
+                comparison("Warm-up \(index + 1):", model.needsWeight ? "\(model.draft.reps) reps" : shortSet(model.draft))
+                comparison("Then set \(number):", model.workingSet.map(shortSet) ?? "—")
+            } else if let previous {
+                // One line: the tiles above already are this time, so only the number to beat is shown.
+                comparison("Set \(number) \u{00B7} to beat", previous)
             } else {
-                comparison("Last time, set \(number)", previous ?? "—")
-                comparison("This time, set \(number)", model.needsWeight ? "\(model.draft.reps) reps" : shortSet(model.draft))
+                comparison("Set \(number)", "First time")
             }
         }
         .foregroundStyle(Theme.text)
@@ -652,7 +654,7 @@ struct WorkoutView: View {
 
     private func comparison(_ label: String, _ value: String) -> some View {
         VStack(spacing: 3) {
-            Text(label + ":").font(.subheadline.weight(.medium))
+            Text(label).font(.subheadline.weight(.medium))
             Text(value).font(.headline)
         }
         .frame(maxWidth: .infinity)
