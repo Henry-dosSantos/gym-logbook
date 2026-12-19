@@ -749,6 +749,7 @@ private struct SnapshotList: View {
         case .before:
             switch s.reason {
             case "import": return "Before import"
+            case "import original": return "Imported file as written"
             case "restore": return "Before restore"
             case "icloud": return "Before iCloud copy"
             case "icloud conflict": return "iCloud conflict"

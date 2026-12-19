@@ -11,22 +11,35 @@ public struct SetInput: Equatable, Hashable, Sendable {
     public var weight: Weight?
     /// Dumbbell pair: written with an s suffix (60s).
     public var pair: Bool
+    /// The count. 0 for a failure set, whose count is not known.
     public var reps: Int
+    /// Taken to failure without a count: written "failure" in the reps slot ("95-failure", "failure" for
+    /// bodyweight). It counts as a set and its weight counts, but `reps` is never used as a count: it is left out
+    /// of rep targets, 1RM estimates and volume.
+    public var failure: Bool
 
-    public init(weight: Weight?, pair: Bool = false, reps: Int) {
+    public init(weight: Weight?, pair: Bool = false, reps: Int, failure: Bool = false) {
         self.weight = weight
         self.pair = pair
-        self.reps = reps
+        self.reps = failure ? 0 : reps
+        self.failure = failure
     }
 
-    /// The set in log syntax, without the trailing slash: "135-8", "60s-10", "max-6", "12".
+    /// The set in log syntax, without the trailing slash: "135-8", "60s-10", "max-6", "12", "95-failure".
     public var logText: String {
+        let r = repsText
         switch weight {
-        case nil: return "\(reps)"
-        case .max: return "max-\(reps)"
-        case let .number(w): return jsNumber(w) + (pair ? "s" : "") + "-\(reps)"
+        case nil: return r
+        case .max: return "max-" + r
+        case let .number(w): return jsNumber(w) + (pair ? "s" : "") + "-" + r
         }
     }
+
+    /// The reps as a short value: "8", or "failure".
+    public var repsText: String { failure ? "failure" : "\(reps)" }
+
+    /// The reps in words: "1 rep", "8 reps", "to failure".
+    public var repsPhrase: String { failure ? "to failure" : (reps == 1 ? "1 rep" : "\(reps) reps") }
 
     /// For display: "135", "60", "Max", nil for bodyweight.
     public var weightText: String? {
@@ -39,11 +52,19 @@ public struct SetInput: Equatable, Hashable, Sendable {
 }
 
 extension SetInput {
+    /// Nil when the set has no count and was not taken to failure (a duration, or unreadable).
     init?(_ set: SetEntry) {
+        if set.failure, set.reps == nil {
+            self.init(weight: set.weight, pair: set.pair, reps: 0, failure: true)
+            return
+        }
         guard let reps = set.reps else { return nil }
         self.init(weight: set.weight, pair: set.pair, reps: Int(reps.rounded()))
     }
 }
+
+/// Sets with a rep count: what rep targets and suggestions are worked out from.
+func counted(_ sets: [SetInput]) -> [SetInput] { sets.filter { !$0.failure } }
 
 // MARK: - Effort
 
@@ -520,7 +541,7 @@ func recentReferenceSets(_ doc: Doc, _ settings: Settings, _ name: String, _ now
                          calendar: Calendar = .current) -> [[SetInput]] {
     let key = exerciseKey(name, settings.aliases)
     let sessions = referenceSessions(doc, key, beforeIndex(doc, now, calendar), settings.aliases, apartment: apartment)
-    return sessions.suffix(2).map { $0.sets.compactMap(SetInput.init) }.filter { !$0.isEmpty }
+    return sessions.suffix(2).map { counted($0.sets.compactMap(SetInput.init)) }.filter { !$0.isEmpty }
 }
 
 /// The last session of `name` before today.
@@ -564,7 +585,10 @@ public func prefill(_ doc: Doc, _ settings: Settings, _ name: String, today: [Se
                                      apartment: apartment)
     let n = today.count + 1
     let hist = sessions.last.map { $0.sets.compactMap(SetInput.init) } ?? []
-    let reps = n - 1 < hist.count ? hist[n - 1].reps : (today.last?.reps ?? hist.last?.reps ?? fallback.reps)
+    // A failure set has no count: its weight still guides, its reps never do.
+    let reps = n - 1 < hist.count && !hist[n - 1].failure
+        ? hist[n - 1].reps
+        : (counted(today).last?.reps ?? counted(hist).last?.reps ?? fallback.reps)
     let step = weightStep(doc, settings, name, units: units)
 
     var out: SetInput
@@ -581,7 +605,8 @@ public func prefill(_ doc: Doc, _ settings: Settings, _ name: String, today: [Se
         }
         out = SetInput(weight: weight, pair: pair, reps: reps)
         // Fell well short of the reference's last set: ease the weight rather than grind.
-        if n - 2 < hist.count, prev.reps <= hist[n - 2].reps - 2, case let .number(w)? = out.weight {
+        if n - 2 < hist.count, !prev.failure, !hist[n - 2].failure, prev.reps <= hist[n - 2].reps - 2,
+           case let .number(w)? = out.weight {
             out.weight = .number(snapWeight(max(step, w - step)))
         }
         return out
@@ -633,7 +658,7 @@ public func missedBadly(suggested: SetInput, logged: SetInput) -> Bool {
     case (.number?, _): weightHeld = false
     default: weightHeld = true
     }
-    guard weightHeld else { return false }
+    guard weightHeld, !logged.failure, !suggested.failure else { return false }
     return logged.reps <= suggested.reps - 3 || logged.reps * 2 <= suggested.reps
 }
 

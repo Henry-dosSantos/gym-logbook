@@ -7,7 +7,7 @@ private enum P {
     static let date = Re(#"^\s*([0-9]{1,2})/([0-9]{1,2})(?:/([0-9]{2,4}))?(?:\s+(.*))?$"#)
     static let superset = Re(#"^\s*superset\b.*:\s*$"#, "i")
     static let nameless = Re(#"^-?\s*(?:[0-9]+(?:\.[0-9]+)?[a-z]*|max)\s*-"#, "i")
-    static let setStart = Re(#"^\s*(?:[0-9]+(?:\.[0-9]+)?[a-z]*|max|light)\s*(?:-|x|/|$)"#, "i")
+    static let setStart = Re(#"^\s*(?:[0-9]+(?:\.[0-9]+)?[a-z]*|max|light|failure|fail)\s*(?:-|x|/|$)"#, "i")
     static let paren = Re(#"\([^)]*\)"#)
     static let trailingBang = Re(#"[.!]+$"#)
     static let shorthandA = Re(#"^([0-9]+)\s*x\s*([0-9]+)?(?:\s*-\s*([0-9]+))?"#, "i")
@@ -113,7 +113,7 @@ public func findExercise(_ norm: String) -> ExerciseShape? {
 private func removingMarks(_ s: String) -> String { s.utf16.contains(markUnit) ? s.removingAll(mark) : s }
 
 /// `P.setStart` for ASCII text, without a regular expression: whitespace, then a number (with an optional decimal
-/// part) followed by letters, or "max", or "light", then whitespace and one of "-", "x", "/" or the end. A letter
+/// part) followed by letters, or "max", "light", "failure" or "fail", then whitespace and one of "-", "x", "/" or the end. A letter
 /// run after a number may give back an "x" for the terminator, as the regex's backtracking would. Anything not
 /// ASCII goes to the regex, whose case-insensitive matching has a few non-ASCII equivalents of a-z.
 private func startsLikeSet(_ s: String) -> Bool {
@@ -145,7 +145,7 @@ private func startsLikeSet(_ s: String) -> Bool {
         }
         return terminated(k)
     }
-    for word in ["max", "light"] {
+    for word in ["max", "light", "failure", "fail"] {
         let w = Array(word.utf8)
         if i + w.count <= n, u[i..<(i + w.count)].map({ $0 | 0x20 }) == w, terminated(i + w.count) { return true }
     }
@@ -191,6 +191,14 @@ private func isMax(_ s: String) -> Bool {
     let u = Array(s.utf16)
     guard u.count == 3 else { return P.max.test(s) }
     return (u[0] | 0x20) == 0x6D && (u[1] | 0x20) == 0x61 && (u[2] | 0x20) == 0x78
+}
+
+/// "failure", "fail" or "to failure", any case: a set taken to failure without a rep count.
+func isFailureWord(_ s: String) -> Bool {
+    switch s.lowercased().collapsingJSSpaces() {
+    case "failure", "fail", "to failure": return true
+    default: return false
+    }
 }
 
 private func startsWithDigit(_ s: String) -> Bool {
@@ -257,6 +265,8 @@ private func parseSets(_ input: String) -> ParsedSets {
         }
         if isPlainNumber(repsToken) {
             set.reps = Double(repsToken)
+        } else if isFailureWord(repsToken) {
+            set.failure = true
         } else if !startsWithDigit(repsToken) {
             // not a number and not a duration (those start with a digit)
         } else if let sec = P.duration.exec(repsToken) {

@@ -50,7 +50,7 @@ extension WorkoutDay {
 // MARK: - Plans
 
 extension SetInput: Codable {
-    private enum CodingKeys: String, CodingKey { case weight, max, pair, reps }
+    private enum CodingKeys: String, CodingKey { case weight, max, pair, reps, failure }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -62,7 +62,8 @@ extension SetInput: Codable {
         } else {
             weight = try c.decodeIfPresent(Double.self, forKey: .weight).map(Weight.number)
         }
-        self.init(weight: weight, pair: pair, reps: reps)
+        let failure = try c.decodeIfPresent(Bool.self, forKey: .failure) ?? false
+        self.init(weight: weight, pair: pair, reps: reps, failure: failure)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -74,6 +75,7 @@ extension SetInput: Codable {
         }
         if pair { try c.encode(true, forKey: .pair) }
         try c.encode(reps, forKey: .reps)
+        if failure { try c.encode(true, forKey: .failure) }
     }
 }
 

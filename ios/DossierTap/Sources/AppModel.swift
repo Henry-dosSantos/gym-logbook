@@ -1423,6 +1423,7 @@ final class AppModel: ObservableObject {
     /// Hold-and-drag on the reps tile: one rep per step, 1 to 100.
     func dragReps(from start: Int, steps: Int) {
         let next = Int(dragAdjustedValue(start: Double(start), steps: steps, increment: 1, lower: 1, upper: 100))
+        if draft.failure { draft.failure = false }
         if next != draft.reps { draft.reps = next }
     }
 
@@ -1453,8 +1454,20 @@ final class AppModel: ObservableObject {
     /// No weight set on an exercise that needs one: Log set asks for the weight first.
     var needsWeight: Bool { current != nil && draft.weight == nil && !bodyweightOK }
 
-    func repsUp() { draft.reps = min(draft.reps + 1, 100) }
-    func repsDown() { draft.reps = max(draft.reps - 1, 1) }
+    /// From "to failure", + and - go back to a count, starting at the reps the set had before.
+    func repsUp() {
+        if draft.failure { draft.failure = false; draft.reps = max(draft.reps, 1); return }
+        draft.reps = min(draft.reps + 1, 100)
+    }
+    func repsDown() {
+        if draft.failure { draft.failure = false; draft.reps = max(draft.reps, 1); return }
+        draft.reps = max(draft.reps - 1, 1)
+    }
+    /// The set taken to failure without a count ("95-failure" in the log), or back to a count.
+    func toggleFailure() {
+        draft.failure.toggle()
+        if !draft.failure { draft.reps = max(draft.reps, 1) }
+    }
     func togglePair() {
         draft.pair.toggle()
         if let current { updateSettings(settingEach(settings, current, draft.pair)) }
@@ -1556,7 +1569,14 @@ final class AppModel: ObservableObject {
 
     var snapshots: [Snapshot] { backups?.list() ?? [] }
 
-    func importLog(_ incoming: String, merge: Bool) throws {
+    /// `original` is the imported text before any fixes the user approved in the import review. When it differs,
+    /// it is kept as its own backup ("Imported file as written") before anything is replaced, so nothing typed in
+    /// the file is lost.
+    func importLog(_ incoming: String, merge: Bool, original: String? = nil) throws {
+        if let original, original != incoming {
+            guard let backups else { throw CocoaError(.fileWriteUnknown) }
+            try backups.snapshotBefore("import original", original, now)
+        }
         let new = merge ? mergeLogs(text, incoming, now) : normalizeImportedText(incoming)
         try replaceLog(new, reason: "import")
         setPrefs { $0.onboarded = true }

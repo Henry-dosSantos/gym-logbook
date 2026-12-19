@@ -155,5 +155,5 @@ struct SetRows: View {
     }
 
     /// "4 reps", "1 rep".
-    static func reps(_ set: SetInput) -> String { set.reps == 1 ? "1 rep" : "\(set.reps) reps" }
+    static func reps(_ set: SetInput) -> String { set.repsPhrase }
 }
