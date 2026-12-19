@@ -913,6 +913,24 @@ struct ExerciseDetail: View {
         goal.weight > 0 ? goal.weight : Double(goal.reps)
     }
 
+    /// Where this exercise fell in that day's logged order: "3rd of 5". Nil when the day can't be found.
+    private func orderText(on date: Date) -> String? {
+        let workouts = model.historyByDate[DayDate(date)] ?? []
+        for workout in workouts.reversed() {
+            let keys = workout.exercises.map { model.key($0.name) }
+            guard let i = keys.firstIndex(of: key) else { continue }
+            let place = Self.ordinal.string(from: NSNumber(value: i + 1)) ?? "\(i + 1)"
+            return "\(place) of \(keys.count)"
+        }
+        return nil
+    }
+
+    private static let ordinal: NumberFormatter = {
+        let f = NumberFormatter()
+        f.numberStyle = .ordinal
+        return f
+    }()
+
     /// The session a point on the chart came from, opened in History with this exercise expanded.
     private func openWorkout(on date: Date) {
         let workouts = model.historyByDate[DayDate(date)] ?? []
@@ -952,7 +970,8 @@ struct ExerciseDetail: View {
                     if !points.isEmpty {
                         TrendExplorer(name: name, units: units, series: displayedSeries, goal: displayedGoal,
                                       first: firstDate ?? points.first?.date, now: now,
-                                      height: chartHeight(available), period: $period, open: openWorkout)
+                                      height: chartHeight(available), period: $period, open: openWorkout,
+                                      order: orderText)
                         if screen.wide {
                             HStack(alignment: .top, spacing: Theme.section) {
                                 goalSection(fill: true)
@@ -1262,6 +1281,8 @@ private struct TrendExplorer: View {
     @Binding var period: ProgressPeriod
     /// Opens the workout a point came from.
     var open: ((Date) -> Void)? = nil
+    /// Where the exercise fell in that day's order ("3rd of 5"), shown while a past point is under the finger or left on.
+    var order: ((Date) -> String?)? = nil
     @State private var position: Double?
     @GestureState private var inspection: Double?
     /// The point the finger last let go on. It stays shown (and opens its workout on a tap) until Today, or until
@@ -1304,7 +1325,9 @@ private struct TrendExplorer: View {
                             .font(Theme.number(40)).monospacedDigit()
                             .foregroundStyle(held == nil ? Theme.text : Theme.accent)
                             .lineLimit(1).minimumScaleFactor(0.46)
-                        Text(held.map { fullDate($0.date) } ?? subtitle(visible, shown: shown, start: dateText))
+                        let place = inspection != nil || held != nil ? shown.flatMap { order?($0.date) } : nil
+                        Text([held.map { fullDate($0.date) } ?? subtitle(visible, shown: shown, start: dateText), place]
+                                .compactMap { $0 }.joined(separator: " \u{00B7} "))
                             .font(.headline).lineLimit(1).minimumScaleFactor(0.7)
                             .foregroundStyle(Theme.text)
                     }
