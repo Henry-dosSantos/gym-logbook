@@ -76,7 +76,7 @@ final class ExportTextTests: XCTestCase {
 
     func testNewestWorkoutBlockExactly() {
         let expected = """
-        ### Fri, Jan 2, 2026 · Push
+        ### Fri, Jan 2, 2026 · Push · Gym
         - Bench: 225×6, 215×8
         - Incline db (pair): 65×8
         - Pull ups: BW×10, BW×9
@@ -89,7 +89,7 @@ final class ExportTextTests: XCTestCase {
         - Bench: 190×5
         - Incline db (pair): 60×8, 60×8
 
-        ### Sat, Dec 20, 2025 · Push
+        ### Sat, Dec 20, 2025 · Push · Gym
         - Bench: 225×5, 215×8
         - Pull ups: BW×8, BW×7
 

@@ -162,9 +162,9 @@ struct HomeView: View {
     /// Gym, Apartment or Home: an icon, whose choices pop out beneath it.
     private var placeControl: some View {
         PopOutControl(name: "Place", options: [
-            PopOutOption(value: Place.gym, title: "Gym", symbol: "dumbbell"),
-            PopOutOption(value: Place.apartment, title: "Apartment", symbol: "building.2"),
-            PopOutOption(value: Place.home, title: "Home", symbol: "house")
+            PopOutOption(value: Place.gym, title: "Gym", symbol: Place.gym.symbol),
+            PopOutOption(value: Place.apartment, title: "Apartment", symbol: Place.apartment.symbol),
+            PopOutOption(value: Place.home, title: "Home", symbol: Place.home.symbol)
         ], selection: model.place, isOpen: openControl == .place, toggle: { toggle(.place) }) { place in
             withAnimation(Theme.spring) {
                 openControl = nil
@@ -361,13 +361,19 @@ struct HomeView: View {
                     nameMenuRow(row, choice: choice, highlighted: nameHighlight == index)
                 }
                 if let undo {
+                    // One short line and a glass Undo, so it reads at a glance in the narrow list.
                     HStack(spacing: 8) {
-                        Text(undo.title).font(.subheadline).lineLimit(2)
-                        Spacer(minLength: 4)
-                        Button("Undo") { undoNameChange(undo) }.font(.subheadline.weight(.bold))
+                        Text(undo.title)
+                            .font(.subheadline.weight(.semibold))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Button("Undo") { undoNameChange(undo) }
+                            .buttonStyle(.glassCapsule)
                     }
-                    .padding(.horizontal, 18)
-                    .frame(minHeight: 48)
+                    .padding(.leading, 18)
+                    .padding(.trailing, 8)
+                    .frame(minHeight: 56)
                     .transition(.opacity)
                 }
                 if merging == nil && hasSetAside {
@@ -1117,9 +1123,9 @@ private enum NameUndo {
 
     var title: String {
         switch self {
-        case let .merge(m): return "Merged \(m.from) into \(m.into)"
-        case let .hide(_, name): return "Hid \(name)"
-        case let .rename(old, new): return "Renamed \(old) to \(new)"
+        case let .merge(m): return "Merged into \(m.into)"
+        case .hide: return "Hidden"
+        case let .rename(_, new): return "Renamed to \(new)"
         }
     }
 }
@@ -1294,19 +1300,11 @@ enum Format {
     static func setCount(_ n: Int) -> String { n == 1 ? "1 set" : "\(n) sets" }
 }
 
-/// A planned exercise's weights and the reps to aim for, the reps underlined. Runs of the same set are one line.
+/// A planned exercise's sets, one line each: the weight and the reps to aim for, the reps underlined.
 private struct PlanTargets: View {
     @EnvironmentObject private var model: AppModel
     let name: String
     let sets: [SetInput]
-
-    private var runs: [(set: SetInput, count: Int)] {
-        var out: [(set: SetInput, count: Int)] = []
-        for set in sets {
-            if let last = out.last, last.set == set { out[out.count - 1].count += 1 } else { out.append((set, 1)) }
-        }
-        return out
-    }
 
     /// The heaviest planned weight, when the sets don't all share one weight (a top set and back-offs). Nil for
     /// straight sets, where every set is the top set and saying so would only add words.
@@ -1323,24 +1321,20 @@ private struct PlanTargets: View {
             if sets.isEmpty {
                 Text("No sets yet").font(.subheadline)
             }
-            ForEach(Array(runs.prefix(3).enumerated()), id: \.offset) { _, run in
-                let set = scale.set(run.set)
-                let isTop = top != nil && run.set.weight?.value == top
+            // Every planned set on its own line, weight then reps, in the order they'll be done. The heaviest
+            // set of a top-set-and-back-off plan starts with "Top"; straight sets get no label.
+            ForEach(Array(sets.enumerated()), id: \.offset) { _, planned in
+                let set = scale.set(planned)
+                let isTop = top != nil && planned.weight?.value == top
                 HStack(spacing: 8) {
                     // Each piece keeps its one-line size, so a long name squeezes the name, never the numbers.
-                    // The top set says so in place of the count, so the row gets no wider.
-                    Text([isTop ? (run.count > 1 ? "\(run.count) top sets" : "Top set") : run.count > 1 ? Format.setCount(run.count) : nil,
-                          Format.weight(set, units: unit) ?? "Bodyweight"]
+                    Text([isTop ? "Top" : nil, Format.weight(set, units: unit) ?? "Bodyweight"]
                         .compactMap { $0 }.joined(separator: " · "))
                         .font(.subheadline.weight(.semibold))
                         .lineLimit(1)
                         .fixedSize()
                     RepsTarget(reps: set.reps)
                 }
-            }
-            if runs.count > 3 {
-                Text("+ \(Format.setCount(runs.dropFirst(3).reduce(0) { $0 + $1.count }))")
-                    .font(.footnote).foregroundStyle(Theme.mid).lineLimit(1).fixedSize()
             }
         }
         .monospacedDigit()

@@ -455,6 +455,14 @@ final class AppModel: ObservableObject {
         return data
     }
 
+    /// The places an exercise was logged at (Gym, Apartment, Home order), for Progress's place filter.
+    func places(for key: String) -> [Place] { progressPlaces(doc, settings, key) }
+
+    /// One place's progress line for an exercise: only sessions done there.
+    func chartPoints(for key: String, at place: Place) -> [ProgressPoint] {
+        progressPoints(doc, settings, key, now, place: place)
+    }
+
     var visibleLifts: [TodayExercise] {
         guard let index = currentEntry else { return today.exercises }
         return exercisesOf(doc.entries[index], settings, includeWarmups: true)

@@ -131,6 +131,20 @@ final class HomePlaceTests: XCTestCase {
         XCTAssertFalse(DayTags(place: .home).apartment)
     }
 
+    func testProgressFiltersByPlace() {
+        let doc = parseDoc(log)
+        let now = local(2026, 12, 1, 10)
+        XCTAssertEqual(progressPlaces(doc, defaultSettings, "bench"), [.gym, .home])
+        // Default: the gym line only, each point saying where it was.
+        let gym = progressPoints(doc, defaultSettings, "bench", now)
+        XCTAssertEqual(gym.map(\.place), [.gym, .gym])
+        let home = progressPoints(doc, defaultSettings, "bench", now, place: .home)
+        XCTAssertEqual(home.count, 1)
+        XCTAssertEqual(home.first?.place, .home)
+        XCTAssertEqual(home.first?.best.weight?.value, 135)
+        XCTAssertTrue(progressPoints(doc, defaultSettings, "bench", now, place: .apartment).isEmpty)
+    }
+
     func testHomeUsesItsOwnHistory() {
         let doc = parseDoc(log)
         let at = local(2026, 12, 1, 10)

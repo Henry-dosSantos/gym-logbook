@@ -90,16 +90,19 @@ struct WorkoutView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
-                Button {
-                    cover = .options
-                } label: {
-                    Text(titleText)
-                        .font(.headline)
-                        .foregroundStyle(Theme.text)
-                        .lineLimit(1)
+                HStack(spacing: 6) {
+                    Button {
+                        cover = .options
+                    } label: {
+                        Text(titleText)
+                            .font(.headline)
+                            .foregroundStyle(Theme.text)
+                            .lineLimit(1)
+                    }
+                    .accessibilityLabel("Workout options")
+                    .accessibilityHint("Opens the list of changes for this workout")
+                    placeMenu
                 }
-                .accessibilityLabel("Workout options")
-                .accessibilityHint("Opens the list of changes for this workout")
             }
             // iPhone has Today in the tab bar; iPad's Today shows either Home or this screen.
             if !AppRoute.usesWorkoutTab {
@@ -341,12 +344,35 @@ struct WorkoutView: View {
 
     // MARK: Navigation
 
-    /// "Push", "Push \u{00B7} Light", "Push \u{00B7} Light \u{00B7} Apartment": parts that are the default are left out.
+    /// "Push", "Push \u{00B7} Light": the place is the icon beside it, so it isn't repeated in words.
     private var titleText: String {
         var parts = [model.today.day ?? "Workout"]
         if model.todayEffort != .full { parts.append(model.todayEffort.title) }
-        if model.place != .gym { parts.append(model.place.title) }
         return parts.joined(separator: " \u{00B7} ")
+    }
+
+    /// Where this workout is (Gym, Apartment, Home), as an icon beside its name. Changing it retags the whole
+    /// workout, never one exercise, and the next prefill uses that place's history.
+    private var placeMenu: some View {
+        Menu {
+            Picker("Place", selection: Binding(get: { model.place },
+                                               set: { new in withAnimation(Theme.spring) { model.setPlace(new) } })) {
+                ForEach(Place.allCases, id: \.self) { place in
+                    Label(place.title, systemImage: place.symbol).tag(place)
+                }
+            }
+        } label: {
+            Image(systemName: model.place.symbol)
+                .font(.subheadline.weight(.semibold))
+                .contentTransition(.symbolEffect(.replace))
+                .foregroundStyle(Theme.text)
+                .frame(width: 32, height: 32)
+                .overlay { Circle().strokeBorder(Theme.text.opacity(0.35), lineWidth: 1) }
+                .frame(width: Theme.tap, height: Theme.tap)
+                .contentShape(Circle())
+        }
+        .accessibilityLabel("Place, \(model.place.title)")
+        .accessibilityHint("Changes where this whole workout was done")
     }
 
     @ViewBuilder
