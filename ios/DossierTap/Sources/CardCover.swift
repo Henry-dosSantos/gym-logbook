@@ -16,6 +16,8 @@ struct CardStage<Card: View>: View {
     let onDismiss: () -> Void
     @ViewBuilder var card: () -> Card
     @State private var visible = false
+    /// Where a drag let go of the card when that drag closes it: the slide away starts from there.
+    @State private var released: CGFloat = 0
     @GestureState(resetTransaction: Transaction(animation: .smooth(duration: 0.24))) private var pull: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -56,11 +58,13 @@ struct CardStage<Card: View>: View {
                 }
                 .simultaneousGesture(dismissDrag, isEnabled: !tall && swipeAnywhere)
                 .opacity(shown || !reduceMotion ? 1 : 0)
-                .offset(y: shown ? pull : (reduceMotion ? 0 : geo.size.height + 60))
+                .offset(y: shown ? pull + released : (reduceMotion ? 0 : geo.size.height + 60))
                 .frame(maxWidth: .infinity, alignment: .bottom)
             }
         }
         .presentationBackground(.clear)
+        // Reopened while sliding away: back where it belongs.
+        .onChange(of: closing) { _, now in if !now { released = 0 } }
         .onAppear {
             withAnimation(reduceMotion ? .easeOut(duration: 0.15) : CardMotion.open) { visible = true }
         }
@@ -86,7 +90,14 @@ struct CardStage<Card: View>: View {
                 let distance = value.translation.height
                 let flick = distance >= 38 && value.velocity.height > 520
                 guard !closing, distance > abs(value.translation.width), distance >= 84 || flick else { return }
-                onDismiss()
+                // The drag's own offset springs back to 0 as it ends, in its own transaction. Closing in that same
+                // pass left the close animation with nothing to move, so it finished at once and the cover went
+                // away mid-screen: the card just vanished. Hold it where the finger let go, then close on the next
+                // pass, so the slide away carries on from there and off the screen.
+                var still = Transaction()
+                still.disablesAnimations = true
+                withTransaction(still) { released = max(0, distance) }
+                DispatchQueue.main.async { onDismiss() }
             }
     }
 }
