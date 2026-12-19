@@ -893,10 +893,18 @@ struct WorkoutView: View {
         .foregroundStyle(Theme.text)
         .monospacedDigit()
         if rangeOpen, !model.warmupMode, let name = model.current {
-            RepRangeSteppers(name: name)
-                .padding(.horizontal, 16)
-                .background(Theme.tile, in: Theme.squircleSmall)
-                .transition(.opacity.combined(with: .move(edge: .top)))
+            VStack(alignment: .leading, spacing: 4) {
+                // What the range does, in one line, so the steppers below make sense.
+                Text("The reps you aim for on each set. When a set hits the top two workouts in a row, it goes up \(model.liftUnit == "kg" ? "2.5 kg" : "5 lb") next time.")
+                    .font(.footnote)
+                    .foregroundStyle(Theme.mid)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 12)
+                RepRangeSteppers(name: name)
+            }
+            .padding(.horizontal, 16)
+            .background(Theme.tile, in: Theme.squircleSmall)
+            .transition(.opacity.combined(with: .move(edge: .top)))
         }
     }
 
