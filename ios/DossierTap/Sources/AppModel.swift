@@ -1868,6 +1868,8 @@ final class AppModel: ObservableObject {
     func refreshAll() {
         refresh()
         refreshCurrentValues(now)
+        // A goal the log reaches is marked reached for good, so an edit later can't un-reach it.
+        GoalStore.shared.recordReached(doc, settings, now)
     }
 
     /// Today, its flags, the day choices and up next.

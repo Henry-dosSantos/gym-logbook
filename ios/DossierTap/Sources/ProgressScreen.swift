@@ -845,6 +845,18 @@ struct ChartPoint: Identifiable {
 
 // MARK: - Detail
 
+/// A request to scroll the exercise page to one session's card. New each tap, so the same card can be asked twice.
+private struct RevealRequest: Equatable {
+    let entry: Int
+    let id = UUID()
+}
+
+/// The stretch of time the chart is zoomed into.
+private struct ZoomWindow: Equatable {
+    let start: Date
+    let end: Date
+}
+
 struct ExerciseDetail: View {
     let key: String
     let name: String
@@ -874,6 +886,10 @@ struct ExerciseDetail: View {
     @State private var badgePhase: Int?
     /// Progress's place filter. Nil: the default line (the gym, or every session for an exercise never done there).
     @State private var placeFilter: Place?
+    /// The session the chart is stopped on (or under the finger): its card below gets the orange outline.
+    @State private var focus: Date?
+    /// Set by a tap on the chart's readout: scrolls down to that session's card.
+    @State private var reveal: RevealRequest?
 
     init(key: String, name: String, points: [ProgressPoint], recent: [RecentSession], reps: [RepsPoint] = [],
          firstDate: Date?, showsCombine: Bool = true, scrolls: Bool = true) {
@@ -968,6 +984,29 @@ struct ExerciseDetail: View {
         return f
     }()
 
+    /// The workout (log entry) a point on the chart came from.
+    private func entryIndex(on date: Date) -> Int? {
+        let workouts = model.historyByDate[DayDate(date)] ?? []
+        return workouts.last(where: { $0.exercises.contains { $0.key == key } })?.entry
+    }
+
+    /// The card of the session the chart is on, when it is in the list below.
+    private var focusedEntry: Int? {
+        guard let focus, let entry = entryIndex(on: focus), recent.contains(where: { $0.entryIndex == entry }) else {
+            return nil
+        }
+        return entry
+    }
+
+    /// A tap on the readout: glide down to that session's card. Opens it in History only when it has no card here.
+    private func revealWorkout(on date: Date) {
+        if let entry = entryIndex(on: date), recent.contains(where: { $0.entryIndex == entry }) {
+            reveal = RevealRequest(entry: entry)
+        } else {
+            openWorkout(on: date)
+        }
+    }
+
     /// The session a point on the chart came from, opened in History with this exercise expanded.
     private func openWorkout(on date: Date) {
         let workouts = model.historyByDate[DayDate(date)] ?? []
@@ -981,7 +1020,18 @@ struct ExerciseDetail: View {
         Group {
             if scrolls {
                 GeometryReader { geo in
-                    ScrollView { sections(available: geo.size.height) }
+                    ScrollViewReader { proxy in
+                        ScrollView { sections(available: geo.size.height) }
+                            // The app hides scroll bars; this list can run to hundreds of sessions, so its bar shows
+                            // (hold it to drag through the list fast).
+                            .scrollIndicators(.visible, axes: .vertical)
+                            .onChange(of: reveal) { _, request in
+                                guard let request else { return }
+                                withAnimation(reduceMotion ? nil : .smooth(duration: 0.6)) {
+                                    proxy.scrollTo(request.entry, anchor: .center)
+                                }
+                            }
+                    }
                 }
             } else {
                 sections(available: 0)
@@ -999,6 +1049,7 @@ struct ExerciseDetail: View {
                 .environmentObject(model)
         }
         .sensoryFeedback(.impact(weight: .medium), trigger: period)
+        .sensoryFeedback(.selection, trigger: reveal)
         .onAppear(perform: startCelebration)
     }
 
@@ -1008,8 +1059,8 @@ struct ExerciseDetail: View {
                     if !points.isEmpty {
                         TrendExplorer(name: name, units: units, series: displayedSeries, goal: displayedGoal,
                                       first: firstDate ?? points.first?.date, now: now,
-                                      height: chartHeight(available), period: $period, open: openWorkout,
-                                      order: orderText)
+                                      height: chartHeight(available), period: $period, focus: $focus,
+                                      open: revealWorkout, order: orderText)
                         if model.prefs.oneRMOn { oneRMSummary }
                         if screen.wide {
                             HStack(alignment: .top, spacing: Theme.section) {
@@ -1232,6 +1283,13 @@ struct ExerciseDetail: View {
                 .padding(20)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Theme.tile, in: Theme.squircle)
+                // The session the chart is stopped on: outlined where it is, nothing moves.
+                .overlay {
+                    Theme.squircle.strokeBorder(Theme.accent, lineWidth: 2.5)
+                        .opacity(focusedEntry == session.entryIndex ? 1 : 0)
+                }
+                .animation(reduceMotion ? nil : Theme.snappy, value: focusedEntry == session.entryIndex)
+                .id(session.entryIndex)
             }
         }
     }
@@ -1245,6 +1303,7 @@ struct ExerciseDetail: View {
               GoalStore.shared.celebrated[key] != true else { return }
         badgePhase = 0
         GoalStore.shared.markCelebrated(key)
+        GoalStore.shared.recordReached(model.doc, model.settings, now)
         Task { @MainActor in
             Haptics.prepare()
             if reduceMotion {
@@ -1351,7 +1410,9 @@ private struct TrendExplorer: View {
     let now: Date
     let height: CGFloat
     @Binding var period: ProgressPeriod
-    /// Opens the workout a point came from.
+    /// The session under the finger or stopped on (nil on the default reading), for the outline on its card.
+    @Binding var focus: Date?
+    /// A tap on the readout of a stopped point: goes to that session.
     var open: ((Date) -> Void)? = nil
     /// Where the exercise fell in that day's order ("3rd of 5"), shown while a past point is under the finger or left on.
     var order: ((Date) -> String?)? = nil
@@ -1361,6 +1422,13 @@ private struct TrendExplorer: View {
     /// the chart leaves the screen.
     @State private var pinned: Date?
     @State private var scale: PeriodScale?
+    /// Hold-to-zoom: the stretch of time shown instead of the whole period. Nil: the period.
+    @State private var zoom: ZoomWindow?
+    /// Where the finger stopped, and the timer that zooms in if it stays there.
+    @State private var holdAnchor: CGPoint?
+    @State private var holdTimer: Task<Void, Never>?
+    @State private var zoomTick = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var target: Date? { goal.flatMap { $0.date > now ? $0.date : nil } }
 
@@ -1370,21 +1438,25 @@ private struct TrendExplorer: View {
         // A period the log no longer offers (the stops follow how long the log runs) shows as All.
         let current = stops.contains { $0.period == period } ? period : .all
         let raw = position ?? stops.first(where: { $0.period == current })?.position ?? 1
-        let start = timeline.start(at: raw)
+        let periodStart = timeline.start(at: raw)
         // While dragging, the stop under the finger; else the chosen one.
         let showing = position.flatMap { nearestStop(stops, to: $0)?.period } ?? current
-        let wholeLog = showing == .all && first != nil
-        let end = target ?? now
+        let wholeLog = showing == .all && first != nil && zoom == nil
+        let periodEnd = target ?? now
+        // Zoomed in: only that stretch of time; else the whole period.
+        let start = zoom?.start ?? periodStart
+        let end = zoom?.end ?? periodEnd
         let duration = max(86400, end.timeIntervalSince(start))
-        let visible = series.drop { $0.date < start }
+        let visible = series.filter { $0.date >= start && (zoom == nil || $0.date <= end) }
         let nearest: (Double) -> ProgressPoint? = { fraction in
             let date = start.addingTimeInterval(fraction * duration)
             return visible.min { abs($0.date.timeIntervalSince(date)) < abs($1.date.timeIntervalSince(date)) }
         }
         let held = inspection == nil ? pinned.flatMap { date in visible.last { $0.date == date } } : nil
         let shown = inspection.flatMap(nearest) ?? held ?? visible.last
-        let dateText = wholeLog && position == nil ? fullDate(start) : formatted(start)
-        let endText = target.map(formatted) ?? "Today"
+        let focusDate = inspection != nil || held != nil ? shown?.date : nil
+        let dateText = zoom != nil ? fullDate(start) : wholeLog && position == nil ? fullDate(start) : formatted(start)
+        let endText = zoom != nil ? fullDate(end) : target.map(formatted) ?? "Today"
         // All, down to the day: "2 years, 3 months, 5 days".
         let span = first.map { spanText(from: $0, to: now) }
         return VStack(alignment: .leading, spacing: 14) {
@@ -1409,16 +1481,27 @@ private struct TrendExplorer: View {
                 .buttonStyle(.plain)
                 .accessibilityHint(held == nil ? "" : "Opens this workout")
                 .transaction { $0.animation = nil }
-                if held != nil {
-                    Button("Today") { withAnimation(Theme.snappy) { pinned = nil } }
+                VStack(alignment: .trailing, spacing: 8) {
+                    if held != nil {
+                        Button("Today") { withAnimation(Theme.snappy) { pinned = nil } }
+                            .buttonStyle(GlassCapsuleStyle(height: 36))
+                            .transition(.opacity.combined(with: .scale(scale: 0.8)))
+                    }
+                    if zoom != nil {
+                        Button { zoomOut() } label: {
+                            Image(systemName: "minus.magnifyingglass").font(.body.weight(.semibold))
+                        }
                         .buttonStyle(GlassCapsuleStyle(height: 36))
+                        .accessibilityLabel("Zoom out")
                         .transition(.opacity.combined(with: .scale(scale: 0.8)))
+                    }
                 }
             }
             .animation(Theme.snappy, value: held == nil)
+            .animation(Theme.snappy, value: zoom == nil)
             VStack(spacing: 8) {
-                TrendPlot(series: series, end: end, logDuration: log(duration),
-                          goal: target == nil ? nil : goal, inspecting: inspection != nil || held != nil,
+                TrendPlot(series: series, endTime: end.timeIntervalSinceReferenceDate, logDuration: log(duration),
+                          goal: target == nil || zoom != nil ? nil : goal, inspecting: inspection != nil || held != nil,
                           selected: shown?.date)
                     .frame(height: height - 28)
                     .overlay {
@@ -1431,18 +1514,24 @@ private struct TrendExplorer: View {
                                     .updating($inspection) { value, state, _ in
                                         state = fraction(value.location.x)
                                     }
+                                    .onChanged { value in
+                                        // Slide, then keep the finger still for a moment: zoom in around it.
+                                        holdStill(at: value.location, fraction: fraction(value.location.x),
+                                                  window: start...end, bounds: periodStart...periodEnd)
+                                    }
                                     .onEnded { value in
+                                        endHold()
                                         // Lifting the finger leaves the point it was on. The latest one is today's
                                         // reading anyway, so nothing stays pinned there.
                                         let point = nearest(fraction(value.location.x))
-                                        pinned = point?.date == visible.last?.date ? nil : point?.date
+                                        pinned = point?.date == series.last?.date ? nil : point?.date
                                     })
                         }
                     }
                     .reservesHorizontalDrag()
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel("\(name), \(visible.count) sessions, \(dateText) to \(endText)")
-                    .accessibilityChartDescriptor(OneRMChartDescriptor(name: name, units: units, points: Array(visible)))
+                    .accessibilityChartDescriptor(OneRMChartDescriptor(name: name, units: units, points: visible))
                 HStack(spacing: 8) {
                     Text(dateText).contentTransition(.numericText())
                     Spacer(minLength: 4)
@@ -1464,15 +1553,69 @@ private struct TrendExplorer: View {
             }
         }
         .sensoryFeedback(.selection, trigger: inspection == nil ? nil : shown?.date) { _, new in new != nil }
+        .sensoryFeedback(.impact(weight: .medium), trigger: zoomTick)
         .onAppear { scale = timeline }
-        // Back on the chart after leaving it: today again.
-        .onDisappear { pinned = nil }
+        // Back on the chart after leaving it: today again, the whole period.
+        .onDisappear {
+            pinned = nil
+            zoom = nil
+            endHold()
+        }
+        .onChange(of: focusDate, initial: true) { _, date in focus = date }
+        // A new period (or sliding to one) shows the whole of it.
+        .onChange(of: period) { _, _ in zoomOut() }
+        .onChange(of: position != nil) { _, sliding in if sliding { zoomOut() } }
         .onChange(of: first) { _, date in scale = PeriodScale(now: now, first: date) }
         .onChange(of: DayDate(now)) { _, _ in scale = PeriodScale(now: now, first: first) }
     }
 
     private func fullDate(_ date: Date) -> String {
         date.formatted(.dateTime.month(.abbreviated).day().year())
+    }
+
+    // MARK: Hold to zoom
+
+    /// The finger moved: restart the hold timer from here. Still for 0.45 s: zoom in around the finger.
+    private func holdStill(at location: CGPoint, fraction: Double, window: ClosedRange<Date>, bounds: ClosedRange<Date>) {
+        if let anchor = holdAnchor, hypot(anchor.x - location.x, anchor.y - location.y) < 8 { return }
+        holdAnchor = location
+        holdTimer?.cancel()
+        holdTimer = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(450))
+            guard !Task.isCancelled else { return }
+            zoomIn(at: fraction, window: window, bounds: bounds)
+        }
+    }
+
+    private func endHold() {
+        holdTimer?.cancel()
+        holdTimer = nil
+        holdAnchor = nil
+    }
+
+    /// A quarter of the stretch shown (at least 10 days), with the day under the finger kept under the finger.
+    private func zoomIn(at fraction: Double, window: ClosedRange<Date>, bounds: ClosedRange<Date>) {
+        let span = window.upperBound.timeIntervalSince(window.lowerBound)
+        let newSpan = max(10 * 86400, span / 4)
+        guard newSpan < span * 0.9 else { return }
+        let anchor = window.lowerBound.addingTimeInterval(fraction * span)
+        var start = anchor.addingTimeInterval(-fraction * newSpan)
+        var end = start.addingTimeInterval(newSpan)
+        if start < bounds.lowerBound {
+            start = bounds.lowerBound
+            end = start.addingTimeInterval(newSpan)
+        }
+        if end > bounds.upperBound {
+            end = bounds.upperBound
+            start = max(bounds.lowerBound, end.addingTimeInterval(-newSpan))
+        }
+        withAnimation(reduceMotion ? nil : .smooth(duration: 0.5)) { zoom = ZoomWindow(start: start, end: end) }
+        zoomTick += 1
+    }
+
+    private func zoomOut() {
+        guard zoom != nil else { return }
+        withAnimation(reduceMotion ? nil : .smooth(duration: 0.45)) { zoom = nil }
     }
 
     private func formatted(_ date: Date) -> String {
@@ -1482,12 +1625,13 @@ private struct TrendExplorer: View {
         return date.formatted(.dateTime.month(.abbreviated).year())
     }
 
-    private func subtitle(_ points: ArraySlice<ProgressPoint>, shown: ProgressPoint?, start: String) -> String {
+    private func subtitle(_ points: [ProgressPoint], shown: ProgressPoint?, start: String) -> String {
         guard let shown, let first = points.first else { return "Choose a longer period" }
         // While dragging along the line: the session's day and where it was.
         if inspection != nil { return "\(shown.dayLabel) · \(shown.place.title)" }
         if points.count == 1 { return "\(shown.dayLabel) · Log another session to see a trend" }
         if position != nil { return "\(points.count) sessions since \(start)" }
+        if zoom != nil { return "\(points.count) \(points.count == 1 ? "session" : "sessions") in view" }
         let change = shown.load - first.load
         let current = scale?.stops.contains { $0.period == period } == false ? .all : period
         let tail = current == .all ? "since \(first.dayLabel)" : current.phrase
@@ -1506,36 +1650,50 @@ private extension ProgressPoint {
 /// Off-screen extremes gradually lose influence on the vertical scale as they leave the plot.
 private struct TrendPlot: View, Animatable {
     let series: [ProgressPoint]
-    let end: Date
+    /// The right edge, as seconds since the reference date (so a zoom can glide it).
+    var endTime: Double
     var logDuration: Double
     let goal: Goal?
     let inspecting: Bool
     let selected: Date?
 
-    var animatableData: Double {
-        get { logDuration }
-        set { logDuration = newValue }
+    var animatableData: AnimatablePair<Double, Double> {
+        get { AnimatablePair(logDuration, endTime) }
+        set {
+            logDuration = newValue.first
+            endTime = newValue.second
+        }
     }
 
     var body: some View {
         Canvas { context, size in
-            guard let latest = series.last else { return }
+            guard !series.isEmpty else { return }
             let seconds = exp(logDuration)
+            let end = Date(timeIntervalSinceReferenceDate: endTime)
             let width = max(1, size.width - 20)
             let height = max(1, size.height - 28)
             let target = goal.map { $0.weight > 0 ? $0.weight : Double($0.reps) }
-            var low = min(latest.load, target ?? latest.load)
-            var high = max(latest.load, target ?? latest.load)
-            var samples: [(x: Double, value: Double, date: Date)] = []
-            for point in series.reversed() {
-                let fraction = 1 - end.timeIntervalSince(point.date) / seconds
-                let x = 10 + width * fraction
-                samples.append((x, point.load, point.date))
-                if fraction < -0.25 { break }
-                let t = max(0, min(1, 1 + 4 * fraction))
-                let value = latest.load + (point.load - latest.load) * t * t * (3 - 2 * t)
+            let fractions = series.map { 1 - end.timeIntervalSince($0.date) / seconds }
+            // The vertical scale follows the points on screen. The newest one on screen anchors it, and points
+            // just off either edge fade out of it, so the scale glides as the window moves or zooms.
+            let reference = series[fractions.lastIndex { $0 <= 1 } ?? 0].load
+            var low = min(reference, target ?? reference)
+            var high = max(reference, target ?? reference)
+            for (point, fraction) in zip(series, fractions) {
+                let t = fraction < 0 ? 1 + 4 * fraction : fraction > 1 ? 1 - 4 * (fraction - 1) : 1
+                guard t > 0 else { continue }
+                let value = reference + (point.load - reference) * t * t * (3 - 2 * t)
                 low = min(low, value)
                 high = max(high, value)
+            }
+            // Drawn: the points on screen and one past each edge, so the line runs off the sides.
+            let first = max(0, (fractions.firstIndex { $0 >= -0.25 } ?? series.count) - 1)
+            let last = min(series.count - 1, (fractions.lastIndex { $0 <= 1.25 } ?? -1) + 1)
+            var samples: [(x: Double, value: Double, date: Date)] = []
+            if first <= last {
+                for i in (first...last).reversed() {
+                    samples.append((10 + width * fractions[i], series[i].load, series[i].date))
+                }
             }
             let pad = max((high - low) * 0.12, high * 0.02, 1)
             func y(_ value: Double) -> Double {
@@ -1560,7 +1718,7 @@ private struct TrendPlot: View, Animatable {
                     path.move(to: point)
                 }
                 previous = point
-                if sample.x >= -4 { dot(point, 3.2, Theme.text) }
+                if sample.x >= -4, sample.x <= size.width + 4 { dot(point, 3.2, Theme.text) }
                 if sample.date == selected { highlight = point }
             }
             context.stroke(path, with: .color(Theme.text), style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))

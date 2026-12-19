@@ -17,15 +17,19 @@ public struct Goal: Codable, Equatable, Sendable {
     /// The target date.
     public var date: Date
     public var mode: GoalMode
+    /// The day the goal was first reached. Once set the goal stays reached: a later lighter session, or an edit to
+    /// the workout that reached it, never takes it back. Nil until reached.
+    public var reachedOn: Date?
 
-    public init(weight: Double, reps: Int, date: Date, mode: GoalMode = .estimated) {
+    public init(weight: Double, reps: Int, date: Date, mode: GoalMode = .estimated, reachedOn: Date? = nil) {
         self.weight = weight
         self.reps = reps
         self.date = date
         self.mode = mode
+        self.reachedOn = reachedOn
     }
 
-    private enum CodingKeys: String, CodingKey { case weight, reps, date, mode }
+    private enum CodingKeys: String, CodingKey { case weight, reps, date, mode, reachedOn }
 
     /// Goals saved before `mode` existed read as `.estimated`.
     public init(from decoder: Decoder) throws {
@@ -34,6 +38,12 @@ public struct Goal: Codable, Equatable, Sendable {
         reps = try c.decode(Int.self, forKey: .reps)
         date = try c.decode(Date.self, forKey: .date)
         mode = try c.decodeIfPresent(GoalMode.self, forKey: .mode) ?? .estimated
+        reachedOn = try c.decodeIfPresent(Date.self, forKey: .reachedOn)
+    }
+
+    /// Same target (weight, reps and measure): editing only the date keeps a reached goal reached.
+    public func sameTarget(as other: Goal) -> Bool {
+        weight == other.weight && reps == other.reps && mode == other.mode
     }
 
     /// What the goal is worth as an estimated one-rep max, so it can sit on the same chart as the sessions.
@@ -221,6 +231,7 @@ public func goalPoints(_ points: [ProgressPoint], _ goal: Goal) -> [ProgressPoin
 /// `points` are on the goal's measure (`goalPoints`). An estimated goal is reached when the latest estimate is at
 /// or past it; a real-set goal as soon as any session has the set.
 public func goalStatus(_ goal: Goal, _ points: [ProgressPoint], _ now: Date) -> GoalStatus {
+    if goal.reachedOn != nil { return .reached }
     guard let latest = points.last else { return .noTrend }
     switch goal.mode {
     case .estimated: if latest.oneRm >= goal.target { return .reached }
@@ -232,6 +243,31 @@ public func goalStatus(_ goal: Goal, _ points: [ProgressPoint], _ now: Date) -> 
     if weeksLeft <= 0 { return .behind(perWeekNeeded: gap) }
     if let projected = projectedOneRm(points, on: goal.date), projected >= goal.target { return .onPace }
     return .behind(perWeekNeeded: gap / weeksLeft)
+}
+
+/// The day `points` (on the goal's measure, `goalPoints`) first reached `goal`, for goals not yet marked reached.
+/// An estimated goal counts from the latest point only, as `goalStatus` does, so it is stamped on the day it is
+/// first seen reached; a real-set goal on the first session with the set.
+public func firstReached(_ goal: Goal, _ points: [ProgressPoint]) -> Date? {
+    guard goal.reachedOn == nil else { return goal.reachedOn }
+    switch goal.mode {
+    case .estimated:
+        guard let latest = points.last, latest.oneRm >= goal.target else { return nil }
+        return latest.date
+    case .actual:
+        return points.first { $0.oneRm >= goal.target }?.date
+    }
+}
+
+/// The goals `doc` reaches that are not marked reached yet, with the day each was reached.
+public func newlyReachedGoals(_ doc: Doc, _ settings: Settings, _ goals: [String: Goal], _ now: Date,
+                              calendar: Calendar = .current) -> [String: Date] {
+    var out: [String: Date] = [:]
+    for (key, goal) in goals where goal.reachedOn == nil {
+        let points = goalPoints(progressPoints(doc, settings, key, now, calendar: calendar), goal)
+        if let day = firstReached(goal, points) { out[key] = day }
+    }
+    return out
 }
 
 /// The latest estimate minus the first one on or after `since`. Nil with fewer than 2 points in range.
@@ -375,6 +411,8 @@ public func goalsReachedToday(_ doc: Doc, _ settings: Settings, _ goals: [String
     var out: [ReachedGoal] = []
     for ex in todayState(doc, settings, now, calendar: calendar).exercises {
         guard let goal = goals[ex.key], !skipping.contains(ex.key) else { continue }
+        // Reached on an earlier day: that day was the celebration, not this one.
+        if let day = goal.reachedOn, !calendar.isDate(day, inSameDayAs: todayDate) { continue }
         let points = goalPoints(progressPoints(doc, settings, ex.key, now, calendar: calendar), goal)
         guard let latest = points.last, latest.date == todayDate, goalStatus(goal, points, now) == .reached else {
             continue

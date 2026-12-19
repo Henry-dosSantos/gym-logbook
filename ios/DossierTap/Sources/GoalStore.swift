@@ -28,10 +28,27 @@ final class GoalStore: ObservableObject {
         if case .unreadable(let kept) = found { StorageProblem.unreadable("Your goals", kept: kept != nil) }
     }
 
-    /// Saves a goal; a new or changed goal can be celebrated again.
+    /// Saves a goal; a new or changed goal can be celebrated again. Saving the same target again (only the date
+    /// moved, or nothing changed) keeps a reached goal reached and celebrated.
     func set(_ goal: Goal, for key: String) {
+        var goal = goal
+        if let old = goals[key], old.sameTarget(as: goal) {
+            goal.reachedOn = old.reachedOn
+        } else {
+            goal.reachedOn = nil
+            celebrated[key] = false
+        }
         goals[key] = goal
-        celebrated[key] = false
+        save()
+    }
+
+    /// Marks the goals the log now reaches as reached, for good: a later lighter session, or an edit to the
+    /// workout that reached it, never un-reaches a goal. Called after every change to the log.
+    func recordReached(_ doc: Doc, _ settings: Settings, _ now: Date) {
+        guard goals.values.contains(where: { $0.reachedOn == nil }) else { return }
+        let reached = newlyReachedGoals(doc, settings, goals, now)
+        guard !reached.isEmpty else { return }
+        for (key, day) in reached { goals[key]?.reachedOn = day }
         save()
     }
 

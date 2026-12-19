@@ -147,3 +147,59 @@ final class ReachedTodayTests: XCTestCase {
         XCTAssertEqual(goalsReachedToday(parseDoc(text("315-3")), s, [:], today), [])
     }
 }
+
+final class GoalStaysReachedTests: XCTestCase {
+    private let today = local(2026, 12, 16, 18)
+    private let goal = Goal(weight: 315, reps: 3, date: local(2026, 12, 31))
+
+    func testStampedGoalStaysReachedAfterALighterSession() {
+        // Reached on 12/2, then a lighter session (or the 12/2 workout edited down) two weeks later.
+        let doc = parseDoc("12/2/26\nPush\nBench-315-3/\n\n12/16/26\nPush\nBench-250-5/\n")
+        let points = goalPoints(progressPoints(doc, s, "bench", today), goal)
+        XCTAssertNotEqual(goalStatus(goal, points, today), .reached)
+        var stamped = goal
+        stamped.reachedOn = local(2026, 12, 2)
+        XCTAssertEqual(goalStatus(stamped, points, today), .reached)
+        XCTAssertEqual(goalStatus(stamped, [], today), .reached)
+    }
+
+    func testNewlyReachedStampsTheDay() {
+        let doc = parseDoc("11/30/26\nPush\nBench-300-3/\n\n12/2/26\nPush\nBench-315-3/\n")
+        let reached = newlyReachedGoals(doc, s, ["bench": goal], local(2026, 12, 2, 18))
+        XCTAssertEqual(reached.keys.sorted(), ["bench"])
+        XCTAssertTrue(Calendar.current.isDate(reached["bench"]!, inSameDayAs: local(2026, 12, 2)))
+        var stamped = goal
+        stamped.reachedOn = local(2026, 12, 2)
+        XCTAssertEqual(newlyReachedGoals(doc, s, ["bench": stamped], local(2026, 12, 2, 18)), [:])
+    }
+
+    func testRealSetGoalStampsTheFirstSessionWithTheSet() {
+        let actual = Goal(weight: 315, reps: 3, date: local(2026, 12, 31), mode: .actual)
+        let doc = parseDoc("12/2/26\nPush\nBench-315-3/\n\n12/9/26\nPush\nBench-320-3/\n")
+        let reached = newlyReachedGoals(doc, s, ["bench": actual], today)
+        XCTAssertTrue(Calendar.current.isDate(reached["bench"]!, inSameDayAs: local(2026, 12, 2)))
+    }
+
+    func testReachedOnAnEarlierDayIsNotCelebratedAgain() {
+        var stamped = goal
+        stamped.reachedOn = local(2026, 12, 2)
+        let doc = parseDoc("12/2/26\nPush\nBench-315-3/\n\n12/16/26\nPush\nBench-330-3/\n")
+        XCTAssertEqual(goalsReachedToday(doc, s, ["bench": stamped], today), [])
+        stamped.reachedOn = local(2026, 12, 16)
+        XCTAssertEqual(goalsReachedToday(doc, s, ["bench": stamped], today).map(\.key), ["bench"])
+    }
+
+    func testReachedOnRoundTripsAndOldGoalsDecodeUnreached() throws {
+        var stamped = goal
+        stamped.reachedOn = local(2026, 12, 2)
+        XCTAssertEqual(try JSONDecoder().decode(Goal.self, from: JSONEncoder().encode(stamped)), stamped)
+        let old = #"{"weight":315,"reps":3,"date":0}"#.data(using: .utf8)!
+        XCTAssertNil(try JSONDecoder().decode(Goal.self, from: old).reachedOn)
+    }
+
+    func testSameTargetIgnoresTheDate() {
+        XCTAssertTrue(goal.sameTarget(as: Goal(weight: 315, reps: 3, date: local(2027, 2, 1))))
+        XCTAssertFalse(goal.sameTarget(as: Goal(weight: 320, reps: 3, date: local(2026, 12, 31))))
+        XCTAssertFalse(goal.sameTarget(as: Goal(weight: 315, reps: 3, date: local(2026, 12, 31), mode: .actual)))
+    }
+}
