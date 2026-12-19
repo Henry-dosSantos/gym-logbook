@@ -53,8 +53,7 @@ struct HomeView: View {
                 VStack(spacing: 0) {
                     GeometryReader { room in
                         ScrollView {
-                            completedWorkout(tight: tight)
-                                .frame(minHeight: room.size.height, alignment: .top)
+                            completedWorkout(tight: tight, page: room.size.height)
                         }
                         // The footer moves on overscroll. Clip at the page edge so rows
                         // can follow it into the space it leaves behind.
@@ -796,29 +795,57 @@ struct HomeView: View {
         route.showWorkout(day, exercise: exercise)
     }
 
-    private func completedWorkout(tight: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Button { openCompleted() } label: {
-                workoutName(model.today.day ?? "Workout", tight: tight)
+    /// The first screen is the workout name, the Completed card and the week strip, sized to end right above View
+    /// summary so Home reads as one page. Continue, New workout and Log cardio wait below, for a scroll. A recap too
+    /// long for the space ends in a "+N more" row (the full list is in History and View summary).
+    private func completedWorkout(tight: Bool, page: CGFloat) -> some View {
+        let byRow = model.prefs.finishedLayout == FinishedLayout.rows
+        let total = byRow ? recapLineCount : model.loggedSteps.count
+        return VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 0) {
+                Button { openCompleted() } label: {
+                    workoutName(model.today.day ?? "Workout", tight: tight)
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Show this workout in History")
+                trainingNote
+                if let date = previousSessionDate {
+                    Text("Last night · \(date)").font(.subheadline.weight(.semibold))
+                }
+                Spacer(minLength: 14)
+                // The first that fits: everything, then one line (or exercise) fewer at a time.
+                ViewThatFits(in: .vertical) {
+                    ForEach(Array(stride(from: total, through: 0, by: -1)), id: \.self) { shown in
+                        finishedCard(byRow: byRow, shown: shown, total: total)
+                    }
+                }
+                Spacer(minLength: 14)
+                weekStrip(model.weekStrip(), tight: tight, today: nil)
             }
-            .buttonStyle(.plain)
-            .accessibilityHint("Show this workout in History")
-            trainingNote
-            if let date = previousSessionDate {
-                Text("Last night · \(date)").font(.subheadline.weight(.semibold))
-            }
-            Spacer(minLength: 17)
-            finishedCard
-            Spacer(minLength: 17)
-            weekStrip(model.weekStrip(), tight: tight, today: nil)
-            Spacer(minLength: 17)
+            .padding(.top, 8)
+            .padding(.bottom, 2)
+            .frame(height: max(page, 1), alignment: .top)
             completedActions
+                .padding(.top, 22)
+                .padding(.bottom, 12)
         }
-        .padding(.top, 8)
+        .animation(Theme.spring, value: model.prefs.finishedLayout)
     }
 
-    private var finishedCard: some View {
+    /// Set by set: every warm-up, set and cardio entry is one line of the card.
+    private var recapLineCount: Int {
+        model.loggedSteps.reduce(0) { sum, step in
+            let lift = step.lift.map { lift in
+                lift.sets.count + (model.currentEntry.map { model.warmups(entry: $0, lift.name).count } ?? 0)
+            } ?? 0
+            return sum + lift + step.bouts.count
+        }
+    }
+
+    /// `shown` lines (Set by set) or exercises (Sets in a line) of `total`; the rest are counted in a last row.
+    private func finishedCard(byRow: Bool, shown: Int, total: Int) -> some View {
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+        let steps = model.loggedSteps
         return VStack(alignment: .leading, spacing: 0) {
             Button { openCompleted() } label: {
                 layout {
@@ -834,51 +861,141 @@ struct HomeView: View {
             }
             .buttonStyle(.plain)
             .accessibilityHint("Show this workout in History")
-            ForEach(model.loggedSteps) { step in
-                if let exercise = step.lift {
-                    Button {
-                        openCompleted(exercise.key)
-                    } label: {
-                        VStack(alignment: .leading, spacing: 0) {
-                            recapRow(exercise.name, exercise.sets.isEmpty ? "Warm-up" : Format.setCount(exercise.sets.count))
-                            Group {
-                                if let entry = model.currentEntry {
-                                    WarmupLines(name: exercise.name, sets: model.warmups(entry: entry, exercise.name))
-                                }
-                                ForEach(Array(exercise.sets.enumerated()), id: \.offset) { index, set in
-                                    HStack {
-                                        Text("\(index + 1)").font(.caption.bold())
-                                            .frame(width: 26, height: 26)
-                                            .background(Theme.text.opacity(0.12), in: Circle())
-                                        Text(Format.set(model.scale(for: exercise.name).set(set), units: model.unit(exercise.name))).font(.subheadline.monospacedDigit())
-                                    }
-                                    .padding(.bottom, 8)
-                                }
-                            }
-                        }
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.fluid)
-                    .accessibilityHint("Show sets in History")
+            if byRow {
+                let budgets = lineBudgets(steps, shown: shown)
+                ForEach(Array(steps.enumerated()), id: \.element.id) { index, step in
+                    if budgets[index] > 0 { stepRows(step, lines: budgets[index]) }
                 }
-                ForEach(Array(step.bouts.enumerated()), id: \.offset) { _, entry in
-                    Button { openCompleted() } label: {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Divider()
-                            Text(entry.name).font(.headline)
-                            Text(entry.summary).font(.subheadline.monospacedDigit())
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        .frame(maxWidth: .infinity, minHeight: Theme.tap, alignment: .leading)
-                        .padding(.vertical, 6).contentShape(Rectangle())
+            } else {
+                ForEach(Array(steps.prefix(shown))) { step in stepLine(step) }
+            }
+            if shown < total {
+                Button { openCompleted() } label: {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Divider()
+                        Text(verbatim: byRow ? "+\(total - shown) more" : "+\(total - shown) more \(total - shown == 1 ? "exercise" : "exercises")")
+                            .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.mid)
+                            .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
                     }
-                    .buttonStyle(.plain)
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .accessibilityHint("Show this workout in History")
             }
         }
-        .padding(.horizontal, 18).padding(.top, 6).padding(.bottom, 9)
+        .padding(.horizontal, 18).padding(.top, 4).padding(.bottom, byRow ? 7 : 2)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.tile, in: Theme.squircle)
+    }
+
+    /// How many of each step's lines fit in `shown`, in order.
+    private func lineBudgets(_ steps: [AppModel.LoggedStep], shown: Int) -> [Int] {
+        var left = shown
+        return steps.map { step in
+            let warm = step.lift.flatMap { lift in model.currentEntry.map { model.warmups(entry: $0, lift.name).count } } ?? 0
+            let lines = warm + (step.lift?.sets.count ?? 0) + step.bouts.count
+            let take = min(lines, left)
+            left -= take
+            return take
+        }
+    }
+
+    /// Set by set (option A): the exercise, then one tight numbered line per set, up to `lines` lines.
+    @ViewBuilder
+    private func stepRows(_ step: AppModel.LoggedStep, lines: Int) -> some View {
+        let warmups = step.lift.flatMap { lift in model.currentEntry.map { model.warmups(entry: $0, lift.name) } } ?? []
+        let liftLines = step.lift.map { warmups.count + $0.sets.count } ?? 0
+        if let exercise = step.lift, liftLines > 0 {
+            Button {
+                openCompleted(exercise.key)
+            } label: {
+                VStack(alignment: .leading, spacing: 0) {
+                    recapRow(exercise.name, exercise.sets.isEmpty ? "Warm-up" : Format.setCount(exercise.sets.count), minHeight: 38)
+                    WarmupLines(name: exercise.name, sets: Array(warmups.prefix(lines)))
+                        .padding(.bottom, warmups.isEmpty ? 0 : 6)
+                    ForEach(Array(exercise.sets.prefix(max(0, lines - warmups.count)).enumerated()), id: \.offset) { index, set in
+                        HStack(spacing: 10) {
+                            Text("\(index + 1)").font(.caption2.bold())
+                                .frame(width: 22, height: 22)
+                                .background(Theme.text.opacity(0.12), in: Circle())
+                            Text(Format.set(model.scale(for: exercise.name).set(set), units: model.unit(exercise.name))).font(.subheadline.monospacedDigit())
+                        }
+                        .padding(.bottom, 6)
+                    }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.fluid)
+            .accessibilityHint("Show sets in History")
+        }
+        ForEach(Array(step.bouts.prefix(max(0, lines - liftLines)).enumerated()), id: \.offset) { _, entry in
+            boutRow(entry)
+        }
+    }
+
+    /// Sets in a line (option B): the exercise, then its sets as small pills that wrap.
+    @ViewBuilder
+    private func stepLine(_ step: AppModel.LoggedStep) -> some View {
+        if let exercise = step.lift {
+            let scale = model.scale(for: exercise.name)
+            let unit = model.unit(exercise.name)
+            let warmups = model.currentEntry.map { model.warmups(entry: $0, exercise.name) } ?? []
+            let weighed = (warmups + exercise.sets).contains { if case .number = $0.weight { return true } else { return false } }
+            Button {
+                openCompleted(exercise.key)
+            } label: {
+                VStack(alignment: .leading, spacing: 0) {
+                    Divider()
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(exercise.name).font(.body.weight(.medium))
+                        Spacer()
+                        Text(verbatim: exercise.sets.isEmpty ? "Warm-up" : Format.setCount(exercise.sets.count) + (weighed ? " · \(unit)" : ""))
+                            .foregroundStyle(Theme.mid)
+                    }
+                    .font(.subheadline)
+                    .padding(.top, 11)
+                    PillFlow(spacing: 6) {
+                        ForEach(Array(warmups.enumerated()), id: \.offset) { _, set in
+                            setPill("W " + Format.short(scale.set(set)), dim: true)
+                        }
+                        ForEach(Array(exercise.sets.enumerated()), id: \.offset) { _, set in
+                            setPill(Format.short(scale.set(set)), dim: false)
+                        }
+                    }
+                    .padding(.top, 8)
+                    .padding(.bottom, 12)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.fluid)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(([exercise.name] + exercise.sets.map { Format.set(scale.set($0), units: unit) }).joined(separator: ", "))
+            .accessibilityHint("Show sets in History")
+        }
+        ForEach(Array(step.bouts.enumerated()), id: \.offset) { _, entry in boutRow(entry) }
+    }
+
+    private func setPill(_ text: String, dim: Bool) -> some View {
+        Text(text)
+            .font(.subheadline.weight(.medium).monospacedDigit())
+            .foregroundStyle(dim ? Theme.mid : Theme.text)
+            .lineLimit(1)
+            .padding(.horizontal, 10).padding(.vertical, 4)
+            .background(Theme.text.opacity(0.1), in: Capsule())
+    }
+
+    private func boutRow(_ entry: CardioEntry) -> some View {
+        Button { openCompleted() } label: {
+            VStack(alignment: .leading, spacing: 6) {
+                Divider()
+                Text(entry.name).font(.headline)
+                Text(entry.summary).font(.subheadline.monospacedDigit())
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, minHeight: Theme.tap, alignment: .leading)
+            .padding(.vertical, 6).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     private var completedActions: some View {
@@ -905,7 +1022,7 @@ struct HomeView: View {
     }
 
     @ViewBuilder
-    private func recapRow(_ name: String, _ value: String) -> some View {
+    private func recapRow(_ name: String, _ value: String, minHeight: CGFloat = 45) -> some View {
         Divider()
         HStack(alignment: .firstTextBaseline) {
             Text(name).font(.body.weight(.medium))
@@ -913,7 +1030,7 @@ struct HomeView: View {
             Text(value).foregroundStyle(Theme.mid).multilineTextAlignment(.trailing)
         }
         .font(.subheadline)
-        .frame(minHeight: 45)
+        .frame(minHeight: minHeight)
         .accessibilityElement(children: .combine)
     }
 }
@@ -1316,6 +1433,58 @@ enum Format {
 
     /// "3 sets".
     static func setCount(_ n: Int) -> String { n == 1 ? "1 set" : "\(n) sets" }
+
+    /// A set in a pill: "185 × 8", "60s × 10" for a pair, "Max × 6", "95 × F" to failure, "12 reps" for bodyweight.
+    static func short(_ s: SetInput) -> String {
+        let reps = s.failure ? "F" : "\(s.reps)"
+        guard let weight = s.weightText else { return s.failure ? "Failure" : s.repsPhrase }
+        return "\(weight)\(s.pair ? "s" : "") × \(reps)"
+    }
+}
+
+/// Pills in rows that wrap to the width they are given.
+struct PillFlow: Layout {
+    var spacing: CGFloat = 6
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let rows = arrange(width: proposal.width ?? .infinity, subviews)
+        let width = rows.map { $0.width }.max() ?? 0
+        let height = rows.reduce(0) { $0 + $1.height } + spacing * CGFloat(max(0, rows.count - 1))
+        return CGSize(width: proposal.width ?? width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var y = bounds.minY
+        for row in arrange(width: bounds.width, subviews) {
+            var x = bounds.minX
+            for index in row.items {
+                let size = subviews[index].sizeThatFits(.unspecified)
+                subviews[index].place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
+                x += size.width + spacing
+            }
+            y += row.height + spacing
+        }
+    }
+
+    private struct Row { var items: [Int] = []; var width: CGFloat = 0; var height: CGFloat = 0 }
+
+    private func arrange(width: CGFloat, _ subviews: Subviews) -> [Row] {
+        var rows: [Row] = []
+        var row = Row()
+        for index in subviews.indices {
+            let size = subviews[index].sizeThatFits(.unspecified)
+            let needed = row.items.isEmpty ? size.width : row.width + spacing + size.width
+            if !row.items.isEmpty && needed > width {
+                rows.append(row)
+                row = Row()
+            }
+            row.width = row.items.isEmpty ? size.width : row.width + spacing + size.width
+            row.height = max(row.height, size.height)
+            row.items.append(index)
+        }
+        if !row.items.isEmpty { rows.append(row) }
+        return rows
+    }
 }
 
 /// A planned exercise's sets, one line each: the weight and the reps to aim for, the reps underlined.
