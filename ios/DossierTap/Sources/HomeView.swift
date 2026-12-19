@@ -17,6 +17,9 @@ struct HomeView: View {
     @State private var sessionName = ""
     @State private var planTarget: PlanTarget?
     @State private var showCardio = false
+    /// The Today control whose choices are popped out (the workout name, the place or the effort). One at a time.
+    @State private var openControl: HomeControl?
+    @State private var remembered = PreparationMemory()
     @Environment(AppRoute.self) private var route
     @Environment(\.horizontalSizeClass) private var hSize
     @Environment(\.verticalSizeClass) private var vSize
@@ -34,6 +37,8 @@ struct HomeView: View {
             let height = geo.size.height
             let tight = height < 640
             if model.workoutFinished {
+                // A new workout started from here must not bring back this morning's Start screen.
+                let _ = remembered.plan = nil
                 VStack(spacing: 0) {
                     GeometryReader { room in
                         ScrollView {
@@ -62,7 +67,7 @@ struct HomeView: View {
                 .frame(maxWidth: 640)
                 .padding(.horizontal, screen.margin)
                 .frame(maxWidth: .infinity)
-            } else if model.today.started {
+            } else if showsActiveWorkout {
                 activeWorkout(tight: tight)
             } else {
                 preparation(tight: tight)
@@ -88,6 +93,7 @@ struct HomeView: View {
             model.selectDay(nil)
         }
         .onChange(of: plans.plans[model.todayDate]) { _, _ in model.restOverride = nil }
+        .onChange(of: route.tab) { _, _ in openControl = nil }
         .animation(Theme.spring, value: model.apartment)
         .cardCover(isPresented: Binding(get: { naming && !trainAnyway }, set: { naming = $0 })) { namePrompt }
         .cardCover(isPresented: $namingSession) {
@@ -99,6 +105,16 @@ struct HomeView: View {
                 namingSession = false
             }, cancel: { sessionName = ""; namingSession = false })
         }
+    }
+
+    /// A started workout with sets (or one being continued) shows as in progress. A workout that was only started
+    /// keeps the screen Start was tapped on: leaving it untouched ends it, and Today must already look that way
+    /// when it slides back in, not change in view.
+    private var showsActiveWorkout: Bool {
+        guard model.today.started else { return false }
+        if model.sessionProvisional, remembered.plan != nil, remembered.date == model.todayDate { return false }
+        remembered.plan = nil
+        return true
     }
 
     private var namePrompt: some View {
@@ -113,52 +129,59 @@ struct HomeView: View {
 
     // MARK: Homepage
 
-    @State private var effortOpen = false
+    private func toggle(_ control: HomeControl) {
+        guard !PageGesture.ownsRecentTouch else { return }
+        withAnimation(Theme.spring) { openControl = openControl == control ? nil : control }
+    }
 
-    private var effortMenu: some View {
-        Button { effortOpen = true } label: {
-            Label(model.effort.title, systemImage: "gauge.with.dots.needle.50percent")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Theme.mid)
-                .padding(.horizontal, 4)
-                .frame(minHeight: Theme.tap)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Effort, \(model.effort.title)")
-        .cardCover(isPresented: $effortOpen) {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Effort")
-                    .font(.title2.bold())
-                    .fontDesign(.rounded)
-                ForEach(Effort.allCases, id: \.self) { effort in
-                    Button {
-                        withAnimation(Theme.spring) { model.chooseEffort(effort) }
-                        effortOpen = false
-                    } label: {
-                        HStack {
-                            Text(effort.title).font(.body.weight(.semibold))
-                            Spacer()
-                            if model.effort == effort {
-                                Image(systemName: "checkmark").font(.body.weight(.bold))
-                            }
-                        }
-                        .foregroundStyle(Theme.text)
-                        .frame(maxWidth: .infinity, minHeight: Theme.tap, alignment: .leading)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                }
-                Button("Close") { effortOpen = false }
-                    .font(.body.weight(.semibold))
-                    .frame(maxWidth: .infinity, minHeight: Theme.tap)
+    private func closeControls() {
+        guard openControl != nil else { return }
+        withAnimation(Theme.snappy) { openControl = nil }
+    }
+
+    /// Gym or Apartment: an icon, whose two choices pop out beneath it.
+    private var placeControl: some View {
+        PopOutControl(name: "Place", options: [
+            PopOutOption(value: false, title: "Gym", symbol: "dumbbell"),
+            PopOutOption(value: true, title: "Apartment", symbol: "house")
+        ], selection: model.apartment, isOpen: openControl == .place, toggle: { toggle(.place) }) { apartment in
+            withAnimation(Theme.spring) {
+                openControl = nil
+                if apartment != model.apartment { model.setApartment(apartment) }
             }
-            .padding(20)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.background, in: RoundedRectangle(cornerRadius: 36, style: .continuous))
-            .padding(.horizontal, 8)
-            .padding(.bottom, 8)
         }
+    }
+
+    /// Effort: an icon, whose choices pop out beneath it.
+    private var effortControl: some View {
+        PopOutControl(name: "Effort", options: Effort.allCases.map {
+            PopOutOption(value: $0, title: $0.title, symbol: $0.symbol)
+        }, selection: model.effort, isOpen: openControl == .effort, toggle: { toggle(.effort) }) { effort in
+            withAnimation(Theme.spring) {
+                openControl = nil
+                if effort != model.effort { model.chooseEffort(effort) }
+            }
+        }
+    }
+
+    /// The workout name with the place and effort icons at the top right. Whatever is popped out draws over the
+    /// rows below, and a tap anywhere else puts it away.
+    private func header(_ choice: DayChoice?, tight: Bool) -> some View {
+        HStack(alignment: .center, spacing: 8) {
+            workoutPicker(choice, tight: tight)
+            placeControl
+            effortControl
+        }
+        .background {
+            if openControl != nil {
+                Color.clear
+                    .frame(width: 4000, height: 4000)
+                    .contentShape(Rectangle())
+                    .onTapGesture { closeControls() }
+                    .accessibilityHidden(true)
+            }
+        }
+        .zIndex(1)
     }
 
     // MARK: Before a workout
@@ -202,9 +225,20 @@ struct HomeView: View {
     }
 
     private func preparation(tight: Bool) -> some View {
-        let resting = model.restOverride ?? model.todayRest
-        let choice = currentChoice
-        let plan = resting ? nextPlan(after: model.todayDate) : trainingPlan(choice)
+        // Started with nothing logged: what Start was tapped on (see `showsActiveWorkout`).
+        let frozen = model.today.started && remembered.plan != nil
+        let resting = frozen ? remembered.resting : model.restOverride ?? model.todayRest
+        let choice = frozen ? remembered.choice : currentChoice
+        let plan = remembered.plan.flatMap { frozen ? $0 : nil }
+            ?? (resting ? nextPlan(after: model.todayDate) : trainingPlan(choice))
+        let week = frozen ? remembered.week : model.weekStrip()
+        if !frozen {
+            remembered.resting = resting
+            remembered.choice = choice
+            remembered.plan = plan
+            remembered.week = week
+            remembered.date = model.todayDate
+        }
         return GeometryReader { available in
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
@@ -216,16 +250,15 @@ struct HomeView: View {
                             .reservesHorizontalDrag()
                             .frame(maxWidth: .infinity, alignment: .leading)
                     } else {
-                        workoutPicker(choice, tight: tight)
-                        preferences.padding(.top, tight ? 6 : 14)
+                        header(choice, tight: tight)
                     }
                     trainingNote
                     Spacer(minLength: 16)
                     planCard(plan, upcoming: resting, tight: tight)
                     Spacer(minLength: 16)
-                    weekStrip(tight: tight, today: resting ? restDayName : choice?.name)
+                    weekStrip(week, tight: tight, today: resting ? restDayName : choice?.name)
                     Spacer(minLength: 16)
-                    preparationActions(plan, resting: resting)
+                    preparationActions(plan, resting: resting, choice: choice)
                 }
                 .padding(.top, 8)
                 .frame(maxWidth: .infinity, minHeight: max(0, available.size.height - 10), alignment: .topLeading)
@@ -256,31 +289,70 @@ struct HomeView: View {
             .accessibilityAddTraits(.isHeader)
     }
 
+    /// The workout name. A tap drops the app's own list of workouts from it; a swipe on it steps through them.
     private func workoutPicker(_ choice: DayChoice?, tight: Bool) -> some View {
-        Menu {
-            ForEach(trainingChoices, id: \.key) { day in
-                Button {
-                    if trainAnyway { overrideKey = day.key } else { model.selectDay(day.key) }
-                } label: {
-                    if day.key == choice?.key { Label(day.name, systemImage: "checkmark") }
-                    else { Text(day.name) }
-                }
-            }
-            Button("Rest", systemImage: "bed.double") { chooseName(nil) }
-            Button("New workout", systemImage: "plus") { naming = true }
-        } label: {
-            HStack(spacing: 10) {
-                workoutName(choice?.name ?? "Workout", tight: tight)
-                Image(systemName: "chevron.down").font(.title3.bold()).foregroundStyle(Theme.mid)
-            }
+        Button { toggle(.name) } label: {
+            workoutName(choice?.name ?? "Workout", tight: tight)
         }
         .buttonStyle(.plain)
         .contentShape(Rectangle())
         .simultaneousGesture(nameSwipe(choice))
-        // Reserve the visible name and chevron only, then fill the row: a swipe beside it pages tabs.
+        // Reserve the visible name only, then fill the row: a swipe beside it pages tabs.
         .reservesHorizontalDrag()
+        .overlay(alignment: .bottomLeading) {
+            ZStack(alignment: .topLeading) {
+                if openControl == .name {
+                    nameMenu(choice)
+                        .transition(.scale(scale: 0.5, anchor: .topLeading).combined(with: .opacity))
+                }
+            }
+            .fixedSize()
+            // The list's top edge sits just under the name.
+            .alignmentGuide(.bottom) { $0[.top] - 4 }
+        }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityLabel("Change workout, \(choice?.name ?? "New workout")")
+    }
+
+    private func nameMenu(_ choice: DayChoice?) -> some View {
+        let days = trainingChoices
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(days, id: \.key) { day in
+                    nameRow(day.name, symbol: day.key == choice?.key ? "checkmark" : nil) {
+                        withAnimation(Theme.snappy) {
+                            if trainAnyway { overrideKey = day.key } else { model.selectDay(day.key) }
+                        }
+                    }
+                }
+                nameRow("Rest", symbol: "bed.double") { chooseName(nil) }
+                nameRow("New workout", symbol: "plus") { naming = true }
+            }
+            .padding(.vertical, 6)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .frame(width: 260, height: min(CGFloat(days.count + 2) * 48 + 12, 396))
+        .background(raisedFill, in: Theme.squircle)
+        .overlay(Theme.squircle.strokeBorder(Theme.text.opacity(0.14), lineWidth: 1))
+        .clipShape(Theme.squircle)
+    }
+
+    private func nameRow(_ title: String, symbol: String?, action: @escaping () -> Void) -> some View {
+        Button {
+            closeControls()
+            action()
+        } label: {
+            HStack(spacing: 12) {
+                Text(title).font(.body.weight(.semibold)).lineLimit(1)
+                Spacer(minLength: 8)
+                if let symbol { Image(systemName: symbol).font(.body.weight(.semibold)) }
+            }
+            .foregroundStyle(Theme.text)
+            .padding(.horizontal, 18)
+            .frame(height: 48)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.fluid)
     }
 
     private func nameSwipe(_ choice: DayChoice?) -> some Gesture {
@@ -299,14 +371,6 @@ struct HomeView: View {
             trainAnyway = false
             model.restOverride = key == nil
             model.selectDay(key)
-        }
-    }
-
-    private var preferences: some View {
-        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout(spacing: 8))
-        return layout {
-            placeSwitch.padding(.horizontal, 14).background(Theme.tile, in: Capsule())
-            effortMenu.padding(.horizontal, 10).background(Theme.tile, in: Capsule())
         }
     }
 
@@ -372,7 +436,7 @@ struct HomeView: View {
         .background(Theme.tile, in: Theme.squircle)
     }
 
-    private func preparationActions(_ plan: PlannedWorkout, resting: Bool) -> some View {
+    private func preparationActions(_ plan: PlannedWorkout, resting: Bool, choice: DayChoice?) -> some View {
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
         return VStack(spacing: 14) {
             layout {
@@ -390,7 +454,7 @@ struct HomeView: View {
                 }
                 .buttonStyle(PrimaryButtonStyle(height: 74, radius: 30))
             } else {
-                startButton(currentChoice)
+                startButton(choice)
             }
         }
     }
@@ -413,6 +477,7 @@ struct HomeView: View {
 
     private func startButton(_ choice: DayChoice?) -> some View {
         Button(choice.map { "Start \($0.name)" } ?? "New workout", systemImage: "play.fill") {
+            openControl = nil
             guard let choice else { naming = true; return }
             trainAnyway = false
             if isCardioDay(choice.name), model.plan(for: choice).isEmpty {
@@ -431,8 +496,7 @@ struct HomeView: View {
             Text("Train today").font(.headline)
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    workoutPicker(choice, tight: true)
-                    preferences
+                    header(choice, tight: true)
                     planCard(trainingPlan(choice), upcoming: false, tight: true, editable: false)
                 }
             }
@@ -447,9 +511,9 @@ struct HomeView: View {
         .presentationDetents([.large])
     }
 
-    private func weekStrip(tight: Bool, today: String?) -> some View {
+    private func weekStrip(_ days: [WeekDay], tight: Bool, today: String?) -> some View {
         HStack(spacing: 4) {
-            ForEach(model.weekStrip(), id: \.date) { day in
+            ForEach(days, id: \.date) { day in
                 Button {
                     route.openDay(day.date)
                 } label: {
@@ -536,7 +600,7 @@ struct HomeView: View {
             Spacer(minLength: 17)
             finishedCard
             Spacer(minLength: 17)
-            weekStrip(tight: tight, today: nil)
+            weekStrip(model.weekStrip(), tight: tight, today: nil)
             Spacer(minLength: 17)
             completedActions
         }
@@ -643,23 +707,6 @@ struct HomeView: View {
         .frame(minHeight: 45)
         .accessibilityElement(children: .combine)
     }
-
-    /// Gym or Apartment, quiet, only before a workout starts.
-    private var placeSwitch: some View {
-        Button {
-            withAnimation(Theme.spring) { model.setApartment(!model.apartment) }
-        } label: {
-            Label(model.apartment ? "Apartment" : "Gym", systemImage: model.apartment ? "house" : "dumbbell")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Theme.mid)
-                .frame(minHeight: Theme.tap)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(model.apartment ? "Apartment" : "Gym")
-        .accessibilityHint("Switches where you train today")
-    }
-
 }
 
 /// Both views use the same order and selection. Never substitute a planned set for a logged one.
@@ -845,6 +892,109 @@ extension Effort {
         case .light: return "Light"
         }
     }
+
+    /// A fuller gauge for a harder day.
+    var symbol: String {
+        switch self {
+        case .full: return "gauge.with.dots.needle.100percent"
+        case .maintain: return "gauge.with.dots.needle.50percent"
+        case .light: return "gauge.with.dots.needle.33percent"
+        }
+    }
+}
+
+// MARK: - Today's pop-out controls
+
+private enum HomeControl { case name, place, effort }
+
+/// The fill of something drawn over a tile (the name list, a popped-out choice): one step lighter than the tile.
+private let raisedFill = Color(uiColor: .tertiarySystemBackground)
+
+/// What Home showed before Start (see `HomeView.showsActiveWorkout`). A reference, so writing it while the
+/// screen is drawn never redraws anything.
+private final class PreparationMemory {
+    var resting = false
+    var choice: DayChoice?
+    var plan: PlannedWorkout?
+    var week: [WeekDay] = []
+    var date: DayDate?
+}
+
+private struct PopOutOption<Value: Hashable> {
+    let value: Value
+    let title: String
+    let symbol: String
+}
+
+/// An icon-only control. A tap pops its choices out of it as mini buttons, one under the other; tapping one picks
+/// it and they go back in. No menu and no sheet.
+private struct PopOutControl<Value: Hashable>: View {
+    let name: String
+    let options: [PopOutOption<Value>]
+    let selection: Value
+    let isOpen: Bool
+    let toggle: () -> Void
+    let choose: (Value) -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private let step: CGFloat = 50
+
+    var body: some View {
+        let current = options.first { $0.value == selection } ?? options[0]
+        Button(action: toggle) {
+            Image(systemName: current.symbol)
+                .font(.body.weight(.semibold))
+                .contentTransition(.symbolEffect(.replace))
+                .foregroundStyle(isOpen ? Theme.onText : Theme.text)
+                .frame(width: Theme.tap, height: Theme.tap)
+                .background(isOpen ? Theme.text : Theme.tile, in: Circle())
+        }
+        .buttonStyle(.fluid)
+        .accessibilityLabel("\(name), \(current.title)")
+        .accessibilityHint("Shows the choices")
+        .overlay(alignment: .bottomTrailing) {
+            VStack(alignment: .trailing, spacing: step - Theme.tap) {
+                if isOpen {
+                    ForEach(Array(options.enumerated()), id: \.offset) { index, option in
+                        mini(option).transition(pop(index))
+                    }
+                }
+            }
+            .fixedSize()
+            // The first choice sits just under the icon.
+            .alignmentGuide(.bottom) { $0[.top] - (step - Theme.tap) }
+        }
+    }
+
+    /// Each choice grows out of the icon and travels down to its place, the nearest one first.
+    private func pop(_ index: Int) -> AnyTransition {
+        guard !reduceMotion else { return .opacity }
+        return AnyTransition.scale(scale: 0.2, anchor: .topTrailing)
+            .combined(with: .offset(y: -CGFloat(index + 1) * step))
+            .combined(with: .opacity)
+            .animation(Theme.spring.delay(Double(index) * 0.03))
+    }
+
+    private func mini(_ option: PopOutOption<Value>) -> some View {
+        let selected = option.value == selection
+        return Button { choose(option.value) } label: {
+            HStack(spacing: 8) {
+                Text(option.title).font(.subheadline.weight(.semibold)).lineLimit(1)
+                Image(systemName: option.symbol).font(.subheadline.weight(.semibold)).frame(width: 24)
+            }
+            .foregroundStyle(selected ? Theme.onText : Theme.text)
+            .padding(.leading, 16)
+            .padding(.trailing, 10)
+            .frame(height: Theme.tap)
+            .background(selected ? Theme.text : raisedFill, in: Capsule())
+            .overlay {
+                if !selected { Capsule().strokeBorder(Theme.text.opacity(0.14), lineWidth: 1) }
+            }
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.fluid)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
 }
 
 
@@ -927,8 +1077,7 @@ enum Format {
     static func setCount(_ n: Int) -> String { n == 1 ? "1 set" : "\(n) sets" }
 }
 
-/// A planned exercise's weights and the reps to aim for. Reps sit in a dashed outline, the calendar's mark for
-/// "planned", so they read as a target and not as something already done. Runs of the same set are one line.
+/// A planned exercise's weights and the reps to aim for, the reps underlined. Runs of the same set are one line.
 private struct PlanTargets: View {
     @EnvironmentObject private var model: AppModel
     let name: String
@@ -973,8 +1122,8 @@ private struct PlanTargets: View {
     }
 }
 
-/// Target reps in a dashed outline. Every outline is as wide as "00 reps", so they line up in one column down
-/// the card whatever the number.
+/// Target reps, underlined so they read as a target and not as something already done. Every underline is as
+/// wide as "00 reps", so they line up in one column down the card whatever the number.
 private struct RepsTarget: View {
     let reps: Int
 
@@ -986,9 +1135,10 @@ private struct RepsTarget: View {
         .font(.footnote.weight(.semibold))
         .lineLimit(1)
         .fixedSize()
-        .padding(.horizontal, 9)
-        .padding(.vertical, 3)
-        .overlay(Capsule().strokeBorder(Theme.mid, style: StrokeStyle(lineWidth: 1, dash: [3, 2.5])))
+        .padding(.bottom, 4)
+        .overlay(alignment: .bottom) {
+            Capsule().fill(Theme.text).frame(height: 1.5)
+        }
     }
 }
 

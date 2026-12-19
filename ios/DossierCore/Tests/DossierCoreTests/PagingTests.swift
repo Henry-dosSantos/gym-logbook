@@ -2,6 +2,19 @@ import XCTest
 @testable import DossierCore
 
 final class PagingTests: XCTestCase {
+    func testAnEdgePullFollowsTheFingerWithResistance() {
+        XCTAssertEqual(edgePull(0, width: 400), 0)
+        var last = 0.0
+        for pull in stride(from: 10.0, through: 2000, by: 10) {
+            let moved = edgePull(pull, width: 400)
+            XCTAssertGreaterThan(moved, last)
+            XCTAssertLessThan(moved, pull)
+            XCTAssertLessThan(moved, 220)
+            last = moved
+        }
+        XCTAssertEqual(edgePull(-120, width: 400), -edgePull(120, width: 400))
+    }
+
     func testASlowShortDragCancels() {
         XCTAssertFalse(pageCommits(travel: 40, velocity: 50, width: 400))
     }
