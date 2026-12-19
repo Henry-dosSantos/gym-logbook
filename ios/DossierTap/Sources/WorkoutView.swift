@@ -962,24 +962,32 @@ struct WorkoutView: View {
                 // taking the exercise back under its target did that), which left a white blob on Log set.
                 .glassEffectTransition(.materialize)
             } else {
+                // Warm-ups come before the first real set: once one is logged, Warm-up goes and Log set grows
+                // down into part of its room. The next exercise brings both back.
+                let warming = model.currentSets.isEmpty
                 Button {
                     // A lift with no weight yet: ask for it, then log the set as soon as it is typed.
                     if model.needsWeight { cover = .wheel(.weightThenLog) } else { logSet() }
                 } label: {
                     Text("Log set")
                 }
-                .buttonStyle(.primary)
+                .buttonStyle(PrimaryButtonStyle(height: warming ? Theme.actionHeight : Theme.actionHeight + 20))
                 .glassEffectID("primary", in: glass)
                 .accessibilityAction(named: "Log as warm-up") {
                     enterWarmupMode()
                 }
-                Button { enterWarmupMode() } label: {
-                    secondaryAction("Warm-up", symbol: "flame")
+                if warming {
+                    Button { enterWarmupMode() } label: {
+                        secondaryAction("Warm-up", symbol: "flame")
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Warm-up")
+                    .transition(reduceMotion ? .opacity
+                                : .opacity.combined(with: .scale(scale: 0.92, anchor: .top)))
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Warm-up")
             }
         }
+        .animation(reduceMotion ? nil : Theme.spring, value: model.currentSets.isEmpty)
     }
 }
 

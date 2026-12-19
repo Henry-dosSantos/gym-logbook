@@ -260,8 +260,8 @@ extension SettingsScreen {
             ChoiceBar(options: [("Dark", "dark"), ("Light", "light"), ("System", "system")],
                       selection: Binding(get: { model.prefs.appearance }, set: { model.setAppearance($0) }))
         }
-        SettingsCard(title: "Week strip",
-                     explain: "Done days sit in a solid chip, planned days in a dashed one. Color gives each workout its own color.") {
+        SettingsCard(title: "Workout colors",
+                     explain: "Color gives each workout its own color, in the week strip on Today and on the History calendar's dots.") {
             ChoiceBar(options: [("Plain", "plain"), ("Color", "color")],
                       selection: Binding(get: { model.prefs.weekColors ? "color" : "plain" },
                                          set: { value in withAnimation(Theme.snappy) { model.setWeekColors(value == "color") } }))

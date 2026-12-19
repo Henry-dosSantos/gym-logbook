@@ -521,11 +521,13 @@ struct HistoryScreen: View {
                     }
                 }
                 .overlay(alignment: .bottom) {
-                    // A dot stays visible inside the selection ring.
+                    // A dot stays visible inside the selection ring. With workout colors on (Settings, the same
+                    // switch as the week strip), it takes the color of the day's workout.
                     if mark == .done {
-                        Circle().fill(isToday ? selectedInk : cellInk)
-                            .frame(width: 4, height: 4)
-                            .padding(.bottom, 2)
+                        let colored = model.prefs.weekColors
+                        Circle().fill(colored ? WorkoutColor.of(workouts.last?.dayName ?? "") : isToday ? selectedInk : cellInk)
+                            .frame(width: colored ? 6 : 4, height: colored ? 6 : 4)
+                            .padding(.bottom, colored ? 1 : 2)
                     }
                 }
                 .frame(maxWidth: .infinity, minHeight: Theme.tap)
@@ -632,25 +634,16 @@ struct HistoryScreen: View {
         return VStack(alignment: .leading, spacing: 0) {
             title(workout.dayName ?? "Workout", status: active ? "In progress" : "Completed")
             ForEach(workout.exercises, id: \.key) { exercise in
-                let id = "\(workout.entry)-\(exercise.key)"
-                let open = expandedExercise == id
                 let warmups = model.warmups(entry: workout.entry, exercise.name)
+                // The row already lists the sets: a tap goes straight to editing the workout.
                 Button {
-                    withAnimation(Theme.snappy) { expandedExercise = open ? nil : id }
+                    editingWorkout = WorkoutEditTarget(entry: workout.entry, date: day)
                 } label: {
                     compactRow(properName(exercise.name), detail: setDescription(exercise.sets, exercise.name),
                                warmups: warmupDescription(warmups, exercise.name))
                 }
                 .buttonStyle(.plain)
-                .accessibilityHint(open ? "Hide sets" : "Show sets to edit")
-                if open {
-                    SetRows(sets: exercise.sets.map(model.scale(for: exercise.name).set), units: model.unit(exercise.name), onTap: { index in
-                        editing = PastEdit(entry: workout.entry, name: exercise.name,
-                                           index: index, set: exercise.sets[index])
-                    }, recordIndex: model.recordIndex(entry: workout.entry, exercise.name))
-                    .padding(.bottom, Theme.group)
-                    .transition(.opacity.combined(with: .move(edge: .top)))
-                }
+                .accessibilityHint("Edit this workout")
             }
             ForEach(Array(model.cardio(on: workout.entry).enumerated()), id: \.offset) { _, bout in
                 compactRow(bout.name, detail: bout.summary)
@@ -685,7 +678,7 @@ struct HistoryScreen: View {
                     Spacer(minLength: 0)
                     VStack(alignment: .trailing, spacing: 2) {
                         if let warmups { Text(warmups).foregroundStyle(Theme.mid) }
-                        Text(detail)
+                        Text(detail).lineSpacing(3)
                     }
                     .multilineTextAlignment(.trailing).fixedSize()
                 }
@@ -699,7 +692,7 @@ struct HistoryScreen: View {
             .font(.subheadline)
             .monospacedDigit()
             .multilineTextAlignment(.leading)
-            .padding(.vertical, 12)
+            .padding(.vertical, 15)
             .frame(minHeight: Theme.tap)
         }
         .contentShape(Rectangle())
