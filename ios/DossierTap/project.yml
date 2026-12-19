@@ -15,7 +15,7 @@ settings:
   base:
     SWIFT_VERSION: "5.0"
     MARKETING_VERSION: "1.0.0"
-    CURRENT_PROJECT_VERSION: "12" # build 12 (last device install: 1.0.0 build 11)
+    CURRENT_PROJECT_VERSION: "13" # build 13 (last device install: 1.0.0 build 12)
     DEVELOPMENT_TEAM: R723VG82L9 # Personal Team (free Apple ID); change to the paid team id after enrolling
 targets:
   DossierTap:

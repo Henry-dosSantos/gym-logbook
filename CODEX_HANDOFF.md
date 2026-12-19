@@ -300,3 +300,7 @@ Branch `claude/project-thread-981afb`, verified with `git ls-remote` after each 
 ## Build 12 (combined)
 
 Branch `claude/project-thread-981afb` now also contains PR 12 (Progress), PR 13 (swipes, logging, Settings) and PR 14 (History, Home, cardio). Build number 12. Merge notes: Prefs keeps `speedUnit` plus `pinnedKeys/lastActivity/activityDate`; Home's day tap uses PR 13's `Slide` for programmatic tab changes (PR 14's snapshot slide removed to avoid a double animation). Core tests: 408, 385 pass, 23 skipped, 0 failures (Linux).
+
+## Build 13
+
+Adds PR 15 (never save over a log that failed to load) and PR 16 (Today plan reps layout, workout names in the week strip, optional week colors) on top of build 12. Merged cleanly. Core tests: 424, 401 pass, 23 skipped, 0 failures (Linux).
