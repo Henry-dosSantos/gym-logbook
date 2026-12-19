@@ -204,7 +204,6 @@ struct DayEditor: View {
                                                     weight: !field.weight)
                             }
                         }
-                        Button("Done") { focused = nil }
                     }
                 }
                 if hasPlan {
@@ -503,14 +502,28 @@ struct DayEditor: View {
                     .font(.subheadline.weight(.semibold))
                     .padding(.vertical, 8)
             }
-            if canSave {
+            if planning && focused != nil {
+                // Typing a weight or reps: this keeps the number and stays here. Save plan comes back after.
+                Button("Done", systemImage: "checkmark") { finishTyping() }
+                    .buttonStyle(.primary)
+                    .padding(.bottom, 8)
+                    .transition(.opacity)
+            } else if canSave {
                 Button(saveFailed ? "Try again" : saveLabel, systemImage: "checkmark", action: save)
                     .buttonStyle(.primary)
                     .padding(.bottom, 8)
+                    .transition(.opacity)
             }
         }
         .padding(.horizontal, Theme.margin)
         .background(Theme.background)
+        .animation(reduceMotion ? nil : Theme.quick, value: focused == nil)
+    }
+
+    /// Closes the keypad and keeps what was typed (valid input is already in the draft). Stays on the screen.
+    private func finishTyping() {
+        focused = nil
+        Haptics.row()
     }
 
     private var addsToWorkout: Bool {
@@ -672,10 +685,11 @@ struct DayEditor: View {
         let name = properName(exercise.name)
         return VStack(spacing: 0) {
             HStack(spacing: 4) {
-                // The handle drags at once (no hold); the card around it only scrolls and opens.
+                // The handle drags after a very short touch-down (0.15 s): a finger already moving up or down on it
+                // scrolls the list instead. The card around it only scrolls and opens.
                 Image(systemName: "line.3.horizontal").font(.title3)
                     .frame(width: Theme.tap, height: Theme.tap).contentShape(Rectangle())
-                    .gesture(HoldToDrag(minimumDuration: 0, coordinateSpace: .named("planRows"),
+                    .gesture(HoldToDrag(minimumDuration: 0.15, coordinateSpace: .named("planRows"),
                                         began: { beginDrag(exercise.id, ids, at: $0.y) },
                                         changed: { moveDrag(exercise.id, ids, to: $0.y) },
                                         ended: { endDrag(exercise.id, ids, cancelled: $0) }))
@@ -768,20 +782,33 @@ struct DayEditor: View {
                         changeSet(repsField) { $0.reps = reps }
                         return true
                     }
-                    Button {
-                        focused = nil
-                        if row.sets.count == 1 {
-                            remove(row.id)
-                        } else {
-                            update(EditorSet(exerciseID: row.id, name: row.name, index: index, set: set), nil)
+                    if focused?.row == row.id && focused?.index == index {
+                        // Editing this set: a checkmark where the remove button was keeps the number.
+                        Button(action: finishTyping) {
+                            Image(systemName: "checkmark.circle.fill").font(.title3)
+                                .frame(width: Theme.tap, height: Theme.tap).contentShape(Rectangle())
                         }
-                    } label: {
-                        Image(systemName: "minus.circle").font(.title3)
-                            .frame(width: Theme.tap, height: Theme.tap).contentShape(Rectangle())
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Done")
+                        .transition(.scale(scale: 0.6).combined(with: .opacity))
+                    } else {
+                        Button {
+                            focused = nil
+                            if row.sets.count == 1 {
+                                remove(row.id)
+                            } else {
+                                update(EditorSet(exerciseID: row.id, name: row.name, index: index, set: set), nil)
+                            }
+                        } label: {
+                            Image(systemName: "minus.circle").font(.title3)
+                                .frame(width: Theme.tap, height: Theme.tap).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(row.sets.count == 1 ? "Remove exercise" : "Remove set \(index + 1)")
+                        .transition(.scale(scale: 0.6).combined(with: .opacity))
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(row.sets.count == 1 ? "Remove exercise" : "Remove set \(index + 1)")
                 }
+                .animation(reduceMotion ? nil : Theme.quick, value: focused)
             }
             HStack {
                 Button("Add set", systemImage: "plus") { addSet(row.id) }

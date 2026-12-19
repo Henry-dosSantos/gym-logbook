@@ -1,8 +1,8 @@
 import SwiftUI
 import UIKit.UIGestureRecognizerSubclass
 
-/// A sideways pan that decides in the first few points, from where it started: mostly sideways (and, when the row
-/// is closed, leftward) begins; anything else fails at once so the scroll view keeps vertical drags. The scroll
+/// A sideways pan that decides in the first few points, from where it started: clearly sideways (and, when the row
+/// is closed, leftward) begins; anything with real up-or-down motion fails at once so the scroll view keeps it. The scroll
 /// view waits only for that decision, the same way the tab pager does.
 final class RowSwipePan: UIPanGestureRecognizer {
     /// Rightward drags are only wanted while the Delete button is showing.
@@ -19,9 +19,16 @@ final class RowSwipePan: UIPanGestureRecognizer {
         guard state == .possible, let touch = touches.first else { return }
         let point = touch.location(in: nil)
         let dx = point.x - origin.x
+        let adx = abs(dx)
         let dy = abs(point.y - origin.y)
-        guard max(abs(dx), dy) >= 6 else { return }
-        let sideways = abs(dx) > dy * 1.3
+        // Going up or down: the scroll view's, at once (a thumb scroll often drifts a few points sideways first,
+        // which used to slide the row instead of scrolling the list).
+        if dy >= 5 && dy >= adx * 0.75 { state = .failed; return }
+        guard adx >= 8 else {
+            if max(adx, dy) >= 14 { state = .failed }
+            return
+        }
+        let sideways = adx > dy * 2
         state = sideways && (dx < 0 || allowsRightward) ? .began : .failed
     }
 }
