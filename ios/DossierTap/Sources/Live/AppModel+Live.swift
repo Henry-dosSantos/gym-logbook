@@ -36,7 +36,9 @@ extension AppModel {
               prefs.island.showsDetails(timerRunning: end != nil) else { return nil }
         let cardio = cardioSpec(current) != nil
         let weight = cardio ? (todayCardio.last(where: { key($0.name) == key(current) })?.summary ?? "Cardio") :
-            (needsWeight ? "Set \(currentSets.count + 1)" : Format.set(displaySet(draft), units: liftUnit))
+            // The weight and the reps to aim for, nothing else: "185 lb × 8 reps".
+            (Format.weight(displaySet(draft), units: liftUnit).map { "\($0) \u{00D7} \(Format.reps(draft))" }
+                ?? Format.reps(draft))
         return WorkoutActivityAttributes.ContentState(
             exercise: current,
             setNumber: currentSets.count + 1,

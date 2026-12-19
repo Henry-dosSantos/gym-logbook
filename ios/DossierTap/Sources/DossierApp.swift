@@ -217,6 +217,8 @@ struct RootView: View {
 /// Resolve bounds at touch-down. Moving a page never publishes geometry changes.
 private final class DragRegion: UIView {
     static let regions = NSHashTable<DragRegion>.weakObjects()
+    /// Only drags toward the left are kept from the pager (a row that swipes left); rightward ones still page.
+    var leftwardOnly = false
     /// A region in a hidden or transparent ancestor (a view on its way out) must not reserve touches.
     var isHiddenOnScreen: Bool {
         var view: UIView? = self
@@ -234,8 +236,10 @@ private final class DragRegion: UIView {
 }
 
 private struct ReservedDrag: UIViewRepresentable {
+    var leftwardOnly = false
     func makeUIView(context: Context) -> DragRegion {
         let view = DragRegion()
+        view.leftwardOnly = leftwardOnly
         view.isUserInteractionEnabled = false
         return view
     }
@@ -244,6 +248,8 @@ private struct ReservedDrag: UIViewRepresentable {
 
 extension View {
     func reservesHorizontalDrag() -> some View { background { ReservedDrag() } }
+    /// Keeps leftward drags from the tab pager; a drag to the right still changes tabs.
+    func reservesLeftwardDrag() -> some View { background { ReservedDrag(leftwardOnly: true) } }
 }
 
 /// Re-renders its page when the session starts or ends, without rebuilding the hosting controller.
@@ -369,6 +375,8 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
     private var barChanging = false
     /// A tab was tapped while a released swipe was still landing: the tap, not the swipe, says where to go.
     private var tappedWhileLanding = false
+    /// The current touch landed on a row that keeps leftward drags (`reservesLeftwardDrag`).
+    private var leftReserved = false
 
     func install(_ pages: [(AppTab, UIViewController)]) {
         fixed = pages
@@ -548,13 +556,17 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
         // A finger tracking a page (not yet released) keeps it. A page still settling does not turn a new touch
         // away: `gestureRecognizerShouldBegin` lands it first, so quick flicks in a row all count.
+        leftReserved = false
         guard !typing, transition == nil || settling, presentedViewController == nil,
               touch.view?.isDescendant(of: tabBar) != true else { return false }
         // Ownership is decided here, once, from where the finger first lands.
-        return !DragRegion.regions.allObjects.contains {
+        let under = DragRegion.regions.allObjects.filter {
             $0.window === view.window && $0.isDescendant(of: view) && !$0.isHiddenOnScreen
                 && $0.bounds.contains(touch.location(in: $0))
         }
+        if under.contains(where: { !$0.leftwardOnly }) { return false }
+        leftReserved = !under.isEmpty
+        return true
     }
 
     func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
@@ -562,6 +574,8 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         guard PageGesture.holds == 0 else { return false }
         let dx = pan.location(in: nil).x - pan.origin.x
         guard abs(dx) > abs(pan.location(in: nil).y - pan.origin.y) * PageDrag.slant else { return false }
+        // The finger landed on a row that swipes left: that way is the row's.
+        if leftReserved && dx < 0 { return false }
         // The last page change is still settling (or a tapped tab is sliding in): land it now and start from there.
         if settling || (transition == nil && transitionCoordinator != nil) { runningSlide?.finishNow() }
         guard transition == nil, !settling, !barChanging, transitionCoordinator == nil else { return false }
@@ -640,7 +654,7 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
             complete(!ctx.isCancelled && commit)
         } ?? false
         // Settle like the Home Screen: a critically damped spring that starts at the finger's own speed, so the page
-        // keeps moving at release and lands in 0.16-0.3 s.
+        // keeps moving at release and lands in 0.2-0.34 s.
         interaction.settle(commit: commit, progress: progress, velocity: velocity, width: width)
         if !registered { complete(commit) }
     }

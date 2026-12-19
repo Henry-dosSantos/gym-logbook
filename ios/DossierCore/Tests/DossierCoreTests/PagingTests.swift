@@ -101,13 +101,13 @@ final class PagingTests: XCTestCase {
         let flick = pageSettleDuration(progress: 0.3, commit: true, velocity: 2500, width: 400)
         let still = pageSettleDuration(progress: 0.6, commit: true, velocity: 0, width: 400)
         XCTAssertLessThan(flick, still)
-        XCTAssertEqual(still, 0.3, accuracy: 1e-9)
+        XCTAssertEqual(still, 0.34, accuracy: 1e-9)
         for p in stride(from: 0.0, through: 1.0, by: 0.1) {
             for v in [-3000.0, 0, 3000] {
                 for c in [true, false] {
                     let d = pageSettleDuration(progress: p, commit: c, velocity: v, width: 400)
-                    XCTAssertGreaterThanOrEqual(d, 0.16)
-                    XCTAssertLessThanOrEqual(d, 0.3)
+                    XCTAssertGreaterThanOrEqual(d, 0.2)
+                    XCTAssertLessThanOrEqual(d, 0.34)
                     XCTAssertGreaterThanOrEqual(pageSettleVelocity(progress: p, commit: c, velocity: v, width: 400), 0)
                 }
             }

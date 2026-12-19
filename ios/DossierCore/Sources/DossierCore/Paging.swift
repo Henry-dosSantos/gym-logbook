@@ -27,16 +27,17 @@ public func pageSettleSpeed(progress: Double, commit: Bool, velocity: Double, wi
 
 /// How long the settle after release takes, in seconds, for a critically damped spring that starts at the finger's
 /// speed (the Home Screen feel). `progress` is 0...1 toward the destination and `velocity` is in points per second
-/// toward it. A flick lands in about 0.16 s; a slow or still release takes 0.3 s; the spring carries the finger's
-/// speed so the page never slows down at the moment of release.
+/// toward it. A flick lands in about 0.2 s; a slow or still release takes 0.34 s (a touch longer than before, so
+/// the landing eases in instead of stopping short); the spring carries the finger's speed so the page never slows
+/// down at the moment of release.
 public func pageSettleDuration(progress: Double, commit: Bool, velocity: Double, width: Double) -> Double {
     let fraction = max(0, min(1, commit ? 1 - progress : progress))
-    guard fraction > 0, width > 0 else { return 0.16 }
+    guard fraction > 0, width > 0 else { return 0.2 }
     let remaining = fraction * width
     let speed = max(0, commit ? velocity : -velocity)
     // A critically damped spring covers its distance in about 2.2x the time the starting speed alone would need.
-    guard speed > 1 else { return 0.3 }
-    return min(0.3, max(0.16, remaining / speed * 2.2))
+    guard speed > 1 else { return 0.34 }
+    return min(0.34, max(0.2, remaining / speed * 2.4))
 }
 
 /// The spring's starting speed for `UISpringTimingParameters`: the finger's speed as a fraction of the distance left

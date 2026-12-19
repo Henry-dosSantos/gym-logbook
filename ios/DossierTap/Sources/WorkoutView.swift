@@ -108,6 +108,16 @@ struct WorkoutView: View {
             }
             if model.prefs.restTimer, model.restEnds != nil {
                 ToolbarItem(placement: .topBarLeading) { restCapsule }
+            } else if AppRoute.usesWorkoutTab {
+                // Today's date in the corner the rest timer uses, while no rest runs.
+                ToolbarItem(placement: .topBarLeading) {
+                    Text(model.todayDate.date().formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Theme.mid)
+                        .fixedSize()
+                        .padding(.leading, 4)
+                }
+                .sharedBackgroundVisibility(.hidden)
             }
             ToolbarItem(placement: .topBarTrailing) {
                 // Icon only, so a long day title keeps its room.

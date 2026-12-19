@@ -533,7 +533,15 @@ struct HomeView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
                         VStack(alignment: .leading, spacing: 4) {
-                            workoutName(model.today.day ?? "Workout", tight: tight)
+                            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                workoutName(model.today.day ?? "Workout", tight: tight)
+                                Spacer(minLength: 0)
+                                // The workout's date, top right while it is underway.
+                                Text(model.todayDate.date().formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(Theme.mid)
+                                    .fixedSize()
+                            }
                             let bouts = model.todayCardio
                             let counts = [bouts.isEmpty ? nil : "\(jsNumber(bouts.reduce(0) { $0 + $1.minutes })) min cardio"]
                             Text((["In progress"] + counts.compactMap { $0 }).joined(separator: " · "))
@@ -738,31 +746,28 @@ struct WorkoutList: View {
                     let planned = plan.first { model.key($0.name) == key }?.sets ?? []
                     let cardio = bouts.filter { model.key($0.name) == key }
                     let selected = current == key
-                    HStack(spacing: 4) {
-                        Button {
-                            if !consumedPress { choose(step.name) }
-                        } label: {
-                            row(step.name, selected: selected, logged: logged, planned: planned, cardio: cardio)
+                    let card = Button {
+                        if !consumedPress { choose(step.name) }
+                    } label: {
+                        row(step.name, selected: selected, logged: logged, planned: planned, cardio: cardio)
+                    }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                        .accessibilityAction(named: "Move up") {
+                            if let i = keys.firstIndex(of: key), i > 0 { model.moveStep(key, to: i - 1) }
                         }
-                            .buttonStyle(.plain)
-                            .accessibilityAddTraits(selected ? .isSelected : [])
-                            .accessibilityAction(named: "Move up") {
-                                if let i = keys.firstIndex(of: key), i > 0 { model.moveStep(key, to: i - 1) }
-                            }
-                            .accessibilityAction(named: "Move down") {
-                                if let i = keys.firstIndex(of: key), i + 1 < keys.count { model.moveStep(key, to: i + 1) }
-                            }
+                        .accessibilityAction(named: "Move down") {
+                            if let i = keys.firstIndex(of: key), i + 1 < keys.count { model.moveStep(key, to: i + 1) }
+                        }
+                    Group {
+                        // Swipe left: a short swipe writes a note, a long one deletes (no "..." button).
                         if let onNote, let onDelete, !logged.isEmpty {
-                            Menu {
-                                Button(lift?.note == nil ? "Add note" : "Edit note", systemImage: "square.and.pencil") {
-                                    onNote(step.name, lift?.note)
-                                }
-                                Button("Delete", systemImage: "trash", role: .destructive) {
-                                    onDelete(step.name, logged.count)
-                                }
-                            } label: {
-                                Image(systemName: "ellipsis").frame(width: 44, height: 44)
-                            }.accessibilityLabel("Options for \(step.name)")
+                            NoteDeleteSwipe(noteLabel: lift?.note == nil ? "Add note" : "Edit note",
+                                            deleteLabel: "Delete \(step.name)",
+                                            onNote: { onNote(step.name, lift?.note) },
+                                            onDelete: { onDelete(step.name, logged.count) }) { card }
+                        } else {
+                            card
                         }
                     }
                     .contentShape(Rectangle())
@@ -862,7 +867,9 @@ struct WorkoutList: View {
                     } else {
                         Text(prefix)
                         ForEach(sets.indices, id: \.self) { i in
+                            // Indented under the count, so the sets read as belonging to it.
                             Text(Format.set(model.scale(for: name).set(sets[i]), units: model.unit(name)))
+                                .padding(.leading, 16)
                         }
                     }
                 } else if cardioSpec(name) == nil {
