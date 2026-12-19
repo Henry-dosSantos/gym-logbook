@@ -934,8 +934,8 @@ struct HomeView: View {
                             .foregroundStyle(Theme.mid)
                     }
                     .font(.subheadline)
-                    .padding(.top, 11)
-                    PillFlow(spacing: 6) {
+                    .padding(.top, 15)
+                    PillFlow(spacing: 8) {
                         ForEach(Array(warmups.enumerated()), id: \.offset) { _, set in
                             setPill("W " + Format.short(scale.set(set)), dim: true)
                         }
@@ -943,8 +943,8 @@ struct HomeView: View {
                             setPill(Format.short(scale.set(set)), dim: false)
                         }
                     }
-                    .padding(.top, 8)
-                    .padding(.bottom, 12)
+                    .padding(.top, 10)
+                    .padding(.bottom, 17)
                 }
                 .contentShape(Rectangle())
             }
@@ -961,7 +961,7 @@ struct HomeView: View {
             .font(.subheadline.weight(.medium).monospacedDigit())
             .foregroundStyle(dim ? Theme.mid : Theme.text)
             .lineLimit(1)
-            .padding(.horizontal, 10).padding(.vertical, 4)
+            .padding(.horizontal, 12).padding(.vertical, 6)
             .background(Theme.text.opacity(0.1), in: Capsule())
     }
 
