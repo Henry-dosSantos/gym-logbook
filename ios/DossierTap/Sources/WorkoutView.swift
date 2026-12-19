@@ -44,6 +44,8 @@ struct WorkoutView: View {
 
     /// The one card over this workout.
     @State private var cover: WorkoutCover?
+    /// The place choices dropped down under the top bar from the icon beside the workout name.
+    @State private var placeOpen = false
     @State private var newDay = ""
     @State private var sessionName = ""
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -87,6 +89,7 @@ struct WorkoutView: View {
                 oneColumn
             }
         }
+        .overlay(alignment: .top) { placeDrop }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
@@ -351,28 +354,64 @@ struct WorkoutView: View {
         return parts.joined(separator: " \u{00B7} ")
     }
 
-    /// Where this workout is (Gym, Apartment, Home), as an icon beside its name. Changing it retags the whole
-    /// workout, never one exercise, and the next prefill uses that place's history.
+    /// Where this workout is (Gym, Apartment, Home), as an icon beside its name. Tapping it drops the three
+    /// choices under the top bar; picking one retags the whole workout, never one exercise.
     private var placeMenu: some View {
-        Menu {
-            Picker("Place", selection: Binding(get: { model.place },
-                                               set: { new in withAnimation(Theme.spring) { model.setPlace(new) } })) {
-                ForEach(Place.allCases, id: \.self) { place in
-                    Label(place.title, systemImage: place.symbol).tag(place)
-                }
-            }
+        Button {
+            withAnimation(reduceMotion ? nil : Theme.spring) { placeOpen.toggle() }
         } label: {
             Image(systemName: model.place.symbol)
                 .font(.subheadline.weight(.semibold))
                 .contentTransition(.symbolEffect(.replace))
-                .foregroundStyle(Theme.text)
+                .foregroundStyle(placeOpen ? Theme.onText : Theme.text)
                 .frame(width: 32, height: 32)
+                .background(placeOpen ? Theme.text : Color.clear, in: Circle())
                 .overlay { Circle().strokeBorder(Theme.text.opacity(0.35), lineWidth: 1) }
                 .frame(width: Theme.tap, height: Theme.tap)
                 .contentShape(Circle())
         }
+        .buttonStyle(.plain)
         .accessibilityLabel("Place, \(model.place.title)")
-        .accessibilityHint("Changes where this whole workout was done")
+        .accessibilityHint("Shows Gym, Apartment and Home for this whole workout")
+    }
+
+    /// The app's own pop-out: three labelled glass choices that drop from under the top bar, the nearest first.
+    /// Tapping outside them closes it.
+    @ViewBuilder private var placeDrop: some View {
+        if placeOpen {
+            ZStack(alignment: .top) {
+                Color.black.opacity(0.001)
+                    .contentShape(Rectangle())
+                    .onTapGesture { withAnimation(reduceMotion ? nil : Theme.spring) { placeOpen = false } }
+                HStack(spacing: 8) {
+                    ForEach(Array(Place.allCases.enumerated()), id: \.element) { index, place in
+                        let on = place == model.place
+                        Button {
+                            withAnimation(reduceMotion ? nil : Theme.spring) {
+                                if !on { model.setPlace(place) }
+                                placeOpen = false
+                            }
+                        } label: {
+                            Label(place.title, systemImage: place.symbol)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(on ? Theme.onText : Theme.text)
+                                .padding(.horizontal, 14)
+                                .frame(height: Theme.tap)
+                                .background(on ? Theme.text : Color.clear, in: Capsule())
+                                .glassEffect(.regular.interactive(), in: Capsule())
+                                .contentShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(on ? .isSelected : [])
+                        .transition(reduceMotion ? .opacity
+                                    : .move(edge: .top).combined(with: .opacity)
+                                        .animation(Theme.spring.delay(Double(index) * 0.04)))
+                    }
+                }
+                .padding(.top, 8)
+            }
+            .sensoryFeedback(.selection, trigger: model.place)
+        }
     }
 
     @ViewBuilder
