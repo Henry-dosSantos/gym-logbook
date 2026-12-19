@@ -407,8 +407,12 @@ struct WorkoutView: View {
                                 .foregroundStyle(on ? Theme.onText : Theme.text)
                                 .padding(.horizontal, 14)
                                 .frame(height: Theme.tap)
-                                .background(on ? Theme.text : Color.clear, in: Capsule())
-                                .glassEffect(.regular.interactive(), in: Capsule())
+                                // Solid, so the workout underneath never shows through.
+                                .background(on ? Theme.text : Color(uiColor: .tertiarySystemBackground), in: Capsule())
+                                .overlay {
+                                    if !on { Capsule().strokeBorder(Theme.text.opacity(0.14), lineWidth: 1) }
+                                }
+                                .shadow(color: .black.opacity(0.35), radius: 10, y: 4)
                                 .contentShape(Capsule())
                         }
                         .buttonStyle(.plain)
