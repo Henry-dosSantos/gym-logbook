@@ -675,9 +675,9 @@ struct WorkoutView: View {
     private func shortSet(_ set: SetInput) -> String {
         let times = " \u{00D7} "
         switch model.displayWeight(set.weight) {
-        case let .number(n): return "\(jsNumber(n))\(times)\(set.reps)"
-        case .max: return "Max\(times)\(set.reps)"
-        case nil: return set.reps == 1 ? "1 rep" : "\(set.reps) reps"
+        case let .number(n): return "\(jsNumber(n))\(times)\(set.repsText)"
+        case .max: return "Max\(times)\(set.repsText)"
+        case nil: return set.repsPhrase
         }
     }
 
@@ -710,16 +710,16 @@ struct WorkoutView: View {
             )
             ValueTile(
                 label: "reps",
-                value: "\(model.draft.reps)",
-                numeric: Double(model.draft.reps),
+                value: model.draft.failure ? "Fail" : "\(model.draft.reps)",
+                numeric: model.draft.failure ? 0 : Double(model.draft.reps),
                 labelAction: nil,
                 tap: { cover = .wheel(.reps) },
                 minus: { withAnimation(Theme.quick) { model.repsDown() } },
                 plus: { withAnimation(Theme.quick) { model.repsUp() } },
                 noun: "reps",
-                spoken: model.draft.reps == 1 ? "1 rep" : "\(model.draft.reps) reps",
-                tapHint: "Type the reps",
-                dragBegin: { repsDragStart = model.draft.reps; return true },
+                spoken: model.draft.repsPhrase,
+                tapHint: "Type the reps, or choose Failure",
+                dragBegin: { repsDragStart = max(model.draft.reps, 1); return true },
                 dragApply: { model.dragReps(from: repsDragStart, steps: $0) },
                 tint: model.warmupMode ? Theme.warmup.opacity(0.16) : nil
             )
@@ -1278,8 +1278,8 @@ struct RepsEntrySheet: View {
     var body: some View {
         SheetCard(title: "Reps", onCancel: { dismiss() }, onConfirm: save) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                NumberField(label: "Reps", text: $text, start: "\(model.draft.reps)", decimal: false,
-                            size: 56, onSubmit: save)
+                NumberField(label: "Reps", text: $text, start: model.draft.failure ? "" : "\(model.draft.reps)",
+                            decimal: false, size: 56, onSubmit: save)
                     .focused($focused)
                 Text("reps")
                     .font(.title3.weight(.semibold))
@@ -1290,15 +1290,43 @@ struct RepsEntrySheet: View {
             .background(Theme.tile, in: Theme.squircleSmall)
             .contentShape(Theme.squircleSmall)
             .onTapGesture { focused = true }
+            HStack {
+                // Taken to failure without counting: logged as "failure" in place of the reps.
+                FailureButton(selected: model.draft.failure) {
+                    withAnimation(Theme.quick) { model.toggleFailure() }
+                    dismiss()
+                }
+                Spacer(minLength: 0)
+            }
         }
         .onAppear { focused = true }
     }
 
     private func save() {
         if let reps = NumberField.typedReps(text) {
-            withAnimation(Theme.quick) { model.draft.reps = reps }
+            withAnimation(Theme.quick) {
+                model.draft.failure = false
+                model.draft.reps = reps
+            }
         }
         dismiss()
+    }
+}
+
+/// "Failure": the set went to failure without a count, written "failure" in place of the reps ("95-failure").
+/// Solid when the set is to failure now. Any exercise.
+struct FailureButton: View {
+    var selected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Label("Failure", systemImage: selected ? "checkmark" : "flame")
+                .foregroundStyle(selected ? Theme.onText : Theme.text)
+        }
+        .buttonStyle(MaxCapsuleStyle(selected: selected))
+        .accessibilityHint("Logs the set as taken to failure, without a rep count")
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
@@ -1367,6 +1395,8 @@ struct SetEditSheet: View {
     @State private var noteText = ""
     /// Max (the whole stack) was tapped.
     @State private var useMax = false
+    /// Failure was tapped: the set is to failure, or (when it already was) back to the typed count.
+    @State private var flipFailure = false
     @FocusState private var field: Field?
 
     private enum Field { case weight, reps, note }
@@ -1380,8 +1410,8 @@ struct SetEditSheet: View {
                         .focused($field, equals: .weight)
                 }
                 box(label: "reps", focus: .reps) {
-                    NumberField(label: "Reps", text: $reps, start: "\(original.reps)", decimal: false,
-                                onSubmit: save)
+                    NumberField(label: "Reps", text: $reps, start: original.failure ? "" : "\(original.reps)",
+                                decimal: false, onSubmit: save)
                         .focused($field, equals: .reps)
                 }
             }
@@ -1403,6 +1433,10 @@ struct SetEditSheet: View {
                             useMax = true
                             save()
                         }
+                    }
+                    FailureButton(selected: original.failure) {
+                        flipFailure = true
+                        save()
                     }
                     Spacer(minLength: 0)
                     Button("Delete set", systemImage: "trash", role: .destructive) {
@@ -1451,7 +1485,14 @@ struct SetEditSheet: View {
         } else if let w = NumberField.typedWeight(weight), w != nil || allowsBodyweight {
             set.weight = w
         }
-        if let r = NumberField.typedReps(reps) { set.reps = r }
+        if let r = NumberField.typedReps(reps) {
+            set.reps = r
+            set.failure = false
+        }
+        if flipFailure {
+            set.failure = !original.failure
+            if !set.failure { set.reps = max(set.reps, 1) }
+        }
         if set != original {
             withAnimation(Theme.spring) { onSave(set) }
         }

@@ -1050,11 +1050,13 @@ enum Format {
 
     /// "290 lb for 4 reps", "60 lb each for 10 reps", "Max for 6 reps", "10 reps", "315 lb for 1 rep".
     static func set(_ s: SetInput, units: String = "lb") -> String {
-        let reps = s.reps == 1 ? "1 rep" : "\(s.reps) reps"
+        let reps = s.repsPhrase
+        // "95 lb to failure", "95 lb for 8 reps".
+        let joiner = s.failure ? " " : " for "
         switch s.weight {
-        case nil: return reps
-        case .max: return "Max for \(reps)"
-        case let .number(n): return "\(jsNumber(n)) \(units)\(s.pair ? " each" : "") for \(reps)"
+        case nil: return s.failure ? "To failure" : reps
+        case .max: return "Max" + joiner + reps
+        case let .number(n): return "\(jsNumber(n)) \(units)\(s.pair ? " each" : "")" + joiner + reps
         }
     }
 

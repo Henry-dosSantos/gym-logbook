@@ -53,12 +53,17 @@ public struct SetEntry: Equatable, Sendable {
     public var reps: Double?
     /// The reps slot was a duration (60s, "10 seconds").
     public var seconds: Double?
+    /// The reps slot was "failure" (or "fail"): taken to failure without a count. `reps` stays nil, so the set
+    /// counts as a set and its weight counts, but it never feeds a rep count, a 1RM estimate or volume.
+    public var failure: Bool
 
-    public init(weight: Weight? = nil, pair: Bool = false, reps: Double? = nil, seconds: Double? = nil) {
+    public init(weight: Weight? = nil, pair: Bool = false, reps: Double? = nil, seconds: Double? = nil,
+                failure: Bool = false) {
         self.weight = weight
         self.pair = pair
         self.reps = reps
         self.seconds = seconds
+        self.failure = failure
     }
 }
 
