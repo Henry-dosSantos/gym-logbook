@@ -928,14 +928,14 @@ struct HomeView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     Divider()
                     HStack(alignment: .firstTextBaseline) {
-                        Text(exercise.name).font(.body.weight(.medium))
+                        Text(exercise.name).font(.title3.weight(.medium))
                         Spacer()
                         Text(verbatim: exercise.sets.isEmpty ? "Warm-up" : Format.setCount(exercise.sets.count) + (weighed ? " · \(unit)" : ""))
                             .foregroundStyle(Theme.mid)
                     }
                     .font(.subheadline)
-                    .padding(.top, 15)
-                    PillFlow(spacing: 8) {
+                    .padding(.top, 20)
+                    PillFlow(spacing: 10) {
                         ForEach(Array(warmups.enumerated()), id: \.offset) { _, set in
                             setPill("W " + Format.short(scale.set(set)), dim: true)
                         }
@@ -943,8 +943,8 @@ struct HomeView: View {
                             setPill(Format.short(scale.set(set)), dim: false)
                         }
                     }
-                    .padding(.top, 10)
-                    .padding(.bottom, 17)
+                    .padding(.top, 13)
+                    .padding(.bottom, 22)
                 }
                 .contentShape(Rectangle())
             }
@@ -958,10 +958,10 @@ struct HomeView: View {
 
     private func setPill(_ text: String, dim: Bool) -> some View {
         Text(text)
-            .font(.subheadline.weight(.medium).monospacedDigit())
+            .font(.body.weight(.medium).monospacedDigit())
             .foregroundStyle(dim ? Theme.mid : Theme.text)
             .lineLimit(1)
-            .padding(.horizontal, 12).padding(.vertical, 6)
+            .padding(.horizontal, 14).padding(.vertical, 8)
             .background(Theme.text.opacity(0.1), in: Capsule())
     }
 
