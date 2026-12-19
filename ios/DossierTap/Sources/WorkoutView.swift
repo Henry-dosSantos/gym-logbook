@@ -3,7 +3,7 @@ import SwiftUI
 
 /// One card over the workout. A single cover, so SwiftUI is never asked to present several at once.
 private enum WorkoutCover: Identifiable {
-    case settings, options, picker, rest, note, rename, session, finish
+    case settings, options, picker, rest, note, rename, session, finish, calculator
     case edit(SetEdit)
     case wheel(WheelTarget)
     case deleteExercise(ExerciseRef)
@@ -19,6 +19,7 @@ private enum WorkoutCover: Identifiable {
         case .rename: return "rename"
         case .session: return "session"
         case .finish: return "finish"
+        case .calculator: return "calculator"
         case .edit(let edit): return "edit-\(edit.id)"
         case .wheel(let target): return "wheel-\(target.id)"
         case .deleteExercise(let ref): return "delete-\(ref.id)"
@@ -353,6 +354,10 @@ struct WorkoutView: View {
         switch item {
         case .settings:
             SettingsScreen().environmentObject(model)
+        case .calculator:
+            let set = model.displaySet(model.draft)
+            OneRMCalculator(startWeight: set.weight?.value, startReps: set.reps, unit: model.liftUnit)
+                .environmentObject(model)
         case .options:
             WorkoutOptionsSheet(cover: $cover, newDay: $newDay, sessionName: $sessionName)
                 .environmentObject(model)
@@ -677,11 +682,17 @@ struct WorkoutView: View {
             }
             if model.prefs.oneRMOn && !model.warmupMode {
                 // The estimate for the set on the tiles, moving with every change to the weight or reps.
+                // Tap it for the calculator, filled in with this set.
                 let set = model.displaySet(model.draft)
-                comparison(set.reps == 1 ? "1RM" : "Est. 1RM",
-                           model.needsWeight ? "\u{2014}" : shownOneRM(set).map { "\(jsNumber($0.rounded())) \(model.liftUnit)" } ?? "\u{2014}")
-                    .contentTransition(.numericText())
-                    .animation(reduceMotion ? nil : Theme.quick, value: model.draft)
+                Button { cover = .calculator } label: {
+                    comparison(set.reps == 1 ? "1RM" : "Est. 1RM",
+                               model.needsWeight ? "\u{2014}" : shownOneRM(set).map { "\(jsNumber($0.rounded())) \(model.liftUnit)" } ?? "\u{2014}")
+                        .contentTransition(.numericText())
+                        .animation(reduceMotion ? nil : Theme.quick, value: model.draft)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.fluid)
+                .accessibilityHint("Opens the 1RM calculator")
             }
         }
         .foregroundStyle(Theme.text)

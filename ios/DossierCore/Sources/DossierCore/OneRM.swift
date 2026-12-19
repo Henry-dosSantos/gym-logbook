@@ -15,3 +15,59 @@ public func shownOneRM(_ set: SetInput) -> Double? {
     guard case let .number(w)? = set.weight, (1...12).contains(set.reps) else { return nil }
     return estimate1RM(w, Double(set.reps))
 }
+
+// MARK: - Calculator formulas
+
+/// The published one-rep-max formulas the calculator offers. Every one gives the weight itself for a single: a
+/// single is an actual 1RM, not an estimate (Epley would otherwise add 3.3%).
+public enum OneRMFormula: String, CaseIterable, Codable, Sendable {
+    case brzycki, epley, wathan, mayhew, oconner, lombardi, lander
+
+    public var title: String {
+        switch self {
+        case .brzycki: return "Brzycki"
+        case .epley: return "Epley"
+        case .wathan: return "Wathan"
+        case .mayhew: return "Mayhew"
+        case .oconner: return "O'Conner"
+        case .lombardi: return "Lombardi"
+        case .lander: return "Lander"
+        }
+    }
+
+    /// The formula suited to `reps`: 2 to 5 Brzycki, 6 to 10 Epley, 11 and up Mayhew. Nil for a single, which
+    /// needs none.
+    public static func recommended(reps: Int) -> OneRMFormula? {
+        switch reps {
+        case ...1: return nil
+        case 2...5: return .brzycki
+        case 6...10: return .epley
+        default: return .mayhew
+        }
+    }
+
+    /// The estimated 1RM for `reps` at `weight`; the weight itself for a single. Nil without a weight, below one
+    /// rep, or where the formula breaks down (Brzycki at 37 reps or more, Lander at 38 or more).
+    public func estimate(_ weight: Double, _ reps: Int) -> Double? {
+        guard weight > 0, reps >= 1 else { return nil }
+        if reps == 1 { return weight }
+        let r = Double(reps)
+        switch self {
+        case .brzycki:
+            return r < 37 ? weight * 36 / (37 - r) : nil
+        case .epley:
+            return weight * (1 + r / 30)
+        case .wathan:
+            return 100 * weight / (48.8 + 53.8 * exp(-0.075 * r))
+        case .mayhew:
+            return 100 * weight / (52.2 + 41.9 * exp(-0.055 * r))
+        case .oconner:
+            return weight * (1 + 0.025 * r)
+        case .lombardi:
+            return weight * pow(r, 0.10)
+        case .lander:
+            let d = 101.3 - 2.67123 * r
+            return d > 0 ? 100 * weight / d : nil
+        }
+    }
+}

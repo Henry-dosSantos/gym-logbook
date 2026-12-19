@@ -111,6 +111,7 @@ struct ProgressScreen: View {
     /// The pin button at the top right, in the "progress" space: where a dragged exercise is dropped.
     @State private var pinFrame: CGRect = .zero
     @State private var combine: CombineTarget?
+    @State private var calculator = false
     @FocusState private var searching: Bool
 
     private var screen: ScreenSize { ScreenSize(horizontal: hSize, vertical: vSize) }
@@ -174,6 +175,14 @@ struct ProgressScreen: View {
                 Text("Progress").font(.largeTitle.bold()).fontDesign(.rounded)
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
+                Button { calculator = true } label: {
+                    Image(systemName: "plus.forwardslash.minus")
+                        .font(.subheadline.weight(.semibold))
+                        .frame(minWidth: 46, minHeight: 46)
+                        .modifier(ChipStyle(active: false))
+                }
+                .buttonStyle(.fluid)
+                .accessibilityLabel("1RM calculator")
                 if !all.isEmpty { pinButton }
             }
             if !all.isEmpty {
@@ -244,6 +253,9 @@ struct ProgressScreen: View {
                 }
                 resetGroup = nil
             }, cancel: { resetGroup = nil })
+        }
+        .cardCover(isPresented: $calculator) {
+            OneRMCalculator().environmentObject(model)
         }
         .cardCover(item: $combine, tall: true) { target in
             GroupSheet(name: target.name)

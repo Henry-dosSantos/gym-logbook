@@ -135,3 +135,138 @@ struct RepRangeList: View {
         }
     }
 }
+
+// MARK: - 1RM calculator
+
+/// Weight and reps in, the one-rep max out. The formula button steps through Auto (picked from the reps) and each
+/// formula by name; the guide under it says which suits which rep range, with the reps typed in bold.
+struct OneRMCalculator: View {
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    var startWeight: Double? = nil
+    var startReps: Int? = nil
+    var unit: String? = nil
+
+    @State private var weight = ""
+    @State private var reps = ""
+    /// "auto" or a formula's raw value; kept for next time.
+    @AppStorage("oneRMFormula") private var picked = "auto"
+    @FocusState private var field: Field?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private enum Field { case weight, reps }
+
+    private var choices: [String] { ["auto"] + OneRMFormula.allCases.map(\.rawValue) }
+    private var typedWeight: Double? { Double(weight.replacingOccurrences(of: ",", with: ".")) }
+    private var typedReps: Int? { Int(reps) }
+
+    /// The formula in use: the picked one, or Auto's pick for these reps (nil for a single).
+    private var formula: OneRMFormula? {
+        if let f = OneRMFormula(rawValue: picked) { return f }
+        return typedReps.flatMap { OneRMFormula.recommended(reps: $0) }
+    }
+
+    private var result: Double? {
+        guard let w = typedWeight, let r = typedReps else { return nil }
+        if r == 1 { return w }
+        return formula?.estimate(w, r)
+    }
+
+    private var formulaTitle: String {
+        let auto = picked == "auto"
+        if typedReps == 1 { return auto ? "Auto \u{00B7} Actual 1RM" : "\(formula?.title ?? "") \u{00B7} Actual 1RM" }
+        guard let formula else { return "Auto" }
+        return auto ? "Auto \u{00B7} \(formula.title)" : formula.title
+    }
+
+    var body: some View {
+        let units = unit ?? model.prefs.units
+        SheetCard(title: "1RM calculator", confirmTitle: "Done", onCancel: nil, onConfirm: { dismiss() }) {
+            HStack(spacing: Theme.group) {
+                box(units, .weight) {
+                    NumberField(label: "Weight", text: $weight, start: startWeight.map { jsNumber($0) } ?? "",
+                                onSubmit: { field = .reps })
+                        .focused($field, equals: .weight)
+                }
+                box("reps", .reps) {
+                    NumberField(label: "Reps", text: $reps, start: startReps.map(String.init) ?? "", decimal: false,
+                                onSubmit: { field = nil })
+                        .focused($field, equals: .reps)
+                }
+            }
+            HStack(alignment: .center, spacing: Theme.group) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("1RM").font(.subheadline.weight(.semibold))
+                    Text(result.map { "\(jsNumber(($0 * 10).rounded() / 10)) \(units)" } ?? "\u{2014}")
+                        .font(Theme.number(40))
+                        .monospacedDigit()
+                        .contentTransition(.numericText())
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                }
+                Spacer(minLength: 8)
+                // Steps to the next formula; Auto first.
+                Button {
+                    let i = choices.firstIndex(of: picked) ?? 0
+                    withAnimation(reduceMotion ? nil : Theme.quick) { picked = choices[(i + 1) % choices.count] }
+                } label: {
+                    Label(formulaTitle, systemImage: "arrow.triangle.2.circlepath")
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(1)
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: Theme.tap)
+                        .background(Theme.tile, in: Capsule())
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.fluid)
+                .accessibilityLabel("Formula, \(formulaTitle)")
+                .accessibilityHint("Switches to the next formula")
+            }
+            .animation(reduceMotion ? nil : Theme.quick, value: result)
+            guide
+        }
+        .sensoryFeedback(.selection, trigger: picked)
+        .onAppear { field = startWeight == nil ? .weight : .reps }
+    }
+
+    /// Which formula suits which reps. The line for the reps typed is bold.
+    private var guide: some View {
+        let r = typedReps ?? 0
+        let rows: [(String, String, Bool)] = [
+            ("1 rep", "Actual 1RM, no formula", r == 1),
+            ("2\u{2013}5", "Brzycki", (2...5).contains(r)),
+            ("6\u{2013}10", "Epley or Wathan", (6...10).contains(r)),
+            ("11\u{2013}15", "Mayhew or O'Conner", (11...15).contains(r)),
+            ("16+", "Mayhew or Lombardi", r >= 16),
+        ]
+        return VStack(alignment: .leading, spacing: 4) {
+            ForEach(rows, id: \.0) { row in
+                HStack(spacing: 8) {
+                    Text(row.0).frame(width: 56, alignment: .leading)
+                    Text(row.1)
+                }
+                .font(.footnote.weight(row.2 ? .bold : .regular))
+                .accessibilityElement(children: .combine)
+            }
+            Text("Auto picks Brzycki, Epley or Mayhew from the reps. Past about 10 reps every estimate is rough.")
+                .font(.footnote)
+                .padding(.top, 4)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+        .background(Theme.tile, in: Theme.squircleSmall)
+    }
+
+    private func box(_ label: String, _ focus: Field, @ViewBuilder _ content: () -> some View) -> some View {
+        VStack(alignment: .trailing, spacing: 2) {
+            Text(label).font(.footnote.weight(.bold)).textCase(.uppercase).accessibilityHidden(true)
+            content()
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .background(Theme.tile, in: Theme.squircleSmall)
+        .contentShape(Theme.squircleSmall)
+        .onTapGesture { field = focus }
+    }
+}
