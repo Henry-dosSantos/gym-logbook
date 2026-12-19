@@ -81,6 +81,8 @@ private struct RowHold {
     let start: CGPoint
     var point: CGPoint
     var dragging = false
+    /// The finger has carried the row upward: the dotted drop box is open at the top of the list.
+    var rising = false
 }
 
 private struct GoalTarget: View {
@@ -110,6 +112,8 @@ struct ProgressScreen: View {
     @State private var hold: RowHold?
     /// The pin button at the top right, in the "progress" space: where a dragged exercise is dropped.
     @State private var pinFrame: CGRect = .zero
+    /// The dotted box that opens at the top of the list while a row is dragged upward, in the "progress" space.
+    @State private var dropFrame: CGRect = .zero
     @State private var combine: CombineTarget?
     @State private var calculator = false
     @FocusState private var searching: Bool
@@ -118,10 +122,17 @@ struct ProgressScreen: View {
     private var hasFilters: Bool { !filters.isEmpty }
     private var motion: Animation? { reduceMotion ? nil : Theme.snappy }
     /// A dragged exercise is over the pin button (with some slack around it: the finger hides the button).
-    private var overPin: Bool {
+    private var overButton: Bool {
         guard let hold, hold.dragging else { return false }
         return pinFrame.insetBy(dx: -22, dy: -22).contains(hold.point)
     }
+    /// A dragged exercise is in the dotted box, or anywhere above its bottom edge (the box is the whole top).
+    private var overBox: Bool {
+        guard let hold, hold.dragging, hold.rising, dropFrame != .zero, !overButton else { return false }
+        return hold.point.y <= dropFrame.maxY + 14
+    }
+    /// Letting go here pins (or unpins) the dragged exercise.
+    private var overPin: Bool { overButton || overBox }
 
     var body: some View {
         let all = model.progressExercises
@@ -231,6 +242,7 @@ struct ProgressScreen: View {
             .returnToTop(on: .progress)
             .scrollDismissesKeyboard(.immediately)
             .scrollIndicators(.hidden)
+            .overlay(alignment: .top) { dropBox }
         }
         .coordinateSpace(name: "progress")
         .overlay(alignment: .topLeading) { dragChip }
@@ -240,6 +252,7 @@ struct ProgressScreen: View {
         .animation(motion, value: filters)
         .animation(motion, value: filtersOpen)
         .animation(reduceMotion ? nil : Theme.spring, value: overPin)
+        .animation(reduceMotion ? nil : Theme.spring, value: hold?.rising ?? false)
         .sensoryFeedback(.selection, trigger: filters)
         .sensoryFeedback(.impact(weight: .medium), trigger: overPin)
         .onDisappear { hold = nil }
@@ -332,12 +345,45 @@ struct ProgressScreen: View {
             .font(.subheadline.weight(.semibold))
             .padding(.horizontal, dragged == nil ? 0 : 16)
             .frame(minWidth: 46, minHeight: 46)
-            .modifier(ChipStyle(active: overPin))
+            .modifier(ChipStyle(active: overButton))
         }
         .buttonStyle(.fluid)
-        .scaleEffect(overPin && !reduceMotion ? 1.1 : 1, anchor: .trailing)
+        .scaleEffect(overButton && !reduceMotion ? 1.1 : 1, anchor: .trailing)
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("progress")) } action: { pinFrame = $0 }
         .accessibilityLabel("Pin exercises")
+    }
+
+    /// Opens at the top of the list once a held exercise is carried upward: drop it in to pin it. It sits over the
+    /// list (not in it), so nothing under the finger shifts while it opens.
+    @ViewBuilder
+    private var dropBox: some View {
+        if let hold, hold.dragging, hold.rising {
+            let unpin = layout.pins.contains(hold.item.key)
+            let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+            HStack(spacing: 8) {
+                Image(systemName: unpin ? "pin.slash.fill" : "pin.fill")
+                    .contentTransition(.symbolEffect(.replace))
+                Text(overBox ? (unpin ? "Release to unpin" : "Release to pin") : (unpin ? "Drop to unpin" : "Drop to pin"))
+                    .contentTransition(.opacity)
+            }
+            .font(.headline)
+            .foregroundStyle(Theme.text)
+            .frame(maxWidth: .infinity, minHeight: 72)
+            .background(Theme.text.opacity(overBox ? 0.14 : 0.04), in: shape)
+            .overlay {
+                shape.strokeBorder(Theme.text, style: StrokeStyle(lineWidth: overBox ? 2.5 : 1.5,
+                                                                  dash: overBox ? [] : [7, 6]))
+            }
+            .scaleEffect(overBox && !reduceMotion ? 1.03 : 1)
+            .padding(.bottom, 10)
+            .background(Theme.background)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("progress")) } action: { dropFrame = $0 }
+            .onDisappear { dropFrame = .zero }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .transition(reduceMotion ? .opacity
+                        : .scale(scale: 0.6, anchor: .top).combined(with: .opacity).combined(with: .offset(y: -12)))
+        }
     }
 
     /// The held exercise's name, riding just above the finger.
@@ -377,6 +423,12 @@ struct ProgressScreen: View {
                 menuKey = nil
             }
         } else {
+            if current.dragging {
+                // Carried upward: the drop box opens. Back down near where it started: it closes again.
+                let rise = current.start.y - point.y
+                if !current.rising, rise > 28 { current.rising = true }
+                else if current.rising, rise < 8 { current.rising = false }
+            }
             hold = current
         }
     }
@@ -400,7 +452,7 @@ struct ProgressScreen: View {
             }
             .frame(minHeight: 30)
             if pinned.isEmpty {
-                Text("Hold an exercise and drag it to the pin, top right.")
+                Text("Hold an exercise and drag it up to pin it.")
                     .font(.subheadline)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .transition(.opacity)

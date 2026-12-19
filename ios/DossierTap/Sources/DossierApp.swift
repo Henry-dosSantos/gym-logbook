@@ -571,6 +571,15 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         guard abs(dx) > abs(pan.location(in: nil).y - pan.origin.y) * PageDrag.slant else { return false }
         // The finger landed on a row that swipes left: that way is the row's.
         if leftReserved && dx < 0 { return false }
+        // A menu is open inside this page (Settings > Schedule): a swipe to the right closes it, never pages.
+        if dx > 0, let menu = selectedViewController.flatMap({ pushedMenu(in: $0) }) {
+            // iOS 26 navigation pops from anywhere in the content, following the finger: leave the touch to it.
+            let contentPop: UIGestureRecognizer? = menu.interactiveContentPopGestureRecognizer
+            if contentPop?.isEnabled != true {
+                DispatchQueue.main.async { menu.popViewController(animated: true) }
+            }
+            return false
+        }
         // The last page change is still settling (or a tapped tab is sliding in): land it now and start from there.
         if settling || (transition == nil && transitionCoordinator != nil) { runningSlide?.finishNow() }
         guard transition == nil, !settling, !barChanging, transitionCoordinator == nil else { return false }
@@ -582,6 +591,17 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
                            shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
         (other.view as? UIScrollView)?.panGestureRecognizer === other
+    }
+
+    /// The navigation stack inside a page that has something pushed on it (an open Settings menu), if any.
+    private func pushedMenu(in page: UIViewController) -> UINavigationController? {
+        if let nav = page as? UINavigationController, nav.viewControllers.count > 1, nav.viewIfLoaded?.window != nil {
+            return nav
+        }
+        for child in page.children {
+            if let nav = pushedMenu(in: child) { return nav }
+        }
+        return nil
     }
 
     @objc private func track(_ pan: PageDrag) {
