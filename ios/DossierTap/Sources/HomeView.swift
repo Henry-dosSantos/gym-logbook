@@ -785,19 +785,22 @@ struct HomeView: View {
                 }
                 .scrollBounceBehavior(.always)
                 .returnToTop(on: .today)
+                // Only the button floats over the list; the list scrolls under it with no band behind it.
+                .safeAreaInset(edge: .bottom, spacing: 12) {
+                    Button {
+                        model.atHome = false
+                    } label: {
+                        Label(previousSessionDate.map { "Back to workout · \($0)" } ?? "Back to workout",
+                              systemImage: "play.fill")
+                    }
+                    .buttonStyle(PrimaryButtonStyle(height: tight ? 56 : 68, radius: 30))
+                }
                 .onAppear {
                     if let current = model.current, (model.workoutIndex ?? 0) >= 4 {
                         scroll.scrollTo(model.key(current), anchor: .center)
                     }
                 }
             }
-            Button {
-                model.atHome = false
-            } label: {
-                Label(previousSessionDate.map { "Back to workout · \($0)" } ?? "Back to workout",
-                      systemImage: "play.fill")
-            }
-            .buttonStyle(PrimaryButtonStyle(height: tight ? 56 : 68, radius: 30))
         }
         .padding(.bottom, 10)
         .frame(maxWidth: 640)

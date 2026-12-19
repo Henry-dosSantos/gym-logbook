@@ -23,12 +23,15 @@ final class RowSwipePan: UIPanGestureRecognizer {
         let dy = abs(point.y - origin.y)
         // Going up or down: the scroll view's, at once (a thumb scroll often drifts a few points sideways first,
         // which used to slide the row instead of scrolling the list).
-        if dy >= 5 && dy >= adx * 0.75 { state = .failed; return }
-        guard adx >= 8 else {
-            if max(adx, dy) >= 14 { state = .failed }
+        // Any real vertical part (half the sideways travel or more) counts as a scroll.
+        if dy >= 4 && dy >= adx * 0.5 { state = .failed; return }
+        // Sideways only once it is unmistakable: 14 pt across and at least 2.5 times as far across as down.
+        // Slanted thumb scrolls used to slide the cards.
+        guard adx >= 14 else {
+            if max(adx, dy) >= 20 { state = .failed }
             return
         }
-        let sideways = adx > dy * 2
+        let sideways = adx > dy * 2.5
         state = sideways && (dx < 0 || allowsRightward) ? .began : .failed
     }
 }

@@ -27,6 +27,13 @@ struct DragAdjust: ViewModifier {
     @State private var lastTick = Date.distantPast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    /// When the last hold ended. SwiftUI buttons don't always honour UIKit's touch cancel, so a number's tap action
+    /// checks `justHeld` and does nothing for the lift that ends a hold: holding and dragging sets the number
+    /// without opening the keypad, and only a plain tap opens it.
+    @MainActor static var lastHoldEnded = Date.distantPast
+    @MainActor static var holding = false
+    @MainActor static var justHeld: Bool { holding || Date().timeIntervalSince(lastHoldEnded) < 0.4 }
+
     func body(content: Content) -> some View {
         content
             .scaleEffect(active && !reduceMotion ? 1.05 : 1)
@@ -44,6 +51,7 @@ struct DragAdjust: ViewModifier {
         originY = point.y
         step = 0
         active = true
+        Self.holding = true
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
     }
 
@@ -66,6 +74,8 @@ struct DragAdjust: ViewModifier {
         originY = nil
         step = 0
         active = false
+        Self.holding = false
+        Self.lastHoldEnded = Date()
     }
 }
 
