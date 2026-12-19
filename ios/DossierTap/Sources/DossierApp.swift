@@ -476,8 +476,31 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         super.viewDidAppear(animated)
         guard !prepared else { return }
         prepared = true
-        prepareContent?()
-        preparePages([.history, .progress, .settings])
+        // Building the History, Progress and Settings pages (and the log indexes behind them) blocks the main
+        // thread for a moment. Done during the launch intro it froze the mark mid-glide, so it waits until the
+        // intro has gone, then goes one piece per run-loop turn so a first scroll or tap is never held up long.
+        LaunchGate.afterIntro { [weak self] in
+            self?.prepareInTurns([.history, .progress, .settings], content: true)
+        }
+    }
+
+    private func prepareInTurns(_ targets: [AppTab], content: Bool) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            // Never lay out a hidden page under a slide or drag in progress; try again next turn.
+            if self.transition != nil || self.settling || self.transitionCoordinator != nil {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { self.prepareInTurns(targets, content: content) }
+                return
+            }
+            if content {
+                self.prepareContent?()
+                self.prepareInTurns(targets, content: false)
+                return
+            }
+            guard let first = targets.first else { return }
+            self.preparePages([first])
+            self.prepareInTurns(Array(targets.dropFirst()), content: false)
+        }
     }
 
     private var prepared = false

@@ -95,28 +95,34 @@ struct TutorialView: View {
     static let pages: [Page] = [
         Page(mock: .home,
              title: "Your plan is ready",
-             body: "Dossier reads your history and picks today's workout, with every exercise in order and the weight to start at. Tap Start."),
-        Page(mock: .why,
-             title: "Log every workout",
-             body: "Logging every set is how you know when to add weight. That is how progress gets measured."),
+             body: "Dossier reads your history and picks today's workout, every set and the weight to start at. Tap the name for a different one. Tap Start."),
         Page(mock: .set,
              title: "The next set is filled in",
              body: "Weight and reps come from last time, moved up when you earned it. Most sets are one tap on Log set."),
         Page(mock: .adjust,
              title: "Change it in a tap",
-             body: "− and + move the weight 5 lb. Tap the weight to type it, or the reps to pick from a wheel."),
+             body: "− and + move the weight 5 lb. Tap the weight to type it, the reps for a wheel. Range is the reps you're aiming for; tap it to change."),
+        Page(mock: .warmup,
+             title: "Warm up first",
+             body: "Tap Warm-up before your first set. Warm-ups show in orange and stay apart from your working sets."),
         Page(mock: .rest,
              title: "Log it and rest",
-             body: "Log set saves it. If the rest timer is on, it starts by itself and buzzes when it's time, even with the screen off."),
+             body: "The rest timer starts by itself, top left, and buzzes when it's time, even with the screen off."),
         Page(mock: .next,
              title: "On to the next one",
-             body: "Swipe the name to the next exercise, and back to the one you just left. The order stays put."),
+             body: "Swipe the exercise name for the next one. On Today, hold an exercise to move it, or swipe it left: a short swipe for a note, a long one to delete."),
+        Page(mock: .place,
+             title: "Gym, Apartment or Home",
+             body: "The icon beside the workout name says where you trained. Each place keeps its own weights, so a light day at home never lowers your gym numbers."),
         Page(mock: .finish,
-             title: "Done? Tap here to finish",
-             body: "Finish sits at the top right the whole workout. Tap it when you're done and your workout is saved."),
-        Page(mock: .summary,
-             title: "See what you did",
-             body: "You get a summary with any new bests. Every workout lands in History, and Progress charts each lift over time."),
+             title: "Done? Tap Finish",
+             body: "Finish sits at the top right the whole workout. You see any new bests, and Today shows the workout on one screen. Continue workout reopens it."),
+        Page(mock: .progress,
+             title: "Watch it climb",
+             body: "Progress charts every lift. Drag along the line to read a day, hold still to zoom in. Drag a lift up to pin it to the top."),
+        Page(mock: .settings,
+             title: "Make it yours",
+             body: "Settings has rep ranges, the rest timer and your schedule. Turn on RPE or 1RM there if you track them. This tour is there too."),
     ]
 }
 
@@ -148,7 +154,7 @@ private struct TutorialPageView: View {
 
 /// Which screen a tutorial page draws.
 enum TutorialMock {
-    case home, why, set, adjust, rest, next, finish, summary
+    case home, set, adjust, warmup, rest, next, place, finish, progress, settings
 }
 
 /// A small drawing of a real screen, built from the app's own pieces (tiles, glass buttons) so it looks like the app.
@@ -170,40 +176,40 @@ private struct TutorialMockView: View {
     @ViewBuilder
     private var topBar: some View {
         switch mock {
-        case .home, .why, .summary:
-            EmptyView()
-        default:
-            HStack {
-                Image(systemName: "house")
-                    .font(.footnote.weight(.semibold))
-                    .frame(width: 30, height: 30)
-                    .glassEffect(.regular, in: Circle())
-                Spacer()
+        case .set, .adjust, .warmup, .rest, .place, .finish:
+            // The logging screen's top bar: date (or the rest timer) left, the workout and its place, Note, Finish.
+            HStack(spacing: 6) {
+                if mock == .rest {
+                    Label("1:52", systemImage: "timer")
+                        .font(.caption.bold())
+                        .monospacedDigit()
+                        .foregroundStyle(Theme.onText)
+                        .padding(.horizontal, 8)
+                        .frame(height: 28)
+                        .background(Theme.warmup, in: Capsule())
+                        .overlay { TapRing(shape: Capsule()) }
+                } else {
+                    Text("Mon, Dec 15").font(.caption.weight(.semibold)).foregroundStyle(Theme.mid)
+                }
+                Spacer(minLength: 4)
                 Text("Push").font(.subheadline.bold())
-                Spacer()
+                Image(systemName: "dumbbell")
+                    .font(.caption2.weight(.semibold))
+                    .frame(width: 24, height: 24)
+                    .overlay { Circle().strokeBorder(Theme.text.opacity(0.35), lineWidth: 1) }
+                    .overlay { if mock == .place { TapRing(shape: Circle()) } }
+                Spacer(minLength: 4)
                 Label("Finish", systemImage: "flag.checkered")
                     .font(.caption.bold())
                     .foregroundStyle(Theme.onText)
                     .padding(.horizontal, 10)
-                    .frame(height: 30)
+                    .frame(height: 28)
                     .background(Theme.text, in: Capsule())
-                    .overlay {
-                        if mock == .finish { TapRing(shape: Capsule()) }
-                    }
-                    .overlay(alignment: .bottomTrailing) {
-                        if mock == .finish {
-                            Text("Done? Tap here to finish")
-                                .font(.caption.bold())
-                                .foregroundStyle(Theme.onText)
-                                .fixedSize()
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 6)
-                                .background(Theme.text, in: Capsule())
-                                .offset(y: 40)
-                        }
-                    }
+                    .overlay { if mock == .finish { TapRing(shape: Capsule()) } }
             }
-            .padding(.bottom, mock == .finish ? 36 : 0)
+            .padding(.bottom, 2)
+        default:
+            EmptyView()
         }
     }
 
@@ -213,52 +219,103 @@ private struct TutorialMockView: View {
         case .home:
             Text("Today").font(.title2.bold()).fontDesign(.rounded)
             Text("Push").font(.title.bold()).fontDesign(.rounded)
-            Text("4 exercises").font(.caption.weight(.semibold)).foregroundStyle(Theme.mid)
+            planRows(["Bench Press   Top · 190 lb", "Incline DB Press   60 lb each", "Cable Fly   40 lb"])
             fakeButton("Start Push", primary: true, ring: true)
-        case .why:
-            RisingLine()
-                .frame(height: 120)
-                .frame(maxWidth: .infinity)
         case .set, .adjust:
             Text("Bench Press").font(.headline)
-            Text("Set 1 · to beat 185 × 6").font(.caption.weight(.semibold))
-                .foregroundStyle(Theme.mid)
+            HStack {
+                Text("Set 2 · to beat 185 × 6").font(.caption.weight(.semibold)).foregroundStyle(Theme.mid)
+                Spacer()
+                Text("Range 6–8")
+                    .font(.caption.bold())
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .overlay { if mock == .adjust { TapRing(shape: Capsule()) } }
+            }
             HStack(spacing: 8) {
-                numberTile("190", unit: "Total", ring: mock == .adjust, buttons: mock == .adjust)
+                numberTile("190", unit: "LB", ring: mock == .adjust, buttons: mock == .adjust)
                 numberTile("6", unit: "REPS", ring: false, buttons: mock == .adjust)
             }
             fakeButton("Log set", primary: true, ring: mock == .set)
-        case .rest:
-            Text("Bench Press").font(.headline)
-            setList(["190 lb for 6 reps"])
-            HStack {
-                Image(systemName: "timer")
-                Text("1:52").monospacedDigit()
+        case .warmup:
+            HStack(spacing: 0) {
+                Text("WARM UP - ").foregroundStyle(Theme.warmup)
+                Text("Bench Press")
             }
-            .font(.title.bold())
-            .fontDesign(.rounded)
+            .font(.headline)
+            HStack(spacing: 8) {
+                numberTile("95", unit: "LB", ring: false, buttons: false)
+                numberTile("10", unit: "REPS", ring: false, buttons: false)
+            }
+            fakeButton("Log warm-up", primary: true, ring: false, tint: Theme.warmup)
+            HStack(spacing: 6) {
+                Image(systemName: "flame")
+                Text("Warm-up")
+            }
+            .font(.caption.bold())
+            .foregroundStyle(Theme.warmup)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 6)
-            fakeButton("Log set", primary: true, ring: true)
-        case .next:
+            .overlay { TapRing(shape: Capsule()) }
+        case .rest:
             Text("Bench Press").font(.headline)
-            setList(["190 lb for 6 reps", "190 lb for 6 reps", "190 lb for 5 reps"])
-            fakeButton("Next: Incline DB Press", primary: true, ring: true)
+            setList(["190 lb for 6 reps", "190 lb for 6 reps"])
+            fakeButton("Log set", primary: true, ring: false)
+        case .next:
+            // Today's list mid-workout: one row lifted to move, one swiped left to its note and delete.
+            Text("Today").font(.title2.bold()).fontDesign(.rounded)
+            listRow("Bench Press", "3 sets", lifted: true)
+            HStack(spacing: 0) {
+                listRow("Incline DB Press", "2 sets", lifted: false)
+                    .offset(x: -40)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .clipped()
+                Image(systemName: "square.and.pencil")
+                    .font(.caption.bold())
+                    .frame(width: 40, height: 40)
+                    .glassEffect(.regular, in: Circle())
+            }
+            listRow("Cable Fly", "—", lifted: false)
+        case .place:
+            HStack(spacing: 6) {
+                placeChip("Gym", "dumbbell", on: false)
+                placeChip("Apartment", "building.2", on: false)
+                placeChip("Home", "house", on: true)
+            }
+            .frame(maxWidth: .infinity)
+            Text("Bench Press").font(.headline)
+            Text("Set 1 · to beat 60 × 12 at home").font(.caption.weight(.semibold)).foregroundStyle(Theme.mid)
         case .finish:
-            Text("Cable Fly").font(.headline)
-            setList(["40 lb for 12 reps", "40 lb for 12 reps"])
-            fakeButton("One more set", primary: false, ring: false)
-        case .summary:
+            // What Today shows once the workout is finished: the sets in a line, Continue to go back in.
             HStack {
                 Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.success)
-                Text("Push done").font(.title2.bold()).fontDesign(.rounded)
+                Text("Push done").font(.headline)
             }
-            Text("3 exercises · 48 min").font(.subheadline.weight(.semibold))
             HStack(spacing: 6) {
                 Image(systemName: "arrow.up").foregroundStyle(Theme.success)
                 Text("New best: Bench Press 190 × 6").font(.caption.bold())
             }
-            fakeButton("Close", primary: false, ring: false)
+            VStack(alignment: .leading, spacing: 6) {
+                pillRow("Bench Press", ["190 × 6", "190 × 6", "190 × 5"])
+                pillRow("Cable Fly", ["40 × 12", "40 × 12"])
+            }
+            fakeButton("Continue workout", primary: true, ring: false)
+        case .progress:
+            HStack {
+                Image(systemName: "pin.fill").font(.caption)
+                Text("Bench Press").font(.headline)
+                Spacer()
+                Text("Dec 12 · 190 × 6").font(.caption.bold()).foregroundStyle(Theme.mid)
+            }
+            RisingLine()
+                .frame(height: 110)
+                .frame(maxWidth: .infinity)
+        case .settings:
+            settingRow("Rep ranges", value: "6–8")
+            settingRow("Rest timer", value: "2:00")
+            // Both start off; the ring marks where to turn them on.
+            settingRow("RPE", toggle: true)
+            settingRow("1RM", toggle: true)
         }
     }
 
@@ -275,6 +332,67 @@ private struct TutorialMockView: View {
                 Text("\(i + 1)   \(s)").font(.caption.weight(.semibold))
             }
         }
+    }
+
+    private func listRow(_ name: String, _ detail: String, lifted: Bool) -> some View {
+        HStack {
+            Text(name).font(.caption.bold())
+            Spacer()
+            Text(detail).font(.caption.weight(.semibold)).foregroundStyle(Theme.mid)
+        }
+        .padding(.horizontal, 12)
+        .frame(height: 40)
+        .background(Theme.background, in: Theme.squircleSmall)
+        .scaleEffect(lifted ? 1.03 : 1)
+        .shadow(color: .black.opacity(lifted ? 0.35 : 0), radius: 8, y: 4)
+    }
+
+    private func placeChip(_ title: String, _ symbol: String, on: Bool) -> some View {
+        Label(title, systemImage: symbol)
+            .font(.caption.bold())
+            .foregroundStyle(on ? Theme.onText : Theme.text)
+            .padding(.horizontal, 10)
+            .frame(height: 30)
+            .background(on ? Theme.text : Color.clear, in: Capsule())
+            .glassEffect(.regular, in: Capsule())
+            .overlay { if on { TapRing(shape: Capsule()) } }
+    }
+
+    private func pillRow(_ name: String, _ sets: [String]) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(name).font(.caption.bold())
+            HStack(spacing: 4) {
+                ForEach(Array(sets.enumerated()), id: \.offset) { _, set in
+                    Text(set)
+                        .font(.caption2.bold())
+                        .monospacedDigit()
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 4)
+                        .background(Theme.background, in: Capsule())
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func settingRow(_ title: String, value: String? = nil, toggle: Bool = false) -> some View {
+        HStack {
+            Text(title).font(.caption.bold())
+            Spacer()
+            if let value {
+                Text(value).font(.caption.weight(.semibold)).foregroundStyle(Theme.mid).monospacedDigit()
+            }
+            if toggle {
+                Capsule()
+                    .fill(Color(uiColor: .tertiarySystemFill))
+                    .frame(width: 36, height: 22)
+                    .overlay(alignment: .leading) { Circle().fill(Theme.text).padding(3) }
+                    .overlay { TapRing(shape: Capsule()) }
+            }
+        }
+        .padding(.horizontal, 12)
+        .frame(height: 40)
+        .background(Theme.background, in: Theme.squircleSmall)
     }
 
     private func numberTile(_ value: String, unit: String, ring: Bool, buttons: Bool) -> some View {
@@ -295,14 +413,14 @@ private struct TutorialMockView: View {
         .overlay { if ring { TapRing(shape: Theme.squircleSmall) } }
     }
 
-    private func fakeButton(_ title: String, primary: Bool, ring: Bool) -> some View {
+    private func fakeButton(_ title: String, primary: Bool, ring: Bool, tint: Color = Theme.text) -> some View {
         let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
         return Text(title)
             .font(.subheadline.bold())
             .fontDesign(.rounded)
             .foregroundStyle(primary ? Theme.onText : Theme.text)
             .frame(maxWidth: .infinity, minHeight: 44)
-            .background(primary ? Theme.text : Color(uiColor: .tertiarySystemFill), in: shape)
+            .background(primary ? tint : Color(uiColor: .tertiarySystemFill), in: shape)
             .overlay { if ring { TapRing(shape: shape) } }
             .padding(.top, 4)
     }
