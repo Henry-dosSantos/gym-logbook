@@ -308,3 +308,7 @@ Adds PR 15 (never save over a log that failed to load), PR 16 (Today plan reps l
 ## Build 14
 
 Adds PR 19 (Progress drag to pin, hold for Combine; History Today inside the calendar), PR 20 (Today pop-out icon controls, in-app workout list, smoother tab motion) and PR 21 (animated opaque cards, logging fixes) on top of build 13. One conflict: PR 20 removed the effort card cover, so PR 21's restyle of it was dropped. Core tests: 433, 410 pass, 23 skipped, 0 failures (Linux).
+
+## Build 15
+
+Adds PR 22 (History date jump, pinned graph point, quick tabs, logging-screen swipes), PR 23 (import: failure reps, review fix, Excel) and PR 24 (advanced lifter mode, Home place, rep ranges, name list actions) on top of build 14. Conflicts resolved in Workout.swift (place + failure-rep filter), HistoryScreen (PR 22's tap-to-edit rows), ProgressScreen (both). Core tests: 463, 440 pass, 23 skipped, 0 failures (Linux). Install with tools/install-build.sh on the Mac.
