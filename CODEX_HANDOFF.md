@@ -303,4 +303,4 @@ Branch `claude/project-thread-981afb` now also contains PR 12 (Progress), PR 13 
 
 ## Build 13
 
-Adds PR 15 (never save over a log that failed to load) and PR 16 (Today plan reps layout, workout names in the week strip, optional week colors) on top of build 12. Merged cleanly. Core tests: 424, 401 pass, 23 skipped, 0 failures (Linux).
+Adds PR 15 (never save over a log that failed to load), PR 16 (Today plan reps layout, workout names in the week strip, optional week colors) and PR 17 (storage-failure banners, no background audio, iPhone portrait only, CI) on top of build 12. All merged cleanly. Core tests: 430, 407 pass, 23 skipped, 0 failures (Linux).
