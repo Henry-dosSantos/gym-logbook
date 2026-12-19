@@ -1264,7 +1264,8 @@ final class AppModel: ObservableObject {
     func moveStep(_ name: String, to destination: Int) {
         var order = sessionOrder(workoutSteps, automatic: false)
         if pendingCompletion { order.completed = prefs.completedKeys }
-        guard let from = order.keys.firstIndex(of: key(name)), order.keys.indices.contains(destination) else { return }
+        guard let from = order.keys.firstIndex(of: key(name)), order.keys.indices.contains(destination),
+              from != destination else { return }
         order.keys.insert(order.keys.remove(at: from), at: destination)
         let k = key(name)
         if opening?.newSession == true {

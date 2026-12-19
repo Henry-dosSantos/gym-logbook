@@ -751,7 +751,8 @@ struct WorkoutList: View {
                     } label: {
                         row(step.name, selected: selected, logged: logged, planned: planned, cardio: cardio)
                     }
-                        .buttonStyle(.plain)
+                        // No press darkening: a hold (to reorder) must not look like a change.
+                        .buttonStyle(StillButtonStyle())
                         .accessibilityAddTraits(selected ? .isSelected : [])
                         .accessibilityAction(named: "Move up") {
                             if let i = keys.firstIndex(of: key), i > 0 { model.moveStep(key, to: i - 1) }
@@ -825,7 +826,10 @@ struct WorkoutList: View {
     private func endReorder(_ key: String, cancelled: Bool) {
         guard lifted == key else { return }
         lifted = nil
-        if !cancelled { model.moveStep(key, to: destination) }
+        // Held and let go in place: nothing changed, so no pin and no new time on the row.
+        if !cancelled, model.workoutSteps.map({ model.key($0.name) }).firstIndex(of: key) != destination {
+            model.moveStep(key, to: destination)
+        }
         model.endReorder()
         // The row's button sees the same release; keep it from selecting after a reorder.
         DispatchQueue.main.async { consumedPress = false }

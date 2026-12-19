@@ -199,6 +199,11 @@ extension ButtonStyle where Self == GlassCapsuleStyle {
     static var glassCapsule: GlassCapsuleStyle { GlassCapsuleStyle() }
 }
 
+/// A button that shows nothing while pressed: no dimming, no haptic. For rows that are also held to reorder.
+struct StillButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { configuration.label }
+}
+
 // MARK: - Fluid press
 
 /// Fluid press for tappable content that is not glass (rows, cards, the big numbers): it gives under the finger
