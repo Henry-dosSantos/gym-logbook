@@ -61,7 +61,7 @@ struct SettingsScreen: View {
         let live = matches("live activity activities lock screen lockscreen dynamic island timer workout")
         let timer = matches("training rest timer notifications voice speak")
         let warmups = matches("training warm-up rest timer warm-ups warmups")
-        let appearance = matches("display appearance light dark system week strip colors calendar")
+        let appearance = matches("display appearance light dark system week strip colors calendar finished workout completed sets today")
         let units = matches("display powerlifter? units lb kg weight pounds kilograms cardio speed mph km/h pace")
         let ordering = matches("training workout order exercises by completion finished first keep my order drag")
         let log = matches("workout data your log import export AI view")
@@ -291,6 +291,14 @@ extension SettingsScreen {
             ChoiceBar(options: [("Plain", "plain"), ("Color", "color")],
                       selection: Binding(get: { model.prefs.weekColors ? "color" : "plain" },
                                          set: { value in withAnimation(Theme.snappy) { model.setWeekColors(value == "color") } }))
+        }
+        SettingsCard(title: "Finished workout",
+                     explain: model.prefs.finishedLayout == FinishedLayout.rows
+                        ? "Today lists every set on its own line. A long workout ends in a \"+ more\" row so the week still fits."
+                        : "Today shows each exercise's sets in one line, so most workouts fit on the screen whole.") {
+            ChoiceBar(options: [("Sets in a line", FinishedLayout.line), ("Set by set", FinishedLayout.rows)],
+                      selection: Binding(get: { model.prefs.finishedLayout },
+                                         set: { value in withAnimation(Theme.snappy) { model.setFinishedLayout(value) } }))
         }
     }
 

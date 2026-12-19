@@ -170,15 +170,10 @@ struct RootView: View {
         showSummary = true
     }
 
-    private func viewSummary() {
-        celebrateSummary = false
-        showSummary = true
-    }
-
     /// iPhone Today tab: always Home. During a session Home shows what is in progress and Back to workout.
     private var phoneToday: some View {
         NavigationStack {
-            HomeView(onViewSummary: viewSummary)
+            HomeView()
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 .background(Theme.background)
         }
@@ -202,7 +197,7 @@ struct RootView: View {
                         .transition(reduceMotion ? .opacity
                             : .asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity), removal: .opacity))
                 } else {
-                    HomeView(onViewSummary: viewSummary)
+                    HomeView()
                         .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.96)))
                 }
             }

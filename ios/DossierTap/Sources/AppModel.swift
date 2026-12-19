@@ -11,6 +11,12 @@ struct ExtraTraining: Codable, Equatable, Identifiable {
 }
 
 /// Small app state that is not part of the log.
+/// Settings > Finished workout: the two looks of Today's Completed card.
+enum FinishedLayout {
+    static let line = "line"
+    static let rows = "rows"
+}
+
 struct Prefs: Codable, Equatable {
     /// The date ("12/2") the user tapped Finish, so Home shows the summary instead of the workout.
     var finished: String?
@@ -130,6 +136,9 @@ struct Prefs: Codable, Equatable {
     /// Home's week strip colors each workout (Push, Pull, Legs...). Off by default: done and planned days are told
     /// apart by solid and dashed chips alone.
     var weekColors = false
+    /// How Today's Completed card lists a finished workout: `FinishedLayout.line` (each exercise's sets as one row
+    /// of pills, the default) or `FinishedLayout.rows` (one numbered line per set).
+    var finishedLayout = FinishedLayout.line
 
     init() {}
 
@@ -185,13 +194,14 @@ struct Prefs: Codable, Equatable {
         seenDayHint = try c.decodeIfPresent(Bool.self, forKey: .seenDayHint) ?? false
         speedUnit = try c.decodeIfPresent(String.self, forKey: .speedUnit)
         weekColors = try c.decodeIfPresent(Bool.self, forKey: .weekColors) ?? false
+        finishedLayout = try c.decodeIfPresent(String.self, forKey: .finishedLayout) ?? FinishedLayout.line
     }
 
     private enum CodingKeys: String, CodingKey {
         case finished, exerciseUnits, additionalTraining, units, baseUnits, effort, lightPromptDismissed, sportName, sportDays, sportEffort, apartmentDate, apartmentUnavailable
         case split, customSplit, lockScreen, island, restTimer, restSeconds, restNotify, onboarded, hiddenExercises, appearance, tutorialSeen
         case workoutOrder, workoutOrderDate, warmupSeconds, powerlifter, automaticOrder, completedKeys, selectedLift, shakeToReport, schedule, seenDayHint, organization
-        case speedUnit, weekColors
+        case speedUnit, weekColors, finishedLayout
         case placeChoice, homeUnavailable, showRPE, showOneRM, dayMerges, hiddenDays
         case pinnedKeys, lastActivity, activityDate
     }
@@ -989,6 +999,7 @@ final class AppModel: ObservableObject {
 
     func setAppearance(_ value: String) { setPrefs { $0.appearance = value } }
     func setWeekColors(_ on: Bool) { setPrefs { $0.weekColors = on } }
+    func setFinishedLayout(_ value: String) { setPrefs { $0.finishedLayout = value } }
 
     // Warm-ups: their own "Name (warm-up)-" line. Left out of volume, bests, and progress.
 
