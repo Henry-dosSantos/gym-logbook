@@ -22,30 +22,42 @@ struct NoteDeleteSwipe<Content: View>: View {
 
     var body: some View {
         ZStack(alignment: .trailing) {
-            if offset < 0 {
-                let deleting = stage == 2
-                Image(systemName: deleting ? "trash.fill" : "square.and.pencil")
-                    .font(.title3.weight(.semibold))
-                    .foregroundStyle(deleting ? Color.white : Theme.text)
-                    .scaleEffect(stage == 0 ? 0.8 : 1)
-                    .frame(width: max(0, -offset - 8))
-                    .frame(maxHeight: .infinity)
-                    .background(deleting ? Color.red : Theme.text.opacity(0.17), in: Theme.squircleSmall)
-                    .clipShape(Theme.squircleSmall)
-                    .opacity(Double(min(1, -offset / noteStop)))
-                    .animation(reduceMotion ? nil : Theme.snappy, value: stage)
-                    .accessibilityHidden(true)
-            }
+            if offset < 0 { backing }
             content().offset(x: offset)
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = max(1, $0) }
         .gesture(RowSwipe(allowsRightward: false, changed: track, ended: release))
         .reservesLeftwardDrag()
-        .sensoryFeedback(trigger: stage) { old, new in
-            new == 2 ? .impact(weight: .medium) : new == 1 && old == 0 ? .impact(weight: .light) : nil
-        }
+        .sensoryFeedback(trigger: stage) { old, new in feedback(from: old, to: new) }
         .accessibilityAction(named: noteLabel) { onNote() }
         .accessibilityAction(named: deleteLabel) { onDelete() }
+    }
+
+    /// What a release would do, behind the row: a note, then a red delete.
+    private var backing: some View {
+        let deleting = stage == 2
+        let fill: Color = deleting ? .red : Theme.text.opacity(0.17)
+        let ink: Color = deleting ? .white : Theme.text
+        let reveal: CGFloat = max(0, -offset - 8)
+        let fade: Double = Double(min(1, -offset / noteStop))
+        return Image(systemName: deleting ? "trash.fill" : "square.and.pencil")
+            .font(.title3.weight(.semibold))
+            .foregroundStyle(ink)
+            .scaleEffect(stage == 0 ? 0.8 : 1)
+            .frame(width: reveal)
+            .frame(maxHeight: .infinity)
+            .background(fill, in: Theme.squircleSmall)
+            .clipShape(Theme.squircleSmall)
+            .opacity(fade)
+            .animation(reduceMotion ? nil : Theme.snappy, value: stage)
+            .accessibilityHidden(true)
+    }
+
+    /// A light tap reaching the note stop, a firmer one reaching delete.
+    private func feedback(from old: Int, to new: Int) -> SensoryFeedback? {
+        if new == 2 { return .impact(weight: .medium) }
+        if new == 1 && old == 0 { return .impact(weight: .light) }
+        return nil
     }
 
     private func track(_ dx: CGFloat) {
