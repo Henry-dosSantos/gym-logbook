@@ -1303,7 +1303,9 @@ struct ExerciseDetail: View {
               GoalStore.shared.celebrated[key] != true else { return }
         badgePhase = 0
         GoalStore.shared.markCelebrated(key)
-        GoalStore.shared.recordReached(model.doc, model.settings, now)
+        if model.logProblem == nil, !model.doc.entries.isEmpty {
+            GoalStore.shared.recordReached(model.doc, model.settings, now)
+        }
         Task { @MainActor in
             Haptics.prepare()
             if reduceMotion {

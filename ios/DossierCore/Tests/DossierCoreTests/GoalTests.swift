@@ -165,19 +165,50 @@ final class GoalStaysReachedTests: XCTestCase {
 
     func testNewlyReachedStampsTheDay() {
         let doc = parseDoc("11/30/26\nPush\nBench-300-3/\n\n12/2/26\nPush\nBench-315-3/\n")
-        let reached = newlyReachedGoals(doc, s, ["bench": goal], local(2026, 12, 2, 18))
-        XCTAssertEqual(reached.keys.sorted(), ["bench"])
-        XCTAssertTrue(Calendar.current.isDate(reached["bench"]!, inSameDayAs: local(2026, 12, 2)))
+        let changes = reachedChanges(doc, s, ["bench": goal], local(2026, 12, 2, 18))
+        XCTAssertEqual(changes.keys.sorted(), ["bench"])
+        XCTAssertTrue(Calendar.current.isDate(changes["bench"]!!, inSameDayAs: local(2026, 12, 2)))
         var stamped = goal
         stamped.reachedOn = local(2026, 12, 2)
-        XCTAssertEqual(newlyReachedGoals(doc, s, ["bench": stamped], local(2026, 12, 2, 18)), [:])
+        XCTAssertTrue(reachedChanges(doc, s, ["bench": stamped], local(2026, 12, 2, 18)).isEmpty)
+    }
+
+    func testLaterLighterSessionKeepsItReached() {
+        var stamped = goal
+        stamped.reachedOn = local(2026, 12, 2)
+        let doc = parseDoc("12/2/26\nPush\nBench-315-3/\n\n12/16/26\nPush\nBench-250-5/\n")
+        XCTAssertTrue(reachedChanges(doc, s, ["bench": stamped], today).isEmpty)
+    }
+
+    func testEditingTheWorkoutBelowTheGoalOpensItAgain() {
+        var stamped = goal
+        stamped.reachedOn = local(2026, 12, 2)
+        // The 12/2 workout edited two weeks later: 315 x 3 became 295 x 3.
+        let doc = parseDoc("12/2/26\nPush\nBench-295-3/\n\n12/16/26\nPush\nBench-250-5/\n")
+        let changes = reachedChanges(doc, s, ["bench": stamped], today)
+        XCTAssertEqual(changes.keys.sorted(), ["bench"])
+        XCTAssertNil(changes["bench"]!)
+    }
+
+    func testEditStillAtTheGoalStaysReached() {
+        var stamped = goal
+        stamped.reachedOn = local(2026, 12, 2)
+        let doc = parseDoc("12/2/26\nPush\nBench-315-3/\nSquat-300-5/\n\n12/16/26\nPush\nBench-250-5/\n")
+        XCTAssertTrue(reachedChanges(doc, s, ["bench": stamped], today).isEmpty)
+    }
+
+    func testEditedBelowButALaterSessionReachesItMovesTheDay() {
+        let actual = Goal(weight: 315, reps: 3, date: local(2026, 12, 31), mode: .actual, reachedOn: local(2026, 12, 2))
+        let doc = parseDoc("12/2/26\nPush\nBench-295-3/\n\n12/9/26\nPush\nBench-320-3/\n")
+        let changes = reachedChanges(doc, s, ["bench": actual], today)
+        XCTAssertTrue(Calendar.current.isDate(changes["bench"]!!, inSameDayAs: local(2026, 12, 9)))
     }
 
     func testRealSetGoalStampsTheFirstSessionWithTheSet() {
         let actual = Goal(weight: 315, reps: 3, date: local(2026, 12, 31), mode: .actual)
         let doc = parseDoc("12/2/26\nPush\nBench-315-3/\n\n12/9/26\nPush\nBench-320-3/\n")
-        let reached = newlyReachedGoals(doc, s, ["bench": actual], today)
-        XCTAssertTrue(Calendar.current.isDate(reached["bench"]!, inSameDayAs: local(2026, 12, 2)))
+        let reached = reachedChanges(doc, s, ["bench": actual], today)
+        XCTAssertTrue(Calendar.current.isDate(reached["bench"]!!, inSameDayAs: local(2026, 12, 2)))
     }
 
     func testReachedOnAnEarlierDayIsNotCelebratedAgain() {

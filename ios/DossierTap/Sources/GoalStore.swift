@@ -42,13 +42,17 @@ final class GoalStore: ObservableObject {
         save()
     }
 
-    /// Marks the goals the log now reaches as reached, for good: a later lighter session, or an edit to the
-    /// workout that reached it, never un-reaches a goal. Called after every change to the log.
+    /// Keeps each goal's reached day in step with the log, after every change to it: a goal the log reaches is
+    /// marked reached and stays reached through later lighter sessions; editing the workout that reached it so it
+    /// no longer does opens the goal again (and it can be celebrated again when reached).
     func recordReached(_ doc: Doc, _ settings: Settings, _ now: Date) {
-        guard goals.values.contains(where: { $0.reachedOn == nil }) else { return }
-        let reached = newlyReachedGoals(doc, settings, goals, now)
-        guard !reached.isEmpty else { return }
-        for (key, day) in reached { goals[key]?.reachedOn = day }
+        guard !goals.isEmpty else { return }
+        let changes = reachedChanges(doc, settings, goals, now)
+        guard !changes.isEmpty else { return }
+        for (key, day) in changes {
+            goals[key]?.reachedOn = day
+            if day == nil { celebrated[key] = false }
+        }
         save()
     }
 

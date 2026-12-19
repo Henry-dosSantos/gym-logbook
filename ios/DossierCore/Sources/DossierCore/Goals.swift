@@ -17,8 +17,8 @@ public struct Goal: Codable, Equatable, Sendable {
     /// The target date.
     public var date: Date
     public var mode: GoalMode
-    /// The day the goal was first reached. Once set the goal stays reached: a later lighter session, or an edit to
-    /// the workout that reached it, never takes it back. Nil until reached.
+    /// The day the goal was reached. It stays reached through later lighter sessions; editing the workout that
+    /// reached it so it no longer does opens it again (`reachedChanges`). Nil until reached.
     public var reachedOn: Date?
 
     public init(weight: Double, reps: Int, date: Date, mode: GoalMode = .estimated, reachedOn: Date? = nil) {
@@ -259,13 +259,29 @@ public func firstReached(_ goal: Goal, _ points: [ProgressPoint]) -> Date? {
     }
 }
 
-/// The goals `doc` reaches that are not marked reached yet, with the day each was reached.
-public func newlyReachedGoals(_ doc: Doc, _ settings: Settings, _ goals: [String: Goal], _ now: Date,
-                              calendar: Calendar = .current) -> [String: Date] {
-    var out: [String: Date] = [:]
-    for (key, goal) in goals where goal.reachedOn == nil {
+/// Whether the session that reached a stamped goal still reaches it: a session on `goal.reachedOn`'s day at or
+/// past the target. False once that workout is edited below the goal (or removed).
+public func stillReached(_ goal: Goal, _ points: [ProgressPoint], calendar: Calendar = .current) -> Bool {
+    guard let day = goal.reachedOn else { return false }
+    return points.contains { calendar.isDate($0.date, inSameDayAs: day) && $0.oneRm >= goal.target }
+}
+
+/// What changes in the goals' reached days after a change to the log: a goal the log now reaches gets the day it
+/// was reached; a reached goal whose workout was edited so it no longer reaches it opens again (nil), unless the
+/// log reaches it some other way. A later lighter session never opens a goal: the workout that reached it still does.
+public func reachedChanges(_ doc: Doc, _ settings: Settings, _ goals: [String: Goal], _ now: Date,
+                           calendar: Calendar = .current) -> [String: Date?] {
+    var out: [String: Date?] = [:]
+    for (key, goal) in goals {
         let points = goalPoints(progressPoints(doc, settings, key, now, calendar: calendar), goal)
-        if let day = firstReached(goal, points) { out[key] = day }
+        if goal.reachedOn != nil {
+            guard !stillReached(goal, points, calendar: calendar) else { continue }
+            var open = goal
+            open.reachedOn = nil
+            out[key] = .some(firstReached(open, points))
+        } else if let day = firstReached(goal, points) {
+            out[key] = .some(day)
+        }
     }
     return out
 }
