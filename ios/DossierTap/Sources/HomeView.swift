@@ -1089,7 +1089,7 @@ extension Effort {
     var title: String {
         switch self {
         case .full: return "Normal"
-        case .maintain: return "Steady"
+        case .maintain: return "Maintain"
         case .light: return "Light"
         }
     }

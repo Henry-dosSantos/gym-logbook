@@ -50,6 +50,8 @@ struct ChoiceBar<Value: Hashable>: View {
     /// Each choice's label and value.
     let options: [(String, Value)]
     @Binding var selection: Value
+    /// An icon before each label, or nil for text only.
+    var symbol: ((Value) -> String)? = nil
 
     var body: some View {
         GlassEffectContainer(spacing: 6) {
@@ -60,7 +62,10 @@ struct ChoiceBar<Value: Hashable>: View {
                     Button {
                         withAnimation(Theme.snappy) { selection = value }
                     } label: {
-                        Text(label)
+                        HStack(spacing: 5) {
+                            if let symbol { Image(systemName: symbol(value)).imageScale(.small) }
+                            Text(label)
+                        }
                             .font(.subheadline.weight(.semibold))
                             .fontDesign(.rounded)
                             .foregroundStyle(on ? Theme.onText : Theme.text)

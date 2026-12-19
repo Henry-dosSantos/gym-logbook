@@ -29,7 +29,7 @@ private enum WorkoutCover: Identifiable {
 
     var tall: Bool {
         switch self {
-        case .settings, .options, .picker, .rest: return true
+        case .settings, .picker, .rest: return true
         default: return false
         }
     }
@@ -1662,89 +1662,99 @@ struct DeleteExerciseSheet: View {
     }
 }
 
-/// What the workout title opens. Every row says what it does.
+/// What the workout title opens: a short card in the app's own controls. Effort and place as glass choice bars,
+/// the rest timer as one switch, then Rename, Add workout and Settings as three big glass buttons.
 private struct WorkoutOptionsSheet: View {
     @EnvironmentObject private var model: AppModel
     @Binding var cover: WorkoutCover?
     @Binding var newDay: String
     @Binding var sessionName: String
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// One line on what the picked effort does to the weights.
+    private var effortLine: String {
+        switch model.todayEffort {
+        case .full: return "Your usual weights."
+        case .maintain: return "Same weights, one fewer set."
+        case .light: return "About 85% of the weight, one fewer set."
+        }
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack {
+        VStack(alignment: .leading, spacing: Theme.group) {
+            HStack(spacing: Theme.group) {
                 Text(model.today.day ?? "Workout")
                     .font(.title2.bold())
                     .fontDesign(.rounded)
-                Spacer()
-                Button("Close") { cover = nil }
-                    .font(.body.weight(.semibold))
-                    .frame(minHeight: Theme.tap)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityAddTraits(.isHeader)
+                Button { cover = nil } label: { Image(systemName: "xmark") }
+                    .buttonStyle(GlassCircleStyle())
+                    .accessibilityLabel("Close")
             }
-            Text("Effort")
-                .font(.footnote.weight(.bold))
-                .foregroundStyle(Theme.mid)
-            ForEach(Effort.allCases, id: \.self) { effort in
-                Button {
-                    model.changeEffort(effort)
-                } label: {
-                    HStack {
-                        Text(effort.title).font(.body.weight(.semibold))
-                        Spacer()
-                        if model.todayEffort == effort {
-                            Image(systemName: "checkmark").font(.body.weight(.bold))
-                        }
-                    }
-                    .foregroundStyle(Theme.text)
-                    .frame(maxWidth: .infinity, minHeight: Theme.tap, alignment: .leading)
-                }
-                .buttonStyle(.plain)
-            }
-            Text("Normal uses your usual weights. Steady holds them. Light drops them.")
-                .font(.footnote)
-                .foregroundStyle(Theme.mid)
+
             VStack(alignment: .leading, spacing: 8) {
-                labeled("Where", "Each place keeps its own weights, so a home bar never sets your gym numbers")
-                ChoiceBar(options: Place.allCases.map { ($0.title, $0) },
-                          selection: Binding(get: { model.place }, set: { model.setPlace($0) }))
+                Text("Effort").font(.subheadline.weight(.semibold))
+                ChoiceBar(options: Effort.allCases.map { ($0.title, $0) },
+                          selection: Binding(get: { model.todayEffort },
+                                             set: { new in withAnimation(reduceMotion ? nil : Theme.snappy) { model.changeEffort(new) } }),
+                          symbol: { $0.symbol })
+                Text(effortLine)
+                    .font(.footnote)
+                    .contentTransition(.opacity)
+                    .animation(reduceMotion ? nil : Theme.quick, value: model.todayEffort)
             }
+
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Place").font(.subheadline.weight(.semibold))
+                ChoiceBar(options: Place.allCases.map { ($0.title, $0) },
+                          selection: Binding(get: { model.place },
+                                             set: { new in withAnimation(reduceMotion ? nil : Theme.snappy) { model.setPlace(new) } }),
+                          symbol: { $0.symbol })
+            }
+
             Toggle(isOn: Binding(get: { model.prefs.restTimer }, set: { on in
                 if on { RestNotifications.requestPermission() }
                 model.setRestTimer(on)
             })) {
-                labeled("Rest timer", "Starts when you log a set, and buzzes when it ends")
+                Label("Rest timer", systemImage: "timer")
             }
-            Button {
-                newDay = model.today.day ?? ""
-                cover = .rename
-            } label: { labeled("Rename workout", "The name at the top, such as Push or Legs") }
-            .buttonStyle(.plain)
-            Button {
-                sessionName = ""
-                cover = .session
-            } label: { labeled("Add another workout today", "Keeps this one and starts a separate one") }
-            .buttonStyle(.plain)
-            Button {
-                cover = .settings
-            } label: { labeled("Settings", "Units, import, warm-ups, and the rest length") }
-            .buttonStyle(.plain)
+            .font(.body.weight(.semibold))
+            .toggleStyle(.dossier)
+            .padding(.horizontal, 16)
+            .frame(minHeight: 56)
+            .background(Theme.tile, in: Theme.squircleSmall)
+
+            HStack(spacing: 8) {
+                action("Rename", "pencil") {
+                    newDay = model.today.day ?? ""
+                    cover = .rename
+                }
+                action("Add workout", "plus") {
+                    sessionName = ""
+                    cover = .session
+                }
+                action("Settings", "gearshape") { cover = .settings }
+            }
         }
-        .padding(20)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(Theme.background, in: RoundedRectangle(cornerRadius: 36, style: .continuous))
-        .padding(.horizontal, 8)
-        .padding(.bottom, 8)
+        .padding(.horizontal, 20)
+        .padding(.top, 22)
+        .padding(.bottom, 20)
+        .frame(maxWidth: .infinity)
+        .cardSurface()
     }
 
-    private func labeled(_ title: String, _ subtitle: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title)
-                .foregroundStyle(Theme.text)
-            Text(subtitle)
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+    /// An icon over its name on a big glass squircle.
+    private func action(_ title: String, _ symbol: String, perform: @escaping () -> Void) -> some View {
+        Button(action: perform) {
+            VStack(spacing: 4) {
+                Image(systemName: symbol).font(.body.weight(.semibold))
+                Text(title).font(.footnote.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
+            }
         }
-        .padding(.vertical, 2)
+        .buttonStyle(GlassSquircleStyle(height: 64, radius: Theme.radiusSmall))
     }
 }
 
