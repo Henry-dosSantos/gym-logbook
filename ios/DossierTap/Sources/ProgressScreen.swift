@@ -912,6 +912,16 @@ struct ExerciseDetail: View {
     private func goalLoad(_ goal: Goal) -> Double {
         goal.weight > 0 ? goal.weight : Double(goal.reps)
     }
+
+    /// The session a point on the chart came from, opened in History with this exercise expanded.
+    private func openWorkout(on date: Date) {
+        let workouts = model.historyByDate[DayDate(date)] ?? []
+        guard let workout = workouts.last(where: { $0.exercises.contains { $0.key == key } }) ?? workouts.last else { return }
+        let route = AppRoute.shared
+        // Over a workout the chart is a card: it closes as History slides in.
+        route.progressExercise = nil
+        route.showWorkout(workout, exercise: workout.exercises.first { $0.key == key }?.key)
+    }
     var body: some View {
         Group {
             if scrolls {
@@ -942,7 +952,7 @@ struct ExerciseDetail: View {
                     if !points.isEmpty {
                         TrendExplorer(name: name, units: units, series: displayedSeries, goal: displayedGoal,
                                       first: firstDate ?? points.first?.date, now: now,
-                                      height: chartHeight(available), period: $period)
+                                      height: chartHeight(available), period: $period, open: openWorkout)
                         if screen.wide {
                             HStack(alignment: .top, spacing: Theme.section) {
                                 goalSection(fill: true)
@@ -1250,8 +1260,13 @@ private struct TrendExplorer: View {
     let now: Date
     let height: CGFloat
     @Binding var period: ProgressPeriod
+    /// Opens the workout a point came from.
+    var open: ((Date) -> Void)? = nil
     @State private var position: Double?
     @GestureState private var inspection: Double?
+    /// The point the finger last let go on. It stays shown (and opens its workout on a tap) until Today, or until
+    /// the chart leaves the screen.
+    @State private var pinned: Date?
     @State private var scale: PeriodScale?
 
     private var target: Date? { goal.flatMap { $0.date > now ? $0.date : nil } }
@@ -1269,35 +1284,63 @@ private struct TrendExplorer: View {
         let end = target ?? now
         let duration = max(86400, end.timeIntervalSince(start))
         let visible = series.drop { $0.date < start }
-        let selected = inspection.map { start.addingTimeInterval($0 * duration) }
-        let shown = selected.flatMap { date in
-            visible.min { abs($0.date.timeIntervalSince(date)) < abs($1.date.timeIntervalSince(date)) }
-        } ?? visible.last
+        let nearest: (Double) -> ProgressPoint? = { fraction in
+            let date = start.addingTimeInterval(fraction * duration)
+            return visible.min { abs($0.date.timeIntervalSince(date)) < abs($1.date.timeIntervalSince(date)) }
+        }
+        let held = inspection == nil ? pinned.flatMap { date in visible.last { $0.date == date } } : nil
+        let shown = inspection.flatMap(nearest) ?? held ?? visible.last
         let dateText = wholeLog && position == nil ? fullDate(start) : formatted(start)
         let endText = target.map(formatted) ?? "Today"
         // All, down to the day: "2 years, 3 months, 5 days".
         let span = first.map { spanText(from: $0, to: now) }
         return VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(shown.map { Format.set($0.best, units: units) } ?? "No sets in this period")
-                    .font(Theme.number(40)).monospacedDigit()
-                    .lineLimit(1).minimumScaleFactor(0.46)
-                Text(subtitle(visible, shown: shown, start: dateText))
-                    .font(.headline).lineLimit(1).minimumScaleFactor(0.7)
+            HStack(alignment: .top, spacing: 8) {
+                Button {
+                    if let held { open?(held.date) }
+                } label: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(shown.map { Format.set($0.best, units: units) } ?? "No sets in this period")
+                            .font(Theme.number(40)).monospacedDigit()
+                            .foregroundStyle(held == nil ? Theme.text : Theme.accent)
+                            .lineLimit(1).minimumScaleFactor(0.46)
+                        Text(held.map { fullDate($0.date) } ?? subtitle(visible, shown: shown, start: dateText))
+                            .font(.headline).lineLimit(1).minimumScaleFactor(0.7)
+                            .foregroundStyle(Theme.text)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint(held == nil ? "" : "Opens this workout")
+                .transaction { $0.animation = nil }
+                if held != nil {
+                    Button("Today") { withAnimation(Theme.snappy) { pinned = nil } }
+                        .buttonStyle(GlassCapsuleStyle(height: 36))
+                        .transition(.opacity.combined(with: .scale(scale: 0.8)))
+                }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .transaction { $0.animation = nil }
+            .animation(Theme.snappy, value: held == nil)
             VStack(spacing: 8) {
                 TrendPlot(series: series, end: end, logDuration: log(duration),
-                          goal: target == nil ? nil : goal, inspecting: inspection != nil,
+                          goal: target == nil ? nil : goal, inspecting: inspection != nil || held != nil,
                           selected: shown?.date)
                     .frame(height: height - 28)
                     .overlay {
                         GeometryReader { geo in
+                            let fraction: (CGFloat) -> Double = { x in
+                                Double(max(0, min(1, (x - 10) / max(1, geo.size.width - 20))))
+                            }
                             Color.clear.contentShape(Rectangle())
                                 .gesture(DragGesture(minimumDistance: 0)
-                                    .updating($inspection) { value, fraction, _ in
-                                        fraction = max(0, min(1, (value.location.x - 10) / max(1, geo.size.width - 20)))
+                                    .updating($inspection) { value, state, _ in
+                                        state = fraction(value.location.x)
+                                    }
+                                    .onEnded { value in
+                                        // Lifting the finger leaves the point it was on. The latest one is today's
+                                        // reading anyway, so nothing stays pinned there.
+                                        let point = nearest(fraction(value.location.x))
+                                        pinned = point?.date == visible.last?.date ? nil : point?.date
                                     })
                         }
                     }
@@ -1327,6 +1370,8 @@ private struct TrendExplorer: View {
         }
         .sensoryFeedback(.selection, trigger: inspection == nil ? nil : shown?.date) { _, new in new != nil }
         .onAppear { scale = timeline }
+        // Back on the chart after leaving it: today again.
+        .onDisappear { pinned = nil }
         .onChange(of: first) { _, date in scale = PeriodScale(now: now, first: date) }
         .onChange(of: DayDate(now)) { _, _ in scale = PeriodScale(now: now, first: first) }
     }

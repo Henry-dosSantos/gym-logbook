@@ -367,6 +367,8 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
     /// The bar just gained or lost the Workout item. Selection waits one pass, so the bar has its new item
     /// positions before the selection moves across it.
     private var barChanging = false
+    /// A tab was tapped while a released swipe was still landing: the tap, not the swipe, says where to go.
+    private var tappedWhileLanding = false
 
     func install(_ pages: [(AppTab, UIViewController)]) {
         fixed = pages
@@ -516,8 +518,22 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
     }
 
     func tabBarController(_ controller: UITabBarController, shouldSelect page: UIViewController) -> Bool {
-        guard transition == nil, !settling, transitionCoordinator == nil else { return false }
-        if selectedViewController === page, let tab = self.tab(of: page) {
+        // A finger still holds a page mid-swipe: it wins.
+        guard transition == nil || settling, !barChanging else { return false }
+        let busy = settling || transitionCoordinator != nil
+        // The last change (a released swipe or a tapped tab) is still sliding: land it now, so quick taps in a row
+        // all count, the same way quick swipes do.
+        if busy { runningSlide?.finishNow() }
+        if transition != nil || settling || transitionCoordinator != nil {
+            // Still not landed: take the tap as the route, and the landing slide picks it up.
+            if let tab = self.tab(of: page) {
+                if settling { tappedWhileLanding = true }
+                route.tab = tab
+                show(tab)
+            }
+            return false
+        }
+        if !busy, selectedViewController === page, let tab = self.tab(of: page) {
             NotificationCenter.default.post(name: .repeatTab, object: tab.rawValue)
         }
         return true
@@ -564,6 +580,7 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         let width = max(1, view.bounds.width)
         if pan.state == .began {
             PageGesture.began()
+            tappedWhileLanding = false
             startIndex = selectedIndex
             direction = dx < 0 ? 1 : -1
             // A page still springing back from a pull starts the new drag from rest.
@@ -614,7 +631,8 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
             PageGesture.ended()
             self.transition = nil
             self.settling = false
-            if success && self.route.tab == original { self.route.tab = destination }
+            if success && self.route.tab == original && !self.tappedWhileLanding { self.route.tab = destination }
+            self.tappedWhileLanding = false
             if let pending = self.pendingWorkout { self.setWorkout(pending) }
             self.show(self.route.tab)
         }

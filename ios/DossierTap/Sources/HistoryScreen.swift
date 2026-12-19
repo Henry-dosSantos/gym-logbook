@@ -10,6 +10,12 @@ struct HistoryScreen: View {
     @State private var month = 0
     @State private var selected: DayDate?
     @State private var weekOnly = false
+    /// The month title was tapped: years and months show in place of the days, to jump far back fast.
+    @State private var jumping = false
+    @State private var jumpYear = 0
+    /// The day selected when a drag on the days began, put back if the drag turns out to be a swipe up or down.
+    /// Keyed by where the drag started, so a drag the system cancelled (no end) never leaves a stale one.
+    @State private var scrubOrigin: (start: CGPoint, day: DayDate?)?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var scrollPosition = ScrollPosition(idType: DayDate.self)
     @State private var editing: PastEdit?
@@ -55,11 +61,20 @@ struct HistoryScreen: View {
                     }
                     VStack(spacing: 4) {
                         monthHeader(days)
-                        grid(byDate, today: today)
+                        ZStack(alignment: .top) {
+                            if jumping {
+                                jumpPanel(days)
+                                    .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .top)))
+                            } else {
+                                grid(byDate, today: today)
+                                    .transition(.opacity)
+                            }
+                        }
                     }
                     .padding(.horizontal, 10)
                     .padding(.vertical, 8)
                     .background(Theme.tile, in: Theme.squircle)
+                    .accessibilityAction(named: weekOnly ? "Show month" : "Show week") { setWeek(!weekOnly) }
                     // Stacked, so the old day fades out over the new one instead of pushing it down.
                     ZStack(alignment: .top) {
                         if let selected {
@@ -191,24 +206,31 @@ struct HistoryScreen: View {
                 Image(systemName: "chevron.left").frame(width: Theme.tap, height: Theme.tap)
             }
             .disabled(!canMove(-1, range))
-            .accessibilityLabel(weekOnly ? "Previous week" : "Previous month")
+            .accessibilityLabel(jumping ? "Previous year" : weekOnly ? "Previous week" : "Previous month")
             Spacer()
             Button {
-                withAnimation(Theme.snappy) { weekOnly.toggle() }
+                withAnimation(Theme.snappy) {
+                    jumpYear = year
+                    jumping.toggle()
+                }
             } label: {
                 HStack(spacing: 6) {
-                    Text(monthTitle).font(.headline).fontDesign(.rounded)
-                    Image(systemName: weekOnly ? "chevron.down" : "chevron.up").font(.caption.bold())
+                    Text(jumping ? String(jumpYear) : monthTitle).font(.headline).fontDesign(.rounded)
+                        .monospacedDigit()
+                        .contentTransition(.numericText())
+                    Image(systemName: "chevron.down").font(.caption.bold())
+                        .rotationEffect(.degrees(jumping ? 180 : 0))
                 }
                 .frame(minHeight: Theme.tap)
+                .contentShape(Rectangle())
             }
-            .accessibilityHint(weekOnly ? "Show full month" : "Show selected week")
+            .accessibilityHint(jumping ? "Back to the days" : "Choose a year and month")
             Spacer()
             Button { move(1, range) } label: {
                 Image(systemName: "chevron.right").frame(width: Theme.tap, height: Theme.tap)
             }
             .disabled(!canMove(1, range))
-            .accessibilityLabel(weekOnly ? "Next week" : "Next month")
+            .accessibilityLabel(jumping ? "Next year" : weekOnly ? "Next week" : "Next month")
         }
     }
 
@@ -218,6 +240,7 @@ struct HistoryScreen: View {
     }
 
     private func canMove(_ by: Int, _ range: ClosedRange<Int>) -> Bool {
+        if jumping { return (range.lowerBound / 12...range.upperBound / 12).contains(jumpYear + by) }
         if weekOnly, let next = selected?.adding(days: by * 7) {
             return range.contains(next.year * 12 + next.month - 1)
         }
@@ -225,6 +248,11 @@ struct HistoryScreen: View {
     }
 
     private func move(_ by: Int, _ range: ClosedRange<Int>) {
+        if jumping {
+            guard canMove(by, range) else { return }
+            withAnimation(Theme.snappy) { jumpYear += by }
+            return
+        }
         if weekOnly, let next = selected?.adding(days: by * 7) {
             guard canMove(by, range) else { return }
             withAnimation(Theme.snappy) {
@@ -242,6 +270,104 @@ struct HistoryScreen: View {
             let today = model.todayDate
             selected = year == today.year && month == today.month
                 ? today : DayDate(year: year, month: month, day: 1)
+        }
+    }
+
+    /// Swipe up on the days: just the selected week. Swipe down: the whole month.
+    private func setWeek(_ week: Bool) {
+        guard week != weekOnly else { return }
+        withAnimation(reduceMotion ? nil : Theme.snappy) { weekOnly = week }
+    }
+
+    // MARK: Jump
+
+    /// Years along the top (from the first logged one), months under them. A dot marks a month with workouts.
+    private func jumpPanel(_ days: [WorkoutDay]) -> some View {
+        let range = bounds(days)
+        let years = Array(range.lowerBound / 12...range.upperBound / 12)
+        let logged = Set(days.map { $0.year * 12 + ($0.month - 1) })
+        let loggedYears = Set(days.map(\.year))
+        let names = calendar.shortStandaloneMonthSymbols
+        let now = model.todayDate
+        let columns = Array(repeating: GridItem(.flexible(), spacing: 4), count: 4)
+        return VStack(spacing: 10) {
+            ScrollViewReader { reader in
+                ScrollView(.horizontal) {
+                    HStack(spacing: 6) {
+                        ForEach(years, id: \.self) { y in
+                            let chosen = y == jumpYear
+                            Button {
+                                withAnimation(Theme.snappy) { jumpYear = y }
+                            } label: {
+                                Text(String(y))
+                                    .font(.headline).fontDesign(.rounded).monospacedDigit()
+                                    .foregroundStyle(chosen ? Color.black : loggedYears.contains(y) ? Theme.text : Theme.mid)
+                                    .padding(.horizontal, 14)
+                                    .frame(minHeight: 36)
+                                    .background { if chosen { Capsule().fill(Color.white) } }
+                                    .frame(minHeight: Theme.tap)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .id(y)
+                            .accessibilityAddTraits(chosen ? .isSelected : [])
+                        }
+                    }
+                    .padding(.horizontal, 4)
+                }
+                .scrollIndicators(.hidden)
+                .reservesHorizontalDrag()
+                .onAppear { reader.scrollTo(jumpYear, anchor: .center) }
+                .onChange(of: jumpYear) { _, y in
+                    withAnimation(reduceMotion ? nil : Theme.snappy) { reader.scrollTo(y, anchor: .center) }
+                }
+            }
+            LazyVGrid(columns: columns, spacing: 4) {
+                ForEach(0..<12, id: \.self) { m in
+                    let index = jumpYear * 12 + m
+                    let shown = index == monthIndex
+                    let isNow = jumpYear == now.year && m + 1 == now.month
+                    Button { jump(to: index, days) } label: {
+                        Text(names[m])
+                            .font(.body.weight(logged.contains(index) || isNow ? .bold : .regular))
+                            .fontDesign(.rounded)
+                            .foregroundStyle(logged.contains(index) || isNow ? Theme.text : Theme.mid)
+                            .frame(maxWidth: .infinity, minHeight: Theme.tap)
+                            .overlay(alignment: .bottom) {
+                                if logged.contains(index) {
+                                    Circle().fill(Theme.text).frame(width: 4, height: 4).padding(.bottom, 5)
+                                }
+                            }
+                            .background {
+                                if shown {
+                                    Capsule().strokeBorder(Theme.accent, lineWidth: 2.5).padding(.horizontal, 6)
+                                }
+                            }
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!range.contains(index))
+                    .opacity(range.contains(index) ? 1 : 0.35)
+                    .accessibilityLabel("\(names[m]) \(String(jumpYear))")
+                    .accessibilityAddTraits(shown ? .isSelected : [])
+                }
+            }
+        }
+        .padding(.top, 2)
+        .sensoryFeedback(.selection, trigger: jumpYear)
+    }
+
+    /// Shows that month's days with its first workout selected (today, for this month; else the 1st).
+    private func jump(to index: Int, _ days: [WorkoutDay]) {
+        let y = index / 12
+        let m = index % 12 + 1
+        let today = model.todayDate
+        withAnimation(reduceMotion ? nil : Theme.snappy) {
+            year = y
+            month = m
+            selected = y == today.year && m == today.month ? today
+                : days.first { $0.year == y && $0.month == m }?.date ?? DayDate(year: y, month: m, day: 1)
+            jumping = false
         }
     }
 
@@ -306,12 +432,22 @@ struct HistoryScreen: View {
                 .contentShape(Rectangle())
                 .highPriorityGesture(DragGesture(minimumDistance: 7).onChanged { value in
                     guard stride > 0, rowHeight > 0 else { return }
+                    if scrubOrigin?.start != value.startLocation { scrubOrigin = (value.startLocation, selected) }
+                    // A quick flick up or down is a swipe (week or month), not a scrub across the days.
+                    if isSwipe(value.translation, value.velocity) { return }
                     let x = min(6, max(0, Int((value.location.x + 2) / stride)))
                     let y = max(0, Int(value.location.y / rowHeight))
                     let i = 7 * y + x
                     guard cells.indices.contains(i), let date = cells[i], selected != date else { return }
                     // The details crossfade while the ring glides, instead of snapping on every day crossed.
                     withAnimation(reduceMotion ? nil : Self.scrub) { selected = date }
+                }.onEnded { value in
+                    let origin = scrubOrigin?.start == value.startLocation ? scrubOrigin?.day : nil
+                    scrubOrigin = nil
+                    guard isSwipe(value.predictedEndTranslation, value.velocity) else { return }
+                    // The days the finger crossed on the way do not count.
+                    if let origin, selected != origin { selected = origin }
+                    setWeek(value.predictedEndTranslation.height < 0)
                 })
                 .sensoryFeedback(.selection, trigger: selected)
                 if let selected, let i = cells.firstIndex(of: selected) {
@@ -344,6 +480,12 @@ struct HistoryScreen: View {
                 .transition(.opacity)
             }
         }
+    }
+
+    /// Mostly vertical and fast.
+    private func isSwipe(_ translation: CGSize, _ velocity: CGSize) -> Bool {
+        abs(velocity.height) > 450 && abs(translation.height) > abs(translation.width) * 1.6
+            && abs(velocity.height) > abs(velocity.width) * 1.6
     }
 
     private var todayButton: some View {
