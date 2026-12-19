@@ -4,10 +4,8 @@ import SwiftUI
 /// Before a workout: what the app expects today to be (day, plan, options) and one dominant Start button.
 /// After Finish: today's summary and a way back in.
 struct HomeView: View {
-    let onViewSummary: () -> Void
     @EnvironmentObject private var model: AppModel
     @Environment(\.dynamicTypeSize) private var typeSize
-    @State private var bounce = RecapBounce()
     @ObservedObject private var plans = PlanStore.shared
     @State private var trainAnyway = false
     @State private var overrideKey: String?
@@ -41,7 +39,7 @@ struct HomeView: View {
         content.task { await CloudSync.shared.attach(model) }
     }
 
-    /// Keep the summary within thumb reach. Longer recaps and expanded plans scroll above the tabs.
+    /// After a workout the recap, week strip and actions scroll as one page above the tabs.
     @ViewBuilder
     private var content: some View {
         GeometryReader { geo in
@@ -50,30 +48,13 @@ struct HomeView: View {
             if model.workoutFinished {
                 // A new workout started from here must not bring back this morning's Start screen.
                 let _ = remembered.plan = nil
-                VStack(spacing: 0) {
-                    GeometryReader { room in
-                        ScrollView {
-                            completedWorkout(tight: tight, page: room.size.height)
-                        }
-                        // The footer moves on overscroll. Clip at the page edge so rows
-                        // can follow it into the space it leaves behind.
-                        .scrollClipDisabled()
-                        .scrollBounceBehavior(.always)
-                        .onScrollGeometryChange(for: CGFloat.self) { metrics in
-                            let top = metrics.contentOffset.y + metrics.contentInsets.top
-                            let bottom = max(0, metrics.contentSize.height + metrics.contentInsets.top + metrics.contentInsets.bottom - metrics.containerSize.height)
-                            return max(0, top - bottom) + min(0, top)
-                        } action: { _, distance in bounce.offset = -distance }
-                        .returnToTop(on: .today)
+                GeometryReader { room in
+                    ScrollView {
+                        completedWorkout(tight: tight, page: room.size.height)
                     }
-                    Button("View summary", systemImage: "list.clipboard", action: onViewSummary)
-                        .buttonStyle(PrimaryButtonStyle(height: 68, radius: 30))
-                        .padding(.top, 15)
-                        .padding(.bottom, 10)
-                        .background(Theme.background)
-                        .modifier(RecapOffset(bounce: bounce))
+                    .scrollBounceBehavior(.always)
+                    .returnToTop(on: .today)
                 }
-                .clipped()
                 .frame(maxWidth: 640)
                 .padding(.horizontal, screen.margin)
                 .frame(maxWidth: .infinity)
@@ -823,7 +804,7 @@ struct HomeView: View {
                 weekStrip(model.weekStrip(), tight: tight, today: nil)
             }
             .padding(.top, 8)
-            .padding(.bottom, 2)
+            .padding(.bottom, 12)
             .frame(height: max(page, 1), alignment: .top)
             completedActions
                 .padding(.top, 22)
@@ -1659,15 +1640,3 @@ struct FinishedExercise: Identifiable {
     var id: String { "\(entry)-\(name)" }
 }
 
-// Only the pinned button needs updates during overscroll.
-@Observable private final class RecapBounce {
-    var offset: CGFloat = 0
-}
-
-private struct RecapOffset: ViewModifier {
-    let bounce: RecapBounce
-
-    func body(content: Content) -> some View {
-        content.offset(y: bounce.offset)
-    }
-}
