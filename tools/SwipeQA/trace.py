@@ -1,7 +1,7 @@
 from pathlib import Path
 import datetime
 p=Path('Sources/AppModel.swift')
-s=p.read_text().replace('let text = ((try?', 'let savedText = ((try?')
+s=p.read_text().replace('let text = logFile?.load()', 'let savedText = logFile?.load()')
 log=''.join((datetime.date(2026,12,16)-datetime.timedelta(days=i)).strftime('%m/%d/%y')+'\nPush\nBench Press-180-5/170-6/\nSquat-200-5/\nLeg Press-210-6/\n\n' for i in reversed(range(180)))
 p.write_text(s.replace('var prefs = Prefs()', 'let text = CommandLine.arguments.contains("relaunch") ? savedText : '+repr(log).replace("'",'"')+'\n        var prefs = Prefs()').replace('self.prefs = prefs','prefs.tutorialSeen=true; self.prefs = prefs',1))
 p=Path('Sources/DossierApp.swift')
