@@ -284,9 +284,9 @@ struct HomeView: View {
         }
     }
 
-    private func workoutName(_ title: String, tight: Bool) -> some View {
+    private func workoutName(_ title: String, tight: Bool, size: CGFloat = 57) -> some View {
         Text(title)
-            .font(.system(size: tight ? 48 : 57, weight: .bold, design: .rounded))
+            .font(.system(size: tight ? size * 0.84 : size, weight: .bold, design: .rounded))
             .lineLimit(1)
             .minimumScaleFactor(0.5)
             .accessibilityAddTraits(.isHeader)
@@ -785,13 +785,13 @@ struct HomeView: View {
         return VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 0) {
                 Button { openCompleted() } label: {
-                    workoutName(model.today.day ?? "Workout", tight: tight)
+                    workoutName(model.today.day ?? "Workout", tight: tight, size: 68)
                 }
                 .buttonStyle(.plain)
                 .accessibilityHint("Show this workout in History")
                 trainingNote
                 if let date = previousSessionDate {
-                    Text("Last night · \(date)").font(.subheadline.weight(.semibold))
+                    Text("Last night · \(date)").font(.title3.weight(.semibold))
                 }
                 Spacer(minLength: 14)
                 // The first that fits: everything, then one line (or exercise) fewer at a time.
