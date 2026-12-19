@@ -25,6 +25,8 @@ struct HistoryScreen: View {
     @State private var suggestions: [DayDate: String] = [:]
     @State private var expandedExercise: String?
     @State private var editingWorkout: WorkoutEditTarget?
+    /// The exercise whose rep range is being changed, from its open row.
+    @State private var rangeExercise: RangeTarget?
     /// One calendar day: scale the text within the available column width.
     @ScaledMetric(relativeTo: .body) private var cellSize: CGFloat = 32
 
@@ -134,6 +136,9 @@ struct HistoryScreen: View {
         .planEditor($planTarget)
         .fullScreenCover(item: $editingWorkout) { target in
             WorkoutEditor(target: target).environmentObject(model)
+        }
+        .sheet(item: $rangeExercise) { target in
+            RepRangeSheet(name: target.name, range: model.repRange(target.name)) { model.setRepRange(target.name, $0) }
         }
     }
 
@@ -369,6 +374,11 @@ struct HistoryScreen: View {
                 : days.first { $0.year == y && $0.month == m }?.date ?? DayDate(year: y, month: m, day: 1)
             jumping = false
         }
+    }
+
+    private struct RangeTarget: Identifiable {
+        let name: String
+        var id: String { name }
     }
 
     // MARK: Grid
@@ -648,6 +658,13 @@ struct HistoryScreen: View {
                         editing = PastEdit(entry: workout.entry, name: exercise.name,
                                            index: index, set: exercise.sets[index])
                     }, recordIndex: model.recordIndex(entry: workout.entry, exercise.name))
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+                    let reps = model.repRange(exercise.name)
+                    Button("Rep range \(reps.lowerBound)\u{2013}\(reps.upperBound)") {
+                        rangeExercise = RangeTarget(name: exercise.name)
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .buttonStyle(.glassCapsule)
                     .padding(.bottom, Theme.group)
                     .transition(.opacity.combined(with: .move(edge: .top)))
                 }

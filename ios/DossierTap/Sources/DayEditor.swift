@@ -932,7 +932,7 @@ private struct PlanNumberField: View {
 }
 
 /// Two steppers: the low and the high end of the rep range an exercise is worked in.
-private struct RepRangeSheet: View {
+struct RepRangeSheet: View {
     @Environment(\.dismiss) private var dismiss
     let name: String
     let onSave: (ClosedRange<Int>) -> Void

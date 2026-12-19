@@ -856,6 +856,7 @@ struct ExerciseDetail: View {
     @State private var period: ProgressPeriod
     @State private var showGoal = false
     @State private var showGroup = false
+    @State private var showRange = false
     @ScaledMetric(relativeTo: .largeTitle) private var readoutSize: CGFloat = 60
     /// 0 nothing, 1 ring draws, 2 disc fills and check draws. Nil: settled (already celebrated or not reached).
     @State private var badgePhase: Int?
@@ -935,6 +936,24 @@ struct ExerciseDetail: View {
         .background(Theme.background)
         .navigationTitle(name)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            // The name at the top changes the rep range the exercise is worked in.
+            ToolbarItem(placement: .principal) {
+                let reps = model.repRange(name)
+                Button { showRange = true } label: {
+                    VStack(spacing: 0) {
+                        Text(name).font(.headline).lineLimit(1)
+                        Text("\(reps.lowerBound)\u{2013}\(reps.upperBound) reps").font(.caption).foregroundStyle(Theme.mid)
+                    }
+                    .foregroundStyle(Theme.text)
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Change rep range")
+            }
+        }
+        .sheet(isPresented: $showRange) {
+            RepRangeSheet(name: name, range: model.repRange(name)) { model.setRepRange(name, $0) }
+        }
         .cardCover(isPresented: $showGoal, tall: true) {
             GoalSheet(key: key, name: name, points: points)
                 .environmentObject(model)
