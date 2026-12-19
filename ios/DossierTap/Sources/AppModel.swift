@@ -1868,6 +1868,9 @@ final class AppModel: ObservableObject {
     func refreshAll() {
         refresh()
         refreshCurrentValues(now)
+        // Goals follow the log: reached when a workout reaches them, open again if that workout is edited below.
+        // Never while the log hasn't loaded, which would read as every workout gone.
+        if logProblem == nil, !doc.entries.isEmpty { GoalStore.shared.recordReached(doc, settings, now) }
     }
 
     /// Today, its flags, the day choices and up next.
