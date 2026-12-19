@@ -145,7 +145,9 @@ struct HomeView: View {
             PopOutOption(value: Place.gym, title: "Gym", symbol: Place.gym.symbol),
             PopOutOption(value: Place.apartment, title: "Apartment", symbol: Place.apartment.symbol),
             PopOutOption(value: Place.home, title: "Home", symbol: Place.home.symbol)
-        ], selection: model.place, isOpen: openControl == .place, toggle: { toggle(.place) }) { place in
+        ], selection: model.place, isOpen: openControl == .place, toggle: { toggle(.place) },
+           face: { place in AnyView(SymbolWheel(symbols: Place.allCases.map(\.symbol),
+                                                index: Place.allCases.firstIndex(of: place) ?? 0)) }) { place in
             withAnimation(Theme.spring) {
                 openControl = nil
                 if place != model.place { model.setPlace(place) }
@@ -157,7 +159,8 @@ struct HomeView: View {
     private var effortControl: some View {
         PopOutControl(name: "Effort", options: Effort.allCases.map {
             PopOutOption(value: $0, title: $0.title, symbol: $0.symbol)
-        }, selection: model.effort, isOpen: openControl == .effort, toggle: { toggle(.effort) }) { effort in
+        }, selection: model.effort, isOpen: openControl == .effort, toggle: { toggle(.effort) },
+           face: { AnyView(EffortDial(effort: $0)) }, optionFace: { AnyView(EffortDial(effort: $0, size: 18, line: 1.6)) }) { effort in
             withAnimation(Theme.spring) {
                 openControl = nil
                 if effort != model.effort { model.chooseEffort(effort) }
@@ -1276,6 +1279,11 @@ private struct PopOutControl<Value: Hashable>: View {
     let selection: Value
     let isOpen: Bool
     let toggle: () -> Void
+    /// Draws the current choice on the icon so a change moves (the place rolls, the effort needle turns). Without
+    /// it the symbol is swapped.
+    var face: ((Value) -> AnyView)? = nil
+    /// Draws a choice in the popped-out list, so it matches `face`.
+    var optionFace: ((Value) -> AnyView)? = nil
     let choose: (Value) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -1284,9 +1292,11 @@ private struct PopOutControl<Value: Hashable>: View {
     var body: some View {
         let current = options.first { $0.value == selection } ?? options[0]
         Button(action: toggle) {
-            Image(systemName: current.symbol)
+            Group {
+                if let face { face(current.value) }
+                else { Image(systemName: current.symbol).contentTransition(.symbolEffect(.replace)) }
+            }
                 .font(.body.weight(.semibold))
-                .contentTransition(.symbolEffect(.replace))
                 .foregroundStyle(isOpen ? Theme.onText : Theme.text)
                 .frame(width: Theme.tap, height: Theme.tap)
                 .background(isOpen ? Theme.text : Theme.tile, in: Circle())
@@ -1322,7 +1332,11 @@ private struct PopOutControl<Value: Hashable>: View {
         return Button { choose(option.value) } label: {
             HStack(spacing: 8) {
                 Text(option.title).font(.subheadline.weight(.semibold)).lineLimit(1)
-                Image(systemName: option.symbol).font(.subheadline.weight(.semibold)).frame(width: 24)
+                Group {
+                    if let optionFace { optionFace(option.value) }
+                    else { Image(systemName: option.symbol) }
+                }
+                .font(.subheadline.weight(.semibold)).frame(width: 24)
             }
             .foregroundStyle(selected ? Theme.onText : Theme.text)
             .padding(.leading, 16)
@@ -1613,7 +1627,6 @@ private struct WeekCell: View {
             shape.fill(day.isToday ? Theme.text : Theme.tile)
             if let tint = doneTint { shape.fill(tint.opacity(0.2)) }
         }
-        .overlay { if day.isToday { shape.strokeBorder(Theme.accent, lineWidth: 2) } }
         .contentShape(shape)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(spoken)

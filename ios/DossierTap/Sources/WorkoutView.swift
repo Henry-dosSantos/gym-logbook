@@ -370,9 +370,9 @@ struct WorkoutView: View {
         Button {
             withAnimation(reduceMotion ? nil : Theme.spring) { placeOpen.toggle() }
         } label: {
-            Image(systemName: model.place.symbol)
+            SymbolWheel(symbols: Place.allCases.map(\.symbol), index: Place.allCases.firstIndex(of: model.place) ?? 0,
+                        size: 22)
                 .font(.subheadline.weight(.semibold))
-                .contentTransition(.symbolEffect(.replace))
                 .foregroundStyle(placeOpen ? Theme.onText : Theme.text)
                 .frame(width: 32, height: 32)
                 .background(placeOpen ? Theme.text : Color.clear, in: Circle())
