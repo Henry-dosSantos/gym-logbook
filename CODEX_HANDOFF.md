@@ -304,3 +304,7 @@ Branch `claude/project-thread-981afb` now also contains PR 12 (Progress), PR 13 
 ## Build 13
 
 Adds PR 15 (never save over a log that failed to load), PR 16 (Today plan reps layout, workout names in the week strip, optional week colors) and PR 17 (storage-failure banners, no background audio, iPhone portrait only, CI) on top of build 12. All merged cleanly. Core tests: 430, 407 pass, 23 skipped, 0 failures (Linux).
+
+## Build 14
+
+Adds PR 19 (Progress drag to pin, hold for Combine; History Today inside the calendar), PR 20 (Today pop-out icon controls, in-app workout list, smoother tab motion) and PR 21 (animated opaque cards, logging fixes) on top of build 13. One conflict: PR 20 removed the effort card cover, so PR 21's restyle of it was dropped. Core tests: 433, 410 pass, 23 skipped, 0 failures (Linux).
