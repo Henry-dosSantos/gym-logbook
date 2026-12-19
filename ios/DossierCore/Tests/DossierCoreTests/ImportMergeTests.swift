@@ -78,6 +78,9 @@ final class ImportMergeTests: XCTestCase {
         XCTAssertEqual(doc.entries.count, 3)
         XCTAssertEqual(doc.entries.map(\.dayRaw), ["Power push", "Legs", "Legs"])
         XCTAssertEqual(doc.entries.map(\.dayKey), ["power push", "legs", "legs"])
+        XCTAssertEqual(doc.entries[2].dayLine?.text, "Legs (home)")
+        XCTAssertEqual(tagsOf(doc.entries[2]).place, .home)
+        XCTAssertEqual(tagsOf(doc.entries[0]).place, .gym)
 
         let exercises = doc.lines.filter { $0.kind == .exercise }
         XCTAssertEqual(exercises.map(\.name), ["Bench", "Incline DB", "Tricep pushdowns", "RDLs", "Leg extensions", "RDLs", "Leg curls"])

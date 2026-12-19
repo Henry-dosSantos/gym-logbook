@@ -471,11 +471,11 @@ Leg extensions-max-10/max-9/
 Note: Got 4 hours of sleep. Taking it easy.
 
 3/7/26
-Legs
+Legs (home)
 RDLs-335-5/315-4/
 Leg curls-90-10/90-10/90-10/
 {cardio}{"activity":"walk","place":"indoor","minutes":30,"speed":3.5,"speedUnit":"mph","incline":6}
-Note: At home with my brother.
+Note: With my brother.
 """
 
 /// Instructions for any chatbot. The user pastes a log after this. The app never calls a model itself.
@@ -488,7 +488,7 @@ The most important rule: keep names and notes apart. Workout names and exercise 
 
 Sessions
 - A session starts with a date line: month/day/year, such as 11/21/26. Nothing else goes on it, except #2 for a second workout on the same date (11/21/26 #2) and #3 for a third. The first session that day has no mark.
-- The line right after the date is the workout name and nothing else: the training day in one to three words, such as Push, Pull, Legs, Upper, Heavy pull, Power push, Light legs, Cardio. Words for the kind of training (Heavy, Power, Light) stay in the name. Places (at home, at the gym), people (with a friend), times (at 11 pm), and words like quick, short, again, continued move to the note.
+- The line right after the date is the workout name and nothing else: the training day in one to three words, such as Push, Pull, Legs, Upper, Heavy pull, Power push, Cardio. Words for the kind of training (Heavy, Power) stay in the name. A light or deload day gets the tag (light) after the name: Legs (light). A workout at home gets the tag (home): Push (home). Both together are one group: Push (light, home). Any other place (at the gym, at a friend's), people (with a friend), times (at 11 pm), and words like quick, short, again, continued move to the note.
 - Spell each workout name the same way everywhere (always Legs, never legs or Leg day in other sessions).
 - If that line has no training day in it, only a remark such as "Got 4 hours of sleep", name the session from its exercises, using a name the log already uses for that kind of day. The remark goes to the note.
 - The session note is the last line of the session and starts with Note: followed by every remark about that session, joined with periods, in the person's own words. This includes remarks written on their own lines between exercises. Inside a note write commas instead of - / or :. Leave the Note line out when there are no remarks.
