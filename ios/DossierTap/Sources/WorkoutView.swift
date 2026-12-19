@@ -1229,7 +1229,8 @@ struct ValueTile: View {
             .padding(.top, 4)
 
             GeometryReader { geo in
-                Button(action: tap) {
+                // The lift that ends a hold-and-drag is not a tap: the number is already set, so no keypad.
+                Button { if !DragAdjust.justHeld { tap() } } label: {
                     Text(value)
                         .font(Theme.number(min(numberSize, geo.size.height * 0.8)))
                         .monospacedDigit()
