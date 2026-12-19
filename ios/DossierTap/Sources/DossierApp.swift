@@ -319,8 +319,14 @@ private final class PageDrag: UIPanGestureRecognizer {
         let dx = abs(point.x - origin.x)
         let dy = abs(point.y - origin.y)
         guard max(dx, dy) >= 4 else { return }
-        state = dx > dy * 1.35 ? .began : .failed
+        // Clearly sideways: take it at once. A quick flick often starts on a slant, so anything else gets until
+        // 10 pt (where a scroll view would start anyway) to show which way it is going.
+        if dx > dy * 1.35 { state = .began }
+        else if max(dx, dy) >= 10 { state = dx > dy * PageDrag.slant ? .began : .failed }
     }
+
+    /// How much more sideways than vertical a drag must be to page.
+    static let slant: CGFloat = 1.2
 }
 
 /// Which gesture owns the current touch. A page drag claims it at recognition, so a control under the finger
@@ -356,6 +362,13 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
     private var startIndex = 0
     private var typing = false
     private var settling = false
+    /// The slide in flight, so a new swipe can land it at once instead of waiting for it.
+    private weak var runningSlide: Slide?
+    /// The first or last page while a finger pulls it past the end (it follows with resistance, then springs back).
+    private weak var edgePage: UIView?
+    /// The bar just gained or lost the Workout item. Selection waits one pass, so the bar has its new item
+    /// positions before the selection moves across it.
+    private var barChanging = false
 
     func install(_ pages: [(AppTab, UIViewController)]) {
         fixed = pages
@@ -397,9 +410,13 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         }
         var list = fixed.map(\.1)
         if let workoutPage { list.insert(workoutPage, at: 1) }
-        setViewControllers(list, animated: false)
+        let keeps = selected.map { page in list.contains { $0 === page } } ?? false
+        // The Workout item grows into the bar and shrinks out of it with the system's own item animation while the
+        // page on screen stays. When that page is the one going (Finish), the change is a cut under the summary.
+        let animated = keeps && viewIfLoaded?.window != nil && !UIAccessibility.isReduceMotionEnabled
+        setViewControllers(list, animated: animated)
         assert(pages.map(\.rawValue) == tabOrder(sessionActive: workoutPage != nil))
-        if let selected, list.contains(where: { $0 === selected }) {
+        if let selected, keeps {
             selectedViewController = selected
         } else {
             selectedIndex = 0
@@ -411,10 +428,23 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
                 }
             }
         }
-        if active, viewIfLoaded?.window != nil {
-            // Starting a workout invalidates the log indexes built at launch.
+        if viewIfLoaded?.window != nil {
+            // Give the bar its new item positions now, and move the selection on the next pass. Selecting Workout in
+            // the same pass (Start) sent the selection to where the second item used to be, then back to the new one.
+            tabBar.setNeedsLayout()
+            tabBar.layoutIfNeeded()
+            barChanging = true
             DispatchQueue.main.async { [weak self] in
-                guard let self, self.transition == nil, !self.settling else { return }
+                guard let self else { return }
+                self.barChanging = false
+                self.show(self.route.tab)
+            }
+        }
+        if active, viewIfLoaded?.window != nil {
+            // Starting a workout invalidates the log indexes built at launch. Rebuilt once the slide to Workout has
+            // landed, so laying out the other pages never competes with it.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+                guard let self, self.transition == nil, !self.settling, self.transitionCoordinator == nil else { return }
                 self.prepareContent?()
                 self.preparePages([.history, .progress])
             }
@@ -423,6 +453,8 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        // What shows beside a page pulled past the end.
+        view.backgroundColor = .systemBackground
         let pan = PageDrag(target: self, action: #selector(track(_:)))
         pan.maximumNumberOfTouches = 1
         pan.delegate = self
@@ -468,7 +500,7 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
     }
 
     func show(_ tab: AppTab) {
-        guard transition == nil, !settling else { return }
+        guard transition == nil, !settling, !barChanging else { return }
         // A tapped tab is still sliding in: pick up the route once it lands.
         if let running = transitionCoordinator {
             _ = running.animate(alongsideTransition: nil) { [weak self] _ in
@@ -500,7 +532,9 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
     }
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-        guard !typing, !settling, transition == nil, transitionCoordinator == nil, presentedViewController == nil,
+        // A finger tracking a page (not yet released) keeps it. A page still settling does not turn a new touch
+        // away: `gestureRecognizerShouldBegin` lands it first, so quick flicks in a row all count.
+        guard !typing, transition == nil || settling, presentedViewController == nil,
               touch.view?.isDescendant(of: tabBar) != true else { return false }
         // Ownership is decided here, once, from where the finger first lands.
         return !DragRegion.regions.allObjects.contains {
@@ -513,8 +547,13 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         guard let pan = gestureRecognizer as? PageDrag else { return true }
         guard PageGesture.holds == 0 else { return false }
         let dx = pan.location(in: nil).x - pan.origin.x
-        guard abs(dx) > abs(pan.location(in: nil).y - pan.origin.y) * 1.35 else { return false }
+        guard abs(dx) > abs(pan.location(in: nil).y - pan.origin.y) * PageDrag.slant else { return false }
+        // The last page change is still settling (or a tapped tab is sliding in): land it now and start from there.
+        if settling || (transition == nil && transitionCoordinator != nil) { runningSlide?.finishNow() }
+        guard transition == nil, !settling, !barChanging, transitionCoordinator == nil else { return false }
+        // With no page that way, the page follows the finger a little and springs back.
         return (viewControllers ?? []).indices.contains(selectedIndex + (dx < 0 ? 1 : -1))
+            || !UIAccessibility.isReduceMotionEnabled
     }
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
@@ -529,10 +568,32 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
             PageGesture.began()
             startIndex = selectedIndex
             direction = dx < 0 ? 1 : -1
+            // A page still springing back from a pull starts the new drag from rest.
+            if let page = selectedViewController?.viewIfLoaded, page.transform != .identity {
+                page.layer.removeAllAnimations()
+                page.transform = .identity
+            }
             if (viewControllers ?? []).indices.contains(startIndex + direction) {
                 transition = PageInteraction()
                 selectedIndex = startIndex + direction
+            } else {
+                edgePage = selectedViewController?.viewIfLoaded
             }
+        }
+        if let page = edgePage {
+            if pan.state == .began || pan.state == .changed {
+                // Only away from the end: dragging back past the start holds the page still.
+                let pull = direction < 0 ? max(0, dx) : min(0, dx)
+                page.transform = CGAffineTransform(translationX: CGFloat(edgePull(Double(pull), width: Double(width))), y: 0)
+                return
+            }
+            edgePage = nil
+            PageGesture.ended()
+            UIView.animate(withDuration: 0.5, delay: 0, usingSpringWithDamping: 0.8, initialSpringVelocity: 0,
+                           options: [.allowUserInteraction, .beginFromCurrentState]) {
+                page.transform = .identity
+            }
+            return
         }
         let travel = -CGFloat(direction) * dx
         let progress = max(0, min(1, travel / width))
@@ -571,12 +632,18 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
     func tabBarController(_ tabBarController: UITabBarController,
                           animationControllerForTransitionFrom fromVC: UIViewController,
                           to toVC: UIViewController) -> UIViewControllerAnimatedTransitioning? {
-        if transition != nil { return Slide(direction: CGFloat(direction), interactive: true) }
+        if transition != nil {
+            let slide = Slide(direction: CGFloat(direction), interactive: true)
+            runningSlide = slide
+            return slide
+        }
         // A tapped tab (or a route change) slides in from its side too, so no page change is ever a cut.
         let list = viewControllers ?? []
         guard view.window != nil, let from = list.firstIndex(where: { $0 === fromVC }),
               let to = list.firstIndex(where: { $0 === toVC }), from != to else { return nil }
-        return Slide(direction: to > from ? 1 : -1, interactive: false)
+        let slide = Slide(direction: to > from ? 1 : -1, interactive: false)
+        runningSlide = slide
+        return slide
     }
 
     func tabBarController(_ tabBarController: UITabBarController,
@@ -654,6 +721,14 @@ private final class Slide: NSObject, UIViewControllerAnimatedTransitioning {
 
     func interruptibleAnimator(using context: UIViewControllerContextTransitioning) -> UIViewImplicitlyAnimating {
         propertyAnimator(using: context)
+    }
+
+    /// Lands the slide where it is heading, at once (a new swipe is starting). Does nothing while a finger still
+    /// scrubs it or before it has started.
+    func finishNow() {
+        guard let animator, animator.state == .active, animator.isRunning else { return }
+        animator.stopAnimation(false)
+        animator.finishAnimation(at: .current)
     }
 
     /// One animator per transition: the finger scrubs it, then a spring finishes or reverses it.

@@ -48,6 +48,17 @@ public func pageSettleVelocity(progress: Double, commit: Bool, velocity: Double,
     return min(40, speed / (fraction * width))
 }
 
+/// How far the first or last page follows a finger pulling past the end, in points (same sign as `pull`). It starts
+/// at about half the finger's speed and slows the further it goes, never passing 55% of the width: the rubber band
+/// of a scroll view at its edge.
+public func edgePull(_ pull: Double, width: Double) -> Double {
+    guard width > 0, pull != 0 else { return 0 }
+    let distance = abs(pull)
+    let limit = width * 0.55
+    let moved = (1 - 1 / (distance * 0.55 / limit + 1)) * limit
+    return pull < 0 ? -moved : moved
+}
+
 /// Where a lifted row lands. `mids` are the rows' resting mid-Y values in order, `from` the lifted row's index,
 /// `current` its present destination and `center` the lifted row's mid-Y now. A row must pass a neighbour's
 /// midpoint by 6 pt to move, which gives 12 pt of hysteresis when the finger reverses.

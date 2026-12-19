@@ -354,6 +354,9 @@ final class AppModel: ObservableObject {
     /// Today's session is underway (started and not finished), whichever screen is showing.
     var sessionActive: Bool { today.started && !workoutFinished }
 
+    /// Started with nothing logged yet. Leaving the Workout tab ends a workout like this (`leftWorkoutTab`).
+    var sessionProvisional: Bool { opening?.newSession == true && today.started && !workoutFinished }
+
     /// Today's workout is done (Finish was tapped).
     var workoutFinished: Bool { opening == nil && today.started && prefs.finished == today.date }
 

@@ -103,7 +103,9 @@ card and a glass "Keep going".
 - Sets read as words everywhere: "290 lb for 4 reps", "60 lb each for 10 reps", "Max for 6 reps" (`Format.set`).
 - Finish shows the summary and any new best (estimated 1RM above every earlier session).
 
-**Effort.** Home has a Full / Maintain / Light picker under the day button (remembered for next time):
+**Effort.** Home has two icon-only controls at the top right, place (Gym / Apartment) and effort (Normal / Steady /
+Light). A tap pops the choices out of the icon as mini buttons; there is no menu or sheet. The workout name drops the
+app's own list of workouts. Effort is remembered for next time:
 
 | Mode     | What changes                                                                                      |
 | -------- | ------------------------------------------------------------------------------------------------- |
