@@ -312,3 +312,7 @@ Adds PR 19 (Progress drag to pin, hold for Combine; History Today inside the cal
 ## Build 15
 
 Adds PR 22 (History date jump, pinned graph point, quick tabs, logging-screen swipes), PR 23 (import: failure reps, review fix, Excel) and PR 24 (advanced lifter mode, Home place, rep ranges, name list actions) on top of build 14. Conflicts resolved in Workout.swift (place + failure-rep filter), HistoryScreen (PR 22's tap-to-edit rows), ProgressScreen (both). Core tests: 463, 440 pass, 23 skipped, 0 failures (Linux). Install with tools/install-build.sh on the Mac.
+
+## Build 16
+
+Adds PR 25 on top of build 15: post-workout Home fits on one screen (name, Completed card, week strip end above View summary; Continue / New workout / Log cardio below the fold), with Settings > Finished workout to pick "Sets in a line" (default) or "Set by set". Long recaps end in a "+N more" row. Install with tools/install-build.sh on the Mac.
