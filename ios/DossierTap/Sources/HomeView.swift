@@ -351,8 +351,11 @@ struct HomeView: View {
                 Button { if editable { editPlan(plan, focus: exercise.name) } } label: {
                     layout {
                         Text(properName(exercise.name)).font(.body.weight(.medium))
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
                         Spacer(minLength: 8)
                         PlanTargets(name: exercise.name, sets: exercise.sets)
+                            .layoutPriority(1)
                     }
                     .foregroundStyle(Theme.text)
                     .padding(.vertical, 6)
@@ -942,31 +945,50 @@ private struct PlanTargets: View {
     var body: some View {
         let scale = model.scale(for: name)
         let unit = model.unit(name)
-        VStack(alignment: .trailing, spacing: 4) {
+        VStack(alignment: .trailing, spacing: 6) {
             if sets.isEmpty {
                 Text("No sets yet").font(.subheadline)
             }
             ForEach(Array(runs.prefix(3).enumerated()), id: \.offset) { _, run in
                 let set = scale.set(run.set)
-                HStack(spacing: 6) {
+                HStack(spacing: 8) {
+                    // Each piece keeps its one-line size, so a long name squeezes the name, never the numbers.
                     Text([run.count > 1 ? Format.setCount(run.count) : nil, Format.weight(set, units: unit) ?? "Bodyweight"]
                         .compactMap { $0 }.joined(separator: " · "))
                         .font(.subheadline.weight(.semibold))
-                    Text(set.reps == 1 ? "1 rep" : "\(set.reps) reps")
-                        .font(.footnote.weight(.semibold))
-                        .padding(.horizontal, 8)
-                        .frame(minHeight: 22)
-                        .overlay(Capsule().strokeBorder(Theme.text, style: StrokeStyle(lineWidth: 1, dash: [3, 3])))
+                        .lineLimit(1)
+                        .fixedSize()
+                    RepsTarget(reps: set.reps)
                 }
-                .monospacedDigit()
             }
             if runs.count > 3 {
-                Text("+ \(Format.setCount(runs.dropFirst(3).reduce(0) { $0 + $1.count }))").font(.footnote)
+                Text("+ \(Format.setCount(runs.dropFirst(3).reduce(0) { $0 + $1.count }))")
+                    .font(.footnote).foregroundStyle(Theme.mid).lineLimit(1).fixedSize()
             }
         }
+        .monospacedDigit()
         .fixedSize()
         .accessibilityElement(children: .combine)
         .accessibilityLabel(sets.map { "target " + Format.set(scale.set($0), units: unit) }.joined(separator: ", "))
+    }
+}
+
+/// Target reps in a dashed outline. Every outline is as wide as "00 reps", so they line up in one column down
+/// the card whatever the number.
+private struct RepsTarget: View {
+    let reps: Int
+
+    var body: some View {
+        ZStack {
+            Text("00 reps").hidden()
+            Text(reps == 1 ? "1 rep" : "\(reps) reps")
+        }
+        .font(.footnote.weight(.semibold))
+        .lineLimit(1)
+        .fixedSize()
+        .padding(.horizontal, 9)
+        .padding(.vertical, 3)
+        .overlay(Capsule().strokeBorder(Theme.mid, style: StrokeStyle(lineWidth: 1, dash: [3, 2.5])))
     }
 }
 
