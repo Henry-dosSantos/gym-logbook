@@ -563,10 +563,9 @@ private struct SendReportCard: View {
                 .frame(maxWidth: .infinity, minHeight: Theme.tap)
         }
         .padding(20)
+        .padding(.top, 4)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.background, in: RoundedRectangle(cornerRadius: 36, style: .continuous))
-        .padding(.horizontal, 8)
-        .padding(.bottom, 8)
+        .cardSurface()
     }
 }
 

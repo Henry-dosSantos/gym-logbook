@@ -104,7 +104,6 @@ struct SettingsScreen: View {
                 Label(name, systemImage: icon).font(.body.weight(.medium))
                 Spacer(minLength: 0)
                 if let value { Text(value).font(.subheadline).foregroundStyle(Theme.mid) }
-                Image(systemName: "chevron.right").font(.footnote.weight(.semibold))
             }
             .frame(minHeight: Theme.tap)
             .contentShape(Rectangle())

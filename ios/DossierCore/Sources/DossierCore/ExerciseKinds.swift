@@ -100,6 +100,16 @@ public func equipment(_ name: String) -> Equipment? {
     return nil
 }
 
+/// "Max" (the whole stack) only makes sense where there is a stack: machines and cables. Barbell, dumbbell and
+/// bodyweight exercises never offer it. A name that does not say what it is done with still does, since it may
+/// be a machine ("Shoulder press").
+public func offersMax(_ name: String) -> Bool {
+    switch equipment(name) {
+    case .machine, .cable, nil: return true
+    case .barbell, .dumbbell, .bodyweight: return false
+    }
+}
+
 // MARK: - Grouping
 
 /// Makes `others` the same exercise as `primary`: one alias group, the primary first, so its key is the one the

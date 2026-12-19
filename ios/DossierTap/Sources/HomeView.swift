@@ -509,6 +509,7 @@ struct HomeView: View {
         .padding(screen.margin)
         .frame(maxWidth: 640)
         .presentationDetents([.large])
+        .presentationBackground(Theme.background)
     }
 
     private func weekStrip(_ days: [WeekDay], tight: Bool, today: String?) -> some View {
@@ -618,7 +619,6 @@ struct HomeView: View {
                         Text("\(countText(model.today.exercises.count))")
                             .font(.subheadline.weight(.medium)).foregroundStyle(Theme.mid)
                     }
-                    Image(systemName: "chevron.right").font(.subheadline.bold())
                 }
                 .contentShape(Rectangle())
                 .frame(minHeight: Theme.tap)

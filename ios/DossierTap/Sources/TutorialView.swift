@@ -221,11 +221,8 @@ private struct TutorialMockView: View {
                 .frame(maxWidth: .infinity)
         case .set, .adjust:
             Text("Bench Press").font(.headline)
-            HStack {
-                Text("Last time 185 × 6").font(.caption.weight(.semibold))
-                Text("Next: 185 × 7").font(.caption.weight(.semibold))
-            }
-            .foregroundStyle(Theme.mid)
+            Text("Set 1 · to beat 185 × 6").font(.caption.weight(.semibold))
+                .foregroundStyle(Theme.mid)
             HStack(spacing: 8) {
                 numberTile("190", unit: "Total", ring: mock == .adjust, buttons: mock == .adjust)
                 numberTile("6", unit: "REPS", ring: false, buttons: mock == .adjust)

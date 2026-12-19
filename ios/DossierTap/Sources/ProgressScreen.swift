@@ -609,6 +609,7 @@ private struct ProgressOrganizer: View {
                 }
             }
         }
+        .presentationBackground(Theme.background)
     }
 
     private var pins: some View {
@@ -843,6 +844,8 @@ struct ExerciseDetail: View {
     let firstDate: Date?
     /// False on the card over a workout, where the Combine link is not offered.
     var showsCombine = true
+    /// False lays everything out at its own height with no scroll view, for a card that is as tall as its contents.
+    var scrolls = true
 
     @EnvironmentObject private var model: AppModel
     @ObservedObject private var goals = GoalStore.shared
@@ -858,7 +861,7 @@ struct ExerciseDetail: View {
     @State private var badgePhase: Int?
 
     init(key: String, name: String, points: [ProgressPoint], recent: [RecentSession], reps: [RepsPoint] = [],
-         firstDate: Date?, showsCombine: Bool = true) {
+         firstDate: Date?, showsCombine: Bool = true, scrolls: Bool = true) {
         self.key = key
         self.name = name
         self.points = points
@@ -866,6 +869,7 @@ struct ExerciseDetail: View {
         self.reps = reps
         self.firstDate = firstDate
         self.showsCombine = showsCombine
+        self.scrolls = scrolls
         let now = Date()
         let start = periodStart(.threeMonths, now: now, first: firstDate)
         let offered = availablePeriods(now: now, first: firstDate ?? points.first?.date).contains(.threeMonths)
@@ -909,13 +913,36 @@ struct ExerciseDetail: View {
         goal.weight > 0 ? goal.weight : Double(goal.reps)
     }
     var body: some View {
-        GeometryReader { geo in
-            ScrollView {
+        Group {
+            if scrolls {
+                GeometryReader { geo in
+                    ScrollView { sections(available: geo.size.height) }
+                }
+            } else {
+                sections(available: 0)
+            }
+        }
+        .background(Theme.background)
+        .navigationTitle(name)
+        .navigationBarTitleDisplayMode(.inline)
+        .cardCover(isPresented: $showGoal, tall: true) {
+            GoalSheet(key: key, name: name, points: points)
+                .environmentObject(model)
+        }
+        .cardCover(isPresented: $showGroup, tall: true) {
+            GroupSheet(name: name)
+                .environmentObject(model)
+        }
+        .sensoryFeedback(.impact(weight: .medium), trigger: period)
+        .onAppear(perform: startCelebration)
+    }
+
+    private func sections(available: CGFloat) -> some View {
                 VStack(alignment: .leading, spacing: Theme.section) {
                     if !points.isEmpty {
                         TrendExplorer(name: name, units: units, series: displayedSeries, goal: displayedGoal,
                                       first: firstDate ?? points.first?.date, now: now,
-                                      height: chartHeight(geo.size.height), period: $period)
+                                      height: chartHeight(available), period: $period)
                         if screen.wide {
                             HStack(alignment: .top, spacing: Theme.section) {
                                 goalSection(fill: true)
@@ -947,21 +974,6 @@ struct ExerciseDetail: View {
                 }
                 .padding(.horizontal, screen.margin)
                 .padding(.bottom, screen.margin)
-            }
-        }
-        .background(Theme.background)
-        .navigationTitle(name)
-        .navigationBarTitleDisplayMode(.inline)
-        .cardCover(isPresented: $showGoal, tall: true) {
-            GoalSheet(key: key, name: name, points: points)
-                .environmentObject(model)
-        }
-        .cardCover(isPresented: $showGroup, tall: true) {
-            GroupSheet(name: name)
-                .environmentObject(model)
-        }
-        .sensoryFeedback(.impact(weight: .medium), trigger: period)
-        .onAppear(perform: startCelebration)
     }
 
     // MARK: Bodyweight

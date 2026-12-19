@@ -387,10 +387,9 @@ private struct TypeValueCard: View {
                 .frame(maxWidth: .infinity, minHeight: Theme.tap)
         }
         .padding(20)
+        .padding(.top, 4)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.background, in: RoundedRectangle(cornerRadius: 36, style: .continuous))
-        .padding(.horizontal, 8)
-        .padding(.bottom, 8)
+        .cardSurface()
     }
 }
 
@@ -436,8 +435,6 @@ struct CardioCard: View {
                             HStack {
                                 Text(name).font(.body.weight(.semibold))
                                 Spacer()
-                                Image(systemName: "chevron.right").font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(Theme.mid)
                             }
                             .foregroundStyle(Theme.text)
                             .padding(.horizontal, 16)

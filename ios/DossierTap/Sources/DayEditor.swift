@@ -251,7 +251,8 @@ struct DayEditor: View {
             .onChange(of: picking) { _, open in if !open { cardioPick = nil } }
             .cardCover(item: $editingSet) { edit in
                 SetEditSheet(index: edit.index, original: model.scale(for: edit.name).set(edit.set),
-                             allowsBodyweight: bodyweightPossible(model.doc, model.settings, edit.name), displayUnit: model.unit(edit.name)) { set in
+                             allowsBodyweight: bodyweightPossible(model.doc, model.settings, edit.name), displayUnit: model.unit(edit.name),
+                             allowsMax: offersMax(edit.name)) { set in
                     update(edit, model.scale(for: edit.name).edit(set, original: edit.set))
                 }
                 .environmentObject(model)
@@ -532,7 +533,9 @@ struct DayEditor: View {
             .frame(maxHeight: 320)
             Button("Cancel") { choosingDay = false }.buttonStyle(.glassCapsule)
         }
-        .padding(20).background(Theme.background, in: Theme.squircle)
+        .padding(20)
+        .padding(.top, 4)
+        .cardSurface()
     }
 
     private func commitName() {

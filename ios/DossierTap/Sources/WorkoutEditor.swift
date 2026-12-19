@@ -96,7 +96,7 @@ struct WorkoutEditor: View {
             .cardCover(item: $editing) { edit in
                 SetEditSheet(index: edit.index, original: model.scale(for: edit.name).set(edit.set),
                              allowsBodyweight: bodyweightPossible(model.doc, model.settings, edit.name),
-                             displayUnit: model.unit(edit.name)) { set in
+                             displayUnit: model.unit(edit.name), allowsMax: offersMax(edit.name)) { set in
                     withAnimation(animation) {
                         model.editSet(entry: target.entry, edit.name, at: edit.index,
                                       to: model.scale(for: edit.name).edit(set, original: edit.set))
