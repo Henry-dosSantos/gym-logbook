@@ -46,6 +46,8 @@ struct WorkoutView: View {
     @State private var cover: WorkoutCover?
     /// The place choices dropped down under the top bar from the icon beside the workout name.
     @State private var placeOpen = false
+    /// Scrolled down past the logging area: the top bar's items morph small and glide to the left.
+    @State private var barCompact = false
     @State private var newDay = ""
     @State private var sessionName = ""
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -90,6 +92,10 @@ struct WorkoutView: View {
             }
         }
         .overlay(alignment: .top) { placeDrop }
+        // iPhone: the app's own top bar, so its items can morph and glide as the screen scrolls (see `morphBar`).
+        // No band or blur behind it: only the glass items float over the content.
+        .safeAreaInset(edge: .top, spacing: 0) { if usesMorphBar { morphBar } }
+        .toolbarVisibility(usesMorphBar ? .hidden : .automatic, for: .navigationBar)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
@@ -195,6 +201,13 @@ struct WorkoutView: View {
             .padding(.bottom, Theme.group)
         }
         .scrollPosition($scrollPosition)
+        // No dark fade at the top edge: the bar's glass items float over the content on their own.
+        .scrollEdgeEffectHidden(true, for: .top)
+        // Past the logging area, the top bar goes compact; back at the top it returns.
+        .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 64 } action: { _, down in
+            guard down != barCompact else { return }
+            withAnimation(reduceMotion ? nil : .spring(duration: 0.5, bounce: 0.2)) { barCompact = down }
+        }
         .onChange(of: model.current) { _, _ in
             withAnimation(reduceMotion ? nil : Theme.snappy) { scrollPosition.scrollTo(edge: .top) }
         }
@@ -527,6 +540,109 @@ struct WorkoutView: View {
         let first = model.today.setCount == 0
         withAnimation(Theme.spring) { model.logDraft() }
         if first, model.prefs.restTimer { RestNotifications.requestPermission() }
+    }
+
+    /// The one-column iPhone screen draws its own bar; iPad and two columns keep the system toolbar.
+    private var usesMorphBar: Bool { AppRoute.usesWorkoutTab && !screen.columns }
+
+    /// The top bar: rest timer (or today's date), the workout name with its place, Note and Finish, each in its
+    /// own glass. Scrolled down, in one motion the timer drops its time (the date shrinks to the day), the name
+    /// takes its own glass border, and everything glides to the left. Back at the top it all morphs back.
+    private var morphBar: some View {
+        GlassEffectContainer(spacing: 8) {
+            HStack(spacing: 8) {
+                barLeading
+                if !barCompact { Spacer(minLength: 8) }
+                barTitle
+                if !barCompact { Spacer(minLength: 8) }
+                Button { cover = .note } label: {
+                    Image(systemName: model.note == nil ? "square.and.pencil" : "pencil.line")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(Theme.text)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .glassEffect(.regular.interactive(), in: Circle())
+                .accessibilityLabel(model.note == nil ? "Add note" : "Edit note")
+                Button {
+                    if finishNeedsConfirm { cover = .finish } else { finish() }
+                } label: {
+                    Image(systemName: "flag.checkered")
+                        .font(.body.weight(.bold))
+                        .foregroundStyle(Theme.onText)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .glassEffect(.regular.tint(Theme.text).interactive(), in: Circle())
+                .accessibilityLabel("Finish workout")
+                if barCompact { Spacer(minLength: 0) }
+            }
+        }
+        .padding(.horizontal, screen.margin)
+        .padding(.vertical, 6)
+    }
+
+    /// Rest running: the ring and the time left; compact, the ring alone. Otherwise today's date; compact, the day.
+    @ViewBuilder private var barLeading: some View {
+        if model.prefs.restTimer, model.restEnds != nil {
+            Button { cover = .rest } label: {
+                HStack(spacing: 8) {
+                    RestRing(size: 16, lineWidth: 2.5, track: Theme.text.opacity(0.3))
+                    if !barCompact {
+                        Text(RestFormat.clock(model.restRemaining))
+                            .font(.subheadline.weight(.semibold))
+                            .fontDesign(.rounded)
+                            .monospacedDigit()
+                            .contentTransition(.numericText(countsDown: true))
+                            .fixedSize()
+                            .transition(.opacity.combined(with: .scale(scale: 0.5, anchor: .leading)))
+                    }
+                }
+                .foregroundStyle(Theme.text)
+                .padding(.horizontal, barCompact ? 14 : 16)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .glassEffect(.regular.interactive(), in: Capsule())
+            .accessibilityLabel("Rest timer")
+            .accessibilityValue("\(RestFormat.spoken(model.restRemaining)) left")
+            .accessibilityHint("Opens the timer")
+        } else {
+            let date = model.todayDate.date()
+            Text(barCompact ? date.formatted(.dateTime.day())
+                            : date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Theme.text)
+                .contentTransition(.interpolate)
+                .lineLimit(1)
+                .fixedSize()
+                .padding(.horizontal, barCompact ? 8 : 14)
+                .frame(minWidth: 44, minHeight: 44)
+                .glassEffect(.regular, in: Capsule())
+                .accessibilityLabel(date.formatted(date: .complete, time: .omitted))
+        }
+    }
+
+    /// The workout name and its place icon; compact, the two get a glass border of their own.
+    private var barTitle: some View {
+        HStack(spacing: 6) {
+            Button { cover = .options } label: {
+                Text(titleText)
+                    .font(.headline)
+                    .foregroundStyle(Theme.text)
+                    .lineLimit(1)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Workout options")
+            .accessibilityHint("Opens the list of changes for this workout")
+            placeMenu
+        }
+        .padding(.leading, barCompact ? 14 : 0)
+        .frame(minHeight: 44)
+        .glassEffect(barCompact ? .regular.interactive() : .identity, in: Capsule())
     }
 
     /// A small ring and the seconds left; tap for the big timer. The toolbar gives it its glass.

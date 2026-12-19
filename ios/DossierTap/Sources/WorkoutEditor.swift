@@ -22,6 +22,10 @@ struct WorkoutEditor: View {
     @State private var editing: LoggedSet?
     /// The delete waiting for its second tap: "ex-<key>", "bout-<n>" or "workout".
     @State private var armed: String?
+    /// The name is being changed: a field in its place, with the other workout names one tap away.
+    @State private var renaming = false
+    @State private var nameDraft = ""
+    @FocusState private var nameFocused: Bool
 
     private struct LoggedSet: Identifiable {
         let name: String
@@ -113,10 +117,59 @@ struct WorkoutEditor: View {
             Text(target.date.date().formatted(.dateTime.weekday(.wide).month(.abbreviated).day()))
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(Theme.mid)
-            Text(workout?.dayName ?? "Workout")
-                .font(.largeTitle.bold()).fontDesign(.rounded)
+            if renaming {
+                TextField("Workout name", text: $nameDraft)
+                    .font(.largeTitle.bold()).fontDesign(.rounded)
+                    .focused($nameFocused)
+                    .submitLabel(.done)
+                    .onSubmit { commitName(nameDraft) }
+                let others = model.choices.map(\.name).filter { normalizeDay($0).key != normalizeDay(nameDraft).key }
+                if !others.isEmpty {
+                    ScrollView(.horizontal) {
+                        HStack(spacing: 8) {
+                            ForEach(others, id: \.self) { name in
+                                Button(name) { commitName(name) }
+                                    .buttonStyle(.glassCapsule)
+                            }
+                        }
+                    }
+                    .scrollIndicators(.hidden)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+                }
+            } else {
+                // Tap the name to change just this workout's name.
+                Button {
+                    nameDraft = workout?.dayName ?? ""
+                    withAnimation(reduceMotion ? nil : Theme.snappy) { renaming = true }
+                    nameFocused = true
+                } label: {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(workout?.dayName ?? "Workout")
+                            .font(.largeTitle.bold()).fontDesign(.rounded)
+                            .multilineTextAlignment(.leading)
+                        Image(systemName: "pencil").font(.title3.weight(.semibold))
+                    }
+                    .foregroundStyle(Theme.text)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(workout?.dayName == nil)
                 .accessibilityAddTraits(.isHeader)
+                .accessibilityHint("Changes the name of this workout only")
+            }
         }
+        // Closed with the field still open: keep what was typed.
+        .onDisappear { if renaming { commitName(nameDraft) } }
+    }
+
+    /// Writes the new name on this workout only, and puts the field away.
+    private func commitName(_ name: String) {
+        guard renaming else { return }
+        withAnimation(reduceMotion ? nil : Theme.snappy) {
+            renaming = false
+            model.renameWorkout(entry: target.entry, to: name)
+        }
+        nameFocused = false
     }
 
     private func exerciseCard(_ exercise: TodayExercise) -> some View {

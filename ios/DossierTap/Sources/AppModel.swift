@@ -948,6 +948,16 @@ final class AppModel: ObservableObject {
         refresh()
     }
 
+    /// Renames one logged workout (History's Edit workout); other workouts with that name keep it.
+    func renameWorkout(entry: Int, to new: String) {
+        let name = new.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        let next = DossierCore.renameWorkout(text, entry: entry, to: name)
+        guard next != text else { return }
+        apply(next)
+        refresh()
+    }
+
     /// Merges `old` into `into`: every workout called `old` is called `into` from now on. Returns the record, for
     /// Undo; it is also kept in prefs for Unmerge later.
     @discardableResult
