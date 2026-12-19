@@ -4,21 +4,21 @@ A draft for App Store Connect, written for the tap-to-log app in this folder. `i
 for the earlier typed-text app and does not describe this one. Lengths are checked against Apple's limits.
 
 Decided (Henry, 2026-12-18): 1.0 is iPhone-only and portrait-only, iCloud sync is off, and the spoken rest cue
-plays only while the app is open. **Not decided yet:** the store name and the price. The screenshots below have
+plays only while the app is open. **Not decided yet:** the price. The name is proposed, not confirmed. The screenshots below have
 not been taken.
 
 ## App information
 
 | Field | Value | Limit |
 | --- | --- | --- |
-| Name | TBD. "Dossier" if free on the store; fallbacks: "Dossier: Gym Log", "Dossier Tap" | 30 |
-| Subtitle | Gym log, nothing extra | 30 (22 used) |
+| Name | **Dossier: Gym Log** (proposed 2026-12-19; 16 used). Henry saw no listing with this name, but App Store Connect confirms it only when the app record is created. Fallbacks: "Dossier Gym Log", "Dossier: Lift Log", "Dossier Tap" | 30 |
+| Subtitle | Fast lifting tracker | 30 (20 used; "gym" and "log" are already in the name) |
 | Bundle ID | `com.henrydossantos.dossier.tap` (confirm before the first upload; it cannot change after) | |
 | SKU | dossier-tap-1 | any, private |
 | Primary category | Health & Fitness | |
 | Content rights | Contains no third-party content | |
 | Age rating | Lowest tier: no web access, no shared user content, no health or medical advice | |
-| Price | TBD | |
+| Price | TBD: 2.99 or 4.99 USD one-time, no subscription, no ads. Needs the Paid Apps Agreement | |
 
 ## URLs
 
@@ -81,9 +81,9 @@ No account. No analytics. No network. Your log stays on your iPhone.
 
 ## Keywords (100)
 
-workout,lifting,strength,weightlifting,training,tracker,sets,reps,1rm,progressive,overload,rest
+workout,strength,weightlifting,training,sets,reps,1rm,progressive,overload,rest,timer,barbell,pr
 
-(95 characters. "gym" and "log" are in the subtitle, which Apple indexes separately.)
+(96 characters. "gym", "log", "lifting" and "tracker" are in the name and subtitle, which Apple indexes separately.)
 
 ## What's New
 
