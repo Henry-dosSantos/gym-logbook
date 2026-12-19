@@ -141,6 +141,15 @@ final class XlsxTests: XCTestCase {
         XCTAssertNil(inflate([0xFF, 0xFF, 0xFF]))
     }
 
+    /// A file that decompresses past the limit is unreadable, and a huge claimed size never sizes the buffer.
+    func testInflateStopsAtLimit() throws {
+        let data = [UInt8](try XCTUnwrap(Data(base64Encoded: Self.bigDeflate)))
+        let full = try XCTUnwrap(inflate(data))
+        XCTAssertNil(inflate(data, limit: full.count - 1))
+        XCTAssertEqual(inflate(data, limit: full.count), full)
+        XCTAssertEqual(inflate(data, expected: Int(UInt32.max)), full)
+    }
+
     func testLogTypedIntoCells() throws {
         let data = try XCTUnwrap(Data(base64Encoded: Self.logBook))
         XCTAssertTrue(looksLikeZip(data))
