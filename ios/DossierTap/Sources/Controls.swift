@@ -1,3 +1,4 @@
+import DossierCore
 import SwiftUI
 
 // The app's own controls, used instead of the stock switch, segmented picker and stepper so every screen looks like
@@ -52,6 +53,8 @@ struct ChoiceBar<Value: Hashable>: View {
     @Binding var selection: Value
     /// An icon before each label, or nil for text only.
     var symbol: ((Value) -> String)? = nil
+    /// The one selected pill, which slides from choice to choice instead of fading out of one and into the next.
+    @Namespace private var pill
 
     var body: some View {
         GlassEffectContainer(spacing: 6) {
@@ -73,7 +76,13 @@ struct ChoiceBar<Value: Hashable>: View {
                             .minimumScaleFactor(0.8)
                             .frame(maxWidth: .infinity, minHeight: 40)
                             .contentShape(Capsule())
-                            .glassEffect(.choice(selected: on), in: Capsule())
+                            .background {
+                                if on {
+                                    Capsule().fill(Theme.text)
+                                        .matchedGeometryEffect(id: "selected", in: pill)
+                                }
+                            }
+                            .glassEffect(.choice(selected: false), in: Capsule())
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(on ? .isSelected : [])
@@ -81,6 +90,69 @@ struct ChoiceBar<Value: Hashable>: View {
             }
         }
         .sensoryFeedback(.selection, trigger: selection)
+    }
+}
+
+// MARK: - Moving icons
+
+/// An icon that changes by rolling, like a wheel: every choice sits in a column and the column slides to the
+/// current one, so going from the first to the last passes the middle. Used for the place (Gym, Apartment, Home).
+struct SymbolWheel: View {
+    let symbols: [String]
+    let index: Int
+    /// The side of the square window the icons roll through.
+    var size: CGFloat = 26
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(symbols, id: \.self) { symbol in
+                Image(systemName: symbol).frame(width: size, height: size)
+            }
+        }
+        .frame(width: size, height: size, alignment: .top)
+        .offset(y: -CGFloat(index) * size)
+        .clipped()
+        .animation(reduceMotion ? nil : Theme.spring, value: index)
+        .accessibilityHidden(true)
+    }
+}
+
+/// The effort gauge, drawn so its needle turns to the new effort instead of one gauge icon fading into another.
+/// Needle positions match the gauge symbols it replaces: Light a third, Maintain half, Normal full.
+struct EffortDial: View {
+    let effort: Effort
+    var size: CGFloat = 22
+    var line: CGFloat = 1.9
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// Straight up is half; a quarter turn either way is empty or full.
+    private var angle: Double {
+        switch effort {
+        case .light: return -30
+        case .maintain: return 0
+        case .full: return 90
+        }
+    }
+
+    var body: some View {
+        ZStack {
+            Circle().strokeBorder(lineWidth: line)
+            ForEach(0..<5, id: \.self) { i in
+                Circle()
+                    .frame(width: line * 1.15, height: line * 1.15)
+                    .offset(y: -size * 0.3)
+                    .rotationEffect(.degrees(-90 + Double(i) * 45))
+            }
+            Capsule()
+                .frame(width: line * 1.25, height: size * 0.36)
+                .offset(y: -size * 0.15)
+                .rotationEffect(.degrees(angle))
+            Circle().frame(width: line * 2.6, height: line * 2.6)
+        }
+        .frame(width: size, height: size)
+        .animation(reduceMotion ? nil : Theme.spring, value: effort)
+        .accessibilityHidden(true)
     }
 }
 

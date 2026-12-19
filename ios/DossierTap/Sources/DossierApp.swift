@@ -372,6 +372,9 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
     private var tappedWhileLanding = false
     /// The current touch landed on a row that keeps leftward drags (`reservesLeftwardDrag`).
     private var leftReserved = false
+    /// A tapped tab's slide. It plays outside UIKit's tab transition: UIKit ignores every touch until a
+    /// non-interactive transition completes, so taps made during the old 0.3 s slide never reached the bar.
+    private var tapSlide: UIViewPropertyAnimator?
 
     func install(_ pages: [(AppTab, UIViewController)]) {
         fixed = pages
@@ -395,11 +398,9 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         // Nor under a tapped tab's slide: apply it once the slide lands.
         if let running = transitionCoordinator {
             pendingWorkout = active
-            _ = running.animate(alongsideTransition: nil) { [weak self] _ in
-                DispatchQueue.main.async {
-                    guard let self, let pending = self.pendingWorkout else { return }
-                    self.setWorkout(pending)
-                }
+            afterLanding(running) { [weak self] in
+                guard let self, let pending = self.pendingWorkout else { return }
+                self.setWorkout(pending)
             }
             return
         }
@@ -488,7 +489,7 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             // Never lay out a hidden page under a slide or drag in progress; try again next turn.
-            if self.transition != nil || self.settling || self.transitionCoordinator != nil {
+            if self.transition != nil || self.settling || self.transitionCoordinator != nil || self.tapSlide != nil {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { self.prepareInTurns(targets, content: content) }
                 return
             }
@@ -529,26 +530,84 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         guard transition == nil, !settling, !barChanging else { return }
         // A tapped tab is still sliding in: pick up the route once it lands.
         if let running = transitionCoordinator {
-            _ = running.animate(alongsideTransition: nil) { [weak self] _ in
+            afterLanding(running) { [weak self] in
                 guard let self else { return }
-                DispatchQueue.main.async { self.show(self.route.tab) }
+                self.show(self.route.tab)
             }
             return
         }
         // Workout asked for before its tab exists (or after it is gone) falls back to Today.
         let target = self.page(for: tab) ?? self.page(for: .today)
-        // Every switch slides through `Slide` (see the animation controller), so no snapshot pass is needed here.
-        if let target, selectedViewController !== target { selectedViewController = target }
+        if let target, selectedViewController !== target { slide(to: target) }
         // The bar stays visible while logging; it hides only for the keyboard.
         if isTabBarHidden != typing { setTabBarHidden(typing, animated: false) }
+    }
+
+    /// Runs `then` on the turn after the slide in flight lands. Quick taps used to be lost here: a tap during a
+    /// slide lands it at once (`Slide.finishNow`), which runs the coordinator's completions on the spot, but UIKit
+    /// still reports the coordinator until the end of the turn. A completion added to it then is refused (or never
+    /// called), so the tapped tab was never shown. Now a refused one runs next turn, and a late check covers the
+    /// rest. `then` must be safe to run twice; `show` and `setWorkout` are.
+    private func afterLanding(_ running: UIViewControllerTransitionCoordinator, then: @escaping () -> Void) {
+        let queued = running.animate(alongsideTransition: nil) { _ in DispatchQueue.main.async(execute: then) }
+        if !queued {
+            DispatchQueue.main.async(execute: then)
+        } else {
+            DispatchQueue.main.asyncAfter(deadline: .now() + Slide.duration + 0.15, execute: then)
+        }
+    }
+
+    /// Lands a tapped tab's slide where it was heading, at once.
+    private func landTapSlide() {
+        guard let animator = tapSlide else { return }
+        tapSlide = nil
+        animator.stopAnimation(false)
+        animator.finishAnimation(at: .end)
+    }
+
+    /// Shows `target` at once (no UIKit transition, so touches keep working), then slides it in from its side over
+    /// a picture of the page it replaces. A tap during the slide lands it and starts the next one.
+    private func slide(to target: UIViewController) {
+        landTapSlide()
+        let list = viewControllers ?? []
+        guard let current = selectedViewController, current !== target, view.window != nil,
+              let from = list.firstIndex(where: { $0 === current }), let to = list.firstIndex(where: { $0 === target }),
+              let old = current.viewIfLoaded, old.window != nil else {
+            selectedViewController = target
+            return
+        }
+        let picture = old.snapshotView(afterScreenUpdates: false)
+        let oldFrame = old.convert(old.bounds, to: view)
+        selectedViewController = target
+        view.layoutIfNeeded()
+        guard let picture, let page = target.viewIfLoaded, let container = page.superview else { return }
+        picture.frame = container.convert(oldFrame, from: view)
+        picture.isUserInteractionEnabled = false
+        container.insertSubview(picture, belowSubview: page)
+        let shift = CGFloat(to > from ? 1 : -1) * container.bounds.width
+        page.transform = CGAffineTransform(translationX: shift, y: 0)
+        // The same critically damped spring a released swipe lands with.
+        let animator = UIViewPropertyAnimator(duration: Slide.duration, timingParameters: UISpringTimingParameters(dampingRatio: 1))
+        animator.isUserInteractionEnabled = true
+        animator.addAnimations {
+            page.transform = .identity
+            picture.transform = CGAffineTransform(translationX: -shift, y: 0)
+        }
+        animator.addCompletion { [weak self] _ in
+            page.transform = .identity
+            picture.removeFromSuperview()
+            if self?.tapSlide === animator { self?.tapSlide = nil }
+        }
+        tapSlide = animator
+        animator.startAnimation()
     }
 
     func tabBarController(_ controller: UITabBarController, shouldSelect page: UIViewController) -> Bool {
         // A finger still holds a page mid-swipe: it wins.
         guard transition == nil || settling, !barChanging else { return false }
         let busy = settling || transitionCoordinator != nil
-        // The last change (a released swipe or a tapped tab) is still sliding: land it now, so quick taps in a row
-        // all count, the same way quick swipes do.
+        // A released swipe is still landing: land it now, so quick taps in a row all count, the same way quick
+        // swipes do.
         if busy { runningSlide?.finishNow() }
         if transition != nil || settling || transitionCoordinator != nil {
             // Still not landed: take the tap as the route, and the landing slide picks it up.
@@ -559,10 +618,15 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
             }
             return false
         }
-        if !busy, selectedViewController === page, let tab = self.tab(of: page) {
-            NotificationCenter.default.post(name: .repeatTab, object: tab.rawValue)
+        guard let tab = self.tab(of: page) else { return true }
+        if selectedViewController === page {
+            if !busy { NotificationCenter.default.post(name: .repeatTab, object: tab.rawValue) }
+            return true
         }
-        return true
+        // Switch here rather than letting UIKit run a transition that would swallow the next taps.
+        route.tab = tab
+        slide(to: page)
+        return false
     }
 
     func tabBarController(_ controller: UITabBarController, didSelect page: UIViewController) {
@@ -604,6 +668,7 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
             return false
         }
         // The last page change is still settling (or a tapped tab is sliding in): land it now and start from there.
+        landTapSlide()
         if settling || (transition == nil && transitionCoordinator != nil) { runningSlide?.finishNow() }
         guard transition == nil, !settling, !barChanging, transitionCoordinator == nil else { return false }
         // With no page that way, the page follows the finger a little and springs back.
@@ -631,6 +696,7 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         let dx = pan.location(in: nil).x - pan.origin.x
         let width = max(1, view.bounds.width)
         if pan.state == .began {
+            landTapSlide()
             PageGesture.began()
             tappedWhileLanding = false
             startIndex = selectedIndex
@@ -700,16 +766,10 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
     func tabBarController(_ tabBarController: UITabBarController,
                           animationControllerForTransitionFrom fromVC: UIViewController,
                           to toVC: UIViewController) -> UIViewControllerAnimatedTransitioning? {
-        if transition != nil {
-            let slide = Slide(direction: CGFloat(direction), interactive: true)
-            runningSlide = slide
-            return slide
-        }
-        // A tapped tab (or a route change) slides in from its side too, so no page change is ever a cut.
-        let list = viewControllers ?? []
-        guard view.window != nil, let from = list.firstIndex(where: { $0 === fromVC }),
-              let to = list.firstIndex(where: { $0 === toVC }), from != to else { return nil }
-        let slide = Slide(direction: to > from ? 1 : -1, interactive: false)
+        // Only a swipe uses UIKit's transition. A tapped tab or a route change switches at once and slides with
+        // `slide(to:)`, because UIKit drops touches for the whole of a non-interactive transition.
+        guard transition != nil else { return nil }
+        let slide = Slide(direction: CGFloat(direction), interactive: true)
         runningSlide = slide
         return slide
     }
