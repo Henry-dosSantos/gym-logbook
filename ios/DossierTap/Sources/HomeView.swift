@@ -776,9 +776,9 @@ struct HomeView: View {
         route.showWorkout(day, exercise: exercise)
     }
 
-    /// The first screen is the workout name, the Completed card and the week strip, sized to end right above View
-    /// summary so Home reads as one page. Continue, New workout and Log cardio wait below, for a scroll. A recap too
-    /// long for the space ends in a "+N more" row (the full list is in History and View summary).
+    /// One screen, no scrolling: the workout name, the Completed card, the week strip and the actions, sized to end
+    /// right above the tabs. Sets in a line drops to a compact card first; then a recap too long for the space ends
+    /// in a "+N more" row (the full list is in History).
     private func completedWorkout(tight: Bool, page: CGFloat) -> some View {
         let byRow = model.prefs.finishedLayout == FinishedLayout.rows
         let total = byRow ? recapLineCount : model.loggedSteps.count
@@ -796,19 +796,22 @@ struct HomeView: View {
                 Spacer(minLength: 14)
                 // The first that fits: everything, then one line (or exercise) fewer at a time.
                 ViewThatFits(in: .vertical) {
+                    if !byRow { finishedCard(byRow: false, shown: total, total: total, roomy: true) }
                     ForEach(Array(stride(from: total, through: 0, by: -1)), id: \.self) { shown in
-                        finishedCard(byRow: byRow, shown: shown, total: total)
+                        finishedCard(byRow: byRow, shown: shown, total: total, roomy: false)
                     }
                 }
                 Spacer(minLength: 14)
                 weekStrip(model.weekStrip(), tight: tight, today: nil)
+                completedActions
+                    .padding(.top, 14)
             }
             .padding(.top, 8)
             .padding(.bottom, 12)
-            .frame(height: max(page, 1), alignment: .top)
-            completedActions
-                .padding(.top, 22)
-                .padding(.bottom, 12)
+            // Exactly the page, so the card is offered only the room left over. At accessibility sizes nothing
+            // fits anyway: let it grow and scroll.
+            .frame(height: typeSize.isAccessibilitySize ? nil : max(page, 1), alignment: .top)
+            .frame(minHeight: max(page, 1), alignment: .top)
         }
         .animation(Theme.spring, value: model.prefs.finishedLayout)
     }
@@ -824,7 +827,7 @@ struct HomeView: View {
     }
 
     /// `shown` lines (Set by set) or exercises (Sets in a line) of `total`; the rest are counted in a last row.
-    private func finishedCard(byRow: Bool, shown: Int, total: Int) -> some View {
+    private func finishedCard(byRow: Bool, shown: Int, total: Int, roomy: Bool) -> some View {
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
         let steps = model.loggedSteps
         return VStack(alignment: .leading, spacing: 0) {
@@ -848,7 +851,7 @@ struct HomeView: View {
                     if budgets[index] > 0 { stepRows(step, lines: budgets[index]) }
                 }
             } else {
-                ForEach(Array(steps.prefix(shown))) { step in stepLine(step) }
+                ForEach(Array(steps.prefix(shown))) { step in stepLine(step, roomy: roomy) }
             }
             if shown < total {
                 Button { openCompleted() } label: {
@@ -916,7 +919,7 @@ struct HomeView: View {
 
     /// Sets in a line (option B): the exercise, then its sets as small pills that wrap.
     @ViewBuilder
-    private func stepLine(_ step: AppModel.LoggedStep) -> some View {
+    private func stepLine(_ step: AppModel.LoggedStep, roomy: Bool) -> some View {
         if let exercise = step.lift {
             let scale = model.scale(for: exercise.name)
             let unit = model.unit(exercise.name)
@@ -928,23 +931,23 @@ struct HomeView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     Divider()
                     HStack(alignment: .firstTextBaseline) {
-                        Text(exercise.name).font(.title3.weight(.medium))
+                        Text(exercise.name).font(roomy ? .title3.weight(.medium) : .body.weight(.medium))
                         Spacer()
                         Text(verbatim: exercise.sets.isEmpty ? "Warm-up" : Format.setCount(exercise.sets.count) + (weighed ? " · \(unit)" : ""))
                             .foregroundStyle(Theme.mid)
                     }
                     .font(.subheadline)
-                    .padding(.top, 20)
-                    PillFlow(spacing: 10) {
+                    .padding(.top, roomy ? 20 : 13)
+                    PillFlow(spacing: roomy ? 10 : 8) {
                         ForEach(Array(warmups.enumerated()), id: \.offset) { _, set in
-                            setPill("W " + Format.short(scale.set(set)), dim: true)
+                            setPill("W " + Format.short(scale.set(set)), dim: true, roomy: roomy)
                         }
                         ForEach(Array(exercise.sets.enumerated()), id: \.offset) { _, set in
-                            setPill(Format.short(scale.set(set)), dim: false)
+                            setPill(Format.short(scale.set(set)), dim: false, roomy: roomy)
                         }
                     }
-                    .padding(.top, 13)
-                    .padding(.bottom, 22)
+                    .padding(.top, roomy ? 13 : 9)
+                    .padding(.bottom, roomy ? 22 : 14)
                 }
                 .contentShape(Rectangle())
             }
@@ -956,12 +959,12 @@ struct HomeView: View {
         ForEach(Array(step.bouts.enumerated()), id: \.offset) { _, entry in boutRow(entry) }
     }
 
-    private func setPill(_ text: String, dim: Bool) -> some View {
+    private func setPill(_ text: String, dim: Bool, roomy: Bool) -> some View {
         Text(text)
-            .font(.body.weight(.medium).monospacedDigit())
+            .font((roomy ? Font.body : Font.subheadline).weight(.medium).monospacedDigit())
             .foregroundStyle(dim ? Theme.mid : Theme.text)
             .lineLimit(1)
-            .padding(.horizontal, 14).padding(.vertical, 8)
+            .padding(.horizontal, roomy ? 14 : 12).padding(.vertical, roomy ? 8 : 5)
             .background(Theme.text.opacity(0.1), in: Capsule())
     }
 
@@ -979,6 +982,8 @@ struct HomeView: View {
         .buttonStyle(.plain)
     }
 
+    /// Continue is the one main action (solid, like Start); New workout and Log cardio are smaller glass beside
+    /// each other, so the three never read as equals.
     private var completedActions: some View {
         VStack(spacing: 10) {
             Button {
@@ -987,17 +992,17 @@ struct HomeView: View {
                 Label(previousSessionDate.map { "Continue workout · \($0)" } ?? "Continue workout",
                       systemImage: "play.fill")
             }
-            .buttonStyle(GlassSquircleStyle(height: 56, radius: 21))
-            let layout = typeSize.isAccessibilitySize || previousSessionDate != nil
+            .buttonStyle(PrimaryButtonStyle(height: 56, radius: 21))
+            let layout = typeSize.isAccessibilitySize
                 ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
             layout {
                 Button { namingSession = true } label: {
-                    Label(previousSessionDate == nil ? "New workout" : "New workout · \(newSessionDate)",
-                          systemImage: "plus")
+                    Label("New workout", systemImage: "plus")
                 }
+                .accessibilityLabel(Text(verbatim: previousSessionDate == nil ? "New workout" : "New workout, \(Format.spokenDate(newSessionDate))"))
                 Button("Log cardio", systemImage: "waveform.path.ecg") { showCardio = true }
             }
-            .buttonStyle(GlassSquircleStyle(height: 55, radius: 21))
+            .buttonStyle(GlassSquircleStyle(height: 46, radius: 18))
             .multilineTextAlignment(.center)
         }
     }
