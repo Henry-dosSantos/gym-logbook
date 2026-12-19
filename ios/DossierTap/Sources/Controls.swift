@@ -81,7 +81,17 @@ struct ChoiceBar<Value: Hashable>: View {
 
 // MARK: - Stepper
 
-/// A label, its value, and − / + glass circles: the app's stepper.
+/// The − / + of every stepper: the same big glass squircle as the weight and reps tiles' buttons, so each one
+/// has a visible edge and an easy target (64 by 52).
+struct StepButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        GlassSquircleStyle(height: 52, radius: Theme.radiusSmall + 2).makeBody(configuration: configuration)
+            .font(.title3.weight(.semibold))
+            .frame(width: 64)
+    }
+}
+
+/// A label, its value, and big − / + glass buttons: the app's stepper.
 struct StepperRow: View {
     let title: String
     let value: String
@@ -115,12 +125,12 @@ struct StepperRow: View {
             GlassEffectContainer(spacing: 8) {
                 HStack(spacing: 8) {
                     Button(action: decrease) { Image(systemName: "minus") }
-                        .buttonStyle(GlassCircleStyle())
+                        .buttonStyle(StepButtonStyle())
                         .disabled(!canDecrease)
                         .holdToRepeat { if canDecrease { decrease() } }
                         .accessibilityLabel("Less")
                     Button(action: increase) { Image(systemName: "plus") }
-                        .buttonStyle(GlassCircleStyle())
+                        .buttonStyle(StepButtonStyle())
                         .disabled(!canIncrease)
                         .holdToRepeat { if canIncrease { increase() } }
                         .accessibilityLabel("More")

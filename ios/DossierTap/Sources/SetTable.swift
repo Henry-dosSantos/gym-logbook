@@ -67,7 +67,7 @@ struct SetRows: View {
     var recordIndex: Int? = nil
     /// The RPE on each set (same order as `sets`), shown after its reps; empty for none. Pass it only with RPE on.
     var rpes: [Double?] = []
-    /// Show each set's estimated 1RM after its weight (Advanced lifter, 1RM on).
+    /// Show each set's estimated 1RM after its weight (1RM switch on).
     var showsOneRM = false
 
     @ScaledMetric(relativeTo: .footnote) private var circle: CGFloat = 26

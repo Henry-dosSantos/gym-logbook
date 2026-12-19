@@ -177,7 +177,6 @@ struct NameSwipeRow<ID: Hashable, Content: View>: View {
     struct Action {
         let label: String
         let symbol: String
-        let tint: Color
         let perform: () -> Void
     }
 
@@ -200,18 +199,15 @@ struct NameSwipeRow<ID: Hashable, Content: View>: View {
                 HStack(spacing: 0) {
                     ForEach(actions.indices, id: \.self) { i in
                         let action = actions[i]
+                        // Black-and-white glass circles, the app's own control look (no system tints).
                         Button {
                             close()
                             action.perform()
                         } label: {
                             Image(systemName: action.symbol)
-                                .font(.body.weight(.semibold))
-                                .foregroundStyle(.white)
-                                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                                .background(action.tint)
-                                .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(GlassCircleStyle())
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .accessibilityLabel(action.label)
                     }
                 }

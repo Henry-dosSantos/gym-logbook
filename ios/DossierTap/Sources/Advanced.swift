@@ -1,14 +1,20 @@
 import DossierCore
 import SwiftUI
 
-// Advanced lifter mode (Settings > Advanced lifter): the RPE row under the weight and reps, and how RPE and the
+// RPE and 1RM (Settings > Logging switches): the RPE row under the weight and reps, and how RPE and the
 // estimated 1RM read beside a set. Off, none of this shows anywhere.
 
-/// RPE 6 to 10 in halves, in one row. Tap one to pick it, tap it again to clear. Nothing picked logs no RPE.
+/// RPE 6 to 10 in halves, in one row. Touch one to pick it, or slide a finger along the row and the pick follows
+/// it with a tick per value. Tapping the picked one again clears it. Nothing picked logs no RPE.
 struct RPEStrip: View {
     @Binding var selection: Double?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @ScaledMetric(relativeTo: .subheadline) private var height: CGFloat = 40
+    @ScaledMetric(relativeTo: .subheadline) private var height: CGFloat = 44
+    /// What was picked when the finger came down, so a plain tap on it clears it while a slide never does.
+    @State private var startValue: Double??
+    @State private var slid = false
+
+    private let scale = RPE.scale
 
     var body: some View {
         HStack(spacing: 4) {
@@ -17,27 +23,62 @@ struct RPEStrip: View {
                 .fixedSize()
                 .padding(.trailing, 4)
                 .accessibilityHidden(true)
-            ForEach(RPE.scale, id: \.self) { value in
-                let on = selection == value
-                Button {
-                    withAnimation(reduceMotion ? nil : Theme.quick) { selection = on ? nil : value }
-                } label: {
-                    Text(RPE.label(value))
-                        .font(.subheadline.weight(.semibold))
-                        .monospacedDigit()
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                        .foregroundStyle(on ? Theme.onText : Theme.text)
-                        .frame(maxWidth: .infinity, minHeight: height)
-                        .background(on ? Theme.text : Theme.tile, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                        .contentShape(Rectangle())
+            GeometryReader { geo in
+                HStack(spacing: 4) {
+                    ForEach(scale, id: \.self) { value in
+                        let on = selection == value
+                        Text(RPE.label(value))
+                            .font(.subheadline.weight(.semibold))
+                            .monospacedDigit()
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                            .foregroundStyle(on ? Theme.onText : Theme.text)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .background(on ? Theme.text : Theme.tile, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .scaleEffect(on && startValue != nil ? 1.08 : 1)
+                    }
                 }
-                .buttonStyle(.fluid)
-                .accessibilityLabel("RPE \(RPE.label(value))")
-                .accessibilityAddTraits(on ? .isSelected : [])
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 0)
+                        .onChanged { drag in
+                            if startValue == nil { startValue = .some(selection); slid = false }
+                            let value = value(at: drag.location.x, width: geo.size.width)
+                            if abs(drag.translation.width) > 8 { slid = true }
+                            if selection != value { pick(value) }
+                        }
+                        .onEnded { drag in
+                            let value = value(at: drag.location.x, width: geo.size.width)
+                            // A plain tap on the RPE that was already picked clears it.
+                            if !slid, startValue == .some(value) { pick(nil) }
+                            withAnimation(reduceMotion ? nil : Theme.quick) { startValue = nil }
+                        }
+                )
             }
+            .frame(height: height)
         }
         .sensoryFeedback(.selection, trigger: selection)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("RPE")
+        .accessibilityValue(selection.map { RPE.label($0) } ?? "None")
+        .accessibilityAdjustableAction { direction in
+            let index = selection.flatMap { scale.firstIndex(of: $0) }
+            switch direction {
+            case .increment: pick(scale[min(scale.count - 1, (index ?? -1) + 1)])
+            case .decrement: pick(index.map { $0 == 0 ? nil : scale[$0 - 1] } ?? nil)
+            @unknown default: break
+            }
+        }
+    }
+
+    private func value(at x: CGFloat, width: CGFloat) -> Double {
+        let slot = width / CGFloat(scale.count)
+        let index = Int((x / max(slot, 1)).rounded(.down))
+        return scale[min(scale.count - 1, max(0, index))]
+    }
+
+    private func pick(_ value: Double?) {
+        withAnimation(reduceMotion ? nil : Theme.quick) { selection = value }
     }
 }
 

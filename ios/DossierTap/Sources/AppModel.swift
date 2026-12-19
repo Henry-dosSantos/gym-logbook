@@ -55,18 +55,16 @@ struct Prefs: Codable, Equatable {
     var apartmentUnavailable: [String] = []
     /// Exercise keys that can't be done at home.
     var homeUnavailable: [String] = []
-    /// Advanced lifter: shows the RPE and 1RM switches below. Off by default.
-    var advanced = false
-    /// With `advanced`: rate each set's RPE when logging, and show it on logged sets.
-    var showRPE = true
+    /// Rate each set's RPE when logging, and show it on logged sets. Off by default.
+    var showRPE = false
     /// Workout names merged into another, newest last, so each can be undone later.
     var dayMerges: [DayMerge] = []
     /// Workout names taken off Today's list (day keys). The workouts stay in the log.
     var hiddenDays: [String] = []
-    /// With `advanced`: show the estimated 1RM of the set being logged and of logged sets.
-    var showOneRM = true
-    var rpeOn: Bool { advanced && showRPE }
-    var oneRMOn: Bool { advanced && showOneRM }
+    /// Show the estimated 1RM of the set being logged and of logged sets. Off by default.
+    var showOneRM = false
+    var rpeOn: Bool { showRPE }
+    var oneRMOn: Bool { showOneRM }
 
     /// The exercises that can't be done at `place`; none at the gym.
     func unavailable(at place: Place) -> [String] {
@@ -156,11 +154,10 @@ struct Prefs: Codable, Equatable {
         apartmentUnavailable = try c.decodeIfPresent([String].self, forKey: .apartmentUnavailable) ?? []
         placeChoice = (try? c.decodeIfPresent(Place.self, forKey: .placeChoice)) ?? .apartment
         homeUnavailable = try c.decodeIfPresent([String].self, forKey: .homeUnavailable) ?? []
-        advanced = try c.decodeIfPresent(Bool.self, forKey: .advanced) ?? false
-        showRPE = try c.decodeIfPresent(Bool.self, forKey: .showRPE) ?? true
+        showRPE = try c.decodeIfPresent(Bool.self, forKey: .showRPE) ?? false
         dayMerges = (try? c.decodeIfPresent([DayMerge].self, forKey: .dayMerges)) ?? []
         hiddenDays = try c.decodeIfPresent([String].self, forKey: .hiddenDays) ?? []
-        showOneRM = try c.decodeIfPresent(Bool.self, forKey: .showOneRM) ?? true
+        showOneRM = try c.decodeIfPresent(Bool.self, forKey: .showOneRM) ?? false
         split = try c.decodeIfPresent(SplitPreset.self, forKey: .split) ?? .auto
         customSplit = try c.decodeIfPresent([String].self, forKey: .customSplit) ?? []
         lockScreen = try c.decodeIfPresent(WorkoutVisibility.self, forKey: .lockScreen) ?? .workout
@@ -195,7 +192,7 @@ struct Prefs: Codable, Equatable {
         case split, customSplit, lockScreen, island, restTimer, restSeconds, restNotify, onboarded, hiddenExercises, appearance, tutorialSeen
         case workoutOrder, workoutOrderDate, warmupSeconds, powerlifter, automaticOrder, completedKeys, selectedLift, shakeToReport, schedule, seenDayHint, organization
         case speedUnit, weekColors
-        case placeChoice, homeUnavailable, advanced, showRPE, showOneRM, dayMerges, hiddenDays
+        case placeChoice, homeUnavailable, showRPE, showOneRM, dayMerges, hiddenDays
         case pinnedKeys, lastActivity, activityDate
     }
 
@@ -262,7 +259,7 @@ final class AppModel: ObservableObject {
     /// In warm-up mode, the working set that comes after the warm-ups.
     var workingSet: SetInput? { warmupMode ? workingDraft : nil }
     @Published var draft = SetInput(weight: nil, reps: 8)
-    /// The RPE picked for the set about to be logged (Advanced lifter, RPE on). Cleared once the set is logged.
+    /// The RPE picked for the set about to be logged (RPE switch on). Cleared once the set is logged.
     @Published var draftRPE: Double?
     /// What − and + move the weight by: 5 lb or 2.5 kg (the smallest plate pair), regardless of the jumps in the history.
     var step: Double { prefs.units == "kg" ? 2.5 : 5 }
@@ -856,7 +853,6 @@ final class AppModel: ObservableObject {
         refreshAll()
     }
 
-    func setAdvanced(_ on: Bool) { setPrefs { $0.advanced = on } }
     func setShowRPE(_ on: Bool) { setPrefs { $0.showRPE = on } }
     func setShowOneRM(_ on: Bool) { setPrefs { $0.showOneRM = on } }
 

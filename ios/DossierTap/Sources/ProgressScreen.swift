@@ -1128,7 +1128,7 @@ struct ExerciseDetail: View {
 
     // MARK: 1RM
 
-    /// Advanced lifter, 1RM on: the best estimated 1RM of all time and the heaviest single actually lifted.
+    /// 1RM switch on: the best estimated 1RM of all time and the heaviest single actually lifted.
     @ViewBuilder
     private var oneRMSummary: some View {
         let series = displayedSeries

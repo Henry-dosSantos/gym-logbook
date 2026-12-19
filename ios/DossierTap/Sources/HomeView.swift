@@ -441,15 +441,15 @@ struct HomeView: View {
         case let .day(day) where merging == nil:
             // Swipe left for Rename, Merge and Hide.
             NameSwipeRow(id: day.key, open: $nameSwipeOpen, actions: [
-                .init(label: "Rename \(day.name)", symbol: "pencil", tint: Color(uiColor: .systemGray)) {
+                .init(label: "Rename \(day.name)", symbol: "pencil") {
                     renameText = day.name
                     renameShown = day
                     renaming = day
                 },
-                .init(label: "Merge \(day.name) into another", symbol: "arrow.triangle.merge", tint: .blue) {
+                .init(label: "Merge \(day.name) into another", symbol: "arrow.triangle.merge") {
                     withAnimation(Theme.snappy) { merging = day; undo = nil }
                 },
-                .init(label: "Hide \(day.name)", symbol: "eye.slash", tint: .red) {
+                .init(label: "Hide \(day.name)", symbol: "eye.slash") {
                     withAnimation(Theme.snappy) {
                         model.setDayHidden(day.key, true)
                         undo = .hide(day.key, day.name)

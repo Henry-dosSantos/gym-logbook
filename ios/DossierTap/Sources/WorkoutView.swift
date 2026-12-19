@@ -726,7 +726,7 @@ struct WorkoutView: View {
 
     // MARK: Numbers
 
-    /// Advanced lifter, RPE on: the RPE for the set about to be logged. Not in warm-up mode.
+    /// RPE switch on: the RPE for the set about to be logged. Not in warm-up mode.
     @ViewBuilder
     private var rpeRow: some View {
         if model.prefs.rpeOn && !model.warmupMode {
