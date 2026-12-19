@@ -95,6 +95,9 @@ struct Prefs: Codable, Equatable {
     var organization = ProgressOrganization()
     /// Cardio speed: "mph" or "km/h". Nil until chosen in Settings: it follows the weight units.
     var speedUnit: String?
+    /// Home's week strip colors each workout (Push, Pull, Legs...). Off by default: done and planned days are told
+    /// apart by solid and dashed chips alone.
+    var weekColors = false
 
     init() {}
 
@@ -143,13 +146,14 @@ struct Prefs: Codable, Equatable {
         organization = (try? c.decode(ProgressOrganization.self, forKey: .organization)) ?? ProgressOrganization()
         seenDayHint = try c.decodeIfPresent(Bool.self, forKey: .seenDayHint) ?? false
         speedUnit = try c.decodeIfPresent(String.self, forKey: .speedUnit)
+        weekColors = try c.decodeIfPresent(Bool.self, forKey: .weekColors) ?? false
     }
 
     private enum CodingKeys: String, CodingKey {
         case finished, exerciseUnits, additionalTraining, units, baseUnits, effort, lightPromptDismissed, sportName, sportDays, sportEffort, apartmentDate, apartmentUnavailable
         case split, customSplit, lockScreen, island, restTimer, restSeconds, restNotify, onboarded, hiddenExercises, appearance, tutorialSeen
         case workoutOrder, workoutOrderDate, warmupSeconds, powerlifter, automaticOrder, completedKeys, selectedLift, shakeToReport, schedule, seenDayHint, organization
-        case speedUnit
+        case speedUnit, weekColors
         case pinnedKeys, lastActivity, activityDate
     }
 
@@ -834,6 +838,7 @@ final class AppModel: ObservableObject {
     }
 
     func setAppearance(_ value: String) { setPrefs { $0.appearance = value } }
+    func setWeekColors(_ on: Bool) { setPrefs { $0.weekColors = on } }
 
     // Warm-ups: their own "Name (warm-up)-" line. Left out of volume, bests, and progress.
 

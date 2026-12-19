@@ -453,7 +453,7 @@ struct HomeView: View {
                 Button {
                     route.openDay(day.date)
                 } label: {
-                    WeekCell(day: day, todayName: today, tight: tight)
+                    WeekCell(day: day, todayName: today, tight: tight, colored: model.prefs.weekColors)
                 }
                 .buttonStyle(.fluid)
             }
@@ -998,6 +998,8 @@ private struct WeekCell: View {
     let day: WeekDay
     let todayName: String?
     let tight: Bool
+    /// Settings > Week strip > Color: each workout in its own color. Today's tile stays as it is.
+    let colored: Bool
 
     private var state: WeekDay.State {
         if day.isToday, let todayName {
@@ -1016,6 +1018,34 @@ private struct WeekCell: View {
         }
     }
 
+    private func tint(_ name: String) -> Color? { colored && !day.isToday ? WorkoutColor.of(name) : nil }
+
+    /// A done day's color, washed over its tile.
+    private var doneTint: Color? {
+        if case let .done(name) = state { return tint(name) }
+        return nil
+    }
+
+    /// The workout's name in a chip: solid once done, dashed while planned (the Plan card's mark for a target).
+    /// Plain and Color differ only in color.
+    private func chip(_ name: String, done: Bool) -> some View {
+        let ink = day.isToday ? Theme.onText : Theme.text
+        let color = tint(name)
+        return Text(name.split(separator: " ").first.map(String.init) ?? name)
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            .foregroundStyle(color ?? (done || day.isToday ? ink : Theme.mid))
+            .padding(.horizontal, 5)
+            .padding(.vertical, 2)
+            .background { if done { Capsule().fill((color ?? ink).opacity(color == nil ? 0.16 : 0.26)) } }
+            .overlay {
+                if !done {
+                    Capsule().strokeBorder((color ?? ink).opacity(0.75), style: StrokeStyle(lineWidth: 1, dash: [2.5, 2]))
+                }
+            }
+            .padding(.horizontal, 2)
+    }
+
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 17, style: .continuous)
         VStack(spacing: 5) {
@@ -1023,26 +1053,44 @@ private struct WeekCell: View {
             Text("\(day.date.day)").font(.body.bold()).fontDesign(.rounded)
             Group {
                 switch state {
-                case .done: Image(systemName: "checkmark").fontWeight(.bold)
-                case let .planned(name): Text(name.split(separator: " ").first.map(String.init) ?? name)
-                case .rest: Text("Rest")
-                case .none: Text(" ")
+                case let .done(name): chip(name, done: true)
+                case let .planned(name): chip(name, done: false)
+                case .rest: Text("Rest").foregroundStyle(day.isToday ? Theme.onText : Theme.mid).padding(.vertical, 2)
+                case .none: Text(" ").padding(.vertical, 2)
                 }
             }
             .font(.caption2.weight(.semibold))
-            .lineLimit(1)
-            .minimumScaleFactor(0.75)
         }
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
         .foregroundStyle(day.isToday ? Theme.onText : Theme.text)
         .frame(maxWidth: .infinity, minHeight: tight ? 68 : 80)
-        .background(day.isToday ? Theme.text : Theme.tile, in: shape)
+        .background {
+            shape.fill(day.isToday ? Theme.text : Theme.tile)
+            if let tint = doneTint { shape.fill(tint.opacity(0.2)) }
+        }
         .overlay { if day.isToday { shape.strokeBorder(Theme.accent, lineWidth: 2) } }
         .contentShape(shape)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(spoken)
         .accessibilityAddTraits(day.isToday ? [.isButton, .isSelected] : .isButton)
         .accessibilityHint("Opens this day in History")
+    }
+}
+
+/// One color per workout for the week strip's Color setting. Common names get fixed colors; any other name always
+/// gets the same color from the rest of the palette. Matches on the first word, so "Push A" is Push.
+enum WorkoutColor {
+    private static let known: [String: Color] = [
+        "push": .red, "pull": .blue, "legs": .green, "leg": .green, "upper": .purple, "lower": .teal,
+        "full": .yellow, "arms": .pink, "chest": .red, "back": .blue, "shoulders": .indigo, "cardio": .mint
+    ]
+    private static let others: [Color] = [.indigo, .mint, .cyan, .pink, .brown, .yellow]
+
+    static func of(_ name: String) -> Color {
+        let key = name.lowercased().split(separator: " ").first.map(String.init) ?? ""
+        if let color = known[key] { return color }
+        let sum = key.unicodeScalars.reduce(0) { $0 &+ Int($1.value) }
+        return others[abs(sum) % others.count]
     }
 }
 

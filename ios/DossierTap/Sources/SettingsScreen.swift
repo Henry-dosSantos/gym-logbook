@@ -61,7 +61,7 @@ struct SettingsScreen: View {
         let live = matches("live activity activities lock screen lockscreen dynamic island timer workout")
         let timer = matches("training rest timer notifications voice speak")
         let warmups = matches("training warm-up rest timer warm-ups warmups")
-        let appearance = matches("display appearance light dark system")
+        let appearance = matches("display appearance light dark system week strip colors calendar")
         let units = matches("display powerlifter? units lb kg weight pounds kilograms cardio speed mph km/h pace")
         let ordering = matches("training workout order exercises by completion finished first keep my order drag")
         let log = matches("workout data your log import export AI view")
@@ -254,11 +254,18 @@ extension SettingsScreen {
         }
     }
 
+    @ViewBuilder
     fileprivate var appearanceCard: some View {
         SettingsCard(title: "Appearance",
                      explain: "Dark is the usual look. System follows your phone.") {
             ChoiceBar(options: [("Dark", "dark"), ("Light", "light"), ("System", "system")],
                       selection: Binding(get: { model.prefs.appearance }, set: { model.setAppearance($0) }))
+        }
+        SettingsCard(title: "Week strip",
+                     explain: "Done days sit in a solid chip, planned days in a dashed one. Color gives each workout its own color.") {
+            ChoiceBar(options: [("Plain", "plain"), ("Color", "color")],
+                      selection: Binding(get: { model.prefs.weekColors ? "color" : "plain" },
+                                         set: { value in withAnimation(Theme.snappy) { model.setWeekColors(value == "color") } }))
         }
     }
 
