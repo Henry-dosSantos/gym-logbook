@@ -89,6 +89,15 @@ public func renameDay(_ text: String, from: String, to: String,
     return (out, changed.reversed())
 }
 
+/// Renames one workout only (entry `index`), keeping its tags and anything after the name. Every other workout
+/// with the same name stays as it is. Unchanged when the entry has no workout name to replace.
+public func renameWorkout(_ text: String, entry index: Int, to: String) -> String {
+    let doc = parseDoc(text)
+    guard doc.entries.indices.contains(index), let old = doc.entries[index].dayRaw else { return text }
+    let entry = doc.entries[index]
+    return renameDay(text, from: old, to: to, only: [RenamedWorkout(entry: index, dateLine: dateID(entry))]).text
+}
+
 /// Merges every workout called `from` into `into`. The record undoes exactly this merge.
 public func mergeDays(_ text: String, from: String, into: String, _ now: Date) -> (text: String, merge: DayMerge?) {
     guard normalizeDay(from).key != normalizeDay(into).key else { return (text, nil) }

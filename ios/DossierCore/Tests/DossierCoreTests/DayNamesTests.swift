@@ -29,6 +29,15 @@ final class DayNamesTests: XCTestCase {
         XCTAssertEqual(tagsOf(doc.entries[1]).effort, .light)
     }
 
+    func testRenameOneWorkoutOnly() {
+        let text = renameWorkout(log, entry: 1, to: "Legs")
+        let doc = parseDoc(text)
+        XCTAssertEqual(doc.entries.map(\.dayKey), ["push", "legs", "upper", "push"])
+        XCTAssertEqual(tagsOf(doc.entries[1]).effort, .light)
+        XCTAssertTrue(text.contains("12/5/26 Upper - short one\n"), text)
+        XCTAssertEqual(renameWorkout(log, entry: 9, to: "Legs"), log)
+    }
+
     func testMergeAndUnmerge() {
         let now = local(2026, 12, 8, 10)
         let merged = mergeDays(log, from: "Upper", into: "Push", now)
