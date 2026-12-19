@@ -87,22 +87,31 @@ public func swipeWorkout(
 }
 
 /// Keys are canonical. A manual move changes only the order, never the completion ledger.
+///
+/// `fixed`: exercises the user dragged into place that already have something logged. With automatic order they never
+/// move, and a finished exercise moving up flows around them. A dragged exercise with nothing logged is not fixed, so
+/// finished exercises can still move above it.
 public struct SessionOrder: Equatable, Sendable {
     public var keys: [String]
     public var completed: [String]
 
-    public init(saved: [String], available: [String], previous: [String], done: Set<String>, automatic: Bool) {
+    public init(saved: [String], available: [String], previous: [String], done: Set<String>, automatic: Bool,
+                fixed: Set<String> = []) {
         let valid = Set(available)
         var seen = Set<String>()
         keys = (saved + available).filter { valid.contains($0) && seen.insert($0).inserted }
         seen.removeAll()
         completed = previous.filter { valid.contains($0) && done.contains($0) && seen.insert($0).inserted }
         for key in available where done.contains(key) && seen.insert(key).inserted {
-            if automatic {
-                keys.removeAll { $0 == key }
+            if automatic && !fixed.contains(key) {
+                // Pinned exercises keep their exact positions; everything else is reordered around them.
+                let anchored = keys.enumerated().filter { fixed.contains($0.element) }
+                var loose = keys.filter { $0 != key && !fixed.contains($0) }
                 let prior = Set(completed)
-                let destination = keys.lastIndex(where: { prior.contains($0) }).map { $0 + 1 } ?? 0
-                keys.insert(key, at: destination)
+                let destination = loose.lastIndex(where: { prior.contains($0) }).map { $0 + 1 } ?? 0
+                loose.insert(key, at: destination)
+                for (index, pinned) in anchored { loose.insert(pinned, at: min(index, loose.count)) }
+                keys = loose
             }
             completed.append(key)
         }

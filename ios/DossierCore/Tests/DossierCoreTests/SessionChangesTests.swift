@@ -2,6 +2,29 @@ import XCTest
 @testable import DossierCore
 
 final class SessionChangesTests: XCTestCase {
+    func testDraggedExercisesWithSetsStayPut() {
+        let plan = ["a", "b", "c", "d"]
+        // D was dragged to the top and has a set logged: B finishing moves up around it, never above it.
+        let pinned = SessionOrder(saved: ["d", "a", "b", "c"], available: plan, previous: [], done: ["b"],
+                                  automatic: true, fixed: ["d"])
+        XCTAssertEqual(pinned.keys, ["d", "b", "a", "c"])
+        // D was dragged with nothing logged: finishing B moves B above it, as with no drag.
+        let loose = SessionOrder(saved: ["d", "a", "b", "c"], available: plan, previous: [], done: ["b"],
+                                 automatic: true, fixed: [])
+        XCTAssertEqual(loose.keys, ["b", "d", "a", "c"])
+        // A pinned exercise in the middle keeps its index while two others finish.
+        let middle = SessionOrder(saved: ["a", "b", "d", "c"], available: plan, previous: [], done: ["c", "d"],
+                                  automatic: true, fixed: ["d"])
+        XCTAssertEqual(middle.keys[2], "d")
+        XCTAssertEqual(middle.keys.first, "c")
+        XCTAssertEqual(Set(middle.keys), Set(plan))
+        // A pinned exercise that finishes stays where it was dragged.
+        let finished = SessionOrder(saved: ["a", "b", "d", "c"], available: plan, previous: [], done: ["d"],
+                                    automatic: true, fixed: ["d"])
+        XCTAssertEqual(finished.keys, ["a", "b", "d", "c"])
+        XCTAssertEqual(finished.completed, ["d"])
+    }
+
     func testCompletionAndManualPlacement() {
         let plan = ["rdl", "press", "curl"]
         func order(_ saved: [String], _ previous: [String], _ done: Set<String>, auto: Bool = true) -> SessionOrder {

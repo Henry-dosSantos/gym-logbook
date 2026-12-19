@@ -7,6 +7,8 @@ struct PlanTarget: Identifiable {
     var dayName: String? = nil
     /// Home can preview a specific selection, including apartment substitutions.
     var preview: PlannedWorkout? = nil
+    /// The exercise that was tapped: the editor opens with it expanded and scrolled into view.
+    var focus: String? = nil
     var id: DayDate { date }
 }
 
@@ -16,7 +18,7 @@ private struct PlanEditorPresentation: ViewModifier {
 
     func body(content: Content) -> some View {
         content.fullScreenCover(item: $target) { target in
-            DayEditor(target: DayEditorTarget(mode: .plan, date: target.date, start: start(target)))
+            DayEditor(target: DayEditorTarget(mode: .plan, date: target.date, start: start(target), focus: target.focus))
                 .environmentObject(model)
         }
     }
@@ -60,6 +62,8 @@ struct DayEditorTarget: Identifiable {
     let date: DayDate
     /// What the editor opens with (a saved plan, a suggestion, or nothing).
     let start: PlannedWorkout
+    /// An exercise to open expanded (matched by key, so case and spacing don't matter).
+    var focus: String? = nil
     var id: String { "\(date.logText)-\(mode)" }
 }
 
@@ -90,8 +94,8 @@ struct DayEditor: View {
     @State private var expanded: UUID?
     @State private var choosingDay = false
     @State private var bouts: [CardioEntry] = []
-    @State private var cardioName = cardioCatalogue[0]
-    @State private var showingCardio = false
+    /// A cardio exercise picked from the list: its numbers replace the list on the same card.
+    @State private var cardioPick: String?
     @State private var customDay = ""
     @State private var discarding = false
     @FocusState private var focused: PlanField?
@@ -101,6 +105,15 @@ struct DayEditor: View {
     private func scale(_ name: String) -> WeightScale { WeightScale(from: model.prefs.logUnit, to: unit(name)) }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var removed: (row: DraftExercise, index: Int)?
+    /// Reordering from the handle: the row held, where it would land, and how far the finger has moved.
+    @State private var lifted: UUID?
+    @State private var dropIndex = 0
+    @State private var dragStart: CGFloat = 0
+    @State private var dragTranslation: CGFloat = 0
+    @State private var rowFrames: [UUID: CGRect] = [:]
+    @State private var scrollProxy: ScrollViewProxy?
+    /// The plan row whose Remove is showing (one at a time).
+    @State private var swipeOpen: UUID?
     @State private var repRanges: [String: ClosedRange<Int>] = [:]
 
     private struct DraftExercise: Identifiable {
@@ -191,7 +204,6 @@ struct DayEditor: View {
                                                     weight: !field.weight)
                             }
                         }
-                        Button("Done") { focused = nil }
                     }
                 }
                 if hasPlan {
@@ -225,19 +237,30 @@ struct DayEditor: View {
                     }
                     .padding(20).background(Theme.background, in: Theme.squircle)
                 } else {
-                    ExercisePicker(onPick: add).environmentObject(model)
+                    ZStack {
+                        if let cardioPick {
+                            CardioForm(name: cardioPick, standalone: true) { entry in
+                                withAnimation(Theme.spring) {
+                                    bouts.append(entry)
+                                    if dayName.isEmpty || resting { dayName = "Cardio" }
+                                }
+                                picking = false
+                            }
+                            .transition(.move(edge: .trailing).combined(with: .opacity))
+                        } else {
+                            ExercisePicker(onPick: add, dismissesOnPick: false)
+                                .transition(.move(edge: .leading).combined(with: .opacity))
+                        }
+                    }
+                    .animation(reduceMotion ? nil : Theme.snappy, value: cardioPick)
+                    .environmentObject(model)
                 }
             }
-            .cardCover(isPresented: $showingCardio, tall: true) {
-                CardioForm(name: cardioName, units: model.prefs.units, picksType: true) { entry in
-                    bouts.append(entry)
-                    if dayName.isEmpty || resting { dayName = "Cardio" }
-                    showingCardio = false
-                }
-            }
+            .onChange(of: picking) { _, open in if !open { cardioPick = nil } }
             .cardCover(item: $editingSet) { edit in
                 SetEditSheet(index: edit.index, original: model.scale(for: edit.name).set(edit.set),
-                             allowsBodyweight: bodyweightPossible(model.doc, model.settings, edit.name), displayUnit: model.unit(edit.name)) { set in
+                             allowsBodyweight: bodyweightPossible(model.doc, model.settings, edit.name), displayUnit: model.unit(edit.name),
+                             allowsMax: offersMax(edit.name)) { set in
                     update(edit, model.scale(for: edit.name).edit(set, original: edit.set))
                 }
                 .environmentObject(model)
@@ -270,7 +293,14 @@ struct DayEditor: View {
             loaded = true
             dayName = target.start.dayName
             exercises = target.start.exercises.map(DraftExercise.init)
-            if planning { expanded = exercises.first?.id }
+            guard planning else { return }
+            let focusKey = target.focus.map(model.key)
+            if let focusKey, let row = exercises.first(where: { model.key($0.name) == focusKey }) {
+                // After the list exists, so the change scrolls the tapped exercise into view.
+                DispatchQueue.main.async { expanded = row.id }
+            } else {
+                expanded = exercises.first?.id
+            }
         }
     }
 
@@ -288,15 +318,14 @@ struct DayEditor: View {
                             Text(bout.summary).font(.subheadline)
                         }
                         Spacer()
-                        Button("Remove \(bout.name)", systemImage: "trash") { bouts.remove(at: index) }
-                            .labelStyle(.iconOnly).frame(minWidth: Theme.tap, minHeight: Theme.tap)
+                        Button("Remove \(bout.name)", systemImage: "minus.circle") {
+                            withAnimation(Theme.spring) { _ = bouts.remove(at: index) }
+                        }
+                        .labelStyle(.iconOnly).font(.title3).frame(minWidth: Theme.tap, minHeight: Theme.tap)
                     }
-                }
-                if !resting {
-                    Button("Add cardio", systemImage: "waveform.path.ecg") {
-                        cardioName = cardioCatalogue[0]
-                        showingCardio = true
-                    }.buttonStyle(.glassSquircle)
+                    .padding(16)
+                    .background(Theme.tile, in: Theme.squircle)
+                    .transition(.opacity.combined(with: .scale(scale: 0.97)))
                 }
                 ForEach(Array(exercises.enumerated()), id: \.element.id) { index, exercise in
                     exerciseCard(index, exercise)
@@ -317,35 +346,90 @@ struct DayEditor: View {
 
     private var planList: some View {
         ScrollViewReader { proxy in
-            List {
-                planHeader
-                    .listRowInsets(EdgeInsets(top: 8, leading: Theme.margin, bottom: 14, trailing: Theme.margin))
-                    .listRowSeparator(.hidden)
-                    .listRowBackground(Theme.background)
-                if !resting {
-                    ForEach(exercises) { exercise in
-                        planRow(exercise)
-                            .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
-                            .listRowSeparator(.hidden)
-                            .listRowBackground(Theme.background)
-                            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                                Button(role: .destructive) { remove(exercise.id) } label: {
-                                    Label("Remove exercise", systemImage: "trash.fill").foregroundStyle(.white)
-                                }
-                                .tint(.red)
+            ScrollView {
+                VStack(spacing: 10) {
+                    planHeader
+                        .padding(.horizontal, Theme.margin - 16)
+                        .padding(.top, 8)
+                        .padding(.bottom, 4)
+                    if !resting {
+                        let ids = exercises.map(\.id)
+                        ForEach(exercises) { exercise in
+                            // Swipe left to remove; the row keeps its own buttons and fields.
+                            SwipeToDelete(id: exercise.id, open: $swipeOpen, deleteLabel: "Remove exercise",
+                                          onTap: nil, onDelete: { remove(exercise.id) }) {
+                                planRow(exercise, ids)
                             }
-                    }
-                    .onMove { offsets, destination in
-                        exercises.move(fromOffsets: offsets, toOffset: destination)
+                            .offset(y: dragOffset(exercise.id, ids))
+                            .zIndex(lifted == exercise.id ? 1 : 0)
+                            .scaleEffect(lifted == exercise.id ? 1.02 : 1)
+                            .shadow(color: .black.opacity(lifted == exercise.id ? 0.25 : 0), radius: 12, y: 4)
+                            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("planRows")) } action: {
+                                rowFrames[exercise.id] = $0
+                            }
+                            .id(exercise.id)
+                        }
                     }
                 }
+                .padding(.horizontal, 16)
+                .padding(.bottom, Theme.section)
+                .coordinateSpace(name: "planRows")
+                .animation(reduceMotion ? nil : Theme.snappy, value: exercises.map(\.id))
             }
-            .listStyle(.plain)
-            .scrollContentBackground(.hidden)
             .onChange(of: expanded) { _, id in
-                guard let id else { return }
+                guard let id, lifted == nil else { return }
                 withAnimation(reduceMotion ? nil : Theme.snappy) { proxy.scrollTo(id) }
             }
+            .onAppear { scrollProxy = proxy }
+        }
+        .sensoryFeedback(.impact(weight: .medium), trigger: lifted) { _, new in new != nil }
+        .sensoryFeedback(.selection, trigger: dropIndex)
+    }
+
+    // MARK: Reorder from the handle
+
+    /// Where the lifted row sits, and how far the others step aside to make room.
+    private func dragOffset(_ id: UUID, _ ids: [UUID]) -> CGFloat {
+        guard let lifted, let from = ids.firstIndex(of: lifted), let i = ids.firstIndex(of: id),
+              let height = rowFrames[lifted]?.height else { return 0 }
+        if lifted == id { return dragTranslation }
+        if i > from && i <= dropIndex { return -height - 10 }
+        if i < from && i >= dropIndex { return height + 10 }
+        return 0
+    }
+
+    /// The handle owns the touch from the moment it lands: no hold, and the card itself never starts a drag.
+    private func beginDrag(_ id: UUID, _ ids: [UUID], at y: CGFloat) {
+        guard lifted == nil, let from = ids.firstIndex(of: id) else { return }
+        focused = nil
+        swipeOpen = nil
+        withAnimation(reduceMotion ? nil : Theme.quick) { lifted = id }
+        dropIndex = from
+        dragStart = y
+        dragTranslation = 0
+    }
+
+    private func moveDrag(_ id: UUID, _ ids: [UUID], to y: CGFloat) {
+        guard lifted == id, let from = ids.firstIndex(of: id), let frame = rowFrames[id] else { return }
+        dragTranslation = y - dragStart
+        let mids = ids.map { Double(rowFrames[$0]?.midY ?? .infinity) }
+        guard mids.allSatisfy(\.isFinite) else { return }
+        let next = reorderDestination(mids: mids, from: from, current: dropIndex, center: Double(frame.midY + dragTranslation))
+        if next != dropIndex {
+            withAnimation(reduceMotion ? nil : Theme.snappy) { dropIndex = next }
+            scrollProxy?.scrollTo(ids[next])
+        }
+    }
+
+    private func endDrag(_ id: UUID, _ ids: [UUID], cancelled: Bool) {
+        guard lifted == id, let from = ids.firstIndex(of: id) else { return }
+        withAnimation(reduceMotion ? nil : Theme.snappy) {
+            if !cancelled && dropIndex != from {
+                let row = exercises.remove(at: from)
+                exercises.insert(row, at: min(dropIndex, exercises.count))
+            }
+            lifted = nil
+            dragTranslation = 0
         }
     }
 
@@ -418,14 +502,28 @@ struct DayEditor: View {
                     .font(.subheadline.weight(.semibold))
                     .padding(.vertical, 8)
             }
-            if canSave {
+            if planning && focused != nil {
+                // Typing a weight or reps: this keeps the number and stays here. Save plan comes back after.
+                Button("Done", systemImage: "checkmark") { finishTyping() }
+                    .buttonStyle(.primary)
+                    .padding(.bottom, 8)
+                    .transition(.opacity)
+            } else if canSave {
                 Button(saveFailed ? "Try again" : saveLabel, systemImage: "checkmark", action: save)
                     .buttonStyle(.primary)
                     .padding(.bottom, 8)
+                    .transition(.opacity)
             }
         }
         .padding(.horizontal, Theme.margin)
         .background(Theme.background)
+        .animation(reduceMotion ? nil : Theme.quick, value: focused == nil)
+    }
+
+    /// Closes the keypad and keeps what was typed (valid input is already in the draft). Stays on the screen.
+    private func finishTyping() {
+        focused = nil
+        Haptics.row()
     }
 
     private var addsToWorkout: Bool {
@@ -512,7 +610,9 @@ struct DayEditor: View {
             .frame(maxHeight: 320)
             Button("Cancel") { choosingDay = false }.buttonStyle(.glassCapsule)
         }
-        .padding(20).background(Theme.background, in: Theme.squircle)
+        .padding(20)
+        .padding(.top, 4)
+        .cardSurface()
     }
 
     private func commitName() {
@@ -580,14 +680,19 @@ struct DayEditor: View {
 
     // MARK: Exercises
 
-    private func planRow(_ exercise: DraftExercise) -> some View {
+    private func planRow(_ exercise: DraftExercise, _ ids: [UUID]) -> some View {
         let open = expanded == exercise.id
         let name = properName(exercise.name)
         return VStack(spacing: 0) {
             HStack(spacing: 4) {
-                // Keep the handle outside the disclosure button so List can lift the row.
+                // The handle drags after a very short touch-down (0.15 s): a finger already moving up or down on it
+                // scrolls the list instead. The card around it only scrolls and opens.
                 Image(systemName: "line.3.horizontal").font(.title3)
                     .frame(width: Theme.tap, height: Theme.tap).contentShape(Rectangle())
+                    .gesture(HoldToDrag(minimumDuration: 0.15, coordinateSpace: .named("planRows"),
+                                        began: { beginDrag(exercise.id, ids, at: $0.y) },
+                                        changed: { moveDrag(exercise.id, ids, to: $0.y) },
+                                        ended: { endDrag(exercise.id, ids, cancelled: $0) }))
                     .accessibilityElement()
                     .accessibilityLabel("Move \(name)")
                     .accessibilityAction(named: "Move up") {
@@ -677,20 +782,33 @@ struct DayEditor: View {
                         changeSet(repsField) { $0.reps = reps }
                         return true
                     }
-                    Button {
-                        focused = nil
-                        if row.sets.count == 1 {
-                            remove(row.id)
-                        } else {
-                            update(EditorSet(exerciseID: row.id, name: row.name, index: index, set: set), nil)
+                    if focused?.row == row.id && focused?.index == index {
+                        // Editing this set: a checkmark where the remove button was keeps the number.
+                        Button(action: finishTyping) {
+                            Image(systemName: "checkmark.circle.fill").font(.title3)
+                                .frame(width: Theme.tap, height: Theme.tap).contentShape(Rectangle())
                         }
-                    } label: {
-                        Image(systemName: "minus.circle").font(.title3)
-                            .frame(width: Theme.tap, height: Theme.tap).contentShape(Rectangle())
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Done")
+                        .transition(.scale(scale: 0.6).combined(with: .opacity))
+                    } else {
+                        Button {
+                            focused = nil
+                            if row.sets.count == 1 {
+                                remove(row.id)
+                            } else {
+                                update(EditorSet(exerciseID: row.id, name: row.name, index: index, set: set), nil)
+                            }
+                        } label: {
+                            Image(systemName: "minus.circle").font(.title3)
+                                .frame(width: Theme.tap, height: Theme.tap).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(row.sets.count == 1 ? "Remove exercise" : "Remove set \(index + 1)")
+                        .transition(.scale(scale: 0.6).combined(with: .opacity))
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(row.sets.count == 1 ? "Remove exercise" : "Remove set \(index + 1)")
                 }
+                .animation(reduceMotion ? nil : Theme.quick, value: focused)
             }
             HStack {
                 Button("Add set", systemImage: "plus") { addSet(row.id) }
@@ -771,9 +889,8 @@ struct DayEditor: View {
 
     private func add(_ name: String) {
         if cardioSpec(name) != nil {
-            cardioName = name
-            picking = false
-            showingCardio = true
+            guard !planning else { return }
+            cardioPick = name
             return
         }
         let k = model.key(name)
@@ -782,6 +899,7 @@ struct DayEditor: View {
             if resting { dayName = "Workout" }
             let row = DraftExercise(PlannedExercise(name: name, sets: model.suggestedSets(name)))
             exercises.append(row)
+            if !planning { picking = false }
             if planning {
                 picking = false
                 expanded = row.id

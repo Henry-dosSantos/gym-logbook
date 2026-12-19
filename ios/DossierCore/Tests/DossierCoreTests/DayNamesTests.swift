@@ -1,0 +1,54 @@
+import XCTest
+@testable import DossierCore
+
+final class DayNamesTests: XCTestCase {
+    private let log = """
+    12/1/26
+    Push
+    Bench-200-5/
+
+    12/3/26
+    Upper (light)
+    Bench-180-5/
+
+    12/5/26 Upper - short one
+    Rows-150-8/
+
+    12/7/26
+    Push
+    Bench-205-5/
+    """
+
+    func testRenameKeepsTagsAndNotes() {
+        let r = renameDay(log, from: "upper", to: "Upper body")
+        XCTAssertEqual(r.changed.count, 2)
+        XCTAssertTrue(r.text.contains("12/3/26\nUpper body (light)\nBench"), r.text)
+        XCTAssertTrue(r.text.contains("12/5/26 Upper body - short one\n"), r.text)
+        let doc = parseDoc(r.text)
+        XCTAssertEqual(doc.entries.map(\.dayKey), ["push", "upper body", "upper body", "push"])
+        XCTAssertEqual(tagsOf(doc.entries[1]).effort, .light)
+    }
+
+    func testMergeAndUnmerge() {
+        let now = local(2026, 12, 8, 10)
+        let merged = mergeDays(log, from: "Upper", into: "Push", now)
+        XCTAssertEqual(parseDoc(merged.text).entries.map(\.dayKey), ["push", "push", "push", "push"])
+        let merge = merged.merge!
+        XCTAssertEqual(merge.workouts.map(\.entry), [1, 2])
+        // A Push workout logged after the merge stays Push when it is undone.
+        let later = merged.text + "\n\n12/9/26\nPush\nBench-210-5/\n"
+        let back = unmergeDays(later, merge)
+        XCTAssertEqual(parseDoc(back).entries.map(\.dayKey), ["push", "upper", "upper", "push", "push"])
+        XCTAssertTrue(back.contains("12/3/26\nUpper (light)\n"), back)
+        XCTAssertTrue(back.contains("12/5/26 Upper - short one\n"), back)
+        // The merge record survives a round trip through JSON.
+        let data = try! JSONEncoder().encode(merge)
+        XCTAssertEqual(try! JSONDecoder().decode(DayMerge.self, from: data), merge)
+    }
+
+    func testNothingToMerge() {
+        XCTAssertNil(mergeDays(log, from: "Push", into: "push", Date()).merge)
+        XCTAssertNil(mergeDays(log, from: "Legs", into: "Push", Date()).merge)
+        XCTAssertEqual(renameDay(log, from: "Push", to: "  ").text, log)
+    }
+}

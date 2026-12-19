@@ -2,118 +2,257 @@ import SwiftUI
 
 /// The app's own card over a dimmed screen: a full-screen cover with a clear background and a card at the
 /// bottom, the same idea as the plan card. Not a system sheet.
+///
+/// The card slides up when it opens and slides away when it closes, whichever way it is closed (the grabber, a
+/// tap outside, a button on the card, or the owner clearing its state): `closing` comes from the owner, which
+/// keeps the cover up until the slide has finished.
 struct CardStage<Card: View>: View {
     var tall = false
-    var backdropOpacity = 0.55
+    var backdropOpacity = 0.72
+    /// The owner is closing the card: slide it away.
+    var closing = false
+    /// False for a card with its own scrolling or scrubbing: only its top edge drags it away then.
+    var swipeAnywhere = true
     let onDismiss: () -> Void
     @ViewBuilder var card: () -> Card
     @State private var visible = false
-    @State private var closing = false
     @GestureState(resetTransaction: Transaction(animation: .smooth(duration: 0.24))) private var pull: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var shown: Bool { visible && !closing }
 
     var body: some View {
         GeometryReader { geo in
             ZStack(alignment: .bottom) {
-                Color.black.opacity(visible && !closing ? backdropOpacity * (1 - min(0.7, pull / max(geo.size.height, 1))) : 0)
+                Color.black.opacity(shown ? backdropOpacity * (1 - min(0.7, pull / max(geo.size.height, 1))) : 0)
                     .ignoresSafeArea()
                     .onTapGesture { onDismiss() }
                     .accessibilityLabel("Close")
                     .accessibilityAddTraits(.isButton)
                 VStack(spacing: 0) {
-                    Capsule()
-                        .fill(tall ? Theme.mid : Color.white.opacity(0.8))
-                        .frame(width: 40, height: 5)
-                        .frame(maxWidth: .infinity, minHeight: 42)
-                        .background {
-                            if tall {
+                    if tall {
+                        grabber
+                            .frame(maxWidth: .infinity, minHeight: 42)
+                            .background {
                                 UnevenRoundedRectangle(topLeadingRadius: 26, topTrailingRadius: 26)
                                     .fill(Theme.background)
                             }
-                        }
-                        .contentShape(Rectangle())
-                        .accessibilityLabel("Dismiss")
-                        .accessibilityAddTraits(.isButton)
-                        .accessibilityAction { onDismiss() }
+                            .contentShape(Rectangle())
+                            .gesture(dismissDrag)
+                    }
+                    // A tall card is a whole screen: always opaque, down to the bottom edge, whatever it holds.
                     card()
+                        .background { if tall { Theme.background.ignoresSafeArea(edges: .bottom) } }
                 }
                 .frame(maxWidth: 640, maxHeight: tall ? geo.size.height : nil, alignment: .bottom)
+                // A short card carries the grabber on itself, in its top padding.
                 .overlay(alignment: .top) {
-                    GeometryReader { box in
-                        Color.clear.frame(height: 48)
+                    if !tall {
+                        grabber
+                            .frame(maxWidth: .infinity, minHeight: 20)
                             .contentShape(Rectangle())
-                            .gesture(dismissDrag(height: box.size.height))
-                            .accessibilityHidden(true)
+                            .gesture(dismissDrag)
                     }
                 }
-                .opacity(visible && !(closing && reduceMotion) ? 1 : 0)
-                .offset(y: closing && !reduceMotion ? geo.size.height + 60 : pull)
+                .simultaneousGesture(dismissDrag, isEnabled: !tall && swipeAnywhere)
+                .opacity(shown || !reduceMotion ? 1 : 0)
+                .offset(y: shown ? pull : (reduceMotion ? 0 : geo.size.height + 60))
                 .frame(maxWidth: .infinity, alignment: .bottom)
             }
         }
         .presentationBackground(.clear)
         .onAppear {
-            withAnimation(.easeOut(duration: 0.18)) { visible = true }
+            withAnimation(reduceMotion ? .easeOut(duration: 0.15) : CardMotion.open) { visible = true }
         }
     }
 
-    private func dismissDrag(height: CGFloat) -> some Gesture {
-        DragGesture(minimumDistance: 4, coordinateSpace: .global)
+    private var grabber: some View {
+        Capsule()
+            .fill(Theme.mid)
+            .frame(width: 36, height: 5)
+            .accessibilityLabel("Dismiss")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { onDismiss() }
+    }
+
+    private var dismissDrag: some Gesture {
+        DragGesture(minimumDistance: 8, coordinateSpace: .global)
             .updating($pull) { value, offset, _ in
-                offset = max(0, value.translation.height)
+                // Follow the finger only on a downward drag, so a sideways one (a text cursor) leaves the card be.
+                let down = value.translation.height
+                offset = down > abs(value.translation.width) ? max(0, down) : 0
             }
             .onEnded { value in
                 let distance = value.translation.height
-                let threshold = min(96, max(52, height * 0.18))
                 let flick = distance >= 38 && value.velocity.height > 520
-                guard !closing, distance > abs(value.translation.width),
-                      distance >= threshold || flick else { return }
-                withAnimation(.easeOut(duration: reduceMotion ? 0.1 : 0.2)) {
-                    closing = true
-                } completion: {
-                    onDismiss()
-                }
+                guard !closing, distance > abs(value.translation.width), distance >= 84 || flick else { return }
+                onDismiss()
             }
     }
 }
 
-private struct BoolCardCover<Card: View>: ViewModifier {
-    @Binding var isPresented: Bool
-    var tall: Bool
-    var backdropOpacity: Double
-    @ViewBuilder var card: () -> Card
-
-    func body(content: Content) -> some View {
-        content.fullScreenCover(isPresented: $isPresented) {
-            CardStage(tall: tall, backdropOpacity: backdropOpacity, onDismiss: { isPresented = false }, card: card)
-        }
-        .transaction(value: isPresented) { $0.disablesAnimations = true }
-    }
+/// How every card moves: one curve in, one curve out.
+enum CardMotion {
+    static let open = Animation.spring(duration: 0.38, bounce: 0.08)
+    static let close = Animation.smooth(duration: 0.26)
 }
 
-private struct ItemCardCover<Item: Identifiable, Card: View>: ViewModifier {
-    @Binding var item: Item?
-    var tall: Bool
-    @ViewBuilder var card: (Item) -> Card
+/// Presents a card and owns its closing. The cover itself appears and disappears without the system's
+/// animation; the card's own slide is what is seen. However the card is closed (`dismiss()`, the owner clearing
+/// its state, the grabber, a tap outside) the cover stays up until the slide away has finished.
+private struct CardCoverModifier<Item, Card: View>: ViewModifier {
+    /// What the owner wants shown now; nil for nothing.
+    let item: Item?
+    let id: AnyHashable?
+    let tall: (Item) -> Bool
+    var backdropOpacity = 0.72
+    var swipeAnywhere = true
+    /// Clears the owner's state.
+    let clear: () -> Void
+    @ViewBuilder let card: (Item) -> Card
+
+    /// What is on screen: kept through the slide away, after the owner's state is already cleared.
+    @State private var shown: Item?
+    @State private var shownID: AnyHashable?
+    @State private var presented = false
+    @State private var closing = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
-        content.fullScreenCover(item: $item) { value in
-            CardStage(tall: tall, onDismiss: { item = nil }) { card(value) }
+        content
+            .fullScreenCover(isPresented: Binding(get: { presented }, set: { if !$0 { close() } })) {
+                if let value = item ?? shown {
+                    CardStage(tall: tall(value), backdropOpacity: backdropOpacity, closing: closing,
+                              swipeAnywhere: swipeAnywhere, onDismiss: close) {
+                        card(value)
+                            .id(shownID)
+                            .transition(.opacity)
+                    }
+                }
+            }
+            .transaction(value: presented) { $0.disablesAnimations = true }
+            .onChange(of: id, initial: true) { _, new in sync(new) }
+    }
+
+    /// The owner's state changed.
+    private func sync(_ new: AnyHashable?) {
+        if let new, let item {
+            if presented {
+                // One card to the next (or reopened while sliding away): swap in place.
+                withAnimation(reduceMotion ? nil : Theme.snappy) {
+                    shown = item
+                    shownID = new
+                    closing = false
+                }
+            } else {
+                shown = item
+                shownID = new
+                closing = false
+                presented = true
+            }
+        } else if presented, !closing {
+            slideAway()
         }
-        .transaction(value: item?.id) { $0.disablesAnimations = true }
+    }
+
+    /// Closed from the card: the grabber, a tap outside, or `dismiss()`.
+    private func close() {
+        guard presented, !closing else { return }
+        slideAway()
+        clear()
+    }
+
+    private func slideAway() {
+        withAnimation(reduceMotion ? .easeOut(duration: 0.15) : CardMotion.close) {
+            closing = true
+        } completion: {
+            // Reopened while it was sliding: leave it up.
+            // `closing` and `shown` stay as they are until the next opening, so the card cannot flash back in
+            // the frame the cover goes away.
+            guard closing else { return }
+            presented = false
+        }
     }
 }
 
 extension View {
     /// Presents `card` in the app's own bottom card.
-    func cardCover<Card: View>(isPresented: Binding<Bool>, tall: Bool = false, backdropOpacity: Double = 0.55,
+    func cardCover<Card: View>(isPresented: Binding<Bool>, tall: Bool = false, backdropOpacity: Double = 0.72,
                                @ViewBuilder card: @escaping () -> Card) -> some View {
-        modifier(BoolCardCover(isPresented: isPresented, tall: tall, backdropOpacity: backdropOpacity, card: card))
+        modifier(CardCoverModifier<Bool, Card>(item: isPresented.wrappedValue ? true : nil,
+                                               id: isPresented.wrappedValue ? AnyHashable(true) : nil,
+                                               tall: { _ in tall }, backdropOpacity: backdropOpacity,
+                                               clear: { isPresented.wrappedValue = false }, card: { _ in card() }))
     }
 
-    func cardCover<Item: Identifiable, Card: View>(item: Binding<Item?>, tall: Bool = false,
+    /// `swipeAnywhere: false` for a card that scrolls or scrubs: only its top edge drags it away.
+    func cardCover<Item: Identifiable, Card: View>(item: Binding<Item?>, tall: Bool = false, swipeAnywhere: Bool = true,
                                                    @ViewBuilder card: @escaping (Item) -> Card) -> some View {
-        modifier(ItemCardCover(item: item, tall: tall, card: card))
+        modifier(CardCoverModifier<Item, Card>(item: item.wrappedValue, id: item.wrappedValue.map { AnyHashable($0.id) },
+                                               tall: { _ in tall }, swipeAnywhere: swipeAnywhere,
+                                               clear: { item.wrappedValue = nil }, card: card))
+    }
+
+    /// As above, for an owner whose cards differ in height.
+    func cardCover<Item: Identifiable, Card: View>(item: Binding<Item?>, tall: @escaping (Item) -> Bool,
+                                                   @ViewBuilder card: @escaping (Item) -> Card) -> some View {
+        modifier(CardCoverModifier<Item, Card>(item: item.wrappedValue, id: item.wrappedValue.map { AnyHashable($0.id) },
+                                               tall: tall, clear: { item.wrappedValue = nil }, card: card))
+    }
+
+    /// The opaque surface every short card sits on: the background colour, a hairline so its edge reads against
+    /// the dimmed screen, and the 8 pt gap to the screen's edges.
+    func cardSurface() -> some View {
+        let shape = RoundedRectangle(cornerRadius: Theme.radiusLarge, style: .continuous)
+        return background(Theme.background, in: shape)
+            .overlay { shape.strokeBorder(Theme.text.opacity(0.16), lineWidth: 1) }
+            .padding(.horizontal, 8)
+            .padding(.bottom, 8)
+    }
+}
+
+/// A short card with a title in the middle, Cancel on the left and the confirming button on the right: what
+/// the number pad cards and the note cards are built on. It is as tall as its contents, so it sits right on
+/// top of the keyboard.
+struct SheetCard<Content: View>: View {
+    let title: String
+    var confirmTitle = "Done"
+    /// Nil for no Cancel button (the grabber and a tap outside still close it).
+    var onCancel: (() -> Void)? = nil
+    let onConfirm: () -> Void
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        VStack(spacing: Theme.group) {
+            ZStack {
+                Text(title)
+                    .font(.headline)
+                    .fontDesign(.rounded)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .padding(.horizontal, Theme.tap + 64)
+                    .accessibilityAddTraits(.isHeader)
+                HStack {
+                    if let onCancel {
+                        Button(action: onCancel) { Image(systemName: "xmark") }
+                            .buttonStyle(GlassCircleStyle())
+                            .accessibilityLabel("Cancel")
+                    }
+                    Spacer(minLength: 0)
+                    Button(action: onConfirm) {
+                        Label(confirmTitle, systemImage: "checkmark")
+                            .font(.subheadline.weight(.bold))
+                    }
+                    .buttonStyle(PrimaryButtonStyle(height: Theme.tap, fullWidth: false, radius: Theme.tap / 2))
+                }
+            }
+            content()
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 22)
+        .padding(.bottom, 20)
+        .frame(maxWidth: .infinity)
+        .cardSurface()
     }
 }
 
@@ -145,10 +284,9 @@ struct ConfirmCard: View {
                 .frame(maxWidth: .infinity, minHeight: Theme.tap)
         }
         .padding(20)
+        .padding(.top, 4)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.background, in: RoundedRectangle(cornerRadius: 36, style: .continuous))
-        .padding(.horizontal, 8)
-        .padding(.bottom, 8)
+        .cardSurface()
     }
 }
 
@@ -186,9 +324,8 @@ struct PromptCard: View {
                 .frame(maxWidth: .infinity, minHeight: Theme.tap)
         }
         .padding(20)
+        .padding(.top, 4)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.background, in: RoundedRectangle(cornerRadius: 36, style: .continuous))
-        .padding(.horizontal, 8)
-        .padding(.bottom, 8)
+        .cardSurface()
     }
 }

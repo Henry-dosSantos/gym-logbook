@@ -1,4 +1,6 @@
 /// Conversion at the display and input boundaries. A change of units never rewrites the log.
+/// What is shown has at most two decimal places; the log keeps the full value (six places), and an edit that
+/// leaves the shown number alone hands back the stored one, so switching units back and forth never drifts.
 public struct WeightScale: Sendable, Equatable {
     private let factor: Double
 
@@ -6,8 +8,10 @@ public struct WeightScale: Sendable, Equatable {
         factor = from == to ? 1 : to == "kg" ? 0.45359237 : 1 / 0.45359237
     }
 
+    /// Two decimal places at most, also in the log's own unit: a weight typed in the other unit is stored with
+    /// six ("132.277357"), and must not show them all when the display switches back.
     public func shown(_ n: Double) -> Double {
-        factor == 1 ? n : (n * factor * 100).rounded() / 100
+        (n * factor * 100).rounded() / 100
     }
 
     public func stored(_ n: Double, original: Double? = nil) -> Double {

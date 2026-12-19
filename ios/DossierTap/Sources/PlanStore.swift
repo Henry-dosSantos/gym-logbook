@@ -14,11 +14,12 @@ final class PlanStore: ObservableObject {
 
     init() {
         store = try? TextStore.applicationSupport()
-        if let data = (try? store?.loadData("plans")) ?? nil,
-           let saved = try? JSONDecoder().decode([PlannedWorkout].self, from: data) {
+        guard let found = store?.loadJSON("plans", as: [PlannedWorkout].self) else { return }
+        if let saved = found.value {
             let today = DayDate(Date())
             for p in saved where p.date >= today || p.isRest { plans[p.date] = p }
         }
+        if case .unreadable(let kept) = found { StorageProblem.unreadable("Your planned workouts", kept: kept != nil) }
     }
 
     func plan(on day: DayDate) -> PlannedWorkout? { plans[day] }

@@ -22,6 +22,13 @@ enum ProgressFilter: Hashable {
         }
     }
 
+    /// Muscle filters and equipment filters are separate kinds: picks of one kind widen the list (Chest or Back),
+    /// picks of both kinds narrow it (Chest or Back, done with a barbell).
+    var isGear: Bool {
+        if case .gear = self { return true }
+        return false
+    }
+
     func matches(_ item: ExerciseProgress, _ layout: ProgressOrganization) -> Bool {
         let groups = layout.groups(for: item)
         switch self {
@@ -31,6 +38,16 @@ enum ProgressFilter: Hashable {
         case let .part(p): return groups.contains("Arms") && bodyPart(item.name) == p
         case let .gear(e): return equipment(item.name) == e
         }
+    }
+}
+
+extension Set where Element == ProgressFilter {
+    /// Every kind picked must match: any one of the picked muscles, and any one of the picked equipment.
+    func matches(_ item: ExerciseProgress, _ layout: ProgressOrganization) -> Bool {
+        let muscles = filter { !$0.isGear }
+        let gear = filter(\.isGear)
+        return (muscles.isEmpty || muscles.contains { $0.matches(item, layout) })
+            && (gear.isEmpty || gear.contains { $0.matches(item, layout) })
     }
 }
 
@@ -52,6 +69,22 @@ private enum ProgressPanel: Identifiable {
     }
 }
 
+/// The exercise the Combine card is open for.
+private struct CombineTarget: Identifiable {
+    let name: String
+    var id: String { name }
+}
+
+/// A row held under the finger: still (its actions open) or, once it has moved, dragged toward the pin button.
+private struct RowHold {
+    let item: ExerciseProgress
+    let start: CGPoint
+    var point: CGPoint
+    var dragging = false
+    /// The finger has carried the row upward: the dotted drop box is open at the top of the list.
+    var rising = false
+}
+
 private struct GoalTarget: View {
     var body: some View {
         Image(systemName: "target")
@@ -68,17 +101,38 @@ struct ProgressScreen: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var selection: String?
     @State private var query = ""
-    @State private var bodyFilter: ProgressFilter?
-    @State private var gearFilter: ProgressFilter?
+    @State private var filters: Set<ProgressFilter> = []
     @State private var filtersOpen = false
     @State private var panel: ProgressPanel?
     private var layout: ProgressOrganization { model.prefs.organization }
     @State private var resetGroup: String?
     @State private var expanded: String?
+    /// The row whose actions (Combine, Pin, Groups) are open under it.
+    @State private var menuKey: String?
+    @State private var hold: RowHold?
+    /// The pin button at the top right, in the "progress" space: where a dragged exercise is dropped.
+    @State private var pinFrame: CGRect = .zero
+    /// The dotted box that opens at the top of the list while a row is dragged upward, in the "progress" space.
+    @State private var dropFrame: CGRect = .zero
+    @State private var combine: CombineTarget?
+    @State private var calculator = false
     @FocusState private var searching: Bool
 
     private var screen: ScreenSize { ScreenSize(horizontal: hSize, vertical: vSize) }
-    private var hasFilters: Bool { bodyFilter != nil || gearFilter != nil }
+    private var hasFilters: Bool { !filters.isEmpty }
+    private var motion: Animation? { reduceMotion ? nil : Theme.snappy }
+    /// A dragged exercise is over the pin button (with some slack around it: the finger hides the button).
+    private var overButton: Bool {
+        guard let hold, hold.dragging else { return false }
+        return pinFrame.insetBy(dx: -22, dy: -22).contains(hold.point)
+    }
+    /// A dragged exercise is in the dotted box, or anywhere above its bottom edge (the box is the whole top).
+    private var overBox: Bool {
+        guard let hold, hold.dragging, hold.rising, dropFrame != .zero, !overButton else { return false }
+        return hold.point.y <= dropFrame.maxY + 14
+    }
+    /// Letting go here pins (or unpins) the dragged exercise.
+    private var overPin: Bool { overButton || overBox }
 
     var body: some View {
         let all = model.progressExercises
@@ -105,8 +159,7 @@ struct ProgressScreen: View {
         let kept = items.filter { item in
             let name = normName(item.name)
             return words.allSatisfy { name.contains($0) }
-                && (bodyFilter?.matches(item, layout) ?? true)
-                && (gearFilter?.matches(item, layout) ?? true)
+                && filters.matches(item, layout)
         }
         guard let first = words.first else { return kept }
         return kept.stableSorted { a, b in
@@ -133,17 +186,31 @@ struct ProgressScreen: View {
                 Text("Progress").font(.largeTitle.bold()).fontDesign(.rounded)
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
+                Button { calculator = true } label: {
+                    Image(systemName: "plus.forwardslash.minus")
+                        .font(.subheadline.weight(.semibold))
+                        .frame(minWidth: 46, minHeight: 46)
+                        .modifier(ChipStyle(active: false))
+                }
+                .buttonStyle(.fluid)
+                .accessibilityLabel("1RM calculator")
+                if !all.isEmpty { pinButton }
             }
             if !all.isEmpty {
                 searchBar
-                if hasFilters {
+                if filtersOpen {
+                    FilterChips(all: all, layout: layout, selection: $filters)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                } else if hasFilters {
                     HStack {
-                        Text([bodyFilter?.title, gearFilter?.title].compactMap { $0 }.joined(separator: " · "))
+                        Text(filterSummary)
                             .font(.subheadline.weight(.semibold))
+                            .lineLimit(1)
                         Spacer()
-                        Button("Clear filters") { bodyFilter = nil; gearFilter = nil }
+                        Button("Clear filters") { withAnimation(motion) { filters = [] } }
                             .font(.subheadline.bold()).frame(minHeight: Theme.tap)
                     }
+                    .transition(.opacity)
                 }
             }
             ScrollView {
@@ -154,6 +221,7 @@ struct ProgressScreen: View {
                     } else if hasFilters || !query.trimmingCharacters(in: .whitespaces).isEmpty {
                         exerciseRows(items)
                             .background(Theme.tile, in: Theme.squircleSmall)
+                            .transition(.opacity)
                     } else {
                         let groups = sections(all)
                         pinSection(all)
@@ -174,10 +242,20 @@ struct ProgressScreen: View {
             .returnToTop(on: .progress)
             .scrollDismissesKeyboard(.immediately)
             .scrollIndicators(.hidden)
+            .overlay(alignment: .top) { dropBox }
         }
+        .coordinateSpace(name: "progress")
+        .overlay(alignment: .topLeading) { dragChip }
         .padding(.horizontal, screen.margin)
         .padding(.top, 10)
         .background(Theme.background)
+        .animation(motion, value: filters)
+        .animation(motion, value: filtersOpen)
+        .animation(reduceMotion ? nil : Theme.spring, value: overPin)
+        .animation(reduceMotion ? nil : Theme.spring, value: hold?.rising ?? false)
+        .sensoryFeedback(.selection, trigger: filters)
+        .sensoryFeedback(.impact(weight: .medium), trigger: overPin)
+        .onDisappear { hold = nil }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .navigationBar)
         .cardCover(isPresented: Binding(get: { resetGroup != nil }, set: { if !$0 { resetGroup = nil } })) {
@@ -189,18 +267,25 @@ struct ProgressScreen: View {
                 resetGroup = nil
             }, cancel: { resetGroup = nil })
         }
+        .cardCover(isPresented: $calculator) {
+            OneRMCalculator().environmentObject(model)
+        }
+        .cardCover(item: $combine, tall: true) { target in
+            GroupSheet(name: target.name)
+                .environmentObject(model)
+        }
         .sheet(item: $panel) { route in
             ProgressOrganizer(route: route, all: all)
                 .environmentObject(model)
         }
-        .sheet(isPresented: $filtersOpen) {
-            ProgressFilters(all: all, query: query, layout: layout, part: bodyFilter, gear: gearFilter) { part, gear in
-                bodyFilter = part
-                gearFilter = gear
-            }
-            .presentationDetents([.medium, .large])
-            .presentationDragIndicator(.visible)
-        }
+    }
+
+    /// "Chest, Back · Barbell": the muscle picks, then the equipment picks.
+    private var filterSummary: String {
+        let order = FilterChips.options(model.progressExercises, layout)
+        let muscles = order.muscles.filter(filters.contains).map(\.title)
+        let gear = order.gear.filter(filters.contains).map(\.title)
+        return [muscles, gear].filter { !$0.isEmpty }.map { $0.joined(separator: ", ") }.joined(separator: " · ")
     }
 
     private var searchBar: some View {
@@ -221,19 +306,141 @@ struct ProgressScreen: View {
             .padding(.horizontal, 12)
             .frame(minHeight: 46)
             .background(Theme.tile, in: Capsule())
+            // Opens the chips in place, under the search: no sheet, and each pick filters the list at once.
             Button {
                 searching = false
-                filtersOpen = true
+                withAnimation(motion) { filtersOpen.toggle() }
             } label: {
-                Label("Filters", systemImage: "slider.horizontal.3")
+                Label(filtersOpen ? "Done" : hasFilters ? "Filters \(filters.count)" : "Filters",
+                      systemImage: filtersOpen ? "chevron.up" : "slider.horizontal.3")
                     .font(.subheadline.weight(.semibold))
+                    .contentTransition(.numericText())
                     .padding(.horizontal, 12).frame(minHeight: 46)
-                    .foregroundStyle(hasFilters ? Theme.onText : Theme.text)
-                    .background(hasFilters ? Theme.text : Theme.tile, in: Capsule())
+                    .modifier(ChipStyle(active: hasFilters && !filtersOpen))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.fluid)
             .fixedSize(horizontal: true, vertical: false)
+            .accessibilityValue(hasFilters ? "\(filters.count) on" : "")
         }
+    }
+
+    /// Top right. A tap opens the list of exercises to pin. While an exercise is being dragged it widens into
+    /// the place to drop it: it sits above the list, so it is in reach however far the list is scrolled.
+    private var pinButton: some View {
+        let dragged = hold.flatMap { $0.dragging ? $0.item : nil }
+        let unpin = dragged.map { layout.pins.contains($0.key) } ?? false
+        return Button {
+            searching = false
+            panel = .pins
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: dragged == nil ? "pin" : unpin ? "pin.slash.fill" : "pin.fill")
+                    .contentTransition(.symbolEffect(.replace))
+                if dragged != nil {
+                    Text(unpin ? "Drop to unpin" : "Drop to pin")
+                        .lineLimit(1).fixedSize()
+                        .transition(.opacity)
+                }
+            }
+            .font(.subheadline.weight(.semibold))
+            .padding(.horizontal, dragged == nil ? 0 : 16)
+            .frame(minWidth: 46, minHeight: 46)
+            .modifier(ChipStyle(active: overButton))
+        }
+        .buttonStyle(.fluid)
+        .scaleEffect(overButton && !reduceMotion ? 1.1 : 1, anchor: .trailing)
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("progress")) } action: { pinFrame = $0 }
+        .accessibilityLabel("Pin exercises")
+    }
+
+    /// Opens at the top of the list once a held exercise is carried upward: drop it in to pin it. It sits over the
+    /// list (not in it), so nothing under the finger shifts while it opens.
+    @ViewBuilder
+    private var dropBox: some View {
+        if let hold, hold.dragging, hold.rising {
+            let unpin = layout.pins.contains(hold.item.key)
+            let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+            HStack(spacing: 8) {
+                Image(systemName: unpin ? "pin.slash.fill" : "pin.fill")
+                    .contentTransition(.symbolEffect(.replace))
+                Text(overBox ? (unpin ? "Release to unpin" : "Release to pin") : (unpin ? "Drop to unpin" : "Drop to pin"))
+                    .contentTransition(.opacity)
+            }
+            .font(.headline)
+            .foregroundStyle(Theme.text)
+            .frame(maxWidth: .infinity, minHeight: 72)
+            .background(Theme.text.opacity(overBox ? 0.14 : 0.04), in: shape)
+            .overlay {
+                shape.strokeBorder(Theme.text, style: StrokeStyle(lineWidth: overBox ? 2.5 : 1.5,
+                                                                  dash: overBox ? [] : [7, 6]))
+            }
+            .scaleEffect(overBox && !reduceMotion ? 1.03 : 1)
+            .padding(.bottom, 10)
+            .background(Theme.background)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("progress")) } action: { dropFrame = $0 }
+            .onDisappear { dropFrame = .zero }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .transition(reduceMotion ? .opacity
+                        : .scale(scale: 0.6, anchor: .top).combined(with: .opacity).combined(with: .offset(y: -12)))
+        }
+    }
+
+    /// The held exercise's name, riding just above the finger.
+    @ViewBuilder
+    private var dragChip: some View {
+        if let hold, hold.dragging {
+            Text(hold.item.name)
+                .font(.subheadline.bold()).lineLimit(1)
+                .foregroundStyle(Theme.onText)
+                .padding(.horizontal, 16)
+                .frame(height: Theme.tap)
+                .background(Theme.text, in: Capsule())
+                .shadow(color: .black.opacity(0.35), radius: 12, y: 6)
+                .scaleEffect(overPin && !reduceMotion ? 0.86 : 1)
+                .position(x: hold.point.x, y: hold.point.y - 48)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+                .transition(.opacity)
+        }
+    }
+
+    private func beginHold(_ item: ExerciseProgress, at point: CGPoint) {
+        searching = false
+        Haptics.row()
+        hold = RowHold(item: item, start: point, point: point)
+        withAnimation(motion) { menuKey = item.key }
+    }
+
+    private func moveHold(to point: CGPoint) {
+        guard var current = hold else { return }
+        current.point = point
+        if !current.dragging, hypot(point.x - current.start.x, point.y - current.start.y) > 12 {
+            // It moved: this is a drag to the pin button, so the actions fold away.
+            current.dragging = true
+            withAnimation(motion) {
+                hold = current
+                menuKey = nil
+            }
+        } else {
+            if current.dragging {
+                // Carried upward: the drop box opens. Back down near where it started: it closes again.
+                let rise = current.start.y - point.y
+                if !current.rising, rise > 28 { current.rising = true }
+                else if current.rising, rise < 8 { current.rising = false }
+            }
+            hold = current
+        }
+    }
+
+    private func endHold(cancelled: Bool) {
+        guard let current = hold else { return }
+        let drop = !cancelled && overPin
+        withAnimation(motion) {
+            hold = nil
+            if drop { model.organizeProgress { $0.togglePin(current.item.key) } }
+        }
+        if drop { Haptics.success() }
     }
 
     private func pinSection(_ all: [ExerciseProgress]) -> some View {
@@ -242,10 +449,14 @@ struct ProgressScreen: View {
             HStack {
                 Label("Pinned", systemImage: "pin.fill").font(.headline)
                 Spacer()
-                Button("Pin", systemImage: "plus") { panel = .pins }
-                    .font(.subheadline.bold()).frame(minHeight: Theme.tap)
             }
-            if !pinned.isEmpty {
+            .frame(minHeight: 30)
+            if pinned.isEmpty {
+                Text("Hold an exercise and drag it up to pin it.")
+                    .font(.subheadline)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .transition(.opacity)
+            } else {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 144), spacing: 10)], spacing: 10) {
                     ForEach(pinned, id: \.key) { item in
                         exerciseLink(item) {
@@ -271,7 +482,12 @@ struct ProgressScreen: View {
                             .background(Theme.tile, in: Theme.squircleSmall)
                         }
                         .contextMenu {
-                            Button("Unpin", systemImage: "pin.slash") { model.organizeProgress { $0.togglePin(item.key) } }
+                            Button("Unpin", systemImage: "pin.slash") {
+                                withAnimation(motion) { model.organizeProgress { $0.togglePin(item.key) } }
+                            }
+                            Button("Combine", systemImage: "arrow.triangle.merge") {
+                                combine = CombineTarget(name: item.name)
+                            }
                             Button("Muscle groups", systemImage: "folder") { panel = .edit(item) }
                         }
                     }
@@ -330,21 +546,65 @@ struct ProgressScreen: View {
         LazyVStack(spacing: 0) {
             ForEach(items, id: \.key) { item in
                 if item.key != items.first?.key { Divider().padding(.leading, 16) }
-                HStack(spacing: 0) {
-                    exerciseLink(item) { row(item) }
-                    Button {
-                        searching = false
-                        panel = .edit(item)
-                    } label: {
-                        Image(systemName: "ellipsis")
-                            .frame(width: Theme.tap, height: Theme.tap)
-                            .contentShape(Rectangle())
+                let open = menuKey == item.key
+                let pinned = layout.pins.contains(item.key)
+                VStack(spacing: 0) {
+                    HStack(spacing: 0) {
+                        exerciseLink(item) { row(item) }
+                            // Hold still: the actions open under the row. Hold, then move: drag it to the pin.
+                            .gesture(HoldToDrag(coordinateSpace: .named("progress"),
+                                                began: { beginHold(item, at: $0) },
+                                                changed: { moveHold(to: $0) },
+                                                ended: { endHold(cancelled: $0) }))
+                            .accessibilityAction(named: "Combine") { combine = CombineTarget(name: item.name) }
+                            .accessibilityAction(named: pinned ? "Unpin" : "Pin") {
+                                model.organizeProgress { $0.togglePin(item.key) }
+                            }
+                        Button {
+                            searching = false
+                            withAnimation(motion) { menuKey = open ? nil : item.key }
+                        } label: {
+                            Image(systemName: "ellipsis")
+                                .frame(width: Theme.tap, height: Theme.tap)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Actions for \(item.name)")
+                        .accessibilityValue(open ? "expanded" : "collapsed")
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Organize \(item.name)")
+                    if open {
+                        rowActions(item, pinned: pinned)
+                            .transition(.opacity)
+                    }
                 }
+                .background(open || hold?.item.key == item.key ? Theme.text.opacity(0.08) : .clear)
+                .opacity(hold?.item.key == item.key && hold?.dragging == true ? 0.45 : 1)
             }
         }
+    }
+
+    /// What a hold (or the dots) opens, right under the row: no sheet, no trip to the bottom of the exercise.
+    private func rowActions(_ item: ExerciseProgress, pinned: Bool) -> some View {
+        HStack(spacing: 8) {
+            Button("Combine", systemImage: "arrow.triangle.merge") {
+                withAnimation(motion) { menuKey = nil }
+                combine = CombineTarget(name: item.name)
+            }
+            Button(pinned ? "Unpin" : "Pin", systemImage: pinned ? "pin.slash" : "pin") {
+                withAnimation(motion) {
+                    menuKey = nil
+                    model.organizeProgress { $0.togglePin(item.key) }
+                }
+            }
+            Button("Groups") {
+                withAnimation(motion) { menuKey = nil }
+                panel = .edit(item)
+            }
+            Spacer(minLength: 0)
+        }
+        .buttonStyle(GlassCapsuleStyle(height: 40))
+        .padding(.horizontal, 12)
+        .padding(.bottom, 12)
     }
 
     private func detail(_ selectedKey: String, _ items: [ExerciseProgress]) -> some View {
@@ -413,6 +673,7 @@ private struct ProgressOrganizer: View {
                 }
             }
         }
+        .presentationBackground(Theme.background)
     }
 
     private var pins: some View {
@@ -500,80 +761,97 @@ private struct ProgressOrganizer: View {
     }
 }
 
-private struct ProgressFilters: View {
+/// A picked filter chip: white with black text, in Dark and Light Mode (in Light Mode it gets a black edge so it
+/// still stands out from the white screen). Unpicked: the tile colour.
+struct ChipStyle: ViewModifier {
+    let active: Bool
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View {
+        content
+            .foregroundStyle(active ? Color.black : Theme.text)
+            .background(active ? Color.white : Theme.tile, in: Capsule())
+            .overlay {
+                if active && scheme == .light { Capsule().strokeBorder(Color.black, lineWidth: 1.5) }
+            }
+            .animation(Theme.quick, value: active)
+    }
+}
+
+/// The filter chips, in place under the search. Pick as many as you like; each tap filters the list at once.
+private struct FilterChips: View {
     let all: [ExerciseProgress]
-    let query: String
     let layout: ProgressOrganization
-    @State var part: ProgressFilter?
-    @State var gear: ProgressFilter?
-    let apply: (ProgressFilter?, ProgressFilter?) -> Void
-    @Environment(\.dismiss) private var dismiss
+    @Binding var selection: Set<ProgressFilter>
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    static func options(_ all: [ExerciseProgress], _ layout: ProgressOrganization)
+        -> (muscles: [ProgressFilter], gear: [ProgressFilter]) {
+        let groups = Set(all.flatMap { layout.groups(for: $0) })
+        var muscles = ProgressOrganization.groups.filter(groups.contains).map { ProgressFilter.group($0) }
+        if !groups.isDisjoint(with: ["Chest", "Back", "Shoulders", "Arms"]) { muscles.insert(.upper, at: 0) }
+        if groups.contains("Legs") { muscles.insert(.lower, at: 0) }
+        for part in [BodyPart.biceps, .triceps, .forearms] {
+            let filter = ProgressFilter.part(part)
+            if all.contains(where: { filter.matches($0, layout) }) { muscles.append(filter) }
+        }
+        let equipmentSet = Set(all.compactMap { equipment($0.name) })
+        let gear = Equipment.allCases.filter { equipmentSet.contains($0) }.map { ProgressFilter.gear($0) }
+        return (muscles, gear)
+    }
 
     var body: some View {
-        let groups = Set(all.flatMap { layout.groups(for: $0) })
-        let equipmentSet = Set(all.compactMap { equipment($0.name) })
-        var types: [ProgressFilter] {
-            var options = ProgressOrganization.groups.filter(groups.contains).map { ProgressFilter.group($0) }
-            if !groups.isDisjoint(with: ["Chest", "Back", "Shoulders", "Arms"]) { options.insert(.upper, at: 0) }
-            if groups.contains("Legs") { options.insert(.lower, at: 0) }
-            for part in [BodyPart.biceps, .triceps, .forearms] {
-                let filter = ProgressFilter.part(part)
-                if all.contains(where: { filter.matches($0, layout) }) { options.append(filter) }
-            }
-            return options
+        let options = Self.options(all, layout)
+        VStack(alignment: .leading, spacing: 8) {
+            row(options.muscles, clear: true)
+            row(options.gear, clear: false)
         }
-        let tools = Equipment.allCases.filter { equipmentSet.contains($0) }.map { ProgressFilter.gear($0) }
-        let words = normName(query).split(separator: " ").map(String.init)
-        let count = all.filter { item in
-            let name = normName(item.name)
-            return words.allSatisfy { name.contains($0) } && (part?.matches(item, layout) ?? true)
-                && (gear?.matches(item, layout) ?? true)
-        }.count
-        VStack(spacing: 12) {
-            HStack {
-                Text("Filters").font(.title2.bold())
-                Spacer()
-                Button("Close", systemImage: "xmark") { dismiss() }
-                    .labelStyle(.iconOnly).frame(width: Theme.tap, height: Theme.tap)
-            }
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    choices("Muscle group", types, $part)
-                    choices("Equipment", tools, $gear)
-                }
-            }
-            Button("Show \(count) \(count == 1 ? "exercise" : "exercises")") {
-                apply(part, gear)
-                dismiss()
-            }
-            .buttonStyle(PrimaryButtonStyle(height: 52))
-            Button("Clear filters") { part = nil; gear = nil }.frame(minHeight: Theme.tap)
-        }
-        .padding(.horizontal, Theme.margin)
-        .padding(.top, 16)
-        .background(Theme.background)
     }
 
     @ViewBuilder
-    private func choices(_ title: String, _ options: [ProgressFilter], _ selection: Binding<ProgressFilter?>) -> some View {
+    private func row(_ options: [ProgressFilter], clear: Bool) -> some View {
         if !options.isEmpty {
-            Text(title).font(.headline)
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 99))], spacing: 8) {
-                ForEach(options, id: \.self) { option in
-                    let active = selection.wrappedValue == option
-                    Button {
-                        selection.wrappedValue = active ? nil : option
-                    } label: {
-                        Text(option.title)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(active ? Theme.onText : Theme.text)
-                            .frame(maxWidth: .infinity, minHeight: Theme.tap)
-                            .background(active ? Theme.text : Theme.tile, in: Capsule())
+            ScrollView(.horizontal) {
+                HStack(spacing: 8) {
+                    if clear && !selection.isEmpty {
+                        Button {
+                            withAnimation(reduceMotion ? nil : Theme.snappy) { selection = [] }
+                        } label: {
+                            Label("Clear", systemImage: "xmark")
+                                .font(.subheadline.weight(.semibold))
+                                .padding(.horizontal, 14).frame(minHeight: 38)
+                                .modifier(ChipStyle(active: false))
+                        }
+                        .buttonStyle(.fluid)
+                        .transition(.scale(scale: 0.6).combined(with: .opacity))
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(active ? .isSelected : [])
+                    ForEach(options, id: \.self) { option in
+                        let active = selection.contains(option)
+                        Button {
+                            withAnimation(reduceMotion ? nil : Theme.snappy) {
+                                if active { selection.remove(option) } else { selection.insert(option) }
+                            }
+                        } label: {
+                            HStack(spacing: 5) {
+                                if active {
+                                    Image(systemName: "checkmark").font(.caption.bold())
+                                        .transition(.scale.combined(with: .opacity))
+                                }
+                                Text(option.title)
+                            }
+                            .font(.subheadline.weight(.semibold))
+                            .padding(.horizontal, 14).frame(minHeight: 38)
+                            .modifier(ChipStyle(active: active))
+                        }
+                        .buttonStyle(.fluid)
+                        .accessibilityAddTraits(active ? .isSelected : [])
+                    }
                 }
+                .padding(.vertical, 3)
             }
+            .scrollIndicators(.hidden)
+            .scrollClipDisabled()
+            .reservesHorizontalDrag()
         }
     }
 }
@@ -619,10 +897,23 @@ struct ChartPoint: Identifiable {
 
 // MARK: - Detail
 
+/// A request to scroll the exercise page to one session's card. New each tap, so the same card can be asked twice.
+private struct RevealRequest: Equatable {
+    let entry: Int
+    let id = UUID()
+}
+
+/// The stretch of time the chart is zoomed into.
+private struct ZoomWindow: Equatable {
+    let start: Date
+    let end: Date
+}
+
 struct ExerciseDetail: View {
     let key: String
     let name: String
-    let points: [ProgressPoint]
+    /// The default line: full-effort gym sessions (or every session when there are none).
+    let basePoints: [ProgressPoint]
     let recent: [RecentSession]
     /// Bodyweight exercises (no 1RM): the most reps in a set per session, charted instead.
     let reps: [RepsPoint]
@@ -630,6 +921,8 @@ struct ExerciseDetail: View {
     let firstDate: Date?
     /// False on the card over a workout, where the Combine link is not offered.
     var showsCombine = true
+    /// False lays everything out at its own height with no scroll view, for a card that is as tall as its contents.
+    var scrolls = true
 
     @EnvironmentObject private var model: AppModel
     @ObservedObject private var goals = GoalStore.shared
@@ -643,18 +936,27 @@ struct ExerciseDetail: View {
     @ScaledMetric(relativeTo: .largeTitle) private var readoutSize: CGFloat = 60
     /// 0 nothing, 1 ring draws, 2 disc fills and check draws. Nil: settled (already celebrated or not reached).
     @State private var badgePhase: Int?
+    /// Progress's place filter. Nil: the default line (the gym, or every session for an exercise never done there).
+    @State private var placeFilter: Place?
+    /// The session the chart is stopped on (or under the finger): its card below gets the orange outline.
+    @State private var focus: Date?
+    /// Set by a tap on the chart's readout: scrolls down to that session's card.
+    @State private var reveal: RevealRequest?
 
     init(key: String, name: String, points: [ProgressPoint], recent: [RecentSession], reps: [RepsPoint] = [],
-         firstDate: Date?, showsCombine: Bool = true) {
+         firstDate: Date?, showsCombine: Bool = true, scrolls: Bool = true) {
         self.key = key
         self.name = name
-        self.points = points
+        self.basePoints = points
         self.recent = recent
         self.reps = reps
         self.firstDate = firstDate
         self.showsCombine = showsCombine
-        let start = periodStart(.threeMonths, now: Date(), first: firstDate)
-        _period = State(initialValue: points.filter { $0.date >= start }.count >= 2 ? .threeMonths : .all)
+        self.scrolls = scrolls
+        let now = Date()
+        let start = periodStart(.threeMonths, now: now, first: firstDate)
+        let offered = availablePeriods(now: now, first: firstDate ?? points.first?.date).contains(.threeMonths)
+        _period = State(initialValue: offered && points.filter { $0.date >= start }.count >= 2 ? .threeMonths : .all)
     }
 
     private var screen: ScreenSize { ScreenSize(horizontal: hSize, vertical: vSize) }
@@ -666,6 +968,28 @@ struct ExerciseDetail: View {
 
     private var now: Date { model.now }
     private var units: String { model.unit(key) }
+
+    /// Places this exercise was done at. The filter shows only when there are two or more.
+    private var places: [Place] { model.places(for: key) }
+
+    /// The place the filter shows as picked.
+    private var shownPlace: Place {
+        placeFilter ?? (places.contains(.gym) ? .gym : places.first ?? .gym)
+    }
+
+    /// The sessions charted: the picked place's, or the default line.
+    private var points: [ProgressPoint] {
+        guard let placeFilter, places.count > 1 else { return basePoints }
+        return model.chartPoints(for: key, at: placeFilter)
+    }
+
+    /// Gym, Apartment, Home: which place's sessions the chart and numbers use.
+    private var placeFilterBar: some View {
+        ChoiceBar(options: places.map { ($0.title, $0) },
+                  selection: Binding(get: { shownPlace },
+                                     set: { new in withAnimation(reduceMotion ? nil : Theme.snappy) { placeFilter = new } }))
+            .accessibilityLabel("Place")
+    }
     private var goal: Goal? { goals.goals[key] }
     /// What the chart plots: the weight of the best set each session (reps, when there is no weight).
     private var displayedSeries: [ProgressPoint] {
@@ -673,7 +997,7 @@ struct ExerciseDetail: View {
         guard model.unit(key) != model.prefs.logUnit else { return series }
         return series.map {
             ProgressPoint(date: $0.date, oneRm: scale.shown($0.oneRm), best: scale.set($0.best),
-                          setsText: $0.setsText, dayLabel: $0.dayLabel, sets: $0.sets.map(scale.set))
+                          setsText: $0.setsText, dayLabel: $0.dayLabel, sets: $0.sets.map(scale.set), place: $0.place)
         }
     }
 
@@ -693,41 +1017,76 @@ struct ExerciseDetail: View {
     private func goalLoad(_ goal: Goal) -> Double {
         goal.weight > 0 ? goal.weight : Double(goal.reps)
     }
+
+    /// Where this exercise fell in that day's logged order: "3rd of 5". Nil when the day can't be found.
+    private func orderText(on date: Date) -> String? {
+        let workouts = model.historyByDate[DayDate(date)] ?? []
+        for workout in workouts.reversed() {
+            let keys = workout.exercises.map { model.key($0.name) }
+            guard let i = keys.firstIndex(of: key) else { continue }
+            let place = Self.ordinal.string(from: NSNumber(value: i + 1)) ?? "\(i + 1)"
+            return "\(place) of \(keys.count)"
+        }
+        return nil
+    }
+
+    private static let ordinal: NumberFormatter = {
+        let f = NumberFormatter()
+        f.numberStyle = .ordinal
+        return f
+    }()
+
+    /// The workout (log entry) a point on the chart came from.
+    private func entryIndex(on date: Date) -> Int? {
+        let workouts = model.historyByDate[DayDate(date)] ?? []
+        return workouts.last(where: { $0.exercises.contains { $0.key == key } })?.entry
+    }
+
+    /// The card of the session the chart is on, when it is in the list below.
+    private var focusedEntry: Int? {
+        guard let focus, let entry = entryIndex(on: focus), recent.contains(where: { $0.entryIndex == entry }) else {
+            return nil
+        }
+        return entry
+    }
+
+    /// A tap on the readout: glide down to that session's card. Opens it in History only when it has no card here.
+    private func revealWorkout(on date: Date) {
+        if let entry = entryIndex(on: date), recent.contains(where: { $0.entryIndex == entry }) {
+            reveal = RevealRequest(entry: entry)
+        } else {
+            openWorkout(on: date)
+        }
+    }
+
+    /// The session a point on the chart came from, opened in History with this exercise expanded.
+    private func openWorkout(on date: Date) {
+        let workouts = model.historyByDate[DayDate(date)] ?? []
+        guard let workout = workouts.last(where: { $0.exercises.contains { $0.key == key } }) ?? workouts.last else { return }
+        let route = AppRoute.shared
+        // Over a workout the chart is a card: it closes as History slides in.
+        route.progressExercise = nil
+        route.showWorkout(workout, exercise: workout.exercises.first { $0.key == key }?.key)
+    }
     var body: some View {
-        GeometryReader { geo in
-            ScrollView {
-                VStack(alignment: .leading, spacing: Theme.section) {
-                    if !points.isEmpty {
-                        TrendExplorer(name: name, units: units, series: displayedSeries, goal: displayedGoal,
-                                      first: firstDate ?? points.first?.date, now: now,
-                                      height: chartHeight(geo.size.height), period: $period)
-                        if screen.wide {
-                            HStack(alignment: .top, spacing: Theme.section) {
-                                goalSection(fill: true)
-                                recentTile
+        Group {
+            if scrolls {
+                GeometryReader { geo in
+                    ScrollViewReader { proxy in
+                        ScrollView { sections(available: geo.size.height) }
+                            // The app hides scroll bars; this list can run to hundreds of sessions, so its bar shows
+                            // (hold it to drag through the list fast).
+                            .scrollIndicators(.visible, axes: .vertical)
+                            .onChange(of: reveal) { _, request in
+                                guard let request else { return }
+                                withAnimation(reduceMotion ? nil : .smooth(duration: 0.6)) {
+                                    proxy.scrollTo(request.entry, anchor: .center)
+                                }
                             }
-                        } else {
-                            goalSection(fill: false)
-                            recentTile
-                        }
-                    } else {
-                        if !reps.isEmpty { repsChart }
-                        recentTile
-                    }
-                    if showsCombine {
-                        // Quiet, at the bottom: most people never need it.
-                        Button { showGroup = true } label: {
-                            Label("Combine into another exercise", systemImage: "arrow.triangle.merge")
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(Theme.mid)
-                                .frame(maxWidth: .infinity, minHeight: Theme.tap, alignment: .leading)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
                     }
                 }
-                .padding(.horizontal, screen.margin)
-                .padding(.bottom, screen.margin)
+            } else {
+                sections(available: 0)
             }
         }
         .background(Theme.background)
@@ -742,7 +1101,50 @@ struct ExerciseDetail: View {
                 .environmentObject(model)
         }
         .sensoryFeedback(.impact(weight: .medium), trigger: period)
+        .sensoryFeedback(.selection, trigger: reveal)
         .onAppear(perform: startCelebration)
+    }
+
+    private func sections(available: CGFloat) -> some View {
+                VStack(alignment: .leading, spacing: Theme.section) {
+                    if places.count > 1, !basePoints.isEmpty { placeFilterBar }
+                    if !points.isEmpty {
+                        TrendExplorer(name: name, units: units, series: displayedSeries, goal: displayedGoal,
+                                      first: firstDate ?? points.first?.date, now: now,
+                                      height: chartHeight(available), period: $period, focus: $focus,
+                                      open: revealWorkout, order: orderText)
+                        if model.prefs.oneRMOn { oneRMSummary }
+                        if screen.wide {
+                            HStack(alignment: .top, spacing: Theme.section) {
+                                goalSection(fill: true)
+                                recentTile
+                            }
+                        } else {
+                            goalSection(fill: false)
+                            recentTile
+                        }
+                    } else {
+                        if !reps.isEmpty { repsChart }
+                        recentTile
+                    }
+                    if showsCombine {
+                        // At the bottom: most people never need it. Filled and outlined so it reads as a button.
+                        Button { showGroup = true } label: {
+                            Label("Combine into another exercise", systemImage: "arrow.triangle.merge")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(Theme.text)
+                                .frame(maxWidth: .infinity, minHeight: 52)
+                                .background(Theme.tile, in: Theme.squircleSmall)
+                                .overlay {
+                                    Theme.squircleSmall.strokeBorder(Theme.text.opacity(0.35), lineWidth: 1)
+                                }
+                                .contentShape(Theme.squircleSmall)
+                        }
+                        .buttonStyle(.fluid)
+                    }
+                }
+                .padding(.horizontal, screen.margin)
+                .padding(.bottom, screen.margin)
     }
 
     // MARK: Bodyweight
@@ -882,6 +1284,37 @@ struct ExerciseDetail: View {
         }
     }
 
+    // MARK: 1RM
+
+    /// 1RM switch on: the best estimated 1RM of all time and the heaviest single actually lifted.
+    @ViewBuilder
+    private var oneRMSummary: some View {
+        let series = displayedSeries
+        if let best = series.max(by: { $0.oneRm < $1.oneRm }) {
+            let single = series.flatMap { point in
+                point.sets.filter { $0.reps == 1 }.compactMap { set in set.weight?.value.map { (weight: $0, label: point.dayLabel) } }
+            }.max { $0.weight < $1.weight }
+            HStack(alignment: .top, spacing: Theme.group) {
+                oneRMTile("Best est. 1RM", "\(jsNumber(best.oneRm.rounded())) \(units)", best.dayLabel)
+                if let single {
+                    oneRMTile("Heaviest single", "\(jsNumber(single.weight)) \(units)", single.label)
+                }
+            }
+        }
+    }
+
+    private func oneRMTile(_ title: String, _ value: String, _ date: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.subheadline.weight(.semibold))
+            Text(value).font(.title2.bold()).fontDesign(.rounded).monospacedDigit()
+            Text(date).font(.footnote)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.tile, in: Theme.squircle)
+        .accessibilityElement(children: .combine)
+    }
+
     // MARK: Recent
 
     @ViewBuilder
@@ -894,12 +1327,21 @@ struct ExerciseDetail: View {
                     if !session.sets.isEmpty {
                         SetTable(title: session.dayLabel,
                                  detail: SetTable.detail(day: session.day, tags: session.tags),
-                                 sets: session.sets.map(model.scale(for: key).set), units: units)
+                                 sets: session.sets.map(model.scale(for: key).set), units: units,
+                                 rpes: model.prefs.rpeOn ? model.rpes(entry: session.entryIndex, key) : [],
+                                 showsOneRM: model.prefs.oneRMOn)
                     }
                 }
                 .padding(20)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Theme.tile, in: Theme.squircle)
+                // The session the chart is stopped on: outlined where it is, nothing moves.
+                .overlay {
+                    Theme.squircle.strokeBorder(Theme.accent, lineWidth: 2.5)
+                        .opacity(focusedEntry == session.entryIndex ? 1 : 0)
+                }
+                .animation(reduceMotion ? nil : Theme.snappy, value: focusedEntry == session.entryIndex)
+                .id(session.entryIndex)
             }
         }
     }
@@ -913,6 +1355,9 @@ struct ExerciseDetail: View {
               GoalStore.shared.celebrated[key] != true else { return }
         badgePhase = 0
         GoalStore.shared.markCelebrated(key)
+        if model.logProblem == nil, !model.doc.entries.isEmpty {
+            GoalStore.shared.recordReached(model.doc, model.settings, now)
+        }
         Task { @MainActor in
             Haptics.prepare()
             if reduceMotion {
@@ -1019,67 +1464,212 @@ private struct TrendExplorer: View {
     let now: Date
     let height: CGFloat
     @Binding var period: ProgressPeriod
+    /// The session under the finger or stopped on (nil on the default reading), for the outline on its card.
+    @Binding var focus: Date?
+    /// A tap on the readout of a stopped point: goes to that session.
+    var open: ((Date) -> Void)? = nil
+    /// Where the exercise fell in that day's order ("3rd of 5"), shown while a past point is under the finger or left on.
+    var order: ((Date) -> String?)? = nil
     @State private var position: Double?
     @GestureState private var inspection: Double?
+    /// The point the finger last let go on. It stays shown (and opens its workout on a tap) until Today, or until
+    /// the chart leaves the screen.
+    @State private var pinned: Date?
     @State private var scale: PeriodScale?
+    /// Hold-to-zoom: the stretch of time shown instead of the whole period. Nil: the period.
+    @State private var zoom: ZoomWindow?
+    /// Where the finger stopped, and the timer that zooms in if it stays there.
+    @State private var holdAnchor: CGPoint?
+    @State private var holdTimer: Task<Void, Never>?
+    @State private var zoomTick = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var target: Date? { goal.flatMap { $0.date > now ? $0.date : nil } }
 
     var body: some View {
         let timeline = scale ?? PeriodScale(now: now, first: first)
         let stops = timeline.stops
-        let raw = position ?? stops.first(where: { $0.period == period })?.position ?? 1
-        let start = timeline.start(at: raw)
-        let end = target ?? now
+        // A period the log no longer offers (the stops follow how long the log runs) shows as All.
+        let current = stops.contains { $0.period == period } ? period : .all
+        let raw = position ?? stops.first(where: { $0.period == current })?.position ?? 1
+        let periodStart = timeline.start(at: raw)
+        // While dragging, the stop under the finger; else the chosen one.
+        let showing = position.flatMap { nearestStop(stops, to: $0)?.period } ?? current
+        let wholeLog = showing == .all && first != nil && zoom == nil
+        let periodEnd = target ?? now
+        // Zoomed in: only that stretch of time; else the whole period.
+        let start = zoom?.start ?? periodStart
+        let end = zoom?.end ?? periodEnd
         let duration = max(86400, end.timeIntervalSince(start))
-        let visible = series.drop { $0.date < start }
-        let selected = inspection.map { start.addingTimeInterval($0 * duration) }
-        let shown = selected.flatMap { date in
-            visible.min { abs($0.date.timeIntervalSince(date)) < abs($1.date.timeIntervalSince(date)) }
-        } ?? visible.last
-        let dateText = formatted(start)
-        let endText = target.map(formatted) ?? "Today"
+        let visible = series.filter { $0.date >= start && (zoom == nil || $0.date <= end) }
+        let nearest: (Double) -> ProgressPoint? = { fraction in
+            let date = start.addingTimeInterval(fraction * duration)
+            return visible.min { abs($0.date.timeIntervalSince(date)) < abs($1.date.timeIntervalSince(date)) }
+        }
+        let held = inspection == nil ? pinned.flatMap { date in visible.last { $0.date == date } } : nil
+        let shown = inspection.flatMap(nearest) ?? held ?? visible.last
+        let focusDate = inspection != nil || held != nil ? shown?.date : nil
+        let dateText = zoom != nil ? fullDate(start) : wholeLog && position == nil ? fullDate(start) : formatted(start)
+        let endText = zoom != nil ? fullDate(end) : target.map(formatted) ?? "Today"
+        // All, down to the day: "2 years, 3 months, 5 days".
+        let span = first.map { spanText(from: $0, to: now) }
         return VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(shown.map { Format.set($0.best, units: units) } ?? "No sets in this period")
-                    .font(Theme.number(40)).monospacedDigit()
-                    .lineLimit(1).minimumScaleFactor(0.46)
-                Text(subtitle(visible, shown: shown, start: dateText))
-                    .font(.headline).lineLimit(1).minimumScaleFactor(0.7)
+            HStack(alignment: .top, spacing: 8) {
+                Button {
+                    if let held { open?(held.date) }
+                } label: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(shown.map { Format.set($0.best, units: units) } ?? "No sets in this period")
+                            .font(Theme.number(40)).monospacedDigit()
+                            .foregroundStyle(held == nil ? Theme.text : Theme.accent)
+                            .lineLimit(1).minimumScaleFactor(0.46)
+                        let place = inspection != nil || held != nil ? shown.flatMap { order?($0.date) } : nil
+                        Text([held.map { fullDate($0.date) } ?? subtitle(visible, shown: shown, start: dateText), place]
+                                .compactMap { $0 }.joined(separator: " \u{00B7} "))
+                            .font(.headline).lineLimit(1).minimumScaleFactor(0.7)
+                            .foregroundStyle(Theme.text)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint(held == nil ? "" : "Opens this workout")
+                .transaction { $0.animation = nil }
+                VStack(alignment: .trailing, spacing: 8) {
+                    if held != nil {
+                        Button("Today") { withAnimation(Theme.snappy) { pinned = nil } }
+                            .buttonStyle(GlassCapsuleStyle(height: 36))
+                            .transition(.opacity.combined(with: .scale(scale: 0.8)))
+                    }
+                    if zoom != nil {
+                        Button { zoomOut() } label: {
+                            Image(systemName: "minus.magnifyingglass").font(.body.weight(.semibold))
+                        }
+                        .buttonStyle(GlassCapsuleStyle(height: 36))
+                        .accessibilityLabel("Zoom out")
+                        .transition(.opacity.combined(with: .scale(scale: 0.8)))
+                    }
+                }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .transaction { $0.animation = nil }
+            .animation(Theme.snappy, value: held == nil)
+            .animation(Theme.snappy, value: zoom == nil)
             VStack(spacing: 8) {
-                TrendPlot(series: series, end: end, logDuration: log(duration),
-                          goal: target == nil ? nil : goal, inspecting: inspection != nil,
+                TrendPlot(series: series, endTime: end.timeIntervalSinceReferenceDate, logDuration: log(duration),
+                          goal: target == nil || zoom != nil ? nil : goal, inspecting: inspection != nil || held != nil,
                           selected: shown?.date)
                     .frame(height: height - 28)
                     .overlay {
                         GeometryReader { geo in
+                            let fraction: (CGFloat) -> Double = { x in
+                                Double(max(0, min(1, (x - 10) / max(1, geo.size.width - 20))))
+                            }
                             Color.clear.contentShape(Rectangle())
                                 .gesture(DragGesture(minimumDistance: 0)
-                                    .updating($inspection) { value, fraction, _ in
-                                        fraction = max(0, min(1, (value.location.x - 10) / max(1, geo.size.width - 20)))
+                                    .updating($inspection) { value, state, _ in
+                                        state = fraction(value.location.x)
+                                    }
+                                    .onChanged { value in
+                                        // Slide, then keep the finger still for a moment: zoom in around it.
+                                        holdStill(at: value.location, fraction: fraction(value.location.x),
+                                                  window: start...end, bounds: periodStart...periodEnd)
+                                    }
+                                    .onEnded { value in
+                                        endHold()
+                                        // Lifting the finger leaves the point it was on. The latest one is today's
+                                        // reading anyway, so nothing stays pinned there.
+                                        let point = nearest(fraction(value.location.x))
+                                        pinned = point?.date == series.last?.date ? nil : point?.date
                                     })
                         }
                     }
                     .reservesHorizontalDrag()
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel("\(name), \(visible.count) sessions, \(dateText) to \(endText)")
-                    .accessibilityChartDescriptor(OneRMChartDescriptor(name: name, units: units, points: Array(visible)))
-                HStack {
-                    Text(dateText)
-                    Spacer()
+                    .accessibilityChartDescriptor(OneRMChartDescriptor(name: name, units: units, points: visible))
+                HStack(spacing: 8) {
+                    Text(dateText).contentTransition(.numericText())
+                    Spacer(minLength: 4)
+                    if wholeLog, let span {
+                        Label(span, systemImage: "calendar")
+                            .lineLimit(1).minimumScaleFactor(0.75)
+                            .transition(.scale(scale: 0.85).combined(with: .opacity))
+                            .accessibilityLabel("All is \(span)")
+                        Spacer(minLength: 4)
+                    }
                     Text(endText)
                 }
                 .font(.footnote.weight(.semibold))
+                .animation(Theme.snappy, value: wholeLog)
             }
-            PeriodSlider(stops: stops, selected: period, dragPosition: $position) { period = $0 }
+            if stops.count > 1 {
+                PeriodSlider(stops: stops, selected: current, dragPosition: $position) { period = $0 }
+                    .transition(.opacity)
+            }
         }
         .sensoryFeedback(.selection, trigger: inspection == nil ? nil : shown?.date) { _, new in new != nil }
+        .sensoryFeedback(.impact(weight: .medium), trigger: zoomTick)
         .onAppear { scale = timeline }
+        // Back on the chart after leaving it: today again, the whole period.
+        .onDisappear {
+            pinned = nil
+            zoom = nil
+            endHold()
+        }
+        .onChange(of: focusDate, initial: true) { _, date in focus = date }
+        // A new period (or sliding to one) shows the whole of it.
+        .onChange(of: period) { _, _ in zoomOut() }
+        .onChange(of: position != nil) { _, sliding in if sliding { zoomOut() } }
         .onChange(of: first) { _, date in scale = PeriodScale(now: now, first: date) }
         .onChange(of: DayDate(now)) { _, _ in scale = PeriodScale(now: now, first: first) }
+    }
+
+    private func fullDate(_ date: Date) -> String {
+        date.formatted(.dateTime.month(.abbreviated).day().year())
+    }
+
+    // MARK: Hold to zoom
+
+    /// The finger moved: restart the hold timer from here. Still for 0.45 s: zoom in around the finger.
+    private func holdStill(at location: CGPoint, fraction: Double, window: ClosedRange<Date>, bounds: ClosedRange<Date>) {
+        if let anchor = holdAnchor, hypot(anchor.x - location.x, anchor.y - location.y) < 8 { return }
+        holdAnchor = location
+        holdTimer?.cancel()
+        holdTimer = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(450))
+            guard !Task.isCancelled else { return }
+            zoomIn(at: fraction, window: window, bounds: bounds)
+        }
+    }
+
+    private func endHold() {
+        holdTimer?.cancel()
+        holdTimer = nil
+        holdAnchor = nil
+    }
+
+    /// A quarter of the stretch shown (at least 10 days), with the day under the finger kept under the finger.
+    private func zoomIn(at fraction: Double, window: ClosedRange<Date>, bounds: ClosedRange<Date>) {
+        let span = window.upperBound.timeIntervalSince(window.lowerBound)
+        let newSpan = max(10 * 86400, span / 4)
+        guard newSpan < span * 0.9 else { return }
+        let anchor = window.lowerBound.addingTimeInterval(fraction * span)
+        var start = anchor.addingTimeInterval(-fraction * newSpan)
+        var end = start.addingTimeInterval(newSpan)
+        if start < bounds.lowerBound {
+            start = bounds.lowerBound
+            end = start.addingTimeInterval(newSpan)
+        }
+        if end > bounds.upperBound {
+            end = bounds.upperBound
+            start = max(bounds.lowerBound, end.addingTimeInterval(-newSpan))
+        }
+        withAnimation(reduceMotion ? nil : .smooth(duration: 0.5)) { zoom = ZoomWindow(start: start, end: end) }
+        zoomTick += 1
+    }
+
+    private func zoomOut() {
+        guard zoom != nil else { return }
+        withAnimation(reduceMotion ? nil : .smooth(duration: 0.45)) { zoom = nil }
     }
 
     private func formatted(_ date: Date) -> String {
@@ -1089,13 +1679,16 @@ private struct TrendExplorer: View {
         return date.formatted(.dateTime.month(.abbreviated).year())
     }
 
-    private func subtitle(_ points: ArraySlice<ProgressPoint>, shown: ProgressPoint?, start: String) -> String {
+    private func subtitle(_ points: [ProgressPoint], shown: ProgressPoint?, start: String) -> String {
         guard let shown, let first = points.first else { return "Choose a longer period" }
-        if inspection != nil { return shown.dayLabel }
+        // While dragging along the line: the session's day and where it was.
+        if inspection != nil { return "\(shown.dayLabel) · \(shown.place.title)" }
         if points.count == 1 { return "\(shown.dayLabel) · Log another session to see a trend" }
         if position != nil { return "\(points.count) sessions since \(start)" }
+        if zoom != nil { return "\(points.count) \(points.count == 1 ? "session" : "sessions") in view" }
         let change = shown.load - first.load
-        let tail = period == .all ? "since \(first.dayLabel)" : period.phrase
+        let current = scale?.stops.contains { $0.period == period } == false ? .all : period
+        let tail = current == .all ? "since \(first.dayLabel)" : current.phrase
         return changeText(change, tail, units: units) ?? ""
     }
 }
@@ -1111,36 +1704,50 @@ private extension ProgressPoint {
 /// Off-screen extremes gradually lose influence on the vertical scale as they leave the plot.
 private struct TrendPlot: View, Animatable {
     let series: [ProgressPoint]
-    let end: Date
+    /// The right edge, as seconds since the reference date (so a zoom can glide it).
+    var endTime: Double
     var logDuration: Double
     let goal: Goal?
     let inspecting: Bool
     let selected: Date?
 
-    var animatableData: Double {
-        get { logDuration }
-        set { logDuration = newValue }
+    var animatableData: AnimatablePair<Double, Double> {
+        get { AnimatablePair(logDuration, endTime) }
+        set {
+            logDuration = newValue.first
+            endTime = newValue.second
+        }
     }
 
     var body: some View {
         Canvas { context, size in
-            guard let latest = series.last else { return }
+            guard !series.isEmpty else { return }
             let seconds = exp(logDuration)
+            let end = Date(timeIntervalSinceReferenceDate: endTime)
             let width = max(1, size.width - 20)
             let height = max(1, size.height - 28)
             let target = goal.map { $0.weight > 0 ? $0.weight : Double($0.reps) }
-            var low = min(latest.load, target ?? latest.load)
-            var high = max(latest.load, target ?? latest.load)
-            var samples: [(x: Double, value: Double, date: Date)] = []
-            for point in series.reversed() {
-                let fraction = 1 - end.timeIntervalSince(point.date) / seconds
-                let x = 10 + width * fraction
-                samples.append((x, point.load, point.date))
-                if fraction < -0.25 { break }
-                let t = max(0, min(1, 1 + 4 * fraction))
-                let value = latest.load + (point.load - latest.load) * t * t * (3 - 2 * t)
+            let fractions = series.map { 1 - end.timeIntervalSince($0.date) / seconds }
+            // The vertical scale follows the points on screen. The newest one on screen anchors it, and points
+            // just off either edge fade out of it, so the scale glides as the window moves or zooms.
+            let reference = series[fractions.lastIndex { $0 <= 1 } ?? 0].load
+            var low = min(reference, target ?? reference)
+            var high = max(reference, target ?? reference)
+            for (point, fraction) in zip(series, fractions) {
+                let t = fraction < 0 ? 1 + 4 * fraction : fraction > 1 ? 1 - 4 * (fraction - 1) : 1
+                guard t > 0 else { continue }
+                let value = reference + (point.load - reference) * t * t * (3 - 2 * t)
                 low = min(low, value)
                 high = max(high, value)
+            }
+            // Drawn: the points on screen and one past each edge, so the line runs off the sides.
+            let first = max(0, (fractions.firstIndex { $0 >= -0.25 } ?? series.count) - 1)
+            let last = min(series.count - 1, (fractions.lastIndex { $0 <= 1.25 } ?? -1) + 1)
+            var samples: [(x: Double, value: Double, date: Date)] = []
+            if first <= last {
+                for i in (first...last).reversed() {
+                    samples.append((10 + width * fractions[i], series[i].load, series[i].date))
+                }
             }
             let pad = max((high - low) * 0.12, high * 0.02, 1)
             func y(_ value: Double) -> Double {
@@ -1165,7 +1772,7 @@ private struct TrendPlot: View, Animatable {
                     path.move(to: point)
                 }
                 previous = point
-                if sample.x >= -4 { dot(point, 3.2, Theme.text) }
+                if sample.x >= -4, sample.x <= size.width + 4 { dot(point, 3.2, Theme.text) }
                 if sample.date == selected { highlight = point }
             }
             context.stroke(path, with: .color(Theme.text), style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))

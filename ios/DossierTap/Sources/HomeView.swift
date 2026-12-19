@@ -1,19 +1,11 @@
 import DossierCore
 import SwiftUI
 
-enum RecapLayout: String, CaseIterable {
-    case overview = "Overview", sets = "Set details"
-    static let key = "home.recapLayout"
-}
-
 /// Before a workout: what the app expects today to be (day, plan, options) and one dominant Start button.
 /// After Finish: today's summary and a way back in.
 struct HomeView: View {
-    let onViewSummary: () -> Void
     @EnvironmentObject private var model: AppModel
     @Environment(\.dynamicTypeSize) private var typeSize
-    @AppStorage(RecapLayout.key) private var recapLayout = RecapLayout.overview
-    @State private var bounce = RecapBounce()
     @ObservedObject private var plans = PlanStore.shared
     @State private var trainAnyway = false
     @State private var overrideKey: String?
@@ -23,6 +15,20 @@ struct HomeView: View {
     @State private var sessionName = ""
     @State private var planTarget: PlanTarget?
     @State private var showCardio = false
+    /// The Today control whose choices are popped out (the workout name, the place or the effort). One at a time.
+    @State private var openControl: HomeControl?
+    @State private var remembered = PreparationMemory()
+    /// The workout name list: the row under a held finger, the row whose actions are showing, the name being merged
+    /// or renamed, the last change (for Undo), and whether merged and hidden names are listed.
+    @State private var nameHighlight: Int?
+    @State private var nameSwipeOpen: String?
+    @State private var merging: DayChoice?
+    @State private var renaming: DayChoice?
+    @State private var renameText = ""
+    /// The name the rename card is for, kept while the card slides away.
+    @State private var renameShown: DayChoice?
+    @State private var undo: NameUndo?
+    @State private var showSetAside = false
     @Environment(AppRoute.self) private var route
     @Environment(\.horizontalSizeClass) private var hSize
     @Environment(\.verticalSizeClass) private var vSize
@@ -33,42 +39,26 @@ struct HomeView: View {
         content.task { await CloudSync.shared.attach(model) }
     }
 
-    /// Keep the summary within thumb reach. Longer recaps and expanded plans scroll above the tabs.
+    /// After a workout the recap, week strip and actions scroll as one page above the tabs.
     @ViewBuilder
     private var content: some View {
         GeometryReader { geo in
             let height = geo.size.height
             let tight = height < 640
             if model.workoutFinished {
-                VStack(spacing: 0) {
-                    GeometryReader { room in
-                        ScrollView {
-                            completedWorkout(tight: tight)
-                                .frame(minHeight: room.size.height, alignment: .top)
-                        }
-                        // The footer moves on overscroll. Clip at the page edge so rows
-                        // can follow it into the space it leaves behind.
-                        .scrollClipDisabled()
-                        .scrollBounceBehavior(.always)
-                        .onScrollGeometryChange(for: CGFloat.self) { metrics in
-                            let top = metrics.contentOffset.y + metrics.contentInsets.top
-                            let bottom = max(0, metrics.contentSize.height + metrics.contentInsets.top + metrics.contentInsets.bottom - metrics.containerSize.height)
-                            return max(0, top - bottom) + min(0, top)
-                        } action: { _, distance in bounce.offset = -distance }
-                        .returnToTop(on: .today)
+                // A new workout started from here must not bring back this morning's Start screen.
+                let _ = remembered.plan = nil
+                GeometryReader { room in
+                    ScrollView {
+                        completedWorkout(tight: tight, page: room.size.height)
                     }
-                    Button("View summary", systemImage: "list.clipboard", action: onViewSummary)
-                        .buttonStyle(PrimaryButtonStyle(height: 68, radius: 30))
-                        .padding(.top, 15)
-                        .padding(.bottom, 10)
-                        .background(Theme.background)
-                        .modifier(RecapOffset(bounce: bounce))
+                    .scrollBounceBehavior(.always)
+                    .returnToTop(on: .today)
                 }
-                .clipped()
                 .frame(maxWidth: 640)
                 .padding(.horizontal, screen.margin)
                 .frame(maxWidth: .infinity)
-            } else if model.today.started {
+            } else if showsActiveWorkout {
                 activeWorkout(tight: tight)
             } else {
                 preparation(tight: tight)
@@ -80,7 +70,7 @@ struct HomeView: View {
             trainToday.cardCover(isPresented: $naming) { namePrompt }
         }
         .cardCover(isPresented: $showCardio, tall: true) {
-            CardioForm(name: cardioCatalogue[0], units: model.prefs.units, picksType: true) {
+            CardioCard {
                 model.logCardio($0)
                 showCardio = false
             }
@@ -94,8 +84,12 @@ struct HomeView: View {
             model.selectDay(nil)
         }
         .onChange(of: plans.plans[model.todayDate]) { _, _ in model.restOverride = nil }
-        .animation(Theme.spring, value: model.apartment)
+        .onChange(of: route.tab) { _, _ in openControl = nil }
+        .animation(Theme.spring, value: model.place)
         .cardCover(isPresented: Binding(get: { naming && !trainAnyway }, set: { naming = $0 })) { namePrompt }
+        .cardCover(isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
+            if let day = renaming ?? renameShown { renamePrompt(day) }
+        }
         .cardCover(isPresented: $namingSession) {
             PromptCard(title: "New workout", message: "This workout will be logged on \(newSessionDate).",
                        placeholder: "Abs, Arms, Cardio\u{2026}", text: $sessionName, actionTitle: "Start", action: {
@@ -105,6 +99,16 @@ struct HomeView: View {
                 namingSession = false
             }, cancel: { sessionName = ""; namingSession = false })
         }
+    }
+
+    /// A started workout with sets (or one being continued) shows as in progress. A workout that was only started
+    /// keeps the screen Start was tapped on: leaving it untouched ends it, and Today must already look that way
+    /// when it slides back in, not change in view.
+    private var showsActiveWorkout: Bool {
+        guard model.today.started else { return false }
+        if model.sessionProvisional, remembered.plan != nil, remembered.date == model.todayDate { return false }
+        remembered.plan = nil
+        return true
     }
 
     private var namePrompt: some View {
@@ -119,52 +123,66 @@ struct HomeView: View {
 
     // MARK: Homepage
 
-    @State private var effortOpen = false
+    private func toggle(_ control: HomeControl) {
+        guard !PageGesture.ownsRecentTouch else { return }
+        withAnimation(Theme.spring) { openControl = openControl == control ? nil : control }
+    }
 
-    private var effortMenu: some View {
-        Button { effortOpen = true } label: {
-            Label(model.effort.title, systemImage: "gauge.with.dots.needle.50percent")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Theme.mid)
-                .padding(.horizontal, 4)
-                .frame(minHeight: Theme.tap)
-                .contentShape(Rectangle())
+    private func closeControls() {
+        guard openControl != nil else { return }
+        withAnimation(Theme.snappy) {
+            openControl = nil
+            merging = nil
+            nameSwipeOpen = nil
+            showSetAside = false
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Effort, \(model.effort.title)")
-        .cardCover(isPresented: $effortOpen) {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Effort")
-                    .font(.title2.bold())
-                    .fontDesign(.rounded)
-                ForEach(Effort.allCases, id: \.self) { effort in
-                    Button {
-                        withAnimation(Theme.spring) { model.chooseEffort(effort) }
-                        effortOpen = false
-                    } label: {
-                        HStack {
-                            Text(effort.title).font(.body.weight(.semibold))
-                            Spacer()
-                            if model.effort == effort {
-                                Image(systemName: "checkmark").font(.body.weight(.bold))
-                            }
-                        }
-                        .foregroundStyle(Theme.text)
-                        .frame(maxWidth: .infinity, minHeight: Theme.tap, alignment: .leading)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                }
-                Button("Close") { effortOpen = false }
-                    .font(.body.weight(.semibold))
-                    .frame(maxWidth: .infinity, minHeight: Theme.tap)
+        undo = nil
+    }
+
+    /// Gym, Apartment or Home: an icon, whose choices pop out beneath it.
+    private var placeControl: some View {
+        PopOutControl(name: "Place", options: [
+            PopOutOption(value: Place.gym, title: "Gym", symbol: Place.gym.symbol),
+            PopOutOption(value: Place.apartment, title: "Apartment", symbol: Place.apartment.symbol),
+            PopOutOption(value: Place.home, title: "Home", symbol: Place.home.symbol)
+        ], selection: model.place, isOpen: openControl == .place, toggle: { toggle(.place) }) { place in
+            withAnimation(Theme.spring) {
+                openControl = nil
+                if place != model.place { model.setPlace(place) }
             }
-            .padding(20)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.background, in: RoundedRectangle(cornerRadius: 36, style: .continuous))
-            .padding(.horizontal, 8)
-            .padding(.bottom, 8)
         }
+    }
+
+    /// Effort: an icon, whose choices pop out beneath it.
+    private var effortControl: some View {
+        PopOutControl(name: "Effort", options: Effort.allCases.map {
+            PopOutOption(value: $0, title: $0.title, symbol: $0.symbol)
+        }, selection: model.effort, isOpen: openControl == .effort, toggle: { toggle(.effort) }) { effort in
+            withAnimation(Theme.spring) {
+                openControl = nil
+                if effort != model.effort { model.chooseEffort(effort) }
+            }
+        }
+    }
+
+    /// The workout name with the place and effort icons at the top right. Whatever is popped out draws over the
+    /// rows below, and a tap anywhere else puts it away.
+    private func header(_ choice: DayChoice?, tight: Bool) -> some View {
+        HStack(alignment: .center, spacing: 8) {
+            workoutPicker(choice, tight: tight)
+            placeControl
+            effortControl
+        }
+        .background {
+            if openControl != nil {
+                Color.clear
+                    .frame(width: 4000, height: 4000)
+                    .contentShape(Rectangle())
+                    .onTapGesture { closeControls() }
+                    .accessibilityHidden(true)
+            }
+        }
+        .zIndex(1)
     }
 
     // MARK: Before a workout
@@ -208,29 +226,40 @@ struct HomeView: View {
     }
 
     private func preparation(tight: Bool) -> some View {
-        let resting = model.restOverride ?? model.todayRest
-        let choice = currentChoice
-        let plan = resting ? nextPlan(after: model.todayDate) : trainingPlan(choice)
+        // Started with nothing logged: what Start was tapped on (see `showsActiveWorkout`).
+        let frozen = model.today.started && remembered.plan != nil
+        let resting = frozen ? remembered.resting : model.restOverride ?? model.todayRest
+        let choice = frozen ? remembered.choice : currentChoice
+        let plan = remembered.plan.flatMap { frozen ? $0 : nil }
+            ?? (resting ? nextPlan(after: model.todayDate) : trainingPlan(choice))
+        let week = frozen ? remembered.week : model.weekStrip()
+        if !frozen {
+            remembered.resting = resting
+            remembered.choice = choice
+            remembered.plan = plan
+            remembered.week = week
+            remembered.date = model.todayDate
+        }
         return GeometryReader { available in
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     if resting {
+                        // Only the title owns the swipe; the space beside it pages between tabs.
                         workoutName("Rest day", tight: tight)
-                            .frame(maxWidth: .infinity, alignment: .leading)
                             .contentShape(Rectangle())
                             .gesture(nameSwipe(nil))
                             .reservesHorizontalDrag()
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     } else {
-                        workoutPicker(choice, tight: tight)
-                        preferences.padding(.top, tight ? 6 : 14)
+                        header(choice, tight: tight)
                     }
                     trainingNote
                     Spacer(minLength: 16)
                     planCard(plan, upcoming: resting, tight: tight)
                     Spacer(minLength: 16)
-                    weekStrip(tight: tight, today: resting ? restDayName : choice?.name)
+                    weekStrip(week, tight: tight, today: resting ? restDayName : choice?.name)
                     Spacer(minLength: 16)
-                    preparationActions(plan, resting: resting)
+                    preparationActions(plan, resting: resting, choice: choice)
                 }
                 .padding(.top, 8)
                 .frame(maxWidth: .infinity, minHeight: max(0, available.size.height - 10), alignment: .topLeading)
@@ -238,6 +267,8 @@ struct HomeView: View {
             .scrollBounceBehavior(.always)
             .returnToTop(on: .today)
             .scrollIndicators(.hidden)
+            // Scrolling Today puts away whatever is popped out (the name list, place, effort).
+            .onScrollPhaseChange { _, phase in if phase.isScrolling { closeControls() } }
             .padding(.bottom, 10)
             .frame(maxWidth: 640)
             .padding(.horizontal, screen.margin)
@@ -261,36 +292,254 @@ struct HomeView: View {
             .accessibilityAddTraits(.isHeader)
     }
 
+    /// The workout name. A tap drops the app's own list of workouts from it; a swipe on it steps through them.
     private func workoutPicker(_ choice: DayChoice?, tight: Bool) -> some View {
-        Menu {
-            ForEach(trainingChoices, id: \.key) { day in
-                Button {
-                    if trainAnyway { overrideKey = day.key } else { model.selectDay(day.key) }
-                } label: {
-                    if day.key == choice?.key { Label(day.name, systemImage: "checkmark") }
-                    else { Text(day.name) }
-                }
-            }
-            Button("Rest", systemImage: "bed.double") { chooseName(nil) }
-            Button("New workout", systemImage: "plus") { naming = true }
-        } label: {
-            HStack(spacing: 10) {
-                workoutName(choice?.name ?? "Workout", tight: tight)
-                Image(systemName: "chevron.down").font(.title3.bold()).foregroundStyle(Theme.mid)
-            }
+        Button { toggle(.name) } label: {
+            workoutName(choice?.name ?? "Workout", tight: tight)
         }
         .buttonStyle(.plain)
-        .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
         .simultaneousGesture(nameSwipe(choice))
+        // Reserve the visible name only, then fill the row: a swipe beside it pages tabs.
         .reservesHorizontalDrag()
+        .overlay(alignment: .bottomLeading) {
+            ZStack(alignment: .topLeading) {
+                if openControl == .name {
+                    nameMenu(choice)
+                        .transition(.scale(scale: 0.5, anchor: .topLeading).combined(with: .opacity))
+                }
+            }
+            .fixedSize()
+            // The list's top edge sits just under the name.
+            .alignmentGuide(.bottom) { $0[.top] - 4 }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityLabel("Change workout, \(choice?.name ?? "New workout")")
+    }
+
+    private func nameMenu(_ choice: DayChoice?) -> some View {
+        let days = trainingChoices
+        // Every row, in order, for the hold-and-slide: index -> its action.
+        let rows: [NameMenuRow] = merging != nil
+            ? days.filter { $0.key != merging?.key }.map { .day($0) }
+            : days.map { .day($0) } + [.rest, .new]
+        let extras = (undo != nil ? 1 : 0) + (merging != nil ? 1 : 0)
+            + (merging == nil && hasSetAside ? 1 : 0)
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                if let merging {
+                    HStack {
+                        Text("Merge \(merging.name) into\u{2026}").font(.subheadline.weight(.semibold)).lineLimit(1)
+                        Spacer(minLength: 8)
+                        Button("Cancel") { withAnimation(Theme.snappy) { self.merging = nil } }
+                            .font(.subheadline.weight(.semibold))
+                    }
+                    .padding(.horizontal, 18)
+                    .frame(height: 48)
+                }
+                ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                    nameMenuRow(row, choice: choice, highlighted: nameHighlight == index)
+                }
+                if let undo {
+                    // One short line and a glass Undo, so it reads at a glance in the narrow list.
+                    HStack(spacing: 8) {
+                        Text(undo.title)
+                            .font(.subheadline.weight(.semibold))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Button("Undo") { undoNameChange(undo) }
+                            .buttonStyle(.glassCapsule)
+                    }
+                    .padding(.leading, 18)
+                    .padding(.trailing, 4)
+                    .frame(height: 48)
+                    .transition(.opacity)
+                }
+                if merging == nil && hasSetAside {
+                    nameRow(showSetAside ? "Hide merged and hidden" : "Merged and hidden",
+                            symbol: showSetAside ? "chevron.up" : "arrow.uturn.backward", closes: false) {
+                        withAnimation(Theme.snappy) { showSetAside.toggle() }
+                    }
+                    if showSetAside { setAsideRows }
+                }
+            }
+            .padding(.vertical, 6)
+            .coordinateSpace(name: "nameMenu")
+            // Hold, then slide over the names: each one lights up with a tick, and letting go picks it. A drag that
+            // starts moving at once still scrolls the list.
+            .gesture(HoldToDrag(coordinateSpace: .named("nameMenu"),
+                                began: { nameHighlight = rowIndex(at: $0.y, merging: merging != nil, count: rows.count) },
+                                changed: { nameHighlight = rowIndex(at: $0.y, merging: merging != nil, count: rows.count) },
+                                ended: { cancelled in
+                                    let picked = nameHighlight
+                                    nameHighlight = nil
+                                    guard !cancelled, let picked, rows.indices.contains(picked) else { return }
+                                    act(rows[picked], choice: choice)
+                                }))
+        }
+        .scrollIndicators(.hidden)
+        .scrollBounceBehavior(.basedOnSize)
+        .frame(width: 260, height: min(CGFloat(rows.count + extras + (showSetAside ? setAsideCount : 0)) * 48 + 12, 396))
+        .background(raisedFill, in: Theme.squircle)
+        .overlay(Theme.squircle.strokeBorder(Theme.text.opacity(0.14), lineWidth: 1))
+        .clipShape(Theme.squircle)
+        .sensoryFeedback(.selection, trigger: nameHighlight) { _, new in new != nil }
+        .animation(Theme.snappy, value: undo?.title)
+    }
+
+    /// The row under `y` in the menu's own space (6 pt padding, 48 pt rows, the merge header first when merging).
+    private func rowIndex(at y: CGFloat, merging: Bool, count: Int) -> Int? {
+        let i = Int(((y - 6) / 48).rounded(.down)) - (merging ? 1 : 0)
+        return (0..<count).contains(i) ? i : nil
+    }
+
+    private func act(_ row: NameMenuRow, choice: DayChoice?) {
+        switch row {
+        case let .day(day):
+            if let merging {
+                closeControls()
+                let from = merging
+                self.merging = nil
+                if let merge = model.mergeDayName(from.name, into: day.name) {
+                    withAnimation(Theme.snappy) { undo = .merge(merge) }
+                    // Keep the list up, so Undo is right there.
+                    withAnimation(Theme.spring) { openControl = .name }
+                }
+                return
+            }
+            closeControls()
+            withAnimation(Theme.snappy) {
+                if trainAnyway { overrideKey = day.key } else { model.selectDay(day.key) }
+            }
+        case .rest:
+            closeControls()
+            chooseName(nil)
+        case .new:
+            closeControls()
+            naming = true
+        }
+    }
+
+    @ViewBuilder
+    private func nameMenuRow(_ row: NameMenuRow, choice: DayChoice?, highlighted: Bool) -> some View {
+        switch row {
+        case let .day(day) where merging == nil:
+            // Swipe left for Rename, Merge and Hide.
+            NameSwipeRow(id: day.key, open: $nameSwipeOpen, actions: [
+                .init(label: "Rename \(day.name)", symbol: "pencil") {
+                    renameText = day.name
+                    renameShown = day
+                    renaming = day
+                },
+                .init(label: "Merge \(day.name) into another", symbol: "arrow.triangle.merge") {
+                    withAnimation(Theme.snappy) { merging = day; undo = nil }
+                },
+                .init(label: "Hide \(day.name)", symbol: "eye.slash") {
+                    withAnimation(Theme.snappy) {
+                        model.setDayHidden(day.key, true)
+                        undo = .hide(day.key, day.name)
+                    }
+                }
+            ]) {
+                nameRow(day.name, symbol: day.key == choice?.key ? "checkmark" : nil, highlighted: highlighted) {
+                    act(row, choice: choice)
+                }
+            }
+        case let .day(day):
+            nameRow(day.name, symbol: nil, highlighted: highlighted, closes: false) { act(row, choice: choice) }
+        case .rest:
+            nameRow("Rest", symbol: "bed.double", highlighted: highlighted) { act(row, choice: choice) }
+        case .new:
+            nameRow("New workout", symbol: "plus", highlighted: highlighted) { act(row, choice: choice) }
+        }
+    }
+
+    private func renamePrompt(_ day: DayChoice) -> some View {
+        PromptCard(title: "Rename \(day.name)", message: "Every \(day.name) workout in your log gets the new name.",
+                   placeholder: "Name", text: $renameText, actionTitle: "Rename", action: {
+            let new = renameText.trimmingCharacters(in: .whitespaces)
+            renaming = nil
+            guard !new.isEmpty, new != day.name else { return }
+            let isMerge = model.choices.contains { $0.key == normalizeDay(new).key }
+            withAnimation(Theme.snappy) {
+                if isMerge {
+                    if let merge = model.mergeDayName(day.name, into: new) { undo = .merge(merge) }
+                } else {
+                    model.renameDayName(day.name, to: new)
+                    undo = .rename(old: day.name, new: new)
+                }
+            }
+        }, cancel: { renaming = nil })
+        }
+
+    private var hasSetAside: Bool { !model.prefs.dayMerges.isEmpty || !model.prefs.hiddenDays.isEmpty }
+    private var setAsideCount: Int { model.prefs.dayMerges.count + model.prefs.hiddenDays.count }
+
+    /// Merges that can be undone and names that were hidden, newest first.
+    @ViewBuilder private var setAsideRows: some View {
+        ForEach(model.prefs.dayMerges.reversed()) { merge in
+            setAsideRow("\(merge.from) \u{2192} \(merge.into)", action: "Unmerge") {
+                withAnimation(Theme.snappy) { model.unmerge(merge) }
+            }
+        }
+        ForEach(model.prefs.hiddenDays.reversed(), id: \.self) { key in
+            setAsideRow("\(properName(key)) (hidden)", action: "Show") {
+                withAnimation(Theme.snappy) { model.setDayHidden(key, false) }
+            }
+        }
+    }
+
+    private func setAsideRow(_ title: String, action: String, perform: @escaping () -> Void) -> some View {
+        HStack(spacing: 8) {
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button(action, action: perform)
+                .buttonStyle(.glassCapsule)
+        }
+        .padding(.leading, 18)
+        .padding(.trailing, 4)
+        .frame(height: 48)
+        .transition(.opacity)
+    }
+
+    private func undoNameChange(_ change: NameUndo) {
+        withAnimation(Theme.snappy) {
+            switch change {
+            case let .merge(merge): model.unmerge(merge)
+            case let .hide(key, _): model.setDayHidden(key, false)
+            case let .rename(old, new): model.renameDayName(new, to: old)
+            }
+            undo = nil
+        }
+    }
+
+    private func nameRow(_ title: String, symbol: String?, highlighted: Bool = false, closes: Bool = true,
+                         action: @escaping () -> Void) -> some View {
+        Button {
+            action()
+        } label: {
+            HStack(spacing: 12) {
+                Text(title).font(.body.weight(.semibold)).lineLimit(1)
+                Spacer(minLength: 8)
+                if let symbol { Image(systemName: symbol).font(.body.weight(.semibold)) }
+            }
+            .foregroundStyle(Theme.text)
+            .padding(.horizontal, 18)
+            .frame(height: 48)
+            .background(highlighted ? Theme.text.opacity(0.14) : Color.clear)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.fluid)
     }
 
     private func nameSwipe(_ choice: DayChoice?) -> some Gesture {
         DragGesture(minimumDistance: 18).onEnded { value in
             let d = value.translation
-            guard abs(d.width) > 38, abs(d.width) > 1.4 * abs(d.height) else { return }
+            guard !PageGesture.ownsRecentTouch, abs(d.width) > 38, abs(d.width) > 1.4 * abs(d.height) else { return }
             let options: [String?] = trainingChoices.map { $0.key } + [nil]
             let index = options.firstIndex(of: choice?.key) ?? 0
             chooseName(options[(index + (d.width < 0 ? 1 : -1) + options.count) % options.count])
@@ -306,15 +555,12 @@ struct HomeView: View {
         }
     }
 
-    private var preferences: some View {
-        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout(spacing: 8))
-        return layout {
-            placeSwitch.padding(.horizontal, 14).background(Theme.tile, in: Capsule())
-            effortMenu.padding(.horizontal, 10).background(Theme.tile, in: Capsule())
-        }
+    private func editPlan(_ plan: PlannedWorkout, focus: String? = nil) {
+        planTarget = PlanTarget(date: plan.date, preview: plan, focus: focus)
     }
 
-    private func planCard(_ plan: PlannedWorkout, upcoming: Bool, tight: Bool) -> some View {
+    /// `editable`: tapping the heading opens the plan editor, tapping an exercise opens it on that exercise.
+    private func planCard(_ plan: PlannedWorkout, upcoming: Bool, tight: Bool, editable: Bool = true) -> some View {
         let exercises = plan.exercises
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout(spacing: 8))
         return VStack(alignment: .leading, spacing: 0) {
@@ -322,17 +568,23 @@ struct HomeView: View {
                 Text(upcomingLabel(plan.date)).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.mid)
                     .padding(.bottom, 4)
             }
-            layout {
-                Text(upcoming ? (plan.isRest ? "Rest day" : plan.dayName.isEmpty ? "No plan yet" : plan.dayName) : "Plan")
-                    .font(upcoming ? .title2.bold() : .headline)
-                    .fontDesign(.rounded)
-                    .accessibilityAddTraits(.isHeader)
-                if !exercises.isEmpty {
-                    Spacer(minLength: 0)
-                    Text("\(countText(exercises.count))")
-                        .font(.subheadline.weight(.medium)).foregroundStyle(Theme.mid)
+            Button { if editable { editPlan(plan) } } label: {
+                layout {
+                    Text(upcoming ? (plan.isRest ? "Rest day" : plan.dayName.isEmpty ? "No plan yet" : plan.dayName) : "Plan")
+                        .font(upcoming ? .title2.bold() : .headline)
+                        .fontDesign(.rounded)
+                        .accessibilityAddTraits(.isHeader)
+                    if !exercises.isEmpty {
+                        Spacer(minLength: 0)
+                        Text("\(countText(exercises.count))")
+                            .font(.subheadline.weight(.medium)).foregroundStyle(Theme.mid)
+                    }
                 }
+                .foregroundStyle(Theme.text)
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .accessibilityHint(editable ? "Edit plan" : "")
             .padding(.bottom, 12)
             if exercises.isEmpty && !plan.isRest {
                 Text(isCardioDay(plan.dayName) ? "Choose the activity and duration when you train." : "Add exercises in Edit plan.")
@@ -340,15 +592,24 @@ struct HomeView: View {
             }
             ForEach(Array(exercises.enumerated()), id: \.offset) { _, exercise in
                 Divider()
-                layout {
-                    Text(properName(exercise.name)).font(.body.weight(.medium))
-                    Spacer(minLength: 8)
-                    Text(Format.setCount(exercise.sets.count)).font(.subheadline).foregroundStyle(Theme.mid)
-                        .fixedSize(horizontal: true, vertical: false)
+                // Tap an exercise to edit it directly: the plan editor opens with it expanded.
+                Button { if editable { editPlan(plan, focus: exercise.name) } } label: {
+                    layout {
+                        Text(properName(exercise.name)).font(.body.weight(.medium))
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                        Spacer(minLength: 8)
+                        PlanTargets(name: exercise.name, sets: exercise.sets)
+                            .layoutPriority(1)
+                    }
+                    .foregroundStyle(Theme.text)
+                    .padding(.vertical, 6)
+                    .frame(minHeight: tight ? 38 : 46)
+                    .contentShape(Rectangle())
                 }
-                .padding(.vertical, 6)
-                .frame(minHeight: tight ? 38 : 46)
-                .accessibilityElement(children: .combine)
+                .buttonStyle(.fluid)
+                    .accessibilityElement(children: .combine)
+                .accessibilityHint(editable ? "Edit \(properName(exercise.name)) in the plan" : "")
             }
         }
         .padding(.horizontal, 18).padding(.top, 16).padding(.bottom, 8)
@@ -356,12 +617,12 @@ struct HomeView: View {
         .background(Theme.tile, in: Theme.squircle)
     }
 
-    private func preparationActions(_ plan: PlannedWorkout, resting: Bool) -> some View {
+    private func preparationActions(_ plan: PlannedWorkout, resting: Bool, choice: DayChoice?) -> some View {
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
         return VStack(spacing: 14) {
             layout {
                 actionTile("Edit plan", "square.and.pencil", detail: resting ? upcomingLabel(plan.date) : nil) {
-                    planTarget = PlanTarget(date: plan.date, preview: plan)
+                    editPlan(plan)
                 }
                 if resting || !isCardioDay(plan.dayName) || !plan.exercises.isEmpty {
                     actionTile("Log cardio", "waveform.path.ecg", detail: resting ? "Today" : nil) { showCardio = true }
@@ -374,7 +635,7 @@ struct HomeView: View {
                 }
                 .buttonStyle(PrimaryButtonStyle(height: 74, radius: 30))
             } else {
-                startButton(currentChoice)
+                startButton(choice)
             }
         }
     }
@@ -397,6 +658,7 @@ struct HomeView: View {
 
     private func startButton(_ choice: DayChoice?) -> some View {
         Button(choice.map { "Start \($0.name)" } ?? "New workout", systemImage: "play.fill") {
+            openControl = nil
             guard let choice else { naming = true; return }
             trainAnyway = false
             if isCardioDay(choice.name), model.plan(for: choice).isEmpty {
@@ -415,9 +677,8 @@ struct HomeView: View {
             Text("Train today").font(.headline)
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    workoutPicker(choice, tight: true)
-                    preferences
-                    planCard(trainingPlan(choice), upcoming: false, tight: true)
+                    header(choice, tight: true)
+                    planCard(trainingPlan(choice), upcoming: false, tight: true, editable: false)
                 }
             }
             .scrollBounceBehavior(.basedOnSize)
@@ -429,16 +690,16 @@ struct HomeView: View {
         .padding(screen.margin)
         .frame(maxWidth: 640)
         .presentationDetents([.large])
+        .presentationBackground(Theme.background)
     }
 
-    private func weekStrip(tight: Bool, today: String?) -> some View {
+    private func weekStrip(_ days: [WeekDay], tight: Bool, today: String?) -> some View {
         HStack(spacing: 4) {
-            ForEach(model.weekStrip(), id: \.date) { day in
+            ForEach(days, id: \.date) { day in
                 Button {
-                    route.historyDay = day.date
-                    route.tab = .history
+                    route.openDay(day.date)
                 } label: {
-                    WeekCell(day: day, todayName: today, tight: tight)
+                    WeekCell(day: day, todayName: today, tight: tight, colored: model.prefs.weekColors)
                 }
                 .buttonStyle(.fluid)
             }
@@ -453,7 +714,15 @@ struct HomeView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
                         VStack(alignment: .leading, spacing: 4) {
-                            workoutName(model.today.day ?? "Workout", tight: tight)
+                            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                workoutName(model.today.day ?? "Workout", tight: tight)
+                                Spacer(minLength: 0)
+                                // The workout's date, top right while it is underway.
+                                Text(model.todayDate.date().formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(Theme.mid)
+                                    .fixedSize()
+                            }
                             let bouts = model.todayCardio
                             let counts = [bouts.isEmpty ? nil : "\(jsNumber(bouts.reduce(0) { $0 + $1.minutes })) min cardio"]
                             Text((["In progress"] + counts.compactMap { $0 }).joined(separator: " · "))
@@ -507,29 +776,60 @@ struct HomeView: View {
         route.showWorkout(day, exercise: exercise)
     }
 
-    private func completedWorkout(tight: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Button { openCompleted() } label: {
-                workoutName(model.today.day ?? "Workout", tight: tight)
+    /// One screen, no scrolling: the workout name, the Completed card, the week strip and the actions, sized to end
+    /// right above the tabs. Sets in a line drops to a compact card first; then a recap too long for the space ends
+    /// in a "+N more" row (the full list is in History).
+    private func completedWorkout(tight: Bool, page: CGFloat) -> some View {
+        let byRow = model.prefs.finishedLayout == FinishedLayout.rows
+        let total = byRow ? recapLineCount : model.loggedSteps.count
+        return VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 0) {
+                Button { openCompleted() } label: {
+                    workoutName(model.today.day ?? "Workout", tight: tight)
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Show this workout in History")
+                trainingNote
+                if let date = previousSessionDate {
+                    Text("Last night · \(date)").font(.subheadline.weight(.semibold))
+                }
+                Spacer(minLength: 14)
+                // The first that fits: everything, then one line (or exercise) fewer at a time.
+                ViewThatFits(in: .vertical) {
+                    if !byRow { finishedCard(byRow: false, shown: total, total: total, roomy: true) }
+                    ForEach(Array(stride(from: total, through: 0, by: -1)), id: \.self) { shown in
+                        finishedCard(byRow: byRow, shown: shown, total: total, roomy: false)
+                    }
+                }
+                Spacer(minLength: 14)
+                weekStrip(model.weekStrip(), tight: tight, today: nil)
+                completedActions
+                    .padding(.top, 14)
             }
-            .buttonStyle(.plain)
-            .accessibilityHint("Show this workout in History")
-            trainingNote
-            if let date = previousSessionDate {
-                Text("Last night · \(date)").font(.subheadline.weight(.semibold))
-            }
-            Spacer(minLength: 17)
-            finishedCard
-            Spacer(minLength: 17)
-            weekStrip(tight: tight, today: nil)
-            Spacer(minLength: 17)
-            completedActions
+            .padding(.top, 8)
+            .padding(.bottom, 12)
+            // Exactly the page, so the card is offered only the room left over. At accessibility sizes nothing
+            // fits anyway: let it grow and scroll.
+            .frame(height: typeSize.isAccessibilitySize ? nil : max(page, 1), alignment: .top)
+            .frame(minHeight: max(page, 1), alignment: .top)
         }
-        .padding(.top, 8)
+        .animation(Theme.spring, value: model.prefs.finishedLayout)
     }
 
-    private var finishedCard: some View {
+    /// Set by set: every warm-up, set and cardio entry is one line of the card.
+    private var recapLineCount: Int {
+        model.loggedSteps.reduce(0) { sum, step in
+            let lift = step.lift.map { lift in
+                lift.sets.count + (model.currentEntry.map { model.warmups(entry: $0, lift.name).count } ?? 0)
+            } ?? 0
+            return sum + lift + step.bouts.count
+        }
+    }
+
+    /// `shown` lines (Set by set) or exercises (Sets in a line) of `total`; the rest are counted in a last row.
+    private func finishedCard(byRow: Bool, shown: Int, total: Int, roomy: Bool) -> some View {
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+        let steps = model.loggedSteps
         return VStack(alignment: .leading, spacing: 0) {
             Button { openCompleted() } label: {
                 layout {
@@ -539,60 +839,151 @@ struct HomeView: View {
                         Text("\(countText(model.today.exercises.count))")
                             .font(.subheadline.weight(.medium)).foregroundStyle(Theme.mid)
                     }
-                    Image(systemName: "chevron.right").font(.subheadline.bold())
                 }
                 .contentShape(Rectangle())
                 .frame(minHeight: Theme.tap)
             }
             .buttonStyle(.plain)
             .accessibilityHint("Show this workout in History")
-            ForEach(model.loggedSteps) { step in
-                if let exercise = step.lift {
-                    Button {
-                        openCompleted(exercise.key)
-                    } label: {
-                        VStack(alignment: .leading, spacing: 0) {
-                            recapRow(exercise.name, exercise.sets.isEmpty ? "Warm-up" : Format.setCount(exercise.sets.count))
-                            if recapLayout == .sets {
-                                if let entry = model.currentEntry {
-                                    WarmupLines(name: exercise.name, sets: model.warmups(entry: entry, exercise.name))
-                                }
-                                ForEach(Array(exercise.sets.enumerated()), id: \.offset) { index, set in
-                                    HStack {
-                                        Text("\(index + 1)").font(.caption.bold())
-                                            .frame(width: 26, height: 26)
-                                            .background(Theme.text.opacity(0.12), in: Circle())
-                                        Text(Format.set(model.scale(for: exercise.name).set(set), units: model.unit(exercise.name))).font(.subheadline.monospacedDigit())
-                                    }
-                                    .padding(.bottom, 8)
-                                }
-                            }
-                        }
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.fluid)
-                    .accessibilityHint("Show sets in History")
+            if byRow {
+                let budgets = lineBudgets(steps, shown: shown)
+                ForEach(Array(steps.enumerated()), id: \.element.id) { index, step in
+                    if budgets[index] > 0 { stepRows(step, lines: budgets[index]) }
                 }
-                ForEach(Array(step.bouts.enumerated()), id: \.offset) { _, entry in
-                    Button { openCompleted() } label: {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Divider()
-                            Text(entry.name).font(.headline)
-                            Text(entry.summary).font(.subheadline.monospacedDigit())
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        .frame(maxWidth: .infinity, minHeight: Theme.tap, alignment: .leading)
-                        .padding(.vertical, 6).contentShape(Rectangle())
+            } else {
+                ForEach(Array(steps.prefix(shown))) { step in stepLine(step, roomy: roomy) }
+            }
+            if shown < total {
+                Button { openCompleted() } label: {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Divider()
+                        Text(verbatim: byRow ? "+\(total - shown) more" : "+\(total - shown) more \(total - shown == 1 ? "exercise" : "exercises")")
+                            .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.mid)
+                            .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
                     }
-                    .buttonStyle(.plain)
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .accessibilityHint("Show this workout in History")
             }
         }
-        .padding(.horizontal, 18).padding(.top, 6).padding(.bottom, 9)
+        .padding(.horizontal, 18).padding(.top, 4).padding(.bottom, byRow ? 7 : 2)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.tile, in: Theme.squircle)
     }
 
+    /// How many of each step's lines fit in `shown`, in order.
+    private func lineBudgets(_ steps: [AppModel.LoggedStep], shown: Int) -> [Int] {
+        var left = shown
+        return steps.map { step in
+            let warm = step.lift.flatMap { lift in model.currentEntry.map { model.warmups(entry: $0, lift.name).count } } ?? 0
+            let lines = warm + (step.lift?.sets.count ?? 0) + step.bouts.count
+            let take = min(lines, left)
+            left -= take
+            return take
+        }
+    }
+
+    /// Set by set (option A): the exercise, then one tight numbered line per set, up to `lines` lines.
+    @ViewBuilder
+    private func stepRows(_ step: AppModel.LoggedStep, lines: Int) -> some View {
+        let warmups = step.lift.flatMap { lift in model.currentEntry.map { model.warmups(entry: $0, lift.name) } } ?? []
+        let liftLines = step.lift.map { warmups.count + $0.sets.count } ?? 0
+        if let exercise = step.lift, liftLines > 0 {
+            Button {
+                openCompleted(exercise.key)
+            } label: {
+                VStack(alignment: .leading, spacing: 0) {
+                    recapRow(exercise.name, exercise.sets.isEmpty ? "Warm-up" : Format.setCount(exercise.sets.count), minHeight: 38)
+                    WarmupLines(name: exercise.name, sets: Array(warmups.prefix(lines)))
+                        .padding(.bottom, warmups.isEmpty ? 0 : 6)
+                    ForEach(Array(exercise.sets.prefix(max(0, lines - warmups.count)).enumerated()), id: \.offset) { index, set in
+                        HStack(spacing: 10) {
+                            Text("\(index + 1)").font(.caption2.bold())
+                                .frame(width: 22, height: 22)
+                                .background(Theme.text.opacity(0.12), in: Circle())
+                            Text(Format.set(model.scale(for: exercise.name).set(set), units: model.unit(exercise.name))).font(.subheadline.monospacedDigit())
+                        }
+                        .padding(.bottom, 6)
+                    }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.fluid)
+            .accessibilityHint("Show sets in History")
+        }
+        ForEach(Array(step.bouts.prefix(max(0, lines - liftLines)).enumerated()), id: \.offset) { _, entry in
+            boutRow(entry)
+        }
+    }
+
+    /// Sets in a line (option B): the exercise, then its sets as small pills that wrap.
+    @ViewBuilder
+    private func stepLine(_ step: AppModel.LoggedStep, roomy: Bool) -> some View {
+        if let exercise = step.lift {
+            let scale = model.scale(for: exercise.name)
+            let unit = model.unit(exercise.name)
+            let warmups = model.currentEntry.map { model.warmups(entry: $0, exercise.name) } ?? []
+            let weighed = (warmups + exercise.sets).contains { if case .number = $0.weight { return true } else { return false } }
+            Button {
+                openCompleted(exercise.key)
+            } label: {
+                VStack(alignment: .leading, spacing: 0) {
+                    Divider()
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(exercise.name).font(roomy ? .title3.weight(.medium) : .body.weight(.medium))
+                        Spacer()
+                        Text(verbatim: exercise.sets.isEmpty ? "Warm-up" : Format.setCount(exercise.sets.count) + (weighed ? " · \(unit)" : ""))
+                            .foregroundStyle(Theme.mid)
+                    }
+                    .font(.subheadline)
+                    .padding(.top, roomy ? 20 : 13)
+                    PillFlow(spacing: roomy ? 10 : 8) {
+                        ForEach(Array(warmups.enumerated()), id: \.offset) { _, set in
+                            setPill("W " + Format.short(scale.set(set)), dim: true, roomy: roomy)
+                        }
+                        ForEach(Array(exercise.sets.enumerated()), id: \.offset) { _, set in
+                            setPill(Format.short(scale.set(set)), dim: false, roomy: roomy)
+                        }
+                    }
+                    .padding(.top, roomy ? 13 : 9)
+                    .padding(.bottom, roomy ? 22 : 14)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.fluid)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(([exercise.name] + exercise.sets.map { Format.set(scale.set($0), units: unit) }).joined(separator: ", "))
+            .accessibilityHint("Show sets in History")
+        }
+        ForEach(Array(step.bouts.enumerated()), id: \.offset) { _, entry in boutRow(entry) }
+    }
+
+    private func setPill(_ text: String, dim: Bool, roomy: Bool) -> some View {
+        Text(text)
+            .font((roomy ? Font.body : Font.subheadline).weight(.medium).monospacedDigit())
+            .foregroundStyle(dim ? Theme.mid : Theme.text)
+            .lineLimit(1)
+            .padding(.horizontal, roomy ? 14 : 12).padding(.vertical, roomy ? 8 : 5)
+            .background(Theme.text.opacity(0.1), in: Capsule())
+    }
+
+    private func boutRow(_ entry: CardioEntry) -> some View {
+        Button { openCompleted() } label: {
+            VStack(alignment: .leading, spacing: 6) {
+                Divider()
+                Text(entry.name).font(.headline)
+                Text(entry.summary).font(.subheadline.monospacedDigit())
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, minHeight: Theme.tap, alignment: .leading)
+            .padding(.vertical, 6).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// Continue is the one main action (solid, like Start); New workout and Log cardio are smaller glass beside
+    /// each other, so the three never read as equals.
     private var completedActions: some View {
         VStack(spacing: 10) {
             Button {
@@ -601,23 +992,23 @@ struct HomeView: View {
                 Label(previousSessionDate.map { "Continue workout · \($0)" } ?? "Continue workout",
                       systemImage: "play.fill")
             }
-            .buttonStyle(GlassSquircleStyle(height: 56, radius: 21))
-            let layout = typeSize.isAccessibilitySize || previousSessionDate != nil
+            .buttonStyle(PrimaryButtonStyle(height: 56, radius: 21))
+            let layout = typeSize.isAccessibilitySize
                 ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
             layout {
                 Button { namingSession = true } label: {
-                    Label(previousSessionDate == nil ? "New workout" : "New workout · \(newSessionDate)",
-                          systemImage: "plus")
+                    Label("New workout", systemImage: "plus")
                 }
+                .accessibilityLabel(Text(verbatim: previousSessionDate == nil ? "New workout" : "New workout, \(Format.spokenDate(newSessionDate))"))
                 Button("Log cardio", systemImage: "waveform.path.ecg") { showCardio = true }
             }
-            .buttonStyle(GlassSquircleStyle(height: 55, radius: 21))
+            .buttonStyle(GlassSquircleStyle(height: 46, radius: 18))
             .multilineTextAlignment(.center)
         }
     }
 
     @ViewBuilder
-    private func recapRow(_ name: String, _ value: String) -> some View {
+    private func recapRow(_ name: String, _ value: String, minHeight: CGFloat = 45) -> some View {
         Divider()
         HStack(alignment: .firstTextBaseline) {
             Text(name).font(.body.weight(.medium))
@@ -625,26 +1016,9 @@ struct HomeView: View {
             Text(value).foregroundStyle(Theme.mid).multilineTextAlignment(.trailing)
         }
         .font(.subheadline)
-        .frame(minHeight: 45)
+        .frame(minHeight: minHeight)
         .accessibilityElement(children: .combine)
     }
-
-    /// Gym or Apartment, quiet, only before a workout starts.
-    private var placeSwitch: some View {
-        Button {
-            withAnimation(Theme.spring) { model.setApartment(!model.apartment) }
-        } label: {
-            Label(model.apartment ? "Apartment" : "Gym", systemImage: model.apartment ? "house" : "dumbbell")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Theme.mid)
-                .frame(minHeight: Theme.tap)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(model.apartment ? "Apartment" : "Gym")
-        .accessibilityHint("Switches where you train today")
-    }
-
 }
 
 /// Both views use the same order and selection. Never substitute a planned set for a logged one.
@@ -659,7 +1033,7 @@ struct WorkoutList: View {
     @State private var consumedPress = false
     @State private var destination = 0
     @State private var translation: CGFloat = 0
-    @GestureState private var holding = false
+    @State private var holdStart: CGFloat = 0
 
     var body: some View {
         let steps = model.workoutSteps
@@ -676,35 +1050,37 @@ struct WorkoutList: View {
                     let planned = plan.first { model.key($0.name) == key }?.sets ?? []
                     let cardio = bouts.filter { model.key($0.name) == key }
                     let selected = current == key
-                    HStack(spacing: 4) {
-                        Button {
-                            if !consumedPress { choose(step.name) }
-                        } label: {
-                            row(step.name, selected: selected, logged: logged, planned: planned, cardio: cardio)
+                    let card = Button {
+                        if !consumedPress { choose(step.name) }
+                    } label: {
+                        row(step.name, selected: selected, logged: logged, planned: planned, cardio: cardio)
+                    }
+                        // No press darkening: a hold (to reorder) must not look like a change.
+                        .buttonStyle(StillButtonStyle())
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                        .accessibilityAction(named: "Move up") {
+                            if let i = keys.firstIndex(of: key), i > 0 { model.moveStep(key, to: i - 1) }
                         }
-                            .buttonStyle(.plain)
-                            .accessibilityAddTraits(selected ? .isSelected : [])
-                            .accessibilityAction(named: "Move up") {
-                                if let i = keys.firstIndex(of: key), i > 0 { model.moveStep(key, to: i - 1) }
-                            }
-                            .accessibilityAction(named: "Move down") {
-                                if let i = keys.firstIndex(of: key), i + 1 < keys.count { model.moveStep(key, to: i + 1) }
-                            }
+                        .accessibilityAction(named: "Move down") {
+                            if let i = keys.firstIndex(of: key), i + 1 < keys.count { model.moveStep(key, to: i + 1) }
+                        }
+                    Group {
+                        // Swipe left: a short swipe writes a note, a long one deletes (no "..." button).
                         if let onNote, let onDelete, !logged.isEmpty {
-                            Menu {
-                                Button(lift?.note == nil ? "Add note" : "Edit note", systemImage: "square.and.pencil") {
-                                    onNote(step.name, lift?.note)
-                                }
-                                Button("Delete", systemImage: "trash", role: .destructive) {
-                                    onDelete(step.name, logged.count)
-                                }
-                            } label: {
-                                Image(systemName: "ellipsis").frame(width: 44, height: 44)
-                            }.accessibilityLabel("Options for \(step.name)")
+                            NoteDeleteSwipe(noteLabel: lift?.note == nil ? "Add note" : "Edit note",
+                                            deleteLabel: "Delete \(step.name)",
+                                            onNote: { onNote(step.name, lift?.note) },
+                                            onDelete: { onDelete(step.name, logged.count) }) { card }
+                        } else {
+                            card
                         }
                     }
                     .contentShape(Rectangle())
-                    .simultaneousGesture(reorder(key, keys, scroll))
+                    // UIKit long press: a drag that starts on the card scrolls; only a still hold lifts it.
+                    .gesture(HoldToDrag(coordinateSpace: .named("workoutRows"),
+                                        began: { beginReorder(key, keys, at: $0.y) },
+                                        changed: { moveReorder(key, keys, to: $0.y, scroll) },
+                                        ended: { endReorder(key, cancelled: $0) }))
                     .offset(y: offset(key, keys))
                     .zIndex(lifted == key ? 1 : 0)
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("workoutRows")) } action: {
@@ -715,15 +1091,7 @@ struct WorkoutList: View {
             }
             .coordinateSpace(name: "workoutRows")
             .animation(reduceMotion ? nil : Theme.snappy, value: keys)
-            .onDisappear { if lifted != nil { model.endReorder() } }
-            .onChange(of: holding) { _, active in
-                if !active && consumedPress {
-                    lifted = nil
-                    model.endReorder()
-                    // Button and drag callbacks share the same release event.
-                    DispatchQueue.main.async { consumedPress = false }
-                }
-            }
+            .onDisappear { if lifted != nil { lifted = nil; model.endReorder() } }
         }
     }
 
@@ -736,43 +1104,39 @@ struct WorkoutList: View {
         return 0
     }
 
-    private func reorder(_ key: String, _ keys: [String], _ scroll: ScrollViewProxy) -> some Gesture {
-        LongPressGesture(minimumDuration: 0.38, maximumDistance: 9)
-            .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .named("workoutRows")))
-            .updating($holding) { _, state, _ in state = true }
-            .onChanged { phase in
-                guard case .second(true, let drag?) = phase, let from = keys.firstIndex(of: key),
-                      let frame = frames[key] else { return }
-                if lifted == nil {
-                    consumedPress = true
-                    model.beginReorder()
-                    lifted = key
-                    destination = from
-                }
-                translation = drag.translation.height
-                let center = frame.midY + translation
-                var next = destination
-                // Cross the neighbor’s original midpoint, then require 12 points of reverse travel.
-                while next + 1 < keys.count {
-                    let neighbor = next < from ? next : next + 1
-                    guard let row = frames[keys[neighbor]], center > row.midY + 6 else { break }
-                    next += 1
-                }
-                while next > 0 {
-                    let neighbor = next > from ? next : next - 1
-                    guard let row = frames[keys[neighbor]], center < row.midY - 6 else { break }
-                    next -= 1
-                }
-                if next != destination {
-                    withAnimation(reduceMotion ? nil : Theme.snappy) { destination = next }
-                    scroll.scrollTo(keys[next])
-                }
-            }
-            .onEnded { _ in
-                guard lifted == key else { return }
-                lifted = nil
-                model.moveStep(key, to: destination)
-            }
+    private func beginReorder(_ key: String, _ keys: [String], at y: CGFloat) {
+        guard lifted == nil, let from = keys.firstIndex(of: key) else { return }
+        consumedPress = true
+        model.beginReorder()
+        lifted = key
+        destination = from
+        holdStart = y
+        translation = 0
+    }
+
+    private func moveReorder(_ key: String, _ keys: [String], to y: CGFloat, _ scroll: ScrollViewProxy) {
+        guard lifted == key, let from = keys.firstIndex(of: key), let frame = frames[key] else { return }
+        translation = y - holdStart
+        // Cross the neighbor’s original midpoint, then require 12 points of reverse travel.
+        let mids = keys.map { Double(frames[$0]?.midY ?? .infinity) }
+        guard mids.allSatisfy(\.isFinite) else { return }
+        let next = reorderDestination(mids: mids, from: from, current: destination, center: Double(frame.midY + translation))
+        if next != destination {
+            withAnimation(reduceMotion ? nil : Theme.snappy) { destination = next }
+            scroll.scrollTo(keys[next])
+        }
+    }
+
+    private func endReorder(_ key: String, cancelled: Bool) {
+        guard lifted == key else { return }
+        lifted = nil
+        // Held and let go in place: nothing changed, so no pin and no new time on the row.
+        if !cancelled, model.workoutSteps.map({ model.key($0.name) }).firstIndex(of: key) != destination {
+            model.moveStep(key, to: destination)
+        }
+        model.endReorder()
+        // The row's button sees the same release; keep it from selecting after a reorder.
+        DispatchQueue.main.async { consumedPress = false }
     }
 
     private func row(_ name: String, selected: Bool, logged: [SetInput], planned: [SetInput],
@@ -784,6 +1148,13 @@ struct WorkoutList: View {
             VStack(alignment: .leading, spacing: 5) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(name).font(.headline)
+                    // When it was last logged or changed, so a pinned (dragged) exercise is easy to tell apart.
+                    if let at = model.lastActivity(name) {
+                        Text(at, format: .dateTime.hour().minute())
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(Theme.mid)
+                            .accessibilityLabel("Last changed \(at.formatted(date: .omitted, time: .shortened))")
+                    }
                     Spacer(minLength: 2)
                     if selected {
                         Text("Now").font(.subheadline.bold())
@@ -804,7 +1175,9 @@ struct WorkoutList: View {
                     } else {
                         Text(prefix)
                         ForEach(sets.indices, id: \.self) { i in
+                            // Indented under the count, so the sets read as belonging to it.
                             Text(Format.set(model.scale(for: name).set(sets[i]), units: model.unit(name)))
+                                .padding(.leading, 16)
                         }
                     }
                 } else if cardioSpec(name) == nil {
@@ -830,9 +1203,139 @@ extension Effort {
     var title: String {
         switch self {
         case .full: return "Normal"
-        case .maintain: return "Steady"
+        case .maintain: return "Maintain"
         case .light: return "Light"
         }
+    }
+
+    /// A fuller gauge for a harder day.
+    var symbol: String {
+        switch self {
+        case .full: return "gauge.with.dots.needle.100percent"
+        case .maintain: return "gauge.with.dots.needle.50percent"
+        case .light: return "gauge.with.dots.needle.33percent"
+        }
+    }
+}
+
+// MARK: - Today's pop-out controls
+
+private enum HomeControl { case name, place, effort }
+
+/// A row of the workout name list.
+private enum NameMenuRow: Identifiable {
+    case day(DayChoice), rest, new
+    var id: String {
+        switch self {
+        case let .day(d): return "day-" + d.key
+        case .rest: return "rest"
+        case .new: return "new"
+        }
+    }
+}
+
+/// The last change to a workout name, for the list's Undo.
+private enum NameUndo {
+    case merge(DayMerge)
+    case hide(String, String)
+    case rename(old: String, new: String)
+
+    var title: String {
+        switch self {
+        case let .merge(m): return "Merged into \(m.into)"
+        case .hide: return "Hidden"
+        case let .rename(_, new): return "Renamed to \(new)"
+        }
+    }
+}
+
+/// The fill of something drawn over a tile (the name list, a popped-out choice): one step lighter than the tile.
+private let raisedFill = Color(uiColor: .tertiarySystemBackground)
+
+/// What Home showed before Start (see `HomeView.showsActiveWorkout`). A reference, so writing it while the
+/// screen is drawn never redraws anything.
+private final class PreparationMemory {
+    var resting = false
+    var choice: DayChoice?
+    var plan: PlannedWorkout?
+    var week: [WeekDay] = []
+    var date: DayDate?
+}
+
+private struct PopOutOption<Value: Hashable> {
+    let value: Value
+    let title: String
+    let symbol: String
+}
+
+/// An icon-only control. A tap pops its choices out of it as mini buttons, one under the other; tapping one picks
+/// it and they go back in. No menu and no sheet.
+private struct PopOutControl<Value: Hashable>: View {
+    let name: String
+    let options: [PopOutOption<Value>]
+    let selection: Value
+    let isOpen: Bool
+    let toggle: () -> Void
+    let choose: (Value) -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private let step: CGFloat = 50
+
+    var body: some View {
+        let current = options.first { $0.value == selection } ?? options[0]
+        Button(action: toggle) {
+            Image(systemName: current.symbol)
+                .font(.body.weight(.semibold))
+                .contentTransition(.symbolEffect(.replace))
+                .foregroundStyle(isOpen ? Theme.onText : Theme.text)
+                .frame(width: Theme.tap, height: Theme.tap)
+                .background(isOpen ? Theme.text : Theme.tile, in: Circle())
+        }
+        .buttonStyle(.fluid)
+        .accessibilityLabel("\(name), \(current.title)")
+        .accessibilityHint("Shows the choices")
+        .overlay(alignment: .bottomTrailing) {
+            VStack(alignment: .trailing, spacing: step - Theme.tap) {
+                if isOpen {
+                    ForEach(Array(options.enumerated()), id: \.offset) { index, option in
+                        mini(option).transition(pop(index))
+                    }
+                }
+            }
+            .fixedSize()
+            // The first choice sits just under the icon.
+            .alignmentGuide(.bottom) { $0[.top] - (step - Theme.tap) }
+        }
+    }
+
+    /// Each choice grows out of the icon and travels down to its place, the nearest one first.
+    private func pop(_ index: Int) -> AnyTransition {
+        guard !reduceMotion else { return .opacity }
+        return AnyTransition.scale(scale: 0.2, anchor: .topTrailing)
+            .combined(with: .offset(y: -CGFloat(index + 1) * step))
+            .combined(with: .opacity)
+            .animation(Theme.spring.delay(Double(index) * 0.03))
+    }
+
+    private func mini(_ option: PopOutOption<Value>) -> some View {
+        let selected = option.value == selection
+        return Button { choose(option.value) } label: {
+            HStack(spacing: 8) {
+                Text(option.title).font(.subheadline.weight(.semibold)).lineLimit(1)
+                Image(systemName: option.symbol).font(.subheadline.weight(.semibold)).frame(width: 24)
+            }
+            .foregroundStyle(selected ? Theme.onText : Theme.text)
+            .padding(.leading, 16)
+            .padding(.trailing, 10)
+            .frame(height: Theme.tap)
+            .background(selected ? Theme.text : raisedFill, in: Capsule())
+            .overlay {
+                if !selected { Capsule().strokeBorder(Theme.text.opacity(0.14), lineWidth: 1) }
+            }
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.fluid)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
@@ -878,11 +1381,13 @@ enum Format {
 
     /// "290 lb for 4 reps", "60 lb each for 10 reps", "Max for 6 reps", "10 reps", "315 lb for 1 rep".
     static func set(_ s: SetInput, units: String = "lb") -> String {
-        let reps = s.reps == 1 ? "1 rep" : "\(s.reps) reps"
+        let reps = s.repsPhrase
+        // "95 lb to failure", "95 lb for 8 reps".
+        let joiner = s.failure ? " " : " for "
         switch s.weight {
-        case nil: return reps
-        case .max: return "Max for \(reps)"
-        case let .number(n): return "\(jsNumber(n)) \(units)\(s.pair ? " each" : "") for \(reps)"
+        case nil: return s.failure ? "To failure" : reps
+        case .max: return "Max" + joiner + reps
+        case let .number(n): return "\(jsNumber(n)) \(units)\(s.pair ? " each" : "")" + joiner + reps
         }
     }
 
@@ -914,6 +1419,122 @@ enum Format {
 
     /// "3 sets".
     static func setCount(_ n: Int) -> String { n == 1 ? "1 set" : "\(n) sets" }
+
+    /// A set in a pill: "185 × 8", "60s × 10" for a pair, "Max × 6", "95 × F" to failure, "12 reps" for bodyweight.
+    static func short(_ s: SetInput) -> String {
+        let reps = s.failure ? "F" : "\(s.reps)"
+        guard let weight = s.weightText else { return s.failure ? "Failure" : s.repsPhrase }
+        return "\(weight)\(s.pair ? "s" : "") × \(reps)"
+    }
+}
+
+/// Pills in rows that wrap to the width they are given.
+struct PillFlow: Layout {
+    var spacing: CGFloat = 6
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let rows = arrange(width: proposal.width ?? .infinity, subviews)
+        let width = rows.map { $0.width }.max() ?? 0
+        let height = rows.reduce(0) { $0 + $1.height } + spacing * CGFloat(max(0, rows.count - 1))
+        return CGSize(width: proposal.width ?? width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var y = bounds.minY
+        for row in arrange(width: bounds.width, subviews) {
+            var x = bounds.minX
+            for index in row.items {
+                let size = subviews[index].sizeThatFits(.unspecified)
+                subviews[index].place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
+                x += size.width + spacing
+            }
+            y += row.height + spacing
+        }
+    }
+
+    private struct Row { var items: [Int] = []; var width: CGFloat = 0; var height: CGFloat = 0 }
+
+    private func arrange(width: CGFloat, _ subviews: Subviews) -> [Row] {
+        var rows: [Row] = []
+        var row = Row()
+        for index in subviews.indices {
+            let size = subviews[index].sizeThatFits(.unspecified)
+            let needed = row.items.isEmpty ? size.width : row.width + spacing + size.width
+            if !row.items.isEmpty && needed > width {
+                rows.append(row)
+                row = Row()
+            }
+            row.width = row.items.isEmpty ? size.width : row.width + spacing + size.width
+            row.height = max(row.height, size.height)
+            row.items.append(index)
+        }
+        if !row.items.isEmpty { rows.append(row) }
+        return rows
+    }
+}
+
+/// A planned exercise's sets, one line each: the weight and the reps to aim for, the reps underlined.
+private struct PlanTargets: View {
+    @EnvironmentObject private var model: AppModel
+    let name: String
+    let sets: [SetInput]
+
+    /// The heaviest planned weight, when the sets don't all share one weight (a top set and back-offs). Nil for
+    /// straight sets, where every set is the top set and saying so would only add words.
+    private var topWeight: Double? {
+        let weights = Set(sets.compactMap { $0.weight?.value })
+        return weights.count > 1 ? weights.max() : nil
+    }
+
+    var body: some View {
+        let scale = model.scale(for: name)
+        let unit = model.unit(name)
+        let top = topWeight
+        VStack(alignment: .trailing, spacing: 6) {
+            if sets.isEmpty {
+                Text("No sets yet").font(.subheadline)
+            }
+            // Every planned set on its own line, weight then reps, in the order they'll be done. The heaviest
+            // set of a top-set-and-back-off plan starts with "Top"; straight sets get no label.
+            ForEach(Array(sets.enumerated()), id: \.offset) { _, planned in
+                let set = scale.set(planned)
+                let isTop = top != nil && planned.weight?.value == top
+                HStack(spacing: 8) {
+                    // Each piece keeps its one-line size, so a long name squeezes the name, never the numbers.
+                    Text([isTop ? "Top" : nil, Format.weight(set, units: unit) ?? "Bodyweight"]
+                        .compactMap { $0 }.joined(separator: " · "))
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(1)
+                        .fixedSize()
+                    RepsTarget(reps: set.reps)
+                }
+            }
+        }
+        .monospacedDigit()
+        .fixedSize()
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(sets.map { (top != nil && $0.weight?.value == top ? "top set " : "target ") + Format.set(scale.set($0), units: unit) }.joined(separator: ", "))
+    }
+}
+
+/// Target reps, underlined so they read as a target and not as something already done. Every underline is as
+/// wide as "00 reps", so they line up in one column down the card whatever the number.
+private struct RepsTarget: View {
+    let reps: Int
+
+    var body: some View {
+        ZStack {
+            Text("00 reps").hidden()
+            Text(reps == 1 ? "1 rep" : "\(reps) reps")
+        }
+        .font(.footnote.weight(.semibold))
+        .lineLimit(1)
+        .fixedSize()
+        .padding(.bottom, 4)
+        .overlay(alignment: .bottom) {
+            Capsule().fill(Theme.text).frame(height: 1.5)
+        }
+    }
 }
 
 // MARK: - Week strip
@@ -922,6 +1543,8 @@ private struct WeekCell: View {
     let day: WeekDay
     let todayName: String?
     let tight: Bool
+    /// Settings > Week strip > Color: each workout in its own color. Today's tile stays as it is.
+    let colored: Bool
 
     private var state: WeekDay.State {
         if day.isToday, let todayName {
@@ -940,6 +1563,34 @@ private struct WeekCell: View {
         }
     }
 
+    private func tint(_ name: String) -> Color? { colored && !day.isToday ? WorkoutColor.of(name) : nil }
+
+    /// A done day's color, washed over its tile.
+    private var doneTint: Color? {
+        if case let .done(name) = state { return tint(name) }
+        return nil
+    }
+
+    /// The workout's name in a chip: solid once done, dashed while planned (the Plan card's mark for a target).
+    /// Plain and Color differ only in color.
+    private func chip(_ name: String, done: Bool) -> some View {
+        let ink = day.isToday ? Theme.onText : Theme.text
+        let color = tint(name)
+        return Text(name.split(separator: " ").first.map(String.init) ?? name)
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            .foregroundStyle(color ?? (done || day.isToday ? ink : Theme.mid))
+            .padding(.horizontal, 5)
+            .padding(.vertical, 2)
+            .background { if done { Capsule().fill((color ?? ink).opacity(color == nil ? 0.16 : 0.26)) } }
+            .overlay {
+                if !done {
+                    Capsule().strokeBorder((color ?? ink).opacity(0.75), style: StrokeStyle(lineWidth: 1, dash: [2.5, 2]))
+                }
+            }
+            .padding(.horizontal, 2)
+    }
+
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 17, style: .continuous)
         VStack(spacing: 5) {
@@ -947,20 +1598,21 @@ private struct WeekCell: View {
             Text("\(day.date.day)").font(.body.bold()).fontDesign(.rounded)
             Group {
                 switch state {
-                case .done: Image(systemName: "checkmark").fontWeight(.bold)
-                case let .planned(name): Text(name.split(separator: " ").first.map(String.init) ?? name)
-                case .rest: Text("Rest")
-                case .none: Text(" ")
+                case let .done(name): chip(name, done: true)
+                case let .planned(name): chip(name, done: false)
+                case .rest: Text("Rest").foregroundStyle(day.isToday ? Theme.onText : Theme.mid).padding(.vertical, 2)
+                case .none: Text(" ").padding(.vertical, 2)
                 }
             }
             .font(.caption2.weight(.semibold))
-            .lineLimit(1)
-            .minimumScaleFactor(0.75)
         }
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
         .foregroundStyle(day.isToday ? Theme.onText : Theme.text)
         .frame(maxWidth: .infinity, minHeight: tight ? 68 : 80)
-        .background(day.isToday ? Theme.text : Theme.tile, in: shape)
+        .background {
+            shape.fill(day.isToday ? Theme.text : Theme.tile)
+            if let tint = doneTint { shape.fill(tint.opacity(0.2)) }
+        }
         .overlay { if day.isToday { shape.strokeBorder(Theme.accent, lineWidth: 2) } }
         .contentShape(shape)
         .accessibilityElement(children: .ignore)
@@ -970,21 +1622,26 @@ private struct WeekCell: View {
     }
 }
 
+/// One color per workout for the week strip's Color setting. Common names get fixed colors; any other name always
+/// gets the same color from the rest of the palette. Matches on the first word, so "Push A" is Push.
+enum WorkoutColor {
+    private static let known: [String: Color] = [
+        "push": .red, "pull": .blue, "legs": .green, "leg": .green, "upper": .purple, "lower": .teal,
+        "full": .yellow, "arms": .pink, "chest": .red, "back": .blue, "shoulders": .indigo, "cardio": .mint
+    ]
+    private static let others: [Color] = [.indigo, .mint, .cyan, .pink, .brown, .yellow]
+
+    static func of(_ name: String) -> Color {
+        let key = name.lowercased().split(separator: " ").first.map(String.init) ?? ""
+        if let color = known[key] { return color }
+        let sum = key.unicodeScalars.reduce(0) { $0 &+ Int($1.value) }
+        return others[abs(sum) % others.count]
+    }
+}
+
 struct FinishedExercise: Identifiable {
     let entry: Int
     let name: String
     var id: String { "\(entry)-\(name)" }
 }
 
-// Only the pinned button needs updates during overscroll.
-@Observable private final class RecapBounce {
-    var offset: CGFloat = 0
-}
-
-private struct RecapOffset: ViewModifier {
-    let bounce: RecapBounce
-
-    func body(content: Content) -> some View {
-        content.offset(y: bounce.offset)
-    }
-}

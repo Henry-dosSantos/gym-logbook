@@ -96,6 +96,6 @@ final class PredictedSetsTests: XCTestCase {
         let doc = parseDoc(log)
         let now = local(2026, 12, 15, 9)
         XCTAssertEqual(predictedSets(doc, defaultSettings, "Bench", now)?.first, n(225, 4))
-        XCTAssertEqual(predictedSets(doc, defaultSettings, "Bench", now, apartment: true)?.first, n(135, 4))
+        XCTAssertEqual(predictedSets(doc, defaultSettings, "Bench", now, place: .apartment)?.first, n(135, 4))
     }
 }

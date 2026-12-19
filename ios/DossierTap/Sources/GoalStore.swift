@@ -20,17 +20,39 @@ final class GoalStore: ObservableObject {
 
     init() {
         store = try? TextStore.applicationSupport()
-        if let data = (try? store?.loadData("goals")) ?? nil,
-           let saved = try? JSONDecoder().decode(Saved.self, from: data) {
+        guard let found = store?.loadJSON("goals", as: Saved.self) else { return }
+        if let saved = found.value {
             goals = saved.goals
             celebrated = saved.celebrated
         }
+        if case .unreadable(let kept) = found { StorageProblem.unreadable("Your goals", kept: kept != nil) }
     }
 
-    /// Saves a goal; a new or changed goal can be celebrated again.
+    /// Saves a goal; a new or changed goal can be celebrated again. Saving the same target again (only the date
+    /// moved, or nothing changed) keeps a reached goal reached and celebrated.
     func set(_ goal: Goal, for key: String) {
+        var goal = goal
+        if let old = goals[key], old.sameTarget(as: goal) {
+            goal.reachedOn = old.reachedOn
+        } else {
+            goal.reachedOn = nil
+            celebrated[key] = false
+        }
         goals[key] = goal
-        celebrated[key] = false
+        save()
+    }
+
+    /// Keeps each goal's reached day in step with the log, after every change to it: a goal the log reaches is
+    /// marked reached and stays reached through later lighter sessions; editing the workout that reached it so it
+    /// no longer does opens the goal again (and it can be celebrated again when reached).
+    func recordReached(_ doc: Doc, _ settings: Settings, _ now: Date) {
+        guard !goals.isEmpty else { return }
+        let changes = reachedChanges(doc, settings, goals, now)
+        guard !changes.isEmpty else { return }
+        for (key, day) in changes {
+            goals[key]?.reachedOn = day
+            if day == nil { celebrated[key] = false }
+        }
         save()
     }
 
@@ -59,6 +81,12 @@ final class GoalStore: ObservableObject {
 
     private func save() {
         let saved = Saved(goals: goals, celebrated: celebrated)
-        if let data = try? JSONEncoder().encode(saved) { try? store?.saveData("goals", data) }
+        do {
+            guard let store else { throw CocoaError(.fileWriteUnknown) }
+            try store.saveJSON("goals", saved)
+            StorageProblem.recovered("goals")
+        } catch {
+            StorageProblem.saveFailed("goals", error)
+        }
     }
 }

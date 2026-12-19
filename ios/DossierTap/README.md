@@ -21,9 +21,11 @@ open DossierTap.xcodeproj
 The log is still the same plain text as the web app (`11/21`, `Push`, `Bench-290-3/270-5/`). Every tap is one
 edit to that text, so a log moves between the web app and this one by copy and paste, and nothing is lost.
 
-**Structure.** On iPhone, a native UITabBarController hosts Today, History, Progress and Settings.
-A horizontal pan drives an interactive UIKit transition. Nested controls reserve their own drags.
-Today hides the bar during a workout. iPad keeps its sidebar-adaptable TabView.
+**Structure.** On iPhone, a native UITabBarController hosts Today, History, Progress and Settings, plus a
+Workout tab after Today while a session is underway (it appears on Start and goes on Finish). `AppRoute.tab` is the
+one source of navigation truth. A horizontal pan drives an interactive UIKit transition; controls that own a
+sideways drag reserve only their visible area, decided at touch-down. The tab bar stays visible while logging and
+hides only for the keyboard. iPad keeps its sidebar-adaptable TabView, with Today showing Home or the workout.
 
 **Home.** Top to bottom: the weekday as a large title; a row of day capsules (the predicted day first and selected,
 the other days, then "+" for a new day; selecting only selects); the plan card (the selected day, how many exercises,
@@ -43,10 +45,12 @@ card and a glass "Keep going".
 | + / − step            | Always 5 lb (2.5 kg). Odd jumps such as a 7.5 cable stack are typed in            |
 | How many sets         | As many as last time; then **Log set** turns into **Next: exercise**             |
 
-- Hold + or − to repeat. After a typed weight they snap to the step: 122 goes up to 125 or down to 120. Bodyweight
+- Hold + or − to repeat, faster the longer you hold. Hold a number still for a moment, then drag up or down to
+  change it (any number with + and −). A quick drag still scrolls or changes tabs. After a typed weight they snap to the step: 122 goes up to 125 or down to 120. Bodyweight
   is offered only for exercises that can be done without weight (`bodyweightPossible`); for a lift with no weight
   yet, Log set opens the keypad.
-- Home (top left) leaves the workout without finishing it; Home then says "In progress" with Back to workout.
+- Today (the tab on iPhone, Home top left on iPad) leaves the workout without finishing it; Today then says
+  "In progress" with Back to workout.
   After Finish its title reads "Completed".
 - Suggested names read in title case (`properName`, "DB Row", "Bench Press"); the key is unchanged.
 - **History** tab (`HistoryScreen.swift`): a month calendar from the first logged month to two years ahead (chevrons,
@@ -99,7 +103,9 @@ card and a glass "Keep going".
 - Sets read as words everywhere: "290 lb for 4 reps", "60 lb each for 10 reps", "Max for 6 reps" (`Format.set`).
 - Finish shows the summary and any new best (estimated 1RM above every earlier session).
 
-**Effort.** Home has a Full / Maintain / Light picker under the day button (remembered for next time):
+**Effort.** Home has two icon-only controls at the top right, place (Gym / Apartment) and effort (Normal / Steady /
+Light). A tap pops the choices out of the icon as mini buttons; there is no menu or sheet. The workout name drops the
+app's own list of workouts. Effort is remembered for next time:
 
 | Mode     | What changes                                                                                      |
 | -------- | ------------------------------------------------------------------------------------------------- |
@@ -168,7 +174,7 @@ typing, Log set and rest, swiping the name, "Done? Tap here to finish", the summ
 **First launch.** With an empty log and nothing marked done, a full-screen welcome comes before Home: "Dossier",
 "Log a workout in a few taps.", "Get started", "Import my history", and "Bring a log with AI".
 That last one opens `ImportFlow` on Ask an AI. Settings > Your log > Import opens the same flow at the start: a native `PasteButton` (no paste
-permission prompt), "Ask an AI", and "Choose a file" (`.fileImporter`, plain text and .md). Ask an AI copies `aiImportPrompt` (the exact date, set, unit, and warm-up schema, and "output only the result") and takes the chatbot's answer in a field. Review shows sessions, exercises, working sets, how many sessions are new, and any lines the parser flagged. Import adds only sessions whose date is not already in the log (`mergeLogs`). Paste and file still replace the log, asking first ("Replace your log?") when it already has workouts. The text is decoded (UTF-8, then
+permission prompt), "Ask an AI", and "Choose a file" (`.fileImporter`, plain text and .md). Ask an AI copies `aiImportPrompt` (the exact date, set, unit, warm-up and cardio schema, rules that keep remarks out of workout and exercise names, a before/after example that tests parse, and "output only the result") and takes the chatbot's answer in a field. Review shows sessions, exercises, working sets, how many sessions are new, and any lines the parser flagged. Import adds only sessions whose date is not already in the log (`mergeLogs`). Paste and file still replace the log, asking first ("Replace your log?") when it already has workouts. The text is decoded (UTF-8, then
 UTF-16, then Latin 1), a BOM is dropped and line endings become `\n` (`cleanImportedText`, `normalizeImportedText`),
 then a preview card shows the workout count, date range, exercise count and the three most-done exercises
 (`summarize`). A log that
@@ -205,6 +211,7 @@ Black and white only, Dark Mode only (like Apple's Fitness app). SF Pro Rounded 
   from `Theme.swift`: they give under the finger and spring back past their size before settling (not with Reduce
   Motion). It is driven by the press state, not a drag gesture, because a drag gesture on a row inside a ScrollView
   steals the scroll.
+- **1.0 ships iPhone-only, portrait-only** (`project.yml`). The layouts below stay in source for later.
 - **Every size.** iPhone (portrait and landscape), the foldable Duo's small and near-square screens, and iPad, from
   size classes and the real available size, never a device check: regular width is `wide`, compact height is
   `short` (`Layout.swift`); margins are 20 pt, or 32 pt when wide; nothing is capped to a narrow column except
@@ -298,6 +305,7 @@ Three layers, so a log is never lost:
 
 1. **Files.** The log is `Dossier log.txt` in the app's Documents folder, shown in the Files app under On My iPhone > Dossier (Settings > Backups explains where). Earlier builds kept it in Application Support; it is copied over once at launch, never overwriting.
 2. **Snapshots** in Documents/Backups (`DossierStore/Backups.swift`, tested): the first change of each day saves the log as the day started (last 30 days kept), and an import, a restore or an iCloud copy always saves the current log first (last 10 kept). Settings > Backups > Earlier versions lists them and puts one back. Both folders are in the device's normal iCloud backup.
+   A log file that is there but fails to load (`DossierStore/LogFile.swift`, tested) is never treated as empty: the app shows `LogProblemView`, writes nothing to the log, and reads it again on every return to the app. The user can set the file aside; it is moved, untouched, to `Dossier log set aside <date>.txt` beside the log.
 3. **iCloud Drive** (`CloudSync.swift`): when the app has the iCloud capability, the log is mirrored to the app's iCloud container after every save. On launch and on return to the foreground the newer copy wins; the other is saved as a snapshot first, and iCloud conflict versions are saved as snapshots too. A new phone with the same Apple Account gets the log back from the welcome screen without doing anything. Without the capability this stays off (Settings shows "iCloud Drive: Off") and layers 1 and 2 still work.
 
 To turn on iCloud Drive (on the Mac, once): Xcode > DossierTap target > Signing & Capabilities > + Capability > iCloud > tick iCloud Documents > add a container (e.g. `iCloud.com.yourname.dossier`). Then add it to `project.yml` so `xcodegen generate` keeps it:
@@ -332,9 +340,10 @@ and shows a countdown after Log set. It ends on Finish.
 - Minimal: a `ProgressView(timerInterval:)` ring that fills as the rest elapses.
 - Expanded: the countdown large, the exercise and the load underneath.
 - At zero Dossier speaks the phrase ("Time's up. Next set." unless Settings has another), through whatever is
-  playing audio now, AirPods included. The audio session is up only during the rest, so the phrase can fire with
-  the phone locked, and it is released when the phrase finishes (`notifyOthersOnDeactivation`). Music is ducked
-  only while the phrase plays. The notification and the success haptic stay as the fallback. Settings has
+  playing audio now, AirPods included, but only while the app is open and on screen and the rest has just ended.
+  The audio session is up only for the phrase (`notifyOthersOnDeactivation` afterwards) and music is ducked only
+  while it plays. The app has no audio background mode and plays nothing to stay awake (App Review guideline
+  2.5.4): with the phone locked, the notification and the Live Activity are the cue. Settings has
   "Speak when rest ends" (on by default), the phrase, and Test. An empty phrase is put back to the default.
 - At zero the symbol is a bell. `staleDate` is the rest's end, so the bell can appear even if the app is asleep.
   If the process is still running, a local update (no push) opens the Island and plays the system sound and haptic,

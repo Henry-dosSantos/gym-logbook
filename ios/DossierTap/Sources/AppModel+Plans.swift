@@ -138,14 +138,14 @@ extension AppModel {
         if isCardioDay(dayName) { return PlannedWorkout(date: day, dayName: dayName, exercises: []) }
         if let cachedPreview, cachedPreview.date == day, cachedPreview.dayName == dayName { return cachedPreview }
         let result = suggestedWorkout(doc, settings, dayName: dayName, on: day, now, effort: effort,
-                                      apartment: apartment, units: prefs.logUnit)
+                                      place: place, units: prefs.logUnit)
         cachedPreview = result
         return result
     }
 
     /// The sets an exercise added to a plan or a past day starts with: what the workout screen would offer.
     func suggestedSets(_ name: String) -> [SetInput] {
-        if let predicted = predictedSets(doc, settings, name, now, effort: effort, apartment: apartment,
+        if let predicted = predictedSets(doc, settings, name, now, effort: effort, place: place,
                                          units: prefs.logUnit) { return predicted }
         let n = targetSets(doc, settings, name, now)
         var sets: [SetInput] = []
@@ -163,5 +163,20 @@ extension AppModel {
     /// Adds exercises to a workout already in the log (`entry` as `WorkoutDay.entry` gives it).
     func addToWorkout(entry: Int, _ exercises: [PlannedExercise], cardio: [CardioEntry] = []) {
         apply(addExercises(text, entry: entry, exercises, cardio: cardio))
+    }
+
+    /// Removes an exercise (sets, warm-ups, notes) from any logged workout. Today's goes through the workout's own
+    /// delete, which also resets the timer and selection.
+    func removeExercise(entry: Int, _ name: String) {
+        if entry == currentEntry {
+            deleteExercise(name)
+        } else {
+            apply(DossierCore.deleteExercise(text, entry: entry, name, settings))
+        }
+    }
+
+    /// Removes one cardio bout (its position among the workout's cardio lines).
+    func removeCardio(entry: Int, bout: Int) {
+        apply(DossierCore.deleteCardio(text, entry: entry, bout: bout))
     }
 }

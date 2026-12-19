@@ -11,6 +11,8 @@ struct ExercisePicker: View {
     var onPick: ((String) -> Void)? = nil
     var inline = false
     var excludedKeys: Set<String> = []
+    /// Off when the screen that opened the picker closes it itself (it may show more on the same card).
+    var dismissesOnPick = true
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @State private var search = ""
@@ -38,11 +40,11 @@ struct ExercisePicker: View {
 
     private var suggested: [String] { model.next.filter(listed) }
 
-    /// Apartment mode: exercises done in apartment sessions, minus what is already under Up next.
+    /// Away from the gym: exercises done at this place before, minus what is already under Up next.
     private var atApartment: [String] {
-        guard model.apartment else { return [] }
+        guard model.place != .gym else { return [] }
         let shown = Set(suggested.map { model.key($0) })
-        return model.apartmentNames.filter { !shown.contains(model.key($0)) && listed($0) }
+        return model.placeNames.filter { !shown.contains(model.key($0)) && listed($0) }
     }
 
     private var rest: [String] {
@@ -301,10 +303,10 @@ struct ExercisePicker: View {
 
     @ViewBuilder
     private var yours: some View {
-        let bouts = query.isEmpty ? [] : cardioCatalogue.filter(matches)
-        if !bouts.isEmpty {
-            Text("Cardio").font(.headline)
-            ForEach(bouts, id: \.self) { name in row(name, icon: nil) }
+        // Cardio is part of the list like any exercise: first when the search names it, else after yours.
+        let bouts = cardioCatalogue.filter(matches)
+        if !query.isEmpty && !bouts.isEmpty {
+            section("Cardio", bouts, owned: false)
         }
         if suggested.isEmpty && atApartment.isEmpty && rest.isEmpty && bouts.isEmpty {
             if newName == nil {
@@ -315,8 +317,9 @@ struct ExercisePicker: View {
             }
         } else {
             section("Up next", suggested)
-            section("At the apartment", atApartment)
+            section(model.place == .home ? "At home" : "At the apartment", atApartment)
             section("All exercises", rest)
+            if query.isEmpty { section("Cardio", bouts, owned: false) }
         }
     }
 
@@ -348,19 +351,19 @@ struct ExercisePicker: View {
     }
 
     @ViewBuilder
-    private func section(_ title: String, _ names: [String]) -> some View {
+    private func section(_ title: String, _ names: [String], owned: Bool = true) -> some View {
         if !names.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 Text(title).font(.headline)
                 ForEach(names, id: \.self) { name in
-                    row(name, icon: unavailable(name) ? "slash.circle" : nil, owned: true)
+                    row(name, icon: unavailable(name) ? "slash.circle" : nil, owned: owned)
                 }
             }
         }
     }
 
     private func unavailable(_ name: String) -> Bool {
-        model.apartment && model.unavailable.contains(model.key(name))
+        model.place != .gym && model.unavailable.contains(model.key(name))
     }
 
     // MARK: Rows
@@ -400,7 +403,7 @@ struct ExercisePicker: View {
                        systemImage: hidden ? "eye" : "eye.slash") {
                     withAnimation(Theme.spring) { model.setHidden(name, !hidden) }
                 }
-                if model.apartment {
+                if model.place != .gym {
                     let gone = unavailable(name)
                     Button(gone ? "Available here" : "Not available here",
                            systemImage: gone ? "checkmark.circle" : "slash.circle") {
@@ -427,9 +430,10 @@ struct ExercisePicker: View {
         }
         if let onPick {
             onPick(pick)
+            if dismissesOnPick { dismiss() }
         } else {
             withAnimation(Theme.spring) { model.select(pick) }
+            dismiss()
         }
-        dismiss()
     }
 }

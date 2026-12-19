@@ -50,6 +50,8 @@ struct ChoiceBar<Value: Hashable>: View {
     /// Each choice's label and value.
     let options: [(String, Value)]
     @Binding var selection: Value
+    /// An icon before each label, or nil for text only.
+    var symbol: ((Value) -> String)? = nil
 
     var body: some View {
         GlassEffectContainer(spacing: 6) {
@@ -60,7 +62,10 @@ struct ChoiceBar<Value: Hashable>: View {
                     Button {
                         withAnimation(Theme.snappy) { selection = value }
                     } label: {
-                        Text(label)
+                        HStack(spacing: 5) {
+                            if let symbol { Image(systemName: symbol(value)).imageScale(.small) }
+                            Text(label)
+                        }
                             .font(.subheadline.weight(.semibold))
                             .fontDesign(.rounded)
                             .foregroundStyle(on ? Theme.onText : Theme.text)
@@ -81,7 +86,17 @@ struct ChoiceBar<Value: Hashable>: View {
 
 // MARK: - Stepper
 
-/// A label, its value, and − / + glass circles: the app's stepper.
+/// The − / + of every stepper: the same big glass squircle as the weight and reps tiles' buttons, so each one
+/// has a visible edge and an easy target (64 by 52).
+struct StepButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        GlassSquircleStyle(height: 52, radius: Theme.radiusSmall + 2).makeBody(configuration: configuration)
+            .font(.title3.weight(.semibold))
+            .frame(width: 64)
+    }
+}
+
+/// A label, its value, and big − / + glass buttons: the app's stepper.
 struct StepperRow: View {
     let title: String
     let value: String
@@ -89,6 +104,13 @@ struct StepperRow: View {
     let canIncrease: Bool
     let decrease: () -> Void
     let increase: () -> Void
+    /// Steps taken by the current hold-and-drag, so the value follows the finger back to where it started.
+    @State private var applied = 0
+
+    private func follow(_ steps: Int) {
+        while applied < steps, canIncrease { increase(); applied += 1; if !canIncrease { break } }
+        while applied > steps, canDecrease { decrease(); applied -= 1; if !canDecrease { break } }
+    }
 
     var body: some View {
         HStack(spacing: Theme.group) {
@@ -102,15 +124,20 @@ struct StepperRow: View {
                     .monospacedDigit()
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+            // Hold the value, then drag up or down to step through it.
+            .dragAdjust(begin: { applied = 0; return true }, apply: follow)
             GlassEffectContainer(spacing: 8) {
                 HStack(spacing: 8) {
                     Button(action: decrease) { Image(systemName: "minus") }
-                        .buttonStyle(GlassCircleStyle())
+                        .buttonStyle(StepButtonStyle())
                         .disabled(!canDecrease)
+                        .holdToRepeat { if canDecrease { decrease() } }
                         .accessibilityLabel("Less")
                     Button(action: increase) { Image(systemName: "plus") }
-                        .buttonStyle(GlassCircleStyle())
+                        .buttonStyle(StepButtonStyle())
                         .disabled(!canIncrease)
+                        .holdToRepeat { if canIncrease { increase() } }
                         .accessibilityLabel("More")
                 }
             }
@@ -157,12 +184,12 @@ struct SettingsCard<Content: View>: View {
     }
 }
 
-/// A tappable row inside a settings card: icon, title, an optional one-line detail, and a chevron.
+/// A tappable row inside a settings card: icon, title and an optional one-line detail. No chevron: rows are
+/// taken to be tappable.
 struct SettingsRowLabel: View {
     let title: String
     let systemImage: String
     var detail: String?
-    var chevron = true
 
     var body: some View {
         HStack(spacing: Theme.group) {
@@ -180,11 +207,6 @@ struct SettingsRowLabel: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            if chevron {
-                Image(systemName: "chevron.right")
-                    .font(.footnote.weight(.bold))
-                    .foregroundStyle(Theme.text)
-            }
         }
         .foregroundStyle(Theme.text)
         .frame(minHeight: Theme.tap)

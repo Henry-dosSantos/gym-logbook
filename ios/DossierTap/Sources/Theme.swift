@@ -1,3 +1,4 @@
+import DossierCore
 import SwiftUI
 import UIKit
 
@@ -16,6 +17,8 @@ enum Theme {
     static let reward = success
     /// Shared with the rest timer and Live Activity.
     static let accent = LivePalette.timer
+    /// Warm-up mode on the workout screen: its title prefix, tiles and button.
+    static let warmup = LivePalette.timer
     static let timer = LivePalette.timer
     /// A little brighter than `.secondary`, for the line read while logging a set.
     static let mid = Color.primary.opacity(0.72)
@@ -102,6 +105,8 @@ struct PrimaryButtonStyle: ButtonStyle {
     /// False for a compact button that sits beside other things.
     var fullWidth = true
     var radius: CGFloat = Theme.radiusButton
+    /// The glass tint (the text colour unless a mode asks for another, like warm-up).
+    var tint: Color = Theme.text
 
     func makeBody(configuration: Configuration) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
@@ -117,7 +122,7 @@ struct PrimaryButtonStyle: ButtonStyle {
             .padding(.vertical, 8)
             .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: height)
             .contentShape(shape)
-            .glassEffect(.regular.tint(Theme.text).interactive(), in: shape)
+            .glassEffect(.regular.tint(tint).interactive(), in: shape)
             .modifier(PressHaptic(feedback: haptic, isPressed: configuration.isPressed))
     }
 }
@@ -195,6 +200,11 @@ extension ButtonStyle where Self == GlassCapsuleStyle {
     static var glassCapsule: GlassCapsuleStyle { GlassCapsuleStyle() }
 }
 
+/// A button that shows nothing while pressed: no dimming, no haptic. For rows that are also held to reorder.
+struct StillButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { configuration.label }
+}
+
 // MARK: - Fluid press
 
 /// Fluid press for tappable content that is not glass (rows, cards, the big numbers): it gives under the finger
@@ -216,4 +226,15 @@ struct FluidButtonStyle: ButtonStyle {
 
 extension ButtonStyle where Self == FluidButtonStyle {
     static var fluid: FluidButtonStyle { FluidButtonStyle() }
+}
+
+extension Place {
+    /// The place's icon, the same everywhere it shows (Today's pop-out, the workout title, Progress).
+    var symbol: String {
+        switch self {
+        case .gym: return "dumbbell"
+        case .apartment: return "building.2"
+        case .home: return "house"
+        }
+    }
 }

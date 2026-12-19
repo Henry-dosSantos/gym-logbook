@@ -33,6 +33,16 @@ final class CardioTests: XCTestCase {
         XCTAssertNil(run.paceSeconds)
     }
 
+    func testKmPaceRoundTripAndOldLinesRead() {
+        let run = CardioEntry(activity: .walk, place: .indoor, minutes: 30, kmPaceSeconds: 600)
+        XCTAssertEqual(CardioEntry.read(run.logText), run)
+        XCTAssertEqual(run.summary, "10:00 min/km · 30 min")
+        // A line written before the field existed still reads, with no km pace.
+        let old = CardioEntry.read("{cardio}{\"activity\":\"walk\",\"minutes\":20,\"place\":\"indoor\"}")
+        XCTAssertNil(old?.kmPaceSeconds)
+        XCTAssertEqual(old?.minutes, 20)
+    }
+
     private let now = local(2026, 12, 15, 9)
 
     func testOldLogDecodesWithoutCardio() {

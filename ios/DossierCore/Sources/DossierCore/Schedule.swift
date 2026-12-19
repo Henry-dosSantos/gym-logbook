@@ -388,8 +388,8 @@ public struct ProgressionHint: Equatable, Sendable {
 /// The double-progression nudge for `name`, from its last session before today; nil without history, or when the
 /// last top set was Max. Same rule as `nextSetTarget`.
 public func progressionHint(_ doc: Doc, _ settings: Settings, _ name: String, _ now: Date, units: String = "lb",
-                            apartment: Bool = false, calendar: Calendar = .current) -> ProgressionHint? {
-    let history = recentReferenceSets(doc, settings, name, now, apartment: apartment, calendar: calendar)
+                            place: Place = .gym, calendar: Calendar = .current) -> ProgressionHint? {
+    let history = recentReferenceSets(doc, settings, name, now, place: place, calendar: calendar)
     guard let sets = history.last, !sets.isEmpty else { return nil }
     func load(_ s: SetInput) -> Double {
         if case let .number(w)? = s.weight { return w }
@@ -437,12 +437,12 @@ public func nextSetTarget(_ set: SetInput, previous: SetInput? = nil, range: Clo
 }
 
 /// Each set of the last session of an exercise, moved on by nextSetTarget, using the same set from the session
-/// before that. Nil without history. `apartment` uses the apartment gym's own sessions. A light day eases every
+/// before that. Nil without history. `place` uses that place's own sessions. A light day eases every
 /// weight to about 85% and drops the last set, so the prediction matches a lighter workout.
 public func predictedSets(_ doc: Doc, _ settings: Settings, _ name: String, _ now: Date,
-                          effort: Effort = .full, apartment: Bool = false, units: String = "lb",
+                          effort: Effort = .full, place: Place = .gym, units: String = "lb",
                           calendar: Calendar = .current) -> [SetInput]? {
-    let history = recentReferenceSets(doc, settings, name, now, apartment: apartment, calendar: calendar)
+    let history = recentReferenceSets(doc, settings, name, now, place: place, calendar: calendar)
     guard let sets = history.last, !sets.isEmpty else { return nil }
     let prior = history.count >= 2 ? history[history.count - 2] : []
     let range = repRange(settings, name)

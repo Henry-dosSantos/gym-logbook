@@ -11,22 +11,35 @@ public struct SetInput: Equatable, Hashable, Sendable {
     public var weight: Weight?
     /// Dumbbell pair: written with an s suffix (60s).
     public var pair: Bool
+    /// The count. 0 for a failure set, whose count is not known.
     public var reps: Int
+    /// Taken to failure without a count: written "failure" in the reps slot ("95-failure", "failure" for
+    /// bodyweight). It counts as a set and its weight counts, but `reps` is never used as a count: it is left out
+    /// of rep targets, 1RM estimates and volume.
+    public var failure: Bool
 
-    public init(weight: Weight?, pair: Bool = false, reps: Int) {
+    public init(weight: Weight?, pair: Bool = false, reps: Int, failure: Bool = false) {
         self.weight = weight
         self.pair = pair
-        self.reps = reps
+        self.reps = failure ? 0 : reps
+        self.failure = failure
     }
 
-    /// The set in log syntax, without the trailing slash: "135-8", "60s-10", "max-6", "12".
+    /// The set in log syntax, without the trailing slash: "135-8", "60s-10", "max-6", "12", "95-failure".
     public var logText: String {
+        let r = repsText
         switch weight {
-        case nil: return "\(reps)"
-        case .max: return "max-\(reps)"
-        case let .number(w): return jsNumber(w) + (pair ? "s" : "") + "-\(reps)"
+        case nil: return r
+        case .max: return "max-" + r
+        case let .number(w): return jsNumber(w) + (pair ? "s" : "") + "-" + r
         }
     }
+
+    /// The reps as a short value: "8", or "failure".
+    public var repsText: String { failure ? "failure" : "\(reps)" }
+
+    /// The reps in words: "1 rep", "8 reps", "to failure".
+    public var repsPhrase: String { failure ? "to failure" : (reps == 1 ? "1 rep" : "\(reps) reps") }
 
     /// For display: "135", "60", "Max", nil for bodyweight.
     public var weightText: String? {
@@ -39,11 +52,19 @@ public struct SetInput: Equatable, Hashable, Sendable {
 }
 
 extension SetInput {
+    /// Nil when the set has no count and was not taken to failure (a duration, or unreadable).
     init?(_ set: SetEntry) {
+        if set.failure, set.reps == nil {
+            self.init(weight: set.weight, pair: set.pair, reps: 0, failure: true)
+            return
+        }
         guard let reps = set.reps else { return nil }
         self.init(weight: set.weight, pair: set.pair, reps: Int(reps.rounded()))
     }
 }
+
+/// Sets with a rep count: what rep targets and suggestions are worked out from.
+func counted(_ sets: [SetInput]) -> [SetInput] { sets.filter { !$0.failure } }
 
 // MARK: - Effort
 
@@ -53,24 +74,49 @@ public enum Effort: String, Codable, CaseIterable, Hashable, Sendable {
     case full, maintain, light
 }
 
-/// The tags on a day: how hard it was meant to be, and whether it was done at the apartment gym (a smaller gym with
-/// limited equipment, so its weights say little about the big gym's and the other way round).
+/// Where a workout was done. Each place has its own equipment (a home bar weighs differently, the apartment gym
+/// lacks machines), so its weights say little about another place's and the other way round. The gym is the
+/// usual place and is never written on the day line.
+public enum Place: String, Codable, CaseIterable, Hashable, Sendable {
+    case gym, apartment, home
+
+    public var title: String {
+        switch self {
+        case .gym: return "Gym"
+        case .apartment: return "Apartment"
+        case .home: return "Home"
+        }
+    }
+}
+
+/// The tags on a day: how hard it was meant to be, and where it was done.
 public struct DayTags: Equatable, Sendable {
     public var effort: Effort
-    public var apartment: Bool
+    public var place: Place
 
-    public init(effort: Effort = .full, apartment: Bool = false) {
+    public init(effort: Effort = .full, place: Place = .gym) {
         self.effort = effort
-        self.apartment = apartment
+        self.place = place
+    }
+
+    public init(effort: Effort = .full, apartment: Bool) {
+        self.init(effort: effort, place: apartment ? .apartment : .gym)
+    }
+
+    /// Done at the apartment gym.
+    public var apartment: Bool {
+        get { place == .apartment }
+        set { place = newValue ? .apartment : .gym }
     }
 }
 
 /// What one word inside a parenthetical means on a day line; nil when it is not a tag word.
-private func tagToken(_ word: String) -> (effort: Effort?, apartment: Bool)? {
+private func tagToken(_ word: String) -> (effort: Effort?, place: Place?)? {
     switch word {
-    case "light": return (.light, false)
-    case "maintain": return (.maintain, false)
-    case "apartment", "apt": return (nil, true)
+    case "light": return (.light, nil)
+    case "maintain": return (.maintain, nil)
+    case "apartment", "apt": return (nil, .apartment)
+    case "home": return (nil, .home)
     default: return nil
     }
 }
@@ -90,7 +136,7 @@ private func tagGroups(_ text: String) -> (tags: DayTags, ranges: [Range<String.
         if !words.isEmpty && known.count == words.count {
             ranges.append(open..<text.index(after: close))
             for k in known {
-                if k.apartment { tags.apartment = true }
+                if let place = k.place { tags.place = place }
                 // The lightest word wins when a group has both.
                 if let e = k.effort, tags.effort == .full || e == .light { tags.effort = e }
             }
@@ -105,7 +151,7 @@ private func tagGroups(_ text: String) -> (tags: DayTags, ranges: [Range<String.
 private func tagText(_ tags: DayTags) -> String {
     var words: [String] = []
     if tags.effort != .full { words.append(tags.effort.rawValue) }
-    if tags.apartment { words.append("apartment") }
+    if tags.place != .gym { words.append(tags.place.rawValue) }
     return words.isEmpty ? "" : " (" + words.joined(separator: ", ") + ")"
 }
 
@@ -136,17 +182,16 @@ public func effortOf(_ entry: Entry) -> Effort { tagsOf(entry).effort }
 /// The sessions of `key` that targets should be built from, so an easy day never drags the next one down and the
 /// apartment gym's weights never stand in for the big gym's (or the reverse).
 ///
-/// At the gym: full-effort non-apartment sessions, else full sessions anywhere, else every session. At the
-/// apartment: full-effort apartment sessions, else any apartment sessions, else full gym sessions, else every
-/// session.
+/// At the gym: full-effort gym sessions, else full sessions anywhere, else every session. At the apartment or at
+/// home: full-effort sessions there, else any sessions there, else full gym sessions, else every session.
 func referenceSessions(_ doc: Doc, _ key: String, _ before: Int, _ aliases: [[String]],
-                               apartment: Bool = false) -> [Session] {
+                               place: Place = .gym) -> [Session] {
     let all = sessionsOf(doc, key, before, aliases, true)
     let tagged = all.map { ($0, tagsOf($0.entry)) }
     func pick(_ test: (DayTags) -> Bool) -> [Session] { tagged.filter { test($0.1) }.map(\.0) }
-    let tiers: [[Session]] = apartment
-        ? [pick { $0.apartment && $0.effort == .full }, pick { $0.apartment }, pick { !$0.apartment && $0.effort == .full }]
-        : [pick { !$0.apartment && $0.effort == .full }, pick { $0.effort == .full }]
+    let tiers: [[Session]] = place != .gym
+        ? [pick { $0.place == place && $0.effort == .full }, pick { $0.place == place }, pick { $0.place == .gym && $0.effort == .full }]
+        : [pick { $0.place == .gym && $0.effort == .full }, pick { $0.effort == .full }]
     return tiers.first(where: { !$0.isEmpty }) ?? all
 }
 
@@ -159,11 +204,15 @@ public struct TodayExercise: Equatable, Sendable {
     public let sets: [SetInput]
     /// The exercise's own notes (bracketed on its lines), joined with "; ". Nil when there are none.
     public var note: String? = nil
-    /// One per set, the note written on it; empty when no set has one.
+    /// One per set, the note written on it (without its RPE); empty when no set has one.
     public var setNotes: [String?] = []
+    /// One per set, the RPE written on it ("@8" in its brackets); empty when no set has one.
+    public var rpes: [Double?] = []
 
     /// The note on set `index`, if any.
     public func setNote(_ index: Int) -> String? { setNotes.indices.contains(index) ? setNotes[index] : nil }
+    /// The RPE on set `index`, if any.
+    public func rpe(_ index: Int) -> Double? { rpes.indices.contains(index) ? rpes[index] : nil }
 }
 
 public struct TodayState: Equatable, Sendable {
@@ -382,12 +431,12 @@ public func fitsWorkoutDay(_ name: String, dayKey: String?, allowUnsorted: Bool 
 /// A push day does not pick up leg extensions from other days. Nothing already done today, nor
 /// `current`, nor anything related to them (Chin ups and Weighted chin ups).
 ///
-/// In the apartment context the apartment gym's own history comes first: the last apartment session of this day
-/// type in its order, then what apartment sessions usually hold (this day type first, then any), then the
-/// gym logic above. Exercises in `unavailable` (exercise keys) are never offered there, since the apartment lacks
-/// the equipment; at the gym `unavailable` is ignored.
+/// Away from the gym (apartment, home) that place's own history comes first: its last session of this day type in
+/// its order, then what its sessions usually hold (this day type first, then any), then the gym logic above.
+/// Exercises in `unavailable` (exercise keys) are never offered there, since the place lacks the equipment; at the
+/// gym `unavailable` is ignored.
 public func upNext(_ doc: Doc, _ settings: Settings, _ now: Date, current: String? = nil, dayKey: String? = nil,
-                   apartment: Bool = false, unavailable: Set<String> = [], limit: Int = 8,
+                   place: Place = .gym, unavailable: Set<String> = [], limit: Int = 8,
                    calendar: Calendar = .current) -> [String] {
     let today = todayEntry(doc, now, calendar: calendar)
     let before = today?.index ?? doc.entries.count
@@ -404,7 +453,7 @@ public func upNext(_ doc: Doc, _ settings: Settings, _ now: Date, current: Strin
         guard fitsWorkoutDay(name, dayKey: dayKey, allowUnsorted: fromThisDay) else { return }
         let key = exerciseKey(name, aliases)
         let spelling = latest[key] ?? name
-        if seen.contains(key) || (apartment && unavailable.contains(key)) || done.contains(where: { related($0, key) || related($0, spelling) }) { return }
+        if seen.contains(key) || (place != .gym && unavailable.contains(key)) || done.contains(where: { related($0, key) || related($0, spelling) }) { return }
         seen.insert(key)
         out.append(spelling)
     }
@@ -427,8 +476,8 @@ public func upNext(_ doc: Doc, _ settings: Settings, _ now: Date, current: Strin
         }
     }
     let past = doc.entries.prefix(before).filter { !countingLines($0).isEmpty }
-    if apartment {
-        let apt = past.filter { tagsOf($0).apartment }
+    if place != .gym {
+        let apt = past.filter { tagsOf($0).place == place }
         if let dayKey { offerFrom(apt.filter { $0.dayKey == dayKey }, reference: true, fromThisDay: true) }
         offerFrom(apt, reference: false, fromThisDay: false)
     }
@@ -461,10 +510,10 @@ public func typicalSessionSize(_ doc: Doc, _ now: Date, dayKey: String, calendar
 /// done most often in its last 12 sessions (ties: the order of `upNext`, so the last session's own order wins),
 /// shown in `upNext`'s order. Everything else `upNext` would offer (rarely done variants, exercises borrowed from
 /// other day names) stays available as Up next during the workout and in the exercise picker.
-public func usualExercises(_ doc: Doc, _ settings: Settings, _ now: Date, dayKey: String, apartment: Bool = false,
+public func usualExercises(_ doc: Doc, _ settings: Settings, _ now: Date, dayKey: String, place: Place = .gym,
                            unavailable: Set<String> = [], calendar: Calendar = .current) -> [String] {
     let size = typicalSessionSize(doc, now, dayKey: dayKey, calendar: calendar)
-    let ordered = upNext(doc, settings, now, dayKey: dayKey, apartment: apartment, unavailable: unavailable,
+    let ordered = upNext(doc, settings, now, dayKey: dayKey, place: place, unavailable: unavailable,
                          limit: 50, calendar: calendar)
     let aliases = settings.aliases
     var count: [String: Int] = [:]
@@ -486,10 +535,15 @@ public func usualExercises(_ doc: Doc, _ settings: Settings, _ now: Date, dayKey
 /// Exercises done in apartment sessions, most sessions first (ties: most recent first), as last spelled. For
 /// choosing which exercises the apartment gym cannot do.
 public func apartmentExercises(_ doc: Doc, _ settings: Settings) -> [String] {
+    placeExercises(doc, settings, .apartment)
+}
+
+/// Exercises done at `place`, most sessions first (ties: most recent first), as last spelled.
+public func placeExercises(_ doc: Doc, _ settings: Settings, _ place: Place) -> [String] {
     var count: [String: Int] = [:]
     var latest: [String: String] = [:]
     var last: [String: Int] = [:]
-    for e in doc.entries where tagsOf(e).apartment {
+    for e in doc.entries where tagsOf(e).place == place {
         var inEntry = Set<String>()
         for l in countingLines(e) {
             let k = exerciseKey(l.name!, settings.aliases)
@@ -516,19 +570,19 @@ public struct LastTime: Equatable, Sendable {
 
 /// The last two reference sessions of `name`, oldest first, as logged sets. Light days are left out, the same
 /// way `lastTime` chooses a session, so an easy day does not move the next target.
-func recentReferenceSets(_ doc: Doc, _ settings: Settings, _ name: String, _ now: Date, apartment: Bool = false,
+func recentReferenceSets(_ doc: Doc, _ settings: Settings, _ name: String, _ now: Date, place: Place = .gym,
                          calendar: Calendar = .current) -> [[SetInput]] {
     let key = exerciseKey(name, settings.aliases)
-    let sessions = referenceSessions(doc, key, beforeIndex(doc, now, calendar), settings.aliases, apartment: apartment)
-    return sessions.suffix(2).map { $0.sets.compactMap(SetInput.init) }.filter { !$0.isEmpty }
+    let sessions = referenceSessions(doc, key, beforeIndex(doc, now, calendar), settings.aliases, place: place)
+    return sessions.suffix(2).map { counted($0.sets.compactMap(SetInput.init)) }.filter { !$0.isEmpty }
 }
 
 /// The last session of `name` before today.
-public func lastTime(_ doc: Doc, _ settings: Settings, _ name: String, _ now: Date, apartment: Bool = false,
+public func lastTime(_ doc: Doc, _ settings: Settings, _ name: String, _ now: Date, place: Place = .gym,
                      calendar: Calendar = .current) -> LastTime? {
     let key = exerciseKey(name, settings.aliases)
     guard let s = referenceSessions(doc, key, beforeIndex(doc, now, calendar), settings.aliases,
-                                    apartment: apartment).last else {
+                                    place: place).last else {
         return nil
     }
     let sets = s.sets.compactMap(SetInput.init)
@@ -550,7 +604,7 @@ private func parseWeight(_ s: String) -> (Weight, Bool)? {
 /// so straight sets stay straight and a pyramid keeps its shape from wherever today started. Reps follow the
 /// reference's set, else the set just logged. With no history, `fallback` (bodyweight, 8 reps).
 ///
-/// `apartment` builds from the apartment gym's own sessions first (see `referenceSessions`). `units` only picks
+/// `place` builds from that place's own sessions first (see `referenceSessions`). `units` only picks
 /// the default step when no setting gives one: 2.5 for "kg", else 5.
 ///
 /// Maintain: set 1 repeats the reference's weight, no progression. Light: every set is the reference's weight at
@@ -558,13 +612,16 @@ private func parseWeight(_ s: String) -> (Weight, Bool)? {
 /// previous set drops the next weight by one step.
 public func prefill(_ doc: Doc, _ settings: Settings, _ name: String, today: [SetInput], _ now: Date,
                     fallback: SetInput = SetInput(weight: nil, reps: 8), effort: Effort = .full,
-                    apartment: Bool = false, units: String = "lb", calendar: Calendar = .current) -> SetInput {
+                    place: Place = .gym, units: String = "lb", calendar: Calendar = .current) -> SetInput {
     let key = exerciseKey(name, settings.aliases)
     let sessions = referenceSessions(doc, key, beforeIndex(doc, now, calendar), settings.aliases,
-                                     apartment: apartment)
+                                     place: place)
     let n = today.count + 1
     let hist = sessions.last.map { $0.sets.compactMap(SetInput.init) } ?? []
-    let reps = n - 1 < hist.count ? hist[n - 1].reps : (today.last?.reps ?? hist.last?.reps ?? fallback.reps)
+    // A failure set has no count: its weight still guides, its reps never do.
+    let reps = n - 1 < hist.count && !hist[n - 1].failure
+        ? hist[n - 1].reps
+        : (counted(today).last?.reps ?? counted(hist).last?.reps ?? fallback.reps)
     let step = weightStep(doc, settings, name, units: units)
 
     var out: SetInput
@@ -581,7 +638,8 @@ public func prefill(_ doc: Doc, _ settings: Settings, _ name: String, today: [Se
         }
         out = SetInput(weight: weight, pair: pair, reps: reps)
         // Fell well short of the reference's last set: ease the weight rather than grind.
-        if n - 2 < hist.count, prev.reps <= hist[n - 2].reps - 2, case let .number(w)? = out.weight {
+        if n - 2 < hist.count, !prev.failure, !hist[n - 2].failure, prev.reps <= hist[n - 2].reps - 2,
+           case let .number(w)? = out.weight {
             out.weight = .number(snapWeight(max(step, w - step)))
         }
         return out
@@ -619,8 +677,8 @@ private func lighter(_ weight: Weight?, _ step: Double) -> Weight? {
 
 /// How many sets `name` usually gets: the reference session's count, else 3. One fewer on Maintain and Light days.
 public func targetSets(_ doc: Doc, _ settings: Settings, _ name: String, _ now: Date, effort: Effort = .full,
-                       apartment: Bool = false, calendar: Calendar = .current) -> Int {
-    let usual = lastTime(doc, settings, name, now, apartment: apartment, calendar: calendar)?.sets.count ?? 3
+                       place: Place = .gym, calendar: Calendar = .current) -> Int {
+    let usual = lastTime(doc, settings, name, now, place: place, calendar: calendar)?.sets.count ?? 3
     return effort == .full ? usual : max(1, usual - 1)
 }
 
@@ -633,7 +691,7 @@ public func missedBadly(suggested: SetInput, logged: SetInput) -> Bool {
     case (.number?, _): weightHeld = false
     default: weightHeld = true
     }
-    guard weightHeld else { return false }
+    guard weightHeld, !logged.failure, !suggested.failure else { return false }
     return logged.reps <= suggested.reps - 3 || logged.reps * 2 <= suggested.reps
 }
 
@@ -750,48 +808,50 @@ private func replace(_ text: String, _ from: Int, _ to: Int, _ with: String) -> 
     text.jsSlice(0, from) + with + text.jsSlice(to)
 }
 
-/// Starts today's entry, dated with its year ("12/2/26"), with `day` as its day type, tagged "(light)", "(maintain)" and/or "(apartment)" in one
+/// Starts today's entry, dated with its year ("12/2/26"), with `day` as its day type, tagged "(light)", "(maintain)" and/or the place ("(apartment)", "(home)") in one
 /// group. Does nothing when today's entry already exists.
-public func startDay(_ text: String, _ day: String, _ now: Date, effort: Effort = .full, apartment: Bool = false,
+public func startDay(_ text: String, _ day: String, _ now: Date, effort: Effort = .full, place: Place = .gym,
                      calendar: Calendar = .current) -> String {
     let doc = parseDoc(text)
     if todayEntry(doc, now, calendar: calendar) != nil { return text }
-    return appendSession(text, day, now, 1, effort, apartment, calendar)
+    return appendSession(text, day, now, 1, effort, place, calendar)
 }
 
 /// A new workout always starts on the calendar date, even while the previous workout can still be resumed.
-public func startSession(_ text: String, _ day: String, _ now: Date, effort: Effort = .full, apartment: Bool = false,
+public func startSession(_ text: String, _ day: String, _ now: Date, effort: Effort = .full, place: Place = .gym,
                          calendar: Calendar = .current) -> String {
     let same = parseDoc(text).entries.filter { $0.isOn(now, calendar) }
     let next = (same.map(\.session).max() ?? 0) + 1
-    return appendSession(text, day, now, next, effort, apartment, calendar)
+    return appendSession(text, day, now, next, effort, place, calendar)
 }
 
 private func appendSession(_ text: String, _ day: String, _ now: Date, _ session: Int, _ effort: Effort,
-                           _ apartment: Bool, _ calendar: Calendar) -> String {
+                           _ place: Place, _ calendar: Calendar) -> String {
     let c = calendar.dateComponents([.year, .month, .day], from: now)
     let yy = (c.year ?? 0) % 100
     let date = "\(c.month ?? 0)/\(c.day ?? 0)/" + (yy < 10 ? "0\(yy)" : "\(yy)")
         + (session > 1 ? " #\(session)" : "")
     let body = text.jsTrimEnd()
     let name = day.trimmingCharacters(in: .whitespacesAndNewlines)
-    let dayLine = name.isEmpty ? "" : "\n" + name + tagText(DayTags(effort: effort, apartment: apartment))
+    let dayLine = name.isEmpty ? "" : "\n" + name + tagText(DayTags(effort: effort, place: place))
     return (body.isEmpty ? "" : body + "\n\n") + date + dayLine + "\n"
 }
 
 /// Logs one set of `name` in today's entry: onto the end of its line when the line ends in a slash, else on a
 /// new line at the end of the entry. Returns the text unchanged when there is no entry today.
+/// `rpe` is written in brackets after the set ("290-3 (@8)/"), which the parser ignores.
 public func logSet(_ text: String, _ name: String, _ set: SetInput, _ settings: Settings, _ now: Date,
-                   calendar: Calendar = .current) -> String {
+                   rpe: Double? = nil, calendar: Calendar = .current) -> String {
     let doc = parseDoc(text)
     guard let entry = todayEntry(doc, now, calendar: calendar) else { return text }
     let key = exerciseKey(name, settings.aliases)
     let last = countingLines(entry).last(where: { exerciseKey($0.name!, settings.aliases) == key })
+    let written = set.logText + (RPE.join(rpe, nil).map { " (\($0))" } ?? "") + "/"
     if let line = last, line.shorthand == nil, line.text.jsTrimEnd().hasSuffixUnit(0x2F) {
         let trimmed = line.text.jsTrimEnd()
-        return replace(text, line.from, line.to, trimmed + set.logText + "/")
+        return replace(text, line.from, line.to, trimmed + written)
     }
-    let newLine = cleanExerciseName(name) + "-" + set.logText + "/"
+    let newLine = cleanExerciseName(name) + "-" + written
     let end = entry.lines.last(where: { $0.kind != .blank }) ?? entry.dateLine
     return replace(text, end.to, end.to, "\n" + newLine)
 }
@@ -874,6 +934,57 @@ public func deleteWarmup(_ text: String, entry entryIndex: Int, _ name: String, 
     return text
 }
 
+/// Replaces warm-up set `index` of `name` in workout `entry` with `set`, in place. Its position, the other
+/// warm-ups and every working set stay as they are. Out of range (or an unreadable line) leaves the text alone.
+public func editWarmup(_ text: String, entry entryIndex: Int, _ name: String, _ index: Int, _ set: SetInput,
+                       _ settings: Settings) -> String {
+    guard index >= 0 else { return text }
+    let doc = parseDoc(text)
+    guard doc.entries.indices.contains(entryIndex) else { return text }
+    let key = exerciseKey(name, settings.aliases)
+    var start = 0
+    for line in warmupLines(doc.entries[entryIndex], key, settings) {
+        let sets = (line.sets ?? []).compactMap(SetInput.init)
+        guard index < start + sets.count else {
+            start += sets.count
+            continue
+        }
+        guard sets.count == line.sets?.count else { return text }
+        var revised = sets
+        revised[index - start] = set
+        let new = (line.name ?? cleanExerciseName(name)) + " (warm-up)-" + revised.map(\.logText).joined(separator: "/") + "/"
+        return replace(text, line.from, line.to, new)
+    }
+    return text
+}
+
+/// Puts a warm-up set back at position `index` of `name` in workout `entry` (the undo of `deleteWarmup`).
+/// With no warm-up line left it writes a new one at the end of the entry; past the end it appends.
+public func insertWarmup(_ text: String, entry entryIndex: Int, _ name: String, at index: Int, _ set: SetInput,
+                         _ settings: Settings) -> String {
+    let doc = parseDoc(text)
+    guard doc.entries.indices.contains(entryIndex), index >= 0 else { return text }
+    let entry = doc.entries[entryIndex]
+    let key = exerciseKey(name, settings.aliases)
+    let lines = warmupLines(entry, key, settings)
+    var start = 0
+    for (n, line) in lines.enumerated() {
+        let sets = (line.sets ?? []).compactMap(SetInput.init)
+        guard sets.count == line.sets?.count else { return text }
+        if index <= start + sets.count && (index < start + sets.count || n == lines.count - 1) {
+            var revised = sets
+            revised.insert(set, at: index - start)
+            let new = (line.name ?? cleanExerciseName(name)) + " (warm-up)-" + revised.map(\.logText).joined(separator: "/") + "/"
+            return replace(text, line.from, line.to, new)
+        }
+        start += sets.count
+    }
+    guard lines.isEmpty else { return text }
+    let newLine = cleanExerciseName(name) + " (warm-up)-" + set.logText + "/"
+    let end = entry.lines.last(where: { $0.kind != .blank }) ?? entry.dateLine
+    return replace(text, end.to, end.to, "\n" + newLine)
+}
+
 /// Takes back the last set of `name` logged today; removes the line when it was the only set on it.
 public func undoSet(_ text: String, _ name: String, _ settings: Settings, _ now: Date,
                     calendar: Calendar = .current) -> String {
@@ -917,11 +1028,11 @@ public func setTags(_ text: String, _ tags: DayTags, _ now: Date, calendar: Cale
     return new == line.text ? text : replace(text, line.from, line.to, new)
 }
 
-/// Sets today's effort and keeps the apartment tag as it is.
+/// Sets today's effort and keeps the place as it is.
 public func setEffort(_ text: String, _ effort: Effort, _ now: Date, calendar: Calendar = .current) -> String {
     let doc = parseDoc(text)
     guard let entry = todayEntry(doc, now, calendar: calendar) else { return text }
-    return setTags(text, DayTags(effort: effort, apartment: tagsOf(entry).apartment), now, calendar: calendar)
+    return setTags(text, DayTags(effort: effort, place: tagsOf(entry).place), now, calendar: calendar)
 }
 
 // MARK: - Workout note

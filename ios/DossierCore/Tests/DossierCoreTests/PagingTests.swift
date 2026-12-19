@@ -1,0 +1,118 @@
+import XCTest
+@testable import DossierCore
+
+final class PagingTests: XCTestCase {
+    func testAnEdgePullFollowsTheFingerWithResistance() {
+        XCTAssertEqual(edgePull(0, width: 400), 0)
+        var last = 0.0
+        for pull in stride(from: 10.0, through: 2000, by: 10) {
+            let moved = edgePull(pull, width: 400)
+            XCTAssertGreaterThan(moved, last)
+            XCTAssertLessThan(moved, pull)
+            XCTAssertLessThan(moved, 220)
+            last = moved
+        }
+        XCTAssertEqual(edgePull(-120, width: 400), -edgePull(120, width: 400))
+    }
+
+    func testASlowShortDragCancels() {
+        XCTAssertFalse(pageCommits(travel: 40, velocity: 50, width: 400))
+    }
+
+    func testAHalfDragCommits() {
+        XCTAssertTrue(pageCommits(travel: 200, velocity: 0, width: 400))
+    }
+
+    func testAShortFlickCommits() {
+        XCTAssertTrue(pageCommits(travel: 30, velocity: 900, width: 400))
+    }
+
+    func testAReversedFlickCancels() {
+        XCTAssertFalse(pageCommits(travel: 220, velocity: -1200, width: 400))
+    }
+
+    func testDraggingBackPastTheStartNeverCommits() {
+        XCTAssertFalse(pageCommits(travel: -20, velocity: 3000, width: 400))
+    }
+
+    func testACancelledGestureNeverCommits() {
+        XCTAssertFalse(pageCommits(travel: 300, velocity: 0, width: 400, released: false))
+    }
+
+    func testAFlickSettlesFasterThanASlowRelease() {
+        let flick = pageSettleSpeed(progress: 0.4, commit: true, velocity: 1500, width: 400, duration: 0.28)
+        let slow = pageSettleSpeed(progress: 0.4, commit: true, velocity: 50, width: 400, duration: 0.28)
+        XCTAssertGreaterThan(flick, slow)
+    }
+
+    func testSettleTimeStaysWithinBounds() {
+        for progress in stride(from: 0.05, through: 0.95, by: 0.1) {
+            for velocity in [-3000.0, -200, 0, 200, 3000] {
+                for commit in [true, false] {
+                    let speed = pageSettleSpeed(progress: progress, commit: commit, velocity: velocity,
+                                                width: 400, duration: 0.28)
+                    let fraction = commit ? 1 - progress : progress
+                    let seconds = 0.28 * fraction / speed
+                    XCTAssertGreaterThanOrEqual(speed, 0.4)
+                    XCTAssertLessThanOrEqual(speed, 2.5)
+                    XCTAssertLessThanOrEqual(seconds, 0.42 + 1e-9, "p \(progress) v \(velocity)")
+                }
+            }
+        }
+    }
+
+    func testNothingLeftToSettleIsNeutral() {
+        XCTAssertEqual(pageSettleSpeed(progress: 1, commit: true, velocity: 500, width: 400, duration: 0.28), 1)
+        XCTAssertEqual(pageSettleSpeed(progress: 0, commit: false, velocity: 500, width: 400, duration: 0.28), 1)
+    }
+
+    private let mids: [Double] = [25, 85, 145, 205]
+
+    func testAHeldRowStaysPutUntilItPassesTheNeighbour() {
+        XCTAssertEqual(reorderDestination(mids: mids, from: 1, current: 1, center: 85 + 60), 1)
+        XCTAssertEqual(reorderDestination(mids: mids, from: 1, current: 1, center: 152), 2)
+    }
+
+    func testARowCanTravelSeveralPlacesAtOnce() {
+        XCTAssertEqual(reorderDestination(mids: mids, from: 0, current: 0, center: 230), 3)
+        XCTAssertEqual(reorderDestination(mids: mids, from: 3, current: 3, center: 0), 0)
+    }
+
+    func testReversingNeedsTwelvePoints() {
+        // Moved to 2 by passing 145 + 6. Coming back to 145 is not enough: it must pass 145 - 6.
+        XCTAssertEqual(reorderDestination(mids: mids, from: 1, current: 2, center: 145), 2)
+        XCTAssertEqual(reorderDestination(mids: mids, from: 1, current: 2, center: 138), 1)
+    }
+
+    func testReturningToTheStartRestoresTheOrder() {
+        XCTAssertEqual(reorderDestination(mids: mids, from: 2, current: 0, center: 145), 2)
+    }
+
+    func testAnUnknownRowKeepsItsDestination() {
+        XCTAssertEqual(reorderDestination(mids: mids, from: 9, current: 1, center: 0), 1)
+    }
+
+    func testWorkoutTabSitsAfterTodayOnlyDuringASession() {
+        XCTAssertEqual(tabOrder(sessionActive: false), ["today", "history", "progress", "settings"])
+        XCTAssertEqual(tabOrder(sessionActive: true), ["today", "workout", "history", "progress", "settings"])
+    }
+
+    func testSpringSettleIsQuickAndFollowsTheFinger() {
+        let flick = pageSettleDuration(progress: 0.3, commit: true, velocity: 2500, width: 400)
+        let still = pageSettleDuration(progress: 0.6, commit: true, velocity: 0, width: 400)
+        XCTAssertLessThan(flick, still)
+        XCTAssertEqual(still, 0.34, accuracy: 1e-9)
+        for p in stride(from: 0.0, through: 1.0, by: 0.1) {
+            for v in [-3000.0, 0, 3000] {
+                for c in [true, false] {
+                    let d = pageSettleDuration(progress: p, commit: c, velocity: v, width: 400)
+                    XCTAssertGreaterThanOrEqual(d, 0.2)
+                    XCTAssertLessThanOrEqual(d, 0.34)
+                    XCTAssertGreaterThanOrEqual(pageSettleVelocity(progress: p, commit: c, velocity: v, width: 400), 0)
+                }
+            }
+        }
+        XCTAssertEqual(pageSettleVelocity(progress: 0.5, commit: true, velocity: 400, width: 400), 2, accuracy: 1e-9)
+        XCTAssertEqual(pageSettleVelocity(progress: 0.5, commit: true, velocity: -400, width: 400), 0)
+    }
+}

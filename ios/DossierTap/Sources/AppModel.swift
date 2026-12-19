@@ -11,6 +11,12 @@ struct ExtraTraining: Codable, Equatable, Identifiable {
 }
 
 /// Small app state that is not part of the log.
+/// Settings > Finished workout: the two looks of Today's Completed card.
+enum FinishedLayout {
+    static let line = "line"
+    static let rows = "rows"
+}
+
 struct Prefs: Codable, Equatable {
     /// The date ("12/2") the user tapped Finish, so Home shows the summary instead of the workout.
     var finished: String?
@@ -46,10 +52,42 @@ struct Prefs: Codable, Equatable {
     var sportName: String = ""
     var sportDays: [Int] = []
     var sportEffort: Effort = .maintain
-    /// The date ("12/2") apartment mode was switched on. It only counts on that date, so it resets every day.
+    /// The date ("12/2") a place other than the gym was picked on Home before the day started. It only counts on
+    /// that date, so it resets every day. (Named for the apartment, the first such place.)
     var apartmentDate: String?
+    /// The place picked on `apartmentDate`. Older files only had the apartment.
+    var placeChoice: Place = .apartment
     /// Exercise keys the apartment gym cannot do.
     var apartmentUnavailable: [String] = []
+    /// Exercise keys that can't be done at home.
+    var homeUnavailable: [String] = []
+    /// Rate each set's RPE when logging, and show it on logged sets. Off by default.
+    var showRPE = false
+    /// Workout names merged into another, newest last, so each can be undone later.
+    var dayMerges: [DayMerge] = []
+    /// Workout names taken off Today's list (day keys). The workouts stay in the log.
+    var hiddenDays: [String] = []
+    /// Show the estimated 1RM of the set being logged and of logged sets. Off by default.
+    var showOneRM = false
+    var rpeOn: Bool { showRPE }
+    var oneRMOn: Bool { showOneRM }
+
+    /// The exercises that can't be done at `place`; none at the gym.
+    func unavailable(at place: Place) -> [String] {
+        switch place {
+        case .gym: return []
+        case .apartment: return apartmentUnavailable
+        case .home: return homeUnavailable
+        }
+    }
+
+    /// Moves `old` (an exercise key) to `new` in every place's can't-do list.
+    mutating func moveUnavailable(_ old: String, to new: String) {
+        for path in [\Prefs.apartmentUnavailable, \Prefs.homeUnavailable] where self[keyPath: path].contains(old) {
+            self[keyPath: path].removeAll { $0 == old }
+            if !self[keyPath: path].contains(new) { self[keyPath: path].append(new) }
+        }
+    }
     /// How day types cycle, and the user's own list for `.custom`.
     var split: SplitPreset = .auto
     var customSplit: [String] = []
@@ -79,6 +117,12 @@ struct Prefs: Codable, Equatable {
     var powerlifter = false
     var automaticOrder = true
     var completedKeys: [String] = []
+    /// Exercises dragged into place this session (keys). Once one has something logged, completion order never moves it.
+    var pinnedKeys: [String] = []
+    /// When each exercise of this session was last logged or changed (key: seconds since 1970), for the time beside
+    /// its name. Belongs to the session in `activityDate`.
+    var lastActivity: [String: Double] = [:]
+    var activityDate: String = ""
     var selectedLift: String?
     /// Shake the phone to capture the screen and write a report. On unless turned off.
     var shakeToReport = true
@@ -87,6 +131,14 @@ struct Prefs: Codable, Equatable {
     /// The first hint that the day name swipes and taps has been seen.
     var seenDayHint = false
     var organization = ProgressOrganization()
+    /// Cardio speed: "mph" or "km/h". Nil until chosen in Settings: it follows the weight units.
+    var speedUnit: String?
+    /// Home's week strip colors each workout (Push, Pull, Legs...). Off by default: done and planned days are told
+    /// apart by solid and dashed chips alone.
+    var weekColors = false
+    /// How Today's Completed card lists a finished workout: `FinishedLayout.line` (each exercise's sets as one row
+    /// of pills, the default) or `FinishedLayout.rows` (one numbered line per set).
+    var finishedLayout = FinishedLayout.line
 
     init() {}
 
@@ -109,6 +161,12 @@ struct Prefs: Codable, Equatable {
             ?? old.decodeIfPresent(Effort.self, forKey: .bjjEffort) ?? .maintain
         apartmentDate = try c.decodeIfPresent(String.self, forKey: .apartmentDate)
         apartmentUnavailable = try c.decodeIfPresent([String].self, forKey: .apartmentUnavailable) ?? []
+        placeChoice = (try? c.decodeIfPresent(Place.self, forKey: .placeChoice)) ?? .apartment
+        homeUnavailable = try c.decodeIfPresent([String].self, forKey: .homeUnavailable) ?? []
+        showRPE = try c.decodeIfPresent(Bool.self, forKey: .showRPE) ?? false
+        dayMerges = (try? c.decodeIfPresent([DayMerge].self, forKey: .dayMerges)) ?? []
+        hiddenDays = try c.decodeIfPresent([String].self, forKey: .hiddenDays) ?? []
+        showOneRM = try c.decodeIfPresent(Bool.self, forKey: .showOneRM) ?? false
         split = try c.decodeIfPresent(SplitPreset.self, forKey: .split) ?? .auto
         customSplit = try c.decodeIfPresent([String].self, forKey: .customSplit) ?? []
         lockScreen = try c.decodeIfPresent(WorkoutVisibility.self, forKey: .lockScreen) ?? .workout
@@ -127,16 +185,25 @@ struct Prefs: Codable, Equatable {
         automaticOrder = try c.decodeIfPresent(Bool.self, forKey: .automaticOrder) ?? true
         selectedLift = try c.decodeIfPresent(String.self, forKey: .selectedLift)
         completedKeys = try c.decodeIfPresent([String].self, forKey: .completedKeys) ?? []
+        pinnedKeys = try c.decodeIfPresent([String].self, forKey: .pinnedKeys) ?? []
+        lastActivity = try c.decodeIfPresent([String: Double].self, forKey: .lastActivity) ?? [:]
+        activityDate = try c.decodeIfPresent(String.self, forKey: .activityDate) ?? ""
         shakeToReport = try c.decodeIfPresent(Bool.self, forKey: .shakeToReport) ?? true
         schedule = try c.decodeIfPresent(Schedule.self, forKey: .schedule)
         organization = (try? c.decode(ProgressOrganization.self, forKey: .organization)) ?? ProgressOrganization()
         seenDayHint = try c.decodeIfPresent(Bool.self, forKey: .seenDayHint) ?? false
+        speedUnit = try c.decodeIfPresent(String.self, forKey: .speedUnit)
+        weekColors = try c.decodeIfPresent(Bool.self, forKey: .weekColors) ?? false
+        finishedLayout = try c.decodeIfPresent(String.self, forKey: .finishedLayout) ?? FinishedLayout.line
     }
 
     private enum CodingKeys: String, CodingKey {
         case finished, exerciseUnits, additionalTraining, units, baseUnits, effort, lightPromptDismissed, sportName, sportDays, sportEffort, apartmentDate, apartmentUnavailable
         case split, customSplit, lockScreen, island, restTimer, restSeconds, restNotify, onboarded, hiddenExercises, appearance, tutorialSeen
         case workoutOrder, workoutOrderDate, warmupSeconds, powerlifter, automaticOrder, completedKeys, selectedLift, shakeToReport, schedule, seenDayHint, organization
+        case speedUnit, weekColors, finishedLayout
+        case placeChoice, homeUnavailable, showRPE, showOneRM, dayMerges, hiddenDays
+        case pinnedKeys, lastActivity, activityDate
     }
 
     private enum LegacyKeys: String, CodingKey {
@@ -161,6 +228,11 @@ final class AppModel: ObservableObject {
     @Published private(set) var settings: Settings { didSet { progressCache = nil; historyCache = nil; chartCache.removeAll() } }
     @Published private(set) var prefs: Prefs
     @Published private(set) var saveError: String?
+    /// Set when the log file is there but did not load. While it is set nothing is written to the log, so the
+    /// file can never be saved over; the app shows LogProblemView until it loads or the user sets it aside.
+    @Published private(set) var logProblem: LogFile.Problem?
+    /// The outcome of the last "Try again" or set-aside, shown on LogProblemView.
+    @Published private(set) var logProblemNote: String?
 
     // Derived from the text; refreshed by `refresh()`.
     @Published private(set) var today: TodayState
@@ -172,7 +244,9 @@ final class AppModel: ObservableObject {
     @Published private(set) var target = 3
     /// Worked out together with `today` after each change, so views read them without scanning the log again.
     @Published private(set) var todayEffort: Effort = .full
-    @Published private(set) var apartment = false
+    /// Where today's workout is: the day line's tag once started, Home's pick before that.
+    @Published private(set) var place: Place = .gym
+    var apartment: Bool { place == .apartment }
     @Published private(set) var note: String?
     /// The schedule worked out from the log; used until the user picks one.
     @Published private(set) var inferredSchedule = Schedule()
@@ -180,8 +254,23 @@ final class AppModel: ObservableObject {
     @Published private(set) var todayRest = false
 
     /// The exercise on screen, and the set the buttons are building.
-    @Published private(set) var current: String? { didSet { cachedSteps = nil } }
+    @Published private(set) var current: String? {
+        didSet {
+            cachedSteps = nil
+            if oldValue.map(key) != current.map(key) { warmupMode = false; warmupEditing = nil; workingDraft = nil; draftRPE = nil }
+        }
+    }
+    /// The workout screen is logging warm-ups for the exercise on screen: the same tiles and button, its own colour.
+    @Published private(set) var warmupMode = false
+    /// The warm-up being changed in warm-up mode (its position among today's warm-ups), or nil for a new one.
+    @Published private(set) var warmupEditing: Int?
+    /// The working set that was ready before warm-up mode, put back when it ends.
+    private var workingDraft: SetInput?
+    /// In warm-up mode, the working set that comes after the warm-ups.
+    var workingSet: SetInput? { warmupMode ? workingDraft : nil }
     @Published var draft = SetInput(weight: nil, reps: 8)
+    /// The RPE picked for the set about to be logged (RPE switch on). Cleared once the set is logged.
+    @Published var draftRPE: Double?
     /// What − and + move the weight by: 5 lb or 2.5 kg (the smallest plate pair), regardless of the jumps in the history.
     var step: Double { prefs.units == "kg" ? 2.5 : 5 }
     /// When the last set was logged, for the rest timer.
@@ -255,6 +344,8 @@ final class AppModel: ObservableObject {
     private let store: TextStore?
     /// The log itself: Documents/"Dossier log.txt", visible in the Files app and in the device's iCloud backup.
     private let logStore: TextStore?
+    /// Opens the log and refuses to save over a file that failed to load.
+    private var logFile: LogFile?
     /// Dated copies of the log in Documents/Backups.
     let backups: BackupStore?
     private var saveTask: Task<Void, Never>?
@@ -272,17 +363,20 @@ final class AppModel: ObservableObject {
         backups = try? BackupStore.documents()
         // Earlier builds kept the log in Application Support as "text"; copy it once (never overwriting).
         if let store, let logStore { _ = try? LogLocation.migrate(from: store, to: logStore) }
-        let text = ((try? logStore?.load(logFileName)) ?? nil)
-            ?? ((try? store?.load("text")) ?? nil) ?? ""
+        // A file that is there but fails to read is a problem to show, never an empty log to write over.
+        var logFile = logStore.map { LogFile(store: $0, legacy: store) }
+        let text = logFile?.load() ?? ((try? store?.load("text")) ?? nil) ?? ""
+        self.logFile = logFile
         var settings = defaultSettings
-        if let data = (try? store?.loadData("settings")) ?? nil,
-           let saved = try? JSONDecoder().decode(Settings.self, from: data) {
-            settings = saved
+        // A file that is there but does not decode is set aside before defaults can be saved over it.
+        if let found = store?.loadJSON("settings", as: Settings.self) {
+            if let saved = found.value { settings = saved }
+            if case .unreadable(let kept) = found { StorageProblem.unreadable("Your settings", kept: kept != nil) }
         }
         var prefs = Prefs()
-        if let data = (try? store?.loadData("prefs")) ?? nil,
-           let saved = try? JSONDecoder().decode(Prefs.self, from: data) {
-            prefs = saved
+        if let found = store?.loadJSON("prefs", as: Prefs.self) {
+            if let saved = found.value { prefs = saved }
+            if case .unreadable(let kept) = found { StorageProblem.unreadable("Your preferences", kept: kept != nil) }
         }
         // A log that already has workouts means the welcome screen has nothing to offer.
         if !text.isEmpty { prefs.onboarded = true }
@@ -294,24 +388,47 @@ final class AppModel: ObservableObject {
         let starting = prefs.initialEffort(doc, on: Date())
         effort = starting.effort
         effortReason = starting.reason
+        logProblem = logFile?.problem
         refresh()
         if today.started {
             // Seed an upgraded session without interpreting historical sets as new completions.
             saveOrder(sessionOrder(workoutSteps, automatic: false))
         }
         pickCurrent()
+        // Relaunching mid-session goes back into the workout, as before the Workout tab existed.
+        if AppRoute.usesWorkoutTab, sessionActive { AppRoute.shared.tab = .workout }
     }
 
     var now: Date { Date() }
 
-    /// Today's workout is underway (started and not finished).
-    var inWorkout: Bool { today.started && !workoutFinished && !atHome }
+    /// The workout screen is showing: a session is underway and the user is on it (the Workout tab on iPhone).
+    var inWorkout: Bool { sessionActive && !atHome }
+
+    /// Today's session is underway (started and not finished), whichever screen is showing.
+    var sessionActive: Bool { today.started && !workoutFinished }
+
+    /// Started with nothing logged yet. Leaving the Workout tab ends a workout like this (`leftWorkoutTab`).
+    var sessionProvisional: Bool { opening?.newSession == true && today.started && !workoutFinished }
 
     /// Today's workout is done (Finish was tapped).
     var workoutFinished: Bool { opening == nil && today.started && prefs.finished == today.date }
 
-    /// Home was tapped mid-workout: Home shows, the workout waits. Not saved; reopening the app goes back in.
-    @Published var atHome = false
+    /// Home shows while the workout waits. Not saved; reopening the app goes back in.
+    /// iPhone: derived from the selected tab (anything but Workout is "home"), so navigation has one source of truth.
+    /// iPad: a flag, because Today shows either Home or the workout.
+    var atHome: Bool {
+        get { AppRoute.usesWorkoutTab ? AppRoute.shared.tab != .workout : padAtHome }
+        set {
+            guard AppRoute.usesWorkoutTab else { padAtHome = newValue; return }
+            let route = AppRoute.shared
+            if newValue {
+                if route.tab == .workout { route.tab = .today }
+            } else if sessionActive, route.tab != .workout {
+                route.tab = .workout
+            }
+        }
+    }
+    @Published private var padAtHome = false
 
     /// Every past workout, oldest first, for the calendar.
     private var historyCache: (day: DayDate, items: [WorkoutDay], byDate: [DayDate: [WorkoutDay]])?
@@ -346,6 +463,14 @@ final class AppModel: ObservableObject {
                              firstDate: entryDates(doc, date).first)
         chartCache[key] = data
         return data
+    }
+
+    /// The places an exercise was logged at (Gym, Apartment, Home order), for Progress's place filter.
+    func places(for key: String) -> [Place] { progressPlaces(doc, settings, key) }
+
+    /// One place's progress line for an exercise: only sessions done there.
+    func chartPoints(for key: String, at place: Place) -> [ProgressPoint] {
+        progressPoints(doc, settings, key, now, place: place)
     }
 
     var visibleLifts: [TodayExercise] {
@@ -421,6 +546,19 @@ final class AppModel: ObservableObject {
         apply(DossierCore.setSetNote(text, entry: entry, current, index, note, settings))
     }
 
+    /// Sets or clears the RPE on set `index` of the exercise on screen.
+    func setSetRPE(at index: Int, _ rpe: Double?) {
+        guard let current, let entry = todayIndex else { return }
+        apply(DossierCore.setSetRPE(text, entry: entry, current, index, rpe, settings))
+    }
+
+    /// The RPE written on each set of `name` in a workout (empty when none has one).
+    func rpes(entry: Int, _ name: String) -> [Double?] {
+        guard doc.entries.indices.contains(entry) else { return [] }
+        let k = key(name)
+        return exercisesOf(doc.entries[entry], settings).first { $0.key == k }?.rpes ?? []
+    }
+
     /// The whole stack: written "max" in the log.
     func setMax() { draft.weight = .max }
 
@@ -435,11 +573,11 @@ final class AppModel: ObservableObject {
 
     var allNames: [String] { allExercises(doc, settings).map(properName) }
 
-    /// Exercise keys the apartment gym cannot do.
-    var unavailable: Set<String> { Set(prefs.apartmentUnavailable) }
+    /// Exercise keys today's place cannot do (none at the gym).
+    var unavailable: Set<String> { Set(prefs.unavailable(at: place)) }
 
-    /// Exercises done in apartment sessions, for the picker.
-    var apartmentNames: [String] { apartmentExercises(doc, settings).map(properName) }
+    /// Exercises done at today's place (apartment or home), for the picker.
+    var placeNames: [String] { place == .gym ? [] : placeExercises(doc, settings, place).map(properName) }
 
     func key(_ name: String) -> String { exerciseKey(name, settings.aliases) }
 
@@ -474,19 +612,19 @@ final class AppModel: ObservableObject {
         let now = self.now
         if isCardioDay(day.name) { return [] }
         // The 3-4 exercises this day usually has, not every exercise ever done on it.
-        let names = usualExercises(doc, settings, now, dayKey: day.key, apartment: apartment, unavailable: unavailable)
+        let names = usualExercises(doc, settings, now, dayKey: day.key, place: place, unavailable: unavailable)
             .map(properName)
         // The full list and its total need a set count for every exercise.
         let items = names.map { name -> PlanItem in
             // Every set the workout screen would offer, set by set, so a pyramid keeps its shape.
             var sets: [SetInput] = []
-            if let predicted = predictedSets(doc, settings, name, now, effort: effort, apartment: apartment,
+            if let predicted = predictedSets(doc, settings, name, now, effort: effort, place: place,
                                              units: prefs.logUnit) {
                 sets = predicted
             } else {
-                let n = targetSets(doc, settings, name, now, effort: effort, apartment: apartment)
+                let n = targetSets(doc, settings, name, now, effort: effort, place: place)
                 for _ in 0..<max(1, n) {
-                    sets.append(prefill(doc, settings, name, today: sets, now, effort: effort, apartment: apartment,
+                    sets.append(prefill(doc, settings, name, today: sets, now, effort: effort, place: place,
                                         units: prefs.logUnit))
                 }
             }
@@ -517,6 +655,8 @@ final class AppModel: ObservableObject {
     private var opening: Opening?
     // A new, empty workout is provisional. Its manual order must not overwrite a previous session.
     private var stagedOrder: [String] = []
+    /// Exercises dragged while the new workout is still provisional.
+    private var stagedPins: [String] = []
     private var sessionID: String {
         "\(todayDate.logText)#\(todayEntry(doc, now)?.session ?? 1)"
     }
@@ -533,8 +673,14 @@ final class AppModel: ObservableObject {
         guard revised != text else { return }
         apply(revised)
         guard let origin = undoOrigin, origin.original.date == todayDate, revised == origin.staged else { return }
+        // Everything was undone: the workout is provisional again, keeping the order chosen while logging.
+        let keptOrder = prefs.workoutOrderDate == sessionID ? prefs.workoutOrder : []
+        let keptPins = prefs.pinnedKeys
         opening = origin.original
         undoOrigin = nil
+        stagedOrder = keptOrder
+        stagedPins = keptPins
+        cachedSteps = nil
         setPrefs {
             $0.finished = origin.finished
             $0.workoutOrder = origin.order
@@ -552,6 +698,7 @@ final class AppModel: ObservableObject {
 
     private func enter(_ staged: String, newSession: Bool) {
         stagedOrder = []
+        if opening == nil { editedDrafts.removeAll() }
         if let original = opening, newSession && !original.newSession {
             opening = Opening(text: original.text, doc: original.doc, selected: original.selected,
                               current: original.current, date: original.date, newSession: true)
@@ -559,7 +706,7 @@ final class AppModel: ObservableObject {
             opening = Opening(text: text, doc: doc, selected: selectedDayKey, current: current,
                               date: todayDate, newSession: newSession)
         }
-        atHome = false
+        padAtHome = false
         if staged != text {
             selectedDayKey = nil
             text = staged
@@ -567,20 +714,73 @@ final class AppModel: ObservableObject {
             refresh()
         }
         pickCurrent()
+        // After staging, so the session counts as active and iPhone can open the Workout tab.
+        atHome = false
     }
 
     func start(_ day: String) {
         guard !today.started else { return }
-        enter(startDay(text, day, now, effort: effort, apartment: apartment), newSession: true)
+        enter(startDay(text, day, now, effort: effort, place: place), newSession: true)
     }
 
     func startSession(_ day: String) {
-        enter(DossierCore.startSession(opening?.text ?? text, day, now, effort: effort, apartment: apartment),
+        enter(DossierCore.startSession(opening?.text ?? text, day, now, effort: effort, place: place),
               newSession: true)
     }
 
+    /// The Workout tab was left for another tab. With nothing logged (or everything undone) the workout quietly ends,
+    /// so Today looks as if it was never started, but what was changed stays: the order and the weight and reps on
+    /// screen become today's plan, which the next Start uses.
+    func leftWorkoutTab() {
+        guard let original = opening, original.newSession, today.started, !workoutFinished else { return }
+        rememberDraft()
+        let plan = provisionalPlan()
+        editedDrafts.removeAll()
+        leaveWorkout()
+        if let plan {
+            do { try PlanStore.shared.set(plan) } catch { StorageProblem.saveFailed("plans", error) }
+            selectDay(nil)
+            refreshAll()
+        }
+    }
+
+    /// Today's workout as it stands on screen, as a plan, when it differs from what Start would have given.
+    private func provisionalPlan() -> PlannedWorkout? {
+        guard let day = today.day else { return nil }
+        let steps = workoutSteps
+        guard !steps.isEmpty else { return nil }
+        // An exercise was dragged: the order is a change worth keeping.
+        var changed = !stagedPins.isEmpty
+        let exercises = steps.map { step -> PlannedExercise in
+            let name = step.name
+            if cardioSpec(name) != nil { return PlannedExercise(name: name, sets: plannedSets(name) ?? []) }
+            var sets = plannedSets(name)
+                ?? predictedSets(doc, settings, name, now, effort: todayEffort, place: place, units: prefs.logUnit)
+                ?? []
+            if sets.isEmpty {
+                let one = prefill(doc, settings, name, today: [], now, effort: todayEffort, place: place,
+                                  units: prefs.logUnit)
+                sets = Array(repeating: one, count: max(1, targetCount(name)))
+            }
+            // Weight and reps changed on screen (any exercise this session): its sets that matched the suggestion take
+            // the new values.
+            if let edit = editedDrafts[key(name)] {
+                changed = true
+                let (suggested, working) = (edit.suggested, edit.draft)
+                sets = sets.enumerated().map { i, set in
+                    i == 0 || (set.weight == suggested.weight && set.reps == suggested.reps) ? working : set
+                }
+            }
+            return PlannedExercise(name: name, sets: sets)
+        }
+        return changed ? PlannedWorkout(date: todayDate, dayName: day, exercises: exercises) : nil
+    }
+
+    /// Back to Home. A session with nothing logged yet is discarded; a logged one waits.
     func leaveWorkout() {
         guard let original = opening else { atHome = true; return }
+        // Only off the Workout tab: a removal made from History must not pull the user to Today.
+        defer { if AppRoute.usesWorkoutTab, AppRoute.shared.tab == .workout { AppRoute.shared.tab = .today } }
         opening = nil
         stagedOrder = []
         if text != original.text {
@@ -637,28 +837,42 @@ final class AppModel: ObservableObject {
         setPrefs { $0.lightPromptDismissed = today.date }
     }
 
-    /// Home's apartment switch before the day starts; the day menu's toggle once it has.
-    func toggleApartment() { setApartment(!apartment) }
+    func setApartment(_ on: Bool) { setPlace(on ? .apartment : .gym) }
 
-    func setApartment(_ on: Bool) {
+    /// Home's place pick before the day starts; the day menu's choice once it has (written on the day line).
+    func setPlace(_ new: Place) {
         if today.started {
-            changeHeader(setTags(text, DayTags(effort: todayEffort, apartment: on), now))
+            changeHeader(setTags(text, DayTags(effort: todayEffort, place: new), now))
             if let current { draft = fill(current) }
         } else {
-            setPrefs { $0.apartmentDate = on ? today.date : nil }
+            setPrefs {
+                $0.apartmentDate = new == .gym ? nil : today.date
+                if new != .gym { $0.placeChoice = new }
+            }
             refreshAll()
         }
     }
 
-    /// Marks an exercise as not possible at the apartment gym (or possible again).
+    /// Marks an exercise as not possible at today's place (or possible again).
     func setUnavailable(_ name: String, _ unavailable: Bool) {
         let k = key(name)
+        let place = place
         setPrefs {
-            $0.apartmentUnavailable.removeAll { $0 == k }
-            if unavailable { $0.apartmentUnavailable.append(k) }
+            switch place {
+            case .gym: return
+            case .apartment:
+                $0.apartmentUnavailable.removeAll { $0 == k }
+                if unavailable { $0.apartmentUnavailable.append(k) }
+            case .home:
+                $0.homeUnavailable.removeAll { $0 == k }
+                if unavailable { $0.homeUnavailable.append(k) }
+            }
         }
         refreshAll()
     }
+
+    func setShowRPE(_ on: Bool) { setPrefs { $0.showRPE = on } }
+    func setShowOneRM(_ on: Bool) { setPrefs { $0.showOneRM = on } }
 
     func setExtraTraining(_ sessions: [ExtraTraining]) {
         setPrefs { $0.additionalTraining = sessions }
@@ -696,6 +910,64 @@ final class AppModel: ObservableObject {
         refresh()
     }
 
+    // MARK: Workout names
+
+    /// Renames a workout everywhere in the log (tags and notes on the day line stay). Renaming to a name already in
+    /// use merges the two, so it can be unmerged later.
+    func renameDayName(_ old: String, to new: String) {
+        let name = new.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, normalizeDay(old).key != normalizeDay(name).key else { return }
+        if choices.contains(where: { $0.key == normalizeDay(name).key }) {
+            _ = mergeDayName(old, into: name)
+            return
+        }
+        apply(renameDay(text, from: old, to: name).text)
+        replaceInSplit(old, with: name)
+        refresh()
+    }
+
+    /// Merges `old` into `into`: every workout called `old` is called `into` from now on. Returns the record, for
+    /// Undo; it is also kept in prefs for Unmerge later.
+    @discardableResult
+    func mergeDayName(_ old: String, into: String) -> DayMerge? {
+        let result = mergeDays(text, from: old, into: into, now)
+        guard let merge = result.merge else { return nil }
+        apply(result.text)
+        setPrefs { $0.dayMerges.append(merge) }
+        replaceInSplit(old, with: nil)
+        refresh()
+        return merge
+    }
+
+    /// Gives the workouts a merge changed their old name back, and forgets the merge.
+    func unmerge(_ merge: DayMerge) {
+        apply(unmergeDays(text, merge))
+        setPrefs { $0.dayMerges.removeAll { $0.id == merge.id } }
+        refresh()
+    }
+
+    /// Takes a workout name off Today's list, or puts it back. Nothing in the log changes.
+    func setDayHidden(_ key: String, _ hidden: Bool) {
+        setPrefs {
+            $0.hiddenDays.removeAll { $0 == key }
+            if hidden { $0.hiddenDays.append(key) }
+        }
+        refresh()
+    }
+
+    /// The custom split follows a rename (nil: the name leaves it, after a merge).
+    private func replaceInSplit(_ old: String, with new: String?) {
+        let key = normalizeDay(old).key
+        guard prefs.customSplit.contains(where: { normalizeDay($0).key == key }) else { return }
+        setPrefs {
+            if let new {
+                $0.customSplit = $0.customSplit.map { normalizeDay($0).key == key ? new : $0 }
+            } else {
+                $0.customSplit.removeAll { normalizeDay($0).key == key }
+            }
+        }
+    }
+
     func setCustomSplit(_ days: [String]) {
         setPrefs { $0.customSplit = days }
         refresh()
@@ -726,6 +998,8 @@ final class AppModel: ObservableObject {
     }
 
     func setAppearance(_ value: String) { setPrefs { $0.appearance = value } }
+    func setWeekColors(_ on: Bool) { setPrefs { $0.weekColors = on } }
+    func setFinishedLayout(_ value: String) { setPrefs { $0.finishedLayout = value } }
 
     // Warm-ups: their own "Name (warm-up)-" line. Left out of volume, bests, and progress.
 
@@ -740,6 +1014,7 @@ final class AppModel: ObservableObject {
         let revised = DossierCore.logWarmup(text, name, set, settings, now)
         guard revised != text else { return false }
         apply(revised)
+        touch(name)
         setWarmupSeconds(seconds)
         startRest(source: .warmup(key(name), currentWarmups.count - 1), warmup: seconds)
         return true
@@ -747,12 +1022,83 @@ final class AppModel: ObservableObject {
 
     /// Removes today's warm-up set `index` of the exercise on screen.
     func deleteWarmup(_ index: Int) {
-        guard let current, let entry = todayEntry(doc, now) else { return }
-        if case let .warmup(id, position) = restSource, id == key(current) {
+        guard let current else { return }
+        deleteWarmup(index, of: current)
+    }
+
+    /// Changes today's warm-up `index` of `name` in place. Never starts, restarts or stops a rest, and never
+    /// touches the working-set draft or the exercise on screen.
+    @discardableResult
+    func editWarmup(_ index: Int, of name: String, to set: SetInput) -> Bool {
+        guard let entry = todayEntry(doc, now) else { return false }
+        let revised = DossierCore.editWarmup(text, entry: entry.index, name, index, set, settings)
+        // Saving unchanged values is still a successful save, as long as the warm-up exists.
+        guard revised != text else { return todayWarmups(doc, settings, name, now).indices.contains(index) }
+        apply(revised)
+        touch(name)
+        return true
+    }
+
+    /// Puts a deleted warm-up back where it was (Undo). A warm-up rest still running for a later warm-up of the
+    /// same exercise keeps pointing at the same set.
+    func restoreWarmup(_ set: SetInput, of name: String, at index: Int) {
+        guard let entry = todayEntry(doc, now) else { return }
+        let revised = DossierCore.insertWarmup(text, entry: entry.index, name, at: index, set, settings)
+        guard revised != text else { return }
+        if case let .warmup(id, position) = restSource, id == key(name), position >= index {
+            restSource = .warmup(id, position + 1)
+        }
+        apply(revised)
+        touch(name)
+    }
+
+    /// Removes today's warm-up `index` of `name` (not necessarily the exercise on screen).
+    func deleteWarmup(_ index: Int, of name: String) {
+        guard let entry = todayEntry(doc, now) else { return }
+        if case let .warmup(id, position) = restSource, id == key(name) {
             if position == index { skipRest() }
             else if position > index { restSource = .warmup(id, position - 1) }
         }
-        applyRemoval(DossierCore.deleteWarmup(text, entry: entry.index, current, index, settings))
+        applyRemoval(DossierCore.deleteWarmup(text, entry: entry.index, name, index, settings))
+        touch(name)
+    }
+
+    /// Warm-up mode on the workout screen. Entering starts from the working set that was ready (as the old sheet did);
+    /// leaving puts that working set back.
+    func setWarmupMode(_ on: Bool) {
+        guard on != warmupMode || warmupEditing != nil else { return }
+        if on {
+            guard let current, cardioSpec(current) == nil else { return }
+            if !warmupMode { workingDraft = draft }
+            warmupEditing = nil
+            warmupMode = true
+        } else {
+            warmupMode = false
+            warmupEditing = nil
+            if let saved = workingDraft { draft = saved }
+            workingDraft = nil
+        }
+    }
+
+    /// Warm-up mode, changing warm-up `index`: its values go on the tiles and the button saves them.
+    func beginEditingWarmup(_ index: Int) {
+        guard let current, currentWarmups.indices.contains(index) else { return }
+        if !warmupMode { workingDraft = draft }
+        warmupMode = true
+        warmupEditing = index
+        draft = currentWarmups[index]
+    }
+
+    /// Logs (or saves the warm-up being changed) from the tiles. Warm-up mode stays on for the next warm-up.
+    @discardableResult
+    func logWarmupDraft() -> Bool {
+        guard warmupMode, let current else { return false }
+        if let index = warmupEditing {
+            let saved = editWarmup(index, of: current, to: draft)
+            if saved { warmupEditing = nil }
+            return saved
+        }
+        return logWarmup(draft, for: current, seconds: prefs.warmupSeconds)
     }
 
     /// The warm-up sets of `name` in any workout, for the calendar.
@@ -847,7 +1193,8 @@ final class AppModel: ObservableObject {
             restSource = nil
             restRemaining = 0
             restFinished += 1
-            RestSpeaker.shared.finish()
+            // Spoken only when the rest has just ended with the app on screen (see RestSpeaker).
+            RestSpeaker.shared.finish(late: -left)
             return false
         }
         let whole = Int(left.rounded(.up))
@@ -856,6 +1203,7 @@ final class AppModel: ObservableObject {
     }
 
     func select(_ name: String) {
+        rememberDraft()
         current = properName(name)
         let selected = key(name)
         if today.started, hasSessionOrder, prefs.selectedLift != selected {
@@ -863,7 +1211,26 @@ final class AppModel: ObservableObject {
         }
         showLightPrompt = false
         refreshCurrent()
-        if cardioSpec(name) == nil { draft = fill(name) }
+        if cardioSpec(name) == nil {
+            draft = fill(name)
+            // Numbers changed earlier this session for this exercise (and not logged yet) come back.
+            if let kept = editedDrafts[key(name)], kept.index == currentSets.count { draft = kept.draft }
+        }
+    }
+
+    /// Weight and reps changed on screen but not logged, per exercise (key), for the whole session: switching
+    /// exercises keeps them, and leaving an unlogged workout turns them into today's plan.
+    private var editedDrafts: [String: (index: Int, suggested: SetInput, draft: SetInput)] = [:]
+
+    private func rememberDraft() {
+        guard let current, cardioSpec(current) == nil, let suggested else { return }
+        let working = warmupMode ? (workingDraft ?? draft) : draft
+        let k = key(current)
+        if working.weight != suggested.weight || working.reps != suggested.reps {
+            editedDrafts[k] = (currentSets.count, suggested, working)
+        } else {
+            editedDrafts[k] = nil
+        }
     }
 
     func cardio(on entry: Int) -> [CardioEntry] {
@@ -900,7 +1267,10 @@ final class AppModel: ObservableObject {
     func logDraft() {
         guard let current, cardioSpec(current) == nil else { return }
         let missed = todayEffort == .full && suggested.map { missedBadly(suggested: $0, logged: draft) } == true
-        apply(logSet(text, current, draft, settings, now))
+        apply(logSet(text, current, draft, settings, now, rpe: prefs.rpeOn ? draftRPE : nil))
+        draftRPE = nil
+        editedDrafts[key(current)] = nil
+        touch(current)
         lastSetAt = now
         draft = fill(current)
         if prefs.restTimer { startRest() }
@@ -909,7 +1279,10 @@ final class AppModel: ObservableObject {
 
     func undo() {
         guard let current, let removed = currentSets.last else { return }
+        let removedRPE = currentExercise?.rpe(currentSets.count - 1)
         applyRemoval(undoSet(text, current, settings, now))
+        draftRPE = removedRPE
+        touch(current)
         // Back to the set that was taken back, ready to fix and log again.
         draft = removed
         suggested = nil
@@ -922,6 +1295,7 @@ final class AppModel: ObservableObject {
     func editSet(at index: Int, to set: SetInput?) {
         guard let current else { return }
         applyRemoval(DossierCore.editSet(text, current, index, set, settings, now))
+        touch(current)
         draft = fill(current)
         if currentSets.isEmpty { lastSetAt = nil }
     }
@@ -947,7 +1321,7 @@ final class AppModel: ObservableObject {
                 if s.exercises[newKey] == nil { s.exercises[newKey] = rule }
                 s.exercises[oldKey] = nil
                 settings = s
-                if let data = try? JSONEncoder().encode(s) { try? store?.saveData("settings", data) }
+                persist("settings", s)
             }
             GoalStore.shared.move(from: oldKey, to: newKey)
             setPrefs {
@@ -957,11 +1331,8 @@ final class AppModel: ObservableObject {
                 $0.workoutOrder = $0.workoutOrder.map { $0 == oldKey ? newKey : $0 }
                 $0.completedKeys = $0.completedKeys.map { $0 == oldKey ? newKey : $0 }
             }
-            if prefs.apartmentUnavailable.contains(oldKey) {
-                setPrefs {
-                    $0.apartmentUnavailable.removeAll { $0 == oldKey }
-                    if !$0.apartmentUnavailable.contains(newKey) { $0.apartmentUnavailable.append(newKey) }
-                }
+            if prefs.apartmentUnavailable.contains(oldKey) || prefs.homeUnavailable.contains(oldKey) {
+                setPrefs { $0.moveUnavailable(oldKey, to: newKey) }
             }
         }
         let onScreen = current.map { key($0) == oldKey } ?? false
@@ -1000,30 +1371,62 @@ final class AppModel: ObservableObject {
     }
 
     func targetCount(_ name: String) -> Int {
-        plannedSets(name)?.count ?? targetSets(doc, settings, name, now, effort: todayEffort, apartment: apartment)
+        plannedSets(name)?.count ?? targetSets(doc, settings, name, now, effort: todayEffort, place: place)
     }
 
     private func sessionOrder(_ steps: [WorkoutStep], automatic: Bool) -> SessionOrder {
         let same = hasSessionOrder
         let done = steps.filter { $0.sets > 0 && $0.sets >= targetCount($0.name) }
+        // Dragged exercises with anything logged (a set, a warm-up, a bout) are set in stone.
+        let pinned = Set((same ? prefs.pinnedKeys : stagedPins).map(key))
+        let fixed = automatic ? Set(steps.filter { step in
+            let k = key(step.name)
+            return pinned.contains(k) && (step.sets > 0 || !todayWarmups(doc, settings, step.name, now).isEmpty
+                || todayCardio.contains { key($0.name) == k })
+        }.map { key($0.name) }) : []
         return SessionOrder(saved: same ? prefs.workoutOrder.map(key) : stagedOrder,
                             available: steps.map { key($0.name) },
                             previous: same ? prefs.completedKeys.map(key) : [],
                             done: Set((done.map(\.name) + todayCardio.map(\.name)).map(key)),
-                            automatic: automatic)
+                            automatic: automatic, fixed: fixed)
+    }
+
+    /// When `name` was last logged or changed in this session.
+    func lastActivity(_ name: String) -> Date? {
+        guard today.started, prefs.activityDate == sessionID, let t = prefs.lastActivity[key(name)] else { return nil }
+        return Date(timeIntervalSince1970: t)
+    }
+
+    private func touch(_ name: String) {
+        guard today.started else { return }
+        let date = sessionID
+        let k = key(name)
+        let t = now.timeIntervalSince1970
+        setPrefs {
+            if $0.activityDate != date { $0.lastActivity = [:]; $0.activityDate = date }
+            $0.lastActivity[k] = t
+        }
     }
 
     func moveStep(_ name: String, to destination: Int) {
         var order = sessionOrder(workoutSteps, automatic: false)
         if pendingCompletion { order.completed = prefs.completedKeys }
-        guard let from = order.keys.firstIndex(of: key(name)), order.keys.indices.contains(destination) else { return }
+        guard let from = order.keys.firstIndex(of: key(name)), order.keys.indices.contains(destination),
+              from != destination else { return }
         order.keys.insert(order.keys.remove(at: from), at: destination)
+        let k = key(name)
         if opening?.newSession == true {
             stagedOrder = order.keys
+            if !stagedPins.contains(k) { stagedPins.append(k) }
             cachedSteps = nil
             objectWillChange.send()
         } else {
+            let keep = hasSessionOrder
+            if !keep || !prefs.pinnedKeys.contains(k) {
+                setPrefs { prefs in prefs.pinnedKeys = (keep ? prefs.pinnedKeys : []) + [k] }
+            }
             saveOrder(order)
+            touch(name)
         }
     }
 
@@ -1101,8 +1504,10 @@ final class AppModel: ObservableObject {
         }
         undoOrigin = nil
         skipRest()
-        atHome = false
+        padAtHome = false
         setPrefs { $0.finished = today.date }
+        // iPhone: the Workout tab goes away; Today shows the completed day under the summary.
+        if AppRoute.usesWorkoutTab { AppRoute.shared.tab = .today }
         return true
     }
 
@@ -1144,6 +1549,32 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Hold-and-drag on the weight tile: the weight on screen as a number in the lift's unit (0 for bodyweight),
+    /// or nil when it can't be dragged (Max).
+    var dragWeightStart: Double? {
+        switch displayWeight(draft.weight) {
+        case nil: return 0
+        case let .number(w): return w
+        case .max: return nil
+        }
+    }
+
+    /// The weight `steps` increments from `start` (display units), within bounds: bodyweight at the bottom for
+    /// exercises that allow it, one step otherwise. Computed from the start every time, so no rounding builds up.
+    func dragWeight(from start: Double, steps: Int) {
+        let lower = bodyweightOK ? 0 : liftStep
+        let value = dragAdjustedValue(start: start, steps: steps, increment: liftStep, lower: lower, upper: 2000)
+        let next: Weight? = value <= 0 ? nil : logWeight(.number(snap(value)))
+        if next != draft.weight { draft.weight = next }
+    }
+
+    /// Hold-and-drag on the reps tile: one rep per step, 1 to 100.
+    func dragReps(from start: Int, steps: Int) {
+        let next = Int(dragAdjustedValue(start: Double(start), steps: steps, increment: 1, lower: 1, upper: 100))
+        if draft.failure { draft.failure = false }
+        if next != draft.reps { draft.reps = next }
+    }
+
     /// Down to the previous multiple of the step: 122 goes to 120, 120 to 115. Below one step it becomes
     /// bodyweight only for an exercise that can be done without weight; otherwise it stays at one step.
     func weightDown() {
@@ -1171,8 +1602,20 @@ final class AppModel: ObservableObject {
     /// No weight set on an exercise that needs one: Log set asks for the weight first.
     var needsWeight: Bool { current != nil && draft.weight == nil && !bodyweightOK }
 
-    func repsUp() { draft.reps = min(draft.reps + 1, 100) }
-    func repsDown() { draft.reps = max(draft.reps - 1, 1) }
+    /// From "to failure", + and - go back to a count, starting at the reps the set had before.
+    func repsUp() {
+        if draft.failure { draft.failure = false; draft.reps = max(draft.reps, 1); return }
+        draft.reps = min(draft.reps + 1, 100)
+    }
+    func repsDown() {
+        if draft.failure { draft.failure = false; draft.reps = max(draft.reps, 1); return }
+        draft.reps = max(draft.reps - 1, 1)
+    }
+    /// The set taken to failure without a count ("95-failure" in the log), or back to a count.
+    func toggleFailure() {
+        draft.failure.toggle()
+        if !draft.failure { draft.reps = max(draft.reps, 1) }
+    }
     func togglePair() {
         draft.pair.toggle()
         if let current { updateSettings(settingEach(settings, current, draft.pair)) }
@@ -1182,8 +1625,35 @@ final class AppModel: ObservableObject {
 
     func updateSettings(_ new: Settings) {
         settings = new
-        if let data = try? JSONEncoder().encode(new) { try? store?.saveData("settings", data) }
+        persist("settings", new)
         refreshAll()
+    }
+
+    /// Writes settings or prefs beside the log. A failure is shown, never dropped.
+    private func persist<Value: Encodable>(_ name: String, _ value: Value) {
+        do {
+            guard let store else { throw CocoaError(.fileWriteUnknown) }
+            try store.saveJSON(name, value)
+            StorageProblem.recovered(name)
+        } catch {
+            StorageProblem.saveFailed(name, error)
+        }
+    }
+
+    /// A storage message for the banner (see StorageProblem). It clears itself; a failed log save stays until fixed.
+    @Published private(set) var storageNote: String?
+    private var storageNoteTask: Task<Void, Never>?
+
+    func showStorageProblems() {
+        guard storageNote == nil, let message = StorageProblem.next() else { return }
+        storageNote = message
+        storageNoteTask?.cancel()
+        storageNoteTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(8))
+            guard !Task.isCancelled else { return }
+            self?.storageNote = nil
+            self?.showStorageProblems()
+        }
     }
 
     /// Makes `others` the same exercise as `primary` without rewriting the log: they become one alias group, so
@@ -1200,11 +1670,8 @@ final class AppModel: ObservableObject {
                 s.exercises[k] = nil
             }
             GoalStore.shared.move(from: k, to: primaryKey)
-            if prefs.apartmentUnavailable.contains(k) {
-                setPrefs {
-                    $0.apartmentUnavailable.removeAll { $0 == k }
-                    if !$0.apartmentUnavailable.contains(primaryKey) { $0.apartmentUnavailable.append(primaryKey) }
-                }
+            if prefs.apartmentUnavailable.contains(k) || prefs.homeUnavailable.contains(k) {
+                setPrefs { $0.moveUnavailable(k, to: primaryKey) }
             }
         }
         planCache.removeAll()
@@ -1215,6 +1682,16 @@ final class AppModel: ObservableObject {
     func ungroupExercise(_ member: String) {
         planCache.removeAll()
         updateSettings(DossierCore.ungroupExercise(settings, member))
+    }
+
+    /// "mph" or "km/h" for cardio, from Settings (kilograms imply km/h until it is chosen).
+    var speedUnit: String { prefs.speedUnit ?? (prefs.units == "kg" ? "km/h" : "mph") }
+    /// The pace that goes with the speed unit: minutes per mile, or per kilometre in metric.
+    var paceUnit: String { speedUnit == "km/h" ? "min/km" : "min/mi" }
+
+    func setSpeedUnit(_ unit: String) {
+        guard ["mph", "km/h"].contains(unit) else { return }
+        setPrefs { $0.speedUnit = unit }
     }
 
     func setUnits(_ units: String) {
@@ -1237,7 +1714,14 @@ final class AppModel: ObservableObject {
 
     var snapshots: [Snapshot] { backups?.list() ?? [] }
 
-    func importLog(_ incoming: String, merge: Bool) throws {
+    /// `original` is the imported text before any fixes the user approved in the import review. When it differs,
+    /// it is kept as its own backup ("Imported file as written") before anything is replaced, so nothing typed in
+    /// the file is lost.
+    func importLog(_ incoming: String, merge: Bool, original: String? = nil) throws {
+        if let original, original != incoming {
+            guard let backups else { throw CocoaError(.fileWriteUnknown) }
+            try backups.snapshotBefore("import original", original, now)
+        }
         let new = merge ? mergeLogs(text, incoming, now) : normalizeImportedText(incoming)
         try replaceLog(new, reason: "import")
         setPrefs { $0.onboarded = true }
@@ -1252,6 +1736,7 @@ final class AppModel: ObservableObject {
 
     /// Publish only after the recovery copy and atomic write have succeeded.
     private func replaceLog(_ new: String, reason: String, mirror: Bool = true) throws {
+        guard logProblem == nil else { throw LogFileError.notLoaded }
         guard let logStore else { throw CocoaError(.fileWriteUnknown) }
         try BackupStore.replaceLog(in: logStore, backups: backups, current: text,
                                    replacement: new, reason: reason, now: now)
@@ -1281,6 +1766,8 @@ final class AppModel: ObservableObject {
 
     /// The day may have changed while the app was away.
     func wake() {
+        // A log that was only locked (the phone had not been unlocked yet) loads now.
+        if logProblem != nil { retryLog() }
         if let opening, opening.date != todayDate { leaveWorkout() }
         onWake?()
         refresh()
@@ -1307,13 +1794,13 @@ final class AppModel: ObservableObject {
         if let planned = plannedSets(name), done.count < planned.count {
             set = planned[done.count]
         } else if let predicted = predictedSets(doc, settings, name, now, effort: todayEffort,
-                                                apartment: apartment, units: prefs.logUnit),
+                                                place: place, units: prefs.logUnit),
                   done.count < predicted.count {
             // Nothing planned: the next set is the same index of the +1 prediction (eased on a light day).
             set = predicted[done.count]
         } else {
             set = prefill(doc, settings, name, today: done, now, effort: todayEffort,
-                          apartment: apartment, units: prefs.logUnit)
+                          place: place, units: prefs.logUnit)
         }
         suggested = set
         var out = set
@@ -1335,13 +1822,22 @@ final class AppModel: ObservableObject {
     private func snap(_ w: Double) -> Double { (w * 100).rounded() / 100 }
 
     func apply(_ new: String, save: Bool = true) {
+        // Nothing changes while the log on disk has not loaded: a change here could not be saved.
+        guard logProblem == nil else { return }
         guard new != text else { return }
         // The first change of each day keeps the log as the day started, so any day can be gone back to.
-        _ = try? backups?.snapshotBeforeFirstChangeToday(opening?.text ?? text, now)
+        do {
+            guard let backups else { throw CocoaError(.fileWriteUnknown) }
+            try backups.snapshotBeforeFirstChangeToday(opening?.text ?? text, now)
+        } catch {
+            StorageProblem.report("Today’s backup copy of the log couldn’t be written.")
+        }
         if let original = opening {
             let manual = stagedOrder
+            let pins = stagedPins
             let date = sessionID
             stagedOrder = []
+            stagedPins = []
             undoOrigin = (original, text, prefs.finished, prefs.workoutOrder, prefs.workoutOrderDate, prefs.completedKeys, prefs.selectedLift)
             opening = nil
             setPrefs {
@@ -1350,6 +1846,9 @@ final class AppModel: ObservableObject {
                     $0.selectedLift = nil
                     $0.workoutOrder = manual
                     $0.completedKeys = []
+                    $0.pinnedKeys = pins
+                    $0.lastActivity = [:]
+                    $0.activityDate = date
                     $0.workoutOrderDate = date
                 }
             }
@@ -1369,6 +1868,9 @@ final class AppModel: ObservableObject {
     func refreshAll() {
         refresh()
         refreshCurrentValues(now)
+        // Goals follow the log: reached when a workout reaches them, open again if that workout is edited below.
+        // Never while the log hasn't loaded, which would read as every workout gone.
+        if logProblem == nil, !doc.entries.isEmpty { GoalStore.shared.recordReached(doc, settings, now) }
     }
 
     /// Today, its flags, the day choices and up next.
@@ -1383,9 +1885,9 @@ final class AppModel: ObservableObject {
         let entry = todayEntry(doc, now)
         let tags = entry.map(tagsOf)
         todayEffort = tags?.effort ?? .full
-        apartment = tags?.apartment ?? (prefs.apartmentDate == today.date)
+        place = tags?.place ?? (prefs.apartmentDate == today.date ? prefs.placeChoice : .gym)
         note = workoutNote(doc, now)
-        choices = dayChoices(doc, split: splitDays)
+        choices = dayChoices(doc, split: splitDays).filter { !prefs.hiddenDays.contains($0.key) }
         inferredSchedule = inferSchedule(doc, settings, now)
         let scheduled = today.started ? nil : suggestedDayTypes(through: todayDate)[todayDate]
         if today.started {
@@ -1409,13 +1911,13 @@ final class AppModel: ObservableObject {
         next = nextUp(now)
         upNextPlan = next.map { name in
             PlanItem(name: name, set: prefill(doc, settings, name, today: [], now, effort: todayEffort,
-                                              apartment: apartment, units: prefs.logUnit))
+                                              place: place, units: prefs.logUnit))
         }
     }
 
     private func nextUp(_ now: Date) -> [String] {
         planOrdered(upNext(doc, settings, now, current: current, dayKey: today.started ? nil : choices.first?.key,
-                            apartment: apartment, unavailable: unavailable).map(properName), excluding: current)
+                            place: place, unavailable: unavailable).map(properName), excluding: current)
     }
 
     /// After the exercise on screen changed: up next and the values for it.
@@ -1432,7 +1934,7 @@ final class AppModel: ObservableObject {
             return
         }
         bodyweightOK = bodyweightPossible(doc, settings, current)
-        last = lastTime(doc, settings, current, now, apartment: apartment)
+        last = lastTime(doc, settings, current, now, place: place)
         target = targetCount(current)
     }
 
@@ -1447,13 +1949,13 @@ final class AppModel: ObservableObject {
             select(cardioCatalogue[0])
         } else if let latest = today.exercises.last,
            latest.sets.count < (plannedSets(latest.name)?.count
-               ?? targetSets(doc, settings, latest.name, now, effort: todayEffort, apartment: apartment)) {
+               ?? targetSets(doc, settings, latest.name, now, effort: todayEffort, place: place)) {
             select(latest.name)
         } else if today.started, hasSessionOrder,
                   let pending = workoutSteps.first(where: { !prefs.completedKeys.contains(key($0.name)) }) {
             select(pending.name)
         } else if today.started,
-                  let name = planOrdered(upNext(doc, settings, now, apartment: apartment, unavailable: unavailable),
+                  let name = planOrdered(upNext(doc, settings, now, place: place, unavailable: unavailable),
                                          excluding: nil).first {
             select(name)
         } else {
@@ -1467,7 +1969,7 @@ final class AppModel: ObservableObject {
         cachedPreview = nil
         cachedWeek = nil
         planCache.removeAll()
-        if let data = try? JSONEncoder().encode(prefs) { try? store?.saveData("prefs", data) }
+        persist("prefs", prefs)
     }
 
     private func scheduleSave() {
@@ -1479,11 +1981,60 @@ final class AppModel: ObservableObject {
         }
     }
 
+    // MARK: A log that did not load
+
+    /// Reads the log again. Returns true when it loaded.
+    @discardableResult
+    func retryLog() -> Bool {
+        guard logProblem != nil, var file = logFile else { return logProblem == nil }
+        let loaded = file.load()
+        logFile = file
+        guard file.problem == nil else {
+            logProblem = file.problem
+            logProblemNote = "Still can’t read it. Nothing was changed."
+            return false
+        }
+        adoptLoadedLog(loaded)
+        return true
+    }
+
+    /// The user's choice to carry on without the file that failed to load. It is moved, untouched, next to the
+    /// log in the Files app; the app then opens with whatever could be read of it (nothing, if it was unreadable).
+    func setLogAside() {
+        guard logProblem != nil, var file = logFile else { return }
+        do {
+            let result = try file.setAside(now: Date())
+            logFile = file
+            adoptLoadedLog(result.text)
+        } catch {
+            logFile = file
+            if file.problem == nil {
+                // The file is safely aside; only saving the readable part failed.
+                adoptLoadedLog("")
+                saveError = "Could not save: \(error.localizedDescription)"
+            } else {
+                logProblemNote = "Couldn’t move the file. Nothing was changed."
+            }
+        }
+    }
+
+    private func adoptLoadedLog(_ loaded: String) {
+        logProblem = nil
+        logProblemNote = nil
+        saveTask?.cancel()
+        undoOrigin = nil
+        apply(loaded, save: false)
+        undoOrigin = nil
+        pickCurrent()
+        if !loaded.isEmpty { setPrefs { $0.onboarded = true } }
+    }
+
     func saveNow() {
-        guard let logStore else { return }
+        // Never write over a log that did not load.
+        guard logProblem == nil, let logFile else { return }
         do {
             let persisted = opening?.text ?? text
-            try logStore.save(logFileName, persisted)
+            try logFile.save(persisted)
             saveError = nil
             onSaved?(persisted)
         } catch {

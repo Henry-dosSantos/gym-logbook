@@ -3,10 +3,13 @@ import Foundation
 // The periods the Progress chart can show, and where each sits on the period slider. Pure: no UIKit, no SwiftUI.
 
 public enum ProgressPeriod: String, CaseIterable, Hashable, Sendable {
-    case oneMonth, threeMonths, sixMonths, nineMonths, ytd, oneYear, twoYears, threeYears, all
+    case oneWeek, twoWeeks, oneMonth, threeMonths, sixMonths, nineMonths, ytd, oneYear, twoYears, threeYears
+    case fourYears, fiveYears, sevenYears, tenYears, all
 
     public var title: String {
         switch self {
+        case .oneWeek: return "1W"
+        case .twoWeeks: return "2W"
         case .oneMonth: return "1M"
         case .threeMonths: return "3M"
         case .sixMonths: return "6M"
@@ -15,11 +18,15 @@ public enum ProgressPeriod: String, CaseIterable, Hashable, Sendable {
         case .oneYear: return "1Y"
         case .twoYears: return "2Y"
         case .threeYears: return "3Y"
+        case .fourYears: return "4Y"
+        case .fiveYears: return "5Y"
+        case .sevenYears: return "7Y"
+        case .tenYears: return "10Y"
         case .all: return "All"
         }
     }
 
-    /// Whole months back from now, for the fixed periods.
+    /// Whole months back from now, for the fixed periods of a month or more.
     public var months: Int? {
         switch self {
         case .oneMonth: return 1
@@ -29,13 +36,28 @@ public enum ProgressPeriod: String, CaseIterable, Hashable, Sendable {
         case .oneYear: return 12
         case .twoYears: return 24
         case .threeYears: return 36
-        case .ytd, .all: return nil
+        case .fourYears: return 48
+        case .fiveYears: return 60
+        case .sevenYears: return 84
+        case .tenYears: return 120
+        case .oneWeek, .twoWeeks, .ytd, .all: return nil
+        }
+    }
+
+    /// Days back from now, for the week periods.
+    public var days: Int? {
+        switch self {
+        case .oneWeek: return 7
+        case .twoWeeks: return 14
+        default: return nil
         }
     }
 
     /// "in 3 months", "this year"; empty for All (the caller says "since <first>").
     public var phrase: String {
         switch self {
+        case .oneWeek: return "in a week"
+        case .twoWeeks: return "in 2 weeks"
         case .oneMonth: return "in a month"
         case .threeMonths: return "in 3 months"
         case .sixMonths: return "in 6 months"
@@ -44,15 +66,27 @@ public enum ProgressPeriod: String, CaseIterable, Hashable, Sendable {
         case .oneYear: return "in a year"
         case .twoYears: return "in 2 years"
         case .threeYears: return "in 3 years"
+        case .fourYears: return "in 4 years"
+        case .fiveYears: return "in 5 years"
+        case .sevenYears: return "in 7 years"
+        case .tenYears: return "in 10 years"
         case .all: return ""
         }
     }
+
+    /// The fixed periods, shortest first (YTD and All move, so they are not here).
+    static let fixed: [ProgressPeriod] = [.oneWeek, .twoWeeks, .oneMonth, .threeMonths, .sixMonths, .nineMonths,
+                                          .oneYear, .twoYears, .threeYears, .fourYears, .fiveYears, .sevenYears,
+                                          .tenYears]
 }
 
 /// Where the period starts. All starts at `first` (the first workout in the whole log), so it really is all of it.
 public func periodStart(_ period: ProgressPeriod, now: Date, first: Date?, calendar: Calendar = .current) -> Date {
     if let months = period.months {
         return calendar.date(byAdding: .month, value: -months, to: now) ?? now
+    }
+    if let days = period.days {
+        return calendar.date(byAdding: .day, value: -days, to: now) ?? now
     }
     if period == .ytd {
         let year = calendar.component(.year, from: now)
@@ -72,36 +106,86 @@ public struct PeriodStop: Equatable, Sendable {
     }
 }
 
-/// The slider's stops, left to right. The fixed periods are evenly spaced; YTD sits between them where its length
-/// in months falls (on Dec 14 it is 11.4 months, so it sits most of the way from 9M to 1Y; in mid-January it sits
-/// before 1M). All is the right end.
-public func periodStops(now: Date, calendar: Calendar = .current) -> [PeriodStop] {
-    let fixed: [ProgressPeriod] = [.oneMonth, .threeMonths, .sixMonths, .nineMonths, .oneYear, .twoYears,
-                                   .threeYears, .all]
-    // Months of each fixed stop, on an index scale 0...7 (All is index 7, past 3Y).
-    let anchors: [(months: Double, index: Double)] = [(1, 0), (3, 1), (6, 2), (9, 3), (12, 4), (24, 5), (36, 6)]
-    let start = periodStart(.ytd, now: now, first: nil, calendar: calendar)
-    let ytdMonths = max(0, now.timeIntervalSince(start) / (365.2425 / 12 * 86400))
-
-    let ytdIndex: Double
-    if ytdMonths <= 1 {
-        // Before 1M: from -1 (Jan 1) up to 0 (1M).
-        ytdIndex = ytdMonths - 1
-    } else {
-        var index = 4.0
-        for (a, b) in zip(anchors, anchors.dropFirst()) where ytdMonths <= b.months {
-            index = a.index + (ytdMonths - a.months) / (b.months - a.months) * (b.index - a.index)
-            break
-        }
-        ytdIndex = index
+/// The periods worth offering for a log that starts at `first`. A period is offered only when the log goes back
+/// past it with room to spare (it must be at most 85% of the whole log), so the longest stop is never a near copy
+/// of All, and no stop shows empty time before the first workout. Week stops are offered only for logs under a
+/// year, so a long log's slider is not crowded. Without `first`: 1M to 3Y, as before.
+public func availablePeriods(now: Date, first: Date?, calendar: Calendar = .current) -> [ProgressPeriod] {
+    guard let first else {
+        return [.oneMonth, .threeMonths, .sixMonths, .ytd, .nineMonths, .oneYear, .twoYears, .threeYears, .all]
     }
-    let low = min(0, ytdIndex)
-    let high = 7.0
-    func position(_ index: Double) -> Double { (index - low) / (high - low) }
+    let span = max(0, now.timeIntervalSince(first))
+    func fits(_ period: ProgressPeriod) -> Bool {
+        let length = now.timeIntervalSince(periodStart(period, now: now, first: first, calendar: calendar))
+        return length > 0 && length <= span * 0.85
+    }
+    let year = 365.2425 * 86400
+    var periods = ProgressPeriod.fixed.filter { period in
+        guard fits(period) else { return false }
+        if period.days != nil && span >= year { return false }
+        // Past 4 years of log, 9M sits too close to 6M and 1Y to earn a label.
+        if period == .nineMonths && span >= 4 * year { return false }
+        return true
+    }
+    if fits(.ytd) { periods.append(.ytd) }
+    periods.append(.all)
+    return periods
+}
 
-    var stops = fixed.enumerated().map { PeriodStop(period: $1, position: position(Double($0))) }
-    stops.append(PeriodStop(period: .ytd, position: position(ytdIndex)))
-    return stops.stableSorted { $0.position < $1.position }
+/// The slider's stops, left to right. The fixed periods are evenly spaced; YTD sits between them where its length
+/// falls (on Dec 14 it is 11.4 months, so it sits most of the way from 9M to 1Y; in mid-January it sits before
+/// 1M). All is the right end, and is the whole log, however long. With `first`, only the periods the log goes back
+/// past are stops (see `availablePeriods`): three months of log gives 1W, 2W, 1M and All.
+public func periodStops(now: Date, first: Date? = nil, calendar: Calendar = .current) -> [PeriodStop] {
+    let periods = availablePeriods(now: now, first: first, calendar: calendar)
+    let fixed = periods.filter { $0 != .ytd && $0 != .all }
+    func length(_ period: ProgressPeriod) -> Double {
+        max(0, now.timeIntervalSince(periodStart(period, now: now, first: first, calendar: calendar)))
+    }
+    // Index scale: fixed stops at 0, 1, 2...; All one past the last.
+    let allIndex = Double(fixed.count)
+    var indexed: [(ProgressPeriod, Double)] = fixed.enumerated().map { ($1, Double($0)) }
+    indexed.append((.all, allIndex))
+
+    if periods.contains(.ytd) {
+        let ytd = length(.ytd)
+        // Anchors by length: each fixed stop, then All (the whole log, or past 3Y without a first date).
+        var anchors = fixed.enumerated().map { (length: length($1), index: Double($0)) }
+        let allLength = first == nil ? length(.threeYears) * 1.5 : length(.all)
+        anchors.append((allLength, allIndex))
+        let index: Double
+        if let lowest = anchors.first, ytd <= lowest.length {
+            // Before the first stop: from -1 (no time) up to the first stop's index.
+            index = lowest.length > 0 ? ytd / lowest.length - 1 : -1
+        } else {
+            var found = allIndex
+            for (a, b) in zip(anchors, anchors.dropFirst()) where ytd <= b.length {
+                found = a.index + (ytd - a.length) / max(1, b.length - a.length) * (b.index - a.index)
+                break
+            }
+            index = found
+        }
+        indexed.append((.ytd, index))
+    }
+    let low = min(0, indexed.map(\.1).min() ?? 0)
+    let high = allIndex
+    func position(_ index: Double) -> Double { high > low ? (index - low) / (high - low) : 1 }
+    return indexed.map { PeriodStop(period: $0.0, position: position($0.1)) }
+        .stableSorted { $0.position < $1.position }
+}
+
+/// How long the log runs, down to the day: "2 years, 3 months, 5 days", "3 months", "12 days", "1 day". Counts
+/// calendar days from the day of `from` to the day of `to`, so a log started this morning is "Today".
+public func spanText(from: Date, to: Date, calendar: Calendar = .current) -> String {
+    let start = calendar.startOfDay(for: min(from, to))
+    let end = calendar.startOfDay(for: max(from, to))
+    let parts = calendar.dateComponents([.year, .month, .day], from: start, to: end)
+    func unit(_ value: Int?, _ name: String) -> String? {
+        guard let value, value > 0 else { return nil }
+        return "\(value) \(name)\(value == 1 ? "" : "s")"
+    }
+    let words = [unit(parts.year, "year"), unit(parts.month, "month"), unit(parts.day, "day")].compactMap { $0 }
+    return words.isEmpty ? "Today" : words.joined(separator: ", ")
 }
 
 /// The stop nearest `position`.
@@ -118,7 +202,7 @@ public struct PeriodScale: Sendable {
 
     public init(now: Date, first: Date?, calendar: Calendar = .current) {
         self.now = now
-        stops = periodStops(now: now, calendar: calendar)
+        stops = periodStops(now: now, first: first, calendar: calendar)
         starts = stops.map { periodStart($0.period, now: now, first: first, calendar: calendar) }
     }
 

@@ -31,3 +31,6 @@ for name in ['normal','training','detail','taps']:
  for folder in ['baseline10','swipe11','swipe12']:
   path=Path(folder,name+'.trace')
   if path.exists():print(path,*[round(v,1) for v in metrics(path)])
+# Columns (swipe modes): swipes, movements, median touch-down->recognition ms, median touch-down->first movement ms,
+# first-swipe max frame gap ms, tracking p95 ms, tracking max ms, release p95 ms, tracking gaps > 33.34 ms.
+# "taps" mode: tab taps, tap-response frame p95 ms.

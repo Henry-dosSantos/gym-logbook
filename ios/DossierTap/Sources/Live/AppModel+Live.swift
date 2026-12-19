@@ -35,8 +35,10 @@ extension AppModel {
         guard prefs.lockScreen.showsDetails(timerRunning: end != nil) ||
               prefs.island.showsDetails(timerRunning: end != nil) else { return nil }
         let cardio = cardioSpec(current) != nil
+        let repsText = draft.reps == 1 ? "1 rep" : "\(draft.reps) reps"
         let weight = cardio ? (todayCardio.last(where: { key($0.name) == key(current) })?.summary ?? "Cardio") :
-            (needsWeight ? "Set \(currentSets.count + 1)" : Format.set(displaySet(draft), units: liftUnit))
+            // The weight and the reps to aim for, nothing else: "185 lb × 8 reps".
+            (Format.weight(displaySet(draft), units: liftUnit).map { "\($0) \u{00D7} \(repsText)" } ?? repsText)
         return WorkoutActivityAttributes.ContentState(
             exercise: current,
             setNumber: currentSets.count + 1,

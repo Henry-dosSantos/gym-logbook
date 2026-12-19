@@ -36,6 +36,71 @@ final class EditTests: XCTestCase {
         XCTAssertEqual(todayState(parseDoc(none), s, now).exercises.map(\.sets), [[a]])
     }
 
+    private func warmedUp(_ sets: [SetInput]) -> (text: String, entry: Int) {
+        var text = startDay(log, "Push", now)
+        for set in sets { text = logWarmup(text, "Bench", set, s, now) }
+        text = logSet(text, "Bench", a, s, now)
+        return (text, parseDoc(text).entries.count - 1)
+    }
+
+    func testEditsOneWarmupInPlace() {
+        let w1 = SetInput(weight: .number(95), reps: 10), w2 = SetInput(weight: .number(135), reps: 5)
+        let (text, entry) = warmedUp([w1, w2])
+        let edited = editWarmup(text, entry: entry, "Bench", 0, SetInput(weight: .number(100), reps: 8), s)
+        XCTAssertEqual(todayWarmups(parseDoc(edited), s, "Bench", now), [SetInput(weight: .number(100), reps: 8), w2])
+        XCTAssertEqual(todayState(parseDoc(edited), s, now).exercises.map(\.sets), [[a]], "working sets changed")
+        XCTAssertEqual(editWarmup(text, entry: entry, "Bench", 5, w1, s), text, "out of range must not change the log")
+    }
+
+    func testEditsTheRightOneOfIdenticalWarmups() {
+        let w = SetInput(weight: .number(95), reps: 10)
+        let (text, entry) = warmedUp([w, w, w])
+        let edited = editWarmup(text, entry: entry, "Bench", 1, SetInput(weight: .number(115), reps: 6), s)
+        XCTAssertEqual(todayWarmups(parseDoc(edited), s, "Bench", now), [w, SetInput(weight: .number(115), reps: 6), w])
+        XCTAssertEqual(parseDoc(edited).entries[entry].lines.filter(isWarmupLine).count, 1, "edit added a line")
+    }
+
+    func testEditingAWarmupTwiceStaysOneWarmup() {
+        let w = SetInput(weight: .number(95), reps: 10)
+        let (text, entry) = warmedUp([w])
+        let new = SetInput(weight: .number(105), reps: 9)
+        let once = editWarmup(text, entry: entry, "Bench", 0, new, s)
+        XCTAssertEqual(editWarmup(once, entry: entry, "Bench", 0, new, s), once)
+        XCTAssertEqual(todayWarmups(parseDoc(once), s, "Bench", now), [new])
+    }
+
+    func testUndoPutsADeletedWarmupBackWhereItWas() {
+        let w1 = SetInput(weight: .number(95), reps: 10), w2 = SetInput(weight: .number(115), reps: 8)
+        let w3 = SetInput(weight: .number(135), reps: 5)
+        let (text, entry) = warmedUp([w1, w2, w3])
+        for index in 0..<3 {
+            let removed = todayWarmups(parseDoc(text), s, "Bench", now)[index]
+            let deleted = deleteWarmup(text, entry: entry, "Bench", index, s)
+            XCTAssertEqual(todayWarmups(parseDoc(deleted), s, "Bench", now).count, 2)
+            let restored = insertWarmup(deleted, entry: entry, "Bench", at: index, removed, s)
+            XCTAssertEqual(restored, text, "index \(index)")
+        }
+    }
+
+    func testUndoOfTheOnlyWarmupWritesItsLineAgain() {
+        let w = SetInput(weight: .number(95), reps: 10)
+        let (text, entry) = warmedUp([w])
+        let deleted = deleteWarmup(text, entry: entry, "Bench", 0, s)
+        XCTAssertFalse(deleted.contains("warm-up"))
+        let restored = insertWarmup(deleted, entry: entry, "Bench", at: 0, w, s)
+        XCTAssertEqual(todayWarmups(parseDoc(restored), s, "Bench", now), [w])
+        XCTAssertEqual(todayState(parseDoc(restored), s, now).exercises.map(\.sets), [[a]])
+    }
+
+    func testWarmupEditsLeaveOtherExercisesAlone() {
+        var (text, entry) = warmedUp([SetInput(weight: .number(95), reps: 10)])
+        text = logWarmup(text, "Squat", SetInput(weight: .number(135), reps: 5), s, now)
+        let edited = editWarmup(text, entry: entry, "Bench", 0, SetInput(weight: .number(100), reps: 9), s)
+        XCTAssertEqual(todayWarmups(parseDoc(edited), s, "Squat", now), [SetInput(weight: .number(135), reps: 5)])
+        let deleted = deleteWarmup(edited, entry: entry, "Squat", 0, s)
+        XCTAssertEqual(todayWarmups(parseDoc(deleted), s, "Bench", now), [SetInput(weight: .number(100), reps: 9)])
+    }
+
     func testDeletesAWholeWorkout() {
         let text = "11/28\nPull\nRows-135-8/\n\n11/30\nPush\nBench-285-4/\n"
         XCTAssertEqual(deleteWorkout(text, entry: 0), "11/30\nPush\nBench-285-4/\n")
