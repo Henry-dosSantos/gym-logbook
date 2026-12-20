@@ -66,7 +66,7 @@ final class WidgetPublisher {
                 }
             }
         }
-        s.items = Array(s.items.prefix(8))
+        s.items = Array(s.items.prefix(14)) // the extra large widget shows up to 14
 
         let calendar = Calendar.current
         // Carry future dates across midnight even when the app is closed.

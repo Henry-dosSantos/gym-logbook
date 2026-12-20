@@ -25,7 +25,8 @@ edit to that text, so a log moves between the web app and this one by copy and p
 Workout tab after Today while a session is underway (it appears on Start and goes on Finish). `AppRoute.tab` is the
 one source of navigation truth. A horizontal pan drives an interactive UIKit transition; controls that own a
 sideways drag reserve only their visible area, decided at touch-down. The tab bar stays visible while logging and
-hides only for the keyboard. iPad keeps its sidebar-adaptable TabView, with Today showing Home or the workout.
+hides only for the keyboard. iPad and the Duo's inner screen use the same tabs and paging (no sidebar, no
+device checks), so folding the phone or resizing a window never moves where Workout lives.
 
 **Home.** Top to bottom: the weekday as a large title; a row of day capsules (the predicted day first and selected,
 the other days, then "+" for a new day; selecting only selects); the plan card (the selected day, how many exercises,
@@ -49,7 +50,7 @@ card and a glass "Keep going".
   change it (any number with + and −). A quick drag still scrolls or changes tabs. After a typed weight they snap to the step: 122 goes up to 125 or down to 120. Bodyweight
   is offered only for exercises that can be done without weight (`bodyweightPossible`); for a lift with no weight
   yet, Log set opens the keypad.
-- Today (the tab on iPhone, Home top left on iPad) leaves the workout without finishing it; Today then says
+- The Today tab leaves the workout without finishing it; Today then says
   "In progress" with Back to workout.
   After Finish its title reads "Completed".
 - Suggested names read in title case (`properName`, "DB Row", "Bench Press"); the key is unchanged.
@@ -206,7 +207,9 @@ Black and white only, Dark Mode only (like Apple's Fitness app). SF Pro Rounded 
   from `Theme.swift`: they give under the finger and spring back past their size before settling (not with Reduce
   Motion). It is driven by the press state, not a drag gesture, because a drag gesture on a row inside a ScrollView
   steals the scroll.
-- **1.0 ships iPhone-only, portrait-only** (`project.yml`). The layouts below stay in source for later.
+- **1.0 ships on iPhone and iPad** (`project.yml`, `TARGETED_DEVICE_FAMILY` 1,2; iPad in every orientation).
+  Tall cards float centred with rounded corners when both size classes are regular (`CardStage.floats`). On a
+  half-folded iPhone Duo the workout's two columns sit either side of the fold (`FoldSplit`, iOS 27.1).
 - **Every size.** iPhone (portrait and landscape), the foldable Duo's small and near-square screens, and iPad, from
   size classes and the real available size, never a device check: regular width is `wide`, compact height is
   `short` (`Layout.swift`); margins are 20 pt, or 32 pt when wide; nothing is capped to a narrow column except
@@ -220,7 +223,7 @@ Black and white only, Dark Mode only (like Apple's Fitness app). SF Pro Rounded 
   in the sidebar, the first selected), with a chart 40% of the height, the goal and full exercise history side by side under it.
   Compact width pushes the detail. **Finish** is centred in its height (wide: check and counts left, bests and goals right, Close
   across the bottom). The timer ring is 60% of the smaller side. Settings, picker, goal and note are form sheets on
-  iPad (`presentationSizing(.form)`), sheets with detents on iPhone. The tab bar is `.sidebarAdaptable`.
+  iPad (`presentationSizing(.form)`), sheets with detents on iPhone.
 - One spring for every change, numbers roll (`numericText`), haptics on every set, step and selection.
 
 ### Haptics

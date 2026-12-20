@@ -20,12 +20,19 @@ struct CardStage<Card: View>: View {
     @State private var released: CGFloat = 0
     @GestureState(resetTransaction: Transaction(animation: .smooth(duration: 0.24))) private var pull: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.horizontalSizeClass) private var hSize
+    @Environment(\.verticalSizeClass) private var vSize
 
     private var shown: Bool { visible && !closing }
+    /// iPad or a foldable's open screen (regular both ways): a tall card floats in the middle with all four corners
+    /// rounded, like Apple's sheets there, instead of running the full height of a big screen. Short cards stay on
+    /// the bottom edge, where they sit on the keypad. Same views either way, so opening or closing a foldable with a
+    /// card up keeps what is typed in it.
+    private var floats: Bool { tall && hSize == .regular && vSize == .regular }
 
     var body: some View {
         GeometryReader { geo in
-            ZStack(alignment: .bottom) {
+            ZStack(alignment: floats ? .center : .bottom) {
                 Color.black.opacity(shown ? backdropOpacity * (1 - min(0.7, pull / max(geo.size.height, 1))) : 0)
                     .ignoresSafeArea()
                     .onTapGesture { onDismiss() }
@@ -44,9 +51,18 @@ struct CardStage<Card: View>: View {
                     }
                     // A tall card is a whole screen: always opaque, down to the bottom edge, whatever it holds.
                     card()
-                        .background { if tall { Theme.background.ignoresSafeArea(edges: .bottom) } }
+                        .background {
+                            if tall {
+                                UnevenRoundedRectangle(bottomLeadingRadius: floats ? 26 : 0,
+                                                       bottomTrailingRadius: floats ? 26 : 0)
+                                    .fill(Theme.background)
+                                    .ignoresSafeArea(edges: floats ? [] : .bottom)
+                            }
+                        }
                 }
-                .frame(maxWidth: 640, maxHeight: tall ? geo.size.height : nil, alignment: .bottom)
+                .frame(maxWidth: 640,
+                       maxHeight: tall ? (floats ? min(geo.size.height - 64, 900) : geo.size.height) : nil,
+                       alignment: .bottom)
                 // A short card carries the grabber on itself, in its top padding.
                 .overlay(alignment: .top) {
                     if !tall {

@@ -82,11 +82,13 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.henrydossantos.dossier.tap # placeholder; differs from ios/Dossier so both install side by side
         PRODUCT_NAME: Dossier
-        TARGETED_DEVICE_FAMILY: "1" # iPhone only for 1.0 (Henry, 2026-12-18); the iPad layout stays in source for later
+        TARGETED_DEVICE_FAMILY: "1,2" # iPhone and iPad (Henry, 2026-12-20). Layout comes from size classes, never the device
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         INFOPLIST_KEY_CFBundleDisplayName: Dossier Tap
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.healthcare-fitness
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: "UIInterfaceOrientationPortrait" # portrait only for 1.0
+        # iPad: every orientation, so the app works in any Split View, Slide Over or Stage Manager window size.
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
         INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
         INFOPLIST_KEY_UIFileSharingEnabled: YES # the log and its snapshots show in the Files app
         INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace: YES
@@ -115,7 +117,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.henrydossantos.dossier.tap.live # placeholder; must start with the app's id
-        TARGETED_DEVICE_FAMILY: "1"
+        TARGETED_DEVICE_FAMILY: "1,2" # must match the app
         SWIFT_ACTIVE_COMPILATION_CONDITIONS: LIVE_EXTENSION # intents are stubs here; the app's copy does the work
         SKIP_INSTALL: YES
   DossierWatch:
