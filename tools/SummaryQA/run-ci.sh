@@ -5,12 +5,15 @@
 set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$root/ios/DossierTap"
+cp -R "$root/tools/SummaryQA" ./SummaryQA
+python3 - <<'PY'
+s = open("project.yml").read()
+s = s.replace("\nschemes:\n", "\n  SummaryQA:\n    type: bundle.ui-testing\n    platform: iOS\n    sources: [SummaryQA/SummaryQA.swift]\n    dependencies:\n      - target: DossierTap\n    settings:\n      GENERATE_INFOPLIST_FILE: YES\nschemes:\n", 1)
+s = s.replace("        DossierTap: all\n", "        DossierTap: all\n    test:\n      targets: [SummaryQA]\n", 1)
+open("project.yml", "w").write(s)
+PY
 xcodegen generate
 bundle=com.henrydossantos.dossier.tap
-xcodebuild -scheme DossierTap -configuration Debug -destination 'generic/platform=iOS Simulator' \
-  -derivedDataPath dd CODE_SIGNING_ALLOWED=NO build > build.log 2>&1 || { grep -E "error:" build.log | sort -u | head -50; tail -40 build.log; exit 1; }
-app=$(find dd/Build/Products -maxdepth 2 -name "*.app" -path "*iphonesimulator*" | head -1)
-echo "app $app"
 runtime=$(xcrun simctl list runtimes | grep -oE 'com.apple.CoreSimulator.SimRuntime.iOS-[0-9]+(-[0-9]+)*' | tail -1)
 today=$(date +%-m/%-d/%y)
 
@@ -44,11 +47,10 @@ dev() { # device-type-name -> booted udid
   udid=$(xcrun simctl create "qa" "$1" "$runtime")
   xcrun simctl boot "$udid"
   xcrun simctl bootstatus "$udid" -b >/dev/null 2>&1 || true
+  xcodebuild -scheme DossierTap -destination "platform=iOS Simulator,id=$udid" -derivedDataPath dd build-for-testing > build.log 2>&1 || { grep -E "error:" build.log | sort -u | head -50; tail -40 build.log; exit 1; }
+  app=$(find dd/Build/Products -maxdepth 2 -name "Dossier.app" -path "*iphonesimulator*" | head -1)
   xcrun simctl install "$udid" "$app"
   xcrun simctl status_bar "$udid" override --time 9:41 || true
-  # A headless simulator never draws the app's first frame; the Simulator app gives it a display.
-  open -a Simulator --args -CurrentDeviceUDID "$udid" || true
-  sleep 8
   echo "$udid"
 }
 shoot() { # udid label log-text appearance
@@ -60,14 +62,13 @@ shoot() { # udid label log-text appearance
   rm -f "$data/Library/Application Support/Dossier/order.json"
   printf '%s' "$3" > "$data/Documents/Dossier log.txt"
   echo '{"onboarded":true,"setupDone":true,"tutorialSeen":true,"beginnerTipsSeen":true}' > "$data/Library/Application Support/Dossier/prefs.json"
-  xcrun simctl launch "$udid" "$bundle" ${5:--qaSummary}
-  for t in 4 10; do
-    sleep "$t"
-    xcrun simctl spawn "$udid" launchctl list | grep -i dossier || echo "QA app not running"
-    xcrun simctl io "$udid" screenshot "shot-$2-$t.png"
-    sips -s format jpeg -s formatOptions 55 -Z 1100 "shot-$2-$t.png" --out "shot-$2-$t.jpg" >/dev/null
-    echo "=====BEGIN $2-$t====="; base64 -i "shot-$2-$t.jpg" | tr -d '\n'; echo; echo "=====END====="
-  done
+  TEST_RUNNER_QA_ARGS="${5:--qaSummary}" TEST_RUNNER_QA_NAME="$2" xcodebuild -scheme DossierTap \
+    -destination "platform=iOS Simulator,id=$udid" -derivedDataPath dd test-without-building \
+    -only-testing:SummaryQA/SummaryQA/testShot 2>&1 | grep -E "QA |error|passed|failed" | head -20 | cut -c1-3000000 || true
+  f="/tmp/summaryqa-$2.png"
+  [ -f "$f" ] || { echo "QA no screenshot for $2"; return 0; }
+  sips -s format jpeg -s formatOptions 55 -Z 1100 "$f" --out "shot-$2.jpg" >/dev/null
+  echo "=====BEGIN $2====="; base64 -i "shot-$2.jpg" | tr -d '\n'; echo; echo "=====END====="
 }
 xcrun simctl list devicetypes | grep iPhone
 big=$(xcrun simctl list devicetypes | grep -E '^iPhone 1[0-9] Pro \(' | sort -V | tail -1 | sed -E 's/.*\((com[^)]*)\).*/\1/')
