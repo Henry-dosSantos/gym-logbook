@@ -161,6 +161,36 @@ final class ScheduleSuggestionTests: XCTestCase {
         XCTAssertEqual(moved[today.adding(days: 2)], "Pull")
     }
 
+    func testTheMostRecentOrderWinsOverTheSplitOrder() {
+        // Split Push, Pull, Legs, but the last week went Legs, Pull, Push: suggestions keep Legs, Pull, Push.
+        let log: [(DayDate, String)] = [(day(2026, 12, 3), "Push"), (day(2026, 12, 4), "Pull"), (day(2026, 12, 5), "Legs"),
+                                        (day(2026, 12, 10), "Legs"), (day(2026, 12, 11), "Pull"), (day(2026, 12, 12), "Push")]
+        let r = scheduleSuggestions(Schedule(mode: .rotation, restEvery: 3), parseDoc(logText(log)), s, now,
+                                    split: ["Push", "Pull", "Legs"], through: today.adding(days: 8))
+        XCTAssertEqual((0...7).map { r[today.adding(days: $0)] },
+                       ["Legs", "Pull", "Push", "Rest", "Legs", "Pull", "Push", "Rest"])
+    }
+
+    func testPlannedDaysSetTheOrderForTheDaysAfterThem() {
+        // Henry's week: Legs, Pull, Push logged; rest; Legs, Pull, Push planned. Next comes Rest, then Legs, Pull, Push.
+        let now = local(2026, 12, 20, 0)
+        let today = day(2026, 12, 20)
+        let log: [(DayDate, String)] = [(day(2026, 12, 13), "Legs"), (day(2026, 12, 14), "Pull"), (day(2026, 12, 15), "Push"),
+                                        (day(2026, 12, 17), "Legs"), (day(2026, 12, 18), "Pull"), (day(2026, 12, 19), "Push")]
+        let planned: [DayDate: String] = [today: "Rest", day(2026, 12, 21): "Legs", day(2026, 12, 22): "Pull",
+                                          day(2026, 12, 23): "Push"]
+        let r = scheduleSuggestions(Schedule(mode: .rotation, restEvery: 3), parseDoc(logText(log)), s, now,
+                                    split: ["Push", "Pull", "Legs"], planned: planned, through: day(2026, 12, 28))
+        XCTAssertEqual((24...28).map { r[day(2026, 12, $0)] }, ["Rest", "Legs", "Pull", "Push", "Rest"])
+        // Plan Pull, Legs, Push instead and the days after follow that order.
+        var other = planned
+        other[day(2026, 12, 21)] = "Pull"
+        other[day(2026, 12, 22)] = "Legs"
+        let r2 = scheduleSuggestions(Schedule(mode: .rotation, restEvery: 3), parseDoc(logText(log)), s, now,
+                                     split: ["Push", "Pull", "Legs"], planned: other, through: day(2026, 12, 28))
+        XCTAssertEqual((24...28).map { r2[day(2026, 12, $0)] }, ["Rest", "Pull", "Legs", "Push", "Rest"])
+    }
+
     func testWeeklyFollowsTheWeekdays() {
         let weekly = ["Rest", "Push", "Pull", "Legs", "Rest", "Push", "Rest"]
         let r = suggest(Schedule(mode: .weekly, weekly: weekly), [])
