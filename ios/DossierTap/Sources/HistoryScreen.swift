@@ -151,7 +151,7 @@ struct HistoryScreen: View {
             ZStack(alignment: .top) {
                 if jumping {
                     jumpPanel(days)
-                        .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .top)))
+                        .transition(Theme.transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .top))))
                 } else {
                     grid(byDate, today: today)
                         .transition(.opacity)
@@ -512,7 +512,7 @@ struct HistoryScreen: View {
                     todayButton
                         .frame(height: Theme.tap)
                         .padding(.horizontal, 2)
-                        .transition(.opacity.combined(with: .scale(scale: 0.8)))
+                        .transition(Theme.transition(.opacity.combined(with: .scale(scale: 0.8))))
                 }
             }
             .reservesHorizontalDrag()
@@ -660,7 +660,7 @@ struct HistoryScreen: View {
                 .accessibilityHint("Shows the other workouts")
                 if switchingName == day {
                     nameSwitcher(day, current: rest ? restDayName : name)
-                        .transition(.scale(scale: 0.9, anchor: .top).combined(with: .opacity))
+                        .transition(Theme.transition(.scale(scale: 0.9, anchor: .top).combined(with: .opacity)))
                 }
                 if let workout, !rest {
                     ForEach(Array(workout.exercises.enumerated()), id: \.offset) { _, exercise in

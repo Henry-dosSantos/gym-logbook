@@ -75,7 +75,7 @@ struct WorkoutEditor: View {
                                       label: "Delete \(properName(exercise.name))") {
                             trashAsk = TrashAsk(name: exercise.name, bout: nil, sets: exercise.sets.count)
                         }
-                        .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .top)))
+                        .transition(Theme.transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .top))))
                     }
                     ForEach(Array(bouts.enumerated()), id: \.offset) { index, bout in
                         SwipeToDelete(id: "bout-\(index)", open: $swipeOpen, deleteLabel: "Remove \(bout.name)",
@@ -88,7 +88,7 @@ struct WorkoutEditor: View {
                         .holdForTrash(id: "bout-\(index)", shown: $trashShown, label: "Delete \(bout.name)") {
                             trashAsk = TrashAsk(name: bout.name, bout: index, sets: 0)
                         }
-                        .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .top)))
+                        .transition(Theme.transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .top))))
                     }
                     if workout == nil {
                         Text("Nothing logged on this day now.").font(.body).foregroundStyle(Theme.mid)
@@ -155,10 +155,10 @@ struct WorkoutEditor: View {
                             withAnimation(animation) { model.addToWorkout(entry: target.entry, [], cardio: [entry]) }
                             picking = false
                         }
-                        .transition(.move(edge: .trailing).combined(with: .opacity))
+                        .transition(Theme.transition(.move(edge: .trailing).combined(with: .opacity)))
                     } else {
                         ExercisePicker(onPick: add, dismissesOnPick: false)
-                            .transition(.move(edge: .leading).combined(with: .opacity))
+                            .transition(Theme.transition(.move(edge: .leading).combined(with: .opacity)))
                     }
                 }
                 .animation(reduceMotion ? nil : Theme.snappy, value: cardioPick)
@@ -233,7 +233,7 @@ struct WorkoutEditor: View {
                         }
                     }
                     .scrollIndicators(.hidden)
-                    .transition(.opacity.combined(with: .move(edge: .top)))
+                    .transition(Theme.transition(.opacity.combined(with: .move(edge: .top))))
                 }
             } else {
                 // Tap the name to change just this workout's name.
@@ -356,10 +356,10 @@ struct WorkoutEditor: View {
                     Text("Delete").font(.subheadline.weight(.bold)).foregroundStyle(.white)
                         .padding(.horizontal, 14).frame(minHeight: Theme.tap)
                         .background(Color.red, in: Capsule())
-                        .transition(.scale(scale: 0.8).combined(with: .opacity))
+                        .transition(Theme.transition(.scale(scale: 0.8).combined(with: .opacity)))
                 } else {
                     Image(systemName: "minus.circle").font(.title3)
-                        .transition(.scale(scale: 0.8).combined(with: .opacity))
+                        .transition(Theme.transition(.scale(scale: 0.8).combined(with: .opacity)))
                 }
             }
             .frame(minWidth: Theme.tap, minHeight: Theme.tap)

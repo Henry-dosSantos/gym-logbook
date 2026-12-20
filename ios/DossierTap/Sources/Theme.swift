@@ -37,11 +37,34 @@ enum Theme {
     static let squircleLarge = RoundedRectangle(cornerRadius: radiusLarge, style: .continuous)
     static let squircleSmall = RoundedRectangle(cornerRadius: radiusSmall, style: .continuous)
 
-    /// The one spring every change rides on.
-    static let spring = Animation.spring(duration: 0.42, bounce: 0.22)
-    static let snappy = Animation.snappy(duration: 0.28)
+    /// The motion system: three named curves. Each one turns into a short cross-fade timing (no travel, no bounce)
+    /// when Reduce Motion is on, so every call site respects it without its own check.
+    /// `move`: things that change place or size (cards, rows, pages). The one spring every change rides on.
+    static var move: Animation { reduceMotion ? fade : .spring(duration: 0.42, bounce: 0.22) }
+    /// `pop`: small state changes (a chip, a toggle, a label swap).
+    static var pop: Animation { reduceMotion ? fade : .snappy(duration: 0.28) }
+    /// `fade`: appear and disappear. Also what `move` and `pop` become under Reduce Motion.
+    static let fade = Animation.easeInOut(duration: 0.2)
+    /// Older names for `move` and `pop`, kept so existing call sites read the same.
+    static var spring: Animation { move }
+    static var snappy: Animation { pop }
     /// The weight and reps numbers rolling on − and +: quick enough to keep up with a held button.
-    static let quick = Animation.snappy(duration: 0.14)
+    static var quick: Animation { reduceMotion ? fade : .snappy(duration: 0.14) }
+
+    /// Reduce Motion, read live so a change in Settings applies at once (views can also pass their environment value).
+    static var reduceMotion: Bool { UIAccessibility.isReduceMotionEnabled }
+
+    /// For a curve that must stay its own (a long chart zoom, a timed fill): the curve, or under Reduce Motion
+    /// a fade (`nil` with `instant`, for scroll jumps and other moves that should just happen).
+    static func motion(_ animation: Animation, reduce: Bool = Theme.reduceMotion, instant: Bool = false) -> Animation? {
+        guard reduce else { return animation }
+        return instant ? nil : fade
+    }
+
+    /// A transition that travels or scales, or a plain cross-fade under Reduce Motion.
+    static func transition(_ transition: AnyTransition) -> AnyTransition {
+        reduceMotion ? .opacity : transition
+    }
 
     /// iOS's spring-like curve, cubic-bezier(0.32, 0.72, 0, 1), for the intro fade.
     static func ease(_ duration: Double) -> Animation { .timingCurve(0.32, 0.72, 0, 1, duration: duration) }

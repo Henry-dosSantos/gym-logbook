@@ -404,7 +404,7 @@ private struct QuickTile<Content: View>: View {
 /// The quick rest tile's − and +: the app's bordered glass squircle, sized to fit half the width.
 private struct QuickStepStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        GlassSquircleStyle(height: 40, radius: 12).makeBody(configuration: configuration)
+        GlassSquircleStyle(height: 40, radius: Theme.radiusSmall).makeBody(configuration: configuration)
             .font(.body.weight(.semibold))
             .frame(width: 40)
     }
@@ -934,9 +934,9 @@ extension SettingsScreen {
                         }
                         .padding(.horizontal, 14)
                         .frame(minHeight: Theme.tap)
-                        .background(Theme.text.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .background(Theme.text.opacity(0.06), in: RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous))
                         .overlay {
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous)
                                 .strokeBorder(phraseFocused ? Theme.accent : Theme.text.opacity(0.35), lineWidth: phraseFocused ? 2 : 1)
                         }
                         .contentShape(Rectangle())
@@ -1370,7 +1370,7 @@ struct WarmupDuration: View {
             Image(systemName: amount < 0 ? "minus" : "plus")
         }
         // Bordered and easy to hit, like every other − / + in the app.
-        .buttonStyle(GlassSquircleStyle(height: 44, radius: 14, haptic: nil))
+        .buttonStyle(GlassSquircleStyle(height: 44, radius: Theme.radiusSmall, haptic: nil))
         .frame(width: 52)
         .holdToRepeat { change(by: amount) }
         .accessibilityLabel(amount < 0 ? "Decrease rest by 15 seconds" : "Increase rest by 15 seconds")

@@ -52,7 +52,7 @@ struct PageBar<Buttons: View, Search: View>: View {
                         }
                         .buttonStyle(.plain)
                         .glassEffect(.regular.interactive(), in: Circle())
-                        .transition(.scale(scale: 0.4, anchor: .trailing).combined(with: .opacity))
+                        .transition(Theme.transition(.scale(scale: 0.4, anchor: .trailing).combined(with: .opacity)))
                         .accessibilityLabel("Search")
                         .accessibilityHint("Goes to the top and opens the search")
                     }
@@ -107,7 +107,7 @@ private struct PageBarScroll<Bar: View>: ViewModifier {
                 $0.contentOffset.y + $0.contentInsets.top > pageBarThreshold
             } action: { _, down in
                 guard down != compact else { return }
-                withAnimation(reduceMotion ? nil : .spring(duration: 0.5, bounce: 0.2)) { compact = down }
+                withAnimation(reduceMotion ? nil : Theme.move) { compact = down }
             }
             // Outside the padding, so the bar sits at the true top and the padding only moves the content.
             .overlay(alignment: .top) {

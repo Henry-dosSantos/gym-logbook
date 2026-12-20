@@ -6,6 +6,11 @@ import WatchKit
 private let timerOrange = Color(red: 1, green: 159 / 255, blue: 10 / 255)
 private let buttonGray = Color(white: 0.17)
 
+/// Watch motion: the curve, or none under Reduce Motion (the screens are crossfades already).
+private func watchMotion(_ animation: Animation) -> Animation? {
+    WKAccessibilityIsReduceMotionEnabled() ? nil : animation
+}
+
 /// One of three screens: nothing open on the phone, the rest countdown, or the set to log.
 struct WatchRoot: View {
     @ObservedObject private var link = PhoneLink.shared
@@ -33,8 +38,8 @@ struct WatchRoot: View {
                 .transition(.opacity)
             }
         }
-        .animation(.snappy(duration: 0.25), value: state.resting)
-        .animation(.snappy(duration: 0.25), value: restOver)
+        .animation(watchMotion(.snappy(duration: 0.25)), value: state.resting)
+        .animation(watchMotion(.snappy(duration: 0.25)), value: restOver)
         .task(id: state.restEnd) {
             // The rest is over: tap the wrist and show the set.
             guard let end = state.restEnd, end.timeIntervalSinceNow > 0 else { return }
@@ -150,7 +155,7 @@ private struct BothScreen: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.5)
                     .contentTransition(.numericText())
-                    .animation(.snappy(duration: 0.2), value: value)
+                    .animation(watchMotion(.snappy(duration: 0.2)), value: value)
                 if let unit {
                     Text(unit)
                         .font(.system(size: 12, weight: .medium))
@@ -201,7 +206,7 @@ private struct OneScreen: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.5)
                     .contentTransition(.numericText())
-                    .animation(.snappy(duration: 0.2), value: editingReps ? state.reps : 0)
+                    .animation(watchMotion(.snappy(duration: 0.2)), value: editingReps ? state.reps : 0)
                     .frame(maxHeight: .infinity)
                     .accessibilityLabel(editingReps ? repsText : weightText)
                 HStack(spacing: 6) {
@@ -238,7 +243,7 @@ private struct OneScreen: View {
     private func choice(_ label: String, on: Bool, action: @escaping () -> Void) -> some View {
         Button {
             WKInterfaceDevice.current().play(.click)
-            withAnimation(.snappy(duration: 0.2)) { action() }
+            withAnimation(watchMotion(.snappy(duration: 0.2))) { action() }
         } label: {
             Text(label)
                 .font(.system(size: 14, weight: .bold))

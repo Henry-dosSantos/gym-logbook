@@ -250,10 +250,10 @@ struct DayEditor: View {
                                 }
                                 picking = false
                             }
-                            .transition(.move(edge: .trailing).combined(with: .opacity))
+                            .transition(Theme.transition(.move(edge: .trailing).combined(with: .opacity)))
                         } else {
                             ExercisePicker(onPick: add, dismissesOnPick: false)
-                                .transition(.move(edge: .leading).combined(with: .opacity))
+                                .transition(Theme.transition(.move(edge: .leading).combined(with: .opacity)))
                         }
                     }
                     .animation(reduceMotion ? nil : Theme.snappy, value: cardioPick)
@@ -330,7 +330,7 @@ struct DayEditor: View {
                     }
                     .padding(16)
                     .background(Theme.tile, in: Theme.squircle)
-                    .transition(.opacity.combined(with: .scale(scale: 0.97)))
+                    .transition(Theme.transition(.opacity.combined(with: .scale(scale: 0.97))))
                 }
                 // A class day logs the class (type, time, level) on the same card as cardio.
                 if let activity = classActivity(dayName), !resting, bouts.isEmpty {
@@ -824,7 +824,7 @@ struct DayEditor: View {
                         }
                         .buttonStyle(.press)
                         .accessibilityLabel("Done")
-                        .transition(.scale(scale: 0.6).combined(with: .opacity))
+                        .transition(Theme.transition(.scale(scale: 0.6).combined(with: .opacity)))
                     } else {
                         Button {
                             focused = nil
@@ -839,7 +839,7 @@ struct DayEditor: View {
                         }
                         .buttonStyle(.press)
                         .accessibilityLabel(row.sets.count == 1 ? "Remove exercise" : "Remove set \(index + 1)")
-                        .transition(.scale(scale: 0.6).combined(with: .opacity))
+                        .transition(Theme.transition(.scale(scale: 0.6).combined(with: .opacity)))
                     }
                 }
                 .animation(reduceMotion ? nil : Theme.quick, value: focused)
@@ -1055,8 +1055,8 @@ private struct PlanNumberField: View {
         .font(.body.weight(.semibold)).monospacedDigit()
         .multilineTextAlignment(.center)
         .frame(maxWidth: .infinity, minHeight: Theme.tap)
-        .background(Color(uiColor: .tertiarySystemBackground), in: RoundedRectangle(cornerRadius: 11))
-        .overlay { if active { RoundedRectangle(cornerRadius: 11).stroke(Theme.text, lineWidth: 1.5) } }
+        .background(Color(uiColor: .tertiarySystemBackground), in: RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous))
+        .overlay { if active { RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous).stroke(Theme.text, lineWidth: 1.5) } }
         .onChange(of: active) { _, editing in
             buffer = nil
             selection = editing ? TextSelection(range: value.startIndex..<value.endIndex) : nil

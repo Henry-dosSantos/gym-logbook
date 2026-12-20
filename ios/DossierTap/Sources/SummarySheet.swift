@@ -35,7 +35,7 @@ struct SummarySheet: View {
 
     /// With Reduce Motion everything is a short fade instead of a draw, spring or slide.
     private func motion(_ animation: Animation) -> Animation {
-        reduceMotion ? .easeOut(duration: 0.2) : animation
+        reduceMotion ? Theme.fade : animation
     }
 
     /// How tightly the summary is packed. The sheet tries each in turn and keeps the first that fits the screen

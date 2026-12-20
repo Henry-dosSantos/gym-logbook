@@ -213,7 +213,7 @@ struct CardioForm: View {
                 .contentTransition(.numericText(value: Double(value)))
             Text("bpm \(word)").font(.subheadline.weight(.semibold))
         }
-        .lineLimit(1)
+        .lineLimit(2).minimumScaleFactor(0.8)
     }
 
     /// Speed and pace are one number shown two ways: switching converts, so the slider stays put in meaning.
@@ -587,9 +587,9 @@ struct CardioCard: View {
         ZStack {
             if let pick {
                 CardioForm(name: pick, standalone: true, onLog: onLog)
-                    .transition(.move(edge: .trailing).combined(with: .opacity))
+                    .transition(Theme.transition(.move(edge: .trailing).combined(with: .opacity)))
             } else {
-                list.transition(.move(edge: .leading).combined(with: .opacity))
+                list.transition(Theme.transition(.move(edge: .leading).combined(with: .opacity)))
             }
         }
         .animation(reduceMotion ? nil : Theme.snappy, value: pick)

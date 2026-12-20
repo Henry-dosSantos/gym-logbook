@@ -208,12 +208,12 @@ struct WorkoutView: View {
         // Content under the top bar: the glass fades in behind it (a bool, so scrolling doesn't redraw this screen).
         .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 2 } action: { _, under in
             guard under != barGlass else { return }
-            withAnimation(.easeOut(duration: 0.2)) { barGlass = under }
+            withAnimation(Theme.fade) { barGlass = under }
         }
         // Past the logging area, the top bar goes compact; back at the top it returns.
         .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 64 } action: { _, down in
             guard down != barCompact else { return }
-            withAnimation(reduceMotion ? nil : .spring(duration: 0.5, bounce: 0.2)) { barCompact = down }
+            withAnimation(reduceMotion ? nil : Theme.move) { barCompact = down }
         }
         .onChange(of: model.current) { _, _ in
             withAnimation(reduceMotion ? nil : Theme.snappy) { scrollPosition.scrollTo(edge: .top) }
@@ -392,7 +392,7 @@ struct WorkoutView: View {
                 if model.showLightPrompt {
                     // In place: sliding down would carry its glass buttons across the white button under it.
                     lightPrompt
-                        .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
+                        .transition(Theme.transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top))))
                 }
                 actions
             }
@@ -625,7 +625,7 @@ struct WorkoutView: View {
                             .monospacedDigit()
                             .contentTransition(.numericText(countsDown: true))
                             .fixedSize()
-                            .transition(.opacity.combined(with: .scale(scale: 0.5, anchor: .leading)))
+                            .transition(Theme.transition(.opacity.combined(with: .scale(scale: 0.5, anchor: .leading))))
                     }
                 }
                 .foregroundStyle(Theme.text)
@@ -987,7 +987,7 @@ struct WorkoutView: View {
             }
             .padding(.horizontal, 16)
             .background(Theme.tile, in: Theme.squircleSmall)
-            .transition(.opacity.combined(with: .move(edge: .top)))
+            .transition(Theme.transition(.opacity.combined(with: .move(edge: .top))))
         }
     }
 
@@ -1017,7 +1017,7 @@ struct WorkoutView: View {
     private var rpeRow: some View {
         if model.prefs.rpeOn && !model.warmupMode {
             RPEStrip(selection: $model.draftRPE)
-                .transition(.opacity.combined(with: .move(edge: .top)))
+                .transition(Theme.transition(.opacity.combined(with: .move(edge: .top))))
         }
     }
 

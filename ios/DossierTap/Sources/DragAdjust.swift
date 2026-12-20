@@ -42,7 +42,7 @@ struct DragAdjust: ViewModifier {
                     .fill(Theme.text.opacity(active ? 0.08 : 0))
                     .padding(-4)
             }
-            .animation(reduceMotion ? nil : .spring(response: 0.25, dampingFraction: 0.8), value: active)
+            .animation(reduceMotion ? nil : Theme.pop, value: active)
             .gesture(HoldToDrag(coordinateSpace: .global, began: started, changed: moved, ended: finished))
     }
 
