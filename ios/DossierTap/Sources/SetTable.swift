@@ -112,7 +112,7 @@ struct SetRows: View {
         }
         .padding(.horizontal, 8)
         .background(highlightCurrent && i == sets.count - 1 ? Theme.text.opacity(0.10) : Color.clear,
-                    in: RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous))
+                    in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .padding(.horizontal, -8)
         // One element per row: "Set 1, 290 lb for 4 reps, best set, note: paused".
         .accessibilityElement(children: .ignore)

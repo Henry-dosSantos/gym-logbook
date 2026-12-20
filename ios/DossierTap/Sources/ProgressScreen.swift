@@ -133,6 +133,8 @@ struct ProgressScreen: View {
     @State private var expanded: String?
     /// The row whose actions (Combine, Pin, Groups) are open under it.
     @State private var menuKey: String?
+    /// The muscle group whose actions are open under its header (opened by holding the header).
+    @State private var groupMenu: String?
     @State private var hold: RowHold?
     /// The pin button at the top right, in the "progress" space: where a dragged exercise is dropped.
     @State private var pinFrame: CGRect = .zero
@@ -557,15 +559,13 @@ struct ProgressScreen: View {
                         .onDrop(of: [.text], delegate: PinReorder(target: item.key, dragging: $draggingPin) { from, to in
                             withAnimation(motion) { model.organizeProgress { $0.movePin(from, to: to) } }
                         })
-                        .contextMenu {
-                            Button("Unpin", systemImage: "pin.slash") {
-                                withAnimation(motion) { model.organizeProgress { $0.togglePin(item.key) } }
-                            }
-                            Button("Combine", systemImage: "arrow.triangle.merge") {
-                                combine = CombineTarget(name: item.name)
-                            }
-                            Button("Muscle groups", systemImage: "folder") { panel = .edit(item) }
+                        // A hold here lifts the pin to reorder it (no system menu). Unpin, Combine and Groups are on
+                        // the exercise's row below (its dots or a hold); VoiceOver gets them here too.
+                        .accessibilityAction(named: "Unpin") {
+                            withAnimation(motion) { model.organizeProgress { $0.togglePin(item.key) } }
                         }
+                        .accessibilityAction(named: "Combine") { combine = CombineTarget(name: item.name) }
+                        .accessibilityAction(named: "Muscle groups") { panel = .edit(item) }
                     }
                 }
             }
@@ -588,7 +588,10 @@ struct ProgressScreen: View {
         return VStack(spacing: 0) {
             Button {
                 // One smooth, unbouncy glide: quick, but the rows unroll instead of popping in.
-                withAnimation(reduceMotion ? nil : .smooth(duration: 0.34)) { expanded = open ? "" : group.id }
+                withAnimation(reduceMotion ? nil : .smooth(duration: 0.34)) {
+                    expanded = open ? "" : group.id
+                    groupMenu = nil
+                }
             } label: {
                 HStack {
                     Text(group.id).font(.body.weight(.semibold))
@@ -603,15 +606,19 @@ struct ProgressScreen: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.press)
-            .contextMenu {
-                Button("Add exercises", systemImage: "plus") { panel = .group(group.id) }
-                Button("Edit pins", systemImage: "pin") { panel = .pins }
-                Divider()
-                Button("Reset all groups", systemImage: "arrow.counterclockwise", role: .destructive) { resetGroup = "all groups" }
-                Button("Reset \(group.id)", systemImage: "arrow.uturn.backward", role: .destructive) { resetGroup = group.id }
+            // Hold still: the group's actions open under its header, like an exercise row's (no system menu).
+            .holdForOptions {
+                withAnimation(motion) { groupMenu = groupMenu == group.id ? nil : group.id }
             }
             .accessibilityLabel(group.id)
             .accessibilityValue("\(group.items.count), \(open ? "expanded" : "collapsed")")
+            .accessibilityAction(named: "Add exercises") { panel = .group(group.id) }
+            .accessibilityAction(named: "Edit pins") { panel = .pins }
+            .accessibilityAction(named: "Reset \(group.id)") { resetGroup = group.id }
+            if groupMenu == group.id {
+                groupActions(group.id)
+                    .transition(.opacity)
+            }
             if open {
                 // Not lazy here: a lazy stack inside the opening tile builds its rows mid-animation, which is
                 // what made the drop-downs stutter.
@@ -674,6 +681,34 @@ struct ProgressScreen: View {
                 .background(open || hold?.item.key == item.key ? Theme.text.opacity(0.08) : .clear)
                 .opacity(hold?.item.key == item.key && hold?.dragging == true ? 0.45 : 1)
             }
+    }
+
+    /// What holding a group's header opens under it.
+    private func groupActions(_ group: String) -> some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 8) {
+                Button("Add exercises", systemImage: "plus") {
+                    withAnimation(motion) { groupMenu = nil }
+                    panel = .group(group)
+                }
+                Button("Edit pins", systemImage: "pin") {
+                    withAnimation(motion) { groupMenu = nil }
+                    panel = .pins
+                }
+                Button("Reset \(group)", systemImage: "arrow.uturn.backward") {
+                    withAnimation(motion) { groupMenu = nil }
+                    resetGroup = group
+                }
+                Button("Reset all groups", systemImage: "arrow.counterclockwise") {
+                    withAnimation(motion) { groupMenu = nil }
+                    resetGroup = "all groups"
+                }
+            }
+            .buttonStyle(GlassCapsuleStyle(height: 40))
+            .padding(.horizontal, 12)
+        }
+        .scrollIndicators(.hidden)
+        .padding(.bottom, 12)
     }
 
     /// What a hold (or the dots) opens, right under the row: no sheet, no trip to the bottom of the exercise.

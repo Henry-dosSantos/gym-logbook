@@ -55,6 +55,8 @@ struct WorkoutView: View {
     @State private var scrollPosition = ScrollPosition()
     /// The warm-up row whose Delete is showing (one at a time).
     @State private var openWarmup: Int?
+    /// The warm-up whose options card is up (opened by holding its row).
+    @State private var warmupOptions: Int?
     /// The warm-up just deleted, for Undo.
     @State private var deletedWarmup: DeletedWarmup?
     /// Where a hold-and-drag on the weight or reps started.
@@ -1178,18 +1180,8 @@ struct WorkoutView: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel("Warm-up, \(text)")
                 .accessibilityHint("Edit this warm-up. Swipe left to delete.")
-                .contextMenu {
-                    Button("Edit warm-up", systemImage: "pencil") {
-                        withAnimation(reduceMotion ? nil : Theme.snappy) { model.beginEditingWarmup(row.index) }
-                        scrollPosition.scrollTo(edge: .top)
-                    }
-                    Button("Make regular set", systemImage: "arrow.uturn.down") {
-                        makeWorking(row.index)
-                    }
-                    Button("Delete warm-up", systemImage: "trash", role: .destructive) {
-                        deleteWarmup(row.index, row.set)
-                    }
-                }
+                // Hold still: Edit, Make regular set and Delete in the app's own card (no system menu).
+                .holdForOptions { warmupOptions = row.index }
                 .accessibilityAction(named: "Make regular set") { makeWorking(row.index) }
                 .transition(.opacity)
             }
@@ -1207,6 +1199,27 @@ struct WorkoutView: View {
         }
         .animation(reduceMotion ? nil : Theme.snappy, value: rows.map(\.index))
         .animation(reduceMotion ? nil : Theme.snappy, value: deletedWarmup?.id)
+        // By item, so the card keeps its warm-up while it slides away (after a delete the row is already gone).
+        .cardCover(item: Binding<WarmupPick?>(get: {
+            warmupOptions.flatMap { i in rows.first { $0.index == i }.map { WarmupPick(index: i, set: $0.set) } }
+        }, set: { if $0 == nil { warmupOptions = nil } })) { row in
+            let index = row.index
+            OptionsCard(title: "Warm-up", message: Format.set(model.displaySet(row.set), units: model.liftUnit), options: [
+                    .init(title: "Edit warm-up", systemImage: "pencil") {
+                        warmupOptions = nil
+                        withAnimation(reduceMotion ? nil : Theme.snappy) { model.beginEditingWarmup(index) }
+                        scrollPosition.scrollTo(edge: .top)
+                    },
+                    .init(title: "Make regular set", systemImage: "arrow.uturn.down") {
+                        warmupOptions = nil
+                        makeWorking(index)
+                    },
+                    .init(title: "Delete warm-up", systemImage: "trash", destructive: true) {
+                        warmupOptions = nil
+                        deleteWarmup(index, row.set)
+                    },
+                ], cancel: { warmupOptions = nil })
+        }
     }
 
     /// A warm-up that was really a working set: it becomes set 1.
@@ -2209,4 +2222,11 @@ struct DeletedWarmup: Equatable {
     let name: String
     let index: Int
     let set: SetInput
+}
+
+/// A warm-up row whose options card is up.
+private struct WarmupPick: Identifiable {
+    let index: Int
+    let set: SetInput
+    var id: Int { index }
 }

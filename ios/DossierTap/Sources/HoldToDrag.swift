@@ -114,3 +114,13 @@ struct HoldToDrag<Space: CoordinateSpaceProtocol>: UIGestureRecognizerRepresenta
         }
     }
 }
+
+extension View {
+    /// Hold still to open this view's options in the app's own card (in place of a system context menu). The
+    /// touch is cancelled for the view underneath, so letting go doesn't also tap it.
+    func holdForOptions(_ open: @escaping () -> Void) -> some View {
+        gesture(HoldToDrag(minimumDuration: 0.4, coordinateSpace: .local,
+                           began: { _ in Haptics.lightTap(); open() },
+                           changed: { _ in }, ended: { _ in }))
+    }
+}

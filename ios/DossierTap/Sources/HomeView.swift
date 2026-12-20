@@ -1953,7 +1953,7 @@ private struct WeekCell: View {
     }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 17, style: .continuous)
         VStack(spacing: 5) {
             Text(day.date.date().formatted(.dateTime.weekday(.narrow))).font(.caption.weight(.medium))
             Text("\(day.date.day)").font(.body.bold()).fontDesign(.rounded)

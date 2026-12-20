@@ -122,7 +122,7 @@ struct SwipeToDelete<ID: Hashable, Content: View>: View {
                         .foregroundStyle(.white)
                         .frame(width: max(reveal, -offset), alignment: .center)
                         .frame(maxHeight: .infinity)
-                        .background(Color.red, in: RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous))
+                        .background(Color.red, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)

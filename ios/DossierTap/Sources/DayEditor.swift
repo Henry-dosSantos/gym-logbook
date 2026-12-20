@@ -1077,8 +1077,8 @@ private struct PlanNumberField: View {
         .font(.body.weight(.semibold)).monospacedDigit()
         .multilineTextAlignment(.center)
         .frame(maxWidth: .infinity, minHeight: Theme.tap)
-        .background(Color(uiColor: .tertiarySystemBackground), in: RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous))
-        .overlay { if active { RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous).stroke(Theme.text, lineWidth: 1.5) } }
+        .background(Color(uiColor: .tertiarySystemBackground), in: RoundedRectangle(cornerRadius: 11))
+        .overlay { if active { RoundedRectangle(cornerRadius: 11).stroke(Theme.text, lineWidth: 1.5) } }
         .onChange(of: active) { _, editing in
             buffer = nil
             selection = editing ? TextSelection(range: value.startIndex..<value.endIndex) : nil

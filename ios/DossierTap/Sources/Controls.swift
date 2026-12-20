@@ -291,7 +291,7 @@ struct SettingsListRow: View {
             Image(systemName: systemImage)
                 .font(.subheadline.weight(.semibold))
                 .frame(width: 32, height: 32)
-                .background(Color.primary.opacity(0.1), in: RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous))
+                .background(Color.primary.opacity(0.1), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             Text(title)
                 .font(.body.weight(.semibold))
                 .frame(maxWidth: .infinity, alignment: .leading)
