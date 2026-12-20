@@ -61,9 +61,16 @@ DEST="$HOME/DossierBackups/$STAMP"
 [ -e "$DEST" ] && DEST="$DEST-$$"   # never reuse a backup folder
 step "Backing up the app's data to $DEST"
 PREV_LOG="$(ls -d "$HOME"/DossierBackups/*/app 2>/dev/null | grep -v -e '-after' -e '-opened' | sort | tail -1 || true)"
-mkdir -p "$DEST/app"
+# Copy the parts that hold your data (log, settings, plans) one folder at a time. The whole container also holds
+# iOS screenshot caches (Library/SplashBoard) that devicectl sometimes can't read, which stopped the backup.
+mkdir -p "$DEST/app/Documents" "$DEST/app/Library/Preferences" "$DEST/app/Library/Application Support"
 xcrun devicectl device copy from --device "$DEVICE" --domain-type appDataContainer \
-  --domain-identifier "$BUNDLE" --source / --destination "$DEST/app"
+  --domain-identifier "$BUNDLE" --source Documents --destination "$DEST/app/Documents"
+xcrun devicectl device copy from --device "$DEVICE" --domain-type appDataContainer \
+  --domain-identifier "$BUNDLE" --source Library/Preferences --destination "$DEST/app/Library/Preferences"
+xcrun devicectl device copy from --device "$DEVICE" --domain-type appDataContainer \
+  --domain-identifier "$BUNDLE" --source "Library/Application Support" --destination "$DEST/app/Library/Application Support" \
+  || echo "Note: no Library/Application Support folder to copy (fine on a fresh install)"
 [ -s "$DEST/app/$LOG_REL" ] || fail "the backup has no workout log (or it is empty). Not installing"
 (cd "$DEST" && find app -type f -print0 | sort -z | xargs -0 shasum -a 256 > SHA256SUMS && shasum -a 256 -c -q SHA256SUMS)
 LINES="$(wc -l < "$DEST/app/$LOG_REL" | tr -d ' ')"
