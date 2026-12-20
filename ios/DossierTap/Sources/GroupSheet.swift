@@ -3,8 +3,10 @@ import SwiftUI
 
 /// Group other exercises into this one ("WP weighted pull ups" and "Wide weighted pull ups" as one), or take a
 /// grouped name back out. The log is not rewritten: grouping only tells the app the names are the same exercise.
+/// Henry's rule: the exercise the card was opened from keeps its name (it is the parent); the ones picked here,
+/// any number at once, go into it.
 struct GroupSheet: View {
-    /// The exercise being combined into the selected destination.
+    /// The exercise the others are combined into. Its name is the one kept.
     let name: String
 
     @EnvironmentObject private var model: AppModel
@@ -39,7 +41,7 @@ struct GroupSheet: View {
             header
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.section) {
-                    Text("Choose the exercise name to keep. Both histories will appear on its chart. Your log stays as you wrote it, and you can separate them any time.")
+                    Text("Pick every exercise that is really \(name). Their sessions join this chart under this name. Your log stays as you wrote it, and you can separate them any time.")
                         .font(.subheadline)
                         .fixedSize(horizontal: false, vertical: true)
                     if !members.isEmpty { groupedTile }
@@ -53,12 +55,16 @@ struct GroupSheet: View {
         }
         .safeAreaInset(edge: .bottom) {
             if !picked.isEmpty {
-                Button("Combine into \(picked.first ?? "")", systemImage: "arrow.triangle.merge") {
-                    guard let destination = picked.first else { return }
-                    model.groupExercises(primary: destination, others: [name])
+                Button(picked.count == 1 ? "Combine 1 into \(name)" : "Combine \(picked.count) into \(name)",
+                       systemImage: "arrow.triangle.merge") {
+                    // Every pick, also ones a search has since hidden.
+                    let children = picked.sorted()
+                    guard !children.isEmpty else { return }
+                    model.groupExercises(primary: name, others: children)
                     Haptics.success()
                     dismiss()
                 }
+                .contentTransition(.numericText())
                 .buttonStyle(.primary)
                 .padding(.horizontal, Theme.margin)
                 .padding(.bottom, 8)
@@ -76,7 +82,7 @@ struct GroupSheet: View {
                 .buttonStyle(.glassCapsule)
             Spacer()
             VStack(spacing: 2) {
-                Text("Combine into…").font(.subheadline.weight(.semibold))
+                Text("Combine into").font(.subheadline.weight(.semibold))
                 Text(name).font(.headline).lineLimit(2)
             }
             Spacer()
@@ -142,7 +148,7 @@ struct GroupSheet: View {
                     if i > 0 { Divider().padding(.leading, 18) }
                     let on = picked.contains(ex.name)
                     Button {
-                        picked = on ? [] : [ex.name]
+                        if on { picked.remove(ex.name) } else { picked.insert(ex.name) }
                     } label: {
                         HStack(spacing: 12) {
                             VStack(alignment: .leading, spacing: 2) {

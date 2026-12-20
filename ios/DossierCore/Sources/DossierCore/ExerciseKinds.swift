@@ -170,6 +170,13 @@ public struct ProgressOrganization: Equatable, Codable, Sendable {
         else { pins.insert(key, at: 0) }
     }
 
+    /// Moves a pinned exercise to where `target` is (dragging it over another pin). Unpinned keys do nothing.
+    public mutating func movePin(_ key: String, to target: String) {
+        guard key != target, let from = pins.firstIndex(of: key), let to = pins.firstIndex(of: target) else { return }
+        pins.remove(at: from)
+        pins.insert(key, at: to)
+    }
+
     public mutating func assign(_ groups: Set<String>, to item: ExerciseProgress) {
         let selected = groups.intersection(Self.groups)
         overrides[item.key] = selected.isEmpty || selected == [Self.original(item)] ? nil : selected
