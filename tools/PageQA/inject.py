@@ -31,6 +31,17 @@ edit(d, '        guard transition == nil, !settling, !barChanging, transitionCoo
      '        guard transition == nil, !settling, !barChanging, transitionCoordinator == nil else {\n'
      '            PageProbe.shared.note("drag refused settling=\\(settling) coordinator=\\(transitionCoordinator != nil) bar=\\(barChanging)")\n'
      '            return false\n        }\n        // With no page')
+
+edit(d, '        animator.pauseAnimation()\n        animator.fractionComplete = fraction\n        self.animator = animator\n',
+     '        animator.pauseAnimation()\n        animator.fractionComplete = fraction\n        self.animator = animator\n'
+     '        PageProbe.shared.note("start interactive fraction=\\(fraction) pending=\\(pending != nil)")\n')
+edit(d, '        if commit { context.finishInteractiveTransition() } else { context.cancelInteractiveTransition() }\n',
+     '        PageProbe.shared.note("settle commit=\\(commit) progress=\\(progress) fc=\\(animator.fractionComplete) state=\\(animator.state.rawValue) running=\\(animator.isRunning) toTx=\\(slide?.offsets().map { Int($0.1) } ?? [])")\n'
+     '        if commit { context.finishInteractiveTransition() } else { context.cancelInteractiveTransition() }\n')
+edit(d, '        animator.addCompletion { [weak self] _ in\n            let success = !context.transitionWasCancelled',
+     '        animator.addCompletion { [weak self] position in\n            PageProbe.shared.note("slide completion position=\\(position.rawValue)")\n            let success = !context.transitionWasCancelled')
+edit(d, '    func update(_ progress: CGFloat) {\n', '    func update(_ progress: CGFloat) {\n        PageProbe.shared.note("update \\(progress) animator=\\(animator != nil)")\n')
+edit(d, '            PageGesture.began()\n', '            PageGesture.began()\n            PageProbe.shared.note("began dx=\\(dx)")\n')
 p = Path(d)
 p.write_text(p.read_text() + '''
 final class PageProbe: NSObject {

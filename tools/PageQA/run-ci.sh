@@ -23,7 +23,7 @@ echo "device $type runtime $runtime"
 udid=$(xcrun simctl create "pageqa-$rev" "$type" "$runtime")
 xcrun simctl boot "$udid"
 xcodebuild -scheme DossierTap -destination "platform=iOS Simulator,id=$udid" build-for-testing > build.log 2>&1 || { grep -E "error:" build.log | sort -u | head -50; tail -40 build.log; exit 1; }
-for t in testRest testWorkout; do
+for t in ${TESTS:-testRest testWorkout}; do
   xcodebuild -scheme DossierTap -destination "platform=iOS Simulator,id=$udid" test-without-building \
     -only-testing:PageQA/PageQA/$t 2>&1 | grep -E "QA |error|passed|failed|Executed" | head -40 || true
   data=$(xcrun simctl get_app_container "$udid" com.henrydossantos.dossier.tap data)

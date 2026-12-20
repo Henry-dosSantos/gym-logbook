@@ -32,6 +32,17 @@ final class PageQA: XCTestCase {
         sleep(2)
     }
 
+    /// Only the flicks that slid with no frames: short quick ones and very fast ones.
+    func testFast() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-pageQA", "rest"]
+        app.launch()
+        sleep(4)
+        for _ in 1..<3 { flick(app, left: true, speed: 2600, from: 0.6, to: 0.42); usleep(900_000) }
+        for _ in 1..<3 { flick(app, left: false, speed: 9000); usleep(900_000) }
+        sleep(1)
+    }
+
     func testRest() { run("rest", pages: 4) }
     func testWorkout() { run("training", pages: 5) }
 }
