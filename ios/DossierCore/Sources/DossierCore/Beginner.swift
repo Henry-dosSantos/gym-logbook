@@ -32,7 +32,7 @@ public enum PresetProgram {
 
     public static let pushPullLegs: [(day: String, exercises: [String])] = [
         ("Push", ["Bench press", "Overhead press", "Incline dumbbell press", "Lateral raises", "Tricep pushdowns"]),
-        ("Pull", ["Lat pulldown", "Barbell row", "Seated cable row", "Face pulls", "Barbell curl"]),
+        ("Pull", ["Lat pulldown", "Barbell row", "Seated cable row", "Barbell curl", "Hammer curl"]),
         ("Legs", ["Squat", "Romanian deadlift", "Leg press", "Lying leg curl", "Standing calf raises"])
     ]
 
