@@ -378,6 +378,8 @@ final class AppModel: ObservableObject {
     var onSaved: ((String) -> Void)?
     /// Set by the iCloud Drive mirror: called when the app comes back to the foreground.
     var onWake: (() -> Void)?
+    /// Set by the Apple Health link (HealthSync, app layer): called when Finish is tapped on a workout.
+    var onFinished: ((FinishedWorkout) -> Void)?
 
     init() {
         let store = try? TextStore.applicationSupport()
@@ -1617,10 +1619,13 @@ final class AppModel: ObservableObject {
             leaveWorkout()
             return false
         }
+        // Read before Finish ends the session (the start time belongs to the session underway).
+        let finished = finishedWorkout()
         undoOrigin = nil
         skipRest()
         padAtHome = false
         setPrefs { $0.finished = today.date }
+        if let finished { onFinished?(finished) }
         // iPhone: the Workout tab goes away; Today shows the completed day under the summary.
         if AppRoute.usesWorkoutTab { AppRoute.shared.tab = .today }
         return true
@@ -1862,6 +1867,36 @@ final class AppModel: ObservableObject {
         pickCurrent()
         saveError = nil
         if mirror { onSaved?(new) }
+    }
+
+    /// The log as saved to the file: while a new session is only staged (not started), its edits are not saved yet.
+    var persistedText: String { opening?.text ?? text }
+
+    /// Puts back a daily copy from iCloud. The current log is saved as a snapshot first.
+    func restoreCloudCopy(_ copy: String) throws {
+        guard !copy.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
+        try replaceLog(copy, reason: "restore")
+    }
+
+    /// The workout being finished, for Apple Health: its start (Start tapped) and end, the day name, and whether
+    /// it was cardio only. Nil when the start time is not known (a session started before it was saved).
+    private func finishedWorkout() -> FinishedWorkout? {
+        guard today.started, let start = sessionStartedAt else { return nil }
+        let finish = now
+        // Finish tapped long after the last set (forgot to tap it at the gym): end at the last set plus a few minutes.
+        var end = finish
+        if prefs.activityDate == sessionID, let last = prefs.lastActivity.values.max() {
+            let lastSet = Date(timeIntervalSince1970: last)
+            if finish.timeIntervalSince(lastSet) > 30 * 60 { end = lastSet.addingTimeInterval(5 * 60) }
+        }
+        guard end > start else { return nil }
+        let cardio = todayCardio
+        let cardioOnly = today.exercises.isEmpty && !cardio.isEmpty
+        let year = Calendar.current.component(.year, from: start)
+        return FinishedWorkout(id: "\(year)-\(sessionID)", start: start, end: end, day: today.day,
+                               setCount: today.setCount,
+                               cardio: cardioOnly ? cardio.first?.activity : nil,
+                               outdoor: cardio.first?.place == .outdoor && cardioOnly)
     }
 
     func adoptFromCloud(_ cloudText: String) -> Bool {

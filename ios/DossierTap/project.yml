@@ -45,6 +45,12 @@ targets:
         # default appearance, so a phone in Light Mode does not flash white before the app draws.
         UILaunchScreen:
           UIColorName: LaunchBackground
+        # The backup folder shows in Files as iCloud Drive > Dossier (once iCloud is on; see the entitlements).
+        NSUbiquitousContainers:
+          iCloud.com.henrydossantos.dossier.tap:
+            NSUbiquitousContainerIsDocumentScopePublic: true
+            NSUbiquitousContainerName: Dossier
+            NSUbiquitousContainerSupportedFolderLevels: Any
         # Long press on the Home Screen icon.
         UIApplicationShortcutItems:
           - UIApplicationShortcutItemType: start
@@ -58,10 +64,20 @@ targets:
             UIApplicationShortcutItemIconSymbolName: chart.line.uptrend.xyaxis
     # The App Group the widgets read the app's snapshot from (WidgetSnapshot). Works with the free Personal Team;
     # if signing ever refuses it, delete this block and the one on DossierTapLive: only the widgets go blank.
+    # HealthKit (HealthSync: finished workouts are written to Apple Health) also works with the free Personal Team.
     entitlements:
       path: DossierTap.entitlements
       properties:
         com.apple.security.application-groups: [group.com.henrydossantos.dossier.tap]
+        com.apple.developer.healthkit: true
+        com.apple.developer.healthkit.access: []
+        # iCloud backup (CloudSync). Apple gives iCloud to paid developer teams only: the free Personal Team refuses
+        # to sign an app that asks for it, so these stay commented out until the paid team is set as
+        # DEVELOPMENT_TEAM above. Then uncomment the three lines and run xcodegen generate; Xcode creates the
+        # container on the first build. Until then Settings > Backups says iCloud is not in this build.
+        # com.apple.developer.icloud-services: [CloudDocuments]
+        # com.apple.developer.icloud-container-identifiers: [iCloud.com.henrydossantos.dossier.tap]
+        # com.apple.developer.ubiquity-container-identifiers: [iCloud.com.henrydossantos.dossier.tap]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.henrydossantos.dossier.tap # placeholder; differs from ios/Dossier so both install side by side
@@ -75,6 +91,7 @@ targets:
         INFOPLIST_KEY_UIFileSharingEnabled: YES # the log and its snapshots show in the Files app
         INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace: YES
         INFOPLIST_KEY_NSSupportsLiveActivities: YES # lock screen logging (Live Activity)
+        INFOPLIST_KEY_NSHealthUpdateUsageDescription: "Dossier saves each workout you finish to Health, with its start and end time."
         GENERATE_INFOPLIST_FILE: YES
   DossierTapLive:
     type: app-extension

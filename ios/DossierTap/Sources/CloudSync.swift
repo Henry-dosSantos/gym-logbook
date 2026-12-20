@@ -2,29 +2,52 @@ import DossierCore
 import DossierStore
 import Foundation
 
-/// Mirrors the log into the app's iCloud Drive container, so it survives a lost phone and follows the user to a
-/// new one. The local file in Documents stays the source of truth; this only copies it up after each save and, when
-/// the app comes to the foreground, takes the iCloud copy if another device wrote it more recently (the local log
-/// is kept as a snapshot first, so nothing is lost either way).
+/// Automatic iCloud backup of the log. The local file in Documents is the log and always wins: this only copies it
+/// up, never writes over it, with one exception (a phone with an empty log, such as a new phone, gets the iCloud
+/// copy back on first launch).
 ///
-/// Needs the iCloud capability (iCloud Documents, with a container) on the app target, which is set in Xcode under
-/// the developer team. Without it `url(forUbiquityContainerIdentifier:)` returns nil and this stays off: the app
-/// then relies on the Files folder and the device's own iCloud backup.
+/// In the app's iCloud Drive folder (iCloud Drive > Dossier in the Files app):
+/// - "Dossier log.txt": the latest log, written after each save.
+/// - "Backups/Dossier log 2026-12-19.txt": one copy per day, the log as it stood at that day's last save. The newest
+///   `keepDays` are kept.
+///
+/// Needs the iCloud capability (iCloud Documents with a container), which Apple only gives a paid developer team:
+/// see the commented lines under the app's entitlements in project.yml. Without it
+/// `url(forUbiquityContainerIdentifier:)` returns nil, the status says so, and nothing else changes.
 @MainActor
 final class CloudSync: ObservableObject {
     static let shared = CloudSync()
 
     enum Status: Equatable {
-        case starting, on, unavailable
+        case starting
+        case on
+        /// The phone is not signed in to iCloud, or iCloud Drive is off for the app.
+        case signedOut
+        /// This build has no iCloud capability (free Personal Team signing).
+        case notInBuild
+    }
+
+    /// One day's copy in iCloud.
+    struct DailyCopy: Identifiable, Equatable, Sendable {
+        let url: URL
+        let date: Date
+        var id: URL { url }
     }
 
     @Published private(set) var status: Status = .starting
+    /// When the last backup reached the iCloud folder on this phone (iCloud uploads it from there).
+    @Published private(set) var lastBackup: Date?
+
+    nonisolated static let keepDays = 60
 
     private var folder: URL?
     private var attached = false
     private var lastPushed: String?
+    /// The other phone's log last kept as a snapshot, so a failing upload cannot fill Earlier versions with copies.
+    private var lastKeptOther: String?
 
     private var fileURL: URL? { folder?.appendingPathComponent(logFileName).appendingPathExtension("txt") }
+    private var dailyFolder: URL? { folder?.appendingPathComponent("Backups", isDirectory: true) }
 
     /// Called from the root views' `.task`; safe to call more than once.
     func attach(_ model: AppModel) async {
@@ -35,43 +58,49 @@ final class CloudSync: ObservableObject {
             FileManager.default.url(forUbiquityContainerIdentifier: nil)
         }.value
         guard let container else {
-            status = .unavailable
+            status = FileManager.default.ubiquityIdentityToken == nil ? .signedOut : .notInBuild
             return
         }
         let docs = container.appendingPathComponent("Documents", isDirectory: true)
-        try? FileManager.default.createDirectory(at: docs, withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(at: docs.appendingPathComponent("Backups", isDirectory: true),
+                                                 withIntermediateDirectories: true)
         folder = docs
         status = .on
         model.onSaved = { [weak self] text in self?.push(text) }
         model.onWake = { [weak self, weak model] in
             guard let self, let model else { return }
-            Task { await self.pull(into: model) }
+            Task { await self.check(model) }
         }
-        await pull(into: model)
+        await check(model)
     }
 
-    /// Writes the log to iCloud after a local save (skipped when nothing changed since the last push).
+    /// Backs the log up after a local save: the latest copy and today's copy. An empty log is never backed up, so
+    /// it can never replace a real backup.
     func push(_ text: String) {
-        guard let url = fileURL, text != lastPushed else { return }
+        guard let url = fileURL, let daily = dailyFolder, !text.isEmpty, text != lastPushed else { return }
         lastPushed = text
+        let dayURL = daily.appendingPathComponent("\(logFileName) \(Self.day.string(from: Date()))")
+            .appendingPathExtension("txt")
         Task.detached(priority: .utility) {
-            var error: NSError?
-            NSFileCoordinator(filePresenter: nil).coordinate(writingItemAt: url, options: .forReplacing,
-                                                             error: &error) { target in
-                try? Data(text.utf8).write(to: target, options: .atomic)
+            let wrote = Self.write(text, to: url) && Self.write(text, to: dayURL)
+            Self.prune(daily)
+            await MainActor.run {
+                if wrote { CloudSync.shared.lastBackup = Date() } else { CloudSync.shared.lastPushed = nil }
             }
         }
     }
 
-    /// Compares the iCloud copy with the local log and keeps the newer one. Conflicting versions iCloud could not
-    /// merge are each saved as a snapshot, then marked resolved.
-    func pull(into model: AppModel) async {
+    /// On launch and each return to the foreground. Never replaces a log that has workouts in it:
+    /// - the local log is empty and iCloud has one (a new phone): iCloud's is put back, after a snapshot;
+    /// - iCloud has a different, newer log (another phone wrote it): it is kept as a snapshot in Earlier versions,
+    ///   then this phone's log is backed up as usual;
+    /// - copies iCloud could not merge are each kept as a snapshot.
+    func check(_ model: AppModel) async {
         // While the local log has not loaded, its text is not the log: neither copy may replace the other.
         guard let url = fileURL, model.logProblem == nil else { return }
         let localURL = model.logURL
         let result = await Task.detached(priority: .utility) { () -> (text: String?, cloudDate: Date?, localDate: Date?, conflicts: [String]) in
             let fm = FileManager.default
-            // Make sure a copy written by another device is (being) downloaded.
             try? fm.startDownloadingUbiquitousItem(at: url)
             var conflicts: [String] = []
             for version in NSFileVersion.unresolvedConflictVersionsOfItem(at: url) ?? [] {
@@ -81,11 +110,7 @@ final class CloudSync: ObservableObject {
                 version.isResolved = true
             }
             try? NSFileVersion.removeOtherVersionsOfItem(at: url)
-            var text: String?
-            var error: NSError?
-            NSFileCoordinator(filePresenter: nil).coordinate(readingItemAt: url, options: [], error: &error) { source in
-                if let data = try? Data(contentsOf: source) { text = String(decoding: data, as: UTF8.self) }
-            }
+            let text = Self.read(url)
             func modified(_ u: URL?) -> Date? {
                 guard let u else { return nil }
                 return (try? fm.attributesOfItem(atPath: u.path))?[.modificationDate] as? Date
@@ -94,28 +119,105 @@ final class CloudSync: ObservableObject {
         }.value
 
         guard model.logProblem == nil else { return }
-        for conflict in result.conflicts where conflict != model.text {
+        // What is in the file: a session only staged on Home is not saved yet, so it is not backed up either.
+        let local = model.persistedText
+        for conflict in result.conflicts where !conflict.isEmpty && conflict != local {
             _ = try? model.backups?.snapshotBefore("icloud conflict", conflict, Date())
         }
-        guard let cloudText = result.text else {
-            // Nothing in iCloud yet: this device seeds it.
-            push(model.text)
+        guard let cloudText = result.text, !cloudText.isEmpty else {
+            // Nothing in iCloud yet: this phone seeds it.
+            push(local)
             return
         }
-        // An empty iCloud file never replaces a real log.
-        if cloudText.isEmpty {
-            push(model.text)
-            return
-        }
-        if cloudText == model.text {
+        if cloudText == local {
             lastPushed = cloudText
             return
         }
-        let cloudIsNewer = (result.cloudDate ?? .distantPast) > (result.localDate ?? .distantPast)
-        if cloudIsNewer || model.text.isEmpty {
+        if local.isEmpty {
+            // A new phone (or a fresh install): bring the log back.
             if model.adoptFromCloud(cloudText) { lastPushed = cloudText }
-        } else {
-            push(model.text)
+            return
+        }
+        let cloudIsNewer = (result.cloudDate ?? .distantPast) > (result.localDate ?? .distantPast)
+        if cloudIsNewer, cloudText != lastKeptOther {
+            // Another phone wrote it. Keep it where Earlier versions can put it back; this phone's log stays.
+            if (try? model.backups?.snapshotBefore("icloud other phone", cloudText, Date())) != nil {
+                lastKeptOther = cloudText
+            }
+        }
+        push(local)
+    }
+
+    /// The daily copies in iCloud, newest first, including ones not yet downloaded to this phone.
+    func dailyCopies() async -> [DailyCopy] {
+        guard let daily = dailyFolder else { return [] }
+        return await Task.detached(priority: .userInitiated) { Self.list(daily) }.value
+    }
+
+    /// A daily copy's text, downloaded first if it is only in iCloud. Nil when it could not be read.
+    func read(_ copy: DailyCopy) async -> String? {
+        await Task.detached(priority: .userInitiated) {
+            try? FileManager.default.startDownloadingUbiquitousItem(at: copy.url)
+            return Self.read(copy.url)
+        }.value
+    }
+
+    // MARK: Files (off the main thread)
+
+    private nonisolated static let day: DateFormatter = {
+        let f = DateFormatter()
+        f.calendar = Calendar(identifier: .gregorian)
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd"
+        return f
+    }()
+
+    private nonisolated static func write(_ text: String, to url: URL) -> Bool {
+        var ok = false
+        var error: NSError?
+        NSFileCoordinator(filePresenter: nil).coordinate(writingItemAt: url, options: .forReplacing,
+                                                         error: &error) { target in
+            ok = (try? Data(text.utf8).write(to: target, options: .atomic)) != nil
+        }
+        return ok && error == nil
+    }
+
+    /// A coordinated read waits for iCloud to download the file.
+    private nonisolated static func read(_ url: URL) -> String? {
+        var text: String?
+        var error: NSError?
+        NSFileCoordinator(filePresenter: nil).coordinate(readingItemAt: url, options: [], error: &error) { source in
+            if let data = try? Data(contentsOf: source) { text = String(decoding: data, as: UTF8.self) }
+        }
+        return text
+    }
+
+    /// Daily copies by name. A copy not yet downloaded shows as ".Dossier log 2026-12-19.txt.icloud".
+    private nonisolated static func list(_ folder: URL) -> [DailyCopy] {
+        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+        let prefix = logFileName + " "
+        var out: [URL: DailyCopy] = [:]
+        for file in files {
+            var name = file.lastPathComponent
+            if name.hasPrefix("."), name.hasSuffix(".icloud") {
+                name = String(name.dropFirst().dropLast(".icloud".count))
+            }
+            guard name.hasPrefix(prefix), name.hasSuffix(".txt") else { continue }
+            let stamp = String(name.dropFirst(prefix.count).dropLast(".txt".count))
+            guard let date = day.date(from: stamp) else { continue }
+            let real = folder.appendingPathComponent(name)
+            out[real] = DailyCopy(url: real, date: date)
+        }
+        return out.values.sorted { $0.date > $1.date }
+    }
+
+    private nonisolated static func prune(_ folder: URL) {
+        for old in list(folder).dropFirst(keepDays) {
+            var error: NSError?
+            NSFileCoordinator(filePresenter: nil).coordinate(writingItemAt: old.url, options: .forDeleting,
+                                                             error: &error) { target in
+                try? FileManager.default.removeItem(at: target)
+            }
         }
     }
 }

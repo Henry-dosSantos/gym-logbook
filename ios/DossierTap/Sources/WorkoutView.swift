@@ -75,8 +75,11 @@ struct WorkoutView: View {
 
     var body: some View {
         content
-            // Start the iCloud Drive mirror (once; it does nothing without the iCloud capability).
-            .task { await CloudSync.shared.attach(model) }
+            // Start the iCloud backup (once; it does nothing without the iCloud capability) and the Health link.
+            .task {
+                HealthSync.shared.attach(model)
+                await CloudSync.shared.attach(model)
+            }
             .animation(reduceMotion ? nil : Theme.snappy, value: model.warmupMode)
             .animation(reduceMotion ? nil : Theme.snappy, value: model.warmupEditing)
     }
