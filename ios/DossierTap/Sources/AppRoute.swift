@@ -64,7 +64,7 @@ enum AppTab: String, Hashable {
     func startWorkout() {
         tab = .today
         let model = AppModel.shared
-        guard model.prefs.onboarded else { return }
+        guard model.prefs.setupDone else { return }
         if model.today.started {
             if !model.workoutFinished { withAnimation(Theme.spring) { model.atHome = false } }
         } else if let day = model.selectedChoice {
