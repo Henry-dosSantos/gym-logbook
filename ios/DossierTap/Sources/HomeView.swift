@@ -57,10 +57,13 @@ struct HomeView: View {
         GeometryReader { geo in
             let height = geo.size.height
             let tight = height < 640
-            if model.workoutFinished && screen.columns {
+            let pad = padLayout(width: geo.size.width)
+            if model.workoutFinished && screen.columns && pad != .column {
                 let _ = remembered.plan = nil
-                completedColumns
-                    .transition(.opacity)
+                Group {
+                    if let pad { completedPad(pad) } else { completedColumns }
+                }
+                .transition(.opacity)
             } else if model.workoutFinished {
                 // A new workout started from here must not bring back this morning's Start screen.
                 let _ = remembered.plan = nil
@@ -77,12 +80,16 @@ struct HomeView: View {
                 .transition(.opacity)
             } else if showsActiveWorkout {
                 Group {
-                    if screen.columns { activeColumns } else { activeWorkout(tight: tight) }
+                    if let pad, pad != .column { activePad(pad) }
+                    else if screen.columns && pad == nil { activeColumns }
+                    else { activeWorkout(tight: tight) }
                 }
                 .transition(.opacity)
             } else {
                 Group {
-                    if screen.columns { preparationColumns } else { preparation(tight: tight) }
+                    if let pad, pad != .column { preparationPad(pad) }
+                    else if screen.columns && pad == nil { preparationColumns }
+                    else { preparation(tight: tight) }
                 }
                 .transition(.opacity)
             }
@@ -951,6 +958,113 @@ struct HomeView: View {
             completedActions.padding(.top, 14)
         } right: {
             finishedCard(byRow: byRow, shown: total, total: total, roomy: !byRow)
+        }
+        .animation(Theme.spring, value: model.prefs.finishedLayout)
+    }
+
+    // MARK: iPad (regular width and height)
+
+    /// How Today is laid out on an iPad or a foldable's open screen.
+    private enum PadLayout: String {
+        /// Two columns, both starting at the top: the name and the list on the left, the week and the actions on
+        /// the right.
+        case top = "A"
+        /// One column in the middle, as on the phone.
+        case column = "B"
+        /// Two columns; the week at the top right and the actions at the bottom right, by the thumb.
+        case thumb = "C"
+    }
+
+    /// The iPad layout for this window, or nil on a turned iPhone (short), which keeps its own two columns. A narrow
+    /// split or the largest text sizes get the single column.
+    private func padLayout(width: CGFloat) -> PadLayout? {
+        guard screen.wide && !screen.short else { return nil }
+        if width < 700 || typeSize.isAccessibilitySize { return .column }
+        // Temporary, for the layout previews: `-padHome B` at launch.
+        return UserDefaults.standard.string(forKey: "padHome").flatMap { PadLayout(rawValue: $0) } ?? .top
+    }
+
+    private func padPage<Head: View, Main: View, Week: View, Actions: View>(
+        _ layout: PadLayout, @ViewBuilder head: () -> Head, @ViewBuilder main: () -> Main,
+        @ViewBuilder week: () -> Week, @ViewBuilder actions: () -> Actions
+    ) -> some View {
+        HStack(alignment: .top, spacing: 32) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    head()
+                    main().padding(.top, 20)
+                }
+                .padding(.top, 8)
+                .padding(.bottom, 16)
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .scrollIndicators(.hidden)
+            .returnToTop(on: .today)
+            .onScrollPhaseChange { _, phase in if phase.isScrolling { closeControls() } }
+            .frame(maxWidth: .infinity)
+            // The name's list drops over the right column too.
+            .zIndex(1)
+            VStack(spacing: 16) {
+                week()
+                if layout == .thumb { Spacer(minLength: 16) }
+                actions()
+            }
+            .padding(.top, 20)
+            .padding(.bottom, 16)
+            .frame(maxWidth: 400, maxHeight: layout == .thumb ? .infinity : nil, alignment: .top)
+        }
+        .frame(maxWidth: 1040)
+        .padding(.horizontal, screen.margin)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+
+    private func preparationPad(_ layout: PadLayout) -> some View {
+        let (resting, choice, plan, week) = preparationState()
+        return padPage(layout) {
+            header(resting ? nil : choice, tight: false, resting: resting)
+            trainingNote
+        } main: {
+            planCard(plan, upcoming: resting, tight: false)
+        } week: {
+            weekStrip(week, tight: false, today: resting ? restDayName : choice?.name)
+        } actions: {
+            preparationActions(plan, resting: resting, choice: choice)
+        }
+    }
+
+    private func activePad(_ layout: PadLayout) -> some View {
+        padPage(layout) {
+            activeHeader(tight: false)
+            scoreTiles().padding(.top, 20)
+        } main: {
+            stillToDo(remainingSteps)
+        } week: {
+            weekStrip(model.weekStrip(), tight: false, today: model.today.day)
+        } actions: {
+            backToWorkout(tight: false)
+        }
+    }
+
+    private func completedPad(_ layout: PadLayout) -> some View {
+        let byRow = model.prefs.finishedLayout == FinishedLayout.rows
+        let total = byRow ? recapLineCount : model.loggedSteps.count
+        return padPage(layout) {
+            Button { openCompleted() } label: {
+                workoutName(model.today.day ?? "Workout", tight: false)
+            }
+            .buttonStyle(.press)
+            .accessibilityHint("Show this workout in History")
+            trainingNote
+            if let date = previousSessionDate {
+                Text("Last night · \(date)").font(.subheadline.weight(.semibold))
+            }
+        } main: {
+            finishedCard(byRow: byRow, shown: total, total: total, roomy: !byRow)
+        } week: {
+            weekStrip(model.weekStrip(), tight: false, today: nil)
+        } actions: {
+            completedActions
         }
         .animation(Theme.spring, value: model.prefs.finishedLayout)
     }
