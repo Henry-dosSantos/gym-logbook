@@ -601,8 +601,8 @@ struct WorkoutView: View {
             .accessibilityHint("Opens the timer")
         } else {
             let date = model.todayDate.date()
-            Text(barCompact ? ordinalDay(model.todayDate.day)
-                            : Text(date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())))
+            (barCompact ? ordinalDay(model.todayDate.day)
+                        : Text(date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())))
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(Theme.text)
                 .contentTransition(.interpolate)
