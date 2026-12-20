@@ -339,7 +339,7 @@ private struct TutorialMockView: View {
             .frame(maxWidth: .infinity)
             pillRow("Dec 12", ["190 × 6", "185 × 6", "185 × 5"])
                 .padding(8)
-                .overlay { RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.accent, lineWidth: 2) }
+                .overlay { RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous).strokeBorder(Theme.accent, lineWidth: 2) }
         case .chartZoom:
             chartHeader("Oct 1 – Dec 12", ring: false, zoomOut: true)
             ZStack {
@@ -540,7 +540,7 @@ private struct TutorialMockView: View {
     }
 
     private func fakeButton(_ title: String, primary: Bool, ring: Bool, tint: Color = Theme.text) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous)
         return Text(title)
             .font(.subheadline.bold())
             .fontDesign(.rounded)

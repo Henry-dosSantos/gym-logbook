@@ -101,20 +101,26 @@ struct ImportFlow: View {
         .fileImporter(isPresented: $choosing, allowedContentTypes: Self.fileTypes, allowsMultipleSelection: false) { result in
             if case let .success(urls) = result, let url = urls.first { load(url) }
         }
-        .alert("Import paused", isPresented: $importFailed) {
-            Button("Try again") { commit() }
-            Button("Keep current log", role: .cancel) {}
-        } message: {
-            Text("Couldn’t back up or save the log. Your current workouts are unchanged.")
-        }
-        .cardCover(isPresented: $confirming) {
-            ConfirmCard(title: mergeOnImport ? "Add these sessions?" : "Replace your log?",
-                        message: mergeOnImport
-                            ? "Sessions already in your log stay as they are. A backup is saved first."
-                            : "Your current log is saved as a backup first.",
-                        confirmTitle: mergeOnImport ? "Import" : "Replace log",
-                        confirm: { commit() },
-                        cancel: { confirming = false })
+        // One card for the question and for a failed import: a second cover can't open while the first is still
+        // sliding away, so a failure turns the same card into "Import paused".
+        .cardCover(isPresented: Binding(get: { confirming || importFailed },
+                                        set: { if !$0 { confirming = false; importFailed = false } })) {
+            if importFailed {
+                ConfirmCard(title: "Import paused",
+                            message: "Couldn’t back up or save the log. Your current workouts are unchanged.",
+                            confirmTitle: "Try again",
+                            cancelTitle: "Keep current log",
+                            confirm: { commit() },
+                            cancel: { importFailed = false })
+            } else {
+                ConfirmCard(title: mergeOnImport ? "Add these sessions?" : "Replace your log?",
+                            message: mergeOnImport
+                                ? "Sessions already in your log stay as they are. A backup is saved first."
+                                : "Your current log is saved as a backup first.",
+                            confirmTitle: mergeOnImport ? "Import" : "Replace log",
+                            confirm: { commit() },
+                            cancel: { confirming = false })
+            }
         }
     }
 
@@ -525,6 +531,7 @@ struct ImportFlow: View {
             return
         }
         confirming = false
+        importFailed = false
         onImported()
     }
 

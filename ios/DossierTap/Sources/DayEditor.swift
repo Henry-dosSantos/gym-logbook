@@ -131,9 +131,12 @@ struct DayEditor: View {
         }
     }
 
+    /// The exercise's options card (`menu` set) or its rep range card. Different ids, so going from the options to
+    /// the rep range swaps the card in place.
     private struct RangeEdit: Identifiable {
         let name: String
-        var id: String { name }
+        var menu: UUID? = nil
+        var id: String { (menu == nil ? "range-" : "menu-") + name }
     }
 
     private struct EditorSet: Identifiable {
@@ -270,15 +273,18 @@ struct DayEditor: View {
                 .environmentObject(model)
             }
             .sensoryFeedback(.selection, trigger: exercises.count)
-            .sheet(item: $rangeEdit) { edit in
-                RepRangeSheet(name: edit.name, range: range(for: edit.name)) { range in
-                    if planning {
-                        repRanges[model.key(edit.name)] = range
-                    } else {
-                        model.setRepRange(edit.name, range)
+            .cardCover(item: $rangeEdit) { edit in
+                if let row = edit.menu {
+                    exerciseOptions(row, name: edit.name)
+                } else {
+                    RepRangeSheet(name: edit.name, range: range(for: edit.name)) { range in
+                        if planning {
+                            repRanges[model.key(edit.name)] = range
+                        } else {
+                            model.setRepRange(edit.name, range)
+                        }
                     }
                 }
-                .outsideCard()
             }
             .cardCover(isPresented: $removing) {
                 ConfirmCard(title: removeFailed ? "Couldn’t remove this plan" : "Remove this plan?",
@@ -862,31 +868,47 @@ struct DayEditor: View {
         mutate(&exercises[i].sets[field.index])
     }
 
+    /// An exercise's options (what the system menu held): rep range, move up or down, remove.
+    private func exerciseOptions(_ row: UUID, name: String) -> some View {
+        let i = exercises.firstIndex { $0.id == row }
+        let range = model.repRange(name)
+        var options = [OptionsCard.Option(title: "Rep range \(range.lowerBound)\u{2013}\(range.upperBound)",
+                                          systemImage: "arrow.up.and.down") {
+            rangeEdit = RangeEdit(name: name)
+        }]
+        if let i, i > 0 {
+            options.append(.init(title: "Move up", systemImage: "arrow.up") {
+                rangeEdit = nil
+                move(i, by: -1)
+            })
+        }
+        if let i, i < exercises.count - 1 {
+            options.append(.init(title: "Move down", systemImage: "arrow.down") {
+                rangeEdit = nil
+                move(i, by: 1)
+            })
+        }
+        options.append(.init(title: "Remove", systemImage: "trash", destructive: true) {
+            rangeEdit = nil
+            remove(row)
+        })
+        return OptionsCard(title: properName(name), options: options, cancel: { rangeEdit = nil })
+    }
+
     private func exerciseCard(_ i: Int, _ ex: DraftExercise) -> some View {
         VStack(alignment: .leading, spacing: Theme.group) {
             HStack(alignment: .firstTextBaseline) {
                 Text(properName(ex.name)).font(.headline)
                 Spacer(minLength: 8)
-                Menu {
-                    let range = model.repRange(ex.name)
-                    Button("Rep range \(range.lowerBound)\u{2013}\(range.upperBound)", systemImage: "arrow.up.and.down") {
-                        rangeEdit = RangeEdit(name: ex.name)
-                    }
-                    if i > 0 {
-                        Button("Move up", systemImage: "arrow.up") { move(i, by: -1) }
-                    }
-                    if i < exercises.count - 1 {
-                        Button("Move down", systemImage: "arrow.down") { move(i, by: 1) }
-                    }
-                    Button("Remove", systemImage: "trash", role: .destructive) {
-                        remove(ex.id)
-                    }
+                Button {
+                    rangeEdit = RangeEdit(name: ex.name, menu: ex.id)
                 } label: {
                     Image(systemName: "ellipsis")
                         .font(.body.weight(.semibold))
                         .frame(width: Theme.tap, height: Theme.tap)
                         .contentShape(Rectangle())
                 }
+                .buttonStyle(.press)
                 .accessibilityLabel("Options for \(properName(ex.name))")
             }
             if let hint = model.progressionHint(ex.name) {
@@ -1055,8 +1077,8 @@ private struct PlanNumberField: View {
         .font(.body.weight(.semibold)).monospacedDigit()
         .multilineTextAlignment(.center)
         .frame(maxWidth: .infinity, minHeight: Theme.tap)
-        .background(Color(uiColor: .tertiarySystemBackground), in: RoundedRectangle(cornerRadius: 11))
-        .overlay { if active { RoundedRectangle(cornerRadius: 11).stroke(Theme.text, lineWidth: 1.5) } }
+        .background(Color(uiColor: .tertiarySystemBackground), in: RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous))
+        .overlay { if active { RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous).stroke(Theme.text, lineWidth: 1.5) } }
         .onChange(of: active) { _, editing in
             buffer = nil
             selection = editing ? TextSelection(range: value.startIndex..<value.endIndex) : nil
@@ -1081,30 +1103,28 @@ private struct RepRangeSheet: View {
         _high = State(initialValue: range.upperBound)
     }
 
+    /// The app's own short card with its big − / + rows (was a system sheet with stock steppers).
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: Theme.group) {
-                    Text("Reach the top of this range to increase the suggested weight.")
-                    Stepper("From \(low) reps", value: $low, in: 1...30)
-                        .onChange(of: low) { _, n in high = max(n, high) }
-                    Stepper("To \(high) reps", value: $high, in: 1...40)
-                        .onChange(of: high) { _, n in low = min(n, low) }
-                }.padding(20)
+        SheetCard(title: properName(name), onCancel: { dismiss() }, onConfirm: {
+            guard !saved else { return }
+            saved = true
+            onSave(low...max(low, high))
+            dismiss()
+        }) {
+            VStack(alignment: .leading, spacing: Theme.group) {
+                Text("Reach the top of this range to increase the suggested weight.")
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.mid)
+                    .fixedSize(horizontal: false, vertical: true)
+                StepperRow(title: "From", value: "\(low) reps", canDecrease: low > 1, canIncrease: low < 30,
+                           decrease: { low -= 1 },
+                           increase: { low += 1; high = max(low, high) })
+                StepperRow(title: "To", value: "\(high) reps", canDecrease: high > 1, canIncrease: high < 40,
+                           decrease: { high -= 1; low = min(low, high) },
+                           increase: { high += 1 })
             }
-            .background(Theme.background)
-            .safeAreaInset(edge: .bottom) {
-                Button("Done") {
-                    guard !saved else { return }
-                    saved = true
-                    onSave(low...max(low, high))
-                    dismiss()
-                }.buttonStyle(.primary).padding(20)
-            }
-            .pageTitle(properName(name))
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+            .animation(Theme.snappy, value: low)
+            .animation(Theme.snappy, value: high)
         }
-        .presentationBackground(Theme.background)
-        .presentationDetents([.medium, .large])
     }
 }
