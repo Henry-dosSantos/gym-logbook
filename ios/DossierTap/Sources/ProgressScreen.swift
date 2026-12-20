@@ -1664,54 +1664,8 @@ private struct TrendExplorer: View {
                     .frame(height: height - 28)
                     .overlay {
                         GeometryReader { geo in
-                            let fraction: (CGFloat) -> Double = { x in
-                                Double(max(0, min(1, (x - 10) / max(1, geo.size.width - 20))))
-                            }
-                            Color.clear.contentShape(Rectangle())
-                                .gesture(DragGesture(minimumDistance: 0)
-                                    .updating($inspection) { value, state, _ in
-                                        state = pinched ? nil : fraction(value.location.x)
-                                    }
-                                    .onChanged { value in
-                                        guard !pinched else { return }
-                                        // Slide, then keep the finger still for a moment: zoom in around it.
-                                        holdStill(at: value.location, fraction: fraction(value.location.x),
-                                                  window: start...end, bounds: periodStart...periodEnd)
-                                    }
-                                    .onEnded { value in
-                                        endHold()
-                                        if pinched { pinched = false; return }
-                                        // Lifting the finger leaves the point it was on. The latest one is today's
-                                        // reading anyway, so nothing stays pinned there.
-                                        let point = nearest(fraction(value.location.x))
-                                        pinned = point?.date == series.last?.date ? nil : point?.date
-                                    })
-                                // Pinch out to zoom in, pinch in to zoom back out; the chart follows the fingers.
-                                .simultaneousGesture(MagnifyGesture(minimumScaleDelta: 0.01)
-                                    .onChanged { value in
-                                        beginTwoFinger(at: fraction(value.startLocation.x), window: start...end)
-                                        magnifying = true
-                                        pinchScale = value.magnification
-                                        twoFinger(bounds: periodStart...periodEnd)
-                                    }
-                                    .onEnded { _ in
-                                        magnifying = false
-                                        endTwoFinger(bounds: periodStart...periodEnd)
-                                    })
-                                // Two fingers sliding sideways move the stretch shown through the period (while
-                                // zoomed in); one finger stays the dot.
-                                .simultaneousGesture(TwoFingerPan(changed: { x, dx in
-                                    // Where the fingers started: where they are now, less how far they have come.
-                                    beginTwoFinger(at: fraction(x - dx), window: start...end)
-                                    panning = true
-                                    panShift = Double(dx) / max(1, Double(geo.size.width) - 20)
-                                    twoFinger(bounds: periodStart...periodEnd)
-                                }, ended: {
-                                    // Fewer than two fingers left, so the pinch is over too.
-                                    panning = false
-                                    magnifying = false
-                                    endTwoFinger(bounds: periodStart...periodEnd)
-                                }))
+                            chartGestures(width: geo.size.width, window: start...end, bounds: periodStart...periodEnd,
+                                          nearest: nearest)
                         }
                     }
                     .reservesHorizontalDrag()
@@ -1799,6 +1753,60 @@ private struct TrendExplorer: View {
         zoomTrail.append(zoom)
         withAnimation(reduceMotion ? nil : .smooth(duration: 0.5)) { zoom = ZoomWindow(start: start, end: end) }
         zoomTick += 1
+    }
+
+    /// The chart's touch layer: one finger is the dot (hold still to zoom), two fingers pinch and slide. Split out of
+    /// the body so it type-checks in reasonable time.
+    private func chartGestures(width: CGFloat, window: ClosedRange<Date>, bounds: ClosedRange<Date>,
+                               nearest: @escaping (Double) -> ProgressPoint?) -> some View {
+        let inner = max(1, Double(width) - 20)
+        let fraction: (CGFloat) -> Double = { x in max(0, min(1, (Double(x) - 10) / inner)) }
+        let drag = DragGesture(minimumDistance: 0)
+            .updating($inspection) { value, state, _ in
+                state = pinched ? nil : fraction(value.location.x)
+            }
+            .onChanged { value in
+                guard !pinched else { return }
+                // Slide, then keep the finger still for a moment: zoom in around it.
+                holdStill(at: value.location, fraction: fraction(value.location.x), window: window, bounds: bounds)
+            }
+            .onEnded { value in
+                endHold()
+                if pinched { pinched = false; return }
+                // Lifting the finger leaves the point it was on. The latest one is today's reading anyway, so
+                // nothing stays pinned there.
+                let point = nearest(fraction(value.location.x))
+                pinned = point?.date == series.last?.date ? nil : point?.date
+            }
+        // Pinch out to zoom in, pinch in to zoom back out; the chart follows the fingers.
+        let magnify = MagnifyGesture(minimumScaleDelta: 0.01)
+            .onChanged { value in
+                beginTwoFinger(at: fraction(value.startLocation.x), window: window)
+                magnifying = true
+                pinchScale = value.magnification
+                twoFinger(bounds: bounds)
+            }
+            .onEnded { _ in
+                magnifying = false
+                endTwoFinger(bounds: bounds)
+            }
+        // Two fingers sliding sideways move the stretch shown through the period (while zoomed in).
+        let pan = TwoFingerPan(changed: { x, dx in
+            // Where the fingers started: where they are now, less how far they have come.
+            beginTwoFinger(at: fraction(x - dx), window: window)
+            panning = true
+            panShift = Double(dx) / inner
+            twoFinger(bounds: bounds)
+        }, ended: {
+            // Fewer than two fingers left, so the pinch is over too.
+            panning = false
+            magnifying = false
+            endTwoFinger(bounds: bounds)
+        })
+        return Color.clear.contentShape(Rectangle())
+            .gesture(drag)
+            .simultaneousGesture(magnify)
+            .simultaneousGesture(pan)
     }
 
     /// Two fingers came down (the first of the pinch or the slide to notice): remember the stretch shown and where
