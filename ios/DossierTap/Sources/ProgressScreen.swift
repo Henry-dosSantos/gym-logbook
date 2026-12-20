@@ -1103,24 +1103,34 @@ struct ExerciseDetail: View {
         return f
     }()
 
+    /// The session cards under the chart: only the ones inside the chosen period (3M: the last 3 months; All:
+    /// every one). Bodyweight exercises have no period, so they list every session.
+    private var shownRecent: [RecentSession] {
+        guard !points.isEmpty, period != .all else { return recent }
+        let first = firstDate ?? points.first?.date
+        // A period the log no longer offers shows as All on the chart, so it lists everything here too.
+        guard availablePeriods(now: now, first: first).contains(period) else { return recent }
+        // The same cut the chart makes, on the same dates, so every point charted has its card and no other.
+        let start = periodStart(period, now: now, first: first)
+        return recent.filter { session in model.entryDate(session.entryIndex).map { $0 >= start } ?? true }
+    }
+
     /// The workout (log entry) a point on the chart came from.
     /// Matched by entry, the way the chart dates them, never by History's calendar date (see `AppModel.entries(on:)`).
     private func entryIndex(on date: Date) -> Int? {
-        let sessions = Set(recent.map(\.entryIndex))
+        let sessions = Set(shownRecent.map(\.entryIndex))
         return model.entries(on: date).last { sessions.contains($0) }
     }
 
     /// The card of the session the chart is on, when it is in the list below.
     private var focusedEntry: Int? {
-        guard let focus, let entry = entryIndex(on: focus), recent.contains(where: { $0.entryIndex == entry }) else {
-            return nil
-        }
-        return entry
+        guard let focus else { return nil }
+        return entryIndex(on: focus)
     }
 
     /// A tap on the readout: glide down to that session's card. Opens it in History only when it has no card here.
     private func revealWorkout(on date: Date) {
-        if let entry = entryIndex(on: date), recent.contains(where: { $0.entryIndex == entry }) {
+        if let entry = entryIndex(on: date) {
             reveal = RevealRequest(entry: entry)
         } else {
             openWorkout(on: date)
@@ -1301,8 +1311,18 @@ struct ExerciseDetail: View {
             }
             .font(.headline)
 
-            Text(goal.mode == .actual ? "Actual lift" : "Estimated")
-                .font(.subheadline.weight(.semibold))
+            // Where the lift is now, above the bar: the set the bar measures.
+            HStack(alignment: .firstTextBaseline) {
+                Text(goal.mode == .actual ? "Actual lift" : "Estimated")
+                Spacer(minLength: 8)
+                if let current = goalCurrentText(goal) {
+                    Text("Now \(current)")
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                }
+            }
+            .font(.subheadline.weight(.semibold))
 
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
@@ -1323,7 +1343,13 @@ struct ExerciseDetail: View {
         .contentShape(Theme.squircle)
         // One element: "Goal: 315 lb for 3 reps by Dec 31, on the bar. Reached."
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Goal: \(Format.set(goalSet, units: units)) by \(goal.date.formatted(.dateTime.month(.wide).day()))\(goal.mode == .actual ? ", actual lift" : ", estimated"). \(statusSentence(status))")
+        .accessibilityLabel("Goal: \(Format.set(goalSet, units: units)) by \(goal.date.formatted(.dateTime.month(.wide).day()))\(goal.mode == .actual ? ", actual lift" : ", estimated")\(goalCurrentText(goal).map { ", now \($0)" } ?? ""). \(statusSentence(status))")
+    }
+
+    /// "205 lb × 3": the latest session's set the bar measures (the heaviest at the goal's reps for a real-set goal,
+    /// the best by estimated 1RM otherwise), in the units shown. Nil before any session counts.
+    private func goalCurrentText(_ goal: Goal) -> String? {
+        displayedSeries.last.map { Format.set($0.best, units: units) }
     }
 
     private func statusSentence(_ status: GoalStatus) -> String {
@@ -1390,8 +1416,16 @@ struct ExerciseDetail: View {
     private var recentTile: some View {
         // Worked out once, not once per card.
         let focused = focusedEntry
+        let sessions = shownRecent
         LazyVStack(alignment: .leading, spacing: Theme.group) {
-            ForEach(recent, id: \.entryIndex) { session in
+            if sessions.isEmpty, !recent.isEmpty {
+                Text("No workouts in this period")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Theme.mid)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 4)
+            }
+            ForEach(sessions, id: \.entryIndex) { session in
                 VStack(alignment: .leading, spacing: 8) {
                     if session.sets.isEmpty { Text(session.dayLabel).font(.headline) }
                     WarmupLines(name: key, sets: session.warmups)
@@ -1553,9 +1587,16 @@ private struct TrendExplorer: View {
     @State private var holdAnchor: CGPoint?
     @State private var holdTimer: Task<Void, Never>?
     @State private var zoomTick = 0
-    /// Pinch: the stretch shown when two fingers came down, and where between them (0 left, 1 right) they did.
+    /// Two fingers: the stretch shown when they came down, and where between them (0 left, 1 right) they did.
     @State private var pinchBase: ClosedRange<Date>?
     @State private var pinchFraction = 0.5
+    /// How far the fingers have spread (1: not at all), and how far they have slid sideways, as a fraction of the
+    /// chart's width. Together they place the stretch shown: the day first between the fingers stays between them.
+    @State private var pinchScale: CGFloat = 1
+    @State private var panShift = 0.0
+    /// Which of the two-finger gestures are still running; the touch ends when neither is.
+    @State private var magnifying = false
+    @State private var panning = false
     /// This touch pinched, so lifting the last finger neither leaves a point nor zooms on a hold.
     @State private var pinched = false
     /// What each zoom in (hold or pinch) came from, so the zoom-out button steps back one level per tap.
@@ -1584,11 +1625,25 @@ private struct TrendExplorer: View {
             let date = start.addingTimeInterval(fraction * duration)
             return visible.min { abs($0.date.timeIntervalSince(date)) < abs($1.date.timeIntervalSince(date)) }
         }
+        // The goal sits at the right end of the line (not while zoomed in): the finger is on it when it is nearer
+        // the goal's date than any session's.
+        let goalEnd = zoom == nil ? target : nil
+        let isGoal: (Double) -> Bool = { fraction in
+            guard let goalEnd else { return false }
+            let date = start.addingTimeInterval(fraction * duration)
+            let toGoal = abs(goalEnd.timeIntervalSince(date))
+            return nearest(fraction).map { toGoal < abs($0.date.timeIntervalSince(date)) } ?? true
+        }
+        let onGoal = inspection.map(isGoal) ?? false
         let held = inspection == nil ? pinned.flatMap { date in visible.last { $0.date == date } } : nil
-        let shown = inspection.flatMap(nearest) ?? held ?? visible.last
+        let shown: ProgressPoint? = onGoal ? nil : inspection.flatMap(nearest) ?? held ?? visible.last
         let focusDate = inspection != nil || held != nil ? shown?.date : nil
+        let readout: String = onGoal ? goalText : shown.map { Format.set($0.best, units: units) } ?? "No sets in this period"
         let dateText = zoom != nil ? fullDate(start) : wholeLog && position == nil ? fullDate(start) : formatted(start)
         let endText = zoom != nil ? fullDate(end) : target.map(formatted) ?? "Today"
+        let place: String? = inspection != nil || held != nil ? shown.flatMap { order?($0.date) } : nil
+        let detail: String = held.map { fullDate($0.date) } ?? subtitle(visible, shown: shown, start: dateText)
+        let readoutSubtitle: String = onGoal ? goalSubtitle : [detail, place].compactMap { $0 }.joined(separator: " \u{00B7} ")
         // All, down to the day: "2 years, 3 months, 5 days".
         let span = first.map { spanText(from: $0, to: now) }
         return VStack(alignment: .leading, spacing: 14) {
@@ -1597,13 +1652,11 @@ private struct TrendExplorer: View {
                     if let held { open?(held.date) }
                 } label: {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(shown.map { Format.set($0.best, units: units) } ?? "No sets in this period")
+                        Text(readout)
                             .font(Theme.number(40)).monospacedDigit()
-                            .foregroundStyle(held == nil ? Theme.text : Theme.accent)
+                            .foregroundStyle(held == nil && !onGoal ? Theme.text : Theme.accent)
                             .lineLimit(1).minimumScaleFactor(0.46)
-                        let place = inspection != nil || held != nil ? shown.flatMap { order?($0.date) } : nil
-                        Text([held.map { fullDate($0.date) } ?? subtitle(visible, shown: shown, start: dateText), place]
-                                .compactMap { $0 }.joined(separator: " \u{00B7} "))
+                        Text(readoutSubtitle)
                             .font(.headline).lineLimit(1).minimumScaleFactor(0.7)
                             .foregroundStyle(Theme.text)
                     }
@@ -1634,45 +1687,12 @@ private struct TrendExplorer: View {
             VStack(spacing: 8) {
                 TrendPlot(series: series, endTime: end.timeIntervalSinceReferenceDate, logDuration: log(duration),
                           goal: target == nil || zoom != nil ? nil : goal, inspecting: inspection != nil || held != nil,
-                          selected: shown?.date)
+                          selected: shown?.date, goalSelected: onGoal)
                     .frame(height: height - 28)
                     .overlay {
                         GeometryReader { geo in
-                            let fraction: (CGFloat) -> Double = { x in
-                                Double(max(0, min(1, (x - 10) / max(1, geo.size.width - 20))))
-                            }
-                            Color.clear.contentShape(Rectangle())
-                                .gesture(DragGesture(minimumDistance: 0)
-                                    .updating($inspection) { value, state, _ in
-                                        state = pinched ? nil : fraction(value.location.x)
-                                    }
-                                    .onChanged { value in
-                                        guard !pinched else { return }
-                                        // Slide, then keep the finger still for a moment: zoom in around it.
-                                        holdStill(at: value.location, fraction: fraction(value.location.x),
-                                                  window: start...end, bounds: periodStart...periodEnd)
-                                    }
-                                    .onEnded { value in
-                                        endHold()
-                                        if pinched { pinched = false; return }
-                                        // Lifting the finger leaves the point it was on. The latest one is today's
-                                        // reading anyway, so nothing stays pinned there.
-                                        let point = nearest(fraction(value.location.x))
-                                        pinned = point?.date == series.last?.date ? nil : point?.date
-                                    })
-                                // Pinch out to zoom in, pinch in to zoom back out; the chart follows the fingers.
-                                .simultaneousGesture(MagnifyGesture(minimumScaleDelta: 0.01)
-                                    .onChanged { value in
-                                        if pinchBase == nil {
-                                            endHold()
-                                            pinched = true
-                                            pinchBase = start...end
-                                            zoomTrail.append(zoom)
-                                            pinchFraction = fraction(value.startLocation.x)
-                                        }
-                                        pinch(value.magnification, bounds: periodStart...periodEnd)
-                                    }
-                                    .onEnded { _ in endPinch(bounds: periodStart...periodEnd) })
+                            chartGestures(width: geo.size.width, window: start...end, bounds: periodStart...periodEnd,
+                                          nearest: nearest, isGoal: isGoal)
                         }
                     }
                     .reservesHorizontalDrag()
@@ -1699,7 +1719,9 @@ private struct TrendExplorer: View {
                     .transition(.opacity)
             }
         }
-        .sensoryFeedback(.selection, trigger: inspection == nil ? nil : shown?.date) { _, new in new != nil }
+        .sensoryFeedback(.selection, trigger: inspection == nil ? nil : onGoal ? goalEnd : shown?.date) { _, new in
+            new != nil
+        }
         .sensoryFeedback(.impact(weight: .medium), trigger: zoomTick)
         .onAppear { scale = timeline }
         // Back on the chart after leaving it: today again, the whole period.
@@ -1715,6 +1737,17 @@ private struct TrendExplorer: View {
         .onChange(of: position != nil) { _, sliding in if sliding { zoomOut() } }
         .onChange(of: first) { _, date in scale = PeriodScale(now: now, first: date) }
         .onChange(of: DayDate(now)) { _, _ in scale = PeriodScale(now: now, first: first) }
+    }
+
+    /// The readout with the finger on the goal: "225 lb × 3", and under it "Goal · by Mar 31".
+    private var goalText: String {
+        guard let goal else { return "" }
+        return Format.set(SetInput(weight: .number(goal.weight), reps: goal.reps), units: units)
+    }
+
+    private var goalSubtitle: String {
+        guard let goal else { return "Goal" }
+        return "Goal \u{00B7} by \(fullDate(goal.date))"
     }
 
     private func fullDate(_ date: Date) -> String {
@@ -1762,18 +1795,91 @@ private struct TrendExplorer: View {
         zoomTick += 1
     }
 
-    /// Shows the pinch's starting stretch divided by how far the fingers spread, around the point between them.
-    private func pinch(_ magnification: CGFloat, bounds: ClosedRange<Date>) {
+    /// The chart's touch layer: one finger is the dot (hold still to zoom), two fingers pinch and slide. Split out of
+    /// the body so it type-checks in reasonable time.
+    private func chartGestures(width: CGFloat, window: ClosedRange<Date>, bounds: ClosedRange<Date>,
+                               nearest: @escaping (Double) -> ProgressPoint?,
+                               isGoal: @escaping (Double) -> Bool) -> some View {
+        let inner = max(1, Double(width) - 20)
+        let fraction: (CGFloat) -> Double = { x in max(0, min(1, (Double(x) - 10) / inner)) }
+        let drag = DragGesture(minimumDistance: 0)
+            .updating($inspection) { value, state, _ in
+                state = pinched ? nil : fraction(value.location.x)
+            }
+            .onChanged { value in
+                guard !pinched else { return }
+                // Slide, then keep the finger still for a moment: zoom in around it.
+                holdStill(at: value.location, fraction: fraction(value.location.x), window: window, bounds: bounds)
+            }
+            .onEnded { value in
+                endHold()
+                if pinched { pinched = false; return }
+                // Lifting the finger leaves the point it was on. The latest one is today's reading anyway, so
+                // nothing stays pinned there.
+                // Let go on the goal: nothing stays pinned (the goal is always there to drag back to).
+                let point = isGoal(fraction(value.location.x)) ? nil : nearest(fraction(value.location.x))
+                pinned = point?.date == series.last?.date ? nil : point?.date
+            }
+        // Pinch out to zoom in, pinch in to zoom back out; the chart follows the fingers.
+        let magnify = MagnifyGesture(minimumScaleDelta: 0.01)
+            .onChanged { value in
+                beginTwoFinger(at: fraction(value.startLocation.x), window: window)
+                magnifying = true
+                pinchScale = value.magnification
+                twoFinger(bounds: bounds)
+            }
+            .onEnded { _ in
+                magnifying = false
+                endTwoFinger(bounds: bounds)
+            }
+        // Two fingers sliding sideways move the stretch shown through the period (while zoomed in).
+        let pan = TwoFingerPan(changed: { x, dx in
+            // Where the fingers started: where they are now, less how far they have come.
+            beginTwoFinger(at: fraction(x - dx), window: window)
+            panning = true
+            panShift = Double(dx) / inner
+            twoFinger(bounds: bounds)
+        }, ended: {
+            // Fewer than two fingers left, so the pinch is over too.
+            panning = false
+            magnifying = false
+            endTwoFinger(bounds: bounds)
+        })
+        return Color.clear.contentShape(Rectangle())
+            .gesture(drag)
+            .simultaneousGesture(magnify)
+            // A UIKit recognizer: SwiftUI attaches these only with gesture(_:). Its delegate lets it run with the
+            // others anyway.
+            .gesture(pan)
+    }
+
+    /// Two fingers came down (the first of the pinch or the slide to notice): remember the stretch shown and where
+    /// between the fingers it was held. The later of the two finds it already set.
+    private func beginTwoFinger(at fraction: Double, window: ClosedRange<Date>) {
+        guard pinchBase == nil else { return }
+        endHold()
+        pinched = true
+        pinchBase = window
+        pinchFraction = fraction
+        pinchScale = 1
+        panShift = 0
+        zoomTrail.append(zoom)
+    }
+
+    /// The pinch's starting stretch divided by how far the fingers spread, slid by how far they moved sideways: the
+    /// day that was between the fingers stays between them. Kept inside the period.
+    private func twoFinger(bounds: ClosedRange<Date>) {
         guard let base = pinchBase else { return }
         let total = max(86400, bounds.upperBound.timeIntervalSince(bounds.lowerBound))
         let baseSpan = base.upperBound.timeIntervalSince(base.lowerBound)
-        let span = min(total, max(10 * 86400, baseSpan / max(0.05, Double(magnification))))
+        let span = min(total, max(10 * 86400, baseSpan / max(0.05, Double(pinchScale))))
         guard span < total * 0.999 else {
             if zoom != nil { zoom = nil }
             return
         }
         let anchor = base.lowerBound.addingTimeInterval(pinchFraction * baseSpan)
-        var start = max(bounds.lowerBound, anchor.addingTimeInterval(-pinchFraction * span))
+        let held = pinchFraction + panShift
+        var start = max(bounds.lowerBound, anchor.addingTimeInterval(-held * span))
         var end = start.addingTimeInterval(span)
         if end > bounds.upperBound {
             end = bounds.upperBound
@@ -1784,12 +1890,15 @@ private struct TrendExplorer: View {
         withTransaction(still) { zoom = ZoomWindow(start: start, end: end) }
     }
 
-    /// Fingers lifted: nearly the whole period snaps back to it.
-    private func endPinch(bounds: ClosedRange<Date>) {
+    /// Both fingers lifted: nearly the whole period snaps back to it. A pinch ticks; a plain slide does not.
+    private func endTwoFinger(bounds: ClosedRange<Date>) {
+        guard !magnifying, !panning, pinchBase != nil else { return }
         pinchBase = nil
+        panShift = 0
         let total = bounds.upperBound.timeIntervalSince(bounds.lowerBound)
         if let zoom, zoom.end.timeIntervalSince(zoom.start) > total * 0.85 { zoomOut() }
-        zoomTick += 1
+        if abs(pinchScale - 1) > 0.02 { zoomTick += 1 }
+        pinchScale = 1
     }
 
     /// One tap on zoom out: back to the stretch shown before the last zoom in, so 1 to 3 taps reach the whole
@@ -1849,6 +1958,8 @@ private struct TrendPlot: View, Animatable {
     let goal: Goal?
     let inspecting: Bool
     let selected: Date?
+    /// The finger is on the goal: its dot turns orange, with the cursor through it.
+    var goalSelected = false
 
     var animatableData: AnimatablePair<Double, Double> {
         get { AnimatablePair(logDuration, endTime) }
@@ -1921,9 +2032,18 @@ private struct TrendPlot: View, Animatable {
                 rule.move(to: previous)
                 rule.addLine(to: endPoint)
                 context.stroke(rule, with: .color(Theme.mid), style: StrokeStyle(lineWidth: 1.5, dash: [5, 5]))
-                dot(endPoint, 7, Theme.text)
-                dot(endPoint, 5, Theme.background)
-                dot(endPoint, 2.5, Theme.accent)
+                if goalSelected {
+                    var cursor = Path()
+                    cursor.move(to: CGPoint(x: endPoint.x, y: 0))
+                    cursor.addLine(to: CGPoint(x: endPoint.x, y: size.height))
+                    context.stroke(cursor, with: .color(Theme.mid), lineWidth: 1)
+                    dot(endPoint, 9, Theme.background)
+                    dot(endPoint, 6, Theme.accent)
+                } else {
+                    dot(endPoint, 7, Theme.text)
+                    dot(endPoint, 5, Theme.background)
+                    dot(endPoint, 2.5, Theme.accent)
+                }
             }
             if let highlight {
                 if inspecting {
