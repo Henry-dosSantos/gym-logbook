@@ -128,7 +128,12 @@ struct HomeView: View {
         }
         .cardCover(isPresented: $namingSession) {
             PromptCard(title: "New workout", message: "This workout will be logged on \(newSessionDate).",
-                       placeholder: "Abs, Arms, Cardio\u{2026}", text: $sessionName, actionTitle: "Start", action: {
+                       placeholder: "Abs, Arms, Cardio\u{2026}", text: $sessionName, actionTitle: "Start",
+                       suggestions: model.workoutNames, onPick: { day in
+                withAnimation(Theme.spring) { model.startSession(day) }
+                sessionName = ""
+                namingSession = false
+            }, action: {
                 let day = sessionName.trimmingCharacters(in: .whitespaces)
                 if !day.isEmpty { withAnimation(Theme.spring) { model.startSession(day) } }
                 sessionName = ""
@@ -149,7 +154,12 @@ struct HomeView: View {
 
     private var namePrompt: some View {
             PromptCard(title: "New day", message: "Upper, Arms, Full body\u{2026}", placeholder: "Name",
-                       text: $newDay, actionTitle: "Start", action: {
+                       text: $newDay, actionTitle: "Start", suggestions: model.workoutNames, onPick: { day in
+                trainAnyway = false
+                withAnimation(Theme.spring) { model.start(day) }
+                newDay = ""
+                naming = false
+            }, action: {
                 let day = newDay.trimmingCharacters(in: .whitespaces)
                 if !day.isEmpty { trainAnyway = false; withAnimation(Theme.spring) { model.start(day) } }
                 newDay = ""
@@ -560,7 +570,8 @@ struct HomeView: View {
 
     private func renamePrompt(_ day: DayChoice) -> some View {
         PromptCard(title: "Rename \(day.name)", message: "Every \(day.name) workout in your log gets the new name.",
-                   placeholder: "Name", text: $renameText, actionTitle: "Rename", action: {
+                   placeholder: "Name", text: $renameText, actionTitle: "Rename",
+                   suggestions: model.workoutNames.filter { normalizeDay($0).key != day.key }, action: {
             let new = renameText.trimmingCharacters(in: .whitespaces)
             renaming = nil
             guard !new.isEmpty, new != day.name else { return }

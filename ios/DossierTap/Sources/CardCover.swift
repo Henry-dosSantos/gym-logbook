@@ -406,8 +406,13 @@ struct PromptCard: View {
     let placeholder: String
     @Binding var text: String
     let actionTitle: String
+    /// Names you already have. They show under the field, narrowed as you type; tapping one fills it in.
+    var suggestions: [String] = []
+    /// Tapping a suggestion does this instead of filling it in (Start: starts that workout in one tap).
+    var onPick: ((String) -> Void)? = nil
     let action: () -> Void
     let cancel: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -425,6 +430,27 @@ struct PromptCard: View {
                 .textInputAutocapitalization(.words)
                 .padding(16)
                 .background(Theme.tile, in: Theme.squircleSmall)
+            // A long list (the exercise catalog) is cut to the closest few; typing more narrows it.
+            let matches = Array(PromptCard.matches(suggestions, for: text).prefix(24))
+            if !matches.isEmpty {
+                ScrollView(.horizontal) {
+                    GlassEffectContainer(spacing: 8) {
+                        HStack(spacing: 8) {
+                            ForEach(matches, id: \.self) { name in
+                                Button(name) {
+                                    if let onPick { onPick(name) } else { text = name }
+                                }
+                                .buttonStyle(.glassCapsule)
+                                .transition(.opacity.combined(with: .scale(scale: 0.9)))
+                            }
+                        }
+                        .padding(.vertical, 2)
+                    }
+                }
+                .scrollIndicators(.hidden)
+                .scrollClipDisabled()
+                .transition(.opacity)
+            }
             Button(actionTitle, action: action)
                 .buttonStyle(.primary)
                 .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -435,6 +461,21 @@ struct PromptCard: View {
         .padding(20)
         .padding(.top, 4)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .animation(reduceMotion ? nil : Theme.snappy, value: PromptCard.matches(suggestions, for: text))
         .cardSurface()
+    }
+
+    /// Every name while the field is empty; then the ones holding what is typed (case and spaces aside), names
+    /// that start with it first. The name already typed in full drops out, so the row never echoes the field.
+    static func matches(_ names: [String], for typed: String) -> [String] {
+        func fold(_ s: String) -> String {
+            s.lowercased().filter { !$0.isWhitespace && $0 != "-" && $0 != "_" }
+        }
+        let q = fold(typed)
+        var seen = Set<String>()
+        let unique = names.filter { !fold($0).isEmpty && seen.insert(fold($0)).inserted }
+        guard !q.isEmpty else { return unique }
+        let hits = unique.filter { fold($0).contains(q) && fold($0) != q }
+        return hits.filter { fold($0).hasPrefix(q) } + hits.filter { !fold($0).hasPrefix(q) }
     }
 }

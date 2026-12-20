@@ -196,7 +196,14 @@ struct SettingsScreen: View {
                 BeginnerTipsView(onDone: { beginnerTips = false })
             }
             .cardCover(isPresented: $addingDay) {
-                PromptCard(title: "New day", placeholder: "Name", text: $newDay, actionTitle: "Add", action: {
+                PromptCard(title: "New day", placeholder: "Name", text: $newDay, actionTitle: "Add",
+                           suggestions: model.workoutNames.filter { name in
+                               !model.prefs.customSplit.contains { normalizeDay($0).key == normalizeDay(name).key }
+                           }, onPick: { day in
+                    withAnimation(Theme.spring) { model.setCustomSplit(model.prefs.customSplit + [day]) }
+                    newDay = ""
+                    addingDay = false
+                }, action: {
                     let day = newDay.trimmingCharacters(in: .whitespaces)
                     if !day.isEmpty {
                         withAnimation(Theme.spring) { model.setCustomSplit(model.prefs.customSplit + [day]) }

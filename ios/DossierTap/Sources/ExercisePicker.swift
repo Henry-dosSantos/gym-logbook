@@ -130,7 +130,10 @@ struct ExercisePicker: View {
         .onAppear { if yourNames.isEmpty { searching = true } }
         .cardCover(isPresented: Binding(get: { renamingFrom != nil }, set: { if !$0 { renamingFrom = nil } })) {
             PromptCard(title: "Rename exercise", message: "Every set logged under this name moves with it.",
-                       placeholder: "Name", text: $renameText, actionTitle: "Save", action: {
+                       placeholder: "Name", text: $renameText, actionTitle: "Save",
+                       suggestions: renameText.isEmpty ? [] : (yourNames + exerciseCatalog).filter {
+                           model.key($0) != model.key(renamingFrom ?? "")
+                       }, action: {
                 if let from = renamingFrom { rename(from, to: renameText) }
                 renamingFrom = nil
             }, cancel: { renamingFrom = nil })

@@ -619,7 +619,11 @@ struct DayEditor: View {
             }
             ScrollView {
                 VStack(spacing: 0) {
-                    ForEach(names + extra, id: \.self) { name in
+                    // Typing narrows the list to the names that hold it, so an existing one is a tap away.
+                    let typed = customDay.lowercased().filter { !$0.isWhitespace }
+                    ForEach((names + extra).filter {
+                        typed.isEmpty || $0.lowercased().filter { !$0.isWhitespace }.contains(typed)
+                    }, id: \.self) { name in
                         Button {
                             pickDay(name)
                             choosingDay = false

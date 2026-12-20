@@ -523,14 +523,20 @@ struct WorkoutView: View {
                 }
             }
         case .rename:
-            PromptCard(title: "Rename day", placeholder: "Name", text: $newDay, actionTitle: "Save", action: {
+            PromptCard(title: "Rename day", placeholder: "Name", text: $newDay, actionTitle: "Save",
+                       suggestions: model.workoutNames, action: {
                 let day = newDay.trimmingCharacters(in: .whitespaces)
                 if !day.isEmpty { model.rename(day) }
                 cover = nil
             }, cancel: { cover = nil })
         case .session:
             PromptCard(title: "Add another workout today", message: "A separate workout, same day.",
-                       placeholder: "Abs, Arms, Cardio\u{2026}", text: $sessionName, actionTitle: "Start", action: {
+                       placeholder: "Abs, Arms, Cardio\u{2026}", text: $sessionName, actionTitle: "Start",
+                       suggestions: model.workoutNames, onPick: { day in
+                withAnimation(Theme.spring) { model.startSession(day) }
+                sessionName = ""
+                cover = nil
+            }, action: {
                 let day = sessionName.trimmingCharacters(in: .whitespaces)
                 if !day.isEmpty { withAnimation(Theme.spring) { model.startSession(day) } }
                 sessionName = ""
