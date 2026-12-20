@@ -44,6 +44,12 @@ fi
 command -v xcodegen >/dev/null || fail "xcodegen is not installed. Run: brew install xcodegen   (then run this script again)"
 echo "$(command -v xcodegen)"
 
+# 2b. Build 19 embeds an Apple Watch app, so Xcode needs the watchOS platform too (it is a separate download).
+step "Checking Xcode has the watchOS platform"
+xcodebuild -showsdks 2>/dev/null | grep -q -- '-sdk watchos' \
+  || fail "Xcode is missing the watchOS platform the watch app needs. Run: xcodebuild -downloadPlatform watchOS   (then run this script again)"
+echo "watchOS SDK found"
+
 # 3. The phone must be the physical iPhone, connected and unlocked.
 step "Checking the iPhone"
 xcrun devicectl device info details --device "$DEVICE" >/dev/null 2>&1 \
@@ -90,6 +96,16 @@ GOT_BUILD="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Info.plis
 [ "$GOT_BUILD" = "$WANT_BUILD" ] || fail "built app is build $GOT_BUILD, expected $WANT_BUILD"
 [ "$APP/Info.plist" -nt "$DEST/SHA256SUMS" ] || fail "the built app is older than this run's backup (stale build)"
 echo "Built $GOT_ID build $GOT_BUILD"
+WATCH_APP="$APP/Watch/Dossier.app"
+if [ -d "$WATCH_APP" ]; then
+  W_ID="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$WATCH_APP/Info.plist")"
+  W_BUILD="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$WATCH_APP/Info.plist")"
+  [ "$W_ID" = "$BUNDLE.watchkitapp" ] || fail "embedded watch app id is $W_ID, expected $BUNDLE.watchkitapp"
+  [ "$W_BUILD" = "$WANT_BUILD" ] || fail "embedded watch app is build $W_BUILD, expected $WANT_BUILD"
+  echo "Watch app embedded: $W_ID build $W_BUILD"
+else
+  echo "Note: no watch app inside the build ($WATCH_APP). The iPhone app still installs; the watch app will not."
+fi
 
 # 7. Install over the existing app. This keeps the data; never uninstall first.
 step "Installing over the app"
@@ -106,3 +122,6 @@ cmp -s "$DEST/app/$LOG_REL" "$DEST-after/app/$LOG_REL" \
 
 trap - ERR
 printf '\nDONE: build %s installed, workout log identical (%s lines).\nBackup: %s\n' "$GOT_BUILD" "$LINES" "$DEST"
+if [ -d "${WATCH_APP:-}" ]; then
+  echo "Apple Watch: the watch app installs from the phone. If it doesn't appear, open the Watch app on the iPhone > Dossier > Install."
+fi
