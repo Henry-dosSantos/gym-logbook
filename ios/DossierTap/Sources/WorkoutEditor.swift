@@ -152,7 +152,7 @@ struct WorkoutEditor: View {
                     .foregroundStyle(Theme.text)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.press)
                 .disabled(workout?.dayName == nil)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityHint("Changes the name of this workout only")
@@ -258,7 +258,7 @@ struct WorkoutEditor: View {
             .frame(minWidth: Theme.tap, minHeight: Theme.tap)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
         .accessibilityLabel(on ? "Confirm delete" : label)
     }
 

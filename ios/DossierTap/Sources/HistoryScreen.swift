@@ -310,7 +310,7 @@ struct HistoryScreen: View {
                                     .frame(minHeight: Theme.tap)
                                     .contentShape(Rectangle())
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.press)
                             .id(y)
                             .accessibilityAddTraits(chosen ? .isSelected : [])
                         }
@@ -347,7 +347,7 @@ struct HistoryScreen: View {
                             }
                             .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.press)
                     .disabled(!range.contains(index))
                     .opacity(range.contains(index) ? 1 : 0.35)
                     .accessibilityLabel("\(names[m]) \(String(jumpYear))")
@@ -535,7 +535,7 @@ struct HistoryScreen: View {
                 .frame(maxWidth: .infinity, minHeight: Theme.tap)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
         .accessibilityLabel(dayLabel(d, mark: mark, isToday: isToday, workouts: workouts))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
@@ -612,7 +612,7 @@ struct HistoryScreen: View {
                     title(rest ? "Rest day" : name, status: saved == nil ? "Suggested" : "Planned")
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.press)
                 .accessibilityHint("Shows the other workouts")
                 if switchingName == day {
                     nameSwitcher(day, current: rest ? restDayName : name)
@@ -694,7 +694,7 @@ struct HistoryScreen: View {
                     compactRow(properName(exercise.name), detail: setDescription(exercise.sets, exercise.name),
                                warmups: warmupDescription(warmups, exercise.name))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.press)
                 .accessibilityHint("Edit this workout")
             }
             ForEach(Array(model.cardio(on: workout.entry).enumerated()), id: \.offset) { _, bout in

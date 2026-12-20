@@ -523,7 +523,7 @@ struct ProgressScreen: View {
                 .frame(minHeight: 52)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.press)
             .contextMenu {
                 Button("Add exercises", systemImage: "plus") { panel = .group(group.id) }
                 Button("Edit pins", systemImage: "pin") { panel = .pins }
@@ -567,7 +567,7 @@ struct ProgressScreen: View {
                                 .frame(width: Theme.tap, height: Theme.tap)
                                 .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.press)
                         .accessibilityLabel("Actions for \(item.name)")
                         .accessibilityValue(open ? "expanded" : "collapsed")
                     }
@@ -1663,7 +1663,7 @@ private struct TrendExplorer: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.press)
                 .accessibilityHint(held == nil ? "" : "Opens this workout")
                 .transaction { $0.animation = nil }
                 VStack(alignment: .trailing, spacing: 8) {

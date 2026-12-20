@@ -118,7 +118,7 @@ struct GroupSheet: View {
                 .textInputAutocapitalization(.never)
             if !query.isEmpty {
                 Button { query = "" } label: { Image(systemName: "xmark.circle.fill") }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.press)
                     .accessibilityLabel("Clear search")
             }
         }

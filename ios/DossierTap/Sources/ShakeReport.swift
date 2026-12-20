@@ -254,7 +254,7 @@ struct ShakeReportSheet: View {
                             .frame(maxHeight: 220)
                             .clipShape(Theme.squircleSmall)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.press)
                     .accessibilityLabel("Screenshot")
                     .accessibilityHint("Shows it full size")
 
@@ -425,7 +425,7 @@ struct FeedbackList: View {
                                 .padding(16)
                                 .background(Theme.tile, in: Theme.squircle)
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.press)
                         }
                     }
                     .padding(20)
@@ -459,7 +459,7 @@ private struct FeedbackDetail: View {
                             .frame(maxHeight: 220)
                             .clipShape(Theme.squircleSmall)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.press)
                     .accessibilityLabel("Screenshot")
                 }
                 if !report.note.isEmpty {

@@ -252,7 +252,7 @@ struct CardioForm: View {
                 .background(Theme.text.opacity(0.08), in: Circle())
                 .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
         .holdToRepeat(action)
         .accessibilityLabel(symbol == "plus" ? "More" : "Less")
     }

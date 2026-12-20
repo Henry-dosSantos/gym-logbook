@@ -66,12 +66,18 @@ struct HomeView: View {
                 .frame(maxWidth: 640)
                 .padding(.horizontal, screen.margin)
                 .frame(maxWidth: .infinity)
+                .transition(.opacity)
             } else if showsActiveWorkout {
                 activeWorkout(tight: tight)
+                    .transition(.opacity)
             } else {
                 preparation(tight: tight)
+                    .transition(.opacity)
             }
         }
+        // Finishing (with the summary off), starting and discarding a workout fade Today from one state to the next.
+        .animation(Theme.spring, value: model.workoutFinished)
+        .animation(Theme.spring, value: showsActiveWorkout)
         .background(Theme.background)
         .toolbar(.hidden, for: .navigationBar)
         .sheet(isPresented: $trainAnyway) {
@@ -649,7 +655,7 @@ struct HomeView: View {
                 .foregroundStyle(Theme.text)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.press)
             .accessibilityHint(editable ? "Edit plan" : "")
             .padding(.bottom, 12)
             if exercises.isEmpty && !plan.isRest {
@@ -1003,7 +1009,7 @@ struct HomeView: View {
                 Button { openCompleted() } label: {
                     workoutName(model.today.day ?? "Workout", tight: tight)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.press)
                 .accessibilityHint("Show this workout in History")
                 trainingNote
                 if let date = previousSessionDate {
@@ -1059,7 +1065,7 @@ struct HomeView: View {
                 .contentShape(Rectangle())
                 .frame(minHeight: Theme.tap)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.press)
             .accessibilityHint("Show this workout in History")
             if byRow {
                 let budgets = lineBudgets(steps, shown: shown)
@@ -1079,7 +1085,7 @@ struct HomeView: View {
                     }
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.press)
                 .accessibilityHint("Show this workout in History")
             }
         }
@@ -1195,7 +1201,7 @@ struct HomeView: View {
             .frame(maxWidth: .infinity, minHeight: Theme.tap, alignment: .leading)
             .padding(.vertical, 6).contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
     }
 
     /// Continue is the one main action (solid, like Start); New workout and Log cardio are smaller glass beside

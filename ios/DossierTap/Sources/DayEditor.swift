@@ -457,7 +457,7 @@ struct DayEditor: View {
                     }
                     .frame(minHeight: Theme.tap)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.press)
                 .accessibilityHint("Choose workout or name this day")
                 Spacer()
 
@@ -485,7 +485,7 @@ struct DayEditor: View {
                     .frame(minHeight: 50)
                     .background(Theme.tile, in: Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.press)
                 .accessibilityLabel("Search exercises")
                 .padding(.top, 4)
             }
@@ -611,7 +611,7 @@ struct DayEditor: View {
                             }
                             .frame(minHeight: 48).contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.press)
                     }
                 }
             }
@@ -731,7 +731,7 @@ struct DayEditor: View {
                 }
                 .accessibilityValue(open ? "Expanded" : "Collapsed")
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.press)
             if open {
                 inlineSets(exercise)
                     .padding(.horizontal, 8).padding(.bottom, 10)
@@ -796,7 +796,7 @@ struct DayEditor: View {
                             Image(systemName: "checkmark.circle.fill").font(.title3)
                                 .frame(width: Theme.tap, height: Theme.tap).contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.press)
                         .accessibilityLabel("Done")
                         .transition(.scale(scale: 0.6).combined(with: .opacity))
                     } else {
@@ -811,7 +811,7 @@ struct DayEditor: View {
                             Image(systemName: "minus.circle").font(.title3)
                                 .frame(width: Theme.tap, height: Theme.tap).contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.press)
                         .accessibilityLabel(row.sets.count == 1 ? "Remove exercise" : "Remove set \(index + 1)")
                         .transition(.scale(scale: 0.6).combined(with: .opacity))
                     }

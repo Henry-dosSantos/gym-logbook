@@ -153,6 +153,8 @@ struct Prefs: Codable, Equatable {
     /// How the Apple Watch app lays out logging: `WatchLayout.one` (weight or reps, one at a time, the default) or
     /// `WatchLayout.both` (both rows on one screen).
     var watchLayout = WatchLayout.one
+    /// The summary card that opens after Finish. On by default; off, Finish lands straight on Today.
+    var showSummary = true
 
     init() {}
 
@@ -215,13 +217,14 @@ struct Prefs: Codable, Equatable {
         beginnerTips = try c.decodeIfPresent(Bool.self, forKey: .beginnerTips) ?? false
         beginnerTipsSeen = try c.decodeIfPresent(Bool.self, forKey: .beginnerTipsSeen) ?? false
         watchLayout = try c.decodeIfPresent(String.self, forKey: .watchLayout) ?? WatchLayout.one
+        showSummary = try c.decodeIfPresent(Bool.self, forKey: .showSummary) ?? true
     }
 
     private enum CodingKeys: String, CodingKey {
         case finished, exerciseUnits, additionalTraining, units, baseUnits, effort, lightPromptDismissed, sportName, sportDays, sportEffort, apartmentDate, apartmentUnavailable
         case split, customSplit, lockScreen, island, restTimer, restSeconds, restNotify, onboarded, setupDone, hiddenExercises, appearance, tutorialSeen
         case workoutOrder, workoutOrderDate, warmupSeconds, powerlifter, automaticOrder, completedKeys, selectedLift, shakeToReport, schedule, seenDayHint, organization
-        case speedUnit, weekColors, finishedLayout, watchLayout
+        case speedUnit, weekColors, finishedLayout, watchLayout, showSummary
         case placeChoice, homeUnavailable, showRPE, showOneRM, dayMerges, hiddenDays
         case pinnedKeys, lastActivity, activityDate, sessionStart, sessionStartDate
         case beginnerTips, beginnerTipsSeen
@@ -1089,6 +1092,7 @@ final class AppModel: ObservableObject {
     func setWeekColors(_ on: Bool) { setPrefs { $0.weekColors = on } }
     func setFinishedLayout(_ value: String) { setPrefs { $0.finishedLayout = value } }
     func setWatchLayout(_ value: String) { setPrefs { $0.watchLayout = value } }
+    func setShowSummary(_ on: Bool) { setPrefs { $0.showSummary = on } }
 
     // Warm-ups: their own "Name (warm-up)-" line. Left out of volume, bests, and progress.
 

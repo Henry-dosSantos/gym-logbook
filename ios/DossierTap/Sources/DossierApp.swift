@@ -173,6 +173,8 @@ struct RootView: View {
     }
 
     private func finishWorkout() {
+        // Settings > Finished workout > Summary after Finish. Off: Finish lands straight on Today.
+        guard model.prefs.showSummary else { return }
         celebrateSummary = true
         showSummary = true
     }

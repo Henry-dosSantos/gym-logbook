@@ -158,7 +158,7 @@ struct RepRangeList: View {
                             .frame(minHeight: 52)
                             .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.press)
                         .accessibilityHint(isOpen ? "Hide" : "Change the range")
                         if isOpen {
                             RepRangeSteppers(name: name)

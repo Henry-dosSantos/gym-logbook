@@ -212,6 +212,8 @@ struct StillButtonStyle: ButtonStyle {
 /// state, not a drag gesture, so it never steals a scroll from the ScrollView it sits in. Glass buttons get the
 /// stretch toward the finger natively from `.interactive()`.
 struct FluidButtonStyle: ButtonStyle {
+    /// False where the button's action already gives its own haptic (or none is wanted): the press still gives.
+    var haptic = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {
@@ -220,12 +222,15 @@ struct FluidButtonStyle: ButtonStyle {
             .animation(configuration.isPressed ? .spring(duration: 0.18, bounce: 0)
                                                : .spring(response: 0.38, dampingFraction: 0.5),
                        value: configuration.isPressed)
-            .modifier(PressHaptic(feedback: .impact(weight: .light), isPressed: configuration.isPressed))
+            .modifier(PressHaptic(feedback: haptic ? .impact(weight: .light) : nil, isPressed: configuration.isPressed))
     }
 }
 
 extension ButtonStyle where Self == FluidButtonStyle {
     static var fluid: FluidButtonStyle { FluidButtonStyle() }
+    /// The fluid press without a haptic: used in place of `.plain`, so every text, row and icon button visibly
+    /// gives under the finger.
+    static var press: FluidButtonStyle { FluidButtonStyle(haptic: false) }
 }
 
 extension Place {
@@ -235,6 +240,30 @@ extension Place {
         case .gym: return "dumbbell"
         case .apartment: return "building.2"
         case .home: return "house"
+        }
+    }
+}
+
+// MARK: - Appearance fade
+
+/// Dark, Light and System fade into each other instead of cutting: a picture of the screen as it was sits on top
+/// while the new look is applied underneath, then fades out. Touches pass through it.
+enum AppearanceFade {
+    @MainActor static func run(duration: TimeInterval = 0.35, _ change: () -> Void) {
+        let window = UIApplication.shared.connectedScenes
+            .compactMap { ($0 as? UIWindowScene)?.keyWindow }
+            .first
+        guard let window, let picture = window.snapshotView(afterScreenUpdates: false) else {
+            change()
+            return
+        }
+        picture.isUserInteractionEnabled = false
+        window.addSubview(picture)
+        change()
+        UIView.animate(withDuration: duration, delay: 0, options: [.curveEaseInOut, .allowUserInteraction]) {
+            picture.alpha = 0
+        } completion: { _ in
+            picture.removeFromSuperview()
         }
     }
 }

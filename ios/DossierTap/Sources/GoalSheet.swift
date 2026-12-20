@@ -385,7 +385,7 @@ struct MonthGrid: View {
                 .background { if isSelected { Circle().fill(Theme.text) } }
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
         .disabled(!open)
         .opacity(open ? 1 : 0.3)
         .accessibilityLabel(day.formatted(.dateTime.weekday(.wide).month(.wide).day()))
