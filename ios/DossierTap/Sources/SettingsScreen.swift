@@ -61,7 +61,7 @@ struct SettingsScreen: View {
         let live = matches("live activity activities lock screen lockscreen dynamic island timer workout")
         let timer = matches("training rest timer notifications voice speak")
         let warmups = matches("training warm-up rest timer warm-ups warmups")
-        let appearance = matches("display appearance light dark system week strip colors calendar finished workout completed sets today")
+        let appearance = matches("display appearance light dark system week strip colors calendar finished workout completed sets today summary")
         let units = matches("display powerlifter? units lb kg weight pounds kilograms cardio speed mph km/h pace")
         let ordering = matches("training workout order exercises by completion finished first keep my order drag")
         let log = matches("workout data your log import export AI view")
@@ -111,7 +111,7 @@ struct SettingsScreen: View {
             .frame(minHeight: Theme.tap)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
     }
 
     var body: some View {
@@ -284,7 +284,8 @@ extension SettingsScreen {
         SettingsCard(title: "Appearance",
                      explain: "Dark is the usual look. System follows your phone.") {
             ChoiceBar(options: [("Dark", "dark"), ("Light", "light"), ("System", "system")],
-                      selection: Binding(get: { model.prefs.appearance }, set: { model.setAppearance($0) }))
+                      selection: Binding(get: { model.prefs.appearance },
+                                         set: { value in AppearanceFade.run { model.setAppearance(value) } }))
         }
         SettingsCard(title: "Workout colors",
                      explain: "Color gives each workout its own color, in the week strip on Today and on the History calendar's dots.") {
@@ -299,6 +300,10 @@ extension SettingsScreen {
             ChoiceBar(options: [("Sets in a line", FinishedLayout.line), ("Set by set", FinishedLayout.rows)],
                       selection: Binding(get: { model.prefs.finishedLayout },
                                          set: { value in withAnimation(Theme.snappy) { model.setFinishedLayout(value) } }))
+            Divider()
+            Toggle("Summary after Finish", isOn: Binding(get: { model.prefs.showSummary },
+                                                         set: { on in withAnimation(Theme.snappy) { model.setShowSummary(on) } }))
+                .toggleStyle(.dossier)
         }
     }
 
@@ -393,16 +398,13 @@ extension SettingsScreen {
                             withAnimation(Theme.spring) { model.setSchedule(next) }
                         }))
             if schedule.mode == .rotation {
-                Stepper(value: Binding(
-                    get: { schedule.restEvery },
-                    set: { n in
-                        var next = schedule
-                        next.restEvery = n
-                        model.setSchedule(next)
-                    }), in: 1...7) {
-                    Text("Rest after every \(schedule.restEvery) workout \(schedule.restEvery == 1 ? "day" : "days")")
-                        .font(.body.weight(.semibold))
-                }
+                // The app's big − / + (the stock stepper was too small to hit).
+                let every = schedule.restEvery
+                StepperRow(title: "Rest after every",
+                           value: "\(every) workout \(every == 1 ? "day" : "days")",
+                           canDecrease: every > 1, canIncrease: every < 7,
+                           decrease: { setRestEvery(model.schedule.restEvery - 1) },
+                           increase: { setRestEvery(model.schedule.restEvery + 1) })
             } else {
                 let weekdays = Calendar.current.weekdaySymbols
                 ForEach(0..<7, id: \.self) { i in
@@ -433,6 +435,12 @@ extension SettingsScreen {
         }
     }
 
+    private func setRestEvery(_ n: Int) {
+        var next = model.schedule
+        next.restEvery = min(7, max(1, n))
+        withAnimation(Theme.quick) { model.setSchedule(next) }
+    }
+
     /// The day types a weekday can be set to: the ones in use, Push, Pull and Legs, then Rest.
     private func scheduleDayOptions(including current: String) -> [String] {
         var names: [String] = []
@@ -461,7 +469,7 @@ extension SettingsScreen {
                         .frame(minHeight: Theme.tap)
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.press)
                     .accessibilityAddTraits(on ? .isSelected : [])
                 }
             }
@@ -616,7 +624,7 @@ extension SettingsScreen {
                 SettingsRowLabel(title: "Feedback reports", systemImage: "bubble.left",
                                  detail: "Copies of reports you sent. Open one to read it, share it, or delete it.")
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.press)
         }
     }
 
@@ -629,20 +637,20 @@ extension SettingsScreen {
                 SettingsRowLabel(title: "Import", systemImage: "square.and.arrow.down",
                                  detail: "Review a file or pasted log before replacing your data.")
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.press)
             Divider()
             ShareLink(item: model.text, preview: SharePreview("Dossier log")) {
                 SettingsRowLabel(title: "Export", systemImage: "square.and.arrow.up",
                                  detail: "Save a plain text copy.")
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.press)
             if let exportURL {
                 Divider()
                 ShareLink(item: exportURL) {
                     SettingsRowLabel(title: "Export for AI", systemImage: "sparkles",
                                      detail: "Share a readable training summary.")
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.press)
             }
             Divider()
             NavigationLink {
@@ -650,7 +658,7 @@ extension SettingsScreen {
             } label: {
                 SettingsRowLabel(title: "View log", systemImage: "text.alignleft")
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.press)
         }
     }
 
@@ -675,7 +683,7 @@ extension SettingsScreen {
                 SettingsRowLabel(title: "Earlier versions", systemImage: "clock.arrow.circlepath",
                                  detail: "Put back the log as it was on an earlier day.")
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.press)
         }
     }
 }
@@ -742,7 +750,7 @@ private struct SnapshotList: View {
                         .frame(minHeight: Theme.tap)
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.press)
                 }
             }
             .padding(16)

@@ -393,7 +393,7 @@ struct WorkoutView: View {
                 .frame(width: Theme.tap, height: Theme.tap)
                 .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
         .accessibilityLabel("Place, \(model.place.title)")
         .accessibilityHint("Shows Gym, Apartment and Home for this whole workout")
     }
@@ -428,7 +428,7 @@ struct WorkoutView: View {
                                 .shadow(color: .black.opacity(0.35), radius: 10, y: 4)
                                 .contentShape(Capsule())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.press)
                         .accessibilityAddTraits(on ? .isSelected : [])
                         .transition(reduceMotion ? .opacity
                                     : .move(edge: .top).combined(with: .opacity)
@@ -562,7 +562,7 @@ struct WorkoutView: View {
                         .frame(width: 44, height: 44)
                         .contentShape(Circle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.press)
                 .glassEffect(.regular.interactive(), in: Circle())
                 .accessibilityLabel(model.note == nil ? "Add note" : "Edit note")
                 Button {
@@ -574,7 +574,7 @@ struct WorkoutView: View {
                         .frame(width: 44, height: 44)
                         .contentShape(Circle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.press)
                 .glassEffect(.regular.tint(Theme.text).interactive(), in: Circle())
                 .accessibilityLabel("Finish workout")
                 if barCompact { Spacer(minLength: 0) }
@@ -605,7 +605,7 @@ struct WorkoutView: View {
                 .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Capsule())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.press)
             .glassEffect(.regular.interactive(), in: Capsule())
             .accessibilityLabel("Rest timer")
             .accessibilityValue("\(RestFormat.spoken(model.restRemaining)) left")
@@ -635,7 +635,7 @@ struct WorkoutView: View {
                     .foregroundStyle(Theme.text)
                     .lineLimit(1)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.press)
             .accessibilityLabel("Workout options")
             .accessibilityHint("Opens the list of changes for this workout")
             placeMenu
@@ -757,7 +757,7 @@ struct WorkoutView: View {
                             .fontDesign(.rounded)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.press)
                 }
 
                 if let name = model.current, cardioSpec(name) == nil {
@@ -772,7 +772,7 @@ struct WorkoutView: View {
                             .frame(width: Theme.tap, height: Theme.tap)
                             .contentShape(Circle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.press)
                     .accessibilityLabel("Progress for \(name)")
                     Button {
                         cover = .deleteExercise(ExerciseRef(name: name, sets: model.currentSets.count))
@@ -1023,7 +1023,7 @@ struct WorkoutView: View {
                                 .background(Theme.text.opacity(0.10), in: Capsule())
                                 .contentShape(Capsule())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.press)
                         .accessibilityLabel("Undo last set")
                     }
                 }
@@ -1198,7 +1198,7 @@ struct WorkoutView: View {
                     secondaryAction(model.warmupEditing == nil ? "Done warming up" : "Cancel edit",
                                     symbol: model.warmupEditing == nil ? "checkmark" : "xmark")
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.press)
                 .accessibilityLabel(model.warmupEditing == nil ? "Done warming up" : "Cancel edit")
             } else if model.currentDone, let nextName {
                 Button {
@@ -1236,7 +1236,7 @@ struct WorkoutView: View {
                     Button { enterWarmupMode() } label: {
                         secondaryAction("Warm-up", symbol: "flame")
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.press)
                     .accessibilityLabel("Warm-up")
                     .transition(reduceMotion ? .opacity
                                 : .opacity.combined(with: .scale(scale: 0.92, anchor: .top)))
@@ -1325,7 +1325,7 @@ struct ValueTile: View {
                         .frame(minWidth: 48, minHeight: Theme.tap)
                         .background(Theme.text.opacity(0.1), in: Capsule())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.press)
                     .accessibilityLabel("Switch between pounds and kilograms")
                     .accessibilityValue(label)
                 }
@@ -1339,7 +1339,7 @@ struct ValueTile: View {
                             .contentShape(Capsule())
                             .background(Theme.tile, in: Capsule())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.press)
                     .accessibilityLabel(switchTitle ?? label)
                     .accessibilityHint("Switches between the total weight and the weight in each hand")
                 } else if unitAction == nil {

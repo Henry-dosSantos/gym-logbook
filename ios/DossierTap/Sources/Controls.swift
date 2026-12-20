@@ -53,8 +53,6 @@ struct ChoiceBar<Value: Hashable>: View {
     @Binding var selection: Value
     /// An icon before each label, or nil for text only.
     var symbol: ((Value) -> String)? = nil
-    /// The one selected pill, which slides from choice to choice instead of fading out of one and into the next.
-    @Namespace private var pill
 
     var body: some View {
         GlassEffectContainer(spacing: 6) {
@@ -76,13 +74,9 @@ struct ChoiceBar<Value: Hashable>: View {
                             .minimumScaleFactor(0.8)
                             .frame(maxWidth: .infinity, minHeight: 40)
                             .contentShape(Capsule())
-                            .background {
-                                if on {
-                                    Capsule().fill(Theme.text)
-                                        .matchedGeometryEffect(id: "selected", in: pill)
-                                }
-                            }
-                            .glassEffect(.choice(selected: false), in: Capsule())
+                            // The lighter tinted glass for the selected choice; a solid fill under plain glass read
+                            // as a darker grey. The tint crossfades with the selection's animation.
+                            .glassEffect(.choice(selected: on), in: Capsule())
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(on ? .isSelected : [])

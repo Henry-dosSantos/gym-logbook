@@ -213,7 +213,7 @@ struct ExercisePicker: View {
                     } label: {
                         Image(systemName: "xmark.circle.fill")
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.press)
                     .accessibilityLabel("Clear")
                 }
             }

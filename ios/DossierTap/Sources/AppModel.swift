@@ -143,6 +143,8 @@ struct Prefs: Codable, Equatable {
     /// How Today's Completed card lists a finished workout: `FinishedLayout.line` (each exercise's sets as one row
     /// of pills, the default) or `FinishedLayout.rows` (one numbered line per set).
     var finishedLayout = FinishedLayout.line
+    /// The summary card that opens after Finish. On by default; off, Finish lands straight on Today.
+    var showSummary = true
 
     init() {}
 
@@ -201,13 +203,14 @@ struct Prefs: Codable, Equatable {
         speedUnit = try c.decodeIfPresent(String.self, forKey: .speedUnit)
         weekColors = try c.decodeIfPresent(Bool.self, forKey: .weekColors) ?? false
         finishedLayout = try c.decodeIfPresent(String.self, forKey: .finishedLayout) ?? FinishedLayout.line
+        showSummary = try c.decodeIfPresent(Bool.self, forKey: .showSummary) ?? true
     }
 
     private enum CodingKeys: String, CodingKey {
         case finished, exerciseUnits, additionalTraining, units, baseUnits, effort, lightPromptDismissed, sportName, sportDays, sportEffort, apartmentDate, apartmentUnavailable
         case split, customSplit, lockScreen, island, restTimer, restSeconds, restNotify, onboarded, hiddenExercises, appearance, tutorialSeen
         case workoutOrder, workoutOrderDate, warmupSeconds, powerlifter, automaticOrder, completedKeys, selectedLift, shakeToReport, schedule, seenDayHint, organization
-        case speedUnit, weekColors, finishedLayout
+        case speedUnit, weekColors, finishedLayout, showSummary
         case placeChoice, homeUnavailable, showRPE, showOneRM, dayMerges, hiddenDays
         case pinnedKeys, lastActivity, activityDate, sessionStart, sessionStartDate
     }
@@ -1041,6 +1044,7 @@ final class AppModel: ObservableObject {
     func setAppearance(_ value: String) { setPrefs { $0.appearance = value } }
     func setWeekColors(_ on: Bool) { setPrefs { $0.weekColors = on } }
     func setFinishedLayout(_ value: String) { setPrefs { $0.finishedLayout = value } }
+    func setShowSummary(_ on: Bool) { setPrefs { $0.showSummary = on } }
 
     // Warm-ups: their own "Name (warm-up)-" line. Left out of volume, bests, and progress.
 

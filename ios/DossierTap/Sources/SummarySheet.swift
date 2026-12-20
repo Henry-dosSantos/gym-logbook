@@ -2,7 +2,7 @@ import DossierCore
 import SwiftUI
 
 /// After Finish: a ring that draws itself, a green check that pops in, then the day's numbers, any new bests and
-/// any goal the workout reached. The whole thing is one `phase` stepped from `.task`, about 1.2 seconds, every
+/// any goal the workout reached. The whole thing is one `phase` stepped from `.task`, about half a second, every
 /// element on its own spring.
 struct SummarySheet: View {
     let celebrate: Bool
@@ -256,20 +256,20 @@ struct SummarySheet: View {
                 .padding(4)
                 .scaleEffect(phase >= 2 || reduceMotion ? 1 : 0.85)
                 .opacity(phase >= 2 ? 1 : 0)
-                .animation(motion(.spring(duration: 0.55, bounce: 0.45)), value: phase)
+                .animation(motion(.spring(duration: 0.35, bounce: 0.4)), value: phase)
 
             Circle()
                 .trim(from: 0, to: phase >= 1 ? 1 : 0)
                 .stroke(Theme.success, style: StrokeStyle(lineWidth: 8, lineCap: .round))
                 .rotationEffect(.degrees(-90))
                 .padding(4)
-                .animation(motion(.easeInOut(duration: 0.5)), value: phase)
+                .animation(motion(.easeInOut(duration: 0.26)), value: phase)
 
             Checkmark()
                 .trim(from: 0, to: phase >= 2 ? 1 : 0)
                 .stroke(Color.white, style: StrokeStyle(lineWidth: 9, lineCap: .round, lineJoin: .round))
                 .frame(width: 50, height: 38)
-                .animation(motion(.easeOut(duration: 0.3)), value: phase)
+                .animation(motion(.easeOut(duration: 0.18)), value: phase)
         }
         .frame(width: 120, height: 120)
         .accessibilityElement()
@@ -332,17 +332,17 @@ struct SummarySheet: View {
         phase = reduceMotion ? 4 + count : 1
         Haptics.success()
         guard !reduceMotion else { return }
-        await pause(500)
+        await pause(200)
         guard !Task.isCancelled else { return }
         phase = 2
-        await pause(300)
+        await pause(120)
         guard !Task.isCancelled else { return }
         phase = 3
-        await pause(250)
+        await pause(60)
         for i in 0..<count {
             guard !Task.isCancelled else { return }
             phase = 4 + i
-            await pause(80)
+            await pause(35)
         }
         phase = 4 + count
     }
