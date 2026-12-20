@@ -202,11 +202,11 @@ struct SetupFlow: View {
                     .font(.headline)
                     .padding(.top, Theme.section)
                 SetupChoices(options: [
-                    SetupOption(false, "Plain", symbol: "circle.dashed",
-                                detail: "Done days are solid, planned days dashed."),
                     SetupOption(true, "Colored", symbol: "paintpalette",
                                 detail: "Each workout gets its own color: Push, Pull, Legs and so on."),
-                ], suggested: false, selection: Binding(get: { colors }, set: { new in
+                    SetupOption(false, "Plain", symbol: "circle.dashed",
+                                detail: "Done days are solid, planned days dashed."),
+                ], suggested: true, selection: Binding(get: { colors }, set: { new in
                     colors = new
                     model.setWeekColors(new)
                 }))
@@ -277,7 +277,8 @@ struct SetupFlow: View {
         rest = model.prefs.restTimer ? model.prefs.restSeconds : 0
         extras = model.prefs.showRPE || model.prefs.showOneRM
         appearance = model.prefs.appearance
-        colors = model.prefs.weekColors
+        // Colored is suggested; a rerun from Settings starts on what is set now.
+        colors = rerun ? model.prefs.weekColors : true
         history = hasLog ? .fresh : .ai
     }
 
@@ -310,7 +311,10 @@ struct SetupFlow: View {
                 model.setShowOneRM(extras)
             }
             go(to: .look)
-        case .look: go(to: .tour)
+        case .look:
+            // The suggested pick counts even when it was never tapped.
+            if colors != model.prefs.weekColors { model.setWeekColors(colors) }
+            go(to: .tour)
         case .tour:
             Haptics.success()
             withAnimation(motion) { model.finishSetup(tour: tour) }
