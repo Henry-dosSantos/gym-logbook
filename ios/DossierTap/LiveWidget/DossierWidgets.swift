@@ -89,8 +89,9 @@ private struct NextWorkoutView: View {
                 if let first = s.items.first {
                     Text(first.detail.map { "\(first.name) \u{00B7} \($0)" } ?? first.name)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.75)
                 }
-                Text(summary(s, now: entry.date)).lineLimit(1)
+                Text(summary(s, now: entry.date)).lineLimit(1).minimumScaleFactor(0.75)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         case .systemSmall:
@@ -177,6 +178,7 @@ private struct Header: View {
                 Text(current)
                     .font(.system(.subheadline, design: .rounded, weight: .semibold))
                     .lineLimit(1)
+                    .minimumScaleFactor(0.75)
             } else if s.phase == .next {
                 Text(s.items.count == 1 ? "1 exercise" : "\(s.items.count) exercises")
                     .font(.system(.subheadline, design: .rounded, weight: .semibold))
@@ -208,9 +210,10 @@ private struct ItemList: View {
                     Text(item.name)
                         .fontWeight(item.name == current ? .bold : .medium)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.75)
                     Spacer(minLength: 4)
                     if let detail = item.detail {
-                        Text(detail).fontWeight(.semibold).lineLimit(1)
+                        Text(detail).fontWeight(.semibold).lineLimit(1).minimumScaleFactor(0.75)
                     }
                 }
                 .font(.system(.subheadline, design: .rounded))

@@ -15,6 +15,7 @@ struct WatchLayoutPreview: View {
                 .font(.system(size: 8 * scale, weight: .semibold))
                 .foregroundStyle(Color(white: 0.65))
                 .lineLimit(1)
+                .minimumScaleFactor(0.75)
             if layout == WatchLayout.both { both } else { one }
             Text("Log set")
                 .font(.system(size: 11 * scale, weight: .heavy, design: .rounded))

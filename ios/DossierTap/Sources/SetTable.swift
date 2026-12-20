@@ -24,6 +24,7 @@ struct SetTable: View {
                         Text(detail)
                             .font(.subheadline.weight(.semibold))
                             .lineLimit(1)
+                            .minimumScaleFactor(0.8)
                     }
                 }
                 // One element: "December 2, Push, Light".

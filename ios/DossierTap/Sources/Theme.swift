@@ -162,6 +162,7 @@ struct GlassCapsuleStyle: ButtonStyle {
             .fontDesign(.rounded)
             .foregroundStyle(Theme.text)
             .lineLimit(1)
+            .minimumScaleFactor(0.8)
             .padding(.horizontal, 16)
             .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: height)
             .contentShape(Capsule())

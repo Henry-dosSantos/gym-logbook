@@ -650,7 +650,7 @@ struct HistoryScreen: View {
                 let on = normalizeDay(name).key == normalizeDay(current).key
                 Button { switchPlan(day, to: name, from: current) } label: {
                     HStack(spacing: 8) {
-                        Text(isRestDay(name) ? "Rest" : name).font(.body.weight(.semibold)).lineLimit(1)
+                        Text(isRestDay(name) ? "Rest" : name).font(.body.weight(.semibold)).lineLimit(2)
                         Spacer(minLength: 8)
                         if on { Image(systemName: "checkmark").font(.subheadline.weight(.semibold)) }
                         else if isRestDay(name) { Image(systemName: "bed.double").font(.subheadline.weight(.semibold)) }

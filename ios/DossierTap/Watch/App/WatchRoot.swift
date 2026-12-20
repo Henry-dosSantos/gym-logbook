@@ -59,6 +59,7 @@ private struct RestScreen: View {
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
+                .minimumScaleFactor(0.75)
             TimelineView(.periodic(from: .now, by: 0.5)) { context in
                 let left = max(0, end.timeIntervalSince(context.date))
                 let fraction = state.restTotal > 0 ? left / state.restTotal : 0
@@ -155,6 +156,7 @@ private struct BothScreen: View {
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.75)
                 }
             }
             .frame(maxWidth: .infinity)
@@ -267,7 +269,7 @@ private struct SetTitle: View {
             .font(.system(size: 14, weight: .semibold))
             .foregroundStyle(reachable ? .secondary : timerOrange)
             .lineLimit(1)
-            .truncationMode(.middle)
+            .minimumScaleFactor(0.75)
     }
 
     private var text: String {
