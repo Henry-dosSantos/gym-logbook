@@ -37,8 +37,12 @@ open("/tmp/seed-log.txt", "w").write("\n".join(out) + "\n")
 print("seed lines", len(out))
 PY
 runtime=$(xcrun simctl list runtimes | grep -oE 'com.apple.CoreSimulator.SimRuntime.iOS-[0-9]+(-[0-9]+)*' | tail -1)
-phone=$(xcrun simctl list devicetypes | grep -o 'com.apple.CoreSimulator.SimDeviceType.iPhone-1[0-9]-Pro[^-)]*)' | tr -d ')' | tail -1)
-[ -n "$phone" ] || phone=$(xcrun simctl list devicetypes | grep -o 'com.apple.CoreSimulator.SimDeviceType.iPhone-1[0-9][^)]*' | grep -v -i 'e$\|mini\|Air\|Max\|Plus' | tail -1)
+xcrun simctl list devicetypes | grep -i "iphone" | tail -12
+phone=""
+for n in "iPhone-17-Pro" "iPhone-18-Pro" "iPhone-16-Pro" "iPhone-17"; do
+  if xcrun simctl list devicetypes | grep -q "SimDeviceType.$n)"; then phone="com.apple.CoreSimulator.SimDeviceType.$n"; break; fi
+done
+[ -n "$phone" ] || phone=$(xcrun simctl list devicetypes | grep -o 'com.apple.CoreSimulator.SimDeviceType.iPhone-1[0-9][^)]*' | tail -1)
 pad=$(xcrun simctl list devicetypes | grep -o 'com.apple.CoreSimulator.SimDeviceType.iPad-Pro-13[^)]*' | tail -1)
 echo "QA devices: $phone / $pad / $runtime"
 rm -rf /tmp/tourshots; mkdir -p /tmp/tourshots
@@ -55,21 +59,25 @@ seed() {
 run() { # udid prefix test
   PREFIX_VAL="$2"
   TEST_RUNNER_PREFIX="$2" xcodebuild -scheme DossierTap -destination "platform=iOS Simulator,id=$1" -derivedDataPath dd test-without-building \
-    -only-testing:"TourQA/TourQA/$3" 2>&1 | grep -E "^QA |QA |error:|passed|failed|Executed" | cut -c1-260 | head -700 || true
+    -only-testing:"TourQA/TourQA/$3" 2>&1 | grep -E "^QA |QA |error:|passed|failed|Executed" | cut -c1-260 | head -1500 || true
 }
 p=$(xcrun simctl create tourphone "$phone" "$runtime")
 xcrun simctl boot "$p"
 build "$p"
+xcrun simctl install "$p" dd/Build/Products/Debug-iphonesimulator/Dossier.app
+run "$p" phone testFresh
+xcrun simctl terminate "$p" com.henrydossantos.dossier.tap || true
 seed "$p"
-run "$p" phone testTour
+run "$p" seeded testSeeded
+run "$p" light testLight
 xcrun simctl ui "$p" content_size accessibility-large || true
-run "$p" phonebig testAgain
+run "$p" big testBig
 xcrun simctl shutdown "$p" || true
 if [ -n "$pad" ]; then
   i=$(xcrun simctl create tourpad "$pad" "$runtime")
   xcrun simctl boot "$i"
   seed "$i"
-  run "$i" pad testTour
+  run "$i" pad testSeeded
   xcrun simctl shutdown "$i" || true
 fi
 cd /tmp/tourshots
