@@ -143,6 +143,11 @@ struct Prefs: Codable, Equatable {
     /// How Today's Completed card lists a finished workout: `FinishedLayout.line` (each exercise's sets as one row
     /// of pills, the default) or `FinishedLayout.rows` (one numbered line per set).
     var finishedLayout = FinishedLayout.line
+    /// Lifting basics for brand new lifters: a small button on Today opens them. Off unless turned on in Settings or
+    /// by picking the brand new lifter preset.
+    var beginnerTips = false
+    /// The lifting basics have been shown once after the tutorial (they open by themselves when the preset is picked).
+    var beginnerTipsSeen = false
 
     init() {}
 
@@ -201,6 +206,8 @@ struct Prefs: Codable, Equatable {
         speedUnit = try c.decodeIfPresent(String.self, forKey: .speedUnit)
         weekColors = try c.decodeIfPresent(Bool.self, forKey: .weekColors) ?? false
         finishedLayout = try c.decodeIfPresent(String.self, forKey: .finishedLayout) ?? FinishedLayout.line
+        beginnerTips = try c.decodeIfPresent(Bool.self, forKey: .beginnerTips) ?? false
+        beginnerTipsSeen = try c.decodeIfPresent(Bool.self, forKey: .beginnerTipsSeen) ?? false
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -210,6 +217,7 @@ struct Prefs: Codable, Equatable {
         case speedUnit, weekColors, finishedLayout
         case placeChoice, homeUnavailable, showRPE, showOneRM, dayMerges, hiddenDays
         case pinnedKeys, lastActivity, activityDate, sessionStart, sessionStartDate
+        case beginnerTips, beginnerTipsSeen
     }
 
     private enum LegacyKeys: String, CodingKey {
@@ -637,6 +645,14 @@ final class AppModel: ObservableObject {
             planCache[day.key] = items
             return items
         }
+        if let starter = starterNames(day.name) {
+            let items = starter.map { name -> PlanItem in
+                let sets = starterSets(name)
+                return PlanItem(name: name, set: sets.first, sets: sets)
+            }
+            planCache[day.key] = items
+            return items
+        }
         let now = self.now
         if isCardioDay(day.name) { return [] }
         // The 3-4 exercises this day usually has, not every exercise ever done on it.
@@ -937,9 +953,23 @@ final class AppModel: ObservableObject {
     }
 
     func setSplit(_ new: SplitPreset) {
-        setPrefs { $0.split = new }
+        setPrefs {
+            // Picking the brand new lifter preset turns the lifting tips on (they can be turned off in Settings).
+            if new == .beginner, $0.split != .beginner { $0.beginnerTips = true }
+            $0.split = new
+        }
         refresh()
     }
+
+    func setBeginnerTips(_ on: Bool) { setPrefs { $0.beginnerTips = on } }
+
+    /// The lifting basics open once by themselves, right after the tutorial, for someone who picked the brand new
+    /// lifter preset; never over a workout.
+    var showBeginnerIntro: Bool {
+        prefs.beginnerTips && prefs.split == .beginner && !prefs.beginnerTipsSeen && prefs.tutorialSeen && !inWorkout
+    }
+
+    func finishBeginnerIntro() { setPrefs { $0.beginnerTipsSeen = true } }
 
     // MARK: Workout names
 
@@ -1398,6 +1428,8 @@ final class AppModel: ObservableObject {
         } else if let day = today.day, let key = normalizeDay(day).key,
                   let summary = lastSessionSummary(doc, settings, dayKey: key, now) {
             template = summary.items.map(\.name)
+        } else if let starter = starterNames(today.day) {
+            template = starter
         } else {
             template = []
         }

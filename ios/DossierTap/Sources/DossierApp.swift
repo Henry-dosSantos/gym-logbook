@@ -109,6 +109,13 @@ struct RootView: View {
         ), tall: true) {
             TutorialView(onDone: { model.finishTutorial() })
         }
+        // Brand new lifters: the lifting basics once, right after the tutorial.
+        .cardCover(isPresented: Binding(
+            get: { model.showBeginnerIntro && !model.showTutorial && !showIntro && model.logProblem == nil },
+            set: { if !$0 { model.finishBeginnerIntro() } }
+        ), tall: true) {
+            BeginnerTipsView(doneTitle: "Start lifting", onDone: { model.finishBeginnerIntro() })
+        }
         .cardCover(isPresented: $showSummary, tall: true, backdropOpacity: 1) {
             SummarySheet(celebrate: celebrateSummary)
                 .environmentObject(model)

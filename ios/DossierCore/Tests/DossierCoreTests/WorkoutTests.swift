@@ -562,7 +562,7 @@ final class WorkoutSplitTests: XCTestCase {
         XCTAssertEqual(SplitPreset.custom.days, [])
         XCTAssertEqual(SplitPreset.upperLowerAB.title, "Upper / Lower A/B")
         XCTAssertEqual(SplitPreset.auto.title, "Learn from my log")
-        XCTAssertEqual(SplitPreset.allCases.count, 6)
+        XCTAssertEqual(SplitPreset.allCases.count, 7)
     }
 
     func testNilOrEmptySplitIsTheLearnedBehaviour() {
