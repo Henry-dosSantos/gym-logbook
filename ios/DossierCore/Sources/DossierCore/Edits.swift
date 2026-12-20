@@ -264,3 +264,70 @@ public func exercisesOf(_ entry: Entry, _ settings: Settings, includeWarmups: Bo
                              rpes: perSetRPE.contains(where: { $0 != nil }) ? perSetRPE : [])
     }
 }
+
+// MARK: - Warm-up <-> working set
+
+/// Turns working set `index` of `name` in workout `entry` into a warm-up: it leaves the working sets (and stops
+/// counting) and becomes the last warm-up of that exercise. The set's own note and RPE stay behind, since warm-ups
+/// carry neither. With no warm-up line yet, a new one goes just above the exercise's first line. Returns the text
+/// unchanged when there is no such set or its line can't be rewritten (shorthand like "3x8").
+public func makeWarmup(_ text: String, entry entryIndex: Int, _ name: String, _ index: Int,
+                       _ settings: Settings) -> String {
+    let doc = parseDoc(text)
+    guard doc.entries.indices.contains(entryIndex), index >= 0 else { return text }
+    let entry = doc.entries[entryIndex]
+    let key = exerciseKey(name, settings.aliases)
+    let working = exercisesOf(entry, settings).first(where: { $0.key == key })?.sets ?? []
+    guard working.indices.contains(index) else { return text }
+    let set = working[index]
+    let removed = editSet(text, entry: entryIndex, name, index, nil, settings)
+    guard removed != text else { return text }
+    let after = parseDoc(removed)
+    guard after.entries.indices.contains(entryIndex) else { return text }
+    let day = after.entries[entryIndex]
+    let count = warmups(day, name, settings).count
+    if !warmupLines(day, key, settings).isEmpty {
+        let revised = insertWarmup(removed, entry: entryIndex, name, at: count, set, settings)
+        return revised == removed ? text : revised
+    }
+    let written = cleanExerciseName(entry.lines.first(where: {
+        countsForHistory($0) && exerciseKey($0.name!, settings.aliases) == key
+    })?.name ?? name)
+    let newLine = written + " (warm-up)-" + set.logText + "/"
+    if let first = countingLines(day).first(where: { exerciseKey($0.name!, settings.aliases) == key }) {
+        return splice(removed, first.from, first.from, newLine + "\n")
+    }
+    let end = day.lines.last(where: { $0.kind != .blank }) ?? day.dateLine
+    return splice(removed, end.to, end.to, "\n" + newLine)
+}
+
+/// Turns warm-up `index` of `name` in workout `entry` into a working set. Warm-ups come before working sets, so it
+/// becomes set 1 (the front of the exercise's first line). With no working set yet, it gets its own line just
+/// below the warm-ups. Returns the text unchanged when there is no such warm-up or the first line can't be rewritten.
+public func makeWorkingSet(_ text: String, entry entryIndex: Int, _ name: String, warmup index: Int,
+                           _ settings: Settings) -> String {
+    let doc = parseDoc(text)
+    guard doc.entries.indices.contains(entryIndex), index >= 0 else { return text }
+    let entry = doc.entries[entryIndex]
+    let key = exerciseKey(name, settings.aliases)
+    let warm = warmups(entry, name, settings)
+    guard warm.indices.contains(index) else { return text }
+    let set = warm[index]
+    let hasWorking = !(exercisesOf(entry, settings).first(where: { $0.key == key })?.sets.isEmpty ?? true)
+    if hasWorking {
+        // Put it in front first (the warm-up line's offsets may shift, but `deleteWarmup` parses again).
+        let added = rewriteSet(text, entryIndex, name, 0, settings) { sets, notes, i in
+            sets.insert(set, at: i)
+            notes.insert(nil, at: i)
+        }
+        guard added != text else { return text }
+        let revised = deleteWarmup(added, entry: entryIndex, name, index, settings)
+        return revised == added ? text : revised
+    }
+    guard let lastLine = warmupLines(entry, key, settings).last else { return text }
+    let newLine = cleanExerciseName(lastLine.name ?? name) + "-" + set.logText + "/"
+    // Just below the warm-ups; `deleteWarmup` parses the text again, so the shifted offsets don't matter.
+    let added = splice(text, lastLine.to, lastLine.to, "\n" + newLine)
+    let revised = deleteWarmup(added, entry: entryIndex, name, index, settings)
+    return revised == added ? text : revised
+}

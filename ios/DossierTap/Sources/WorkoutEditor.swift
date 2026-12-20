@@ -31,7 +31,8 @@ struct WorkoutEditor: View {
         let name: String
         let index: Int
         let set: SetInput
-        var id: String { "\(name)-\(index)" }
+        var warmup = false
+        var id: String { "\(name)-\(warmup ? "w" : "")\(index)" }
     }
 
     private var workout: WorkoutDay? { model.history.first { $0.entry == target.entry } }
@@ -100,10 +101,23 @@ struct WorkoutEditor: View {
             .cardCover(item: $editing) { edit in
                 SetEditSheet(index: edit.index, original: model.scale(for: edit.name).set(edit.set),
                              allowsBodyweight: bodyweightPossible(model.doc, model.settings, edit.name),
-                             displayUnit: model.unit(edit.name), allowsMax: offersMax(edit.name)) { set in
+                             displayUnit: model.unit(edit.name), allowsMax: offersMax(edit.name),
+                             isWarmup: edit.warmup, onSwitch: {
                     withAnimation(animation) {
-                        model.editSet(entry: target.entry, edit.name, at: edit.index,
-                                      to: model.scale(for: edit.name).edit(set, original: edit.set))
+                        if edit.warmup {
+                            model.makeWorkingSet(entry: target.entry, edit.name, warmup: edit.index)
+                        } else {
+                            model.makeWarmup(entry: target.entry, edit.name, at: edit.index)
+                        }
+                    }
+                }) { set in
+                    withAnimation(animation) {
+                        let revised = model.scale(for: edit.name).edit(set, original: edit.set)
+                        if edit.warmup {
+                            model.editWarmup(entry: target.entry, edit.name, at: edit.index, to: revised)
+                        } else {
+                            model.editSet(entry: target.entry, edit.name, at: edit.index, to: revised)
+                        }
                     }
                 }
                 .environmentObject(model)
@@ -185,15 +199,23 @@ struct WorkoutEditor: View {
                     model.removeExercise(entry: target.entry, exercise.name)
                 }
             }
+            // Tap a warm-up to fix it, delete it, or make it a regular set (the same card as a set).
             ForEach(warmups.indices, id: \.self) { i in
-                HStack {
-                    Text("Warm-up").font(.footnote.weight(.bold)).textCase(.uppercase)
-                    Spacer()
-                    Text(Format.set(scale.set(warmups[i]), units: unit)).monospacedDigit()
+                Button {
+                    editing = LoggedSet(name: exercise.name, index: i, set: warmups[i], warmup: true)
+                } label: {
+                    HStack {
+                        Text("Warm-up").font(.footnote.weight(.bold)).textCase(.uppercase)
+                        Spacer()
+                        Text(Format.set(scale.set(warmups[i]), units: unit)).monospacedDigit()
+                    }
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.mid)
+                    .frame(minHeight: Theme.tap)
+                    .contentShape(Rectangle())
                 }
-                .font(.subheadline)
-                .foregroundStyle(Theme.mid)
-                .frame(minHeight: 32)
+                .buttonStyle(.fluid)
+                .accessibilityHint("Edit this warm-up or make it a regular set")
             }
             if exercise.sets.isEmpty {
                 Text("No working sets").font(.subheadline)

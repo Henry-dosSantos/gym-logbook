@@ -1104,6 +1104,55 @@ final class AppModel: ObservableObject {
         touch(name)
     }
 
+    /// Turns working set `index` of `name` in workout `entry` into its last warm-up (any workout, today included).
+    func makeWarmup(entry: Int, _ name: String, at index: Int) {
+        applyRemoval(DossierCore.makeWarmup(text, entry: entry, name, index, settings))
+        afterSwitch(entry: entry, name)
+    }
+
+    /// Turns warm-up `index` of `name` in workout `entry` into set 1. A warm-up rest running for it now counts
+    /// as a working rest; one for a later warm-up keeps pointing at the same set.
+    func makeWorkingSet(entry: Int, _ name: String, warmup index: Int) {
+        let revised = DossierCore.makeWorkingSet(text, entry: entry, name, warmup: index, settings)
+        guard revised != text else { return }
+        if entry == todayIndex, case let .warmup(id, position) = restSource, id == key(name) {
+            if position == index { restSource = .working }
+            else if position > index { restSource = .warmup(id, position - 1) }
+        }
+        if entry == todayIndex, let current, key(current) == key(name), warmupEditing != nil {
+            // The warm-up being changed on the tiles is gone: back to logging a new one.
+            warmupEditing = index == warmupEditing ? nil : warmupEditing.map { $0 > index ? $0 - 1 : $0 }
+        }
+        apply(revised)
+        afterSwitch(entry: entry, name)
+    }
+
+    /// Fixes warm-up `index` of `name` in any workout (nil deletes it), from Edit workout.
+    func editWarmup(entry: Int, _ name: String, at index: Int, to set: SetInput?) {
+        if entry == todayIndex {
+            if let set { editWarmup(index, of: name, to: set) } else { deleteWarmup(index, of: name) }
+            return
+        }
+        applyRemoval(set.map { DossierCore.editWarmup(text, entry: entry, name, index, $0, settings) }
+                     ?? DossierCore.deleteWarmup(text, entry: entry, name, index, settings))
+    }
+
+    /// After a set changes sides: the working-set prefill is worked out again (kept aside in warm-up mode).
+    private func afterSwitch(entry: Int, _ name: String) {
+        guard entry == todayIndex else {
+            if let current, !warmupMode { draft = fill(current) }
+            return
+        }
+        touch(name)
+        guard let current else { return }
+        if warmupMode {
+            if workingDraft != nil { workingDraft = fill(current) }
+        } else {
+            draft = fill(current)
+        }
+        if currentSets.isEmpty { lastSetAt = nil }
+    }
+
     /// Warm-up mode on the workout screen. Entering starts from the working set that was ready (as the old sheet did);
     /// leaving puts that working set back.
     func setWarmupMode(_ on: Bool) {
