@@ -14,4 +14,4 @@ jobs:
         with:
           fetch-depth: 0
       - run: brew install xcodegen
-      - run: REVS=HEAD TESTS=testFast bash tools/PageQA/run-ci.sh
+      - run: REVS=HEAD TESTS="testFast testRest testWorkout" bash tools/PageQA/run-ci.sh

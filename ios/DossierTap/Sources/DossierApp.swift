@@ -933,8 +933,16 @@ private final class PageInteraction: NSObject, UIViewControllerInteractiveTransi
         animator.pauseAnimation()
         animator.fractionComplete = fraction
         self.animator = animator
-        // Released before UIKit started the transition: settle now.
-        if let pending { self.pending = nil; settle(commit: pending.0, progress: pending.1, velocity: pending.2, width: pending.3) }
+        // Released before UIKit started the transition (any flick quicker than about two frames: a short one, or a
+        // very fast one). Settling in this same turn continued an animator that had never been on screen, and the page
+        // was drawn straight at its end: no slide at all (seen in the simulator, 0 frames moving). Wait until the
+        // paused slide has been drawn, then settle.
+        if let pending {
+            self.pending = nil
+            FrameWait.after(2) { [weak self] in
+                self?.settle(commit: pending.0, progress: pending.1, velocity: pending.2, width: pending.3)
+            }
+        }
     }
 
     private var pending: (Bool, CGFloat, CGFloat, CGFloat)?
@@ -983,6 +991,34 @@ private final class PageInteraction: NSObject, UIViewControllerInteractiveTransi
         let factor = pageSettleFactor(seconds: seconds, duration: animator.duration,
                                       fractionComplete: Double(animator.fractionComplete), commit: commit)
         animator.continueAnimation(withTimingParameters: spring, durationFactor: CGFloat(factor))
+    }
+}
+
+/// Runs a block after a number of screen refreshes.
+private final class FrameWait: NSObject {
+    private var left: Int
+    private let then: () -> Void
+    private var link: CADisplayLink?
+
+    private init(_ frames: Int, _ then: @escaping () -> Void) {
+        left = frames
+        self.then = then
+    }
+
+    static func after(_ frames: Int, _ then: @escaping () -> Void) {
+        let wait = FrameWait(frames, then)
+        // The link holds the wait until it fires.
+        let link = CADisplayLink(target: wait, selector: #selector(tick))
+        wait.link = link
+        link.add(to: .main, forMode: .common)
+    }
+
+    @objc private func tick() {
+        left -= 1
+        guard left <= 0 else { return }
+        link?.invalidate()
+        link = nil
+        then()
     }
 }
 
