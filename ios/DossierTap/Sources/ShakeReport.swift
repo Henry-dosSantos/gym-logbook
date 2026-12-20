@@ -6,9 +6,9 @@ import MessageUI
 
 /// Where "Submit" on the report sheet sends the report.
 enum ReportConfig {
-    /// The one email address reports go to. While it is empty, Submit offers Copy only: an email with a blank To line
+    /// The one email address reports go to (Henry, 2026-12-20). Were it empty, Submit would offer Copy only: an email with a blank To line
     /// goes nowhere, and App Review reads that as a broken feature.
-    static let recipient = ""
+    static let recipient = "DossierGymLog@gmail.com"
     static var canEmail: Bool { !recipient.isEmpty }
 }
 
