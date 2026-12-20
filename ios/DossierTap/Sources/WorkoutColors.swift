@@ -37,9 +37,9 @@ struct DayPalette: Identifiable, Equatable {
         ]),
     ]
 
-    /// Pastel was removed (too close to Soft); anyone who had it gets Soft. Bold never shipped.
+    /// Pastel was removed (too close to Soft); anyone who had it gets Soft.
     static func named(_ id: String) -> DayPalette {
-        let id = id == "pastel" ? "soft" : id == "bold" ? "classic" : id
+        let id = id == "pastel" ? "soft" : id
         return all.first { $0.id == id } ?? classic
     }
 }
