@@ -124,12 +124,18 @@ final class HealthSync: ObservableObject {
     /// The Settings switch for reading heart rate into cardio and class bouts. Off by default.
     static let heartRateKey = "watchHeartRate"
 
-    var heartRateOn: Bool { UserDefaults.standard.bool(forKey: Self.heartRateKey) && HKHealthStore.isHealthDataAvailable() }
+    /// Heart rate is left out of 1.0 (Henry, 2026-12-20): no Settings switch, no Health read, and the read purpose
+    /// string is out of project.yml. To bring it back, set this to true and put NSHealthShareUsageDescription back.
+    static let heartRateAvailable = false
+
+    var heartRateOn: Bool {
+        Self.heartRateAvailable && UserDefaults.standard.bool(forKey: Self.heartRateKey) && HKHealthStore.isHealthDataAvailable()
+    }
 
     /// Turning it on asks to read heart rate the first time. iOS never says whether reading was allowed (a no
     /// looks the same as no data), so a denied read simply finds nothing.
     func setHeartRate(_ on: Bool) async {
-        guard on, HKHealthStore.isHealthDataAvailable() else {
+        guard on, Self.heartRateAvailable, HKHealthStore.isHealthDataAvailable() else {
             UserDefaults.standard.set(false, forKey: Self.heartRateKey)
             objectWillChange.send()
             return

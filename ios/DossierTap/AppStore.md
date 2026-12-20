@@ -5,14 +5,14 @@ for the earlier typed-text app and does not describe this one. Lengths are check
 
 Decided (Henry, 2026-12-18): 1.0 is iPhone-only and portrait-only, iCloud sync is off (the iCloud
 backup added 2026-12-20 only copies the log up; it never merges two phones), and the spoken rest cue
-plays only while the app is open. **Not decided yet:** the store name and the price. The screenshots below have
+plays only while the app is open. Name: Dossier, and heart rate is left out of 1.0 (Henry, 2026-12-20). **Not decided yet:** the price. The screenshots below have
 not been taken.
 
 ## App information
 
 | Field | Value | Limit |
 | --- | --- | --- |
-| Name | TBD. "Dossier" if free on the store; fallbacks: "Dossier: Gym Log", "Dossier Tap" | 30 |
+| Name | Dossier (Henry, 2026-12-20; also the Home Screen name). Check it is free when creating the record | 30 |
 | Subtitle | Gym log, nothing extra | 30 (22 used) |
 | Bundle ID | `com.henrydossantos.dossier.tap` (confirm before the first upload; it cannot change after) | |
 | SKU | dossier-tap-1 | any, private |
@@ -88,9 +88,8 @@ it. Import a CSV or spreadsheet export from another gym app. Turn on iCloud and 
 Drive every day.
 
 WORKS WITH APPLE HEALTH
-Each workout you finish can be saved to the Health app, so it shows with the rest of your workouts. Turn on
-heart rate and Dossier reads your Apple Watch heart rate from Health for cardio and classes you log, and shows
-the average and highest. Both are off until you turn them on.
+Each workout you finish can be saved to the Health app, so it shows with the rest of your workouts. Off until
+you turn it on.
 
 PRIVATE BY DESIGN
 No account. No analytics. Your log stays on your iPhone and in your own iCloud.
@@ -125,9 +124,8 @@ Dossier needs no account. On first launch, tap Continue through the short setup 
 already picked on each page), then Start workout on Home. Pick an exercise, tap Log set, and the rest timer
 starts. History and Progress fill in as sets are logged.
 
-Apple Health is optional and off by default: Settings > Apple Health has Save workouts to Health (writes each
-finished workout) and Heart rate from Apple Watch (reads heart rate for a logged cardio session or class). With
-no watch or no heart rate samples, the cardio screen says so; that is expected.
+Apple Health is optional and off by default: Settings > Apple Health > Save workouts to Health writes each
+finished workout. The app reads nothing from Health.
 
 The Apple Watch app needs the iPhone app nearby; it shows the rest timer and logs the next set.
 
@@ -140,12 +138,12 @@ chatbot; the app does not send anything to one.
 - [ ] `public/` merged to `main` and both URLs open (privacy policy updated 2026-12-20 for heart rate, Watch,
       chatbot import). The same links are in Settings > Feedback.
 - [ ] Support page has a way to reach a person without a GitHub account (an email address).
-- [ ] App Privacy answers: "Data Not Collected" still holds (heart rate stays on the device).
+- [ ] App Privacy answers: "Data Not Collected" still holds.
 - [ ] Age rating: answer the new (2026) questionnaire; nothing in the app raises it.
 - [ ] Screenshots: iPhone 6.9" set; Apple Watch set (required because the build includes a watch app); a 13"
       iPad set only if TARGETED_DEVICE_FAMILY includes iPad.
-- [ ] Store name and the Home Screen name are close enough not to confuse (Guideline 2.3.8): "Dossier Tap" on
-      the Home Screen vs the store name.
+- [ ] Store name "Dossier" is free in App Store Connect (the Home Screen name is already "Dossier"). If it is
+      taken, the store name needs a suffix such as "Dossier: Gym Log"; the Home Screen can stay "Dossier".
 - [ ] Test on a real device with Health denied, with no watch, in airplane mode, and on a fresh install.
 - [ ] Turn Shake to report off by default or keep it; either is allowed, but the mail has no recipient set
       (ReportConfig.recipient is empty), so the user has to type one. Set it or drop the send step.

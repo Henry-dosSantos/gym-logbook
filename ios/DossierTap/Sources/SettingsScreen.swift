@@ -869,16 +869,18 @@ extension SettingsScreen {
                     Text("Last saved \(saved.formatted(date: .omitted, time: .shortened)).").font(.subheadline)
                 }
             }
-            Divider()
-            Toggle("Heart rate from Apple Watch", isOn: Binding(
-                get: { health.heartRateOn },
-                set: { on in Task { await health.setHeartRate(on) } }
-            ))
-            .toggleStyle(.dossier)
-            .disabled(health.status == .unavailable)
-            Text("Cardio, Pilates and Solid Core show your average and highest heart rate while you log them, and it’s saved with the bout. Start a workout on your watch for the most readings.")
-                .font(.subheadline)
-                .fixedSize(horizontal: false, vertical: true)
+            if HealthSync.heartRateAvailable {
+                Divider()
+                Toggle("Heart rate from Apple Watch", isOn: Binding(
+                    get: { health.heartRateOn },
+                    set: { on in Task { await health.setHeartRate(on) } }
+                ))
+                .toggleStyle(.dossier)
+                .disabled(health.status == .unavailable)
+                Text("Cardio, Pilates and Solid Core show your average and highest heart rate while you log them, and it’s saved with the bout. Start a workout on your watch for the most readings.")
+                    .font(.subheadline)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .onAppear { health.refreshStatus() }
     }
