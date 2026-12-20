@@ -2,9 +2,9 @@ import SwiftUI
 
 /// A tab page's own top bar (History, Progress, Settings): the page title, the page's buttons and its search,
 /// floating over the content with no band, blur or scroll-edge fade behind it. At the top it reads as the page always
-/// has. Scrolled down, in one spring the title takes a glass border of its own (same size: it never shrinks), the
-/// search folds into a magnifying glass beside the buttons, and everything glides to the left. Back at the top it all
-/// morphs back. The same motion as the logging screen's bar (WorkoutView `morphBar`).
+/// has. Scrolling down, the title goes up and away with the content (plain text, no border: Henry, build 20), the
+/// search folds into a magnifying glass beside the buttons, and the buttons stay in reach. Back at the top it all
+/// comes back.
 ///
 /// Put it on the page with `.pageBar { compact in PageBar(...) }` on the page's ScrollView.
 struct PageBar<Buttons: View, Search: View>: View {
@@ -16,6 +16,8 @@ struct PageBar<Buttons: View, Search: View>: View {
     var searching = false
     @ViewBuilder var buttons: () -> Buttons
     @ViewBuilder var search: () -> Search
+    /// How far the page is scrolled down (set by `.pageBar`): the title moves up by as much, fading as it goes.
+    @Environment(\.pageScroll) private var scrolled
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -27,11 +29,12 @@ struct PageBar<Buttons: View, Search: View>: View {
                         .lineLimit(1)
                         // Only on the narrowest phones with every button showing; it never shrinks on scroll.
                         .minimumScaleFactor(0.7)
-                        .padding(.horizontal, compact ? 18 : 0)
                         .frame(minHeight: 52)
-                        .glassEffect(compact ? .regular : .identity, in: Capsule())
+                        // Scrolls away with the page, like the content under it.
+                        .offset(y: -max(0, scrolled))
+                        .opacity(Double(max(0, 1 - scrolled / 48)))
                         .accessibilityAddTraits(.isHeader)
-                    if !compact { Spacer(minLength: 8) }
+                    Spacer(minLength: 8)
                     buttons()
                     if compact, let openSearch {
                         Button(action: openSearch) {
@@ -48,11 +51,10 @@ struct PageBar<Buttons: View, Search: View>: View {
                         }
                         .buttonStyle(.plain)
                         .glassEffect(.regular.interactive(), in: Circle())
-                        .transition(.scale(scale: 0.4, anchor: .leading).combined(with: .opacity))
+                        .transition(.scale(scale: 0.4, anchor: .trailing).combined(with: .opacity))
                         .accessibilityLabel("Search")
                         .accessibilityHint("Goes to the top and opens the search")
                     }
-                    if compact { Spacer(minLength: 0) }
                 }
             }
             // Kept in the layout while compact (faded and folded toward the glass), so the bar's height never changes
@@ -86,6 +88,7 @@ private let pageBarThreshold: CGFloat = 12
 private struct PageBarScroll<Bar: View>: ViewModifier {
     let bar: (Bool) -> Bar
     @State private var compact = false
+    @State private var scrolled: CGFloat = 0
     @State private var room: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -93,6 +96,12 @@ private struct PageBarScroll<Bar: View>: ViewModifier {
         content
             .safeAreaPadding(.top, room)
             .scrollEdgeEffectHidden(true, for: .top)
+            .onScrollGeometryChange(for: CGFloat.self) {
+                // Only the first stretch matters (the title is gone by then); capped so deep scrolling stays quiet.
+                min(max(0, $0.contentOffset.y + $0.contentInsets.top), 120)
+            } action: { _, y in
+                scrolled = y
+            }
             .onScrollGeometryChange(for: Bool.self) {
                 $0.contentOffset.y + $0.contentInsets.top > pageBarThreshold
             } action: { _, down in
@@ -102,9 +111,19 @@ private struct PageBarScroll<Bar: View>: ViewModifier {
             // Outside the padding, so the bar sits at the true top and the padding only moves the content.
             .overlay(alignment: .top) {
                 bar(compact)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room = $0 + 12 }
+                    .environment(\.pageScroll, scrolled)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                        // Settle on whole points: sub-point wobble here would nudge the content mid-bounce.
+                        let next = (height + 12).rounded()
+                        if abs(next - room) >= 1 { room = next }
+                    }
             }
     }
+}
+
+extension EnvironmentValues {
+    /// How far a `.pageBar` page is scrolled down, from 0 at the top.
+    @Entry var pageScroll: CGFloat = 0
 }
 
 extension View {
