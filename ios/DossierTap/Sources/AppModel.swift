@@ -142,6 +142,9 @@ struct Prefs: Codable, Equatable {
     /// Home's week strip colors each workout (Push, Pull, Legs...). Off by default: done and planned days are told
     /// apart by solid and dashed chips alone.
     var weekColors = false
+    /// The workout color palette (`DayPalette.id`) and the user's own color per day (day key to palette slot).
+    var colorPalette = DayPalette.classic.id
+    var dayColors: [String: Int] = [:]
     /// How Today's Completed card lists a finished workout: `FinishedLayout.line` (each exercise's sets as one row
     /// of pills, the default) or `FinishedLayout.rows` (one numbered line per set).
     var finishedLayout = FinishedLayout.line
@@ -213,6 +216,8 @@ struct Prefs: Codable, Equatable {
         seenDayHint = try c.decodeIfPresent(Bool.self, forKey: .seenDayHint) ?? false
         speedUnit = try c.decodeIfPresent(String.self, forKey: .speedUnit)
         weekColors = try c.decodeIfPresent(Bool.self, forKey: .weekColors) ?? false
+        colorPalette = try c.decodeIfPresent(String.self, forKey: .colorPalette) ?? DayPalette.classic.id
+        dayColors = (try? c.decodeIfPresent([String: Int].self, forKey: .dayColors)) ?? [:]
         finishedLayout = try c.decodeIfPresent(String.self, forKey: .finishedLayout) ?? FinishedLayout.line
         beginnerTips = try c.decodeIfPresent(Bool.self, forKey: .beginnerTips) ?? false
         beginnerTipsSeen = try c.decodeIfPresent(Bool.self, forKey: .beginnerTipsSeen) ?? false
@@ -224,7 +229,7 @@ struct Prefs: Codable, Equatable {
         case finished, exerciseUnits, additionalTraining, units, baseUnits, effort, lightPromptDismissed, sportName, sportDays, sportEffort, apartmentDate, apartmentUnavailable
         case split, customSplit, lockScreen, island, restTimer, restSeconds, restNotify, onboarded, setupDone, hiddenExercises, appearance, tutorialSeen
         case workoutOrder, workoutOrderDate, warmupSeconds, powerlifter, automaticOrder, completedKeys, selectedLift, shakeToReport, schedule, seenDayHint, organization
-        case speedUnit, weekColors, finishedLayout, watchLayout, showSummary
+        case speedUnit, weekColors, colorPalette, dayColors, finishedLayout, watchLayout, showSummary
         case placeChoice, homeUnavailable, showRPE, showOneRM, dayMerges, hiddenDays
         case pinnedKeys, lastActivity, activityDate, sessionStart, sessionStartDate
         case beginnerTips, beginnerTipsSeen
@@ -1092,6 +1097,36 @@ final class AppModel: ObservableObject {
 
     func setAppearance(_ value: String) { setPrefs { $0.appearance = value } }
     func setWeekColors(_ on: Bool) { setPrefs { $0.weekColors = on } }
+    func setColorPalette(_ id: String) { setPrefs { $0.colorPalette = id } }
+
+    /// The workouts to color: the split's days, then the other days from the log.
+    var colorDays: [String] {
+        var out: [String] = []
+        for name in (splitDays ?? []) + choices.map(\.name) where !isRestDay(name) {
+            let k = DayColors.key(name)
+            if !k.isEmpty, !out.contains(where: { DayColors.key($0) == k }) { out.append(name) }
+        }
+        return out
+    }
+
+    /// Workout colors as picked, whether or not the Color setting is on.
+    var dayColorScheme: DayColors {
+        DayColors(palette: DayPalette.named(prefs.colorPalette), days: colorDays, saved: prefs.dayColors)
+    }
+
+    /// Workout colors for the week strip and calendar; nil with the Plain setting.
+    var dayColorsShown: DayColors? { prefs.weekColors ? dayColorScheme : nil }
+
+    /// Gives `name` the palette's `slot`. A day that had that color takes `name`'s old one, so no two match.
+    func setDayColor(_ name: String, slot: Int) {
+        let current = dayColorScheme
+        var saved = current.slots
+        let k = DayColors.key(name)
+        let old = current.slot(name)
+        for (other, s) in saved where s == slot && other != k { saved[other] = old }
+        saved[k] = slot
+        setPrefs { $0.dayColors = saved }
+    }
     func setFinishedLayout(_ value: String) { setPrefs { $0.finishedLayout = value } }
     func setWatchLayout(_ value: String) { setPrefs { $0.watchLayout = value } }
     func setShowSummary(_ on: Bool) { setPrefs { $0.showSummary = on } }

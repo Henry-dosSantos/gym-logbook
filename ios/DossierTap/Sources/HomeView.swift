@@ -777,7 +777,7 @@ struct HomeView: View {
                 Button {
                     route.openDay(day.date)
                 } label: {
-                    WeekCell(day: day, todayName: today, tight: tight, colored: model.prefs.weekColors)
+                    WeekCell(day: day, todayName: today, tight: tight, colors: model.dayColorsShown)
                 }
                 .buttonStyle(.fluid)
             }
@@ -1779,8 +1779,8 @@ private struct WeekCell: View {
     let day: WeekDay
     let todayName: String?
     let tight: Bool
-    /// Settings > Week strip > Color: each workout in its own color. Today's tile stays as it is.
-    let colored: Bool
+    /// Settings > Workout colors > Color: each workout in its own color (nil: Plain). Today's tile stays as it is.
+    let colors: DayColors?
 
     private var state: WeekDay.State {
         if day.isToday, let todayName {
@@ -1799,7 +1799,7 @@ private struct WeekCell: View {
         }
     }
 
-    private func tint(_ name: String) -> Color? { colored && !day.isToday ? WorkoutColor.of(name) : nil }
+    private func tint(_ name: String) -> Color? { day.isToday ? nil : colors?.color(name) }
 
     /// A done day's color, washed over its tile.
     private var doneTint: Color? {
@@ -1854,23 +1854,6 @@ private struct WeekCell: View {
         .accessibilityLabel(spoken)
         .accessibilityAddTraits(day.isToday ? [.isButton, .isSelected] : .isButton)
         .accessibilityHint("Opens this day in History")
-    }
-}
-
-/// One color per workout for the week strip's Color setting. Common names get fixed colors; any other name always
-/// gets the same color from the rest of the palette. Matches on the first word, so "Push A" is Push.
-enum WorkoutColor {
-    private static let known: [String: Color] = [
-        "push": .red, "pull": .blue, "legs": .green, "leg": .green, "upper": .purple, "lower": .teal,
-        "full": .yellow, "arms": .pink, "chest": .red, "back": .blue, "shoulders": .indigo, "cardio": .mint
-    ]
-    private static let others: [Color] = [.indigo, .mint, .cyan, .pink, .brown, .yellow]
-
-    static func of(_ name: String) -> Color {
-        let key = name.lowercased().split(separator: " ").first.map(String.init) ?? ""
-        if let color = known[key] { return color }
-        let sum = key.unicodeScalars.reduce(0) { $0 &+ Int($1.value) }
-        return others[abs(sum) % others.count]
     }
 }
 

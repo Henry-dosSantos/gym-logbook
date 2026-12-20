@@ -365,6 +365,14 @@ extension SettingsScreen {
             ChoiceBar(options: [("Plain", "plain"), ("Color", "color")],
                       selection: Binding(get: { model.prefs.weekColors ? "color" : "plain" },
                                          set: { value in withAnimation(Theme.snappy) { model.setWeekColors(value == "color") } }))
+            if model.prefs.weekColors {
+                Divider()
+                Text("Pick a palette, then tap a workout to change its color. Picking a color another workout has swaps the two.")
+                    .font(.footnote)
+                    .foregroundStyle(Theme.text)
+                    .fixedSize(horizontal: false, vertical: true)
+                WorkoutColorPicker()
+            }
         }
         SettingsCard(title: "Finished workout",
                      explain: model.prefs.finishedLayout == FinishedLayout.rows

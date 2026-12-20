@@ -206,11 +206,18 @@ struct SetupFlow: View {
                                 detail: "Done days are solid, planned days dashed."),
                     SetupOption(true, "Colored", symbol: "paintpalette",
                                 detail: "Each workout gets its own color: Push, Pull, Legs and so on."),
-                ], suggested: false, selection: Binding(get: { colors }, set: { new in
-                    colors = new
+                ], suggested: true, selection: Binding(get: { colors }, set: { new in
+                    withAnimation(motion) { colors = new }
                     model.setWeekColors(new)
                 }))
                 .rowPreview { value in WeekPreview(colored: value) }
+                if colors {
+                    Text("Colors")
+                        .font(.headline)
+                        .padding(.top, Theme.section)
+                    WorkoutColorPicker()
+                        .transition(.opacity)
+                }
             }
         case .tour:
             SetupPage(title: "You're set", line: "One more choice, then straight to your first workout.") {
@@ -277,7 +284,7 @@ struct SetupFlow: View {
         rest = model.prefs.restTimer ? model.prefs.restSeconds : 0
         extras = model.prefs.showRPE || model.prefs.showOneRM
         appearance = model.prefs.appearance
-        colors = model.prefs.weekColors
+        colors = rerun ? model.prefs.weekColors : true
         history = hasLog ? .fresh : .ai
     }
 
@@ -310,7 +317,9 @@ struct SetupFlow: View {
                 model.setShowOneRM(extras)
             }
             go(to: .look)
-        case .look: go(to: .tour)
+        case .look:
+            model.setWeekColors(colors)
+            go(to: .tour)
         case .tour:
             Haptics.success()
             withAnimation(motion) { model.finishSetup(tour: tour) }
@@ -479,20 +488,27 @@ struct SuggestedTag: View {
 
 /// A week of day chips as Home draws them, plain or colored, inside the Look choices.
 private struct WeekPreview: View {
+    @EnvironmentObject private var model: AppModel
     let colored: Bool
-    private static let days = ["Push", "Pull", "Legs"]
+
+    /// The user's own first three workouts, so the preview matches the split just picked.
+    private var days: [String] {
+        let own = Array(model.colorDays.prefix(3))
+        return own.isEmpty ? ["Push", "Pull", "Legs"] : own
+    }
 
     var body: some View {
+        let scheme = model.dayColorScheme
         HStack(spacing: 6) {
-            ForEach(Self.days, id: \.self) { name in
+            ForEach(days, id: \.self) { name in
                 Text(name)
                     .font(.caption2.bold())
                     .padding(.horizontal, 8)
                     .frame(height: 22)
                     .foregroundStyle(colored ? .black : Theme.onText)
-                    .background(colored ? WorkoutColor.of(name) : Theme.text, in: Capsule())
+                    .background(colored ? scheme.color(name) : Theme.text, in: Capsule())
             }
-            Text("Push")
+            Text(days[0])
                 .font(.caption2.bold())
                 .padding(.horizontal, 8)
                 .frame(height: 22)
