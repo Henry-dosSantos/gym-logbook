@@ -67,7 +67,7 @@ struct SummarySheet: View {
         }
         var meta: Font { switch self { case .roomy: .subheadline; case .regular: .footnote; case .tight, .tightest, .inline, .inlineSmall: .caption } }
         var pill: Font { switch self { case .roomy: .body; case .regular: .subheadline; case .tight, .tightest, .inline: .footnote; case .inlineSmall: .caption } }
-        var pillPadH: CGFloat { switch self { case .roomy: 12; case .regular: 10; case .tight, .tightest: 8; case .inline: 7; case .inlineSmall: 6 } }
+        var pillPadH: CGFloat { switch self { case .roomy: 12; case .regular: 10; case .tight, .tightest: 8; case .inline: 7; case .inlineSmall: 5 } }
         var pillPadV: CGFloat { switch self { case .roomy: 7; case .regular: 5; case .tight, .tightest, .inline: 3; case .inlineSmall: 2 } }
         var pillGap: CGFloat { switch self { case .roomy: 8; case .regular: 6; case .tight, .tightest: 5; case .inline, .inlineSmall: 4 } }
         /// Space above and below each exercise inside the list.
@@ -298,7 +298,8 @@ struct SummarySheet: View {
                         layout {
                             Text(bout.name).font(density.name)
                                 .fixedSize(horizontal: false, vertical: true)
-                                .frame(width: density.inlineRows ? nameColumn : nil, alignment: .leading)
+                                .frame(width: density.inlineRows ? nameColumn * (density == .inlineSmall ? 0.86 : 1) : nil,
+                                       alignment: .leading)
                             Text(bout.summary).font(density.pill.monospacedDigit())
                                 .fixedSize(horizontal: false, vertical: true)
                         }
@@ -352,7 +353,7 @@ struct SummarySheet: View {
                         }
                     }
                     .padding(.top, density.pillPadV)
-                    .frame(width: nameColumn, alignment: .leading)
+                    .frame(width: nameColumn * (density == .inlineSmall ? 0.86 : 1), alignment: .leading)
                     pills
                 }
             } else {
