@@ -887,7 +887,7 @@ public func todayWarmups(_ doc: Doc, _ settings: Settings, _ name: String, _ now
     return warmups(entry, name, settings)
 }
 
-private func warmupLines(_ entry: Entry, _ key: String, _ settings: Settings) -> [Line] {
+func warmupLines(_ entry: Entry, _ key: String, _ settings: Settings) -> [Line] {
     entry.lines.filter { line in
         isWarmupLine(line) && line.shorthand == nil
             && line.name.map { exerciseKey($0, settings.aliases) == key } == true

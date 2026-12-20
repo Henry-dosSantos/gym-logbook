@@ -463,7 +463,11 @@ struct WorkoutView: View {
                          note: model.currentExercise?.setNote(edit.index),
                          onNote: { model.setSetNote(at: edit.index, $0) },
                          rpe: model.currentExercise?.rpe(edit.index),
-                         onRPE: model.prefs.rpeOn ? { model.setSetRPE(at: edit.index, $0) } : nil) { set in
+                         onRPE: model.prefs.rpeOn ? { model.setSetRPE(at: edit.index, $0) } : nil,
+                         onSwitch: {
+                guard let name = model.current, let entry = model.currentEntry else { return }
+                model.makeWarmup(entry: entry, name, at: edit.index)
+            }) { set in
                 var revised = set
                 if let set {
                     revised?.weight = set.weight == model.displayWeight(edit.set.weight) ? edit.set.weight : model.logWeight(set.weight)
@@ -852,7 +856,27 @@ struct WorkoutView: View {
             if model.warmupMode {
                 let index = model.warmupEditing ?? model.currentWarmups.count
                 comparison("Warm-up \(index + 1):", model.needsWeight ? "\(model.draft.reps) reps" : shortSet(model.draft))
-                comparison("Then set \(number):", model.workingSet.map(shortSet) ?? "—")
+                if let editing = model.warmupEditing {
+                    // Changing a warm-up that was really a working set: one tap makes it set 1.
+                    Button {
+                        makeWorking(editing, leaving: true)
+                    } label: {
+                        VStack(spacing: 3) {
+                            Text("Not a warm-up?").font(.subheadline.weight(.medium))
+                            Text("Make set 1")
+                                .font(.headline)
+                                .padding(.horizontal, 8)
+                                .padding(.bottom, 2)
+                                .overlay(alignment: .bottom) { Capsule().fill(Theme.text).frame(height: 1.5) }
+                        }
+                        .frame(maxWidth: .infinity)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.fluid)
+                    .accessibilityLabel("Make this warm-up a regular set")
+                } else {
+                    comparison("Then set \(number):", model.workingSet.map(shortSet) ?? "—")
+                }
             } else if let previous {
                 // One line: the tiles above already are this time, so only the number to beat is shown.
                 comparison("Set \(number) \u{00B7} to beat", previous)
@@ -1105,10 +1129,14 @@ struct WorkoutView: View {
                         withAnimation(reduceMotion ? nil : Theme.snappy) { model.beginEditingWarmup(row.index) }
                         scrollPosition.scrollTo(edge: .top)
                     }
+                    Button("Make regular set", systemImage: "arrow.uturn.down") {
+                        makeWorking(row.index)
+                    }
                     Button("Delete warm-up", systemImage: "trash", role: .destructive) {
                         deleteWarmup(row.index, row.set)
                     }
                 }
+                .accessibilityAction(named: "Make regular set") { makeWorking(row.index) }
                 .transition(.opacity)
             }
             if let deleted = deletedWarmup, deleted.name == model.current {
@@ -1125,6 +1153,17 @@ struct WorkoutView: View {
         }
         .animation(reduceMotion ? nil : Theme.snappy, value: rows.map(\.index))
         .animation(reduceMotion ? nil : Theme.snappy, value: deletedWarmup?.id)
+    }
+
+    /// A warm-up that was really a working set: it becomes set 1.
+    /// `leaving`: from changing that warm-up on the tiles, so warm-up mode ends with it.
+    private func makeWorking(_ index: Int, leaving: Bool = false) {
+        guard let name = model.current, let entry = model.currentEntry else { return }
+        openWarmup = nil
+        withAnimation(reduceMotion ? nil : Theme.spring) {
+            model.makeWorkingSet(entry: entry, name, warmup: index)
+            if leaving { model.setWarmupMode(false) }
+        }
     }
 
     private func deleteWarmup(_ index: Int, _ set: SetInput) {
@@ -1593,6 +1632,22 @@ struct FailureButton: View {
     }
 }
 
+/// "Warm-up" on a logged set: solid when the set is a warm-up. Tapping moves it to the other side.
+struct WarmupButton: View {
+    var selected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Label("Warm-up", systemImage: selected ? "checkmark" : "thermometer.medium")
+                .foregroundStyle(selected ? Theme.onText : Theme.text)
+        }
+        .buttonStyle(MaxCapsuleStyle(selected: selected))
+        .accessibilityHint(selected ? "Makes this warm-up a regular set" : "Makes this set a warm-up")
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
 /// "Max": the weight is the whole stack (a machine maxed out), written "max" in the log and shown as "Max".
 /// Solid when it is the weight now.
 struct MaxButton: View {
@@ -1651,6 +1706,11 @@ struct SetEditSheet: View {
     /// The set's RPE now, and where a changed one goes. No RPE row when `onRPE` is nil (RPE off).
     var rpe: Double? = nil
     var onRPE: ((Double?) -> Void)? = nil
+    /// The set is a warm-up (title and Delete say so, and the Warm-up pill shows selected).
+    var isWarmup = false
+    /// Moves the set to the other side: a working set becomes a warm-up, a warm-up becomes set 1. Runs after any
+    /// typed change is saved. No Warm-up pill when nil.
+    var onSwitch: (() -> Void)? = nil
     /// The fixed set, or nil to delete it.
     let onSave: (SetInput?) -> Void
     @EnvironmentObject private var model: AppModel
@@ -1664,12 +1724,14 @@ struct SetEditSheet: View {
     @State private var useMax = false
     /// Failure was tapped: the set is to failure, or (when it already was) back to the typed count.
     @State private var flipFailure = false
+    /// Warm-up was tapped: save, then move the set to the other side.
+    @State private var switching = false
     @FocusState private var field: Field?
 
     private enum Field { case weight, reps, note }
 
     var body: some View {
-        SheetCard(title: "Set \(index + 1)", confirmTitle: "Save", onCancel: { dismiss() }, onConfirm: save) {
+        SheetCard(title: "\(kind) \(index + 1)", confirmTitle: "Save", onCancel: { dismiss() }, onConfirm: save) {
             HStack(spacing: Theme.group) {
                 box(label: original.pair ? "\((displayUnit ?? model.prefs.units)) each" : (displayUnit ?? model.prefs.units), focus: .weight) {
                     NumberField(label: "Weight", text: $weight, start: NumberField.weightText(original.weight),
@@ -1696,30 +1758,17 @@ struct SetEditSheet: View {
                     .background(Theme.tile, in: Theme.squircleSmall)
             }
             GlassEffectContainer(spacing: Theme.group) {
-                HStack(spacing: Theme.group) {
-                    if allowsMax || original.weight == .max {
-                        // Saves straight away with the reps as typed, like Save.
-                        MaxButton(selected: original.weight == .max) {
-                            useMax = true
-                            save()
-                        }
-                    }
-                    FailureButton(selected: original.failure) {
-                        flipFailure = true
-                        save()
-                    }
-                    Spacer(minLength: 0)
-                    Button("Delete set", systemImage: "trash", role: .destructive) {
-                        confirmingDelete = true
-                    }
-                    .buttonStyle(.glassCapsule)
+                // Four pills don't fit a small phone: Delete drops its word first.
+                ViewThatFits(in: .horizontal) {
+                    pills(deleteWord: true)
+                    pills(deleteWord: false)
                 }
             }
         }
         .cardCover(isPresented: $confirmingDelete) {
-            ConfirmCard(title: "Delete set \(index + 1)?",
+            ConfirmCard(title: "Delete \(kind.lowercased()) \(index + 1)?",
                         message: Format.set(original, units: (displayUnit ?? model.prefs.units)),
-                        confirmTitle: "Delete set", confirm: {
+                        confirmTitle: "Delete \(kind.lowercased())", confirm: {
                 confirmingDelete = false
                 withAnimation(Theme.spring) { onSave(nil) }
                 dismiss()
@@ -1729,6 +1778,42 @@ struct SetEditSheet: View {
             noteText = note ?? ""
             rpeValue = rpe
             field = .weight
+        }
+    }
+
+    private var kind: String { isWarmup ? "Warm-up" : "Set" }
+
+    /// Max, Failure and Warm-up save straight away with the numbers as typed, like Save.
+    private func pills(deleteWord: Bool) -> some View {
+        HStack(spacing: Theme.group) {
+            if allowsMax || original.weight == .max {
+                MaxButton(selected: original.weight == .max) {
+                    useMax = true
+                    save()
+                }
+            }
+            FailureButton(selected: original.failure) {
+                flipFailure = true
+                save()
+            }
+            if onSwitch != nil {
+                WarmupButton(selected: isWarmup) {
+                    switching = true
+                    save()
+                }
+            }
+            Spacer(minLength: 0)
+            Button(role: .destructive) {
+                confirmingDelete = true
+            } label: {
+                if deleteWord {
+                    Label("Delete \(kind.lowercased())", systemImage: "trash")
+                } else {
+                    Image(systemName: "trash")
+                }
+            }
+            .buttonStyle(.glassCapsule)
+            .accessibilityLabel("Delete \(kind.lowercased())")
         }
     }
 
@@ -1769,6 +1854,7 @@ struct SetEditSheet: View {
         }
         if let onNote, cleanNote(noteText) != cleanNote(note ?? "") { onNote(noteText) }
         if let onRPE, rpeValue != rpe { onRPE(rpeValue) }
+        if switching, let onSwitch { withAnimation(Theme.spring) { onSwitch() } }
         dismiss()
     }
 }
