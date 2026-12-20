@@ -92,55 +92,23 @@ struct TutorialView: View {
         let body: String
     }
 
+    /// Five pages: the one path through a workout. Everything else is learned in place (and from Settings > Help).
     static let pages: [Page] = [
         Page(mock: .home,
              title: "Your plan is ready",
-             body: "Dossier reads your history and picks today's workout, every set and the weight to start at. Tap the name for a different one. Tap Start."),
+             body: "Dossier picks today's workout, every set and the weight to start at. Tap the name for a different one. Tap Start."),
         Page(mock: .set,
              title: "The next set is filled in",
-             body: "Weight and reps come from last time, moved up when you earned it. Most sets are one tap on Log set."),
-        Page(mock: .adjust,
-             title: "Change it in a tap",
-             body: "− and + move the weight 5 lb. Tap the weight to type it, the reps for a wheel. Range is the reps you're aiming for; tap it to change."),
-        Page(mock: .warmup,
-             title: "Warm up first",
-             body: "Tap Warm-up before your first set. Warm-ups show in orange and stay apart from your working sets."),
+             body: "Most sets are one tap on Log set. \u{2212} and + move the weight, or tap a number to type it. Tap Warm-up before your first set."),
         Page(mock: .rest,
              title: "Log it and rest",
-             body: "The rest timer starts by itself, top left, and buzzes when it's time, even with the screen off."),
-        Page(mock: .watch,
-             title: "Better with Apple Watch",
-             body: "We recommend it. Open Dossier on your watch: it counts down your rest, taps your wrist, then shows the set with big − and + buttons. Log it and keep your phone in your pocket. Pick the layout in Settings > Apple Watch."),
-        Page(mock: .next,
-             title: "On to the next one",
-             body: "Swipe the exercise name for the next one. On Today, hold an exercise to move it, or swipe it left: a short swipe for a note, a long one to delete."),
-        Page(mock: .place,
-             title: "Gym, Apartment or Home",
-             body: "The icon beside the workout name says where you trained. Each place keeps its own weights, so a light day at home never lowers your gym numbers."),
+             body: "The rest timer starts by itself and buzzes when it's time, even with the screen off. Swipe the exercise name for the next one."),
         Page(mock: .finish,
              title: "Done? Tap Finish",
-             body: "Finish sits at the top right the whole workout. You see any new bests, and Today shows the workout on one screen. Continue workout reopens it."),
-        Page(mock: .history,
-             title: "Every workout, by day",
-             body: "History is a calendar. Tap a day to see it, then Edit workout to fix a set. Tap a day ahead to plan it. Tap the month to jump back years."),
-        Page(mock: .progressList,
-             title: "Find any lift",
-             body: "Progress lists every exercise. Search, or tap the chips to filter by muscle or equipment. Drag a lift up to pin it. Hold one to Combine two names for the same lift."),
+             body: "Finish sits at the top right the whole workout. You see any new bests, and History keeps every workout by day."),
         Page(mock: .progress,
-             title: "Read any day",
-             body: "Tap a lift for its chart. Slide one finger along it: the dot follows and the top shows that day's best set. Let go and the dot stays. Tap the readout to jump to that workout, outlined in orange below."),
-        Page(mock: .chartZoom,
-             title: "Zoom and move",
-             body: "Pinch to zoom in, or hold one finger still to zoom around it. Drag with two fingers to move along the timeline. The magnifier steps back out, one zoom per tap."),
-        Page(mock: .chartRange,
-             title: "Pick the time and place",
-             body: "Slide the period bar from a month to all time. The workouts under the chart follow it. The filter icon shows Gym, Apartment or Home, alone or together."),
-        Page(mock: .importAI,
-             title: "Bring your old log",
-             body: "Settings, Import: Import with AI is the suggested way. A chatbot converts any log and asks before changing anything. Reply \u{201C}Approve all\u{201D}, then paste its answer back."),
-        Page(mock: .settings,
-             title: "Make it yours",
-             body: "Settings has rep ranges, the rest timer and your schedule. Turn on RPE or 1RM there if you track them. This tour is there too."),
+             title: "Watch it go up",
+             body: "Progress has a chart for every lift. Slide a finger along it to read any day. Settings has import, rep ranges and this tour."),
     ]
 }
 
@@ -148,6 +116,15 @@ private struct TutorialPageView: View {
     let page: TutorialView.Page
 
     var body: some View {
+        // At the largest text sizes the page is taller than the screen: it scrolls instead of running under the dots.
+        ViewThatFits(in: .vertical) {
+            content
+            ScrollView { content.padding(.vertical, Theme.group) }
+                .scrollIndicators(.hidden)
+        }
+    }
+
+    private var content: some View {
         VStack(alignment: .leading, spacing: Theme.section) {
             Spacer(minLength: 0)
             TutorialMockView(mock: page.mock)

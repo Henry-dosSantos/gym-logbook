@@ -233,7 +233,7 @@ private struct UnitSwitch: View {
                 .font(.body.weight(.bold))
                 .fontDesign(.rounded)
                 .foregroundStyle(on ? Theme.onText : Theme.text)
-                .frame(minWidth: 48, minHeight: 36)
+                .frame(minWidth: 48, minHeight: Theme.tap)
                 .background { if on { Capsule().fill(Theme.text) } }
                 .contentShape(Capsule())
         }

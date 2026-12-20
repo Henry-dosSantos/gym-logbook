@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// What kind of window a screen has, from the size classes (never from the device): the same code serves an
 /// iPhone in portrait, an iPhone in landscape, the inner screen of a foldable and an iPad in any split.
@@ -52,4 +53,9 @@ struct FillOrScroll<Content: View>: View {
             .scrollBounceBehavior(.basedOnSize)
         }
     }
+}
+
+/// The device's name in sentences ("on this iPad"), so an iPad never reads "iPhone".
+enum Device {
+    @MainActor static var name: String { UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone" }
 }

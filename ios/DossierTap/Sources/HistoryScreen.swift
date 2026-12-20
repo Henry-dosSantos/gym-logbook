@@ -3,6 +3,7 @@ import SwiftUI
 
 /// Month and selected day's workout in one scroll view.
 struct HistoryScreen: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     @EnvironmentObject private var model: AppModel
     @Environment(AppRoute.self) private var route
     @ObservedObject private var plans = PlanStore.shared
@@ -66,7 +67,7 @@ struct HistoryScreen: View {
             .scrollIndicators(.hidden)
             .pageBar { compact in
                 PageBar(title: "History", compact: compact)
-                    .padding(.horizontal, Theme.margin)
+                    .padding(.horizontal, screen.margin)
                     .padding(.top, Theme.group)
             }
             .background(Theme.background)
@@ -130,7 +131,7 @@ struct HistoryScreen: View {
                 .scrollPosition($scrollPosition)
                 .frame(maxWidth: .infinity)
             }
-            .padding(.horizontal, Theme.margin)
+            .padding(.horizontal, screen.margin)
         } else {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
@@ -138,7 +139,7 @@ struct HistoryScreen: View {
                     selectedDay(byDate, today: today)
                 }
                 .scrollTargetLayout()
-                .padding(.horizontal, Theme.margin)
+                .padding(.horizontal, screen.margin)
             }
             .scrollPosition($scrollPosition)
         }
@@ -271,6 +272,9 @@ struct HistoryScreen: View {
             .disabled(!canMove(1, range))
             .accessibilityLabel(jumping ? "Next year" : weekOnly ? "Next week" : "Next month")
         }
+        .buttonStyle(.press)
+        .font(.body.weight(.semibold))
+        .foregroundStyle(Theme.text)
     }
 
     private var monthTitle: String {
@@ -340,10 +344,10 @@ struct HistoryScreen: View {
                             } label: {
                                 Text(String(y))
                                     .font(.headline).fontDesign(.rounded).monospacedDigit()
-                                    .foregroundStyle(chosen ? Color.black : loggedYears.contains(y) ? Theme.text : Theme.mid)
+                                    .foregroundStyle(chosen ? Theme.onText : loggedYears.contains(y) ? Theme.text : Theme.mid)
                                     .padding(.horizontal, 14)
-                                    .frame(minHeight: 36)
-                                    .background { if chosen { Capsule().fill(Color.white) } }
+                                    .frame(minHeight: Theme.tap)
+                                    .background { if chosen { Capsule().fill(Theme.text) } }
                                     .frame(minHeight: Theme.tap)
                                     .contentShape(Rectangle())
                             }
@@ -379,7 +383,7 @@ struct HistoryScreen: View {
                             }
                             .background {
                                 if shown {
-                                    Capsule().strokeBorder(Theme.accent, lineWidth: 2.5).padding(.horizontal, 6)
+                                    Capsule().strokeBorder(Theme.text, lineWidth: 2.5).padding(.horizontal, 6)
                                 }
                             }
                             .contentShape(Rectangle())
@@ -443,7 +447,9 @@ struct HistoryScreen: View {
         // are free, else before the first day. A full grid (or the week view) gets it on a line under the days.
         let rows = (cells.count + 6) / 7
         let away = !onToday(today)
-        let spot: Alignment? = rows * 7 - cells.count >= 2 ? .bottomTrailing
+        // At accessibility text sizes the capsule is wider than two cells and would cover a date: it gets its own line.
+        let spot: Alignment? = typeSize.isAccessibilitySize ? nil
+            : rows * 7 - cells.count >= 2 ? .bottomTrailing
             : !weekOnly && lead >= 2 ? .topLeading : nil
 
         return VStack(spacing: 2) {
@@ -490,7 +496,7 @@ struct HistoryScreen: View {
                 })
                 .sensoryFeedback(.selection, trigger: selected)
                 if let selected, let i = cells.firstIndex(of: selected) {
-                    Circle().strokeBorder(Theme.accent, lineWidth: 2.5)
+                    Circle().strokeBorder(Theme.text, lineWidth: 2.5)
                         .frame(width: min(stride - 1, min(cellSize, 36) + 7),
                                height: min(rowHeight, min(cellSize, 36) + 7))
                         .position(x: (CGFloat(i % 7) + 0.5) * stride - 2,
@@ -529,18 +535,18 @@ struct HistoryScreen: View {
 
     private var todayButton: some View {
         Button("Today") { goToday() }
-            .buttonStyle(GlassCapsuleStyle(height: 36))
+            .buttonStyle(GlassCapsuleStyle(height: Theme.tap))
     }
 
     private func cellView(_ d: DayDate, mark: Mark, isToday: Bool, isSelected: Bool,
                           workouts: [WorkoutDay]) -> some View {
-        let selectedInk = Color.black
+        let selectedInk = Theme.onText
         let cellInk = mark == .rest || mark == .empty || mark == .suggested ? Theme.mid : Theme.text
         return Button {
             withAnimation(Theme.snappy) { selected = d }
         } label: {
             Text("\(d.day)")
-                .font(.body.weight((mark == .empty || mark == .suggested) && !isToday ? .regular : .bold))
+                .font(.body.weight((mark == .empty || mark == .suggested || mark == .rest) && !isToday ? .regular : .bold))
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
@@ -549,7 +555,7 @@ struct HistoryScreen: View {
                 .frame(height: min(cellSize, 36))
                 .background {
                     if isToday {
-                        Circle().fill(Color.white)
+                        Circle().fill(Theme.text)
                     } else if !isSelected {
                         switch mark {
                         case .planned:

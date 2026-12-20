@@ -913,7 +913,7 @@ private struct FilterChips: View {
                         } label: {
                             Label("Clear", systemImage: "xmark")
                                 .font(.subheadline.weight(.semibold))
-                                .padding(.horizontal, 14).frame(minHeight: 38)
+                                .padding(.horizontal, 14).frame(minHeight: Theme.tap)
                                 .modifier(ChipStyle(active: false))
                         }
                         .buttonStyle(.fluid)
@@ -934,7 +934,7 @@ private struct FilterChips: View {
                                 Text(option.title)
                             }
                             .font(.subheadline.weight(.semibold))
-                            .padding(.horizontal, 14).frame(minHeight: 38)
+                            .padding(.horizontal, 14).frame(minHeight: Theme.tap)
                             .modifier(ChipStyle(active: active))
                         }
                         .buttonStyle(.fluid)
@@ -1041,6 +1041,8 @@ struct ExerciseDetail: View {
     @State private var reveal: RevealRequest?
     /// Landscape: the chart opened full screen (it zooms out of its place beside the panel, and back into it).
     @State private var fullChart = false
+    /// The day to open once the full-screen chart has finished closing.
+    @State private var revealAfterFullChart: Date?
     @Namespace private var chartSpace
     /// Scrolled well past the chart: the back-to-top button shows.
     @State private var scrolledDown = false
@@ -1266,8 +1268,9 @@ struct ExerciseDetail: View {
                       open: { date in
                           // From full screen, back beside the sessions first, then on to the session's card.
                           if fullChart {
+                              // The session's card opens when the full screen has actually closed, not on a guess.
+                              revealAfterFullChart = date
                               fullChart = false
-                              DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { revealWorkout(on: date) }
                           } else {
                               revealWorkout(on: date)
                           }
@@ -1395,7 +1398,12 @@ struct ExerciseDetail: View {
         .sensoryFeedback(.impact(weight: .medium), trigger: period)
         .sensoryFeedback(.selection, trigger: reveal)
         .onAppear(perform: startCelebration)
-        .fullScreenCover(isPresented: $fullChart) { fullScreenChart }
+        .fullScreenCover(isPresented: $fullChart, onDismiss: {
+            if let date = revealAfterFullChart {
+                revealAfterFullChart = nil
+                revealWorkout(on: date)
+            }
+        }) { fullScreenChart }
         // Turned back to portrait: the full-screen chart zooms back into its place.
         .onChange(of: sideBySide) { _, side in if !side { fullChart = false } }
     }
@@ -1908,14 +1916,14 @@ private struct TrendExplorer: View {
                 VStack(alignment: .trailing, spacing: 8) {
                     if held != nil {
                         Button("Today") { withAnimation(Theme.snappy) { pinned = nil } }
-                            .buttonStyle(GlassCapsuleStyle(height: 36))
+                            .buttonStyle(GlassCapsuleStyle(height: Theme.tap))
                             .transition(.opacity.combined(with: .scale(scale: 0.8)))
                     }
                     if zoom != nil {
                         Button { stepOut() } label: {
                             Image(systemName: "minus.magnifyingglass").font(.body.weight(.semibold))
                         }
-                        .buttonStyle(GlassCapsuleStyle(height: 36))
+                        .buttonStyle(GlassCapsuleStyle(height: Theme.tap))
                         .accessibilityLabel("Zoom out")
                         .transition(.opacity.combined(with: .scale(scale: 0.8)))
                     }

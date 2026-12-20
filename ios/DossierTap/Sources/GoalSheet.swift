@@ -119,7 +119,7 @@ struct GoalSheet: View {
                 .contentShape(Capsule())
                 .glassEffect(.choice(selected: selected), in: Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
@@ -226,7 +226,7 @@ struct GoalSheet: View {
                                     .fontDesign(.rounded)
                                     .foregroundStyle(selected ? Theme.onText : Theme.text)
                                     .padding(.horizontal, 14)
-                                    .frame(minHeight: 38)
+                                    .frame(minHeight: Theme.tap)
                                     .contentShape(Capsule())
                                     .glassEffect(.choice(selected: selected), in: Capsule())
                             }
@@ -342,12 +342,12 @@ struct MonthGrid: View {
                     .contentTransition(.numericText())
                 Spacer()
                 Button { shift(-1) } label: { Image(systemName: "chevron.left") }
-                    .buttonStyle(GlassCircleStyle(size: 38))
+                    .buttonStyle(GlassCircleStyle())
                     .disabled(!canGoBack)
                     .opacity(canGoBack ? 1 : 0.3)
                     .accessibilityLabel("Previous month")
                 Button { shift(1) } label: { Image(systemName: "chevron.right") }
-                    .buttonStyle(GlassCircleStyle(size: 38))
+                    .buttonStyle(GlassCircleStyle())
                     .accessibilityLabel("Next month")
             }
             let symbols = weekdaySymbols
@@ -359,7 +359,7 @@ struct MonthGrid: View {
                     if let day {
                         dayCell(day)
                     } else {
-                        Color.clear.frame(height: 38)
+                        Color.clear.frame(height: Theme.tap)
                     }
                 }
             }
@@ -381,7 +381,7 @@ struct MonthGrid: View {
                 .fontDesign(.rounded)
                 .monospacedDigit()
                 .foregroundStyle(isSelected ? Theme.onText : Theme.text)
-                .frame(maxWidth: .infinity, minHeight: 38)
+                .frame(maxWidth: .infinity, minHeight: Theme.tap)
                 .background { if isSelected { Circle().fill(Theme.text) } }
                 .contentShape(Rectangle())
         }

@@ -818,7 +818,7 @@ struct WorkoutView: View {
                             .frame(width: Theme.tap, height: Theme.tap)
                             .contentShape(Circle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.press)
                     .accessibilityLabel("1RM calculator")
                     .accessibilityHint("Opens the calculator with the weight and reps on the tiles")
                     Button {

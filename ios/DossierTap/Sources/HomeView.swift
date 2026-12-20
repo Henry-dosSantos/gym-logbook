@@ -443,6 +443,10 @@ struct HomeView: View {
                         Spacer(minLength: 8)
                         Button("Cancel") { withAnimation(Theme.snappy) { self.merging = nil } }
                             .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Theme.text)
+                            .frame(minHeight: Theme.tap)
+                            .contentShape(Rectangle())
+                            .buttonStyle(.press)
                     }
                     .padding(.horizontal, 18)
                     .frame(height: 48)
@@ -791,8 +795,7 @@ struct HomeView: View {
             .scrollBounceBehavior(.basedOnSize)
             startButton(choice)
             Button("Keep rest day") { trainAnyway = false }
-                .font(.headline)
-                .frame(maxWidth: .infinity, minHeight: Theme.tap)
+                .buttonStyle(GlassCapsuleStyle(fullWidth: true))
         }
         .padding(screen.margin)
         .frame(maxWidth: 640)

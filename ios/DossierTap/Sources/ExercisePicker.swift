@@ -275,7 +275,7 @@ struct ExercisePicker: View {
                 .contentShape(Capsule())
                 .glassEffect(.choice(selected: selected), in: Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 

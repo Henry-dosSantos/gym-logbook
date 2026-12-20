@@ -41,7 +41,6 @@ struct ImportFlow: View {
 
     @State private var stage = Stage.source
     @State private var choosing = false
-    @State private var confirmFile = false
     @State private var confirming = false
     @State private var importFailed = false
     @State private var aiText = ""
@@ -98,13 +97,6 @@ struct ImportFlow: View {
                 try? await Task.sleep(for: .milliseconds(300))
                 if stage == .source { onCancel() }
             }
-        }
-        .cardCover(isPresented: $confirmFile) {
-            ConfirmCard(title: "Choose a file on this iPhone?",
-                        message: "iOS opens its own file picker. A Dossier log, a CSV or an Excel file all work.",
-                        confirmTitle: "Choose a file",
-                        confirm: { confirmFile = false; choosing = true },
-                        cancel: { confirmFile = false })
         }
         .fileImporter(isPresented: $choosing, allowedContentTypes: Self.fileTypes, allowsMultipleSelection: false) { result in
             if case let .success(urls) = result, let url = urls.first { load(url) }
@@ -429,7 +421,7 @@ struct ImportFlow: View {
                             mergeOnImport = true
                             withAnimation(Theme.spring) { stage = .ask }
                         } else {
-                            confirmFile = true
+                            choosing = true
                         }
                     }
                     .buttonStyle(.primary)
@@ -591,7 +583,7 @@ private struct ReviewChoiceStyle: ButtonStyle {
             .labelStyle(.titleAndIcon)
             .foregroundStyle(selected ? Theme.onText : Theme.text)
             .padding(.horizontal, 14)
-            .frame(minHeight: 36)
+            .frame(minHeight: Theme.tap)
             .background(selected ? Theme.text : Theme.background, in: Capsule())
             .scaleEffect(configuration.isPressed ? 0.96 : 1)
             .animation(Theme.quick, value: configuration.isPressed)

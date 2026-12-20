@@ -7,7 +7,7 @@ import SwiftUI
 // MARK: - Switch
 
 /// A switch in the app's style. On: a solid white track with a black knob, so it never reads as "all white" the way
-/// the stock switch does when tinted the text colour. Off: a dark track with a grey knob.
+/// the stock switch does when tinted the text colour. Off: a grey track with a white knob, so it reads as off rather than disabled.
 struct DossierToggleStyle: ToggleStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -21,11 +21,11 @@ struct DossierToggleStyle: ToggleStyle {
                     .foregroundStyle(Theme.text)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Capsule()
-                    .fill(configuration.isOn ? Theme.text : Color(uiColor: .tertiarySystemFill))
+                    .fill(configuration.isOn ? Theme.text : Color(uiColor: .systemGray3))
                     .frame(width: 52, height: 32)
                     .overlay(alignment: configuration.isOn ? .trailing : .leading) {
                         Circle()
-                            .fill(configuration.isOn ? Theme.onText : Color(uiColor: .systemGray))
+                            .fill(configuration.isOn ? Theme.onText : Color.white)
                             .padding(3)
                     }
             }
@@ -72,7 +72,7 @@ struct ChoiceBar<Value: Hashable>: View {
                             .foregroundStyle(on ? Theme.onText : Theme.text)
                             .lineLimit(1)
                             .minimumScaleFactor(0.8)
-                            .frame(maxWidth: .infinity, minHeight: 40)
+                            .frame(maxWidth: .infinity, minHeight: Theme.tap)
                             .contentShape(Capsule())
                             // The lighter tinted glass for the selected choice; a solid fill under plain glass read
                             // as a darker grey. The tint crossfades with the selection's animation.
@@ -280,7 +280,7 @@ struct SettingsRowLabel: View {
     }
 }
 
-/// A row of the Settings list: an icon on a small tile, the name, its current value and a chevron.
+/// A row of the Settings list: an icon on a small tile, the name, its current value. No chevron: rows are taken to be tappable.
 struct SettingsListRow: View {
     let title: String
     let systemImage: String
@@ -303,9 +303,6 @@ struct SettingsListRow: View {
                     .minimumScaleFactor(0.75)
                     .contentTransition(.opacity)
             }
-            Image(systemName: "chevron.right")
-                .font(.footnote.weight(.bold))
-                .foregroundStyle(Theme.mid)
         }
         .foregroundStyle(Theme.text)
         .frame(minHeight: 56)

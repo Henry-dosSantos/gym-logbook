@@ -18,7 +18,7 @@ struct SetupFlow: View {
     @State private var step = Step.welcome
     /// Which way the last move went, so the pages slide the right way.
     @State private var forward = true
-    @State private var history = HistoryChoice.ai
+    @State private var history = HistoryChoice.fresh
     /// The import screens, over the setup pages, while an import is under way.
     @State private var importing: ImportFlow.Start?
     @State private var units = "lb"
@@ -148,7 +148,7 @@ struct SetupFlow: View {
                                 detail: "A CSV from Strong or Hevy, an Excel file, or a Dossier backup."),
                     SetupOption(.fresh, hasLog ? "Keep what's here" : "Start fresh", symbol: "plus",
                                 detail: hasLog ? "Your log already has \(model.doc.entries.count) workouts." : "No history yet. Dossier learns as you go."),
-                ], suggested: hasLog ? .fresh : .ai, selection: $history)
+                ], suggested: .fresh, selection: $history)
             }
         case .units:
             SetupPage(title: "Pounds or kilograms?", line: "You can still pick a unit for any one exercise later.") {
@@ -193,7 +193,7 @@ struct SetupFlow: View {
                 SetupChoices(options: [
                     SetupOption("dark", "Dark", symbol: "moon.fill"),
                     SetupOption("light", "Light", symbol: "sun.max.fill"),
-                    SetupOption("system", "Match my iPhone", symbol: "circle.lefthalf.filled"),
+                    SetupOption("system", "Match my \(Device.name)", symbol: "circle.lefthalf.filled"),
                 ], suggested: "dark", selection: Binding(get: { appearance }, set: { new in
                     appearance = new
                     model.setAppearance(new)

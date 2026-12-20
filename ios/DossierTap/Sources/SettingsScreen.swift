@@ -169,7 +169,7 @@ struct SettingsScreen: View {
                                 .frame(width: 52, height: 52)
                                 .contentShape(Circle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.press)
                         .glassEffect(.regular.interactive(), in: Circle())
                         .accessibilityLabel("Close")
                     }
@@ -442,7 +442,7 @@ extension SettingsScreen {
                 SettingsRowLabel(title: "Lifting basics", systemImage: "lightbulb",
                                  detail: "Form, pain, plans, progress and recovery.")
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.press)
         }
     }
 
@@ -830,7 +830,7 @@ extension SettingsScreen {
             .overlay { if on { Theme.squircleSmall.strokeBorder(Theme.accent, lineWidth: 2.5) } }
             .contentShape(Theme.squircleSmall)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
         .accessibilityLabel(name)
         .accessibilityAddTraits(on ? .isSelected : [])
     }
@@ -1042,14 +1042,14 @@ extension SettingsScreen {
         SettingsCard(title: "Backups",
                      explain: "A copy before each training day, import, and restore.") {
             VStack(alignment: .leading, spacing: 8) {
-                Label("On this iPhone", systemImage: "iphone").font(.headline)
+                Label("On this \(Device.name)", systemImage: "iphone").font(.headline)
                 Text("A local copy is saved before the first change each day.").font(.subheadline)
                 Divider()
                 Label("iCloud", systemImage: "icloud").font(.headline)
                 switch cloud.status {
                 case .starting: Text("Checking iCloud…")
                 case .on:
-                    Text("On. Your log is copied to iCloud Drive after every change, with a copy for each of the last \(CloudSync.keepDays) days. A new iPhone gets it back on first launch.")
+                    Text("On. Your log is copied to iCloud Drive after every change, with a copy for each of the last \(CloudSync.keepDays) days. A new device gets it back on first launch.")
                     if let last = cloud.lastBackup {
                         Text("Last backup \(last.formatted(date: .omitted, time: .shortened)).")
                     }
@@ -1065,7 +1065,7 @@ extension SettingsScreen {
                     SettingsRowLabel(title: "iCloud copies", systemImage: "icloud.and.arrow.down",
                                      detail: "Put back the log from an earlier day's iCloud copy.")
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.press)
             }
             Divider()
             NavigationLink {
@@ -1144,7 +1144,7 @@ private struct CloudCopyList: View {
                                 .frame(maxWidth: .infinity, minHeight: Theme.tap, alignment: .leading)
                                 .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.press)
                     }
                 } else {
                     ProgressView().frame(maxWidth: .infinity, minHeight: Theme.tap)
@@ -1293,7 +1293,7 @@ private struct SnapshotList: View {
             case "restore": return "Before restore"
             case "icloud": return "Before iCloud copy"
             case "icloud conflict": return "iCloud conflict"
-            case "icloud other phone": return "From another iPhone"
+            case "icloud other phone": return "From another device"
             default: return "Before change"
             }
         }

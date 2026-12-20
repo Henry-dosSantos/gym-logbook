@@ -272,7 +272,7 @@ struct ShakeReportSheet: View {
                         .background(Theme.tile, in: Theme.squircleSmall)
 
                     Label {
-                        Text("Your data is private. This report stays on your iPhone unless you tap Submit, and then it goes only to the Dossier developer.")
+                        Text("Your data is private. This report stays on your \(Device.name) unless you tap Submit, and then it goes only to the Dossier developer.")
                     } icon: {
                         Image(systemName: "lock.fill")
                     }
@@ -541,7 +541,7 @@ private struct SendReportCard: View {
                 .font(.title2.bold())
                 .fontDesign(.rounded)
             Text(canEmail
-                 ? "Email opens the iPhone mail composer, with the screenshot attached."
+                 ? "Email opens the \(Device.name) mail composer, with the screenshot attached."
                  : "Copy the note, then paste it into a message.")
                 .font(.body)
                 .foregroundStyle(Theme.mid)

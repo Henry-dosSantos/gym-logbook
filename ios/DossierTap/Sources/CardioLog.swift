@@ -129,8 +129,7 @@ struct CardioForm: View {
                 .disabled(minutes < 1)
             if standalone {
                 Button("Close") { dismiss() }
-                    .font(.body.weight(.semibold))
-                    .frame(maxWidth: .infinity, minHeight: Theme.tap)
+                    .buttonStyle(GlassCapsuleStyle(fullWidth: true))
             }
         }
         .padding(standalone ? 20 : 0)
@@ -553,8 +552,7 @@ private struct TypeValueCard: View {
             Button("Save") { save(text) }
                 .buttonStyle(.primary)
             Button("Cancel", action: cancel)
-                .font(.body.weight(.semibold))
-                .frame(maxWidth: .infinity, minHeight: Theme.tap)
+                .buttonStyle(GlassCapsuleStyle(fullWidth: true))
         }
         .padding(20)
         .padding(.top, 4)
@@ -621,8 +619,7 @@ struct CardioCard: View {
             }
             .scrollBounceBehavior(.basedOnSize)
             Button("Close") { dismiss() }
-                .font(.body.weight(.semibold))
-                .frame(maxWidth: .infinity, minHeight: Theme.tap)
+                .buttonStyle(GlassCapsuleStyle(fullWidth: true))
         }
         .padding(20)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
