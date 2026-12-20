@@ -22,10 +22,67 @@ public enum BeginnerProgram {
     }
 }
 
+// MARK: - Default exercises for the other presets
+
+/// Starting exercises for the Push / Pull / Legs, Upper / Lower, Upper / Lower A/B and Full body presets, so a
+/// fresh start opens on a full workout instead of an empty one. Catalog names, three sets each, five or six per
+/// day. Like the brand new lifter's, they apply only until the day type is first logged.
+public enum PresetProgram {
+    public static let setsPerExercise = 3
+
+    public static let pushPullLegs: [(day: String, exercises: [String])] = [
+        ("Push", ["Bench press", "Overhead press", "Incline dumbbell press", "Lateral raises", "Tricep pushdowns"]),
+        ("Pull", ["Lat pulldown", "Barbell row", "Seated cable row", "Face pulls", "Barbell curl"]),
+        ("Legs", ["Squat", "Romanian deadlift", "Leg press", "Lying leg curl", "Standing calf raises"])
+    ]
+
+    public static let upperLower: [(day: String, exercises: [String])] = [
+        ("Upper", ["Bench press", "Barbell row", "Overhead press", "Lat pulldown", "Barbell curl",
+                   "Tricep pushdowns"]),
+        ("Lower", ["Squat", "Romanian deadlift", "Leg press", "Lying leg curl", "Standing calf raises"])
+    ]
+
+    public static let upperLowerAB: [(day: String, exercises: [String])] = [
+        ("Lower A", ["Squat", "Romanian deadlift", "Leg extension", "Lying leg curl", "Standing calf raises"]),
+        ("Upper A", ["Bench press", "Barbell row", "Overhead press", "Lat pulldown", "Tricep pushdowns"]),
+        ("Lower B", ["Leg press", "Bulgarian split squat", "Hip thrust", "Seated leg curl", "Seated calf raises"]),
+        ("Upper B", ["Incline dumbbell press", "Seated cable row", "Dumbbell shoulder press", "Lateral raises",
+                     "Barbell curl"])
+    ]
+
+    public static let fullBody: [(day: String, exercises: [String])] = [
+        ("Full body", ["Squat", "Bench press", "Barbell row", "Overhead press", "Romanian deadlift"])
+    ]
+
+    /// The preset's days and exercises; empty for auto and custom, which have no preset list.
+    public static func days(_ split: SplitPreset) -> [(day: String, exercises: [String])] {
+        switch split {
+        case .auto, .custom: return []
+        case .beginner: return BeginnerProgram.days
+        case .pushPullLegs: return pushPullLegs
+        case .upperLower: return upperLower
+        case .upperLowerAB: return upperLowerAB
+        case .fullBody: return fullBody
+        }
+    }
+
+    /// The preset's exercises for a day type ("Upper A", "upper a", "Upper A (light)"), nil for any other day.
+    public static func exercises(_ split: SplitPreset, for dayName: String) -> [String]? {
+        guard let key = normalizeDay(dayName).key else { return nil }
+        return days(split).first { normalizeDay($0.day).key == key }?.exercises
+    }
+
+    /// Sets each starting exercise gets.
+    public static func sets(_ split: SplitPreset) -> Int {
+        split == .beginner ? BeginnerProgram.setsPerExercise : setsPerExercise
+    }
+}
+
 /// The preset's exercises for `dayKey` while that day type has never been logged with an exercise. Once it has,
-/// the log is the plan (the same exercises, with real weights), so this returns nil.
-public func starterExercises(_ doc: Doc, dayKey: String?) -> [String]? {
-    guard let dayKey, let names = BeginnerProgram.exercises(for: dayKey) else { return nil }
+/// the log is the plan (the same exercises, with real weights), so this returns nil. `split` defaults to the
+/// brand new lifter preset.
+public func starterExercises(_ doc: Doc, dayKey: String?, split: SplitPreset = .beginner) -> [String]? {
+    guard let dayKey, let names = PresetProgram.exercises(split, for: dayKey) else { return nil }
     let done = doc.entries.contains { $0.dayKey == dayKey && !countingLines($0).isEmpty }
     return done ? nil : names
 }

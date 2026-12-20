@@ -116,7 +116,7 @@ final class TourQA: XCTestCase {
         shot("\(tag)-workout-first")
         dump("\(tag) workout first")
         if !tap("Start ", wait: 1) {
-            if tap("Choose exercise", wait: 1) {
+            if tap("Add exercise", wait: 1) || tap("Choose exercise", wait: 1) {
                 shot("\(tag)-picker")
                 dump("\(tag) picker")
                 if !tap("Bench Press", wait: 2) { app.cells.firstMatch.tap(); pause() }

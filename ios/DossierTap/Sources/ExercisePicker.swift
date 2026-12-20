@@ -1,8 +1,8 @@
 import DossierCore
 import SwiftUI
 
-/// Add or pick the exercise, on its own screen. Adding is the main thing: a name field at the top, focused when the
-/// screen opens, with Add beside it, and a gentle "Did you mean" under it when a new name looks like a typo of one
+/// Add or pick the exercise, on its own screen. Adding is the main thing: a name field at the top (the keyboard waits
+/// for a tap on it), with Add beside it, and a gentle "Did you mean" under it when a new name looks like a typo of one
 /// you have. Under that, the same text filters your exercises (up next first) or a catalog of common ones.
 /// Long-press one of yours to rename it; the exercise on screen has its own Rename. A name from the catalog or
 /// typed by hand that matches one of yours (case and spacing aside) is logged under yours.
@@ -125,9 +125,9 @@ struct ExercisePicker: View {
             .scrollDismissesKeyboard(.interactively)
         }
         .background(Theme.background)
-        // Mid-workout this screen is mostly for picking one you have, so the keyboard only comes up by itself
-        // when there is nothing to pick yet.
-        .onAppear { if yourNames.isEmpty { searching = true } }
+        // The keyboard stays down until the field is tapped, so the whole list shows. With none of your own lifts
+        // yet ("Yours" would hold only cardio), the picker opens on the catalog.
+        .onAppear { if suggested.isEmpty && atApartment.isEmpty && rest.isEmpty { tab = .catalog } }
         .cardCover(isPresented: Binding(get: { renamingFrom != nil }, set: { if !$0 { renamingFrom = nil } })) {
             PromptCard(title: "Rename exercise", message: "Every set logged under this name moves with it.",
                        placeholder: "Name", text: $renameText, actionTitle: "Save",

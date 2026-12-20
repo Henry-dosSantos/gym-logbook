@@ -196,12 +196,22 @@ struct WorkoutView: View {
                 if model.current != nil { todaysSets }
                 doneToday
                 noteCard
-                addExercise
+                if !emptyWorkout { addExercise }
             }
             .padding(.horizontal, screen.margin)
             .padding(.top, 4)
             .padding(.bottom, Theme.group)
         }
+        // An empty workout (nothing on screen, nothing to start): one full-width Add exercise at the bottom.
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if model.current == nil {
+                GlassEffectContainer(spacing: Theme.group) { actions }
+                    .padding(.horizontal, screen.margin)
+                    .padding(.bottom, Theme.group)
+                    .transition(.opacity)
+            }
+        }
+        .animation(reduceMotion ? nil : Theme.spring, value: model.current == nil)
         .scrollPosition($scrollPosition)
         // No system fade at the top edge: `TopGlass` does it, behind the bar's glass items.
         .scrollEdgeEffectHidden(true, for: .top)
@@ -285,7 +295,7 @@ struct WorkoutView: View {
                     todaysSets
                     doneToday
                     noteCard
-                    addExercise
+                    if !emptyWorkout { addExercise }
                     if !model.upNextPlan.isEmpty {
                         upNextCard(fill: fill)
                     }
@@ -351,6 +361,10 @@ struct WorkoutView: View {
 
     /// Room for the header and three rows; below that the column scrolls instead.
     private var upNextMin: CGFloat { 40 + 40 + 3 * upNextRow }
+
+    /// Nothing on screen and nothing to start next: the primary button is Add exercise, so the small capsule
+    /// would only repeat it.
+    private var emptyWorkout: Bool { model.current == nil && model.workoutNextName == nil }
 
     /// Another exercise, from your list, the catalog or a new name.
     private var addExercise: some View {
@@ -1280,7 +1294,7 @@ struct WorkoutView: View {
                         cover = .picker
                     }
                 } label: {
-                    Text(nextName.map { "Start \($0)" } ?? "Choose exercise")
+                    Text(nextName.map { "Start \($0)" } ?? "Add exercise")
                 }
                 .buttonStyle(.primary)
                 .glassEffectID("primary", in: glass)
