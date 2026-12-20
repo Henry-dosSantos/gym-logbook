@@ -48,6 +48,13 @@ struct SettingsScreen: View {
         search.split(separator: " ").allSatisfy { keywords.localizedCaseInsensitiveContains(String($0)) }
     }
 
+    /// The bar's magnifying glass: back to the top, cursor in the search. Only the Settings tab has a search.
+    private var openSearch: (@MainActor () -> Void)? {
+        guard isTab else { return nil }
+        let focus = $searchFocused
+        return { PageSearch.open(.settings) { focus.wrappedValue = true } }
+    }
+
     /// In the page's bar, under the title; scrolled down it folds into the magnifying glass.
     private var searchField: some View {
         HStack {
@@ -158,7 +165,7 @@ struct SettingsScreen: View {
             // scroll, everything gliding left. The title keeps its size.
             .pageBar { compact in
                 PageBar(title: "Settings", compact: compact,
-                        openSearch: isTab ? { PageSearch.open(.settings) { searchFocused = true } } : nil,
+                        openSearch: openSearch,
                         searching: !search.trimmingCharacters(in: .whitespaces).isEmpty) {
                     if !isTab {
                         Button { dismiss() } label: {

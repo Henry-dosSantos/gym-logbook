@@ -215,9 +215,7 @@ struct ProgressScreen: View {
             .overlay(alignment: .top) { dropBox }
             .pageBar { compact in
                 PageBar(title: "Progress", compact: compact,
-                        openSearch: all.isEmpty ? nil : {
-                            PageSearch.open(.progress) { searching = true }
-                        },
+                        openSearch: all.isEmpty ? nil : Optional(openSearch),
                         searching: !query.trimmingCharacters(in: .whitespaces).isEmpty || hasFilters) {
                     Button { calculator = true } label: {
                         Image(systemName: "plus.forwardslash.minus")
@@ -287,6 +285,12 @@ struct ProgressScreen: View {
             }
             .transition(.opacity)
         }
+    }
+
+    /// The bar's magnifying glass: back to the top, cursor in the search.
+    private var openSearch: @MainActor () -> Void {
+        let focus = $searching
+        return { PageSearch.open(.progress) { focus.wrappedValue = true } }
     }
 
     /// "Chest, Back · Barbell": the muscle picks, then the equipment picks.
