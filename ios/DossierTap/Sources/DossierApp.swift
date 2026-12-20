@@ -155,6 +155,15 @@ struct RootView: View {
                 .environmentObject(model)
         }
         .qaCooldownHook()
+        #if DEBUG
+        // Simulator QA (tools/SummaryQA): opens the finish summary for today's logged workout, already settled.
+        .task {
+            guard ProcessInfo.processInfo.arguments.contains("-qaSummary") else { return }
+            try? await Task.sleep(for: .seconds(1))
+            celebrateSummary = false
+            showSummary = true
+        }
+        #endif
     }
 
     private var holdsPortrait: Bool {

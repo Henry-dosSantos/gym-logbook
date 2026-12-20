@@ -1,0 +1,12 @@
+# Temporary: simulator screenshots of the finish summary. Remove before merge.
+name: SummaryQA
+on:
+  push:
+    branches: [claude/project-thread-3crpnx]
+jobs:
+  shots:
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen
+      - run: bash tools/SummaryQA/run-ci.sh
