@@ -144,7 +144,7 @@ struct DayEditor: View {
     private var resting: Bool { !addsToWorkout && isRestDay(dayName) }
     private var canSave: Bool {
         if resting { return planning || (exercises.isEmpty && bouts.isEmpty) }
-        return (planning && isCardioDay(dayName)) || !bouts.isEmpty || exercises.contains { !$0.sets.isEmpty }
+        return (planning && isActivityDay(dayName)) || !bouts.isEmpty || exercises.contains { !$0.sets.isEmpty }
     }
     private var hasPlan: Bool { planning && PlanStore.shared.plan(on: target.date) != nil }
 
@@ -327,6 +327,14 @@ struct DayEditor: View {
                     .background(Theme.tile, in: Theme.squircle)
                     .transition(.opacity.combined(with: .scale(scale: 0.97)))
                 }
+                // A class day logs the class (type, time, level) on the same card as cardio.
+                if let activity = classActivity(dayName), !resting, bouts.isEmpty {
+                    Button("Log \(activity.title) class", systemImage: "figure.pilates") {
+                        cardioPick = activity.title
+                        picking = true
+                    }
+                    .buttonStyle(.glassSquircle)
+                }
                 ForEach(Array(exercises.enumerated()), id: \.element.id) { index, exercise in
                     exerciseCard(index, exercise)
                 }
@@ -463,8 +471,8 @@ struct DayEditor: View {
                     .buttonStyle(.glassCapsule)
                 }
             } else {
-                if isCardioDay(dayName), exercises.isEmpty {
-                    Text("Choose the activity and duration when you train.").font(.subheadline)
+                if isActivityDay(dayName), exercises.isEmpty {
+                    Text(isClassDay(dayName) ? "Choose the class and its length when you go." : "Choose the activity and duration when you train.").font(.subheadline)
                 } else if let basis = basisText { Text(basis).font(.subheadline) }
                 Button { picking = true } label: {
                     HStack {
@@ -671,7 +679,7 @@ struct DayEditor: View {
                 saveFailed = false
             } else {
                 dayName = name
-                if exercises.isEmpty && !resting && !isCardioDay(name) {
+                if exercises.isEmpty && !resting && !isActivityDay(name) {
                     exercises = model.suggestedPlan(name, on: target.date).exercises.map(DraftExercise.init)
                 }
             }

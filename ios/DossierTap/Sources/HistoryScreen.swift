@@ -642,6 +642,9 @@ struct HistoryScreen: View {
     private func nameSwitcher(_ day: DayDate, current: String) -> some View {
         var names = model.choices.map(\.name).filter { !isRestDay($0) }
         if !names.contains(where: { isCardioDay($0) }) { names.append("Cardio") }
+        for activity in [CardioActivity.solidCore, .pilates] where !names.contains(where: { classActivity($0) == activity }) {
+            names.append(activity.title)
+        }
         names.append(restDayName)
         return VStack(spacing: 0) {
             ForEach(names, id: \.self) { name in

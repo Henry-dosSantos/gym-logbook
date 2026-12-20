@@ -861,7 +861,8 @@ public func logSet(_ text: String, _ name: String, _ set: SetInput, _ settings: 
 public func logCardio(_ text: String, _ entry: CardioEntry, _ now: Date, calendar: Calendar = .current) -> String {
     var text = text
     if todayEntry(parseDoc(text), now, calendar: calendar) == nil {
-        text = startDay(text, "Cardio", now, calendar: calendar)
+        // A class names its own workout; any other bout makes it a Cardio day.
+        text = startDay(text, entry.activity.isClass ? entry.activity.title : "Cardio", now, calendar: calendar)
     }
     guard let day = todayEntry(parseDoc(text), now, calendar: calendar) else { return text }
     let end = day.lines.last(where: { $0.kind != .blank }) ?? day.dateLine

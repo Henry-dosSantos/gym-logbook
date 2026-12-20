@@ -123,4 +123,35 @@ final class CardioTests: XCTestCase {
                               paceSeconds: 125)
         XCTAssertEqual(row.summary, "2:05 /500 m · 5000 m · 20 min")
     }
+
+    func testClassRoundTripNamesItsOwnWorkout() {
+        let pilates = CardioEntry(activity: .pilates, place: .indoor, minutes: 50, classType: "Reformer Flow", level: "1.5")
+        XCTAssertEqual(CardioEntry.read(pilates.logText), pilates)
+        XCTAssertEqual(pilates.name, "Pilates")
+        XCTAssertEqual(pilates.summary, "Reformer Flow · Level 1.5 · 50 min")
+        let core = CardioEntry(activity: .solidCore, place: .indoor, minutes: 30, classType: "Power30: Core + Lower")
+        XCTAssertEqual(core.summary, "Power30: Core + Lower · 30 min")
+        // Logged from Home with nothing started, the workout is named after the class.
+        let text = logCardio("", core, now)
+        XCTAssertEqual(parseDoc(text).entries.first?.dayRaw, "Solid Core")
+        XCTAssertEqual(cardioEntries(parseDoc(text).entries[0]), [core])
+        XCTAssertEqual(CardioEntry(activity: .pilates, place: .indoor, minutes: 50, level: "All levels").summary,
+                       "All levels · 50 min")
+    }
+
+    func testClassNamesAndCatalog() {
+        XCTAssertEqual(classActivity("Solid Core"), .solidCore)
+        XCTAssertEqual(classActivity("[solidcore]"), .solidCore)
+        XCTAssertEqual(classActivity("Pilates day"), .pilates)
+        XCTAssertNil(classActivity("Push"))
+        XCTAssertTrue(isActivityDay("Pilates"))
+        XCTAssertTrue(isActivityDay("Cardio"))
+        XCTAssertFalse(isCardioDay("Pilates"))
+        XCTAssertEqual(cardioSpec("pilates")?.activity, .pilates)
+        XCTAssertFalse(cardioCatalog.contains("Pilates"))
+        XCTAssertFalse(cardioCatalog.contains { $0.contains("Solid Core") })
+        XCTAssertEqual(cardioCatalog.count, 14)
+        XCTAssertEqual(solidCoreClasses.first { $0.name.hasPrefix("Power30") }?.minutes, 30)
+        XCTAssertEqual(studioClasses(.walk), [])
+    }
 }

@@ -644,7 +644,7 @@ final class AppModel: ObservableObject {
             return items
         }
         let now = self.now
-        if isCardioDay(day.name) { return [] }
+        if isActivityDay(day.name) { return [] }
         // The 3-4 exercises this day usually has, not every exercise ever done on it.
         let names = usualExercises(doc, settings, now, dayKey: day.key, place: place, unavailable: unavailable)
             .map(properName)
@@ -1296,7 +1296,7 @@ final class AppModel: ObservableObject {
     func logCardio(_ entry: CardioEntry) {
         let stayHome = !inWorkout
         let timestamp = now
-        let standalone = !today.started || (isCardioDay(today.day) && today.exercises.isEmpty)
+        let standalone = !today.started || (isActivityDay(today.day) && today.exercises.isEmpty)
         let revised = DossierCore.logCardio(text, entry, timestamp)
         guard revised != text else {
             saveError = "Couldn’t log this activity. Please try again."
@@ -2003,8 +2003,8 @@ final class AppModel: ObservableObject {
             select(step.name)
         } else if today.started, today.exercises.isEmpty, let bout = todayCardio.last {
             select(bout.name)
-        } else if today.started, isCardioDay(today.day), today.exercises.isEmpty, todayPlan?.exercises.isEmpty != false {
-            select(cardioCatalog[0])
+        } else if today.started, isActivityDay(today.day), today.exercises.isEmpty, todayPlan?.exercises.isEmpty != false {
+            select(classActivity(today.day)?.title ?? cardioCatalog[0])
         } else if let latest = today.exercises.last,
            latest.sets.count < (plannedSets(latest.name)?.count
                ?? targetSets(doc, settings, latest.name, now, effort: todayEffort, place: place)) {

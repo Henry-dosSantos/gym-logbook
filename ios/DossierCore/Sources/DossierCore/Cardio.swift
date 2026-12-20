@@ -6,6 +6,12 @@ import Foundation
 
 public enum CardioActivity: String, Codable, CaseIterable, Hashable, Sendable {
     case walk, jog, row, cycling, stairClimber, elliptical, other
+    /// Studio classes. They are logged like a cardio bout (a time, on their own line) but are their own workout
+    /// name, carry a class type, and have no indoor or outdoor.
+    case solidCore, pilates
+
+    /// A studio class (Solid Core, Pilates) rather than a cardio machine or outing.
+    public var isClass: Bool { self == .solidCore || self == .pilates }
 
     public var title: String {
         switch self {
@@ -16,6 +22,8 @@ public enum CardioActivity: String, Codable, CaseIterable, Hashable, Sendable {
         case .stairClimber: return "Stair Climber"
         case .elliptical: return "Elliptical"
         case .other: return "Other cardio"
+        case .solidCore: return "Solid Core"
+        case .pilates: return "Pilates"
         }
     }
 }
@@ -46,10 +54,15 @@ public struct CardioEntry: Codable, Equatable, Sendable {
     /// Machine level. Cycling, stairs and the elliptical share it.
     public var resistance: Int?
     public var cadence: Int?
+    /// The studio's class name for a class ("Signature50: Full Body", "Reformer Flow"). Nil for cardio.
+    public var classType: String?
+    /// The Pilates class level ("1.5", "All levels"). Nil for cardio, Solid Core, and a class logged without one.
+    public var level: String?
 
     public init(activity: CardioActivity, place: CardioPlace, minutes: Double, incline: Double? = nil,
                 speed: Double? = nil, speedUnit: String? = nil, milePaceSeconds: Int? = nil, distance: Double? = nil, distanceUnit: String? = nil,
-                paceSeconds: Int? = nil, resistance: Int? = nil, cadence: Int? = nil, kmPaceSeconds: Int? = nil) {
+                paceSeconds: Int? = nil, resistance: Int? = nil, cadence: Int? = nil, kmPaceSeconds: Int? = nil,
+                classType: String? = nil, level: String? = nil) {
         self.activity = activity
         self.place = place
         self.minutes = minutes
@@ -63,14 +76,18 @@ public struct CardioEntry: Codable, Equatable, Sendable {
         self.paceSeconds = paceSeconds
         self.resistance = resistance
         self.cadence = cadence
+        self.classType = classType
+        self.level = level
     }
 
     /// "Indoor Walk".
     public var name: String { cardioName(activity, place) }
 
-    /// "Incline 6% · 3.5 mph · 20 min".
+    /// "Incline 6% · 3.5 mph · 20 min", "Reformer Flow · Level 1.5 · 50 min".
     public var summary: String {
         var parts: [String] = []
+        if let classType, !classType.isEmpty { parts.append(classType) }
+        if let level, !level.isEmpty { parts.append(level.first?.isNumber == true ? "Level \(level)" : level) }
         if let incline { parts.append("Incline \(jsNumber(incline))%") }
         if let speed { parts.append("\(jsNumber(speed)) \(speedUnit ?? "mph")") }
         if let milePaceSeconds { parts.append("\(CardioEntry.paceText(milePaceSeconds)) min/mi") }
@@ -112,20 +129,23 @@ public struct CardioEntry: Codable, Equatable, Sendable {
     private static let mark = "{cardio}"
 }
 
-/// "Indoor Walk", "Outdoor Other cardio".
+/// "Indoor Walk", "Outdoor Other cardio". A class is just its name ("Pilates").
 public func cardioName(_ activity: CardioActivity, _ place: CardioPlace) -> String {
-    "\(place.title) \(activity.title)"
+    activity.isClass ? activity.title : "\(place.title) \(activity.title)"
 }
 
-/// The catalog order: each activity, indoor then outdoor.
-public let cardioCatalog: [String] = CardioActivity.allCases.flatMap { activity in
+/// The catalog order: each activity, indoor then outdoor. Classes are workouts of their own, so they are not here.
+public let cardioCatalog: [String] = CardioActivity.allCases.filter { !$0.isClass }.flatMap { activity in
     CardioPlace.allCases.map { cardioName(activity, $0) }
 }
 
-/// Nil when `name` is not one of the cardio catalog names.
+/// Nil when `name` is not one of the cardio catalog names or a class ("Solid Core", "Pilates").
 public func cardioSpec(_ name: String) -> (activity: CardioActivity, place: CardioPlace)? {
     let key = normName(name)
-    for activity in CardioActivity.allCases {
+    for activity in CardioActivity.allCases where activity.isClass && normName(activity.title) == key {
+        return (activity, .indoor)
+    }
+    for activity in CardioActivity.allCases where !activity.isClass {
         for place in CardioPlace.allCases where normName(cardioName(activity, place)) == key {
             return (activity, place)
         }
@@ -137,3 +157,80 @@ public func cardioSpec(_ name: String) -> (activity: CardioActivity, place: Card
 public func cardioEntries(_ entry: Entry) -> [CardioEntry] {
     entry.lines.compactMap { $0.kind == .cardio ? $0.cardio : nil }
 }
+
+// MARK: - Studio classes
+
+/// One class a studio runs: its name and how long it usually is.
+public struct StudioClass: Equatable, Hashable, Sendable {
+    public let name: String
+    public let minutes: Double
+
+    public init(_ name: String, _ minutes: Double) {
+        self.name = name
+        self.minutes = minutes
+    }
+}
+
+/// [solidcore]'s class names (renamed 2025; the number is the length in minutes), beginner first.
+public let solidCoreClasses: [StudioClass] = [
+    StudioClass("Starter50: Intro", 50),
+    StudioClass("Foundation50: Basics", 50),
+    StudioClass("Signature50: Full Body", 50),
+    StudioClass("Focus50: Core + Obliques + Upper", 50),
+    StudioClass("Focus50: Core + Obliques + Lower", 50),
+    StudioClass("Focus50: Core + Lower + Upper", 50),
+    StudioClass("Power30: Core + Lower", 30),
+    StudioClass("Power30: Core + Obliques", 30),
+    StudioClass("Power30: Core + Upper", 30),
+    StudioClass("Advanced50: Full Body", 50),
+    StudioClass("Advanced65: Full Body", 65),
+]
+
+/// The Pilates classes most studios run: by equipment first, then Club Pilates' formats (the largest US chain).
+public let pilatesClasses: [StudioClass] = [
+    StudioClass("Reformer", 50),
+    StudioClass("Mat", 50),
+    StudioClass("Reformer Flow", 50),
+    StudioClass("Cardio Sculpt", 50),
+    StudioClass("Center + Balance", 50),
+    StudioClass("Control", 50),
+    StudioClass("Suspend", 50),
+    StudioClass("FIT", 50),
+    StudioClass("Restore", 50),
+    StudioClass("Tower", 50),
+    StudioClass("Chair", 50),
+    StudioClass("Barre", 50),
+    StudioClass("Hot Pilates", 50),
+    StudioClass("Intro", 30),
+]
+
+/// Pilates levels: the numbered scale (Club Pilates and many studios: 1 beginner, 2 intermediate, 3 advanced)
+/// and All levels for an open class.
+public let pilatesLevels = ["All levels", "1", "1.5", "2", "2.5", "3"]
+
+/// The classes for a class activity, in the order to offer them. Empty for cardio.
+public func studioClasses(_ activity: CardioActivity) -> [StudioClass] {
+    switch activity {
+    case .solidCore: return solidCoreClasses
+    case .pilates: return pilatesClasses
+    default: return []
+    }
+}
+
+/// The class a workout name stands for: "Solid Core", "solidcore", "[solidcore]", "Pilates", "Pilates day".
+public func classActivity(_ dayName: String?) -> CardioActivity? {
+    guard let dayName, let key = normalizeDay(dayName).key else { return nil }
+    let bare = key.replacingOccurrences(of: "[", with: "").replacingOccurrences(of: "]", with: "")
+        .replacingOccurrences(of: " day", with: "").replacingOccurrences(of: " ", with: "")
+    switch bare {
+    case "solidcore": return .solidCore
+    case "pilates": return .pilates
+    default: return nil
+    }
+}
+
+/// Whether a workout name is a studio class (Solid Core or Pilates).
+public func isClassDay(_ name: String?) -> Bool { classActivity(name) != nil }
+
+/// A workout with no lifting by default: cardio or a class. It plans no exercises and starts on its own card.
+public func isActivityDay(_ name: String?) -> Bool { isCardioDay(name) || isClassDay(name) }
