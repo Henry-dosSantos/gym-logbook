@@ -484,6 +484,7 @@ struct WorkoutView: View {
                          onNote: { model.setSetNote(at: edit.index, $0) },
                          rpe: model.currentExercise?.rpe(edit.index),
                          onRPE: model.prefs.rpeOn ? { model.setSetRPE(at: edit.index, $0) } : nil,
+                         showsPlates: loadsPlates(model.current),
                          onSwitch: {
                 guard let name = model.current, let entry = model.currentEntry else { return }
                 model.makeWarmup(entry: entry, name, at: edit.index)
@@ -1025,7 +1026,8 @@ struct WorkoutView: View {
                     return true
                 },
                 dragApply: { model.dragWeight(from: weightDragStart, steps: $0) },
-                tint: model.warmupMode ? Theme.warmup.opacity(0.16) : nil
+                tint: model.warmupMode ? Theme.warmup.opacity(0.16) : nil,
+                platesAction: loadsPlates(model.current) && !model.draft.pair ? { cover = .wheel(.weight) } : nil
             )
             ValueTile(
                 label: "reps",
@@ -1386,6 +1388,8 @@ struct ValueTile: View {
     var dragApply: ((Int) -> Void)? = nil
     /// The tile's colour when not the usual one (warm-up mode).
     var tint: Color? = nil
+    /// A barbell button beside the unit that opens the Weight card with the bar loader. None when nil.
+    var platesAction: (() -> Void)? = nil
 
     /// The giant number: 80% of its 76 pt row (about 60 pt), scaled with Dynamic Type.
     @ScaledMetric(relativeTo: .largeTitle) private var numberSize: CGFloat = 96
@@ -1424,6 +1428,18 @@ struct ValueTile: View {
                 } else if unitAction == nil {
                     Text(label)
                         .textCase(.uppercase)
+                }
+                if let platesAction {
+                    Button(action: platesAction) {
+                        BarbellGlyph()
+                            .frame(width: 20, height: 20)
+                            .frame(minWidth: Theme.tap, minHeight: Theme.tap)
+                            .background(Theme.text.opacity(0.1), in: Circle())
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.press)
+                    .accessibilityLabel("Plates")
+                    .accessibilityHint("Shows the plates to load for this weight")
                 }
             }
             .font(.footnote.weight(.bold))
@@ -1568,6 +1584,12 @@ struct WeightEntrySheet: View {
     /// The whole stack, for a machine or cable maxed out. Not offered on barbell, dumbbell or bodyweight lifts.
     private var showsMax: Bool { model.draft.weight == .max || (model.current.map(offersMax) ?? false) }
 
+    /// The weight as typed so far, for the bar loader; what the set had until a key is pressed.
+    private var typed: Double? {
+        if let w = NumberField.typedWeight(text) { return w?.value }
+        return text.isEmpty ? nil : model.displayWeight(model.draft.weight)?.value
+    }
+
     var body: some View {
         SheetCard(title: "Weight", confirmTitle: logAfter ? "Log set" : "Done", onCancel: { dismiss() }, onConfirm: save) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -1583,6 +1605,9 @@ struct WeightEntrySheet: View {
             .background(Theme.tile, in: Theme.squircleSmall)
             .contentShape(Theme.squircleSmall)
             .onTapGesture { focused = true }
+            if loadsPlates(model.current), !model.draft.pair {
+                BarLoader(weight: typed, weightUnit: model.liftUnit)
+            }
             if showsMax {
                 MaxButton(selected: model.draft.weight == .max) {
                     withAnimation(Theme.quick) { model.setMax() }
@@ -1763,6 +1788,8 @@ struct SetEditSheet: View {
     var onRPE: ((Double?) -> Void)? = nil
     /// The set is a warm-up (title and Delete say so, and the Warm-up pill shows selected).
     var isWarmup = false
+    /// Shows the bar loader for the weight being typed (barbell lifts).
+    var showsPlates = false
     /// Moves the set to the other side: a working set becomes a warm-up, a warm-up becomes set 1. Runs after any
     /// typed change is saved. No Warm-up pill when nil.
     var onSwitch: (() -> Void)? = nil
@@ -1798,6 +1825,10 @@ struct SetEditSheet: View {
                                 decimal: false, onSubmit: save)
                         .focused($field, equals: .reps)
                 }
+            }
+            if showsPlates, !original.pair {
+                BarLoader(weight: NumberField.typedWeight(weight).flatMap { $0?.value } ?? original.weight?.value,
+                          weightUnit: displayUnit ?? model.prefs.units)
             }
             if onRPE != nil {
                 RPEStrip(selection: $rpeValue)
