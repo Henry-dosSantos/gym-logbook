@@ -1,0 +1,15 @@
+# Temporary: simulator check for page slides on fast flicks. Removed before merge.
+name: PageQA
+on:
+  push:
+    branches: [claude/project-thread-8565c3]
+permissions:
+  contents: read
+jobs:
+  qa:
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen
+      - run: bash tools/PageQA/run-ci.sh
