@@ -9,9 +9,10 @@ struct WorkoutEditTarget: Identifiable {
 }
 
 /// The whole logged workout on one screen: warm-ups and sets of every exercise, cardio, and the ways to change it.
-/// Every change is written straight to the log (no Save step): tap a set to fix it, add an exercise or a set,
-/// remove an exercise or a bout, or delete the workout. Deleting asks on the spot (the button turns red) rather
-/// than with another card.
+/// Tap a set to fix it, add an exercise or a set, remove an exercise or a bout (minus, or swipe the card left), or
+/// delete the workout. Changes show in the log as they're made, but only "Save changes" keeps them: X puts the log
+/// back as it was when the screen opened (after asking, if anything changed). Deleting the whole workout is the
+/// exception: it asks on the spot (the button turns red), then saves and closes.
 struct WorkoutEditor: View {
     let target: WorkoutEditTarget
     @EnvironmentObject private var model: AppModel
@@ -26,6 +27,11 @@ struct WorkoutEditor: View {
     @State private var renaming = false
     @State private var nameDraft = ""
     @FocusState private var nameFocused: Bool
+    /// The log as it was when the screen opened, put back by X.
+    @State private var original: String?
+    @State private var discarding = false
+    /// The card swiped open to show Delete: "ex-<key>" or "bout-<n>".
+    @State private var swipeOpen: String?
 
     private struct LoggedSet: Identifiable {
         let name: String
@@ -45,12 +51,25 @@ struct WorkoutEditor: View {
                 VStack(alignment: .leading, spacing: Theme.group) {
                     header
                     ForEach(workout?.exercises ?? [], id: \.key) { exercise in
-                        exerciseCard(exercise)
-                            .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .top)))
+                        // Swipe left to remove, or use the minus; the card keeps its own buttons.
+                        SwipeToDelete(id: "ex-\(exercise.key)", open: $swipeOpen,
+                                      deleteLabel: "Remove \(properName(exercise.name))", onTap: nil, onDelete: {
+                            armed = nil
+                            withAnimation(animation) { model.removeExercise(entry: target.entry, exercise.name) }
+                        }) {
+                            exerciseCard(exercise)
+                        }
+                        .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .top)))
                     }
                     ForEach(Array(bouts.enumerated()), id: \.offset) { index, bout in
-                        boutCard(index, bout)
-                            .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .top)))
+                        SwipeToDelete(id: "bout-\(index)", open: $swipeOpen, deleteLabel: "Remove \(bout.name)",
+                                      onTap: nil, onDelete: {
+                            armed = nil
+                            withAnimation(animation) { model.removeCardio(entry: target.entry, bout: index) }
+                        }) {
+                            boutCard(index, bout)
+                        }
+                        .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .top)))
                     }
                     if workout == nil {
                         Text("Nothing logged on this day now.").font(.body).foregroundStyle(Theme.mid)
@@ -68,7 +87,7 @@ struct WorkoutEditor: View {
             .scrollIndicators(.hidden)
             .background(Theme.background)
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                Button("Done", systemImage: "checkmark") { dismiss() }
+                Button("Save changes", systemImage: "checkmark") { dismiss() }
                     .buttonStyle(.primary)
                     .padding(.horizontal, Theme.margin)
                     .padding(.bottom, 8)
@@ -77,9 +96,17 @@ struct WorkoutEditor: View {
             .pageTitle("Edit workout")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Close", systemImage: "xmark") { dismiss() }
+                    Button("Close", systemImage: "xmark") {
+                        if hasEdits { discarding = true } else { dismiss() }
+                    }
+                    .accessibilityHint("Discards the changes made here")
                 }
             }
+            .cardCover(isPresented: $discarding) {
+                ConfirmCard(title: "Discard changes?", confirmTitle: "Discard changes",
+                            confirm: { discarding = false; discard() }, cancel: { discarding = false })
+            }
+            .onAppear { if original == nil { original = model.text } }
             .cardCover(isPresented: $picking, tall: true) {
                 ZStack {
                     if let cardioPick {
@@ -123,6 +150,19 @@ struct WorkoutEditor: View {
             }
             .sensoryFeedback(.impact(weight: .light), trigger: armed) { _, new in new != nil }
         }
+    }
+
+    private var hasEdits: Bool {
+        guard let original else { return false }
+        return model.text != original || (renaming && nameDraft != (workout?.dayName ?? ""))
+    }
+
+    /// X: puts the log back as it was when the screen opened, and closes without keeping a half-typed name.
+    private func discard() {
+        renaming = false
+        nameFocused = false
+        if let original { withAnimation(animation) { model.revertLog(to: original) } }
+        dismiss()
     }
 
     private var header: some View {

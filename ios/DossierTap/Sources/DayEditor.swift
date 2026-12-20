@@ -159,7 +159,7 @@ struct DayEditor: View {
 
     private var saveLabel: String {
         switch target.mode {
-        case .plan: return resting ? "Done" : "Save plan"
+        case .plan: return hasPlan ? "Save changes" : resting ? "Done" : "Save plan"
         case .past: return resting ? "Save rest day" : "Save workout"
         case .addTo: return "Add to workout"
         }
