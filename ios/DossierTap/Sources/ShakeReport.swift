@@ -6,8 +6,10 @@ import MessageUI
 
 /// Where "Submit" on the report sheet sends the report.
 enum ReportConfig {
-    /// The one email address reports go to. Empty for now: Submit still opens the email with the To line blank.
+    /// The one email address reports go to. While it is empty, Submit offers Copy only: an email with a blank To line
+    /// goes nowhere, and App Review reads that as a broken feature.
     static let recipient = ""
+    static var canEmail: Bool { !recipient.isEmpty }
 }
 
 extension Notification.Name {
@@ -260,7 +262,7 @@ struct ShakeReportSheet: View {
 
                     Text(draft.context)
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.mid)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .textSelection(.enabled)
 
@@ -272,12 +274,12 @@ struct ShakeReportSheet: View {
                         .background(Theme.tile, in: Theme.squircleSmall)
 
                     Label {
-                        Text("Your data is private. This report stays on your \(Device.name) unless you tap Submit, and then it goes only to the Dossier developer.")
+                        Text("Your data is private. This report stays on your \(Device.name) until you tap Submit. Nothing is sent by itself: you choose where it goes.")
                     } icon: {
                         Image(systemName: "lock.fill")
                     }
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.text)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .padding(20)
@@ -304,7 +306,7 @@ struct ShakeReportSheet: View {
             ScreenshotViewer(image: draft.image)
         }
         .cardCover(isPresented: $sending) {
-            SendReportCard(canEmail: MFMailComposeViewController.canSendMail(), email: {
+            SendReportCard(canEmail: ReportConfig.canEmail && MFMailComposeViewController.canSendMail(), email: {
                 sending = false
                 if MFMailComposeViewController.canSendMail() {
                     mailing = true

@@ -85,7 +85,7 @@ struct SettingsScreen: View {
         let ordering = matches("training workout order exercises by completion finished first keep my order drag")
         let log = matches("workout data your log import export AI view")
         let backups = matches("workout data backups iCloud earlier versions restore")
-        let healthMatch = matches("apple health workouts sync fitness rings heart rate watch bpm")
+        let healthMatch = matches("apple health workouts sync fitness rings watch")
         let advanced = matches("training rpe effort 1rm one rep max estimated advanced")
         let beginner = matches("beginner tips brand new lifter lifting basics help")
         if schedule {
@@ -1044,17 +1044,20 @@ extension SettingsScreen {
             VStack(alignment: .leading, spacing: 8) {
                 Label("On this \(Device.name)", systemImage: "iphone").font(.headline)
                 Text("A local copy is saved before the first change each day.").font(.subheadline)
-                Divider()
-                Label("iCloud", systemImage: "icloud").font(.headline)
-                switch cloud.status {
-                case .starting: Text("Checking iCloud…")
-                case .on:
-                    Text("On. Your log is copied to iCloud Drive after every change, with a copy for each of the last \(CloudSync.keepDays) days. A new device gets it back on first launch.")
-                    if let last = cloud.lastBackup {
-                        Text("Last backup \(last.formatted(date: .omitted, time: .shortened)).")
+                // Without the iCloud entitlement the section is left out: a shipped build never says "not yet".
+                if cloud.status != .notInBuild {
+                    Divider()
+                    Label("iCloud", systemImage: "icloud").font(.headline)
+                    switch cloud.status {
+                    case .starting: Text("Checking iCloud…")
+                    case .on:
+                        Text("On. Your log is copied to iCloud Drive after every change, with a copy for each of the last \(CloudSync.keepDays) days. A new device gets it back on first launch.")
+                        if let last = cloud.lastBackup {
+                            Text("Last backup \(last.formatted(date: .omitted, time: .shortened)).")
+                        }
+                    case .signedOut: Text("Off. Sign in to iCloud and turn on iCloud Drive in the Settings app.")
+                    case .notInBuild: EmptyView()
                     }
-                case .signedOut: Text("Off. Sign in to iCloud and turn on iCloud Drive in the Settings app.")
-                case .notInBuild: Text("Not in this build yet. It turns on with a paid Apple Developer account.")
                 }
             }.font(.subheadline)
             if cloud.status == .on {
@@ -1099,18 +1102,6 @@ extension SettingsScreen {
                 } else if healthOn, let saved = health.lastSaved {
                     Text("Last saved \(saved.formatted(date: .omitted, time: .shortened)).").font(.subheadline)
                 }
-            }
-            if HealthSync.heartRateAvailable {
-                Divider()
-                Toggle("Heart rate from Apple Watch", isOn: Binding(
-                    get: { health.heartRateOn },
-                    set: { on in Task { await health.setHeartRate(on) } }
-                ))
-                .toggleStyle(.dossier)
-                .disabled(health.status == .unavailable)
-                Text("Cardio, Pilates and Solid Core show your average and highest heart rate while you log them, and it’s saved with the bout. Start a workout on your watch for the most readings.")
-                    .font(.subheadline)
-                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .onAppear { health.refreshStatus() }
