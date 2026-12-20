@@ -108,6 +108,9 @@ struct TutorialView: View {
         Page(mock: .rest,
              title: "Log it and rest",
              body: "The rest timer starts by itself, top left, and buzzes when it's time, even with the screen off."),
+        Page(mock: .watch,
+             title: "Better with Apple Watch",
+             body: "We recommend it. Open Dossier on your watch: it counts down your rest, taps your wrist, then shows the set with big − and + buttons. Log it and keep your phone in your pocket. Pick the layout in Settings > Apple Watch."),
         Page(mock: .next,
              title: "On to the next one",
              body: "Swipe the exercise name for the next one. On Today, hold an exercise to move it, or swipe it left: a short swipe for a note, a long one to delete."),
@@ -154,7 +157,7 @@ private struct TutorialPageView: View {
 
 /// Which screen a tutorial page draws.
 enum TutorialMock {
-    case home, set, adjust, warmup, rest, next, place, finish, progress, settings
+    case home, set, adjust, warmup, rest, watch, next, place, finish, progress, settings
 }
 
 /// A small drawing of a real screen, built from the app's own pieces (tiles, glass buttons) so it looks like the app.
@@ -309,6 +312,10 @@ private struct TutorialMockView: View {
             }
             RisingLine()
                 .frame(height: 110)
+                .frame(maxWidth: .infinity)
+        case .watch:
+            // The watch app's logging screen as it comes: one number at a time.
+            WatchLayoutPreview(layout: WatchLayout.one, width: 150)
                 .frame(maxWidth: .infinity)
         case .settings:
             settingRow("Rep ranges", value: "6–8")

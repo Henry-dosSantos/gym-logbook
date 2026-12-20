@@ -143,6 +143,9 @@ struct Prefs: Codable, Equatable {
     /// How Today's Completed card lists a finished workout: `FinishedLayout.line` (each exercise's sets as one row
     /// of pills, the default) or `FinishedLayout.rows` (one numbered line per set).
     var finishedLayout = FinishedLayout.line
+    /// How the Apple Watch app lays out logging: `WatchLayout.one` (weight or reps, one at a time, the default) or
+    /// `WatchLayout.both` (both rows on one screen).
+    var watchLayout = WatchLayout.one
 
     init() {}
 
@@ -201,13 +204,14 @@ struct Prefs: Codable, Equatable {
         speedUnit = try c.decodeIfPresent(String.self, forKey: .speedUnit)
         weekColors = try c.decodeIfPresent(Bool.self, forKey: .weekColors) ?? false
         finishedLayout = try c.decodeIfPresent(String.self, forKey: .finishedLayout) ?? FinishedLayout.line
+        watchLayout = try c.decodeIfPresent(String.self, forKey: .watchLayout) ?? WatchLayout.one
     }
 
     private enum CodingKeys: String, CodingKey {
         case finished, exerciseUnits, additionalTraining, units, baseUnits, effort, lightPromptDismissed, sportName, sportDays, sportEffort, apartmentDate, apartmentUnavailable
         case split, customSplit, lockScreen, island, restTimer, restSeconds, restNotify, onboarded, hiddenExercises, appearance, tutorialSeen
         case workoutOrder, workoutOrderDate, warmupSeconds, powerlifter, automaticOrder, completedKeys, selectedLift, shakeToReport, schedule, seenDayHint, organization
-        case speedUnit, weekColors, finishedLayout
+        case speedUnit, weekColors, finishedLayout, watchLayout
         case placeChoice, homeUnavailable, showRPE, showOneRM, dayMerges, hiddenDays
         case pinnedKeys, lastActivity, activityDate, sessionStart, sessionStartDate
     }
@@ -1041,6 +1045,7 @@ final class AppModel: ObservableObject {
     func setAppearance(_ value: String) { setPrefs { $0.appearance = value } }
     func setWeekColors(_ on: Bool) { setPrefs { $0.weekColors = on } }
     func setFinishedLayout(_ value: String) { setPrefs { $0.finishedLayout = value } }
+    func setWatchLayout(_ value: String) { setPrefs { $0.watchLayout = value } }
 
     // Warm-ups: their own "Name (warm-up)-" line. Left out of volume, bests, and progress.
 
