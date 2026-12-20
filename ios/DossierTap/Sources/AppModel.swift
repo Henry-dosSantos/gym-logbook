@@ -470,6 +470,12 @@ final class AppModel: ObservableObject {
         return dates.indices.filter { Calendar.current.isDate(dates[$0], inSameDayAs: date) }
     }
 
+    /// Entry `index`'s date as the chart dates it, so a session card and its chart point agree on a period.
+    func entryDate(_ index: Int) -> Date? {
+        let dates = entryLookup.dates
+        return dates.indices.contains(index) ? dates[index] : nil
+    }
+
     /// The workout written in entry `index`, if it has one.
     func workout(entry index: Int) -> WorkoutDay? { entryLookup.byEntry[index] }
 
