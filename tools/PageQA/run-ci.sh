@@ -1,6 +1,7 @@
 #!/bin/bash
-# Simulator check for page slides (fast flicks between tabs, alone and back to back). Run from a temporary CI
-# workflow on the xcode-27 runner. Works on a throwaway copy; prints the probe's per-slide lines to the job log.
+# Simulator check for page slides (fast flicks between tabs). Was run from a temporary CI workflow for the skipped-slide
+# fix (xcode-27 runner): REVS="<rev> HEAD" TESTS="testFast testRest testWorkout" bash tools/PageQA/run-ci.sh. Works on a
+# throwaway copy and prints the probe's per-slide lines (frames moved, largest single-frame step) to the log.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 for rev in ${REVS:-HEAD}; do
