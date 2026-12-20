@@ -601,8 +601,8 @@ struct WorkoutView: View {
             .accessibilityHint("Opens the timer")
         } else {
             let date = model.todayDate.date()
-            Text(barCompact ? date.formatted(.dateTime.day())
-                            : date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))
+            Text(barCompact ? ordinalDay(model.todayDate.day)
+                            : Text(date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())))
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(Theme.text)
                 .contentTransition(.interpolate)
@@ -613,6 +613,19 @@ struct WorkoutView: View {
                 .glassEffect(.regular, in: Capsule())
                 .accessibilityLabel(date.formatted(date: .complete, time: .omitted))
         }
+    }
+
+    /// "20th": the day, its st/nd/rd/th raised small beside it.
+    private func ordinalDay(_ day: Int) -> Text {
+        let suffix: String
+        switch (day % 10, day % 100) {
+        case (_, 11...13): suffix = "th"
+        case (1, _): suffix = "st"
+        case (2, _): suffix = "nd"
+        case (3, _): suffix = "rd"
+        default: suffix = "th"
+        }
+        return Text("\(day)\(Text(suffix).font(.caption2.weight(.semibold)).baselineOffset(6))")
     }
 
     /// The workout name and its place icon; compact, the two get a glass border of their own.

@@ -114,7 +114,9 @@ struct SettingsScreen: View {
         }
     }
 
+    /// `scrollBar`: long lists (every exercise's rep range) show the scroll bar, so it can be dragged through.
     private func destination<Details: View>(_ name: String, _ icon: String, _ value: String? = nil,
+                                            scrollBar: Bool = false,
                                             @ViewBuilder details: @escaping () -> Details) -> some View {
         NavigationLink {
             ScrollView {
@@ -123,6 +125,7 @@ struct SettingsScreen: View {
                     .padding(.horizontal, margin)
                     .padding(.vertical, Theme.group)
             }
+            .scrollIndicators(scrollBar ? .visible : .hidden, axes: .vertical)
             .returnToTop(on: .settings)
             .pageTitle(name)
         } label: {
@@ -140,7 +143,9 @@ struct SettingsScreen: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: Theme.section) {
+                // Not lazy: the cards differ a lot in height, and a lazy stack re-measuring them as they come back at
+                // the top made the page jump down after a bounce.
+                VStack(alignment: .leading, spacing: Theme.section) {
                     if isTab {
                         settingsIndex
                     } else {
@@ -305,7 +310,7 @@ extension SettingsScreen {
     /// Every exercise's rep range, on its own page.
     fileprivate var repRangesCard: some View {
         SettingsCard(title: "Rep ranges") {
-            destination("Rep ranges", "arrow.up.and.down.text.horizontal") { RepRangeList() }
+            destination("Rep ranges", "arrow.up.and.down.text.horizontal", scrollBar: true) { RepRangeList() }
         }
     }
 
