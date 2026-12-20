@@ -19,11 +19,6 @@ struct DayPalette: Identifiable, Equatable {
             Color(hex: 0xFF2D78), Color(hex: 0x00D8FF), Color(hex: 0xA6FF3B), Color(hex: 0xA15CFF),
             Color(hex: 0xFFD23F), Color(hex: 0x2BFFC6), Color(hex: 0xFF7A4D), Color(hex: 0x5A8CFF)
         ]),
-        // Pure, fully saturated hues as far apart as they go.
-        DayPalette(id: "bold", name: "Bold", colors: [
-            Color(hex: 0xFF2020), Color(hex: 0x2E6BFF), Color(hex: 0x00C85A), Color(hex: 0xFFD000),
-            Color(hex: 0xC23BFF), Color(hex: 0x00D5E0), Color(hex: 0xFF7A00), Color(hex: 0xFF4FA3)
-        ]),
         // Deep gem tones in Light, lit up in Dark so they still read on a dark tile.
         DayPalette(id: "jewel", name: "Jewel", colors: [
             Color(light: 0xB0122B, dark: 0xE0405A), Color(light: 0x0F4FB8, dark: 0x4C86F0),
@@ -42,9 +37,9 @@ struct DayPalette: Identifiable, Equatable {
         ]),
     ]
 
-    /// Pastel was removed (too close to Soft); anyone who had it gets Soft.
+    /// Pastel was removed (too close to Soft); anyone who had it gets Soft. Bold never shipped.
     static func named(_ id: String) -> DayPalette {
-        let id = id == "pastel" ? "soft" : id
+        let id = id == "pastel" ? "soft" : id == "bold" ? "classic" : id
         return all.first { $0.id == id } ?? classic
     }
 }
