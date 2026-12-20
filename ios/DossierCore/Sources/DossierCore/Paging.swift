@@ -52,6 +52,14 @@ public func pageSettleVelocity(progress: Double, commit: Bool, velocity: Double,
     return min(6, speed / (fraction * width))
 }
 
+/// The `durationFactor` for `UIViewPropertyAnimator.continueAnimation` so the settle takes `seconds`. UIKit scales what
+/// is left of the animator (`duration` times the part still to run: 1 - `fractionComplete` going forward,
+/// `fractionComplete` going back), not its whole length.
+public func pageSettleFactor(seconds: Double, duration: Double, fractionComplete: Double, commit: Bool) -> Double {
+    let part = max(0, min(1, commit ? 1 - fractionComplete : fractionComplete))
+    return seconds / max(0.01, duration * part)
+}
+
 /// How far the first or last page follows a finger pulling past the end, in points (same sign as `pull`). It starts
 /// at about half the finger's speed and slows the further it goes, never passing 55% of the width: the rubber band
 /// of a scroll view at its edge.

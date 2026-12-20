@@ -980,8 +980,9 @@ private final class PageInteraction: NSObject, UIViewControllerInteractiveTransi
         // shrank the settle by the share already dragged: a fast flick that went 75% of the way landed in about 60 ms
         // (three or four frames, none if the new page was still laying out), so the page seemed to appear with no
         // slide at all.
-        let left = Double(animator.duration) * Double(commit ? 1 - animator.fractionComplete : animator.fractionComplete)
-        animator.continueAnimation(withTimingParameters: spring, durationFactor: CGFloat(seconds / max(0.01, left)))
+        let factor = pageSettleFactor(seconds: seconds, duration: animator.duration,
+                                      fractionComplete: Double(animator.fractionComplete), commit: commit)
+        animator.continueAnimation(withTimingParameters: spring, durationFactor: CGFloat(factor))
     }
 }
 
