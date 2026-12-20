@@ -172,6 +172,7 @@ struct RootView: View {
             ShakeReportSheet(draft: draft)
                 .environmentObject(model)
         }
+        .qaCooldownHook()
     }
 
     private func finishWorkout() {
@@ -757,8 +758,10 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         let pages = self.pages
         let destination = pages[startIndex + direction]
         let original = pages[startIndex]
+        var finished = false
         let complete: (Bool) -> Void = { [weak self] success in
-            guard let self else { return }
+            guard let self, !finished else { return }
+            finished = true
             PageGesture.ended()
             self.transition = nil
             self.settling = false
@@ -773,7 +776,12 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         // Settle like the Home Screen: a critically damped spring that starts at the finger's own speed, so the page
         // keeps moving at release and lands in 0.2-0.34 s.
         interaction.settle(commit: commit, progress: progress, velocity: velocity, width: width)
-        if !registered { complete(commit) }
+        if !registered {
+            // A flick let go before UIKit started the slide: finishing now dropped the slide and the page cut
+            // straight over. Finish when the slide lands instead (with a late check in case it never starts).
+            interaction.whenLanded { complete(commit && $0) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { complete(commit) }
+        }
     }
 
     func tabBarController(_ tabBarController: UITabBarController,
@@ -819,6 +827,19 @@ private final class PageInteraction: NSObject, UIViewControllerInteractiveTransi
     }
 
     private var pending: (Bool, CGFloat, CGFloat, CGFloat)?
+    private var landed: ((Bool) -> Void)?
+    private var settled = false
+
+    /// Runs `then` once the settle's spring finishes (true when the page moved), now or after it starts.
+    func whenLanded(_ then: @escaping (Bool) -> Void) {
+        if settled, let animator {
+            animator.addCompletion { [weak self] position in
+                then(position == .end && self?.context?.transitionWasCancelled != true)
+            }
+        } else {
+            landed = then
+        }
+    }
 
     func update(_ progress: CGFloat) {
         fraction = progress
@@ -839,6 +860,11 @@ private final class PageInteraction: NSObject, UIViewControllerInteractiveTransi
                                                      velocity: Double(velocity), width: Double(width))
         animator.isReversed = !commit
         let spring = UISpringTimingParameters(dampingRatio: 1, initialVelocity: CGVector(dx: speed, dy: 0))
+        settled = true
+        if let landed {
+            self.landed = nil
+            animator.addCompletion { position in landed(commit && position == .end) }
+        }
         animator.continueAnimation(withTimingParameters: spring,
                                    durationFactor: CGFloat(seconds / max(0.01, animator.duration)))
     }

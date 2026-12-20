@@ -263,6 +263,7 @@ struct ProgressScreen: View {
         .sheet(item: $panel) { route in
             ProgressOrganizer(route: route, all: all)
                 .environmentObject(model)
+                .outsideCard()
         }
     }
 
@@ -663,7 +664,7 @@ private struct ProgressOrganizer: View {
     let route: ProgressPanel
     let all: [ExerciseProgress]
     @EnvironmentObject private var model: AppModel
-    @Environment(\.dismiss) private var dismiss
+    @CloseCard private var dismiss
     @State private var query = ""
     @State private var draft: Set<String> = []
 

@@ -13,6 +13,9 @@ struct CardStage<Card: View>: View {
     var closing = false
     /// False for a card with its own scrolling or scrubbing: only its top edge drags it away then.
     var swipeAnywhere = true
+    /// False for a screen with unsaved edits (Edit workout, a plan): only its own buttons close it, so a drag or a
+    /// stray tap can't skip its Discard changes? question. The grabber is hidden.
+    var dragToClose = true
     let onDismiss: () -> Void
     @ViewBuilder var card: () -> Card
     @State private var visible = false
@@ -28,23 +31,26 @@ struct CardStage<Card: View>: View {
             ZStack(alignment: .bottom) {
                 Color.black.opacity(shown ? backdropOpacity * (1 - min(0.7, pull / max(geo.size.height, 1))) : 0)
                     .ignoresSafeArea()
-                    .onTapGesture { onDismiss() }
+                    .onTapGesture { if dragToClose { onDismiss() } }
                     .accessibilityLabel("Close")
                     .accessibilityAddTraits(.isButton)
                 VStack(spacing: 0) {
                     if tall {
                         grabber
+                            .opacity(dragToClose ? 1 : 0)
                             .frame(maxWidth: .infinity, minHeight: 42)
                             .background {
                                 UnevenRoundedRectangle(topLeadingRadius: 26, topTrailingRadius: 26)
                                     .fill(Theme.background)
                             }
                             .contentShape(Rectangle())
-                            .gesture(dismissDrag)
+                            .gesture(dismissDrag, isEnabled: dragToClose)
                     }
                     // A tall card is a whole screen: always opaque, down to the bottom edge, whatever it holds.
                     card()
                         .background { if tall { Theme.background.ignoresSafeArea(edges: .bottom) } }
+                        // Close and Done buttons inside the card slide it away too (see `CloseCard`).
+                        .environment(\.cardClose, CardCloseAction(run: onDismiss))
                 }
                 .frame(maxWidth: 640, maxHeight: tall ? geo.size.height : nil, alignment: .bottom)
                 // A short card carries the grabber on itself, in its top padding.
@@ -56,7 +62,7 @@ struct CardStage<Card: View>: View {
                             .gesture(dismissDrag)
                     }
                 }
-                .simultaneousGesture(dismissDrag, isEnabled: !tall && swipeAnywhere)
+                .simultaneousGesture(dismissDrag, isEnabled: !tall && swipeAnywhere && dragToClose)
                 .opacity(shown || !reduceMotion ? 1 : 0)
                 .offset(y: shown ? pull + released : (reduceMotion ? 0 : geo.size.height + 60))
                 .frame(maxWidth: .infinity, alignment: .bottom)
@@ -77,6 +83,7 @@ struct CardStage<Card: View>: View {
             .accessibilityLabel("Dismiss")
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { onDismiss() }
+            .accessibilityHidden(!dragToClose)
     }
 
     private var dismissDrag: some Gesture {
@@ -102,6 +109,52 @@ struct CardStage<Card: View>: View {
     }
 }
 
+/// Closes the card a view sits in by sliding it away, the same as the grabber does.
+struct CardCloseAction {
+    let run: () -> Void
+}
+
+private struct CardCloseKey: EnvironmentKey {
+    static let defaultValue: CardCloseAction? = nil
+}
+
+extension EnvironmentValues {
+    /// Set by the card a view sits in; nil outside a card (and reset inside a system sheet).
+    var cardClose: CardCloseAction? {
+        get { self[CardCloseKey.self] }
+        set { self[CardCloseKey.self] = newValue }
+    }
+}
+
+/// What a card's Close, Done or Cancel button calls: `@CloseCard private var dismiss`, then `dismiss()`.
+///
+/// The system's `dismiss` takes the card's full-screen cover down at once, with no slide (the cover is presented
+/// without the system's animation so the card's own slide is what's seen). In a card this runs the card's own
+/// close instead, so it slides away; anywhere else it is the system's dismiss.
+@propertyWrapper
+struct CloseCard: DynamicProperty {
+    @Environment(\.dismiss) private var system
+    @Environment(\.cardClose) private var card
+
+    var wrappedValue: Action { Action(card: card, system: system) }
+
+    struct Action {
+        let card: CardCloseAction?
+        let system: DismissAction
+
+        func callAsFunction() {
+            if let card { card.run() } else { system() }
+        }
+    }
+}
+
+extension View {
+    /// For a system sheet presented from inside a card: its own `dismiss` closes the sheet, not the card under it.
+    func outsideCard() -> some View {
+        environment(\.cardClose, nil)
+    }
+}
+
 /// How every card moves: one curve in, one curve out.
 enum CardMotion {
     static let open = Animation.spring(duration: 0.38, bounce: 0.08)
@@ -118,6 +171,7 @@ private struct CardCoverModifier<Item, Card: View>: ViewModifier {
     let tall: (Item) -> Bool
     var backdropOpacity = 0.72
     var swipeAnywhere = true
+    var dragToClose = true
     /// Clears the owner's state.
     let clear: () -> Void
     @ViewBuilder let card: (Item) -> Card
@@ -134,7 +188,7 @@ private struct CardCoverModifier<Item, Card: View>: ViewModifier {
             .fullScreenCover(isPresented: Binding(get: { presented }, set: { if !$0 { close() } })) {
                 if let value = item ?? shown {
                     CardStage(tall: tall(value), backdropOpacity: backdropOpacity, closing: closing,
-                              swipeAnywhere: swipeAnywhere, onDismiss: close) {
+                              swipeAnywhere: swipeAnywhere, dragToClose: dragToClose, onDismiss: close) {
                         card(value)
                             .id(shownID)
                             .transition(.opacity)
@@ -197,10 +251,12 @@ extension View {
     }
 
     /// `swipeAnywhere: false` for a card that scrolls or scrubs: only its top edge drags it away.
+    /// `dragToClose: false` for a screen whose own buttons must close it (it asks before discarding edits).
     func cardCover<Item: Identifiable, Card: View>(item: Binding<Item?>, tall: Bool = false, swipeAnywhere: Bool = true,
+                                                   dragToClose: Bool = true,
                                                    @ViewBuilder card: @escaping (Item) -> Card) -> some View {
         modifier(CardCoverModifier<Item, Card>(item: item.wrappedValue, id: item.wrappedValue.map { AnyHashable($0.id) },
-                                               tall: { _ in tall }, swipeAnywhere: swipeAnywhere,
+                                               tall: { _ in tall }, swipeAnywhere: swipeAnywhere, dragToClose: dragToClose,
                                                clear: { item.wrappedValue = nil }, card: card))
     }
 

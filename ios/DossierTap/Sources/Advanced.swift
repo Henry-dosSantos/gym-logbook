@@ -215,7 +215,7 @@ struct CalculatorGlyph: View {
 /// formula by name; the guide under it says which suits which rep range, with the reps typed in bold.
 struct OneRMCalculator: View {
     @EnvironmentObject private var model: AppModel
-    @Environment(\.dismiss) private var dismiss
+    @CloseCard private var dismiss
     var startWeight: Double? = nil
     var startReps: Int? = nil
     var unit: String? = nil

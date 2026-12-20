@@ -133,7 +133,9 @@ struct HistoryScreen: View {
                 .environmentObject(model)
         }
         .planEditor($planTarget)
-        .fullScreenCover(item: $editingWorkout) { target in
+        // The app's own card, not a system cover: it slides up and slides away however it is closed. Only its
+        // own buttons close it, so its Discard changes? question can't be skipped.
+        .cardCover(item: $editingWorkout, tall: true, dragToClose: false) { target in
             WorkoutEditor(target: target).environmentObject(model)
         }
     }

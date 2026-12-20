@@ -115,4 +115,10 @@ final class PagingTests: XCTestCase {
         XCTAssertEqual(pageSettleVelocity(progress: 0.5, commit: true, velocity: 400, width: 400), 2, accuracy: 1e-9)
         XCTAssertEqual(pageSettleVelocity(progress: 0.5, commit: true, velocity: -400, width: 400), 0)
     }
+
+    func testFastFlickStillSlides() {
+        // A quick swipe from History to Home: far from the end, very fast. The page must still be seen moving.
+        XCTAssertGreaterThanOrEqual(pageSettleDuration(progress: 0.05, commit: true, velocity: 6000, width: 400), 0.24)
+        XCTAssertLessThanOrEqual(pageSettleVelocity(progress: 0.05, commit: true, velocity: 6000, width: 400), 6)
+    }
 }

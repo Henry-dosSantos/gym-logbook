@@ -11,7 +11,7 @@ struct GoalSheet: View {
 
     @EnvironmentObject private var model: AppModel
     @ObservedObject private var goals = GoalStore.shared
-    @Environment(\.dismiss) private var dismiss
+    @CloseCard private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var weight: Double = 0

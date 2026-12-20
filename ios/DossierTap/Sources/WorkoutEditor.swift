@@ -16,7 +16,7 @@ struct WorkoutEditTarget: Identifiable {
 struct WorkoutEditor: View {
     let target: WorkoutEditTarget
     @EnvironmentObject private var model: AppModel
-    @Environment(\.dismiss) private var dismiss
+    @CloseCard private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var picking = false
     @State private var cardioPick: String?
@@ -32,6 +32,18 @@ struct WorkoutEditor: View {
     @State private var discarding = false
     /// The card swiped open to show Delete: "ex-<key>" or "bout-<n>".
     @State private var swipeOpen: String?
+    /// The card held to show its trash button: "ex-<key>" or "bout-<n>".
+    @State private var trashShown: String?
+    /// The exercise or bout whose trash was tapped: asked about before it goes.
+    @State private var trashAsk: TrashAsk?
+
+    private struct TrashAsk: Identifiable {
+        let name: String
+        /// Nil for an exercise; the bout's position for cardio.
+        let bout: Int?
+        let sets: Int
+        var id: String { bout.map { "bout-\($0)" } ?? "ex-\(name)" }
+    }
 
     private struct LoggedSet: Identifiable {
         let name: String
@@ -59,6 +71,10 @@ struct WorkoutEditor: View {
                         }) {
                             exerciseCard(exercise)
                         }
+                        .holdForTrash(id: "ex-\(exercise.key)", shown: $trashShown,
+                                      label: "Delete \(properName(exercise.name))") {
+                            trashAsk = TrashAsk(name: exercise.name, bout: nil, sets: exercise.sets.count)
+                        }
                         .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .top)))
                     }
                     ForEach(Array(bouts.enumerated()), id: \.offset) { index, bout in
@@ -68,6 +84,9 @@ struct WorkoutEditor: View {
                             withAnimation(animation) { model.removeCardio(entry: target.entry, bout: index) }
                         }) {
                             boutCard(index, bout)
+                        }
+                        .holdForTrash(id: "bout-\(index)", shown: $trashShown, label: "Delete \(bout.name)") {
+                            trashAsk = TrashAsk(name: bout.name, bout: index, sets: 0)
                         }
                         .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .top)))
                     }
@@ -83,7 +102,10 @@ struct WorkoutEditor: View {
                 .padding(.bottom, Theme.section)
                 .animation(animation, value: model.text)
                 .animation(reduceMotion ? nil : Theme.snappy, value: armed)
+                // A tap anywhere else puts a held card's trash away.
+                .simultaneousGesture(TapGesture().onEnded { hideTrash() }, isEnabled: trashShown != nil)
             }
+            .onScrollPhaseChange { _, phase in if phase != .idle { hideTrash() } }
             .scrollIndicators(.hidden)
             .background(Theme.background)
             .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -101,6 +123,23 @@ struct WorkoutEditor: View {
                     }
                     .accessibilityHint("Discards the changes made here")
                 }
+            }
+            .cardCover(item: $trashAsk) { ask in
+                ConfirmCard(title: "Delete \(properName(ask.name))?",
+                            message: ask.bout != nil ? "This bout comes out of this workout."
+                                : ask.sets == 1 ? "Its set comes out of this workout."
+                                : "Its \(ask.sets) sets come out of this workout.",
+                            confirmTitle: "Delete", confirm: {
+                    trashAsk = nil
+                    armed = nil
+                    withAnimation(animation) {
+                        if let bout = ask.bout {
+                            model.removeCardio(entry: target.entry, bout: bout)
+                        } else {
+                            model.removeExercise(entry: target.entry, ask.name)
+                        }
+                    }
+                }, cancel: { trashAsk = nil })
             }
             .cardCover(isPresented: $discarding) {
                 ConfirmCard(title: "Discard changes?", confirmTitle: "Discard changes",
@@ -150,6 +189,11 @@ struct WorkoutEditor: View {
             }
             .sensoryFeedback(.impact(weight: .light), trigger: armed) { _, new in new != nil }
         }
+    }
+
+    private func hideTrash() {
+        guard trashShown != nil else { return }
+        withAnimation(reduceMotion ? nil : Theme.snappy) { trashShown = nil }
     }
 
     private var hasEdits: Bool {

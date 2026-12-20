@@ -85,7 +85,7 @@ struct HomeView: View {
         .background(Theme.background)
         .toolbar(.hidden, for: .navigationBar)
         .sheet(isPresented: $trainAnyway) {
-            trainToday.cardCover(isPresented: $naming) { namePrompt }
+            trainToday.cardCover(isPresented: $naming) { namePrompt }.outsideCard()
         }
         .cardCover(isPresented: $showCardio, tall: true) {
             CardioCard {

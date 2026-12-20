@@ -17,7 +17,8 @@ struct NoteDeleteSwipe<Content: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private let noteStop: CGFloat = 70
-    private var deleteStop: CGFloat { max(160, width * 0.5) }
+    /// Far: most of the row, so a scroll that slips sideways can't reach it.
+    private var deleteStop: CGFloat { max(220, width * 0.65) }
     private var settle: Animation? { reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.86) }
 
     var body: some View {
@@ -69,7 +70,7 @@ struct NoteDeleteSwipe<Content: View>: View {
 
     private func release(_ dx: CGFloat, _ velocity: CGFloat) {
         // A quick flick that has not reached the first stop still counts as the short swipe.
-        let action = stage == 0 && dx < -30 && velocity < -700 ? 1 : stage
+        let action = stage == 0 && dx < -40 && velocity < -900 ? 1 : stage
         withAnimation(settle) { offset = 0 }
         stage = 0
         switch action {

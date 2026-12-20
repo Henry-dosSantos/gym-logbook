@@ -232,7 +232,7 @@ final class FeedbackLibrary: ObservableObject {
 // MARK: - Composer
 
 struct ShakeReportSheet: View {
-    @Environment(\.dismiss) private var dismiss
+    @CloseCard private var dismiss
     let draft: ShakeDraft
     @ObservedObject private var library = FeedbackLibrary.shared
     @State private var note = ""
@@ -501,7 +501,7 @@ private struct FeedbackDetail: View {
 }
 
 private struct ScreenshotViewer: View {
-    @Environment(\.dismiss) private var dismiss
+    @CloseCard private var dismiss
     let image: UIImage
 
     var body: some View {

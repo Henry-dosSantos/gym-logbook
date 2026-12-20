@@ -7,7 +7,7 @@ import SwiftUI
 struct SettingsScreen: View {
     var isTab = false
     @EnvironmentObject private var model: AppModel
-    @Environment(\.dismiss) private var dismiss
+    @CloseCard private var dismiss
     @Environment(\.horizontalSizeClass) private var hSize
     @State private var importing = false
     @State private var search = ""

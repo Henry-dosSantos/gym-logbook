@@ -1542,7 +1542,7 @@ struct WeightEntrySheet: View {
     var logAfter = false
 
     @EnvironmentObject private var model: AppModel
-    @Environment(\.dismiss) private var dismiss
+    @CloseCard private var dismiss
     @State private var text = ""
     @FocusState private var focused: Bool
 
@@ -1593,7 +1593,7 @@ struct WeightEntrySheet: View {
 /// Type the reps on the number pad, the same way as the weight.
 struct RepsEntrySheet: View {
     @EnvironmentObject private var model: AppModel
-    @Environment(\.dismiss) private var dismiss
+    @CloseCard private var dismiss
     @State private var text = ""
     @FocusState private var focused: Bool
 
@@ -1750,7 +1750,7 @@ struct SetEditSheet: View {
     /// The fixed set, or nil to delete it.
     let onSave: (SetInput?) -> Void
     @EnvironmentObject private var model: AppModel
-    @Environment(\.dismiss) private var dismiss
+    @CloseCard private var dismiss
     @State private var weight = ""
     @State private var reps = ""
     @State private var confirmingDelete = false
@@ -1900,7 +1900,7 @@ struct SetEditSheet: View {
 /// One note for the workout, kept in the log as a "Note: ..." line.
 struct NoteSheet: View {
     @EnvironmentObject private var model: AppModel
-    @Environment(\.dismiss) private var dismiss
+    @CloseCard private var dismiss
     @State private var text = ""
     @FocusState private var focused: Bool
 
@@ -1929,7 +1929,7 @@ struct TextNoteSheet: View {
     let title: String
     let initial: String
     let onSave: (String) -> Void
-    @Environment(\.dismiss) private var dismiss
+    @CloseCard private var dismiss
     @State private var text = ""
     @FocusState private var focused: Bool
 
@@ -1963,7 +1963,7 @@ struct DeleteExerciseSheet: View {
     let name: String
     let sets: Int
     let onConfirm: () -> Void
-    @Environment(\.dismiss) private var dismiss
+    @CloseCard private var dismiss
 
     var body: some View {
         ConfirmCard(title: "Delete \(name)?",
@@ -2087,7 +2087,7 @@ struct ProgressCardTarget: Identifiable {
 struct WorkoutProgressCard: View {
     let name: String
     @EnvironmentObject private var model: AppModel
-    @Environment(\.dismiss) private var dismiss
+    @CloseCard private var dismiss
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Theme.radiusLarge, style: .continuous)

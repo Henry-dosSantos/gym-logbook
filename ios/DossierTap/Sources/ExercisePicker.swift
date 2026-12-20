@@ -14,7 +14,7 @@ struct ExercisePicker: View {
     /// Off when the screen that opened the picker closes it itself (it may show more on the same card).
     var dismissesOnPick = true
     @EnvironmentObject private var model: AppModel
-    @Environment(\.dismiss) private var dismiss
+    @CloseCard private var dismiss
     @State private var search = ""
     @State private var tab: Tab = .yours
     @State private var renamingFrom: String?

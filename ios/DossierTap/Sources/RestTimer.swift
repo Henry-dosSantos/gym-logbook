@@ -62,7 +62,7 @@ struct RestRing: View {
 /// and Skip on its own row, so a missed -15 or +15 never ends the rest. No primary button here.
 struct RestTimerSheet: View {
     @EnvironmentObject private var model: AppModel
-    @Environment(\.dismiss) private var dismiss
+    @CloseCard private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .largeTitle) private var clockSize: CGFloat = 64
 

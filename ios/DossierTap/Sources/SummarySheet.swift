@@ -7,7 +7,7 @@ import SwiftUI
 struct SummarySheet: View {
     let celebrate: Bool
     @EnvironmentObject private var model: AppModel
-    @Environment(\.dismiss) private var dismiss
+    @CloseCard private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// 0 empty, 1 ring draws, 2 disc fills and check draws, 3 title and numbers, 4 + i: row i, the new bests first
@@ -389,14 +389,15 @@ private struct SummarySwipeDelete: ViewModifier {
                 }
             }
             .contentShape(Rectangle())
-            .simultaneousGesture(DragGesture(minimumDistance: 14)
+            // Clearly sideways only (four times as far across as down), so scrolling the summary never pulls a row.
+            .simultaneousGesture(DragGesture(minimumDistance: 30)
                 .updating($offset) { value, offset, _ in
                     let d = value.translation
-                    if -d.width > abs(d.height) * 1.4 { offset = max(-78, d.width) }
+                    if -d.width > abs(d.height) * 4 { offset = max(-78, d.width) }
                 }
                 .onEnded { value in
                     let d = value.translation
-                    if d.width < -50, -d.width > abs(d.height) * 1.4 { request() }
+                    if d.width < -70, -d.width > abs(d.height) * 4 { request() }
                 })
             .accessibilityAction(named: "Delete exercise", request)
     }

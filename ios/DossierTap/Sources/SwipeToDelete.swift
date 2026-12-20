@@ -37,15 +37,15 @@ final class RowSwipePan: UIPanGestureRecognizer {
         let dy = abs(point.y - origin.y)
         // Going up or down: the scroll view's, at once (a thumb scroll often drifts a few points sideways first,
         // which used to slide the row instead of scrolling the list).
-        // Any real vertical part (two fifths of the sideways travel or more) counts as a scroll.
-        if dy >= 4 && dy >= adx * 0.4 { state = .failed; return }
-        // Sideways only once it is unmistakable: 20 pt across and at least 3 times as far across as down.
-        // Slanted thumb scrolls used to slide the cards, even at 14 pt and 2.5 times.
-        guard adx >= 20 else {
-            if max(adx, dy) >= 28 { state = .failed }
+        // Any real vertical part (a quarter of the sideways travel or more) counts as a scroll.
+        if dy >= 3 && dy >= adx * 0.25 { state = .failed; return }
+        // Sideways only once it is unmistakable: 30 pt across and at least 5 times as far across as down.
+        // Thumb scrolls up the list still slid the cards open at 20 pt and 3 times.
+        guard adx >= 30 else {
+            if max(adx, dy) >= 40 { state = .failed }
             return
         }
-        let sideways = adx > dy * 3
+        let sideways = adx > dy * 5
         state = sideways && (dx < 0 || allowsRightward) ? .began : .failed
     }
 }
@@ -89,8 +89,9 @@ struct RowSwipe: UIGestureRecognizerRepresentable {
     }
 }
 
-/// Swipe left to reveal a red Delete; swipe further (or flick) to delete. Tap the row to act on it, tap it while
-/// Delete shows to close. One row open at a time (`open` is shared by the list). The row reserves its sideways
+/// Swipe left to reveal a red Delete, then tap it to delete. A swipe alone never deletes: the row stops a little
+/// past the button however far it is pulled (a full swipe used to delete, which a slanted scroll could do by
+/// accident). Tap the row to act on it, tap it while Delete shows to close. One row open at a time (`open` is shared by the list). The row reserves its sideways
 /// drags from the tab pager, so revealing Delete never changes tabs; vertical drags still scroll.
 struct SwipeToDelete<ID: Hashable, Content: View>: View {
     let id: ID
@@ -160,17 +161,22 @@ struct SwipeToDelete<ID: Hashable, Content: View>: View {
         if open != id { open = id }
         let base = dragBase ?? (offset <= -reveal + 1 ? -reveal : 0)
         dragBase = base
-        // Follows the finger; rubber-bands to the right of closed.
+        // Follows the finger to the button, then resists; rubber-bands to the right of closed.
         let raw = base + dx
-        offset = raw > 0 ? raw * 0.2 : raw
+        if raw > 0 {
+            offset = raw * 0.2
+        } else if raw < -reveal {
+            offset = -reveal - min(40, (-raw - reveal) * 0.25)
+        } else {
+            offset = raw
+        }
     }
 
     private func release(_ dx: CGFloat, _ velocity: CGFloat) {
         dragBase = nil
         guard !removing else { return }
-        if offset < -width * 0.55 || (velocity < -1100 && offset < -reveal) {
-            delete()
-        } else if offset < -reveal * 0.5 || velocity < -400 {
+        // Opens only when pulled most of the way to the button, or flicked there deliberately.
+        if offset < -reveal * 0.7 || (velocity < -700 && offset < -reveal * 0.4) {
             withAnimation(settle) { offset = -reveal }
             open = id
         } else {
@@ -277,5 +283,62 @@ struct NameSwipeRow<ID: Hashable, Content: View>: View {
     private func close() {
         withAnimation(settle) { offset = 0 }
         if open == id { open = nil }
+    }
+}
+
+/// Hold a card still to pop a small red trash button out of its corner; tap the trash to ask, then delete.
+/// A drag that starts on the card still scrolls (the hold fails as soon as the finger moves). One card at a time
+/// (`shown` is shared by the list); the owner hides it again on scroll or a tap elsewhere.
+private struct HoldForTrash<ID: Hashable>: ViewModifier {
+    let id: ID
+    @Binding var shown: ID?
+    let label: String
+    /// False while something else owns the hold (a row being dragged to reorder).
+    var allowed = true
+    let request: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var isShown: Bool { shown == id }
+
+    func body(content: Content) -> some View {
+        content
+            .scaleEffect(isShown ? 0.97 : 1)
+            .overlay(alignment: .topTrailing) {
+                if isShown {
+                    Button {
+                        withAnimation(reduceMotion ? nil : Theme.snappy) { shown = nil }
+                        request()
+                    } label: {
+                        Image(systemName: "trash.fill")
+                            .font(.subheadline.weight(.bold))
+                            .foregroundStyle(.white)
+                            .frame(width: 38, height: 38)
+                            .background(Color.red, in: Circle())
+                            .overlay { Circle().strokeBorder(Theme.background, lineWidth: 2.5) }
+                            .shadow(color: .black.opacity(0.35), radius: 6, y: 2)
+                            .frame(width: Theme.tap, height: Theme.tap)
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.press)
+                    .offset(x: 8, y: -16)
+                    .transition(.scale(scale: 0.2, anchor: .bottomLeading).combined(with: .opacity))
+                    .accessibilityLabel(label)
+                }
+            }
+            .zIndex(isShown ? 2 : 0)
+            .gesture(HoldToDrag(minimumDuration: 0.4, coordinateSpace: .local, began: { _ in
+                guard allowed else { return }
+                withAnimation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.62)) { shown = id }
+            }, changed: { _ in }, ended: { _ in }))
+            .sensoryFeedback(.impact(weight: .medium), trigger: isShown) { _, new in new }
+            .accessibilityAction(named: label) { request() }
+    }
+}
+
+extension View {
+    /// Hold to show a trash button on this card; `request` runs when it is tapped (ask before deleting there).
+    func holdForTrash<ID: Hashable>(id: ID, shown: Binding<ID?>, label: String, allowed: Bool = true,
+                                    request: @escaping () -> Void) -> some View {
+        modifier(HoldForTrash(id: id, shown: shown, label: label, allowed: allowed, request: request))
     }
 }

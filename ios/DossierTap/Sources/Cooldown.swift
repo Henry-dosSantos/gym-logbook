@@ -7,7 +7,7 @@ import UIKit
 /// only, no form cues. The moves follow the day: a legs or lower day gets lower-body moves, anything else upper.
 struct CooldownCard: View {
     @EnvironmentObject private var model: AppModel
-    @Environment(\.dismiss) private var dismiss
+    @CloseCard private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var page: Page = .menu
 
@@ -189,7 +189,7 @@ private struct CooldownRoutine: View {
     let kind: CooldownKind
     let moves: [CooldownMove]
     let back: () -> Void
-    @Environment(\.dismiss) private var dismiss
+    @CloseCard private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// Nil before Start; `moves.count` when done.
@@ -352,3 +352,29 @@ private struct CooldownRoutine: View {
         return "\(s / 60):" + String(format: "%02d", s % 60)
     }
 }
+
+extension View {
+    /// Debug builds only: `-qaCooldown` at launch opens the cooldown card over everything, so a UI test can reach
+    /// it without logging a workout first.
+    @ViewBuilder
+    func qaCooldownHook() -> some View {
+        #if DEBUG
+        modifier(QACooldownHook())
+        #else
+        self
+        #endif
+    }
+}
+
+#if DEBUG
+private struct QACooldownHook: ViewModifier {
+    @EnvironmentObject private var model: AppModel
+    @State private var open = ProcessInfo.processInfo.arguments.contains("-qaCooldown")
+
+    func body(content: Content) -> some View {
+        content.cardCover(isPresented: $open, tall: true) {
+            CooldownCard().environmentObject(model)
+        }
+    }
+}
+#endif

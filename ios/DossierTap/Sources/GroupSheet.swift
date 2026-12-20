@@ -8,7 +8,7 @@ struct GroupSheet: View {
     let name: String
 
     @EnvironmentObject private var model: AppModel
-    @Environment(\.dismiss) private var dismiss
+    @CloseCard private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var picked: Set<String> = []
     @State private var query = ""

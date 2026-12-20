@@ -37,7 +37,8 @@ public func pageSettleDuration(progress: Double, commit: Bool, velocity: Double,
     let speed = max(0, commit ? velocity : -velocity)
     // A critically damped spring covers its distance in about 2.2x the time the starting speed alone would need.
     guard speed > 1 else { return 0.34 }
-    return min(0.34, max(0.2, remaining / speed * 2.4))
+    // Never under 0.24 s: a fast flick that landed in 0.2 s read as the page jumping with no slide at all.
+    return min(0.34, max(0.24, remaining / speed * 2.4))
 }
 
 /// The spring's starting speed for `UISpringTimingParameters`: the finger's speed as a fraction of the distance left
@@ -46,7 +47,9 @@ public func pageSettleVelocity(progress: Double, commit: Bool, velocity: Double,
     let fraction = max(0, min(1, commit ? 1 - progress : progress))
     guard fraction > 0.001, width > 0 else { return 0 }
     let speed = max(0, commit ? velocity : -velocity)
-    return min(40, speed / (fraction * width))
+    // Capped at 6 lengths a second: a fast flick (up to 40 before) threw the page almost all the way in the first
+    // frame or two, so a quick swipe looked like a cut instead of a slide.
+    return min(6, speed / (fraction * width))
 }
 
 /// How far the first or last page follows a finger pulling past the end, in points (same sign as `pull`). It starts

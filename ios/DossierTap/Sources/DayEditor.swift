@@ -17,7 +17,8 @@ private struct PlanEditorPresentation: ViewModifier {
     @EnvironmentObject private var model: AppModel
 
     func body(content: Content) -> some View {
-        content.fullScreenCover(item: $target) { target in
+        // The app's own card (slides in and out); only its own buttons close it, so unsaved plan edits are asked about.
+        content.cardCover(item: $target, tall: true, dragToClose: false) { target in
             DayEditor(target: DayEditorTarget(mode: .plan, date: target.date, start: start(target), focus: target.focus))
                 .environmentObject(model)
         }
@@ -71,7 +72,7 @@ struct DayEditorTarget: Identifiable {
 struct DayEditor: View {
     let target: DayEditorTarget
     @EnvironmentObject private var model: AppModel
-    @Environment(\.dismiss) private var dismiss
+    @CloseCard private var dismiss
     @State private var dayName = ""
     @State private var exercises: [DraftExercise] = []
     @State private var picking = false
@@ -114,6 +115,9 @@ struct DayEditor: View {
     @State private var scrollProxy: ScrollViewProxy?
     /// The plan row whose Remove is showing (one at a time).
     @State private var swipeOpen: UUID?
+    /// The row held to show its trash button, and the row whose trash was tapped (asked about first).
+    @State private var trashShown: UUID?
+    @State private var trashAsk: DraftExercise?
     @State private var repRanges: [String: ClosedRange<Int>] = [:]
 
     private struct DraftExercise: Identifiable {
@@ -273,6 +277,7 @@ struct DayEditor: View {
                         model.setRepRange(edit.name, range)
                     }
                 }
+                .outsideCard()
             }
             .cardCover(isPresented: $removing) {
                 ConfirmCard(title: removeFailed ? "Couldn’t remove this plan" : "Remove this plan?",
@@ -367,6 +372,10 @@ struct DayEditor: View {
                                           onTap: nil, onDelete: { remove(exercise.id) }) {
                                 planRow(exercise, ids)
                             }
+                            .holdForTrash(id: exercise.id, shown: $trashShown, label: "Delete \(properName(exercise.name))",
+                                          allowed: lifted == nil) {
+                                trashAsk = exercise
+                            }
                             .offset(y: dragOffset(exercise.id, ids))
                             .zIndex(lifted == exercise.id ? 1 : 0)
                             .scaleEffect(lifted == exercise.id ? 1.02 : 1)
@@ -382,6 +391,19 @@ struct DayEditor: View {
                 .padding(.bottom, Theme.section)
                 .coordinateSpace(name: "planRows")
                 .animation(reduceMotion ? nil : Theme.snappy, value: exercises.map(\.id))
+                // A tap anywhere else puts a held row's trash away.
+                .simultaneousGesture(TapGesture().onEnded { hideTrash() }, isEnabled: trashShown != nil)
+            }
+            .onScrollPhaseChange { _, phase in if phase != .idle { hideTrash() } }
+            .onChange(of: lifted) { _, now in if now != nil { hideTrash() } }
+            .cardCover(item: $trashAsk) { row in
+                ConfirmCard(title: "Delete \(properName(row.name))?",
+                            message: row.sets.count == 1 ? "Its set comes off this day."
+                                : row.sets.isEmpty ? nil : "Its \(row.sets.count) sets come off this day.",
+                            confirmTitle: "Delete", confirm: {
+                    trashAsk = nil
+                    remove(row.id)
+                }, cancel: { trashAsk = nil })
             }
             .onChange(of: expanded) { _, id in
                 guard let id, lifted == nil else { return }
@@ -929,6 +951,11 @@ struct DayEditor: View {
         if let set { exercises[i].sets[edit.index] = set } else { exercises[i].sets.remove(at: edit.index) }
     }
 
+    private func hideTrash() {
+        guard trashShown != nil else { return }
+        withAnimation(reduceMotion ? nil : Theme.snappy) { trashShown = nil }
+    }
+
     private func remove(_ id: UUID) {
         guard let index = exercises.firstIndex(where: { $0.id == id }) else { return }
         focused = nil
@@ -1035,7 +1062,7 @@ private struct PlanNumberField: View {
 
 /// Two steppers: the low and the high end of the rep range an exercise is worked in.
 private struct RepRangeSheet: View {
-    @Environment(\.dismiss) private var dismiss
+    @CloseCard private var dismiss
     let name: String
     let onSave: (ClosedRange<Int>) -> Void
     @State private var low: Int

@@ -19,7 +19,7 @@ struct CardioForm: View {
     /// Average and highest bpm over the bout, read from Health. Nil until read, or when Health had none.
     @State private var heart: (avg: Int, max: Int)?
     @State private var heartRead = false
-    @Environment(\.dismiss) private var dismiss
+    @CloseCard private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private let activity: CardioActivity
@@ -568,7 +568,7 @@ private struct TypeValueCard: View {
 struct CardioCard: View {
     let onLog: (CardioEntry) -> Void
     @EnvironmentObject private var model: AppModel
-    @Environment(\.dismiss) private var dismiss
+    @CloseCard private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var pick: String?
 
