@@ -1251,6 +1251,14 @@ final class AppModel: ObservableObject {
         return DossierCore.warmups(doc.entries[entry], name, settings)
     }
 
+    /// Puts the log back as it was (History's Edit workout closed with X): every change made there is undone.
+    func revertLog(to snapshot: String) {
+        guard snapshot != text else { return }
+        apply(snapshot)
+        refresh()
+        if let current { draft = fill(current) }
+    }
+
     /// Removes a whole past workout, from the calendar.
     func deleteWorkout(entry: Int) {
         apply(DossierCore.deleteWorkout(text, entry: entry))
