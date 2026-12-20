@@ -17,6 +17,8 @@ struct SettingsScreen: View {
     @State private var tutorial = false
     /// Units tapped in the picker, waiting for the confirm (switching only relabels the numbers).
     @ObservedObject private var cloud = CloudSync.shared
+    @ObservedObject private var health = HealthSync.shared
+    @AppStorage(HealthSync.enabledKey) private var healthOn = false
     /// The spoken cue. `@AppStorage` so it survives apart from the log file. Default on, default phrase.
     @AppStorage(RestSpeech.enabledKey) private var speakWhenRestEnds = true
     @AppStorage(RestSpeech.phraseKey) private var restPhrase = RestSpeech.defaultPhrase
@@ -66,6 +68,7 @@ struct SettingsScreen: View {
         let ordering = matches("training workout order exercises by completion finished first keep my order drag")
         let log = matches("workout data your log import export AI view")
         let backups = matches("workout data backups iCloud earlier versions restore")
+        let healthMatch = matches("apple health workouts sync fitness rings")
         let advanced = matches("training rpe effort 1rm one rep max estimated advanced")
         if schedule {
             SettingsCard(title: "Workout setup") {
@@ -83,9 +86,10 @@ struct SettingsScreen: View {
         if advanced { advancedCard }
         if log { logExportCard }
         if backups { backupCard }
+        if healthMatch { healthCard }
         if matches("how dossier works tutorial") { tutorialRow }
         if matches("feedback shake reports") { feedbackCard }
-        if !(schedule || progression || advanced || matches("training rep ranges reps progression every exercise") || live || timer || warmups || appearance || units || ordering || log || backups || matches("how dossier works tutorial") || matches("feedback shake reports")) {
+        if !(schedule || progression || advanced || matches("training rep ranges reps progression every exercise") || live || timer || warmups || appearance || units || ordering || log || backups || healthMatch || matches("how dossier works tutorial") || matches("feedback shake reports")) {
             Text("No matching settings").foregroundStyle(Theme.mid)
         }
     }
@@ -136,6 +140,7 @@ struct SettingsScreen: View {
                         warmupCard
                         logExportCard
                         backupCard
+                        healthCard
                         feedbackCard
                     }
                 }
@@ -661,13 +666,28 @@ extension SettingsScreen {
                 Label("On this iPhone", systemImage: "iphone").font(.headline)
                 Text("A local copy is saved before the first change each day.").font(.subheadline)
                 Divider()
-                Label("iCloud Drive", systemImage: "icloud").font(.headline)
+                Label("iCloud", systemImage: "icloud").font(.headline)
                 switch cloud.status {
-                case .starting: Text("Checking availability…")
-                case .on: Text("Sync is on. One log is updated when it changes. Daily copies stay on this device.")
-                case .unavailable: Text("Off. Dossier Tap is not saving daily copies to iCloud Drive.")
+                case .starting: Text("Checking iCloud…")
+                case .on:
+                    Text("On. Your log is copied to iCloud Drive after every change, with a copy for each of the last \(CloudSync.keepDays) days. A new iPhone gets it back on first launch.")
+                    if let last = cloud.lastBackup {
+                        Text("Last backup \(last.formatted(date: .omitted, time: .shortened)).")
+                    }
+                case .signedOut: Text("Off. Sign in to iCloud and turn on iCloud Drive in the Settings app.")
+                case .notInBuild: Text("Not in this build yet. It turns on with a paid Apple Developer account.")
                 }
             }.font(.subheadline)
+            if cloud.status == .on {
+                Divider()
+                NavigationLink {
+                    CloudCopyList()
+                } label: {
+                    SettingsRowLabel(title: "iCloud copies", systemImage: "icloud.and.arrow.down",
+                                     detail: "Put back the log from an earlier day's iCloud copy.")
+                }
+                .buttonStyle(.plain)
+            }
             Divider()
             NavigationLink {
                 SnapshotList()
@@ -677,6 +697,103 @@ extension SettingsScreen {
             }
             .buttonStyle(.plain)
         }
+    }
+}
+
+extension SettingsScreen {
+    /// Write-only link to Apple Health: each finished workout is saved there.
+    fileprivate var healthCard: some View {
+        SettingsCard(title: "Apple Health",
+                     explain: "Each workout you finish is saved to Health with its start and end time. Your log is never changed.") {
+            Toggle("Save workouts to Health", isOn: Binding(
+                get: { healthOn && health.status != .unavailable },
+                set: { on in Task { await health.setEnabled(on) } }
+            ))
+            .toggleStyle(.dossier)
+            .disabled(health.status == .unavailable)
+            switch health.status {
+            case .unavailable: Text("Health isn’t available on this device.").font(.subheadline)
+            case .denied: Text("Health access is off. Turn it on in the Health app: Profile, Apps, Dossier.").font(.subheadline)
+            case .on, .off:
+                if let error = health.lastError {
+                    Text(error).font(.subheadline)
+                } else if healthOn, let saved = health.lastSaved {
+                    Text("Last saved \(saved.formatted(date: .omitted, time: .shortened)).").font(.subheadline)
+                }
+            }
+        }
+        .onAppear { health.refreshStatus() }
+    }
+}
+
+/// The daily iCloud copies, newest first; tapping one offers to put it back.
+private struct CloudCopyList: View {
+    @EnvironmentObject private var model: AppModel
+    @State private var copies: [CloudSync.DailyCopy]?
+    @State private var picked: CloudSync.DailyCopy?
+    @State private var restored = false
+    @State private var restoreFailed = false
+    @State private var working = false
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                if let copies {
+                    if copies.isEmpty {
+                        Text("The first copy is saved the next time the log changes.").font(.body)
+                    }
+                    ForEach(Array(copies.enumerated()), id: \.element.id) { i, copy in
+                        if i > 0 { Divider() }
+                        Button {
+                            picked = copy
+                        } label: {
+                            Text(copy.date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day().year()))
+                                .font(.body.weight(.semibold))
+                                .foregroundStyle(Theme.text)
+                                .frame(maxWidth: .infinity, minHeight: Theme.tap, alignment: .leading)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                } else {
+                    ProgressView().frame(maxWidth: .infinity, minHeight: Theme.tap)
+                }
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.tile, in: Theme.squircle)
+            .padding(Theme.margin)
+        }
+        .background(Theme.background)
+        .navigationTitle("iCloud copies")
+        .navigationBarTitleDisplayMode(.inline)
+        .task { copies = await CloudSync.shared.dailyCopies() }
+        .cardCover(isPresented: Binding(get: { picked != nil }, set: { if !$0 { picked = nil } })) {
+            ConfirmCard(title: restoreFailed ? "Restore paused" : "Put this copy back?",
+                        message: restoreFailed
+                            ? "Couldn’t download, back up or save the log. Your current workouts are unchanged."
+                            : "Your current log is saved in Earlier versions first, so you can undo this.",
+                        confirmTitle: restoreFailed ? "Try again" : "Restore", confirm: {
+                guard let picked, !working else { return }
+                working = true
+                Task {
+                    defer { working = false }
+                    guard let text = await CloudSync.shared.read(picked), !text.isEmpty else {
+                        restoreFailed = true
+                        return
+                    }
+                    do {
+                        try model.restoreCloudCopy(text)
+                        self.picked = nil
+                        restored.toggle()
+                    } catch {
+                        restoreFailed = true
+                    }
+                }
+            }, cancel: { picked = nil })
+        }
+        .onChange(of: picked) { _, _ in restoreFailed = false }
+        .sensoryFeedback(.success, trigger: restored)
     }
 }
 
@@ -787,6 +904,7 @@ private struct SnapshotList: View {
             case "restore": return "Before restore"
             case "icloud": return "Before iCloud copy"
             case "icloud conflict": return "iCloud conflict"
+            case "icloud other phone": return "From another iPhone"
             default: return "Before change"
             }
         }

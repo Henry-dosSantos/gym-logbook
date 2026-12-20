@@ -42,7 +42,10 @@ struct HomeView: View {
     private var screen: ScreenSize { ScreenSize(horizontal: hSize, vertical: vSize) }
 
     var body: some View {
-        content.task { await CloudSync.shared.attach(model) }
+        content.task {
+            HealthSync.shared.attach(model)
+            await CloudSync.shared.attach(model)
+        }
     }
 
     /// After a workout the recap, week strip and actions scroll as one page above the tabs.

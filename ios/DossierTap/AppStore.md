@@ -3,7 +3,8 @@
 A draft for App Store Connect, written for the tap-to-log app in this folder. `ios/AppStore.md` is the listing
 for the earlier typed-text app and does not describe this one. Lengths are checked against Apple's limits.
 
-Decided (Henry, 2026-12-18): 1.0 is iPhone-only and portrait-only, iCloud sync is off, and the spoken rest cue
+Decided (Henry, 2026-12-18): 1.0 is iPhone-only and portrait-only, iCloud sync is off (the iCloud
+backup added 2026-12-20 only copies the log up; it never merges two phones), and the spoken rest cue
 plays only while the app is open. **Not decided yet:** the store name and the price. The screenshots below have
 not been taken.
 
@@ -36,6 +37,11 @@ Answer **"No, we do not collect data from this app."** The app has no accounts, 
 requests. A problem report is an email the user chooses to send from their own mail account.
 `Resources/PrivacyInfo.xcprivacy` declares no tracking, no collected data, and two required-reason APIs
 (UserDefaults CA92.1, file timestamps C617.1).
+
+Apple Health and iCloud backup (added 2026-12-20) do not change this answer: the app writes workouts to Health
+on the device and copies the log to the user's own iCloud Drive; nothing reaches the developer. Guideline 2.5.1:
+the description must say the app works with Apple Health (see the line in the description below), and
+`privacy.html` has Health and iCloud sections.
 
 ## Promotional text (170)
 
@@ -74,10 +80,13 @@ A calendar of every workout. Open a day to see it, fix a set, or log one you mis
 
 YOUR LOG IS A TEXT FILE
 Everything you log is one plain text file in the Files app, with dated backup copies. Export it, read it, keep
-it. Import from Strong or Hevy.
+it. Import from Strong or Hevy. Turn on iCloud and it is backed up to your iCloud Drive every day.
+
+WORKS WITH APPLE HEALTH
+Each workout you finish can be saved to the Health app, so it shows with the rest of your workouts.
 
 PRIVATE BY DESIGN
-No account. No analytics. No network. Your log stays on your iPhone.
+No account. No analytics. Your log stays on your iPhone and in your own iCloud.
 
 ## Keywords (100)
 
