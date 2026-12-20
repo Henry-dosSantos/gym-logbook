@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import DossierCore
 
 /// One side of a barbell loaded for the weight being typed, in the Weight card and the set card. The plates go on
@@ -64,15 +65,15 @@ struct BarLoader: View {
         load.plates.isEmpty ? "Empty bar" : load.plates.map(jsNumber).joined(separator: " + ")
     }
 
-    /// "245 lb on the bar = 111.13 kg", or how far the closest load is from the weight typed.
+    /// "245 lb = 111.13 kg", then how far under the typed weight the closest load is ("110 kg = 242.51 lb, 1.1 kg light").
     private var status: String {
         let u = plateUnit
         if load.underBar { return "Lighter than the \(jsNumber(load.bar)) \(u) bar" }
         let other = u == "kg" ? "lb" : "kg"
         let converted = load.loaded * (other == "kg" ? 0.45359237 : 1 / 0.45359237)
-        let both = "\(Self.short(load.loaded)) \(u) on the bar = \(Self.short(converted)) \(other)"
+        let both = "\(Self.short(load.loaded)) \(u) = \(Self.short(converted)) \(other)"
         guard load.short > 0 else { return both }
-        return "\(both). Closest under the weight typed: \(Self.short(load.short)) \(u) light"
+        return "\(both), \(Self.short(load.short)) \(u) light"
     }
 
     private static func short(_ n: Double) -> String { jsNumber((n * 100).rounded() / 100) }
@@ -83,7 +84,9 @@ struct BarLoader: View {
         let want = load.plates.map { PlateSpec(size: $0, unit: plateUnit) }
         var keep = 0
         while keep < shown.count, keep < want.count, shown[keep].spec == want[keep] { keep += 1 }
-        guard animated else {
+        // Reduce Motion: the plates change in place, with no slide.
+        guard animated, !UIAccessibility.isReduceMotionEnabled else {
+            if animated, shown.map(\.spec) != want { Haptics.lightTap() }
             shown = want.map { ShownPlate(spec: $0) }
             return
         }
@@ -92,13 +95,14 @@ struct BarLoader: View {
             withAnimation(Self.slide) { shown.removeSubrange(keep...) }
         }
         let adding = want[keep...]
+        // One tap for the whole change, not one per plate: typing or holding + would buzz in bursts.
+        if removing || !adding.isEmpty { Haptics.lightTap() }
         guard !adding.isEmpty else { return }
         loading = Task { @MainActor in
             for (i, spec) in adding.enumerated() {
                 if i > 0 || removing { try? await Task.sleep(for: .milliseconds(60)) }
                 if Task.isCancelled { return }
                 withAnimation(Self.slide) { shown.append(ShownPlate(spec: spec)) }
-                Haptics.lightTap()
             }
         }
     }

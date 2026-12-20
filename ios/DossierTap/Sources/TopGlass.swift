@@ -9,8 +9,8 @@ import SwiftUI
 /// down: the blur is strongest at the top edge and thins out step by step, and each step ends in its own gradient.
 /// Under the blur, a wash of the page color, also fading out, keeps the status bar readable over busy content.
 ///
-/// Place it as an overlay or background whose top is the top of the safe area (the screen's content area, or the
-/// top bar in a top `safeAreaInset`); it reaches up under the status bar on its own and may draw past its own bottom.
+/// Place it as an overlay or background aligned to the top of anything at or below the status bar; it reaches up to
+/// the top of the screen on its own and draws past its own bottom.
 /// It never takes touches.
 struct TopGlass: View {
     /// How much of it shows: 0 at the top of the page (nothing under the bar yet), 1 once content is under it.
@@ -23,11 +23,17 @@ struct TopGlass: View {
     private static let layers = 4
 
     var body: some View {
-        // Reaches up past the status bar to read its height, then draws from the very top of the screen.
+        // Measures how far its own top is from the top of the screen and draws from there, so the glass always starts
+        // at the screen's top edge, under the status bar. (It used to rely on `ignoresSafeArea`, which does nothing
+        // inside a scroll view's overlay on a hosted tab page: the glass then began below the status bar, with a
+        // hard top edge.)
         GeometryReader { proxy in
-            glass.frame(width: proxy.size.width, height: proxy.safeAreaInsets.top + cover + fade)
+            let above = max(0, proxy.frame(in: .global).minY)
+            glass
+                .frame(width: proxy.size.width, height: above + cover + fade)
+                .offset(y: -above)
         }
-        .ignoresSafeArea(edges: .top)
+        .frame(height: 0, alignment: .top)
         .opacity(amount)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
@@ -35,17 +41,19 @@ struct TopGlass: View {
 
     private var glass: some View {
         ZStack(alignment: .top) {
-            // The page color, strongest under the status bar, gone by the end of the fade.
-            LinearGradient(
-                stops: [.init(color: Theme.background.opacity(0.7), location: 0),
-                        .init(color: Theme.background.opacity(0.35), location: 0.55),
-                        .init(color: Theme.background.opacity(0), location: 1)],
-                startPoint: .top, endPoint: .bottom)
             ForEach(0..<Self.layers, id: \.self) { layer in
                 Rectangle()
                     .fill(.ultraThinMaterial)
                     .mask { mask(layer) }
             }
+            // The page color over the blur, strongest under the status bar and gone by the end of the fade. On top
+            // of the material, so the top of the screen stays the page's own black or white instead of the
+            // material's grey, and text passing under the status bar does not ghost through.
+            LinearGradient(
+                stops: [.init(color: Theme.background.opacity(0.82), location: 0),
+                        .init(color: Theme.background.opacity(0.5), location: 0.5),
+                        .init(color: Theme.background.opacity(0), location: 1)],
+                startPoint: .top, endPoint: .bottom)
         }
     }
 

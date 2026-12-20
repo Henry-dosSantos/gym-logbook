@@ -119,57 +119,6 @@ final class HealthSync: ObservableObject {
         }
     }
 
-    // MARK: Heart rate (read)
-
-    /// The Settings switch for reading heart rate into cardio and class bouts. Off by default.
-    static let heartRateKey = "watchHeartRate"
-
-    /// Heart rate is left out of 1.0 (Henry, 2026-12-20): no Settings switch, no Health read, and the read purpose
-    /// string is out of project.yml. To bring it back, set this to true and put NSHealthShareUsageDescription back.
-    static let heartRateAvailable = false
-
-    var heartRateOn: Bool {
-        Self.heartRateAvailable && UserDefaults.standard.bool(forKey: Self.heartRateKey) && HKHealthStore.isHealthDataAvailable()
-    }
-
-    /// Turning it on asks to read heart rate the first time. iOS never says whether reading was allowed (a no
-    /// looks the same as no data), so a denied read simply finds nothing.
-    func setHeartRate(_ on: Bool) async {
-        guard on, Self.heartRateAvailable, HKHealthStore.isHealthDataAvailable() else {
-            UserDefaults.standard.set(false, forKey: Self.heartRateKey)
-            objectWillChange.send()
-            return
-        }
-        do {
-            try await store.requestAuthorization(toShare: [], read: [HKQuantityType(.heartRate)])
-        } catch {
-            lastError = "Couldn’t ask for Health access."
-        }
-        UserDefaults.standard.set(true, forKey: Self.heartRateKey)
-        objectWillChange.send()
-    }
-
-    /// Average and highest heart rate between two times, from every source Health has (an Apple Watch is the usual
-    /// one). Nil when there are no samples: no watch worn, reading not allowed, or the window is in the future.
-    func heartRate(from start: Date, to end: Date) async -> (avg: Int, max: Int)? {
-        guard heartRateOn, start < end else { return nil }
-        let type = HKQuantityType(.heartRate)
-        let predicate = HKQuery.predicateForSamples(withStart: start, end: end, options: [])
-        return await withCheckedContinuation { done in
-            let query = HKStatisticsQuery(quantityType: type, quantitySamplePredicate: predicate,
-                                          options: [.discreteAverage, .discreteMax]) { _, stats, _ in
-                let bpm = HKUnit.count().unitDivided(by: .minute())
-                guard let avg = stats?.averageQuantity()?.doubleValue(for: bpm),
-                      let top = stats?.maximumQuantity()?.doubleValue(for: bpm) else {
-                    done.resume(returning: nil)
-                    return
-                }
-                done.resume(returning: (Int(avg.rounded()), Int(top.rounded())))
-            }
-            store.execute(query)
-        }
-    }
-
     private static func activityType(_ cardio: CardioActivity?) -> HKWorkoutActivityType {
         switch cardio {
         case nil: return .traditionalStrengthTraining

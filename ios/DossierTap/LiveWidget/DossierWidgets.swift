@@ -6,8 +6,6 @@ import WidgetKit
 // the system look (black in Dark, white in Light) and, on a tinted or clear Home Screen, the accented parts take the
 // tint: the day name, the done dots and the week ring.
 
-/// The page behind a widget: the system background, so Light Mode gets a white widget and Dark a black one.
-private let widgetPage = Color(uiColor: .systemBackground)
 /// The app's Theme.mid: dates and "Tomorrow:" labels. Never the system gray.
 private let mid = Color.primary.opacity(0.72)
 
@@ -63,7 +61,7 @@ struct NextWorkoutWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "DossierNextWorkout", provider: SnapshotProvider()) { entry in
             NextWorkoutView(entry: entry)
-                .containerBackground(widgetPage, for: .widget)
+                .containerBackground(.background, for: .widget)
         }
         .configurationDisplayName("Workout")
         .description("Today's workout: what is next, or how far you are.")
@@ -294,7 +292,7 @@ struct WeekWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "DossierWeek", provider: SnapshotProvider()) { entry in
             WeekView(entry: entry)
-                .containerBackground(widgetPage, for: .widget)
+                .containerBackground(.background, for: .widget)
                 .widgetURL(URL(string: "dossier://history"))
         }
         .configurationDisplayName("This week")
@@ -366,7 +364,7 @@ struct ScheduleWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "DossierTwoDays", provider: SnapshotProvider()) { entry in
             ScheduleWidgetView(entry: entry, columns: false)
-                .containerBackground(widgetPage, for: .widget)
+                .containerBackground(.background, for: .widget)
                 .widgetURL(URL(string: "dossier://today"))
         }
         .configurationDisplayName("Today & Tomorrow")
@@ -379,7 +377,7 @@ struct TwoColumnWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "DossierTwoDaysColumns", provider: SnapshotProvider()) { entry in
             ScheduleWidgetView(entry: entry, columns: true)
-                .containerBackground(widgetPage, for: .widget)
+                .containerBackground(.background, for: .widget)
                 .widgetURL(URL(string: "dossier://today"))
         }
         .configurationDisplayName("Side by side")
