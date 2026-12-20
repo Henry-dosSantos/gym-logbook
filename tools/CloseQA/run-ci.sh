@@ -13,7 +13,7 @@ open("project.yml", "w").write(s)
 PY
 xcodegen generate
 type=$(xcrun simctl list devicetypes | grep -o 'com.apple.CoreSimulator.SimDeviceType.iPhone-1[0-9][^)]*' | grep -v -i 'e$\|mini\|Air' | tail -1)
-runtime=$(xcrun simctl list runtimes | grep -o 'com.apple.CoreSimulator.SimRuntime.iOS-[0-9-]*' | tail -1)
+runtime=$(xcrun simctl list runtimes | grep -oE 'com.apple.CoreSimulator.SimRuntime.iOS-[0-9]+(-[0-9]+)*' | tail -1)
 echo "device $type runtime $runtime"
 udid=$(xcrun simctl create closeqa "$type" "$runtime")
 xcrun simctl boot "$udid"
