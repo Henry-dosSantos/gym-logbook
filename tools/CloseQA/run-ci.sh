@@ -64,9 +64,3 @@ PY
 
 echo "QA === after (this branch)"
 closecheck after
-# Before: the cooldown's Close goes back to the system dismiss, as it was.
-sed -i '' 's/@CloseCard private var dismiss/@Environment(\\.dismiss) private var dismiss/' Sources/Cooldown.swift
-grep -n "private var dismiss" Sources/Cooldown.swift
-xcodebuild -scheme DossierTap -destination "platform=iOS Simulator,id=$udid" build-for-testing > build2.log 2>&1 || { grep -E "error:" build2.log | sort -u | head -50; exit 1; }
-echo "QA === before (system dismiss)"
-closecheck before

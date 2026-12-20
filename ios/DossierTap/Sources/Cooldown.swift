@@ -61,6 +61,7 @@ struct CooldownCard: View {
             }
             .scrollBounceBehavior(.basedOnSize)
             Button("Close") { dismiss() }
+                .accessibilityIdentifier("cooldown.close")
                 .font(.body.weight(.semibold))
                 .frame(maxWidth: .infinity, minHeight: Theme.tap)
         }

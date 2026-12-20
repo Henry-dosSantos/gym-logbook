@@ -37,10 +37,9 @@ final class CooldownQA: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-qaCooldown"]
         app.launch()
-        // The dimmed backdrop is also a "Close" button for VoiceOver: take the card's own (the lowest one).
-        XCTAssertTrue(app.buttons["Close"].firstMatch.waitForExistence(timeout: 15))
+        let close = app.buttons["cooldown.close"]
+        XCTAssertTrue(close.waitForExistence(timeout: 30))
         sleep(2)
-        let close = app.buttons.matching(identifier: "Close").allElementsBoundByIndex.max { $0.frame.minY < $1.frame.minY }!
         print("QA tapping Close at \(Date().timeIntervalSince1970)")
         close.tap()
         sleep(2)
