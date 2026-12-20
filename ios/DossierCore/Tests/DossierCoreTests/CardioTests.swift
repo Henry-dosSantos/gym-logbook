@@ -167,4 +167,21 @@ final class CardioTests: XCTestCase {
         XCTAssertEqual(CardioEntry.heartRateText(avg: nil, max: 150), "150 bpm max")
         XCTAssertNil(CardioEntry.heartRateText(avg: nil, max: nil))
     }
+
+    func testHeartRateStaysOutOfOffDeviceCopies() {
+        let pilates = CardioEntry(activity: .pilates, place: .indoor, minutes: 50, classType: "Reformer Flow",
+                                  avgHeartRate: 128, maxHeartRate: 161)
+        let walk = CardioEntry(activity: .walk, place: .indoor, minutes: 20, incline: 6)
+        let log = "12/15/26\nPilates\n\(pilates.logText)\n\(walk.logText)\nBench-185-5/\n"
+        let copy = CardioEntry.withoutHeartRate(log)
+        XCTAssertFalse(copy.contains("HeartRate"))
+        var bare = pilates
+        bare.avgHeartRate = nil
+        bare.maxHeartRate = nil
+        XCTAssertEqual(copy, "12/15/26\nPilates\n\(bare.logText)\n\(walk.logText)\nBench-185-5/\n")
+        // Nothing to take off: the very same text comes back.
+        XCTAssertEqual(CardioEntry.withoutHeartRate(copy), copy)
+        let plain = "12/15/26\nLegs\nSquat-405-5/\n"
+        XCTAssertEqual(CardioEntry.withoutHeartRate(plain), plain)
+    }
 }

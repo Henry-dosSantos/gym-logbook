@@ -25,6 +25,19 @@ final class ProgressOrganizeTests: XCTestCase {
         XCTAssertTrue(layout.pins.isEmpty)
     }
 
+    func testMovePinReordersLikeADrag() {
+        var layout = ProgressOrganization()
+        for key in ["c", "b", "a"] { layout.togglePin(key) }
+        XCTAssertEqual(layout.pins, ["a", "b", "c"])
+        layout.movePin("a", to: "c")
+        XCTAssertEqual(layout.pins, ["b", "c", "a"])
+        layout.movePin("a", to: "b")
+        XCTAssertEqual(layout.pins, ["a", "b", "c"])
+        layout.movePin("x", to: "a")
+        layout.movePin("a", to: "a")
+        XCTAssertEqual(layout.pins, ["a", "b", "c"])
+    }
+
     // MARK: Periods
 
     func testContinuousPeriodScalePreservesStopsAndIntermediateDates() {

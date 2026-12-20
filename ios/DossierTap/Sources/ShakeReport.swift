@@ -96,7 +96,7 @@ enum ShakeContext {
         let version = info?["CFBundleShortVersionString"] as? String ?? "?"
         let build = info?["CFBundleVersion"] as? String ?? "?"
         var lines = [
-            "Dossier Tap \(version) (\(build))",
+            "Dossier \(version) (\(build))",
             "iOS \(UIDevice.current.systemVersion)",
             "\(UIDevice.current.model) · \(machine())",
             "Screen: \(screen(model: model, route: route))",
@@ -272,7 +272,7 @@ struct ShakeReportSheet: View {
                         .background(Theme.tile, in: Theme.squircleSmall)
 
                     Label {
-                        Text("Your data is private. This report stays on your iPhone unless you tap Submit, and then it goes only to the Dossier Tap developer.")
+                        Text("Your data is private. This report stays on your iPhone unless you tap Submit, and then it goes only to the Dossier developer.")
                     } icon: {
                         Image(systemName: "lock.fill")
                     }
@@ -330,7 +330,7 @@ struct ShakeReportSheet: View {
     }
 
     private var subject: String {
-        "Dossier Tap report \u{2013} " + draft.when.formatted(date: .abbreviated, time: .omitted)
+        "Dossier report \u{2013} " + draft.when.formatted(date: .abbreviated, time: .omitted)
     }
 
     /// The app's own card, which then opens Mail. Mail itself has to be the system composer.

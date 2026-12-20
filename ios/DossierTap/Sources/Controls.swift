@@ -279,3 +279,36 @@ struct SettingsRowLabel: View {
         .contentShape(Rectangle())
     }
 }
+
+/// A row of the Settings list: an icon on a small tile, the name, its current value and a chevron.
+struct SettingsListRow: View {
+    let title: String
+    let systemImage: String
+    var value: String?
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: systemImage)
+                .font(.subheadline.weight(.semibold))
+                .frame(width: 32, height: 32)
+                .background(Color.primary.opacity(0.1), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            Text(title)
+                .font(.body.weight(.semibold))
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if let value {
+                Text(value)
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.mid)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                    .contentTransition(.opacity)
+            }
+            Image(systemName: "chevron.right")
+                .font(.footnote.weight(.bold))
+                .foregroundStyle(Theme.mid)
+        }
+        .foregroundStyle(Theme.text)
+        .frame(minHeight: 56)
+        .contentShape(Rectangle())
+    }
+}

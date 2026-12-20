@@ -4,7 +4,7 @@ import SwiftUI
 import UIKit
 
 /// The app's tabs, as the tab bar, widgets, quick actions and Shortcuts name them.
-/// `workout` exists only on iPhone, and only while a session is underway.
+/// `workout` exists only while a session is underway (iPhone, iPad and a foldable alike).
 enum AppTab: String, Hashable {
     case today, workout, history, progress, settings
 }
@@ -14,13 +14,10 @@ enum AppTab: String, Hashable {
 @MainActor
 @Observable final class AppRoute {
     static let shared = AppRoute()
-    /// iPhone shows the workout as its own tab while a session is underway. iPad keeps Today showing Home or the workout.
-    static let usesWorkoutTab = UIDevice.current.userInterfaceIdiom != .pad
-
     var tab: AppTab = .today {
         didSet {
             // Leaving the Workout tab with nothing logged ends the provisional workout (its changes become today's plan).
-            guard oldValue == .workout, tab != .workout, Self.usesWorkoutTab else { return }
+            guard oldValue == .workout, tab != .workout else { return }
             Task { @MainActor in AppModel.shared.leftWorkoutTab() }
         }
     }
@@ -100,6 +97,12 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         let config = UISceneConfiguration(name: nil, sessionRole: session.role)
         config.delegateClass = QuickActionSceneDelegate.self
         return config
+    }
+
+    /// Portrait and landscape, except while setup or the tutorial holds portrait (`OrientationLock`).
+    func application(_ application: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?)
+        -> UIInterfaceOrientationMask {
+        OrientationLock.mask
     }
 }
 

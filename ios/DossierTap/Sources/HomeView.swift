@@ -57,7 +57,11 @@ struct HomeView: View {
         GeometryReader { geo in
             let height = geo.size.height
             let tight = height < 640
-            if model.workoutFinished {
+            if model.workoutFinished && screen.columns {
+                let _ = remembered.plan = nil
+                completedColumns
+                    .transition(.opacity)
+            } else if model.workoutFinished {
                 // A new workout started from here must not bring back this morning's Start screen.
                 let _ = remembered.plan = nil
                 GeometryReader { room in
@@ -72,11 +76,15 @@ struct HomeView: View {
                 .frame(maxWidth: .infinity)
                 .transition(.opacity)
             } else if showsActiveWorkout {
-                activeWorkout(tight: tight)
-                    .transition(.opacity)
+                Group {
+                    if screen.columns { activeColumns } else { activeWorkout(tight: tight) }
+                }
+                .transition(.opacity)
             } else {
-                preparation(tight: tight)
-                    .transition(.opacity)
+                Group {
+                    if screen.columns { preparationColumns } else { preparation(tight: tight) }
+                }
+                .transition(.opacity)
             }
         }
         // Finishing (with the summary off), starting and discarding a workout fade Today from one state to the next.
@@ -269,7 +277,8 @@ struct HomeView: View {
         date == model.todayDate ? "Today" : date == model.todayDate.adding(days: 1) ? "Tomorrow" : date.date().formatted(.dateTime.weekday(.wide).month(.abbreviated).day())
     }
 
-    private func preparation(tight: Bool) -> some View {
+    /// What Today shows before a workout: rest or not, the workout, its plan and the week.
+    private func preparationState() -> (resting: Bool, choice: DayChoice?, plan: PlannedWorkout, week: [WeekDay]) {
         // Started with nothing logged: what Start was tapped on (see `showsActiveWorkout`).
         let frozen = model.today.started && remembered.plan != nil
         let resting = frozen ? remembered.resting : model.restOverride ?? model.todayRest
@@ -284,6 +293,11 @@ struct HomeView: View {
             remembered.week = week
             remembered.date = model.todayDate
         }
+        return (resting, choice, plan, week)
+    }
+
+    private func preparation(tight: Bool) -> some View {
+        let (resting, choice, plan, week) = preparationState()
         return GeometryReader { available in
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
@@ -796,22 +810,7 @@ struct HomeView: View {
         GeometryReader { room in
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            workoutName(model.today.day ?? "Workout", tight: tight)
-                            Spacer(minLength: 0)
-                            // The workout's date, top right while it is underway.
-                            Text(model.todayDate.date().formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(Theme.mid)
-                                .fixedSize()
-                        }
-                        let bouts = model.todayCardio
-                        let started = model.sessionStartedAt.map { "started \($0.formatted(date: .omitted, time: .shortened))" }
-                        let cardio = bouts.isEmpty ? nil : "\(jsNumber(bouts.reduce(0) { $0 + $1.minutes })) min cardio"
-                        Text((["In progress"] + [started, cardio].compactMap { $0 }).joined(separator: " · "))
-                            .font(.subheadline.weight(.medium))
-                    }
+                    activeHeader(tight: tight)
                     let left = remainingSteps
                     scoreTiles()
                         .padding(.top, tight ? 14 : 20)
@@ -827,20 +826,119 @@ struct HomeView: View {
             }
             .scrollBounceBehavior(.basedOnSize)
             .returnToTop(on: .today)
-            .safeAreaInset(edge: .bottom, spacing: 12) {
-                Button {
-                    model.atHome = false
-                } label: {
-                    Label(previousSessionDate.map { "Back to workout · \($0)" } ?? "Back to workout",
-                          systemImage: "play.fill")
-                }
-                .buttonStyle(PrimaryButtonStyle(height: tight ? 56 : 68, radius: 30))
-            }
+            .safeAreaInset(edge: .bottom, spacing: 12) { backToWorkout(tight: tight) }
         }
         .padding(.bottom, 10)
         .frame(maxWidth: 640)
         .padding(.horizontal, screen.margin)
         .frame(maxWidth: .infinity)
+    }
+
+    /// The workout's name, its date top right, and how it is going ("In progress · started 6:10 PM").
+    private func activeHeader(tight: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                workoutName(model.today.day ?? "Workout", tight: tight)
+                Spacer(minLength: 0)
+                // The workout's date, top right while it is underway.
+                Text(model.todayDate.date().formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Theme.mid)
+                    .fixedSize()
+            }
+            let bouts = model.todayCardio
+            let started = model.sessionStartedAt.map { "started \($0.formatted(date: .omitted, time: .shortened))" }
+            let cardio = bouts.isEmpty ? nil : "\(jsNumber(bouts.reduce(0) { $0 + $1.minutes })) min cardio"
+            Text((["In progress"] + [started, cardio].compactMap { $0 }).joined(separator: " · "))
+                .font(.subheadline.weight(.medium))
+        }
+    }
+
+    private func backToWorkout(tight: Bool) -> some View {
+        Button {
+            model.atHome = false
+        } label: {
+            Label(previousSessionDate.map { "Back to workout · \($0)" } ?? "Back to workout",
+                  systemImage: "play.fill")
+        }
+        .buttonStyle(PrimaryButtonStyle(height: tight ? 56 : 68, radius: 30))
+    }
+
+    // MARK: Two columns (a turned iPhone, an iPad, a foldable open)
+
+    /// Two columns side by side, each scrolling on its own when it runs past the height: Today's main column
+    /// on the left (name, week, actions), its list on the right.
+    private func columns<Left: View, Right: View>(@ViewBuilder left: @escaping (Bool) -> Left,
+                                                  @ViewBuilder right: () -> Right) -> some View {
+        HStack(alignment: .top, spacing: Theme.section) {
+            FillOrScroll { fill in
+                VStack(alignment: .leading, spacing: 0) { left(fill) }
+                    .padding(.top, 8)
+                    .padding(.bottom, 10)
+            }
+            .frame(maxWidth: .infinity)
+            ScrollView {
+                right()
+                    .padding(.top, 8)
+                    .padding(.bottom, 10)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .returnToTop(on: .today)
+            .frame(maxWidth: .infinity)
+        }
+        .padding(.horizontal, screen.margin)
+    }
+
+    /// Before a workout: the name, week and Start on the left; the plan on the right.
+    private var preparationColumns: some View {
+        let (resting, choice, plan, week) = preparationState()
+        return columns { fill in
+            header(resting ? nil : choice, tight: true, resting: resting)
+            trainingNote
+            Spacer(minLength: 14)
+            weekStrip(week, tight: true, today: resting ? restDayName : choice?.name)
+            if fill { Spacer(minLength: 14) } else { Color.clear.frame(height: 14) }
+            preparationActions(plan, resting: resting, choice: choice)
+        } right: {
+            planCard(plan, upcoming: resting, tight: true)
+        }
+    }
+
+    /// During a workout: time and sets, the week and Back to workout on the left; what is still to do on the right.
+    private var activeColumns: some View {
+        columns { fill in
+            activeHeader(tight: true)
+            scoreTiles().padding(.top, 14)
+            Spacer(minLength: 14)
+            weekStrip(model.weekStrip(), tight: true, today: model.today.day)
+            if fill { Spacer(minLength: 14) } else { Color.clear.frame(height: 14) }
+            backToWorkout(tight: true)
+        } right: {
+            stillToDo(remainingSteps)
+        }
+    }
+
+    /// After Finish: the name, the week and the actions on the left; every set of the workout on the right.
+    private var completedColumns: some View {
+        let byRow = model.prefs.finishedLayout == FinishedLayout.rows
+        let total = byRow ? recapLineCount : model.loggedSteps.count
+        return columns { fill in
+            Button { openCompleted() } label: {
+                workoutName(model.today.day ?? "Workout", tight: true)
+            }
+            .buttonStyle(.press)
+            .accessibilityHint("Show this workout in History")
+            trainingNote
+            if let date = previousSessionDate {
+                Text("Last night · \(date)").font(.subheadline.weight(.semibold))
+            }
+            Spacer(minLength: 14)
+            weekStrip(model.weekStrip(), tight: true, today: nil)
+            completedActions.padding(.top, 14)
+        } right: {
+            finishedCard(byRow: byRow, shown: total, total: total, roomy: !byRow)
+        }
+        .animation(Theme.spring, value: model.prefs.finishedLayout)
     }
 
     /// One strength exercise of today's workout with sets still to do.

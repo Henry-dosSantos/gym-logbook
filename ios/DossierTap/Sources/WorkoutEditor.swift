@@ -100,6 +100,7 @@ struct WorkoutEditor: View {
                 .padding(.horizontal, Theme.margin)
                 .padding(.top, 8)
                 .padding(.bottom, Theme.section)
+                .readableColumn()
                 .animation(animation, value: model.text)
                 .animation(reduceMotion ? nil : Theme.snappy, value: armed)
                 // A tap anywhere else puts a held card's trash away.
@@ -112,6 +113,7 @@ struct WorkoutEditor: View {
                 Button("Save changes", systemImage: "checkmark") { dismiss() }
                     .buttonStyle(.primary)
                     .padding(.horizontal, Theme.margin)
+                    .readableColumn()
                     .padding(.bottom, 8)
                     .background(Theme.background)
             }

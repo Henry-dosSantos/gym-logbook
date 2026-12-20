@@ -59,36 +59,16 @@ struct RootView: View {
     @State private var showSummary = false
     @State private var celebrateSummary = true
     @State private var shakeDraft: ShakeDraft?
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        @Bindable var navigation = route
         ZStack {
             if model.showWelcome {
                 SetupFlow()
                     .transition(.opacity)
             } else {
-                if UIDevice.current.userInterfaceIdiom == .pad {
-                    TabView(selection: $navigation.tab) {
-                        Tab("Today", systemImage: "figure.strengthtraining.traditional", value: AppTab.today) {
-                            today
-                        }
-                        Tab("History", systemImage: "calendar", value: AppTab.history) {
-                            HistoryScreen()
-                        }
-                        Tab("Progress", systemImage: "chart.line.uptrend.xyaxis", value: AppTab.progress) {
-                            ProgressScreen()
-                        }
-                        Tab("Settings", systemImage: "gearshape", value: AppTab.settings) {
-                            SettingsScreen(isTab: true)
-                        }
-                    }
-                    .tabViewStyle(.sidebarAdaptable)
-                    // No dark band at the top of any page: bars float as glass items over the content.
-                    .scrollEdgeEffectHidden(true, for: .top)
-                } else {
-                    PhonePages(sessionActive: model.sessionActive, today: { phoneToday }, workout: { phoneWorkout })
-                }
+                // Every device uses the phone's tabs and paging, iPad and a foldable's inner screen included, so
+                // opening the phone or resizing a window changes the layout inside each tab, never where things live.
+                PhonePages(sessionActive: model.sessionActive, today: { phoneToday }, workout: { phoneWorkout })
             }
 
             if showIntro {
@@ -158,6 +138,8 @@ struct RootView: View {
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
             model.wake()
         }
+        // Setup and the tutorial are laid out for portrait only: the phone holds portrait while one is up.
+        .onChange(of: holdsPortrait, initial: true) { _, hold in OrientationLock.set(portraitOnly: hold) }
         .onAppear {
             // Anything reported while the stores loaded, before this view could listen.
             model.showStorageProblems()
@@ -175,6 +157,10 @@ struct RootView: View {
         .qaCooldownHook()
     }
 
+    private var holdsPortrait: Bool {
+        model.showWelcome || model.showTutorial || model.showBeginnerIntro
+    }
+
     private func finishWorkout() {
         // Settings > Finished workout > Summary after Finish. Off: Finish lands straight on Today.
         guard model.prefs.showSummary else { return }
@@ -182,7 +168,7 @@ struct RootView: View {
         showSummary = true
     }
 
-    /// iPhone Today tab: always Home. During a session Home shows what is in progress and Back to workout.
+    /// Today tab: always Home. During a session Home shows what is in progress and Back to workout.
     private var phoneToday: some View {
         NavigationStack {
             HomeView()
@@ -191,33 +177,13 @@ struct RootView: View {
         }
     }
 
-    /// iPhone Workout tab: exists only while a session is underway. The tab bar stays visible.
+    /// Workout tab: exists only while a session is underway. The tab bar stays visible.
     private var phoneWorkout: some View {
         NavigationStack {
             WorkoutView(onFinish: finishWorkout)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 .background(Theme.background)
         }
-    }
-
-    /// iPad. Not started: Home. In a workout: the workout, with the tab bar hidden so it has the whole screen.
-    private var today: some View {
-        NavigationStack {
-            Group {
-                if model.inWorkout {
-                    WorkoutView(onFinish: finishWorkout)
-                        .transition(reduceMotion ? .opacity
-                            : .asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity), removal: .opacity))
-                } else {
-                    HomeView()
-                        .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.96)))
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .background(Theme.background)
-            .toolbar(model.inWorkout ? .hidden : .visible, for: .tabBar)
-        }
-        .animation(Theme.spring, value: model.inWorkout)
     }
 }
 
@@ -389,10 +355,13 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
     /// A tapped tab's slide. It plays outside UIKit's tab transition: UIKit ignores every touch until a
     /// non-interactive transition completes, so taps made during the old 0.3 s slide never reached the bar.
     private var tapSlide: UIViewPropertyAnimator?
+    /// The tabs on their side, in place of the bar, while the window is wide or short (see `usesRail`).
+    private let rail = TabRail()
 
     func install(_ pages: [(AppTab, UIViewController)]) {
         fixed = pages
         viewControllers = pages.map(\.1)
+        syncRailItems(animated: false)
     }
 
     private func tab(of page: UIViewController) -> AppTab? {
@@ -433,6 +402,7 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         // page on screen stays. When that page is the one going (Finish), the change is a cut under the summary.
         let animated = keeps && viewIfLoaded?.window != nil && !UIAccessibility.isReduceMotionEnabled
         setViewControllers(list, animated: animated)
+        syncRailItems(animated: animated)
         assert(pages.map(\.rawValue) == tabOrder(sessionActive: workoutPage != nil))
         if let selected, keeps {
             selectedViewController = selected
@@ -477,6 +447,20 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         pan.maximumNumberOfTouches = 1
         pan.delegate = self
         view.addGestureRecognizer(pan)
+        rail.onSelect = { [weak self] tab in
+            guard let self, let page = self.page(for: tab) else { return }
+            // The same path as a tap on the bar: it slides the page in (or scrolls it to the top when it is the
+            // page on screen).
+            _ = self.tabBarController(self, shouldSelect: page)
+            self.rail.select(self.railTab, animated: true)
+        }
+        rail.alpha = 0
+        view.addSubview(rail)
+        // Turning the phone, opening a foldable, resizing an iPad window: bar or rail, and where the rail goes.
+        registerForTraitChanges([UITraitHorizontalSizeClass.self, UITraitVerticalSizeClass.self]) { (self: Self, _) in
+            self.view.setNeedsLayout()
+            self.show(self.route.tab)
+        }
         for name in [UIResponder.keyboardWillShowNotification, UIResponder.keyboardWillHideNotification] {
             NotificationCenter.default.addObserver(self, selector: #selector(keyboard(_:)), name: name, object: nil)
         }
@@ -485,6 +469,78 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
     @objc private func keyboard(_ note: Notification) {
         typing = note.name == UIResponder.keyboardWillShowNotification
         show(route.tab)
+    }
+
+    // MARK: Rail
+
+    /// Wide (iPad, a foldable open, a large iPhone turned) or short (any iPhone turned): the tabs go in a rail at
+    /// the side, so the pages get the whole height.
+    private var usesRail: Bool {
+        traitCollection.horizontalSizeClass == .regular || traitCollection.verticalSizeClass == .compact
+    }
+
+    /// iPhone turned with the Dynamic Island on the left (interface landscape right): the rail takes the right side.
+    private var railOnRight: Bool {
+        traitCollection.verticalSizeClass == .compact
+            && view.window?.windowScene?.effectiveGeometry.interfaceOrientation == .landscapeRight
+    }
+
+    /// The tab the rail marks: the route's, or Today when the route names a page that is gone.
+    private var railTab: AppTab? {
+        (page(for: route.tab) ?? page(for: .today)).flatMap { tab(of: $0) }
+    }
+
+    private func syncRailItems(animated: Bool) {
+        let items = (viewControllers ?? []).compactMap { page in
+            tab(of: page).map { TabRail.Item(tab: $0, title: page.tabBarItem.title ?? "", image: page.tabBarItem.image) }
+        }
+        rail.setItems(items, animated: animated && view.window != nil)
+        rail.select(railTab, animated: false)
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        layoutRail()
+    }
+
+    override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
+        super.viewWillTransition(to: size, with: coordinator)
+        // The rail can change sides when the phone turns over: it moves with the rotation.
+        coordinator.animate(alongsideTransition: { _ in
+            self.view.setNeedsLayout()
+            self.view.layoutIfNeeded()
+        })
+    }
+
+    private func layoutRail() {
+        let window = view.window?.safeAreaInsets ?? view.safeAreaInsets
+        let right = railOnRight
+        // Room for the rail beside the page. On an iPhone with the Dynamic Island the side margin already has it;
+        // elsewhere (an iPad, an iPhone without the island) the page moves in by what is missing.
+        var extra = UIEdgeInsets.zero
+        if usesRail {
+            let need = max(0, TabRail.room - (right ? window.right : window.left))
+            if right { extra.right = need } else { extra.left = need }
+        }
+        if additionalSafeAreaInsets != extra { additionalSafeAreaInsets = extra }
+        let side = (right ? window.right : window.left) + (right ? extra.right : extra.left)
+        let top = window.top + TabRail.gap
+        let available = max(0, view.bounds.height - top - window.bottom - TabRail.gap)
+        let height = min(rail.preferredHeight, available)
+        let x = right ? view.bounds.width - side / 2 - TabRail.width / 2 : side / 2 - TabRail.width / 2
+        rail.frame = CGRect(x: x, y: top + (available - height) / 2, width: TabRail.width, height: height)
+        view.bringSubviewToFront(rail)
+        let shown = usesRail && !typing
+        rail.isUserInteractionEnabled = shown
+        let alpha: CGFloat = shown ? 1 : 0
+        if rail.alpha != alpha {
+            UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0.15 : 0.25, delay: 0,
+                           options: [.allowUserInteraction, .beginFromCurrentState]) {
+                self.rail.alpha = alpha
+                self.rail.transform = shown || UIAccessibility.isReduceMotionEnabled
+                    ? .identity : CGAffineTransform(scaleX: 0.9, y: 0.9)
+            }
+        }
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -541,6 +597,8 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
     }
 
     func show(_ tab: AppTab) {
+        rail.select(railTab, animated: true)
+        view.setNeedsLayout()
         guard transition == nil, !settling, !barChanging else { return }
         // A tapped tab is still sliding in: pick up the route once it lands.
         if let running = transitionCoordinator {
@@ -553,8 +611,9 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         // Workout asked for before its tab exists (or after it is gone) falls back to Today.
         let target = self.page(for: tab) ?? self.page(for: .today)
         if let target, selectedViewController !== target { slide(to: target) }
-        // The bar stays visible while logging; it hides only for the keyboard.
-        if isTabBarHidden != typing { setTabBarHidden(typing, animated: false) }
+        // The bar stays visible while logging; it hides only for the keyboard, and gives way to the rail.
+        let hideBar = typing || usesRail
+        if isTabBarHidden != hideBar { setTabBarHidden(hideBar, animated: false) }
     }
 
     /// Runs `then` on the turn after the slide in flight lands. Quick taps used to be lost here: a tap during a
@@ -654,7 +713,7 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         // away: `gestureRecognizerShouldBegin` lands it first, so quick flicks in a row all count.
         leftReserved = false
         guard !typing, transition == nil || settling, presentedViewController == nil,
-              touch.view?.isDescendant(of: tabBar) != true else { return false }
+              touch.view?.isDescendant(of: tabBar) != true, touch.view?.isDescendant(of: rail) != true else { return false }
         // Ownership is decided here, once, from where the finger first lands.
         let under = DragRegion.regions.allObjects.filter {
             $0.window === view.window && $0.isDescendant(of: view) && !$0.isHiddenOnScreen

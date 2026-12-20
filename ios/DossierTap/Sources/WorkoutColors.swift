@@ -19,19 +19,29 @@ struct DayPalette: Identifiable, Equatable {
             Color(hex: 0xFF2D78), Color(hex: 0x00D8FF), Color(hex: 0xA6FF3B), Color(hex: 0xA15CFF),
             Color(hex: 0xFFD23F), Color(hex: 0x2BFFC6), Color(hex: 0xFF7A4D), Color(hex: 0x5A8CFF)
         ]),
-        DayPalette(id: "pastel", name: "Pastel", colors: [
-            Color(hex: 0xFF9AA2), Color(hex: 0x9CC3FF), Color(hex: 0xA8E6B8), Color(hex: 0xCDB4F0),
-            Color(hex: 0xFFE29A), Color(hex: 0x9EE8F0), Color(hex: 0xF8B4E2), Color(hex: 0xC9CED6)
+        // Deep gem tones in Light, lit up in Dark so they still read on a dark tile.
+        DayPalette(id: "jewel", name: "Jewel", colors: [
+            Color(light: 0xB0122B, dark: 0xE0405A), Color(light: 0x0F4FB8, dark: 0x4C86F0),
+            Color(light: 0x007A55, dark: 0x22B583), Color(light: 0x6A2BB3, dark: 0x9A63E8),
+            Color(light: 0xB86E00, dark: 0xF0A830), Color(light: 0x007C89, dark: 0x1FB5C4),
+            Color(light: 0xA8326E, dark: 0xDD5E9E), Color(light: 0x4B5B00, dark: 0x9CB82E)
         ]),
-        // Okabe-Ito, lightened where the original is too dark on black. Days stay apart with red-green color
-        // blindness.
+        // Checked with protan, deutan and tritan simulation (Machado 2009): every pair stays at least ~12 CIEDE2000
+        // apart in each, in both modes (the old Okabe-Ito tweak let its two blues merge at ~6). Dark mode colors
+        // are lighter so they read on a dark tile; Light mode ones darker for a white tile.
         DayPalette(id: "colorblind", name: "Colorblind", colors: [
-            Color(hex: 0xE8731A), Color(hex: 0x56B4E9), Color(hex: 0x1FB58F), Color(hex: 0xF0E442),
-            Color(hex: 0xCC79A7), Color(hex: 0x6C9BFF), Color(hex: 0xD5A25C), Color(hex: 0xBBBBBB)
+            Color(light: 0xD6343C, dark: 0xE97D05), Color(light: 0x2EA4A4, dark: 0x75D7FF),
+            Color(light: 0x117414, dark: 0x1EAD79), Color(light: 0xC28E00, dark: 0xF9D419),
+            Color(light: 0x0D62CB, dark: 0x1674C9), Color(light: 0x78383C, dark: 0xB25900),
+            Color(light: 0x896182, dark: 0xAE8BAC), Color(light: 0x8F9676, dark: 0xB5CCC6)
         ]),
     ]
 
-    static func named(_ id: String) -> DayPalette { all.first { $0.id == id } ?? classic }
+    /// Pastel was removed (too close to Soft); anyone who had it gets Soft.
+    static func named(_ id: String) -> DayPalette {
+        let id = id == "pastel" ? "soft" : id
+        return all.first { $0.id == id } ?? classic
+    }
 }
 
 /// Which palette color each workout gets: the user's own picks first, then a color by meaning (Push red, Pull
@@ -97,6 +107,15 @@ extension Color {
     init(hex: UInt32) {
         self.init(red: Double((hex >> 16) & 0xFF) / 255, green: Double((hex >> 8) & 0xFF) / 255,
                   blue: Double(hex & 0xFF) / 255)
+    }
+
+    /// One color for Light mode and another for Dark, following the app's appearance.
+    init(light: UInt32, dark: UInt32) {
+        func ui(_ hex: UInt32) -> UIColor {
+            UIColor(red: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
+                    blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
+        }
+        self.init(uiColor: UIColor { $0.userInterfaceStyle == .dark ? ui(dark) : ui(light) })
     }
 }
 

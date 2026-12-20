@@ -178,9 +178,10 @@ struct DayEditor: View {
                     workoutForm
                 }
             }
+            .readableColumn()
             .scrollDismissesKeyboard(.interactively)
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                saveActions
+                saveActions.readableColumn()
             }
             .animation(Theme.spring, value: canSave)
             .background(Theme.background)
