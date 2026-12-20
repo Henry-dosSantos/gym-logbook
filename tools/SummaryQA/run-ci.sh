@@ -75,12 +75,11 @@ big=$(xcrun simctl list devicetypes | grep -E '^iPhone 1[0-9] Pro \(' | sort -V 
 small=$(xcrun simctl list devicetypes | grep -E '^iPhone (13 mini|SE \(3rd generation\)|1[0-9]e) \(' | sort -V | tail -1 | sed -E 's/.*\((com[^)]*)\)$/\1/')
 echo "big $big small $small"
 u=$(dev "$big" | tail -1)
-shoot "$u" big-home-dark "$medium" dark -none
-shoot "$u" big-medium-dark "$medium" dark
 shoot "$u" big-long-dark "$long" dark
 shoot "$u" big-long-light "$long" light
 xcrun simctl shutdown "$u" || true
 if [ -n "$small" ]; then
   u=$(dev "$small" | tail -1)
   shoot "$u" small-long-dark "$long" dark
+  shoot "$u" small-medium-dark "$medium" dark
 fi

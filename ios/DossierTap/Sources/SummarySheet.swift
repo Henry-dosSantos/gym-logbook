@@ -19,6 +19,8 @@ struct SummarySheet: View {
     @State private var reached: [ReachedGoal] = []
     @State private var cooldown = false
     @ScaledMetric(relativeTo: .body) private var disc: CGFloat = 24
+    /// The name column of a long workout's rows.
+    @ScaledMetric(relativeTo: .subheadline) private var nameColumn: CGFloat = 116
     @Environment(\.horizontalSizeClass) private var hSize
     @Environment(\.verticalSizeClass) private var vSize
 
@@ -48,20 +50,32 @@ struct SummarySheet: View {
         case tight
         /// As tight, with warm-ups counted on the name line instead of shown as pills.
         case tightest
+        /// Name on the left, sets beside it: one line for most exercises, for long workouts.
+        case inline
+        /// As inline, in the smallest type that still reads well in a screenshot.
+        case inlineSmall
 
-        var badge: CGFloat { switch self { case .roomy: 96; case .regular: 56; case .tight, .tightest: 40 } }
-        var title: Font { switch self { case .roomy: .largeTitle.bold(); case .regular: .title.bold(); case .tight, .tightest: .title2.bold() } }
-        var name: Font { switch self { case .roomy: .title3.weight(.semibold); case .regular: .body.weight(.semibold); case .tight, .tightest: .subheadline.weight(.semibold) } }
-        var meta: Font { switch self { case .roomy: .subheadline; case .regular: .footnote; case .tight, .tightest: .caption } }
-        var pill: Font { switch self { case .roomy: .body; case .regular: .subheadline; case .tight, .tightest: .footnote } }
-        var pillPadH: CGFloat { switch self { case .roomy: 12; case .regular: 10; case .tight, .tightest: 8 } }
-        var pillPadV: CGFloat { switch self { case .roomy: 7; case .regular: 5; case .tight, .tightest: 3 } }
-        var pillGap: CGFloat { switch self { case .roomy: 8; case .regular: 6; case .tight, .tightest: 5 } }
+        var badge: CGFloat { switch self { case .roomy: 96; case .regular: 56; case .tight, .tightest: 40; case .inline, .inlineSmall: 34 } }
+        var title: Font { switch self { case .roomy: .largeTitle.bold(); case .regular: .title.bold(); case .tight, .tightest: .title2.bold(); case .inline, .inlineSmall: .title3.bold() } }
+        var name: Font {
+            switch self {
+            case .roomy: .title3.weight(.semibold)
+            case .regular: .body.weight(.semibold)
+            case .tight, .tightest, .inline: .subheadline.weight(.semibold)
+            case .inlineSmall: .footnote.weight(.semibold)
+            }
+        }
+        var meta: Font { switch self { case .roomy: .subheadline; case .regular: .footnote; case .tight, .tightest, .inline, .inlineSmall: .caption } }
+        var pill: Font { switch self { case .roomy: .body; case .regular: .subheadline; case .tight, .tightest, .inline: .footnote; case .inlineSmall: .caption } }
+        var pillPadH: CGFloat { switch self { case .roomy: 12; case .regular: 10; case .tight, .tightest: 8; case .inline: 7; case .inlineSmall: 6 } }
+        var pillPadV: CGFloat { switch self { case .roomy: 7; case .regular: 5; case .tight, .tightest, .inline: 3; case .inlineSmall: 2 } }
+        var pillGap: CGFloat { switch self { case .roomy: 8; case .regular: 6; case .tight, .tightest: 5; case .inline, .inlineSmall: 4 } }
         /// Space above and below each exercise inside the list.
-        var rowPad: CGFloat { switch self { case .roomy: 12; case .regular: 9; case .tight: 6; case .tightest: 5 } }
-        var gap: CGFloat { switch self { case .roomy: 20; case .regular: 14; case .tight, .tightest: 10 } }
+        var rowPad: CGFloat { switch self { case .roomy: 12; case .regular: 9; case .tight: 6; case .tightest: 5; case .inline: 5; case .inlineSmall: 4 } }
+        var gap: CGFloat { switch self { case .roomy: 20; case .regular: 14; case .tight, .tightest: 10; case .inline, .inlineSmall: 8 } }
         var cards: Bool { self == .roomy || self == .regular }
-        var showWarmups: Bool { self != .tightest }
+        var showWarmups: Bool { self == .roomy || self == .regular || self == .tight }
+        var inlineRows: Bool { self == .inline || self == .inlineSmall }
     }
 
     var body: some View {
@@ -130,15 +144,17 @@ struct SummarySheet: View {
             content(.regular)
             content(.tight)
             content(.tightest)
+            content(.inline)
+            content(.inlineSmall)
             ScrollView {
-                content(.tightest)
+                content(.inlineSmall)
             }
             .scrollBounceBehavior(.basedOnSize)
         }
     }
 
-    /// "Dec 20 · 6 exercises · 21 sets · 25 min cardio".
-    private var factsLine: String {
+    /// "Dec 20 · 6 exercises · 21 sets · 25 min cardio", and "· lb" when the rows leave the unit out.
+    private func factsLine(_ density: Density) -> String {
         var parts: [String] = []
         if let entry = todayEntry(model.doc, model.now) { parts.append(Format.date("\(entry.month)/\(entry.day)")) }
         let n = model.today.exercises.count
@@ -147,6 +163,10 @@ struct SummarySheet: View {
             parts.append(Format.setCount(model.today.setCount))
         }
         if cardioMinutes > 0 { parts.append("\(jsNumber(cardioMinutes)) min cardio") }
+        if density.inlineRows {
+            let units = Set(model.loggedSteps.compactMap(\.lift).map { model.unit($0.name) })
+            if units.count == 1, let unit = units.first { parts.append(unit) }
+        }
         return parts.joined(separator: " · ")
     }
 
@@ -189,7 +209,7 @@ struct SummarySheet: View {
                     badge(density.badge)
                     VStack(alignment: .leading, spacing: 2) {
                         title(density)
-                        Text(factsLine)
+                        Text(factsLine(density))
                             .font(density == .regular ? .subheadline.weight(.semibold) : .footnote.weight(.semibold))
                             .foregroundStyle(Theme.mid)
                             .monospacedDigit()
@@ -221,7 +241,8 @@ struct SummarySheet: View {
     private func highlights(_ bests: [Best], _ density: Density) -> some View {
         if density.cards {
             details(bests)
-            if bests.isEmpty && model.today.setCount > 0 && !model.insightHeadline.isEmpty {
+            // The day's line ("Push logged. 5 exercises.") only when there is room; the header says the same.
+            if density == .roomy && bests.isEmpty && model.today.setCount > 0 && !model.insightHeadline.isEmpty {
                 Text(model.insightHeadline)
                     .font(density == .roomy ? .body : .subheadline)
                     .fixedSize(horizontal: false, vertical: true)
@@ -271,8 +292,13 @@ struct SummarySheet: View {
                                     best: bests.first { model.key($0.name) == exercise.key }?.set, density)
                     }
                     ForEach(Array(step.bouts.enumerated()), id: \.offset) { _, bout in
-                        VStack(alignment: .leading, spacing: 2) {
+                        let layout = density.inlineRows
+                            ? AnyLayout(HStackLayout(alignment: .top, spacing: 10))
+                            : AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+                        layout {
                             Text(bout.name).font(density.name)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .frame(width: density.inlineRows ? nameColumn : nil, alignment: .leading)
                             Text(bout.summary).font(density.pill.monospacedDigit())
                                 .fixedSize(horizontal: false, vertical: true)
                         }
@@ -300,26 +326,48 @@ struct SummarySheet: View {
             meta += warmups.count == 1 ? " + 1 warm-up" : " + \(warmups.count) warm-ups"
         }
         if weighed { meta += " · \(unit)" }
-        return VStack(alignment: .leading, spacing: density.pillGap + 2) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(exercise.name)
-                    .font(density.name)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
-                Text(verbatim: meta)
-                    .font(density.meta)
-                    .foregroundStyle(Theme.mid)
-                    .fixedSize()
-            }
-            PillFlow(spacing: density.pillGap) {
-                if density.showWarmups || exercise.sets.isEmpty {
-                    ForEach(Array(warmups.enumerated()), id: \.offset) { _, set in
-                        pill("W " + Format.short(scale.set(set)), style: .warmup, density)
-                    }
+        let pills = PillFlow(spacing: density.pillGap) {
+            if density.showWarmups || exercise.sets.isEmpty {
+                ForEach(Array(warmups.enumerated()), id: \.offset) { _, set in
+                    pill("W " + Format.short(scale.set(set)), style: .warmup, density)
                 }
-                ForEach(Array(exercise.sets.enumerated()), id: \.offset) { index, set in
-                    pill((index == bestIndex ? "\u{2191} " : "") + Format.short(scale.set(set)),
-                         style: index == bestIndex ? .best : .set, density)
+            }
+            ForEach(Array(exercise.sets.enumerated()), id: \.offset) { index, set in
+                pill((index == bestIndex ? "\u{2191} " : "") + Format.short(scale.set(set)),
+                     style: index == bestIndex ? .best : .set, density)
+            }
+        }
+        return Group {
+            if density.inlineRows {
+                // Long workouts: the name in a column on the left, the sets beside it.
+                HStack(alignment: .top, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(exercise.name)
+                            .font(density.name)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if !warmups.isEmpty && !exercise.sets.isEmpty {
+                            Text(verbatim: warmups.count == 1 ? "+ 1 warm-up" : "+ \(warmups.count) warm-ups")
+                                .font(density.meta)
+                                .foregroundStyle(Theme.mid)
+                        }
+                    }
+                    .padding(.top, density.pillPadV)
+                    .frame(width: nameColumn, alignment: .leading)
+                    pills
+                }
+            } else {
+                VStack(alignment: .leading, spacing: density.pillGap + 2) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(exercise.name)
+                            .font(density.name)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                        Text(verbatim: meta)
+                            .font(density.meta)
+                            .foregroundStyle(Theme.mid)
+                            .fixedSize()
+                    }
+                    pills
                 }
             }
         }
