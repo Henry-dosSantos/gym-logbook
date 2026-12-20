@@ -1,5 +1,5 @@
 #!/bin/bash
-# Simulator screenshots of the finish summary (PR for "screenshot-ready summary"), run from a temporary CI workflow.
+# Simulator screenshots of the finish summary (PR for "screenshot-ready summary"), was run from a temporary CI workflow for PR 72.
 # Writes a made-up log for today into a fresh simulator, launches with -qaSummary (DEBUG only) and prints each
 # screenshot as base64 JPEG between markers, so it can be read back from the job log.
 set -euo pipefail
