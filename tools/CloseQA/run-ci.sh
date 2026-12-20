@@ -1,6 +1,6 @@
 #!/bin/bash
 # Simulator check for the cooldown buttons and the card close slide (was run from a temporary CI workflow for PR 68).
-# frame-by-frame change around the close so a missing slide shows up as a single jump.
+# Prints frame-by-frame change in a screen recording, so a missing slide shows up as a single jump.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$root/ios/DossierTap"
