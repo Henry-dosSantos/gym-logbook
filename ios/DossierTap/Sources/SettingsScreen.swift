@@ -5,6 +5,7 @@ import SwiftUI
 /// The few settings there are, each with a line saying what it does, and the log itself: import, export, read.
 /// Built from the app's own cards and controls (Controls.swift) rather than a stock Form.
 struct SettingsScreen: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     var isTab = false
     @EnvironmentObject private var model: AppModel
     @CloseCard private var dismiss
@@ -280,57 +281,61 @@ extension SettingsScreen {
         model.prefs.lockScreen == .off && model.prefs.island == .off ? "Off" : "On"
     }
 
-    /// Rest length and look as full-width tiles, units and exercise order side by side, then the switches used most.
+    /// Rest length, units, look and exercise order as four small tiles, then the switches used most.
     private var quickSection: some View {
         let seconds = model.prefs.restSeconds
         let choices = Self.restChoices
         let index = choices.firstIndex(of: seconds) ?? choices.firstIndex(where: { $0 >= seconds }) ?? choices.count - 1
+        let restTile = QuickTile(title: "Rest between sets") {
+            HStack(spacing: 6) {
+                Button { model.setRestSeconds(choices[max(0, index - 1)]) } label: { Image(systemName: "minus") }
+                    .buttonStyle(QuickStepStyle())
+                    .disabled(index == 0)
+                    .accessibilityLabel("Shorter rest")
+                Text(RestFormat.clock(seconds))
+                    .font(.title3.bold())
+                    .fontDesign(.rounded)
+                    .monospacedDigit()
+                    .contentTransition(.numericText())
+                    .fixedSize()
+                    .frame(maxWidth: .infinity)
+                Button { model.setRestSeconds(choices[min(choices.count - 1, index + 1)]) } label: { Image(systemName: "plus") }
+                    .buttonStyle(QuickStepStyle())
+                    .disabled(index == choices.count - 1)
+                    .accessibilityLabel("Longer rest")
+            }
+            .animation(Theme.quick, value: seconds)
+            .opacity(model.prefs.restTimer ? 1 : 0.45)
+        }
+        let unitsTile = QuickTile(title: "Units") {
+            ChoiceBar(options: [("lb", "lb"), ("kg", "kg")],
+                      selection: Binding(get: { model.prefs.units }, set: { model.setUnits($0) }))
+        }
+        // Three choices need the full width: in a half-width tile the capsules were jammed together.
+        let lookTile = QuickTile(title: "Look") {
+            ChoiceBar(options: [("Dark", "dark"), ("Light", "light"), ("Auto", "system")],
+                      selection: Binding(get: { model.prefs.appearance },
+                                         set: { value in AppearanceFade.run { model.setAppearance(value) } }))
+        }
+        let orderTile = QuickTile(title: "Exercise order") {
+            ChoiceBar(options: [("Auto", "auto"), ("Mine", "manual")],
+                      selection: Binding(get: { model.prefs.automaticOrder ? "auto" : "manual" },
+                                         set: { model.setAutomaticOrder($0 == "auto") }))
+        }
         return VStack(alignment: .leading, spacing: 10) {
-            Grid(horizontalSpacing: 10, verticalSpacing: 10) {
-                GridRow {
-                    QuickTile(title: "Rest between sets") {
-                        HStack(spacing: 6) {
-                            Button { model.setRestSeconds(choices[max(0, index - 1)]) } label: { Image(systemName: "minus") }
-                                .buttonStyle(QuickStepStyle())
-                                .disabled(index == 0)
-                                .accessibilityLabel("Shorter rest")
-                            Text(RestFormat.clock(seconds))
-                                .font(.title3.bold())
-                                .fontDesign(.rounded)
-                                .monospacedDigit()
-                                .contentTransition(.numericText())
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.7)
-                                .frame(maxWidth: .infinity)
-                            Button { model.setRestSeconds(choices[min(choices.count - 1, index + 1)]) } label: { Image(systemName: "plus") }
-                                .buttonStyle(QuickStepStyle())
-                                .disabled(index == choices.count - 1)
-                                .accessibilityLabel("Longer rest")
-                        }
-                        .animation(Theme.quick, value: seconds)
-                        .opacity(model.prefs.restTimer ? 1 : 0.45)
-                    }
-                        .gridCellColumns(2)
+            if typeSize.isAccessibilitySize {
+                // One tile per line at accessibility text sizes, so nothing is cut short.
+                restTile
+                unitsTile
+                lookTile
+                orderTile
+            } else {
+                HStack(alignment: .top, spacing: 10) {
+                    restTile
+                    unitsTile
                 }
-                GridRow {
-                    QuickTile(title: "Units") {
-                        ChoiceBar(options: [("lb", "lb"), ("kg", "kg")],
-                                  selection: Binding(get: { model.prefs.units }, set: { model.setUnits($0) }))
-                    }
-                    QuickTile(title: "Exercise order") {
-                        ChoiceBar(options: [("Auto", "auto"), ("Mine", "manual")],
-                                  selection: Binding(get: { model.prefs.automaticOrder ? "auto" : "manual" },
-                                                     set: { model.setAutomaticOrder($0 == "auto") }))
-                    }
-                }
-                GridRow {
-                    QuickTile(title: "Look") {
-                        ChoiceBar(options: [("Dark", "dark"), ("Light", "light"), ("Auto", "system")],
-                                  selection: Binding(get: { model.prefs.appearance },
-                                                     set: { value in AppearanceFade.run { model.setAppearance(value) } }))
-                    }
-                        .gridCellColumns(2)
-                }
+                lookTile
+                orderTile
             }
             VStack(spacing: 0) {
                 Toggle("Rest timer", isOn: Binding(
@@ -395,8 +400,7 @@ private struct QuickTile<Content: View>: View {
             Text(title)
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(Theme.mid)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
+                .fixedSize(horizontal: false, vertical: true)
             content
         }
         .padding(14)
