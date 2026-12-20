@@ -83,6 +83,14 @@ enum AppTab: String, Hashable {
 /// Hands quick actions to `AppRoute`, both on a cold launch and when the app was already running. The items are
 /// static, in Info.plist (project.yml), so they show before the app is first opened.
 final class AppDelegate: NSObject, UIApplicationDelegate {
+    /// The watch link starts here, not in the scene, because a tap on the Apple Watch can launch the app in the
+    /// background with no window.
+    func application(_ application: UIApplication,
+                     didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        WatchLink.shared.attach(AppModel.shared)
+        return true
+    }
+
     func application(_ application: UIApplication, configurationForConnecting session: UISceneSession,
                      options: UIScene.ConnectionOptions) -> UISceneConfiguration {
         if let item = options.shortcutItem {

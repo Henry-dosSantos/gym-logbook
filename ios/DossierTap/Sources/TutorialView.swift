@@ -108,6 +108,9 @@ struct TutorialView: View {
         Page(mock: .rest,
              title: "Log it and rest",
              body: "The rest timer starts by itself, top left, and buzzes when it's time, even with the screen off."),
+        Page(mock: .watch,
+             title: "Better with Apple Watch",
+             body: "We recommend it. Open Dossier on your watch: it counts down your rest, taps your wrist, then shows the set with big − and + buttons. Log it and keep your phone in your pocket. Pick the layout in Settings > Apple Watch."),
         Page(mock: .next,
              title: "On to the next one",
              body: "Swipe the exercise name for the next one. On Today, hold an exercise to move it, or swipe it left: a short swipe for a note, a long one to delete."),
@@ -135,9 +138,6 @@ struct TutorialView: View {
         Page(mock: .importAI,
              title: "Bring your old log",
              body: "Settings, Import: Import with AI is the suggested way. A chatbot converts any log and asks before changing anything. Reply \u{201C}Approve all\u{201D}, then paste its answer back."),
-        Page(mock: .watch,
-             title: "Got an Apple Watch? Use it",
-             body: "We recommend it at the gym. It shows the rest timer, then big + and \u{2212} buttons for weight and reps and one button to log. Your phone stays in your pocket."),
         Page(mock: .settings,
              title: "Make it yours",
              body: "Settings has rep ranges, the rest timer and your schedule. Turn on RPE or 1RM there if you track them. This tour is there too."),
@@ -413,7 +413,8 @@ private struct TutorialMockView: View {
             importChoice("Import a file", "doc", suggested: false)
             fakeButton("Continue", primary: true, ring: false)
         case .watch:
-            WatchMock()
+            // The watch app's logging screen as it comes: one number at a time.
+            WatchLayoutPreview(layout: WatchLayout.one, width: 150)
                 .frame(maxWidth: .infinity)
         case .settings:
             settingRow("Rep ranges", value: "6–8")

@@ -79,6 +79,7 @@ struct SettingsScreen: View {
         if appearance { appearanceCard }
         if warmups { warmupCard }
         if live { liveCard }
+        if matches("apple watch layout buttons wrist") { watchCard }
         if timer { restCard }
         if progression { progressionCard }
         if matches("training rep ranges reps progression every exercise") { repRangesCard }
@@ -88,7 +89,7 @@ struct SettingsScreen: View {
         if matches("how dossier works tutorial setup again") { tutorialRow }
         if beginner { beginnerCard }
         if matches("feedback shake reports") { feedbackCard }
-        if !(beginner || schedule || progression || advanced || matches("training rep ranges reps progression every exercise") || live || timer || warmups || appearance || units || ordering || log || backups || matches("how dossier works tutorial setup again") || matches("feedback shake reports")) {
+        if !(beginner || matches("apple watch layout buttons wrist") || schedule || progression || advanced || matches("training rep ranges reps progression every exercise") || live || timer || warmups || appearance || units || ordering || log || backups || matches("how dossier works tutorial setup again") || matches("feedback shake reports")) {
             Text("No matching settings").foregroundStyle(Theme.mid)
         }
     }
@@ -136,6 +137,7 @@ struct SettingsScreen: View {
                         splitCard
                         scheduleCard
                         liveCard
+                        watchCard
                         restCard
                         warmupCard
                         logExportCard
@@ -542,6 +544,41 @@ extension SettingsScreen {
             Label("Add day", systemImage: "plus")
         }
         .buttonStyle(GlassCapsuleStyle())
+    }
+
+    /// The Apple Watch app's logging layout, picked from two small drawings of it.
+    private var watchCard: some View {
+        SettingsCard(title: "Apple Watch",
+                     explain: model.prefs.watchLayout == WatchLayout.both
+                        ? "Weight and reps each get their own − and +, both on one screen."
+                        : "Tap weight or reps at the top, then the two big buttons change it. The biggest buttons.") {
+            HStack(spacing: 12) {
+                watchChoice(WatchLayout.one, "One at a time")
+                watchChoice(WatchLayout.both, "Both at once")
+            }
+        }
+    }
+
+    private func watchChoice(_ value: String, _ name: String) -> some View {
+        let on = model.prefs.watchLayout == value
+        return Button {
+            withAnimation(Theme.snappy) { model.setWatchLayout(value) }
+        } label: {
+            VStack(spacing: 8) {
+                WatchLayoutPreview(layout: value)
+                Text(name)
+                    .font(.subheadline.weight(on ? .bold : .medium))
+                    .foregroundStyle(on ? Theme.text : Theme.mid)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 12)
+            .background(Theme.tile, in: Theme.squircleSmall)
+            .overlay { if on { Theme.squircleSmall.strokeBorder(Theme.accent, lineWidth: 2.5) } }
+            .contentShape(Theme.squircleSmall)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(name)
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 
     private var liveCard: some View {

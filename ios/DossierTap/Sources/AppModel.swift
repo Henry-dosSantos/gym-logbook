@@ -150,6 +150,9 @@ struct Prefs: Codable, Equatable {
     var beginnerTips = false
     /// The lifting basics have been shown once after the tutorial (they open by themselves when the preset is picked).
     var beginnerTipsSeen = false
+    /// How the Apple Watch app lays out logging: `WatchLayout.one` (weight or reps, one at a time, the default) or
+    /// `WatchLayout.both` (both rows on one screen).
+    var watchLayout = WatchLayout.one
 
     init() {}
 
@@ -211,13 +214,14 @@ struct Prefs: Codable, Equatable {
         finishedLayout = try c.decodeIfPresent(String.self, forKey: .finishedLayout) ?? FinishedLayout.line
         beginnerTips = try c.decodeIfPresent(Bool.self, forKey: .beginnerTips) ?? false
         beginnerTipsSeen = try c.decodeIfPresent(Bool.self, forKey: .beginnerTipsSeen) ?? false
+        watchLayout = try c.decodeIfPresent(String.self, forKey: .watchLayout) ?? WatchLayout.one
     }
 
     private enum CodingKeys: String, CodingKey {
         case finished, exerciseUnits, additionalTraining, units, baseUnits, effort, lightPromptDismissed, sportName, sportDays, sportEffort, apartmentDate, apartmentUnavailable
         case split, customSplit, lockScreen, island, restTimer, restSeconds, restNotify, onboarded, setupDone, hiddenExercises, appearance, tutorialSeen
         case workoutOrder, workoutOrderDate, warmupSeconds, powerlifter, automaticOrder, completedKeys, selectedLift, shakeToReport, schedule, seenDayHint, organization
-        case speedUnit, weekColors, finishedLayout
+        case speedUnit, weekColors, finishedLayout, watchLayout
         case placeChoice, homeUnavailable, showRPE, showOneRM, dayMerges, hiddenDays
         case pinnedKeys, lastActivity, activityDate, sessionStart, sessionStartDate
         case beginnerTips, beginnerTipsSeen
@@ -1084,6 +1088,7 @@ final class AppModel: ObservableObject {
     func setAppearance(_ value: String) { setPrefs { $0.appearance = value } }
     func setWeekColors(_ on: Bool) { setPrefs { $0.weekColors = on } }
     func setFinishedLayout(_ value: String) { setPrefs { $0.finishedLayout = value } }
+    func setWatchLayout(_ value: String) { setPrefs { $0.watchLayout = value } }
 
     // Warm-ups: their own "Name (warm-up)-" line. Left out of volume, bests, and progress.
 
