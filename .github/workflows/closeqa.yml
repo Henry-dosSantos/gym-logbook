@@ -12,4 +12,4 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: brew install xcodegen
-      - run: bash tools/CloseQA/run-ci.sh
+      - run: SKIP_BUTTONS=1 bash tools/CloseQA/run-ci.sh

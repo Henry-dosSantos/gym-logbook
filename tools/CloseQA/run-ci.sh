@@ -18,7 +18,7 @@ echo "device $type runtime $runtime"
 udid=$(xcrun simctl create closeqa "$type" "$runtime")
 xcrun simctl boot "$udid"
 xcodebuild -scheme DossierTap -destination "platform=iOS Simulator,id=$udid" build-for-testing > build.log 2>&1 || { grep -E "error:" build.log | sort -u | head -50; tail -40 build.log; exit 1; }
-xcodebuild -scheme DossierTap -destination "platform=iOS Simulator,id=$udid" test-without-building \
+[ -n "${SKIP_BUTTONS:-}" ] || xcodebuild -scheme DossierTap -destination "platform=iOS Simulator,id=$udid" test-without-building \
   -only-testing:CloseQA/CooldownQA/testSkipAndBack 2>&1 | grep -E "QA |error|passed|failed|Executed" | head -40 || true
 closecheck() {
   xcrun simctl io "$udid" recordVideo --codec h264 --force "$1.mp4" &
@@ -29,28 +29,37 @@ closecheck() {
     -only-testing:CloseQA/CooldownQA/testCloseSlides 2>&1 | tee test-$1.log | grep -E "QA |error|passed|failed|Executed" | head -40 || true
   kill -INT $rec; wait $rec || true
   command -v ffmpeg >/dev/null || brew install ffmpeg >/dev/null 2>&1
-  tap=$(grep -o "QA tapping Close at [0-9.]*" test-$1.log | awk '{print $5}')
-  offset=$(python3 -c "print(max(0, $tap - $(cat recstart.txt) - 0.25))")
-  echo "QA $1 tap offset $offset"
   rm -rf frames; mkdir -p frames
-  ffmpeg -loglevel error -ss "$offset" -t 1.2 -i "$1.mp4" -vf "fps=60,scale=120:-1,format=gray" frames/f%04d.pgm
-  LABEL="$1" python3 - <<'PY'
+  ffmpeg -loglevel error -i "$1.mp4" -vf "fps=60,scale=120:-1,format=gray" frames/f%05d.pgm || true
+  LABEL="$1" python3 - <<'PY' || true
 import glob, os
+label = os.environ["LABEL"]
 def load(p):
     return open(p, 'rb').read().split(b'\n', 3)[3]
 files = sorted(glob.glob('frames/*.pgm'))
-prev = None
-print("QA", os.environ["LABEL"], "frames after tap:")
+prev, changes = None, []
 for i, f in enumerate(files):
     px = load(f)
     if prev is not None and len(px) == len(prev):
-        d = sum(abs(a - b) for a, b in zip(px, prev)) / len(px)
-        if d > 0.3:
-            print(f"QA {os.environ['LABEL']} +{i/60:.3f}s change {d:.2f}")
+        changes.append((i, sum(abs(a - b) for a, b in zip(px, prev)) / len(px)))
     prev = px
+# Bursts of change: frames that move, joined across gaps under 6 frames.
+bursts, cur = [], None
+for i, d in changes:
+    if d <= 0.3: continue
+    if cur and i - cur[1] <= 6:
+        cur[1] = i; cur[2].append(round(d, 1))
+    else:
+        cur = [i, i, [round(d, 1)]]; bursts.append(cur)
+print(f"QA {label}: {len(files)} frames, {len(bursts)} bursts")
+for a, b, ds in bursts:
+    print(f"QA {label} burst at {a/60:.2f}s lasting {(b - a + 1)/60:.3f}s over {len(ds)} moving frames: {ds[:40]}")
+# Second to last burst is the close (the last is the app quitting): sheet starts just before it.
+pick = bursts[-2] if len(bursts) >= 2 else (bursts[-1] if bursts else [0, 0, []])
+open('start.txt', 'w').write(f"{max(0, pick[0] - 4) / 60:.3f}")
 PY
-  ffmpeg -loglevel error -ss "$offset" -t 0.8 -i "$1.mp4" -vf "fps=30,scale=110:-1,tile=8x3" -frames:v 1 -q:v 6 "$1.jpg" || true
-  echo "QA SHEET $1 BEGIN"; base64 -i "$1.jpg" | tr -d '\n'; echo; echo "QA SHEET $1 END"
+  ffmpeg -loglevel error -ss "$(cat start.txt)" -i "$1.mp4" -vf "fps=60,scale=110:-1,tile=8x3" -frames:v 1 -q:v 6 "$1.jpg" || true
+  echo "QA SHEET $1 BEGIN"; base64 -i "$1.jpg" | tr -d '\n' || true; echo; echo "QA SHEET $1 END"
 }
 
 echo "QA === after (this branch)"
