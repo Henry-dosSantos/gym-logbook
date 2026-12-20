@@ -15,6 +15,7 @@ struct HomeView: View {
     @State private var sessionName = ""
     @State private var planTarget: PlanTarget?
     @State private var showCardio = false
+    @State private var showCooldown = false
     /// A class workout being logged from Home ("Solid Core", "Pilates"): its type, time and level card.
     @State private var showClass: String?
     /// The Today control whose choices are popped out (the workout name, the place or the effort). One at a time.
@@ -92,6 +93,9 @@ struct HomeView: View {
                 showCardio = false
             }
             .environmentObject(model)
+        }
+        .cardCover(isPresented: $showCooldown, tall: true) {
+            CooldownCard().environmentObject(model)
         }
         .cardCover(isPresented: Binding(get: { showClass != nil }, set: { if !$0 { showClass = nil } }), tall: true) {
             CardioForm(name: showClass ?? CardioActivity.pilates.title, standalone: true) {
@@ -1226,8 +1230,18 @@ struct HomeView: View {
                 }
                 .accessibilityLabel(Text(verbatim: previousSessionDate == nil ? "New workout" : "New workout, \(Format.spokenDate(newSessionDate))"))
                 Button("Log cardio", systemImage: "waveform.path.ecg") { showCardio = true }
+                // Settings > Finished workout > Cooldown button. Small on purpose: an extra, not the next step.
+                if model.prefs.cooldownButton {
+                    Button { showCooldown = true } label: {
+                        Image(systemName: "figure.cooldown")
+                    }
+                    .buttonStyle(GlassCircleStyle(size: 46))
+                    .accessibilityLabel("Cooldown")
+                    .transition(.scale.combined(with: .opacity))
+                }
             }
             .buttonStyle(GlassSquircleStyle(height: 46, radius: 18))
+            .animation(Theme.snappy, value: model.prefs.cooldownButton)
             .multilineTextAlignment(.center)
         }
     }

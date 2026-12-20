@@ -154,4 +154,17 @@ final class CardioTests: XCTestCase {
         XCTAssertEqual(solidCoreClasses.first { $0.name.hasPrefix("Power30") }?.minutes, 30)
         XCTAssertEqual(studioClasses(.walk), [])
     }
+
+    func testHeartRateRoundTripAndSummary() {
+        let pilates = CardioEntry(activity: .pilates, place: .indoor, minutes: 50, classType: "Reformer Flow",
+                                  avgHeartRate: 128, maxHeartRate: 161)
+        XCTAssertEqual(CardioEntry.read(pilates.logText), pilates)
+        XCTAssertEqual(pilates.summary, "Reformer Flow \u{00B7} 128 bpm avg, 161 max \u{00B7} 50 min")
+        // A line from before heart rate existed still reads, with none.
+        let old = CardioEntry.read(#"{cardio}{"activity":"walk","minutes":20,"place":"indoor"}"#)
+        XCTAssertNotNil(old)
+        XCTAssertNil(old?.avgHeartRate)
+        XCTAssertEqual(CardioEntry.heartRateText(avg: nil, max: 150), "150 bpm max")
+        XCTAssertNil(CardioEntry.heartRateText(avg: nil, max: nil))
+    }
 }

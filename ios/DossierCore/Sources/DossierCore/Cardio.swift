@@ -58,11 +58,15 @@ public struct CardioEntry: Codable, Equatable, Sendable {
     public var classType: String?
     /// The Pilates class level ("1.5", "All levels"). Nil for cardio, Solid Core, and a class logged without one.
     public var level: String?
+    /// Average and highest heart rate in beats per minute, read from Apple Health (an Apple Watch) when the bout was
+    /// logged. Nil when Health had none or the option is off.
+    public var avgHeartRate: Int?
+    public var maxHeartRate: Int?
 
     public init(activity: CardioActivity, place: CardioPlace, minutes: Double, incline: Double? = nil,
                 speed: Double? = nil, speedUnit: String? = nil, milePaceSeconds: Int? = nil, distance: Double? = nil, distanceUnit: String? = nil,
                 paceSeconds: Int? = nil, resistance: Int? = nil, cadence: Int? = nil, kmPaceSeconds: Int? = nil,
-                classType: String? = nil, level: String? = nil) {
+                classType: String? = nil, level: String? = nil, avgHeartRate: Int? = nil, maxHeartRate: Int? = nil) {
         self.activity = activity
         self.place = place
         self.minutes = minutes
@@ -78,6 +82,8 @@ public struct CardioEntry: Codable, Equatable, Sendable {
         self.cadence = cadence
         self.classType = classType
         self.level = level
+        self.avgHeartRate = avgHeartRate
+        self.maxHeartRate = maxHeartRate
     }
 
     /// "Indoor Walk".
@@ -99,9 +105,20 @@ public struct CardioEntry: Codable, Equatable, Sendable {
         }
         if let cadence { parts.append("\(cadence) rpm") }
         if let distance { parts.append("\(jsNumber(distance)) \(distanceUnit ?? "mi")") }
+        if let heart = CardioEntry.heartRateText(avg: avgHeartRate, max: maxHeartRate) { parts.append(heart) }
         let mins = minutes == minutes.rounded() ? jsNumber(minutes) : jsNumber(minutes)
         parts.append("\(mins) min")
         return parts.joined(separator: " \u{00B7} ")
+    }
+
+    /// "132 bpm avg, 168 max", "132 bpm avg", "168 bpm max". Nil with neither.
+    public static func heartRateText(avg: Int?, max: Int?) -> String? {
+        switch (avg, max) {
+        case let (a?, m?): return "\(a) bpm avg, \(m) max"
+        case let (a?, nil): return "\(a) bpm avg"
+        case let (nil, m?): return "\(m) bpm max"
+        default: return nil
+        }
     }
 
     public static func paceText(_ seconds: Int) -> String {

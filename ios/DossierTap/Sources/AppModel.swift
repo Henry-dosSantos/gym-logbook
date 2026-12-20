@@ -155,6 +155,8 @@ struct Prefs: Codable, Equatable {
     var watchLayout = WatchLayout.one
     /// The summary card that opens after Finish. On by default; off, Finish lands straight on Today.
     var showSummary = true
+    /// The small Cooldown button after a workout (Summary and Today). On by default.
+    var cooldownButton = true
 
     init() {}
 
@@ -218,13 +220,14 @@ struct Prefs: Codable, Equatable {
         beginnerTipsSeen = try c.decodeIfPresent(Bool.self, forKey: .beginnerTipsSeen) ?? false
         watchLayout = try c.decodeIfPresent(String.self, forKey: .watchLayout) ?? WatchLayout.one
         showSummary = try c.decodeIfPresent(Bool.self, forKey: .showSummary) ?? true
+        cooldownButton = try c.decodeIfPresent(Bool.self, forKey: .cooldownButton) ?? true
     }
 
     private enum CodingKeys: String, CodingKey {
         case finished, exerciseUnits, additionalTraining, units, baseUnits, effort, lightPromptDismissed, sportName, sportDays, sportEffort, apartmentDate, apartmentUnavailable
         case split, customSplit, lockScreen, island, restTimer, restSeconds, restNotify, onboarded, setupDone, hiddenExercises, appearance, tutorialSeen
         case workoutOrder, workoutOrderDate, warmupSeconds, powerlifter, automaticOrder, completedKeys, selectedLift, shakeToReport, schedule, seenDayHint, organization
-        case speedUnit, weekColors, finishedLayout, watchLayout, showSummary
+        case speedUnit, weekColors, finishedLayout, watchLayout, showSummary, cooldownButton
         case placeChoice, homeUnavailable, showRPE, showOneRM, dayMerges, hiddenDays
         case pinnedKeys, lastActivity, activityDate, sessionStart, sessionStartDate
         case beginnerTips, beginnerTipsSeen
@@ -1095,6 +1098,7 @@ final class AppModel: ObservableObject {
     func setFinishedLayout(_ value: String) { setPrefs { $0.finishedLayout = value } }
     func setWatchLayout(_ value: String) { setPrefs { $0.watchLayout = value } }
     func setShowSummary(_ on: Bool) { setPrefs { $0.showSummary = on } }
+    func setCooldownButton(_ on: Bool) { setPrefs { $0.cooldownButton = on } }
 
     // Warm-ups: their own "Name (warm-up)-" line. Left out of volume, bests, and progress.
 
