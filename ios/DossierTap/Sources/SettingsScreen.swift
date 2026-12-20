@@ -80,12 +80,12 @@ struct SettingsScreen: View {
         let live = matches("live activity activities lock screen lockscreen dynamic island timer workout")
         let timer = matches("training rest timer notifications voice speak")
         let warmups = matches("training warm-up rest timer warm-ups warmups")
-        let appearance = matches("display appearance light dark system week strip colors calendar finished workout completed sets today summary")
+        let appearance = matches("display appearance light dark system week strip colors calendar finished workout completed sets today summary cooldown stretching stretch")
         let units = matches("display powerlifter? units lb kg weight pounds kilograms cardio speed mph km/h pace")
         let ordering = matches("training workout order exercises by completion finished first keep my order drag")
         let log = matches("workout data your log import export AI view")
         let backups = matches("workout data backups iCloud earlier versions restore")
-        let healthMatch = matches("apple health workouts sync fitness rings")
+        let healthMatch = matches("apple health workouts sync fitness rings heart rate watch bpm")
         let advanced = matches("training rpe effort 1rm one rep max estimated advanced")
         let beginner = matches("beginner tips brand new lifter lifting basics help")
         if schedule {
@@ -382,6 +382,13 @@ extension SettingsScreen {
             Toggle("Summary after Finish", isOn: Binding(get: { model.prefs.showSummary },
                                                          set: { on in withAnimation(Theme.snappy) { model.setShowSummary(on) } }))
                 .toggleStyle(.dossier)
+            Divider()
+            Toggle("Cooldown button", isOn: Binding(get: { model.prefs.cooldownButton },
+                                                    set: { on in withAnimation(Theme.snappy) { model.setCooldownButton(on) } }))
+                .toggleStyle(.dossier)
+            Text("A small button after Finish for light cardio, stretching, bands or foam rolling.")
+                .font(.subheadline)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -843,6 +850,16 @@ extension SettingsScreen {
                     Text("Last saved \(saved.formatted(date: .omitted, time: .shortened)).").font(.subheadline)
                 }
             }
+            Divider()
+            Toggle("Heart rate from Apple Watch", isOn: Binding(
+                get: { health.heartRateOn },
+                set: { on in Task { await health.setHeartRate(on) } }
+            ))
+            .toggleStyle(.dossier)
+            .disabled(health.status == .unavailable)
+            Text("Cardio, Pilates and Solid Core show your average and highest heart rate while you log them, and it’s saved with the bout. Start a workout on your watch for the most readings.")
+                .font(.subheadline)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .onAppear { health.refreshStatus() }
     }

@@ -10,8 +10,15 @@ struct CardioForm: View {
     /// On its own card: the exercise name as the title, and a Close button.
     var standalone: Bool
     let logged: Bool
+    /// The bout is being logged as it ends (Home, the workout screen), so Apple Health's heart rate for the last
+    /// `minutes` is this bout's. False when adding to a past day, where the clock times are unknown.
+    let liveHeartRate: Bool
     let onLog: (CardioEntry) -> Void
     @EnvironmentObject private var model: AppModel
+    @ObservedObject private var health = HealthSync.shared
+    /// Average and highest bpm over the bout, read from Health. Nil until read, or when Health had none.
+    @State private var heart: (avg: Int, max: Int)?
+    @State private var heartRead = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -43,11 +50,13 @@ struct CardioForm: View {
         var id: String { rawValue }
     }
 
-    init(name: String, standalone: Bool, logged: Bool = false, onLog: @escaping (CardioEntry) -> Void) {
+    init(name: String, standalone: Bool, logged: Bool = false, liveHeartRate: Bool = true, startMinutes: Double? = nil,
+         onLog: @escaping (CardioEntry) -> Void) {
         let spec = cardioSpec(name) ?? (.walk, .indoor)
         self.name = cardioName(spec.activity, spec.place)
         self.standalone = standalone
         self.logged = logged
+        self.liveHeartRate = liveHeartRate
         self.onLog = onLog
         activity = spec.activity
         place = spec.place
@@ -70,6 +79,7 @@ struct CardioForm: View {
             ?? classes.first { $0.name.hasPrefix("Signature50") } ?? classes.first
         _classType = State(initialValue: picked?.name ?? "")
         if let picked, spec.activity.isClass { _minutes = State(initialValue: picked.minutes) }
+        if let startMinutes { _minutes = State(initialValue: startMinutes) }
         let savedLevel = UserDefaults.standard.string(forKey: levelKey) ?? ""
         _level = State(initialValue: pilatesLevels.contains(savedLevel) ? savedLevel : pilatesLevels[0])
     }
@@ -98,6 +108,7 @@ struct CardioForm: View {
                     VStack(spacing: Theme.group) {
                         if activity.isClass { classPickers }
                         ForEach(shown) { field in tile(field) }
+                        if showsHeart { heartTile }
                     }
                 }
                 .scrollBounceBehavior(.basedOnSize)
@@ -105,6 +116,7 @@ struct CardioForm: View {
             } else {
                 if activity.isClass { classPickers }
                 ForEach(shown) { field in tile(field) }
+                if showsHeart { heartTile }
             }
             Button(logged ? "Log another" : "Log") {
                 if activity.isClass {
@@ -128,6 +140,81 @@ struct CardioForm: View {
         .cardCover(item: $typing) { field in
             typeCard(field)
         }
+        // Read again whenever the length changes (after the slider settles), so the window matches the bout.
+        .task(id: showsHeart ? minutes : -1) {
+            guard showsHeart else { return }
+            try? await Task.sleep(for: .milliseconds(350))
+            guard !Task.isCancelled else { return }
+            await readHeart()
+        }
+    }
+
+    // MARK: Heart rate
+
+    private var showsHeart: Bool { liveHeartRate && health.heartRateOn }
+
+    /// The bout ended about now and lasted `minutes`; two minutes either side catches a late or early watch sample.
+    private func readHeart() async {
+        let end = Date().addingTimeInterval(120)
+        let start = end.addingTimeInterval(-(minutes * 60 + 240))
+        let found = await health.heartRate(from: start, to: end)
+        withAnimation(reduceMotion ? nil : Theme.snappy) {
+            heart = found
+            heartRead = true
+        }
+    }
+
+    private var heartTile: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "heart.fill")
+                .font(.title3.weight(.semibold))
+                .frame(width: Theme.tap, height: Theme.tap)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Heart rate")
+                    .font(.footnote.weight(.bold))
+                    .textCase(.uppercase)
+                if let heart {
+                    HStack(alignment: .firstTextBaseline, spacing: 14) {
+                        heartNumber(heart.avg, "avg")
+                        heartNumber(heart.max, "max")
+                    }
+                } else {
+                    Text(heartRead ? "None from your watch in the last \(jsNumber(minutes)) min" : "Reading…")
+                        .font(.subheadline.weight(.semibold))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer(minLength: 0)
+            Button {
+                Task { await readHeart() }
+            } label: {
+                Image(systemName: "arrow.clockwise")
+                    .font(.body.weight(.semibold))
+                    .frame(width: Theme.tap, height: Theme.tap)
+                    .background(Theme.text.opacity(0.08), in: Circle())
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.press)
+            .accessibilityLabel("Read heart rate again")
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.tile, in: Theme.squircle)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Heart rate")
+        .accessibilityValue(heart.map { "\($0.avg) average, \($0.max) highest, beats per minute" } ?? "None found")
+    }
+
+    private func heartNumber(_ value: Int, _ word: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 4) {
+            Text("\(value)")
+                .font(Theme.number(32))
+                .monospacedDigit()
+                .contentTransition(.numericText(value: Double(value)))
+            Text("bpm \(word)").font(.subheadline.weight(.semibold))
+        }
+        .lineLimit(1)
     }
 
     /// Speed and pace are one number shown two ways: switching converts, so the slider stays put in meaning.
@@ -354,7 +441,9 @@ struct CardioForm: View {
             cadence: keep(.cadence) ? Int(cadence) : nil,
             kmPaceSeconds: rate && paceMode && metric ? Int(paceValue) : nil,
             classType: activity.isClass && !classType.isEmpty ? classType : nil,
-            level: activity == .pilates ? level : nil
+            level: activity == .pilates ? level : nil,
+            avgHeartRate: showsHeart ? heart?.avg : nil,
+            maxHeartRate: showsHeart ? heart?.max : nil
         )
     }
 

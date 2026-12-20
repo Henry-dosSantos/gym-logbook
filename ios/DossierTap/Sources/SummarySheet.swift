@@ -17,6 +17,7 @@ struct SummarySheet: View {
     /// The goals this workout reached, worked out once when the sheet opens (marking them celebrated would
     /// otherwise empty the list while it is on screen).
     @State private var reached: [ReachedGoal] = []
+    @State private var cooldown = false
     @ScaledMetric(relativeTo: .body) private var disc: CGFloat = 24
     @Environment(\.horizontalSizeClass) private var hSize
     @Environment(\.verticalSizeClass) private var vSize
@@ -70,8 +71,17 @@ struct SummarySheet: View {
             }
             .scrollBounceBehavior(.basedOnSize)
 
-            Button("Close") { dismiss() }
-                .buttonStyle(.primary)
+            VStack(spacing: 10) {
+                // Settings > Finished workout > Cooldown button.
+                if model.prefs.cooldownButton {
+                    Button("Cooldown", systemImage: "figure.cooldown") { cooldown = true }
+                        .buttonStyle(.glassCapsule)
+                        .opacity(phase >= 3 ? 1 : 0)
+                        .animation(motion(Theme.spring), value: phase)
+                }
+                Button("Close") { dismiss() }
+                    .buttonStyle(.primary)
+            }
         }
         .padding(.horizontal, screen.margin)
         .padding(.top, 8)
@@ -85,6 +95,9 @@ struct SummarySheet: View {
                 model.deleteExercise(ref.name)
                 reached.removeAll { $0.key == model.key(ref.name) }
             }, cancel: { remove = nil })
+        }
+        .cardCover(isPresented: $cooldown, tall: true) {
+            CooldownCard().environmentObject(model)
         }
         .task { await play() }
     }
