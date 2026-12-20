@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import SwiftUI
 import UIKit
 
 /// The spoken cue at the end of a rest. The switch and the phrase live in `UserDefaults` (`@AppStorage` in
@@ -8,6 +9,49 @@ enum RestSpeech {
     static let enabledKey = "speakWhenRestEnds"
     static let phraseKey = "restSpeechPhrase"
     static let defaultPhrase = "Time's up. Next set."
+    static let voiceKey = "restSpeechVoice"
+
+    /// The picked voice, or nil for the phone's own default. A voice that was deleted from the phone falls back to
+    /// the default too.
+    static var voice: AVSpeechSynthesisVoice? {
+        guard let id = UserDefaults.standard.string(forKey: voiceKey), !id.isEmpty else { return nil }
+        return AVSpeechSynthesisVoice(identifier: id)
+    }
+
+    /// The voices installed for the phone's language, best quality first. Novelty voices (Bells, Bubbles and the
+    /// like) and the robotic Eloquence ones are left out. More natural ones are downloaded in iPhone Settings.
+    static func voices() -> [AVSpeechSynthesisVoice] {
+        let language = Locale.current.language.languageCode?.identifier ?? "en"
+        let region = Locale.current.region?.identifier
+        return AVSpeechSynthesisVoice.speechVoices()
+            .filter { $0.language.hasPrefix(language) }
+            .filter { !$0.identifier.contains("speech.synthesis.voice") && !$0.identifier.contains("eloquence") }
+            .filter { !$0.voiceTraits.contains(.isNoveltyVoice) }
+            .sorted { a, b in
+                // The phone's own region first (US English before British for a US phone), then quality, then name.
+                let ar = region.map { a.language.hasSuffix($0) } ?? false
+                let br = region.map { b.language.hasSuffix($0) } ?? false
+                if ar != br { return ar }
+                if a.quality != b.quality { return a.quality.rawValue > b.quality.rawValue }
+                return a.name < b.name
+            }
+    }
+
+    /// "Ava", "Ava · Premium", "Daniel · UK": what the voice list shows.
+    static func label(_ voice: AVSpeechSynthesisVoice) -> String {
+        var parts = [voice.name]
+        switch voice.quality {
+        case .premium: parts.append("Premium")
+        case .enhanced: parts.append("Enhanced")
+        default: break
+        }
+        let region = Locale.current.region?.identifier
+        if let r = voice.language.split(separator: "-").last.map(String.init), r != region,
+           let name = Locale.current.localizedString(forRegionCode: r) {
+            parts.append(r == "GB" ? "UK" : r == "US" ? "US" : name)
+        }
+        return parts.joined(separator: " · ")
+    }
 
     /// On unless the user has turned it off.
     static var enabled: Bool {
@@ -80,7 +124,10 @@ final class RestSpeaker: NSObject, AVSpeechSynthesizerDelegate {
     private func speak() {
         stopSpeech()
         activate()
-        synth.speak(AVSpeechUtterance(string: RestSpeech.phrase))
+        let utterance = AVSpeechUtterance(string: RestSpeech.phrase)
+        // Set by identifier: iOS 26 ignores the user's Spoken Content pick when an app asks by language.
+        if let voice = RestSpeech.voice { utterance.voice = voice }
+        synth.speak(utterance)
     }
 
     // MARK: Session
@@ -116,5 +163,77 @@ final class RestSpeaker: NSObject, AVSpeechSynthesizerDelegate {
 
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
         Task { @MainActor in self.utteranceEnded() }
+    }
+}
+
+/// Settings → Rest timer → Voice. A row with the current voice; tap to open the list of the phone's voices as
+/// pills. Picking one says the phrase in it right away.
+struct RestVoicePicker: View {
+    /// Saves the phrase field first, so the sample says what is typed.
+    var commit: () -> Void = {}
+    @AppStorage(RestSpeech.voiceKey) private var voiceID = ""
+    @State private var open = false
+    @State private var voices: [AVSpeechSynthesisVoice] = []
+
+    private var current: String {
+        voices.first { $0.identifier == voiceID }.map(RestSpeech.label) ?? "iPhone default"
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Button {
+                Haptics.lightTap()
+                if voices.isEmpty { voices = RestSpeech.voices() }
+                withAnimation(Theme.snappy) { open.toggle() }
+            } label: {
+                HStack(spacing: 12) {
+                    Text("Voice").foregroundStyle(Theme.text)
+                    Spacer(minLength: 8)
+                    Text(open ? "Done" : current)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Theme.text)
+                        .contentTransition(.opacity)
+                }
+                .frame(minHeight: Theme.tap)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.press)
+            .accessibilityValue(current)
+            if open {
+                VStack(alignment: .leading, spacing: 10) {
+                    PillFlow(spacing: 8) {
+                        pill("iPhone default", id: "")
+                        ForEach(voices, id: \.identifier) { voice in
+                            pill(RestSpeech.label(voice), id: voice.identifier)
+                        }
+                    }
+                    Text("More natural voices: iPhone Settings > Accessibility > Spoken Content > Voices. Download one, then come back here.")
+                        .font(.footnote)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+        }
+        .onAppear { voices = RestSpeech.voices() }
+    }
+
+    private func pill(_ title: String, id: String) -> some View {
+        let on = voiceID == id
+        return Button {
+            Haptics.lightTap()
+            commit()
+            withAnimation(Theme.snappy) { voiceID = id }
+            RestSpeaker.shared.test()
+        } label: {
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .fixedSize()
+                .padding(.horizontal, 12)
+                .frame(minHeight: Theme.tap)
+                .foregroundStyle(on ? Theme.onText : Theme.text)
+                .background(on ? Theme.text : Theme.text.opacity(0.1), in: Capsule())
+        }
+        .buttonStyle(.press)
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
