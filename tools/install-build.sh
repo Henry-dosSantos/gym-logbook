@@ -114,14 +114,26 @@ xcrun devicectl device install app --device "$DEVICE" "$APP" \
 
 # 8. Read the data back and compare.
 step "Checking the data after the install"
-mkdir -p "$DEST-after/app"
+# Copy back only Documents (the log) and Library/Preferences (settings). The whole container also holds
+# iOS screenshot caches that devicectl can't read, which made this step fail after a good install (build 20).
+mkdir -p "$DEST-after/app/Documents" "$DEST-after/app/Library/Preferences"
 xcrun devicectl device copy from --device "$DEVICE" --domain-type appDataContainer \
-  --domain-identifier "$BUNDLE" --source / --destination "$DEST-after/app"
+  --domain-identifier "$BUNDLE" --source Documents --destination "$DEST-after/app/Documents" \
+  || fail "could not read the log back after the install. Don't log anything; the copy from before is in $DEST"
 cmp -s "$DEST/app/$LOG_REL" "$DEST-after/app/$LOG_REL" \
   || fail "the log changed during the install. Don't log anything; the copy from before is in $DEST"
+SETTINGS="settings not checked (could not read them back; the copy from before is in $DEST)"
+if xcrun devicectl device copy from --device "$DEVICE" --domain-type appDataContainer \
+  --domain-identifier "$BUNDLE" --source Library/Preferences --destination "$DEST-after/app/Library/Preferences"; then
+  if diff -rq "$DEST/app/Library/Preferences" "$DEST-after/app/Library/Preferences" >/dev/null 2>&1; then
+    SETTINGS="settings identical"
+  else
+    SETTINGS="settings file differs (normal if the new build added a setting); the copy from before is in $DEST"
+  fi
+fi
 
 trap - ERR
-printf '\nDONE: build %s installed, workout log identical (%s lines).\nBackup: %s\n' "$GOT_BUILD" "$LINES" "$DEST"
+printf '\nDONE: build %s installed, workout log identical (%s lines), %s.\nBackup: %s\n' "$GOT_BUILD" "$LINES" "$SETTINGS" "$DEST"
 if [ -d "${WATCH_APP:-}" ]; then
   echo "Apple Watch: the watch app installs from the phone. If it doesn't appear, open the Watch app on the iPhone > Dossier > Install."
 fi
