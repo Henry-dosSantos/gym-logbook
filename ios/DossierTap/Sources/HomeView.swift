@@ -15,6 +15,8 @@ struct HomeView: View {
     @State private var sessionName = ""
     @State private var planTarget: PlanTarget?
     @State private var showCardio = false
+    /// A class workout being logged from Home ("Solid Core", "Pilates"): its type, time and level card.
+    @State private var showClass: String?
     /// The Today control whose choices are popped out (the workout name, the place or the effort). One at a time.
     @State private var openControl: HomeControl?
     @State private var remembered = PreparationMemory()
@@ -79,6 +81,13 @@ struct HomeView: View {
             CardioCard {
                 model.logCardio($0)
                 showCardio = false
+            }
+            .environmentObject(model)
+        }
+        .cardCover(isPresented: Binding(get: { showClass != nil }, set: { if !$0 { showClass = nil } }), tall: true) {
+            CardioForm(name: showClass ?? CardioActivity.pilates.title, standalone: true) {
+                model.logCardio($0)
+                showClass = nil
             }
             .environmentObject(model)
         }
@@ -225,6 +234,13 @@ struct HomeView: View {
         var options = model.choices.filter { !isRestDay($0.name) }
         if !options.contains(where: { isCardioDay($0.name) }) {
             options.append(DayChoice(key: "cardio", name: "Cardio", last: nil, exerciseCount: 0))
+        }
+        // Studio classes are workouts of their own: always one tap away, unless hidden from the list.
+        for activity in [CardioActivity.solidCore, .pilates] where !options.contains(where: { classActivity($0.name) == activity }) {
+            let key = normalizeDay(activity.title).key ?? activity.rawValue
+            if !model.prefs.hiddenDays.contains(key) {
+                options.append(DayChoice(key: key, name: activity.title, last: nil, exerciseCount: 0))
+            }
         }
         return options
     }
@@ -634,7 +650,8 @@ struct HomeView: View {
             .accessibilityHint(editable ? "Edit plan" : "")
             .padding(.bottom, 12)
             if exercises.isEmpty && !plan.isRest {
-                Text(isCardioDay(plan.dayName) ? "Choose the activity and duration when you train." : "Add exercises in Edit plan.")
+                Text(isClassDay(plan.dayName) ? "Choose the class and its length when you go."
+                     : isCardioDay(plan.dayName) ? "Choose the activity and duration when you train." : "Add exercises in Edit plan.")
                     .font(.subheadline).padding(.bottom, 10)
             }
             ForEach(Array(exercises.enumerated()), id: \.offset) { _, exercise in
@@ -708,7 +725,9 @@ struct HomeView: View {
             openControl = nil
             guard let choice else { naming = true; return }
             trainAnyway = false
-            if isCardioDay(choice.name), model.plan(for: choice).isEmpty {
+            if let activity = classActivity(choice.name), model.plan(for: choice).isEmpty {
+                showClass = activity.title
+            } else if isCardioDay(choice.name), model.plan(for: choice).isEmpty {
                 showCardio = true
             } else {
                 withAnimation(Theme.spring) { model.start(choice.name) }

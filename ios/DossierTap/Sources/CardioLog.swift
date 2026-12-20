@@ -32,6 +32,11 @@ struct CardioForm: View {
     @State private var touched: Set<Field>
     @State private var typing: Field?
     @State private var sliding = false
+    /// A class's type ("Signature50: Full Body") and, for Pilates, its level. Both start on the last ones logged.
+    @State private var classType: String
+    @State private var level: String
+    @AppStorage private var lastClassType: String
+    @AppStorage private var lastLevel: String
 
     enum Field: String, Identifiable, CaseIterable {
         case minutes, incline, speed, distance, pace, resistance, cadence
@@ -54,6 +59,19 @@ struct CardioForm: View {
         if spec.activity == .cycling, spec.place == .indoor { start.formUnion([.resistance, .cadence]) }
         if spec.activity == .stairClimber || spec.activity == .elliptical { start.insert(.resistance) }
         _touched = State(initialValue: start)
+        let typeKey = "class.\(spec.activity.rawValue).type"
+        let levelKey = "class.\(spec.activity.rawValue).level"
+        _lastClassType = AppStorage(wrappedValue: "", typeKey)
+        _lastLevel = AppStorage(wrappedValue: "", levelKey)
+        // The last class of this kind, else the one most people take.
+        let classes = studioClasses(spec.activity)
+        let saved = UserDefaults.standard.string(forKey: typeKey) ?? ""
+        let picked = classes.first { $0.name == saved }
+            ?? classes.first { $0.name.hasPrefix("Signature50") } ?? classes.first
+        _classType = State(initialValue: picked?.name ?? "")
+        if let picked, spec.activity.isClass { _minutes = State(initialValue: picked.minutes) }
+        let savedLevel = UserDefaults.standard.string(forKey: levelKey) ?? ""
+        _level = State(initialValue: pilatesLevels.contains(savedLevel) ? savedLevel : pilatesLevels[0])
     }
 
     private var metric: Bool { model.speedUnit == "km/h" }
@@ -77,14 +95,24 @@ struct CardioForm: View {
             }
             if standalone {
                 ScrollView {
-                    VStack(spacing: Theme.group) { ForEach(shown) { field in tile(field) } }
+                    VStack(spacing: Theme.group) {
+                        if activity.isClass { classPickers }
+                        ForEach(shown) { field in tile(field) }
+                    }
                 }
                 .scrollBounceBehavior(.basedOnSize)
                 .scrollDisabled(sliding)
             } else {
+                if activity.isClass { classPickers }
                 ForEach(shown) { field in tile(field) }
             }
-            Button(logged ? "Log another" : "Log") { onLog(entry) }
+            Button(logged ? "Log another" : "Log") {
+                if activity.isClass {
+                    lastClassType = classType
+                    if activity == .pilates { lastLevel = level }
+                }
+                onLog(entry)
+            }
                 .buttonStyle(.primary)
                 .disabled(minutes < 1)
             if standalone {
@@ -113,6 +141,54 @@ struct CardioForm: View {
         rateMode = mode
     }
 
+    // MARK: Classes
+
+    /// The class's type as a grid of tiles (format above its focus), then the level for Pilates.
+    @ViewBuilder private var classPickers: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Class").font(.footnote.weight(.bold)).textCase(.uppercase).foregroundStyle(Theme.mid)
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
+                ForEach(studioClasses(activity), id: \.name) { item in classTile(item) }
+            }
+        }
+        if activity == .pilates {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Level").font(.footnote.weight(.bold)).textCase(.uppercase).foregroundStyle(Theme.mid)
+                ChoiceBar(options: pilatesLevels.map { ($0 == pilatesLevels[0] ? "All" : $0, $0) }, selection: $level)
+                    .accessibilityLabel("Level")
+            }
+        }
+    }
+
+    private func classTile(_ item: StudioClass) -> some View {
+        let on = item.name == classType
+        let parts = item.name.components(separatedBy: ": ")
+        return Button {
+            withAnimation(reduceMotion ? nil : Theme.snappy) {
+                classType = item.name
+                minutes = item.minutes
+            }
+        } label: {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(parts[0]).font(.subheadline.weight(.bold)).fontDesign(.rounded)
+                if parts.count > 1 {
+                    Text(parts[1]).font(.caption.weight(.medium)).opacity(0.78)
+                }
+            }
+            .lineLimit(2)
+            .minimumScaleFactor(0.85)
+            .multilineTextAlignment(.leading)
+            .foregroundStyle(on ? Theme.onText : Theme.text)
+            .padding(.horizontal, 12)
+            .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+            .background(on ? Theme.accent : Theme.tile, in: Theme.squircleSmall)
+            .contentShape(Theme.squircleSmall)
+        }
+        .buttonStyle(.fluid)
+        .accessibilityLabel(item.name)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
     private var shown: [Field] {
         switch activity {
         case .walk, .jog:
@@ -125,6 +201,8 @@ struct CardioForm: View {
             return [.resistance, .minutes]
         case .other:
             return [.distance, .minutes]
+        case .solidCore, .pilates:
+            return [.minutes]
         }
     }
 
@@ -186,6 +264,7 @@ struct CardioForm: View {
         case .cycling: return place == .outdoor && field != .minutes
         case .stairClimber, .elliptical: return false
         case .other: return field == .distance
+        case .solidCore, .pilates: return false
         }
     }
 
@@ -273,7 +352,9 @@ struct CardioForm: View {
             paceSeconds: keep(.pace) ? Int(rowPace) : nil,
             resistance: keep(.resistance) ? Int(resistance) : nil,
             cadence: keep(.cadence) ? Int(cadence) : nil,
-            kmPaceSeconds: rate && paceMode && metric ? Int(paceValue) : nil
+            kmPaceSeconds: rate && paceMode && metric ? Int(paceValue) : nil,
+            classType: activity.isClass && !classType.isEmpty ? classType : nil,
+            level: activity == .pilates ? level : nil
         )
     }
 
@@ -407,7 +488,10 @@ struct CardioCard: View {
         var seen = Set<String>()
         var out: [String] = []
         for day in model.history.reversed().prefix(120) {
-            for bout in model.cardio(on: day.entry) where seen.insert(bout.name).inserted { out.append(bout.name) }
+            // Classes are logged from their own workout name, not from this list.
+            for bout in model.cardio(on: day.entry) where !bout.activity.isClass && seen.insert(bout.name).inserted {
+                out.append(bout.name)
+            }
         }
         return out + cardioCatalogue.filter { !seen.contains($0) }
     }
