@@ -109,6 +109,7 @@ struct WorkoutView: View {
                             .font(.headline)
                             .foregroundStyle(Theme.text)
                             .lineLimit(1)
+                            .minimumScaleFactor(0.8)
                     }
                     .accessibilityLabel("Workout options")
                     .accessibilityHint("Opens the list of changes for this workout")
@@ -285,7 +286,7 @@ struct WorkoutView: View {
                             HStack(alignment: .firstTextBaseline, spacing: Theme.group) {
                                 Text(item.name)
                                     .font(.body.weight(.semibold))
-                                    .lineLimit(1)
+                                    .lineLimit(2)
                                 Spacer(minLength: 8)
                                 if let set = item.set, let weight = Format.weight(model.scale(for: item.name).set(set), units: model.unit(item.name)) {
                                     Text(weight)
@@ -636,6 +637,7 @@ struct WorkoutView: View {
                     .font(.headline)
                     .foregroundStyle(Theme.text)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.8)
             }
             .buttonStyle(.press)
             .accessibilityLabel("Workout options")
@@ -1636,7 +1638,7 @@ struct FailureButton: View {
 
     var body: some View {
         Button(action: action) {
-            Label("Failure", systemImage: selected ? "checkmark" : "flame")
+            PillLabel(title: "Failure", selected: selected)
                 .foregroundStyle(selected ? Theme.onText : Theme.text)
         }
         .buttonStyle(MaxCapsuleStyle(selected: selected))
@@ -1652,7 +1654,7 @@ struct WarmupButton: View {
 
     var body: some View {
         Button(action: action) {
-            Label("Warm-up", systemImage: selected ? "checkmark" : "thermometer.medium")
+            PillLabel(title: "Warm-up", selected: selected)
                 .foregroundStyle(selected ? Theme.onText : Theme.text)
         }
         .buttonStyle(MaxCapsuleStyle(selected: selected))
@@ -1669,12 +1671,27 @@ struct MaxButton: View {
 
     var body: some View {
         Button(action: action) {
-            Label("Max", systemImage: selected ? "checkmark" : "arrow.up.to.line")
+            PillLabel(title: "Max", selected: selected)
                 .foregroundStyle(selected ? Theme.onText : Theme.text)
         }
         .buttonStyle(MaxCapsuleStyle(selected: selected))
         .accessibilityHint("Logs the whole stack")
         .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+/// A pill's words, with a checkmark only when it is on. No icon otherwise, so Max, Failure, Warm-up and Delete
+/// fit one row whole on every phone (Henry, 2026-12-20: never cut a label off with "...").
+private struct PillLabel: View {
+    let title: String
+    let selected: Bool
+
+    var body: some View {
+        if selected {
+            Label(title, systemImage: "checkmark")
+        } else {
+            Text(title)
+        }
     }
 }
 
@@ -1687,7 +1704,8 @@ private struct MaxCapsuleStyle: ButtonStyle {
             .font(.subheadline.weight(.semibold))
             .fontDesign(.rounded)
             .lineLimit(1)
-            .padding(.horizontal, 16)
+            .minimumScaleFactor(0.85)
+            .padding(.horizontal, 14)
             .frame(minHeight: Theme.tap)
             .contentShape(Capsule())
             .glassEffect(.choice(selected: selected), in: Capsule())

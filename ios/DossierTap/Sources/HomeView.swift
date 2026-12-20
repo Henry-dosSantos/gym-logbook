@@ -411,7 +411,7 @@ struct HomeView: View {
             VStack(alignment: .leading, spacing: 0) {
                 if let merging {
                     HStack {
-                        Text("Merge \(merging.name) into\u{2026}").font(.subheadline.weight(.semibold)).lineLimit(1)
+                        Text("Merge \(merging.name) into\u{2026}").font(.subheadline.weight(.semibold)).lineLimit(2)
                         Spacer(minLength: 8)
                         Button("Cancel") { withAnimation(Theme.snappy) { self.merging = nil } }
                             .font(.subheadline.weight(.semibold))
@@ -608,7 +608,7 @@ struct HomeView: View {
             action()
         } label: {
             HStack(spacing: 12) {
-                Text(title).font(.body.weight(.semibold)).lineLimit(1)
+                Text(title).font(.body.weight(.semibold)).lineLimit(2)
                 Spacer(minLength: 8)
                 if let symbol { Image(systemName: symbol).font(.body.weight(.semibold)) }
             }
@@ -1189,6 +1189,7 @@ struct HomeView: View {
             .font((roomy ? Font.body : Font.subheadline).weight(.medium).monospacedDigit())
             .foregroundStyle(dim ? Theme.mid : Theme.text)
             .lineLimit(1)
+            .minimumScaleFactor(0.8)
             .padding(.horizontal, roomy ? 14 : 12).padding(.vertical, roomy ? 8 : 5)
             .background(Theme.text.opacity(0.1), in: Capsule())
     }
@@ -1553,7 +1554,7 @@ private struct PopOutControl<Value: Hashable>: View {
         let selected = option.value == selection
         return Button { choose(option.value) } label: {
             HStack(spacing: 8) {
-                Text(option.title).font(.subheadline.weight(.semibold)).lineLimit(1)
+                Text(option.title).font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
                 Group {
                     if let optionFace { optionFace(option.value) }
                     else { Image(systemName: option.symbol) }

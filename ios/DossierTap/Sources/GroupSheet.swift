@@ -77,7 +77,7 @@ struct GroupSheet: View {
             Spacer()
             VStack(spacing: 2) {
                 Text("Combine into…").font(.subheadline.weight(.semibold))
-                Text(name).font(.headline).lineLimit(1)
+                Text(name).font(.headline).lineLimit(2)
             }
             Spacer()
             Color.clear.frame(width: 70, height: 1)
@@ -146,7 +146,7 @@ struct GroupSheet: View {
                     } label: {
                         HStack(spacing: 12) {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(ex.name).font(.body.weight(.semibold)).lineLimit(1)
+                                Text(ex.name).font(.body.weight(.semibold)).lineLimit(2)
                                 Text(ex.sessions == 1 ? "1 session" : "\(ex.sessions) sessions")
                                     .font(.subheadline.weight(.semibold))
                             }

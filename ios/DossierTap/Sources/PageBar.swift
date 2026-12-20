@@ -143,6 +143,7 @@ extension View {
                         .font(.headline)
                         .foregroundStyle(Theme.text)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                         .padding(.horizontal, 16)
                         .frame(minHeight: 44)
                         .glassEffect(.regular, in: Capsule())

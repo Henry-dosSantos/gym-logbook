@@ -277,7 +277,7 @@ struct ProgressScreen: View {
             HStack {
                 Text(filterSummary)
                     .font(.subheadline.weight(.semibold))
-                    .lineLimit(1)
+                    .lineLimit(2)
                 Spacer()
                 Button("Clear filters") { withAnimation(motion) { filters = [] } }
                     .font(.subheadline.bold()).frame(minHeight: Theme.tap)
@@ -403,7 +403,7 @@ struct ProgressScreen: View {
     private var dragChip: some View {
         if let hold, hold.dragging {
             Text(hold.item.name)
-                .font(.subheadline.bold()).lineLimit(1)
+                .font(.subheadline.bold()).lineLimit(1).minimumScaleFactor(0.8)
                 .foregroundStyle(Theme.onText)
                 .padding(.horizontal, 16)
                 .frame(height: Theme.tap)
@@ -1057,7 +1057,7 @@ struct ExerciseDetail: View {
         return Button { togglePlace(place) } label: {
             HStack(spacing: 8) {
                 Image(systemName: "checkmark").frame(width: 20).opacity(on ? 1 : 0)
-                Text(place.title).lineLimit(1)
+                Text(place.title).lineLimit(1).minimumScaleFactor(0.8)
                 Image(systemName: place.symbol).frame(width: 24)
             }
             .font(.subheadline.weight(.semibold))
