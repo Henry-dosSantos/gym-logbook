@@ -129,13 +129,7 @@ struct SettingsScreen: View {
             .returnToTop(on: .settings)
             .pageTitle(name)
         } label: {
-            HStack(spacing: 10) {
-                Label(name, systemImage: icon).font(.body.weight(.medium))
-                Spacer(minLength: 0)
-                if let value { Text(value).font(.subheadline).foregroundStyle(Theme.mid) }
-            }
-            .frame(minHeight: Theme.tap)
-            .contentShape(Rectangle())
+            SettingsListRow(title: name, systemImage: icon, value: value)
         }
         .buttonStyle(.press)
     }
@@ -146,28 +140,12 @@ struct SettingsScreen: View {
                 // Not lazy: the cards differ a lot in height, and a lazy stack re-measuring them as they come back at
                 // the top made the page jump down after a bounce.
                 VStack(alignment: .leading, spacing: Theme.section) {
-                    if isTab {
+                    // Typing in the search lists the matching cards themselves; otherwise the quick controls and the
+                    // short grouped list.
+                    if isTab, !search.trimmingCharacters(in: .whitespaces).isEmpty {
                         settingsIndex
                     } else {
-                        tutorialRow
-                        beginnerCard
-                        progressionCard
-                        repRangesCard
-                        advancedCard
-                        unitsCard
-                        orderCard
-                        appearanceCard
-                        sportCard
-                        splitCard
-                        scheduleCard
-                        liveCard
-                        watchCard
-                        restCard
-                        warmupCard
-                        logExportCard
-                        backupCard
-                        healthCard
-                        feedbackCard
+                        settingsHome
                     }
                 }
                 .frame(maxWidth: columnWidth)
@@ -229,6 +207,199 @@ struct SettingsScreen: View {
             }
         }
         .presentationSizing(.form)
+    }
+}
+
+// MARK: - Home: quick controls, then the grouped list
+
+extension SettingsScreen {
+    /// The Settings page itself: what gets changed often sits on top and changes in place; everything else is one
+    /// row per subject, showing its current value, opening its own page.
+    @ViewBuilder fileprivate var settingsHome: some View {
+        quickSection
+        SettingsGroup(title: "Training") {
+            destination("Schedule", "calendar", scheduleValue) { splitCard; scheduleCard; sportCard }
+            rowDivider()
+            destination("Progression", "chart.line.uptrend.xyaxis", progressionValue) { progressionCard; advancedCard }
+            rowDivider()
+            destination("Rep ranges", "arrow.up.and.down.text.horizontal", scrollBar: true) { RepRangeList() }
+            rowDivider()
+            destination("Rest timer", "timer", restValue) { restCard; warmupCard }
+            rowDivider()
+            destination("Units", "ruler", "\(model.prefs.units) · \(model.speedUnit)") { unitsCard }
+        }
+        SettingsGroup(title: "Look and devices") {
+            destination("Workout colors", "paintpalette", colorsValue) { colorsCard }
+            rowDivider()
+            destination("Finished workout", "checkmark.square",
+                        model.prefs.finishedLayout == FinishedLayout.rows ? "Set by set" : "In a line") { finishedCard }
+            rowDivider()
+            destination("Live Activity", "platter.filled.top.iphone", liveValue) { liveCard }
+            rowDivider()
+            destination("Apple Watch", "applewatch",
+                        model.prefs.watchLayout == WatchLayout.both ? "Both at once" : "One at a time") { watchCard }
+            rowDivider()
+            destination("Apple Health", "heart", healthOn ? "On" : "Off") { healthCard }
+        }
+        SettingsGroup(title: "Data and help") {
+            destination("Your log", "doc.text", "Import, export") { logExportCard }
+            rowDivider()
+            destination("Backups", "icloud", cloud.status == .on ? "iCloud" : "Daily") { backupCard }
+            rowDivider()
+            destination("Help and tips", "questionmark.circle") { tutorialRow; beginnerCard }
+            rowDivider()
+            destination("Feedback", "bubble.left") { feedbackCard }
+        }
+    }
+
+    private var scheduleValue: String {
+        model.schedule.mode == .weekly ? "Weekly" : "Rotation"
+    }
+
+    private var progressionValue: String {
+        let rule = globalRule(model.settings, units: model.prefs.logUnit)
+        return "\(jsNumber(rule.target)) reps, +\(jsNumber(model.scale.shown(rule.increment))) \(model.prefs.units)"
+    }
+
+    private var restValue: String {
+        model.prefs.restTimer ? RestFormat.clock(model.prefs.restSeconds) : "Off"
+    }
+
+    private var colorsValue: String {
+        model.prefs.weekColors ? DayPalette.named(model.prefs.colorPalette).name : "Plain"
+    }
+
+    private var liveValue: String {
+        model.prefs.lockScreen == .off && model.prefs.island == .off ? "Off" : "On"
+    }
+
+    /// Rest length, units, look and exercise order as four small tiles, then the switches used most.
+    private var quickSection: some View {
+        let seconds = model.prefs.restSeconds
+        let choices = Self.restChoices
+        let index = choices.firstIndex(of: seconds) ?? choices.firstIndex(where: { $0 >= seconds }) ?? choices.count - 1
+        return VStack(alignment: .leading, spacing: 10) {
+            Grid(horizontalSpacing: 10, verticalSpacing: 10) {
+                GridRow {
+                    QuickTile(title: "Rest between sets") {
+                        HStack(spacing: 6) {
+                            Button { model.setRestSeconds(choices[max(0, index - 1)]) } label: { Image(systemName: "minus") }
+                                .buttonStyle(QuickStepStyle())
+                                .disabled(index == 0)
+                                .accessibilityLabel("Shorter rest")
+                            Text(RestFormat.clock(seconds))
+                                .font(.title3.bold())
+                                .fontDesign(.rounded)
+                                .monospacedDigit()
+                                .contentTransition(.numericText())
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.7)
+                                .frame(maxWidth: .infinity)
+                            Button { model.setRestSeconds(choices[min(choices.count - 1, index + 1)]) } label: { Image(systemName: "plus") }
+                                .buttonStyle(QuickStepStyle())
+                                .disabled(index == choices.count - 1)
+                                .accessibilityLabel("Longer rest")
+                        }
+                        .animation(Theme.quick, value: seconds)
+                        .opacity(model.prefs.restTimer ? 1 : 0.45)
+                    }
+                    QuickTile(title: "Units") {
+                        ChoiceBar(options: [("lb", "lb"), ("kg", "kg")],
+                                  selection: Binding(get: { model.prefs.units }, set: { model.setUnits($0) }))
+                    }
+                }
+                GridRow {
+                    QuickTile(title: "Look") {
+                        ChoiceBar(options: [("Dark", "dark"), ("Light", "light"), ("Auto", "system")],
+                                  selection: Binding(get: { model.prefs.appearance },
+                                                     set: { value in AppearanceFade.run { model.setAppearance(value) } }))
+                    }
+                    QuickTile(title: "Exercise order") {
+                        ChoiceBar(options: [("Auto", "auto"), ("Mine", "manual")],
+                                  selection: Binding(get: { model.prefs.automaticOrder ? "auto" : "manual" },
+                                                     set: { model.setAutomaticOrder($0 == "auto") }))
+                    }
+                }
+            }
+            VStack(spacing: 0) {
+                Toggle("Rest timer", isOn: Binding(
+                    get: { model.prefs.restTimer },
+                    set: { on in
+                        if on { RestNotifications.requestPermission() }
+                        withAnimation(Theme.spring) { model.setRestTimer(on) }
+                    }))
+                    .toggleStyle(.dossier)
+                Divider()
+                Toggle("Speak when rest ends", isOn: Binding(
+                    get: { speakWhenRestEnds },
+                    set: { on in
+                        speakWhenRestEnds = on
+                        if on, model.restEnds != nil { RestSpeaker.shared.beginRest() } else if !on { RestSpeaker.shared.cancel() }
+                    }))
+                    .toggleStyle(.dossier)
+                Divider()
+                Toggle("RPE", isOn: Binding(get: { model.prefs.showRPE },
+                                            set: { on in withAnimation(Theme.snappy) { model.setShowRPE(on) } }))
+                    .toggleStyle(.dossier)
+                Divider()
+                Toggle("1RM", isOn: Binding(get: { model.prefs.showOneRM },
+                                            set: { on in withAnimation(Theme.snappy) { model.setShowOneRM(on) } }))
+                    .toggleStyle(.dossier)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 4)
+            .background(Theme.tile, in: Theme.squircle)
+        }
+    }
+}
+
+/// The line between two list rows, starting under the row's name rather than its icon.
+private func rowDivider() -> some View { Divider().padding(.leading, 44) }
+
+/// A titled group of list rows on one tile, the rows split by thin lines.
+private struct SettingsGroup<Content: View>: View {
+    let title: String
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title)
+                .font(.headline)
+                .padding(.horizontal, 4)
+            VStack(spacing: 0) { content }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 4)
+                .background(Theme.tile, in: Theme.squircle)
+        }
+    }
+}
+
+/// One of the four small tiles at the top of Settings: a short label over a control that changes in place.
+private struct QuickTile<Content: View>: View {
+    let title: String
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(title)
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(Theme.mid)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+            content
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.tile, in: Theme.squircle)
+    }
+}
+
+/// The quick rest tile's − and +: the app's bordered glass squircle, sized to fit half the width.
+private struct QuickStepStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        GlassSquircleStyle(height: 40, radius: 12).makeBody(configuration: configuration)
+            .font(.body.weight(.semibold))
+            .frame(width: 40)
     }
 }
 
@@ -365,6 +536,11 @@ extension SettingsScreen {
                       selection: Binding(get: { model.prefs.appearance },
                                          set: { value in AppearanceFade.run { model.setAppearance(value) } }))
         }
+        colorsCard
+        finishedCard
+    }
+
+    fileprivate var colorsCard: some View {
         SettingsCard(title: "Workout colors",
                      explain: "Color gives each workout its own color, in the week strip on Today and on the History calendar's dots.") {
             ChoiceBar(options: [("Plain", "plain"), ("Color", "color")],
@@ -379,6 +555,9 @@ extension SettingsScreen {
                 WorkoutColorPicker()
             }
         }
+    }
+
+    fileprivate var finishedCard: some View {
         SettingsCard(title: "Finished workout",
                      explain: model.prefs.finishedLayout == FinishedLayout.rows
                         ? "Today lists every set on its own line. A long workout ends in a \"+ more\" row so the week still fits."
