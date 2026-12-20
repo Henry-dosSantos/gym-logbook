@@ -3,7 +3,7 @@ import SwiftUI
 
 /// One card over the workout. A single cover, so SwiftUI is never asked to present several at once.
 private enum WorkoutCover: Identifiable {
-    case settings, options, picker, rest, note, rename, session, finish, calculator
+    case settings, options, picker, rest, note, rename, session, calculator
     case edit(SetEdit)
     case wheel(WheelTarget)
     case deleteExercise(ExerciseRef)
@@ -18,7 +18,6 @@ private enum WorkoutCover: Identifiable {
         case .note: return "note"
         case .rename: return "rename"
         case .session: return "session"
-        case .finish: return "finish"
         case .calculator: return "calculator"
         case .edit(let edit): return "edit-\(edit.id)"
         case .wheel(let target): return "wheel-\(target.id)"
@@ -146,7 +145,7 @@ struct WorkoutView: View {
             ToolbarSpacer(.fixed, placement: .topBarTrailing)
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
-                    if finishNeedsConfirm { cover = .finish } else { finish() }
+                    finish()
                 } label: {
                     Label("Finish", systemImage: "flag.checkered")
                         .labelStyle(.titleAndIcon)
@@ -510,29 +509,12 @@ struct WorkoutView: View {
                 sessionName = ""
                 cover = nil
             }, cancel: { sessionName = ""; cover = nil })
-        case .finish:
-            ConfirmCard(title: "Finish this workout?", message: finishMessage, confirmTitle: "Finish workout",
-                        confirm: { cover = nil; finish() },
-                        cancel: { cover = nil })
         }
     }
 
+    /// No "are you sure": finishing is never final, Continue workout on Today goes straight back in.
     private func finish() {
         if model.finish() { onFinish() }
-    }
-
-    /// Asked only when it looks like a slip: nothing logged today, or the exercise on screen is part-way through.
-    private var finishNeedsConfirm: Bool {
-        let hasCardio = model.currentEntry.map { !model.cardio(on: $0).isEmpty } ?? false
-        return (model.today.setCount == 0 && !hasCardio) || (1..<max(model.target, 1)).contains(model.currentSets.count)
-    }
-
-    private var finishMessage: String {
-        if model.today.setCount == 0 { return model.visibleLifts.isEmpty ? "Nothing is logged yet." : "Only warm-ups are logged." }
-        let name = model.current ?? "This exercise"
-        let n = model.currentSets.count
-        if n == 0 { return "\(name) has no sets yet. You can still finish." }
-        return "\(name) has \(n == 1 ? "1 set" : "\(n) sets") logged."
     }
 
     /// The first logged set of the day asks for the rest notification, not the moment the workout opens.
@@ -566,7 +548,7 @@ struct WorkoutView: View {
                 .glassEffect(.regular.interactive(), in: Circle())
                 .accessibilityLabel(model.note == nil ? "Add note" : "Edit note")
                 Button {
-                    if finishNeedsConfirm { cover = .finish } else { finish() }
+                    finish()
                 } label: {
                     Image(systemName: "flag.checkered")
                         .font(.body.weight(.bold))
