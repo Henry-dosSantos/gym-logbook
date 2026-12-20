@@ -309,9 +309,8 @@ struct OneRMCalculator: View {
         let rows: [(String, String, Bool)] = [
             ("1 rep", "Actual 1RM, no formula", r == 1),
             ("2\u{2013}5", "Brzycki", (2...5).contains(r)),
-            ("6\u{2013}10", "Epley or Wathan", (6...10).contains(r)),
-            ("11\u{2013}15", "Mayhew or O'Conner", (11...15).contains(r)),
-            ("16+", "Mayhew or Lombardi", r >= 16),
+            ("6\u{2013}10", "Epley", (6...10).contains(r)),
+            ("11+", "Mayhew", r >= 11),
         ]
         return VStack(alignment: .leading, spacing: 4) {
             ForEach(rows, id: \.0) { row in
@@ -322,7 +321,7 @@ struct OneRMCalculator: View {
                 .font(.footnote.weight(row.2 ? .bold : .regular))
                 .accessibilityElement(children: .combine)
             }
-            Text("Auto picks Brzycki, Epley or Mayhew from the reps. Past about 10 reps every estimate is rough.")
+            Text("Auto uses the formula on the line for your reps. Past about 10 reps every estimate is rough.")
                 .font(.footnote)
                 .padding(.top, 4)
         }
