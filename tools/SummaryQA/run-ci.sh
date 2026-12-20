@@ -46,6 +46,9 @@ dev() { # device-type-name -> booted udid
   xcrun simctl bootstatus "$udid" -b >/dev/null 2>&1 || true
   xcrun simctl install "$udid" "$app"
   xcrun simctl status_bar "$udid" override --time 9:41 || true
+  # A headless simulator never draws the app's first frame; the Simulator app gives it a display.
+  open -a Simulator --args -CurrentDeviceUDID "$udid" || true
+  sleep 8
   echo "$udid"
 }
 shoot() { # udid label log-text appearance
@@ -57,7 +60,7 @@ shoot() { # udid label log-text appearance
   rm -f "$data/Library/Application Support/Dossier/order.json"
   printf '%s' "$3" > "$data/Documents/Dossier log.txt"
   echo '{"onboarded":true,"setupDone":true,"tutorialSeen":true,"beginnerTipsSeen":true}' > "$data/Library/Application Support/Dossier/prefs.json"
-  xcrun simctl launch "$udid" "$bundle" -qaSummary
+  xcrun simctl launch "$udid" "$bundle" ${5:--qaSummary}
   for t in 4 10; do
     sleep "$t"
     xcrun simctl spawn "$udid" launchctl list | grep -i dossier || echo "QA app not running"
@@ -71,6 +74,7 @@ big=$(xcrun simctl list devicetypes | grep -E '^iPhone 1[0-9] Pro \(' | sort -V 
 small=$(xcrun simctl list devicetypes | grep -E '^iPhone (13 mini|SE \(3rd generation\)|1[0-9]e) \(' | sort -V | tail -1 | sed -E 's/.*\((com[^)]*)\)$/\1/')
 echo "big $big small $small"
 u=$(dev "$big" | tail -1)
+shoot "$u" big-home-dark "$medium" dark -none
 shoot "$u" big-medium-dark "$medium" dark
 shoot "$u" big-long-dark "$long" dark
 shoot "$u" big-long-light "$long" light
