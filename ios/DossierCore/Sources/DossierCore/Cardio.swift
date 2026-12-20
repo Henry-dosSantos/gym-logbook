@@ -144,6 +144,27 @@ public struct CardioEntry: Codable, Equatable, Sendable {
     }
 
     private static let mark = "{cardio}"
+
+    /// `text` (a whole log) with the heart rate taken off every cardio line, for copies that leave the device's own
+    /// storage. Heart rate comes from Apple Health, and App Review Guideline 5.1.3(ii) says health data read from
+    /// HealthKit may not be stored in iCloud. Every other line, and every cardio line without a heart rate, is left
+    /// exactly as it was.
+    public static func withoutHeartRate(_ text: String) -> String {
+        guard text.contains("HeartRate") else { return text }
+        var changed = false
+        let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map { sub -> String in
+            let line = String(sub)
+            guard line.contains("HeartRate"), var entry = read(line),
+                  entry.avgHeartRate != nil || entry.maxHeartRate != nil else { return line }
+            entry.avgHeartRate = nil
+            entry.maxHeartRate = nil
+            changed = true
+            let indent = line.prefix { $0 == " " || $0 == "\t" }
+            let trailing = line.hasSuffix("\r") ? "\r" : ""
+            return indent + entry.logText + trailing
+        }
+        return changed ? lines.joined(separator: "\n") : text
+    }
 }
 
 /// "Indoor Walk", "Outdoor Other cardio". A class is just its name ("Pilates").

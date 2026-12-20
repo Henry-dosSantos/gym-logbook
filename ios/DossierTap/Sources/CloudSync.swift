@@ -75,8 +75,10 @@ final class CloudSync: ObservableObject {
     }
 
     /// Backs the log up after a local save: the latest copy and today's copy. An empty log is never backed up, so
-    /// it can never replace a real backup.
-    func push(_ text: String) {
+    /// it can never replace a real backup. Heart rate (read from Apple Health) is taken off first: Guideline
+    /// 5.1.3(ii) keeps HealthKit data out of iCloud, so the copies there carry everything else.
+    func push(_ log: String) {
+        let text = CardioEntry.withoutHeartRate(log)
         guard let url = fileURL, let daily = dailyFolder, !text.isEmpty, text != lastPushed else { return }
         lastPushed = text
         let dayURL = daily.appendingPathComponent("\(logFileName) \(Self.day.string(from: Date()))")
@@ -121,7 +123,10 @@ final class CloudSync: ObservableObject {
         guard model.logProblem == nil else { return }
         // What is in the file: a session only staged on Home is not saved yet, so it is not backed up either.
         let local = model.persistedText
-        for conflict in result.conflicts where !conflict.isEmpty && conflict != local {
+        // What this phone's log looks like in iCloud (no heart rate; see push), so an unchanged log is not mistaken
+        // for another phone's.
+        let shared = CardioEntry.withoutHeartRate(local)
+        for conflict in result.conflicts where !conflict.isEmpty && conflict != shared {
             _ = try? model.backups?.snapshotBefore("icloud conflict", conflict, Date())
         }
         guard let cloudText = result.text, !cloudText.isEmpty else {
@@ -129,7 +134,7 @@ final class CloudSync: ObservableObject {
             push(local)
             return
         }
-        if cloudText == local {
+        if cloudText == shared {
             lastPushed = cloudText
             return
         }
