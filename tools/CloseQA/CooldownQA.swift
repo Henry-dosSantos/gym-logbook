@@ -23,12 +23,13 @@ final class CooldownQA: XCTestCase {
         let second = running(app, "2 of").waitForExistence(timeout: 3)
         print("QA after Next: second=\(second)")
         XCTAssertTrue(second, "Next move")
-        let back = app.buttons["Previous move"]
-        print("QA back exists=\(back.exists) hittable=\(back.isHittable) enabled=\(back.isEnabled)")
+        let back = app.buttons.matching(NSPredicate(format: "label == 'Previous move' OR label == 'Restart move'")).firstMatch
+        print("QA back label=\(back.label) hittable=\(back.isHittable) enabled=\(back.isEnabled)")
+        let restarting = back.label == "Restart move"
         back.tap()
-        let first = running(app, "1 of").waitForExistence(timeout: 3)
-        print("QA after Back: first=\(first)")
-        XCTAssertTrue(first, "Previous move")
+        let landed = running(app, restarting ? "2 of" : "1 of").waitForExistence(timeout: 3)
+        print("QA after Back (\(back.label)): landed=\(landed)")
+        XCTAssertTrue(landed, "Back")
     }
 
     /// Opens the card and closes it with its own Close button, with pauses so a screen recording shows both.
@@ -36,9 +37,10 @@ final class CooldownQA: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-qaCooldown"]
         app.launch()
-        let close = app.buttons["Close"]
-        XCTAssertTrue(close.waitForExistence(timeout: 15))
+        // The dimmed backdrop is also a "Close" button for VoiceOver: take the card's own (the lowest one).
+        XCTAssertTrue(app.buttons["Close"].firstMatch.waitForExistence(timeout: 15))
         sleep(2)
+        let close = app.buttons.matching(identifier: "Close").allElementsBoundByIndex.max { $0.frame.minY < $1.frame.minY }!
         print("QA tapping Close at \(Date().timeIntervalSince1970)")
         close.tap()
         sleep(2)

@@ -20,45 +20,44 @@ xcrun simctl boot "$udid"
 xcodebuild -scheme DossierTap -destination "platform=iOS Simulator,id=$udid" build-for-testing > build.log 2>&1 || { grep -E "error:" build.log | sort -u | head -50; tail -40 build.log; exit 1; }
 xcodebuild -scheme DossierTap -destination "platform=iOS Simulator,id=$udid" test-without-building \
   -only-testing:CloseQA/CooldownQA/testSkipAndBack 2>&1 | grep -E "QA |error|passed|failed|Executed" | head -40 || true
-xcrun simctl io "$udid" recordVideo --codec h264 --force close.mp4 &
-rec=$!
-sleep 2
-xcodebuild -scheme DossierTap -destination "platform=iOS Simulator,id=$udid" test-without-building \
-  -only-testing:CloseQA/CooldownQA/testCloseSlides 2>&1 | grep -E "QA |error|passed|failed|Executed" | head -40 || true
-kill -INT $rec; wait $rec || true
-command -v ffmpeg >/dev/null || brew install ffmpeg >/dev/null 2>&1
-mkdir -p frames
-ffmpeg -loglevel error -i close.mp4 -vf "fps=60,scale=120:-1,format=gray" frames/f%04d.pgm
-python3 - <<'PY'
-import glob
+closecheck() {
+  xcrun simctl io "$udid" recordVideo --codec h264 --force "$1.mp4" &
+  rec=$!
+  python3 -c 'import time; print(time.time())' > recstart.txt
+  sleep 2
+  xcodebuild -scheme DossierTap -destination "platform=iOS Simulator,id=$udid" test-without-building \
+    -only-testing:CloseQA/CooldownQA/testCloseSlides 2>&1 | tee test-$1.log | grep -E "QA |error|passed|failed|Executed" | head -40 || true
+  kill -INT $rec; wait $rec || true
+  command -v ffmpeg >/dev/null || brew install ffmpeg >/dev/null 2>&1
+  tap=$(grep -o "QA tapping Close at [0-9.]*" test-$1.log | awk '{print $5}')
+  offset=$(python3 -c "print(max(0, $tap - $(cat recstart.txt) - 0.25))")
+  echo "QA $1 tap offset $offset"
+  rm -rf frames; mkdir -p frames
+  ffmpeg -loglevel error -ss "$offset" -t 1.2 -i "$1.mp4" -vf "fps=60,scale=120:-1,format=gray" frames/f%04d.pgm
+  LABEL="$1" python3 - <<'PY'
+import glob, os
 def load(p):
-    d = open(p, 'rb').read()
-    parts = d.split(b'\n', 3)
-    return parts[3]
+    return open(p, 'rb').read().split(b'\n', 3)[3]
 files = sorted(glob.glob('frames/*.pgm'))
 prev = None
-rows = []
+print("QA", os.environ["LABEL"], "frames after tap:")
 for i, f in enumerate(files):
     px = load(f)
     if prev is not None and len(px) == len(prev):
-        diff = sum(abs(a - b) for a, b in zip(px, prev)) / len(px)
-        rows.append((i, diff))
+        d = sum(abs(a - b) for a, b in zip(px, prev)) / len(px)
+        if d > 0.3:
+            print(f"QA {os.environ['LABEL']} +{i/60:.3f}s change {d:.2f}")
     prev = px
-moving = [(i, d) for i, d in rows if d > 0.4]
-print("QA frames", len(files), "changed frames", len(moving))
-for i, d in moving:
-    print(f"QA frame {i} ({i/60:.3f}s) change {d:.2f}")
-# The last burst of change is the close: start the sheet just before it.
-start = 0
-if moving:
-    last = moving[-1][0]
-    first = last
-    for i, d in reversed(moving):
-        if first - i > 20: break
-        first = i
-    start = max(0, first - 3) / 60
-open('start.txt', 'w').write(f"{start:.3f}")
 PY
-# A contact sheet of the frames around the biggest changes, base64 in the log.
-ffmpeg -loglevel error -ss "$(cat start.txt)" -i close.mp4 -vf "fps=60,scale=110:-1,tile=8x3" -frames:v 1 -q:v 6 sheet.jpg || true
-echo "QA SHEET BEGIN"; base64 -i sheet.jpg | tr -d '\n'; echo; echo "QA SHEET END"
+  ffmpeg -loglevel error -ss "$offset" -t 0.8 -i "$1.mp4" -vf "fps=30,scale=110:-1,tile=8x3" -frames:v 1 -q:v 6 "$1.jpg" || true
+  echo "QA SHEET $1 BEGIN"; base64 -i "$1.jpg" | tr -d '\n'; echo; echo "QA SHEET $1 END"
+}
+
+echo "QA === after (this branch)"
+closecheck after
+# Before: the cooldown's Close goes back to the system dismiss, as it was.
+sed -i '' 's/@CloseCard private var dismiss/@Environment(\\.dismiss) private var dismiss/' Sources/Cooldown.swift
+grep -n "private var dismiss" Sources/Cooldown.swift
+xcodebuild -scheme DossierTap -destination "platform=iOS Simulator,id=$udid" build-for-testing > build2.log 2>&1 || { grep -E "error:" build2.log | sort -u | head -50; exit 1; }
+echo "QA === before (system dismiss)"
+closecheck before

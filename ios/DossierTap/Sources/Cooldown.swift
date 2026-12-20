@@ -196,6 +196,8 @@ private struct CooldownRoutine: View {
     @State private var index: Int?
     @State private var left = 0
     @State private var paused = false
+    /// Bumped when back restarts the move in place, so the countdown starts its second over.
+    @State private var restart = 0
 
     private var done: Bool { index == moves.count }
 
@@ -225,7 +227,7 @@ private struct CooldownRoutine: View {
         }
         .padding(20)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .task(id: index) { await tick() }
+        .task(id: TickID(index: index, restart: restart)) { await tick() }
         .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
     }
 
@@ -303,9 +305,10 @@ private struct CooldownRoutine: View {
     private var controls: some View {
         if let index, index < moves.count {
             HStack(spacing: 10) {
-                Button { jump(index - 1) } label: { Label("Back", systemImage: "backward.fill").labelStyle(.iconOnly) }
-                    .disabled(index == 0)
-                    .accessibilityLabel("Previous move")
+                // Like a music player: back restarts the move once it is a few seconds in (and always on the first
+                // move, where it used to sit greyed out and do nothing), otherwise it goes to the move before.
+                Button { rewind(index) } label: { Label("Back", systemImage: "backward.fill").labelStyle(.iconOnly) }
+                    .accessibilityLabel(restarts(index) ? "Restart move" : "Previous move")
                 Button { paused.toggle() } label: {
                     Label(paused ? "Resume" : "Pause", systemImage: paused ? "play.fill" : "pause.fill")
                 }
@@ -320,6 +323,18 @@ private struct CooldownRoutine: View {
         }
     }
 
+    private func restarts(_ index: Int) -> Bool {
+        index == 0 || moves[index].total - left >= 3
+    }
+
+    private func rewind(_ index: Int) {
+        guard restarts(index) else { return jump(index - 1) }
+        paused = false
+        withAnimation(reduceMotion ? nil : Theme.snappy) { left = moves[index].total }
+        restart += 1
+        Haptics.row()
+    }
+
     private func jump(_ next: Int) {
         guard next >= 0 else { return }
         paused = false
@@ -331,7 +346,12 @@ private struct CooldownRoutine: View {
         if next >= moves.count { Haptics.success() } else if next > 0 { Haptics.row() }
     }
 
-    /// One second at a time. Restarts with each move (the task is keyed on the index).
+    private struct TickID: Hashable {
+        let index: Int?
+        let restart: Int
+    }
+
+    /// One second at a time. Restarts with each move or restart (the task is keyed on both).
     private func tick() async {
         guard let index, index < moves.count else { return }
         let move = moves[index]
