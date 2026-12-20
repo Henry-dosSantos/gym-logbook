@@ -69,7 +69,11 @@ there, and get a buzz when it ends.
 
 WARM-UPS AND CARDIO
 Log warm-up sets apart from working sets so they never bend your numbers. Log runs, rides and rows with time,
-distance and pace.
+distance and pace, and Pilates or Solid Core classes.
+
+APPLE WATCH
+Your rest timer on your wrist, then log the set with big plus and minus buttons for weight and reps. Your
+iPhone keeps the log.
 
 PROGRESS YOU CAN READ
 A chart for every exercise, by weight, reps or estimated one-rep max. Set a goal for a lift and watch the line
@@ -80,10 +84,13 @@ A calendar of every workout. Open a day to see it, fix a set, or log one you mis
 
 YOUR LOG IS A TEXT FILE
 Everything you log is one plain text file in the Files app, with dated backup copies. Export it, read it, keep
-it. Import from Strong or Hevy. Turn on iCloud and it is backed up to your iCloud Drive every day.
+it. Import a CSV or spreadsheet export from another gym app. Turn on iCloud and it is backed up to your iCloud
+Drive every day.
 
 WORKS WITH APPLE HEALTH
-Each workout you finish can be saved to the Health app, so it shows with the rest of your workouts.
+Each workout you finish can be saved to the Health app, so it shows with the rest of your workouts. Turn on
+heart rate and Dossier reads your Apple Watch heart rate from Health for cardio and classes you log, and shows
+the average and highest. Both are off until you turn them on.
 
 PRIVATE BY DESIGN
 No account. No analytics. Your log stays on your iPhone and in your own iCloud.
@@ -109,10 +116,36 @@ iPhone large display, 1320 x 2868, from the simulator with a made-up log. One se
 5. History: the calendar with a day open
 6. Settings: the log in Files, export and import
 
-1.0 is iPhone-only, so no iPad set is needed.
+Apple Watch: a set of watch screenshots is also required, because the build includes a watch app.
+1.0 is iPhone-only, so no iPad set is needed (if iPad support is added, a 13" iPad set is required too).
 
 ## Notes for the reviewer
 
-Dossier needs no account and no setup. Tap Start fresh on the welcome screen, then Start workout on Today.
-Pick an exercise, tap Log set, and the rest timer starts. History and Progress fill in as sets are logged.
-The app makes no network requests.
+Dossier needs no account. On first launch, tap Continue through the short setup (the suggested choice is
+already picked on each page), then Start workout on Home. Pick an exercise, tap Log set, and the rest timer
+starts. History and Progress fill in as sets are logged.
+
+Apple Health is optional and off by default: Settings > Apple Health has Save workouts to Health (writes each
+finished workout) and Heart rate from Apple Watch (reads heart rate for a logged cardio session or class). With
+no watch or no heart rate samples, the cardio screen says so; that is expected.
+
+The Apple Watch app needs the iPhone app nearby; it shows the rest timer and logs the next set.
+
+The app makes no network requests of its own. The Import screen offers a prompt the user can copy into any
+chatbot; the app does not send anything to one.
+
+## Review checklist (from the 2026-12-20 guideline audit)
+
+- [ ] Paid team set, bundle id final (cannot change after the first upload), iCloud entitlement lines uncomment.
+- [ ] `public/` merged to `main` and both URLs open (privacy policy updated 2026-12-20 for heart rate, Watch,
+      chatbot import). The same links are in Settings > Feedback.
+- [ ] Support page has a way to reach a person without a GitHub account (an email address).
+- [ ] App Privacy answers: "Data Not Collected" still holds (heart rate stays on the device).
+- [ ] Age rating: answer the new (2026) questionnaire; nothing in the app raises it.
+- [ ] Screenshots: iPhone 6.9" set; Apple Watch set (required because the build includes a watch app); a 13"
+      iPad set only if TARGETED_DEVICE_FAMILY includes iPad.
+- [ ] Store name and the Home Screen name are close enough not to confuse (Guideline 2.3.8): "Dossier Tap" on
+      the Home Screen vs the store name.
+- [ ] Test on a real device with Health denied, with no watch, in airplane mode, and on a fresh install.
+- [ ] Turn Shake to report off by default or keep it; either is allowed, but the mail has no recipient set
+      (ReportConfig.recipient is empty), so the user has to type one. Set it or drop the send step.

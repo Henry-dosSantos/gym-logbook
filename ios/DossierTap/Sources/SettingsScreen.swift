@@ -108,7 +108,7 @@ struct SettingsScreen: View {
         if healthMatch { healthCard }
         if matches("how dossier works tutorial setup again") { tutorialRow }
         if beginner { beginnerCard }
-        if matches("feedback shake reports") { feedbackCard }
+        if matches("feedback shake reports privacy policy support help contact") { feedbackCard }
         if !(beginner || matches("apple watch layout buttons wrist") || schedule || progression || advanced || matches("training rep ranges reps progression every exercise") || live || timer || warmups || appearance || units || ordering || log || backups || healthMatch || matches("how dossier works tutorial setup again") || matches("feedback shake reports")) {
             Text("No matching settings").foregroundStyle(Theme.mid)
         }
@@ -759,6 +759,17 @@ extension SettingsScreen {
                                  detail: "Copies of reports you sent. Open one to read it, share it, or delete it.")
             }
             .buttonStyle(.press)
+            // App Review Guideline 5.1.1(i): the privacy policy must be easy to reach inside the app.
+            Divider()
+            Link(destination: AppLinks.privacy) {
+                SettingsRowLabel(title: "Privacy policy", systemImage: "hand.raised")
+            }
+            .buttonStyle(.press)
+            Divider()
+            Link(destination: AppLinks.support) {
+                SettingsRowLabel(title: "Support", systemImage: "questionmark.circle")
+            }
+            .buttonStyle(.press)
         }
     }
 
@@ -1141,4 +1152,10 @@ struct PowerlifterOption: View {
         Text("Compound barbell lifts default to kg. Other exercises use your general unit unless you choose one for that exercise.")
             .font(.subheadline)
     }
+}
+
+/// The pages App Store Connect also lists (AppStore.md, URLs). They live in `public/` and deploy from `main`.
+enum AppLinks {
+    static let privacy = URL(string: "https://henry-dossantos.github.io/gym-logbook/privacy.html")!
+    static let support = URL(string: "https://henry-dossantos.github.io/gym-logbook/support.html")!
 }
