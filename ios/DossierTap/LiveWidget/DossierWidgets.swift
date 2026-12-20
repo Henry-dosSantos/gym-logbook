@@ -50,7 +50,7 @@ extension WidgetSnapshot {
     }
 }
 
-// MARK: - Next workout (small, medium, large, Lock Screen)
+// MARK: - Next workout (small, medium, large, extra large, Lock Screen)
 
 struct NextWorkoutWidget: Widget {
     var body: some WidgetConfiguration {
@@ -60,8 +60,15 @@ struct NextWorkoutWidget: Widget {
         }
         .configurationDisplayName("Workout")
         .description("Today's workout: what is next, or how far you are.")
-        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge,
-                            .accessoryRectangular, .accessoryInline])
+        .supportedFamilies(Self.families)
+    }
+
+    /// Extra large: iPad, and the iPhone Duo's open screen. The portrait one is new in iOS 27 (the app still runs on 26).
+    private static var families: [WidgetFamily] {
+        var families: [WidgetFamily] = [.systemSmall, .systemMedium, .systemLarge, .systemExtraLarge,
+                                        .accessoryRectangular, .accessoryInline]
+        if #available(iOS 27.0, *) { families.append(.systemExtraLargePortrait) }
+        return families
     }
 }
 
@@ -117,7 +124,8 @@ private struct NextWorkoutView: View {
         default:
             VStack(alignment: .leading, spacing: 12) {
                 Header(s: s)
-                ItemList(items: Array(s.items.prefix(7)), current: s.current)
+                // Large: 7 rows. The extra large sizes have room for the whole day.
+                ItemList(items: Array(s.items.prefix(family == .systemLarge ? 7 : 14)), current: s.current)
                 Spacer(minLength: 0)
                 HStack(alignment: .bottom) {
                     WeekDots(s: s, now: entry.date, labels: true)

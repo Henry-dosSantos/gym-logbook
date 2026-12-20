@@ -116,7 +116,11 @@ iPhone large display, 1320 x 2868, from the simulator with a made-up log. One se
 6. Settings: the log in Files, export and import
 
 Apple Watch: a set of watch screenshots is also required, because the build includes a watch app.
-1.0 is iPhone-only, so no iPad set is needed (if iPad support is added, a 13" iPad set is required too).
+
+The app runs on iPad, so App Store Connect also needs an iPad set: 13-inch iPad, 2064 x 2752 (or 2048 x 2732),
+from the iPad Pro 13-inch simulator, same six screens. Take them in landscape too if the two-column layouts look better
+there. iPhone Duo uses the iPhone set; if App Store Connect offers a Duo slot, add the open (inner screen) Workout and
+History.
 
 ## Notes for the reviewer
 

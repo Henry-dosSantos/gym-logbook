@@ -116,17 +116,9 @@ struct WorkoutView: View {
                     placeMenu
                 }
             }
-            // iPhone has Today in the tab bar; iPad's Today shows either Home or this screen.
-            if !AppRoute.usesWorkoutTab {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("Home", systemImage: "house") {
-                        withAnimation(Theme.spring) { model.leaveWorkout() }
-                    }
-                }
-            }
             if model.prefs.restTimer, model.restEnds != nil {
                 ToolbarItem(placement: .topBarLeading) { restCapsule }
-            } else if AppRoute.usesWorkoutTab {
+            } else {
                 // Today's date in the corner the rest timer uses, while no rest runs.
                 ToolbarItem(placement: .topBarLeading) {
                     Text(model.todayDate.date().formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))
@@ -222,50 +214,77 @@ struct WorkoutView: View {
 
     /// Wide or short: the exercise, last time and the large tiles on the left; the sets, today's list, the
     /// note, the Tough day banner and the action area on the right, the buttons at its bottom.
+    /// A half-folded iPhone Duo puts the crease between the two: held like a book the columns sit either side of
+    /// it; stood on a table like a laptop the tiles go on the upright half and the sets and Log set on the flat one.
     private var twoColumns: some View {
         GeometryReader { geo in
-            HStack(alignment: .top, spacing: Theme.group) {
-                FillOrScroll { fill in
-                    VStack(alignment: .leading, spacing: Theme.group) {
-                        pager
-                        if fill { Spacer(minLength: 16) }
-                        if let name = model.current, cardioSpec(name) != nil {
-                            cardioLogger(name)
-                                .id(name)
-                        } else if model.current != nil {
-                            tiles
-                            rpeRow
-                            lastTime
-                        }
+            let fold = Fold.of(geo)
+            Group {
+                if case .horizontal(let crease) = fold {
+                    VStack(spacing: 0) {
+                        workoutLeft
+                            .padding(.trailing, screen.margin)
+                            .frame(height: max(0, crease.minY))
+                        workoutRight
+                            .padding(.leading, screen.margin)
+                            .padding(.top, max(0, crease.maxY - crease.minY) + Theme.group / 2)
+                            .frame(maxHeight: .infinity)
                     }
-                    .padding(.leading, screen.margin)
-                    .padding(.top, 4)
-                    .padding(.bottom, Theme.group)
-                }
-                .frame(width: (geo.size.width - Theme.group) * 0.56)
-
-                VStack(spacing: Theme.group) {
-                    FillOrScroll { fill in
-                        VStack(alignment: .leading, spacing: Theme.group) {
-                            if fill { Spacer(minLength: 12) }
-                            if model.current.flatMap(cardioSpec) == nil { bottomArea }
-                            todaysSets
-                            doneToday
-                            noteCard
-                            addExercise
-                            if !model.upNextPlan.isEmpty {
-                                upNextCard(fill: fill)
-                            }
-                        }
-                        .padding(.top, 4)
+                } else {
+                    let crease = fold.verticalCrease
+                    HStack(alignment: .top, spacing: crease.map { $0.width + Theme.group } ?? Theme.group) {
+                        workoutLeft
+                            .frame(width: crease.map { max(0, $0.minX - Theme.group / 2) }
+                                ?? (geo.size.width - Theme.group) * 0.56)
+                        workoutRight
                     }
-                    .frame(maxHeight: .infinity)
                 }
-                .padding(.trailing, screen.margin)
-                .padding(.bottom, 8)
-                .frame(maxWidth: .infinity)
             }
+            .animation(reduceMotion ? nil : Theme.spring, value: fold.key)
         }
+    }
+
+    private var workoutLeft: some View {
+        FillOrScroll { fill in
+            VStack(alignment: .leading, spacing: Theme.group) {
+                pager
+                if fill { Spacer(minLength: 16) }
+                if let name = model.current, cardioSpec(name) != nil {
+                    cardioLogger(name)
+                        .id(name)
+                } else if model.current != nil {
+                    tiles
+                    rpeRow
+                    lastTime
+                }
+            }
+            .padding(.leading, screen.margin)
+            .padding(.top, 4)
+            .padding(.bottom, Theme.group)
+        }
+    }
+
+    private var workoutRight: some View {
+        VStack(spacing: Theme.group) {
+            FillOrScroll { fill in
+                VStack(alignment: .leading, spacing: Theme.group) {
+                    if fill { Spacer(minLength: 12) }
+                    if model.current.flatMap(cardioSpec) == nil { bottomArea }
+                    todaysSets
+                    doneToday
+                    noteCard
+                    addExercise
+                    if !model.upNextPlan.isEmpty {
+                        upNextCard(fill: fill)
+                    }
+                }
+                .padding(.top, 4)
+            }
+            .frame(maxHeight: .infinity)
+        }
+        .padding(.trailing, screen.margin)
+        .padding(.bottom, 8)
+        .frame(maxWidth: .infinity)
     }
 
     /// Two columns: the exercises after this one, each with the weight it starts at; tap to switch to it. Fills the
@@ -532,8 +551,8 @@ struct WorkoutView: View {
         if first, model.prefs.restTimer { RestNotifications.requestPermission() }
     }
 
-    /// The one-column iPhone screen draws its own bar; iPad and two columns keep the system toolbar.
-    private var usesMorphBar: Bool { AppRoute.usesWorkoutTab && !screen.columns }
+    /// One column draws its own bar; two columns (landscape, iPad, a foldable's inner screen) keep the system toolbar.
+    private var usesMorphBar: Bool { !screen.columns }
 
     /// The top bar: rest timer (or today's date), the workout name with its place, Note and Finish, each in its
     /// own glass. Scrolled down, in one motion the timer drops its time (the date shrinks to the day), the name

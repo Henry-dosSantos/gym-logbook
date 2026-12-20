@@ -433,7 +433,7 @@ final class AppModel: ObservableObject {
         }
         pickCurrent()
         // Relaunching mid-session goes back into the workout, as before the Workout tab existed.
-        if AppRoute.usesWorkoutTab, sessionActive { AppRoute.shared.tab = .workout }
+        if sessionActive { AppRoute.shared.tab = .workout }
     }
 
     var now: Date { Date() }
@@ -451,12 +451,11 @@ final class AppModel: ObservableObject {
     var workoutFinished: Bool { opening == nil && today.started && prefs.finished == today.date }
 
     /// Home shows while the workout waits. Not saved; reopening the app goes back in.
-    /// iPhone: derived from the selected tab (anything but Workout is "home"), so navigation has one source of truth.
-    /// iPad: a flag, because Today shows either Home or the workout.
+    /// Derived from the selected tab (anything but Workout is "home"), so navigation has one source of truth on every
+    /// device: iPad and a foldable's inner screen use the same tabs as the phone.
     var atHome: Bool {
-        get { AppRoute.usesWorkoutTab ? AppRoute.shared.tab != .workout : padAtHome }
+        get { AppRoute.shared.tab != .workout }
         set {
-            guard AppRoute.usesWorkoutTab else { padAtHome = newValue; return }
             let route = AppRoute.shared
             if newValue {
                 if route.tab == .workout { route.tab = .today }
@@ -465,7 +464,6 @@ final class AppModel: ObservableObject {
             }
         }
     }
-    @Published private var padAtHome = false
 
     /// Every past workout, oldest first, for the calendar.
     private var historyCache: (day: DayDate, items: [WorkoutDay], byDate: [DayDate: [WorkoutDay]])?
@@ -783,7 +781,6 @@ final class AppModel: ObservableObject {
             opening = Opening(text: text, doc: doc, selected: selectedDayKey, current: current,
                               date: todayDate, newSession: newSession)
         }
-        padAtHome = false
         if staged != text {
             selectedDayKey = nil
             text = staged
@@ -857,7 +854,7 @@ final class AppModel: ObservableObject {
     func leaveWorkout() {
         guard let original = opening else { atHome = true; return }
         // Only off the Workout tab: a removal made from History must not pull the user to Today.
-        defer { if AppRoute.usesWorkoutTab, AppRoute.shared.tab == .workout { AppRoute.shared.tab = .today } }
+        defer { if AppRoute.shared.tab == .workout { AppRoute.shared.tab = .today } }
         opening = nil
         stagedOrder = []
         if text != original.text {
@@ -1719,11 +1716,10 @@ final class AppModel: ObservableObject {
         let finished = finishedWorkout()
         undoOrigin = nil
         skipRest()
-        padAtHome = false
         setPrefs { $0.finished = today.date }
         if let finished { onFinished?(finished) }
-        // iPhone: the Workout tab goes away; Today shows the completed day under the summary.
-        if AppRoute.usesWorkoutTab { AppRoute.shared.tab = .today }
+        // The Workout tab goes away; Today shows the completed day under the summary.
+        AppRoute.shared.tab = .today
         return true
     }
 

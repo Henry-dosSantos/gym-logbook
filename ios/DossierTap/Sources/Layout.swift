@@ -19,6 +19,12 @@ struct ScreenSize {
 }
 
 extension View {
+    /// A single-column form (plan editor, workout editor) on a wide window (iPad, a foldable's open screen): kept to
+    /// a comfortable reading width in the middle instead of stretching rows across the screen. No change on a phone.
+    func readableColumn() -> some View {
+        frame(maxWidth: 680).frame(maxWidth: .infinity)
+    }
+
     /// Makes this the content of a ScrollView exactly as tall as the space (or `minHeight` if that is more), so
     /// flexible children (`maxHeight: .infinity`, a Spacer) fill a tall screen and the whole thing scrolls on a
     /// short one.

@@ -59,36 +59,16 @@ struct RootView: View {
     @State private var showSummary = false
     @State private var celebrateSummary = true
     @State private var shakeDraft: ShakeDraft?
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        @Bindable var navigation = route
         ZStack {
             if model.showWelcome {
                 SetupFlow()
                     .transition(.opacity)
             } else {
-                if UIDevice.current.userInterfaceIdiom == .pad {
-                    TabView(selection: $navigation.tab) {
-                        Tab("Today", systemImage: "figure.strengthtraining.traditional", value: AppTab.today) {
-                            today
-                        }
-                        Tab("History", systemImage: "calendar", value: AppTab.history) {
-                            HistoryScreen()
-                        }
-                        Tab("Progress", systemImage: "chart.line.uptrend.xyaxis", value: AppTab.progress) {
-                            ProgressScreen()
-                        }
-                        Tab("Settings", systemImage: "gearshape", value: AppTab.settings) {
-                            SettingsScreen(isTab: true)
-                        }
-                    }
-                    .tabViewStyle(.sidebarAdaptable)
-                    // No dark band at the top of any page: bars float as glass items over the content.
-                    .scrollEdgeEffectHidden(true, for: .top)
-                } else {
-                    PhonePages(sessionActive: model.sessionActive, today: { phoneToday }, workout: { phoneWorkout })
-                }
+                // Every device uses the phone's tabs and paging, iPad and a foldable's inner screen included, so
+                // opening the phone or resizing a window changes the layout inside each tab, never where things live.
+                PhonePages(sessionActive: model.sessionActive, today: { phoneToday }, workout: { phoneWorkout })
             }
 
             if showIntro {
@@ -181,7 +161,7 @@ struct RootView: View {
         showSummary = true
     }
 
-    /// iPhone Today tab: always Home. During a session Home shows what is in progress and Back to workout.
+    /// Today tab: always Home. During a session Home shows what is in progress and Back to workout.
     private var phoneToday: some View {
         NavigationStack {
             HomeView()
@@ -190,33 +170,13 @@ struct RootView: View {
         }
     }
 
-    /// iPhone Workout tab: exists only while a session is underway. The tab bar stays visible.
+    /// Workout tab: exists only while a session is underway. The tab bar stays visible.
     private var phoneWorkout: some View {
         NavigationStack {
             WorkoutView(onFinish: finishWorkout)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 .background(Theme.background)
         }
-    }
-
-    /// iPad. Not started: Home. In a workout: the workout, with the tab bar hidden so it has the whole screen.
-    private var today: some View {
-        NavigationStack {
-            Group {
-                if model.inWorkout {
-                    WorkoutView(onFinish: finishWorkout)
-                        .transition(reduceMotion ? .opacity
-                            : .asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity), removal: .opacity))
-                } else {
-                    HomeView()
-                        .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.96)))
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .background(Theme.background)
-            .toolbar(model.inWorkout ? .hidden : .visible, for: .tabBar)
-        }
-        .animation(Theme.spring, value: model.inWorkout)
     }
 }
 
