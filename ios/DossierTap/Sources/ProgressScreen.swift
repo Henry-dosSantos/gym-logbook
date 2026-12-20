@@ -1312,8 +1312,18 @@ struct ExerciseDetail: View {
             }
             .font(.headline)
 
-            Text(goal.mode == .actual ? "Actual lift" : "Estimated")
-                .font(.subheadline.weight(.semibold))
+            // Where the lift is now, above the bar: the set the bar measures.
+            HStack(alignment: .firstTextBaseline) {
+                Text(goal.mode == .actual ? "Actual lift" : "Estimated")
+                Spacer(minLength: 8)
+                if let current = goalCurrentText(goal) {
+                    Text("Now \(current)")
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                }
+            }
+            .font(.subheadline.weight(.semibold))
 
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
@@ -1334,7 +1344,13 @@ struct ExerciseDetail: View {
         .contentShape(Theme.squircle)
         // One element: "Goal: 315 lb for 3 reps by Dec 31, on the bar. Reached."
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Goal: \(Format.set(goalSet, units: units)) by \(goal.date.formatted(.dateTime.month(.wide).day()))\(goal.mode == .actual ? ", actual lift" : ", estimated"). \(statusSentence(status))")
+        .accessibilityLabel("Goal: \(Format.set(goalSet, units: units)) by \(goal.date.formatted(.dateTime.month(.wide).day()))\(goal.mode == .actual ? ", actual lift" : ", estimated")\(goalCurrentText(goal).map { ", now \($0)" } ?? ""). \(statusSentence(status))")
+    }
+
+    /// "205 lb × 3": the latest session's set the bar measures (the heaviest at the goal's reps for a real-set goal,
+    /// the best by estimated 1RM otherwise), in the units shown. Nil before any session counts.
+    private func goalCurrentText(_ goal: Goal) -> String? {
+        displayedSeries.last.map { Format.set($0.best, units: units) }
     }
 
     private func statusSentence(_ status: GoalStatus) -> String {
@@ -1610,11 +1626,25 @@ private struct TrendExplorer: View {
             let date = start.addingTimeInterval(fraction * duration)
             return visible.min { abs($0.date.timeIntervalSince(date)) < abs($1.date.timeIntervalSince(date)) }
         }
+        // The goal sits at the right end of the line (not while zoomed in): the finger is on it when it is nearer
+        // the goal's date than any session's.
+        let goalEnd = zoom == nil ? target : nil
+        let isGoal: (Double) -> Bool = { fraction in
+            guard let goalEnd else { return false }
+            let date = start.addingTimeInterval(fraction * duration)
+            let toGoal = abs(goalEnd.timeIntervalSince(date))
+            return nearest(fraction).map { toGoal < abs($0.date.timeIntervalSince(date)) } ?? true
+        }
+        let onGoal = inspection.map(isGoal) ?? false
         let held = inspection == nil ? pinned.flatMap { date in visible.last { $0.date == date } } : nil
-        let shown = inspection.flatMap(nearest) ?? held ?? visible.last
+        let shown: ProgressPoint? = onGoal ? nil : inspection.flatMap(nearest) ?? held ?? visible.last
         let focusDate = inspection != nil || held != nil ? shown?.date : nil
+        let readout: String = onGoal ? goalText : shown.map { Format.set($0.best, units: units) } ?? "No sets in this period"
         let dateText = zoom != nil ? fullDate(start) : wholeLog && position == nil ? fullDate(start) : formatted(start)
         let endText = zoom != nil ? fullDate(end) : target.map(formatted) ?? "Today"
+        let place: String? = inspection != nil || held != nil ? shown.flatMap { order?($0.date) } : nil
+        let detail: String = held.map { fullDate($0.date) } ?? subtitle(visible, shown: shown, start: dateText)
+        let readoutSubtitle: String = onGoal ? goalSubtitle : [detail, place].compactMap { $0 }.joined(separator: " \u{00B7} ")
         // All, down to the day: "2 years, 3 months, 5 days".
         let span = first.map { spanText(from: $0, to: now) }
         return VStack(alignment: .leading, spacing: 14) {
@@ -1623,13 +1653,11 @@ private struct TrendExplorer: View {
                     if let held { open?(held.date) }
                 } label: {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(shown.map { Format.set($0.best, units: units) } ?? "No sets in this period")
+                        Text(readout)
                             .font(Theme.number(40)).monospacedDigit()
-                            .foregroundStyle(held == nil ? Theme.text : Theme.accent)
+                            .foregroundStyle(held == nil && !onGoal ? Theme.text : Theme.accent)
                             .lineLimit(1).minimumScaleFactor(0.46)
-                        let place = inspection != nil || held != nil ? shown.flatMap { order?($0.date) } : nil
-                        Text([held.map { fullDate($0.date) } ?? subtitle(visible, shown: shown, start: dateText), place]
-                                .compactMap { $0 }.joined(separator: " \u{00B7} "))
+                        Text(readoutSubtitle)
                             .font(.headline).lineLimit(1).minimumScaleFactor(0.7)
                             .foregroundStyle(Theme.text)
                     }
@@ -1660,12 +1688,12 @@ private struct TrendExplorer: View {
             VStack(spacing: 8) {
                 TrendPlot(series: series, endTime: end.timeIntervalSinceReferenceDate, logDuration: log(duration),
                           goal: target == nil || zoom != nil ? nil : goal, inspecting: inspection != nil || held != nil,
-                          selected: shown?.date)
+                          selected: shown?.date, goalSelected: onGoal)
                     .frame(height: height - 28)
                     .overlay {
                         GeometryReader { geo in
                             chartGestures(width: geo.size.width, window: start...end, bounds: periodStart...periodEnd,
-                                          nearest: nearest)
+                                          nearest: nearest, isGoal: isGoal)
                         }
                     }
                     .reservesHorizontalDrag()
@@ -1692,7 +1720,9 @@ private struct TrendExplorer: View {
                     .transition(.opacity)
             }
         }
-        .sensoryFeedback(.selection, trigger: inspection == nil ? nil : shown?.date) { _, new in new != nil }
+        .sensoryFeedback(.selection, trigger: inspection == nil ? nil : onGoal ? goalEnd : shown?.date) { _, new in
+            new != nil
+        }
         .sensoryFeedback(.impact(weight: .medium), trigger: zoomTick)
         .onAppear { scale = timeline }
         // Back on the chart after leaving it: today again, the whole period.
@@ -1708,6 +1738,17 @@ private struct TrendExplorer: View {
         .onChange(of: position != nil) { _, sliding in if sliding { zoomOut() } }
         .onChange(of: first) { _, date in scale = PeriodScale(now: now, first: date) }
         .onChange(of: DayDate(now)) { _, _ in scale = PeriodScale(now: now, first: first) }
+    }
+
+    /// The readout with the finger on the goal: "225 lb × 3", and under it "Goal · by Mar 31".
+    private var goalText: String {
+        guard let goal else { return "" }
+        return Format.set(SetInput(weight: .number(goal.weight), reps: goal.reps), units: units)
+    }
+
+    private var goalSubtitle: String {
+        guard let goal else { return "Goal" }
+        return "Goal \u{00B7} by \(fullDate(goal.date))"
     }
 
     private func fullDate(_ date: Date) -> String {
@@ -1758,7 +1799,8 @@ private struct TrendExplorer: View {
     /// The chart's touch layer: one finger is the dot (hold still to zoom), two fingers pinch and slide. Split out of
     /// the body so it type-checks in reasonable time.
     private func chartGestures(width: CGFloat, window: ClosedRange<Date>, bounds: ClosedRange<Date>,
-                               nearest: @escaping (Double) -> ProgressPoint?) -> some View {
+                               nearest: @escaping (Double) -> ProgressPoint?,
+                               isGoal: @escaping (Double) -> Bool) -> some View {
         let inner = max(1, Double(width) - 20)
         let fraction: (CGFloat) -> Double = { x in max(0, min(1, (Double(x) - 10) / inner)) }
         let drag = DragGesture(minimumDistance: 0)
@@ -1775,7 +1817,8 @@ private struct TrendExplorer: View {
                 if pinched { pinched = false; return }
                 // Lifting the finger leaves the point it was on. The latest one is today's reading anyway, so
                 // nothing stays pinned there.
-                let point = nearest(fraction(value.location.x))
+                // Let go on the goal: nothing stays pinned (the goal is always there to drag back to).
+                let point = isGoal(fraction(value.location.x)) ? nil : nearest(fraction(value.location.x))
                 pinned = point?.date == series.last?.date ? nil : point?.date
             }
         // Pinch out to zoom in, pinch in to zoom back out; the chart follows the fingers.
@@ -1916,6 +1959,8 @@ private struct TrendPlot: View, Animatable {
     let goal: Goal?
     let inspecting: Bool
     let selected: Date?
+    /// The finger is on the goal: its dot turns orange, with the cursor through it.
+    var goalSelected = false
 
     var animatableData: AnimatablePair<Double, Double> {
         get { AnimatablePair(logDuration, endTime) }
@@ -1988,9 +2033,18 @@ private struct TrendPlot: View, Animatable {
                 rule.move(to: previous)
                 rule.addLine(to: endPoint)
                 context.stroke(rule, with: .color(Theme.mid), style: StrokeStyle(lineWidth: 1.5, dash: [5, 5]))
-                dot(endPoint, 7, Theme.text)
-                dot(endPoint, 5, Theme.background)
-                dot(endPoint, 2.5, Theme.accent)
+                if goalSelected {
+                    var cursor = Path()
+                    cursor.move(to: CGPoint(x: endPoint.x, y: 0))
+                    cursor.addLine(to: CGPoint(x: endPoint.x, y: size.height))
+                    context.stroke(cursor, with: .color(Theme.mid), lineWidth: 1)
+                    dot(endPoint, 9, Theme.background)
+                    dot(endPoint, 6, Theme.accent)
+                } else {
+                    dot(endPoint, 7, Theme.text)
+                    dot(endPoint, 5, Theme.background)
+                    dot(endPoint, 2.5, Theme.accent)
+                }
             }
             if let highlight {
                 if inspecting {
