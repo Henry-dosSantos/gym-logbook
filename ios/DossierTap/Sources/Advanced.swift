@@ -179,6 +179,38 @@ struct RepRangeList: View {
 
 // MARK: - 1RM calculator
 
+/// The 1RM calculator's button face: a small calculator, a screen over a three by three grid of keys. Drawn here
+/// because SF Symbols has no calculator. Takes the foreground style around it.
+struct CalculatorGlyph: View {
+    var height: CGFloat = 19
+
+    var body: some View {
+        let line = max(1.3, height * 0.08)
+        let inset = line + height * 0.1
+        let gap = height * 0.07
+        ZStack {
+            RoundedRectangle(cornerRadius: height * 0.2, style: .continuous)
+                .strokeBorder(lineWidth: line)
+            VStack(spacing: gap * 1.5) {
+                RoundedRectangle(cornerRadius: height * 0.05, style: .continuous)
+                    .frame(height: height * 0.18)
+                VStack(spacing: gap) {
+                    ForEach(0..<3, id: \.self) { _ in
+                        HStack(spacing: gap) {
+                            ForEach(0..<3, id: \.self) { _ in
+                                Circle().frame(maxWidth: .infinity, maxHeight: .infinity)
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(inset)
+        }
+        .frame(width: height * 0.8, height: height)
+        .accessibilityHidden(true)
+    }
+}
+
 /// Weight and reps in, the one-rep max out. The formula button steps through Auto (picked from the reps) and each
 /// formula by name; the guide under it says which suits which rep range, with the reps typed in bold.
 struct OneRMCalculator: View {

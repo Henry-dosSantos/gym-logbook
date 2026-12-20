@@ -187,8 +187,7 @@ struct ProgressScreen: View {
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
                 Button { calculator = true } label: {
-                    Image(systemName: "plus.forwardslash.minus")
-                        .font(.subheadline.weight(.semibold))
+                    CalculatorGlyph()
                         .frame(minWidth: 46, minHeight: 46)
                         .modifier(ChipStyle(active: false))
                 }

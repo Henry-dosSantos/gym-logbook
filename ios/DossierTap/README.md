@@ -75,8 +75,8 @@ card and a glass "Keep going".
 - Tap the exercise name (or **Add exercise** at the end of the screen) for the exercise screen, a full-screen view of
   its own. Adding is the main action: a "New exercise" field at the top, focused on open, with Add beside it, and
   "Did you mean ..." under it when a new name is close to an existing one (`closeMatch`; never
-  blocks your own spelling). Below, the same text filters Yours (Up next, then everything) or the Catalogue
-  (`exerciseCatalogue`). Names are matched by key (case and spacing aside), so a catalogue pick that is already
+  blocks your own spelling). Below, the same text filters Yours (Up next, then everything) or the Catalog
+  (`exerciseCatalog`). Names are matched by key (case and spacing aside), so a catalog pick that is already
   yours logs under yours. Rename the exercise on screen from its card, or any of yours with a long press
   (`renameExercise` rewrites the log; its settings, goal and apartment flag follow; renaming onto another exercise
   joins the two).

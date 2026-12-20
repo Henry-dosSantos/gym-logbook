@@ -402,14 +402,14 @@ struct CardioCard: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var pick: String?
 
-    /// Cardio you have logged, most recent first, then the rest of the catalogue.
+    /// Cardio you have logged, most recent first, then the rest of the catalog.
     private var names: [String] {
         var seen = Set<String>()
         var out: [String] = []
         for day in model.history.reversed().prefix(120) {
             for bout in model.cardio(on: day.entry) where seen.insert(bout.name).inserted { out.append(bout.name) }
         }
-        return out + cardioCatalogue.filter { !seen.contains($0) }
+        return out + cardioCatalog.filter { !seen.contains($0) }
     }
 
     var body: some View {

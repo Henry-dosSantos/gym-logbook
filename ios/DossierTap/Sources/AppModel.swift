@@ -1342,7 +1342,7 @@ final class AppModel: ObservableObject {
     }
 
     /// The name to log under: the spelling already in the log when the key matches (so "bench press" from the
-    /// catalogue and "Bench Press" in the log are one exercise), else the typed name cleaned up.
+    /// catalog and "Bench Press" in the log are one exercise), else the typed name cleaned up.
     func canonicalName(_ name: String) -> String {
         let k = key(name)
         let known = today.exercises.map(\.name) + next + allNames
@@ -1998,7 +1998,7 @@ final class AppModel: ObservableObject {
         } else if today.started, today.exercises.isEmpty, let bout = todayCardio.last {
             select(bout.name)
         } else if today.started, isCardioDay(today.day), today.exercises.isEmpty, todayPlan?.exercises.isEmpty != false {
-            select(cardioCatalogue[0])
+            select(cardioCatalog[0])
         } else if let latest = today.exercises.last,
            latest.sets.count < (plannedSets(latest.name)?.count
                ?? targetSets(doc, settings, latest.name, now, effort: todayEffort, place: place)) {

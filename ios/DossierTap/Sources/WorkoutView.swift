@@ -318,7 +318,7 @@ struct WorkoutView: View {
     /// Room for the header and three rows; below that the column scrolls instead.
     private var upNextMin: CGFloat { 40 + 40 + 3 * upNextRow }
 
-    /// Another exercise, from your list, the catalogue or a new name.
+    /// Another exercise, from your list, the catalog or a new name.
     private var addExercise: some View {
         Button {
             cover = .picker
@@ -728,14 +728,19 @@ struct WorkoutView: View {
                         .multilineTextAlignment(.leading)
                         .lineLimit(3)
                         .fixedSize(horizontal: false, vertical: true)
-                        // Only the visible name owns touches (at least 44 pt tall and 88 pt wide). The empty
-                        // space to its right belongs to the tab pager, so a swipe there changes tabs.
+                        // The name owns touches (at least 44 pt tall and 88 pt wide) plus a band just past its
+                        // last letter, so a swipe that starts a little right of the name still changes exercise.
+                        // Further right belongs to the tab pager, so a swipe there changes tabs.
                         .frame(minWidth: Theme.tap * 2, minHeight: Theme.tap, alignment: .leading)
                         .padding(.vertical, 4)
+                        .padding(.trailing, Self.nameSwipeReach)
                         .contentShape(Rectangle())
                         .onTapGesture { cover = .picker }
                         .simultaneousGesture(pageSwipe)
                         .reservesHorizontalDrag()
+                        // Takes back the band's room in the layout: the name wraps where it did, and the buttons
+                        // beside it (drawn above) keep their taps.
+                        .padding(.trailing, -Self.nameSwipeReach)
                         .id(name)
                         .transition(reduceMotion ? .opacity : .push(from: pageForward ? .trailing : .leading))
                         .accessibilityAddTraits([.isHeader, .isButton])
@@ -762,6 +767,19 @@ struct WorkoutView: View {
 
                 if let name = model.current, cardioSpec(name) == nil {
                     Button {
+                        cover = .calculator
+                    } label: {
+                        CalculatorGlyph()
+                            .foregroundStyle(Theme.text)
+                            .frame(width: 40, height: 40)
+                            .overlay { Circle().strokeBorder(Theme.text.opacity(0.35), lineWidth: 1) }
+                            .frame(width: Theme.tap, height: Theme.tap)
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("1RM calculator")
+                    .accessibilityHint("Opens the calculator with the weight and reps on the tiles")
+                    Button {
                         route.progressExercise = name
                     } label: {
                         Image(systemName: "chart.xyaxis.line")
@@ -787,6 +805,9 @@ struct WorkoutView: View {
         }
         .animation(reduceMotion ? nil : Theme.spring, value: model.current)
     }
+
+    /// How far right of the exercise name a sideways swipe still changes exercise instead of tabs.
+    private static let nameSwipeReach: CGFloat = 32
 
     /// The exercise name; in warm-up mode "WARM UP - Bench Press", the prefix in the warm-up colour.
     private func headerName(_ name: String) -> Text {

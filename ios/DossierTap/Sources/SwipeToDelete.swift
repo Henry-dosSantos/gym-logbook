@@ -10,8 +10,22 @@ final class RowSwipePan: UIPanGestureRecognizer {
     private var origin = CGPoint.zero
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
-        if numberOfTouches == 0, let touch = touches.first { origin = touch.location(in: nil) }
+        let first = numberOfTouches == 0 ? touches.first : nil
+        if let first { origin = first.location(in: nil) }
         super.touchesBegan(touches, with: event)
+        // A finger that lands while the list is still moving is catching the scroll (or starting the next flick),
+        // never a swipe on the row under it.
+        if let first, Self.scrollMoving(under: first) { state = .failed }
+    }
+
+    /// Whether a scroll view holding the touched view is still gliding or being dragged.
+    private static func scrollMoving(under touch: UITouch) -> Bool {
+        var view = touch.view
+        while let current = view {
+            if let scroll = current as? UIScrollView, scroll.isDecelerating || scroll.isDragging { return true }
+            view = current.superview
+        }
+        return false
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
@@ -23,15 +37,15 @@ final class RowSwipePan: UIPanGestureRecognizer {
         let dy = abs(point.y - origin.y)
         // Going up or down: the scroll view's, at once (a thumb scroll often drifts a few points sideways first,
         // which used to slide the row instead of scrolling the list).
-        // Any real vertical part (half the sideways travel or more) counts as a scroll.
-        if dy >= 4 && dy >= adx * 0.5 { state = .failed; return }
-        // Sideways only once it is unmistakable: 14 pt across and at least 2.5 times as far across as down.
-        // Slanted thumb scrolls used to slide the cards.
-        guard adx >= 14 else {
-            if max(adx, dy) >= 20 { state = .failed }
+        // Any real vertical part (two fifths of the sideways travel or more) counts as a scroll.
+        if dy >= 4 && dy >= adx * 0.4 { state = .failed; return }
+        // Sideways only once it is unmistakable: 20 pt across and at least 3 times as far across as down.
+        // Slanted thumb scrolls used to slide the cards, even at 14 pt and 2.5 times.
+        guard adx >= 20 else {
+            if max(adx, dy) >= 28 { state = .failed }
             return
         }
-        let sideways = adx > dy * 2.5
+        let sideways = adx > dy * 3
         state = sideways && (dx < 0 || allowsRightward) ? .began : .failed
     }
 }
@@ -45,7 +59,7 @@ struct RowSwipe: UIGestureRecognizerRepresentable {
     @MainActor final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
                                shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
-            // The scroll view waits for this pan to decide (6 pt), so a vertical drag still scrolls.
+            // The scroll view waits for this pan to decide (a few points), so a vertical drag still scrolls.
             (other.view as? UIScrollView)?.panGestureRecognizer === other
         }
     }

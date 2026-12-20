@@ -1,7 +1,7 @@
 import XCTest
 @testable import DossierCore
 
-// Editing logged sets, renaming exercises, the catalogue and "did you mean".
+// Editing logged sets, renaming exercises, the catalog and "did you mean".
 
 private let now = local(2026, 12, 2, 18)
 private let s = defaultSettings
@@ -167,10 +167,10 @@ final class EditTests: XCTestCase {
         XCTAssertNil(closeMatch("Squats and more", among: names))
     }
 
-    func testCatalogueHasNoDuplicateKeys() {
-        let keys = exerciseCatalogue.map(normName)
+    func testCatalogHasNoDuplicateKeys() {
+        let keys = exerciseCatalog.map(normName)
         XCTAssertEqual(Set(keys).count, keys.count)
-        XCTAssertTrue(exerciseCatalogue.allSatisfy { cleanExerciseName($0) == $0 }, "names the log can hold as is")
+        XCTAssertTrue(exerciseCatalog.allSatisfy { cleanExerciseName($0) == $0 }, "names the log can hold as is")
     }
 
     func testProperName() {
@@ -180,7 +180,7 @@ final class EditTests: XCTestCase {
         XCTAssertEqual(properName("McGill curl up"), "McGill Curl Up")
         XCTAssertEqual(properName("farmer's carry"), "Farmer's Carry")
         XCTAssertEqual(normName(properName("tricep PUSHDOWNS")), normName("tricep pushdowns"), "same key")
-        XCTAssertTrue(exerciseCatalogue.contains("Bench Press"))
+        XCTAssertTrue(exerciseCatalog.contains("Bench Press"))
     }
 
     func testBodyweightPossible() {

@@ -99,7 +99,7 @@ final class CardioTests: XCTestCase {
     }
 
     func testNamesAndPlaces() {
-        XCTAssertEqual(cardioCatalogue.count, 14)
+        XCTAssertEqual(cardioCatalog.count, 14)
         XCTAssertEqual(cardioSpec("Indoor Walk")?.activity, .walk)
         XCTAssertEqual(cardioSpec("outdoor jog")?.place, .outdoor)
         XCTAssertEqual(cardioSpec("Indoor Other cardio")?.activity, .other)

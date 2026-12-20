@@ -117,12 +117,12 @@ public func cardioName(_ activity: CardioActivity, _ place: CardioPlace) -> Stri
     "\(place.title) \(activity.title)"
 }
 
-/// The catalogue order: each activity, indoor then outdoor.
-public let cardioCatalogue: [String] = CardioActivity.allCases.flatMap { activity in
+/// The catalog order: each activity, indoor then outdoor.
+public let cardioCatalog: [String] = CardioActivity.allCases.flatMap { activity in
     CardioPlace.allCases.map { cardioName(activity, $0) }
 }
 
-/// Nil when `name` is not one of the cardio catalogue names.
+/// Nil when `name` is not one of the cardio catalog names.
 public func cardioSpec(_ name: String) -> (activity: CardioActivity, place: CardioPlace)? {
     let key = normName(name)
     for activity in CardioActivity.allCases {

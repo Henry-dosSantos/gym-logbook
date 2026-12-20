@@ -3,8 +3,8 @@ import SwiftUI
 
 /// Add or pick the exercise, on its own screen. Adding is the main thing: a name field at the top, focused when the
 /// screen opens, with Add beside it, and a gentle "Did you mean" under it when a new name looks like a typo of one
-/// you have. Under that, the same text filters your exercises (up next first) or a catalogue of common ones.
-/// Long-press one of yours to rename it; the exercise on screen has its own Rename. A name from the catalogue or
+/// you have. Under that, the same text filters your exercises (up next first) or a catalog of common ones.
+/// Long-press one of yours to rename it; the exercise on screen has its own Rename. A name from the catalog or
 /// typed by hand that matches one of yours (case and spacing aside) is logged under yours.
 struct ExercisePicker: View {
     /// When set (planning a day on the calendar), a pick goes here instead of onto the workout screen.
@@ -28,7 +28,7 @@ struct ExercisePicker: View {
         let into: String
     }
 
-    private enum Tab { case yours, catalogue }
+    private enum Tab { case yours, catalog }
 
     private var query: String { search.trimmingCharacters(in: .whitespaces).lowercased() }
     private func matches(_ name: String) -> Bool { query.isEmpty || name.lowercased().contains(query) }
@@ -52,24 +52,24 @@ struct ExercisePicker: View {
         return model.allNames.filter { !shown.contains(model.key($0)) && listed($0) }
     }
 
-    /// Every name you have, for "Did you mean" and to fold catalogue names into yours.
+    /// Every name you have, for "Did you mean" and to fold catalog names into yours.
     private var yourNames: [String] { model.next + model.allNames }
 
-    private var catalogue: [String] { exerciseCatalogue.filter(matches) }
+    private var catalog: [String] { exerciseCatalog.filter(matches) }
 
-    /// The typed name when it is new: not one of yours, not in the catalogue.
+    /// The typed name when it is new: not one of yours, not in the catalog.
     private var newName: String? {
         let name = cleanExerciseName(search)
         guard !name.isEmpty else { return nil }
         let k = model.key(name)
-        let known = yourNames + exerciseCatalogue + cardioCatalogue
+        let known = yourNames + exerciseCatalog + cardioCatalog
         return known.contains(where: { model.key($0) == k }) ? nil : name
     }
 
-    /// A close name for a new one, yours before the catalogue's. Offered, never forced.
+    /// A close name for a new one, yours before the catalog's. Offered, never forced.
     private var didYouMean: String? {
         guard let newName else { return nil }
-        return closeMatch(newName, among: yourNames + exerciseCatalogue)
+        return closeMatch(newName, among: yourNames + exerciseCatalog)
     }
 
     var body: some View {
@@ -91,7 +91,7 @@ struct ExercisePicker: View {
 
     private var inlineMatches: [String] {
         var seen = excludedKeys
-        return (suggested + atApartment + rest + catalogue).filter { name in
+        return (suggested + atApartment + rest + catalog).filter { name in
             cardioSpec(name) == nil && seen.insert(model.key(name)).inserted
         }
     }
@@ -115,7 +115,7 @@ struct ExercisePicker: View {
                     }
                     switch tab {
                     case .yours: yours
-                    case .catalogue: catalogueList
+                    case .catalog: catalogList
                     }
                 }
                 .padding(.horizontal, Theme.margin)
@@ -184,7 +184,7 @@ struct ExercisePicker: View {
             GlassEffectContainer(spacing: 8) {
                 HStack(spacing: 8) {
                     tabButton("Yours", .yours)
-                    tabButton("Catalogue", .catalogue)
+                    tabButton("Catalog", .catalog)
                 }
             }
         }
@@ -245,17 +245,17 @@ struct ExercisePicker: View {
         if newName != nil, let top = topMatch {
             choose(top)
         } else {
-            add()  // an exact name you have, one from the catalogue, or nothing matches
+            add()  // an exact name you have, one from the catalog, or nothing matches
         }
     }
 
     /// The first row of the list on screen for the typed text.
     private var topMatch: String? {
         if inline { return inlineMatches.first }
-        let mine = suggested + atApartment + rest + (query.isEmpty ? [] : cardioCatalogue.filter(matches))
+        let mine = suggested + atApartment + rest + (query.isEmpty ? [] : cardioCatalog.filter(matches))
         switch tab {
-        case .yours: return mine.first ?? catalogue.first
-        case .catalogue: return catalogue.first ?? mine.first
+        case .yours: return mine.first ?? catalog.first
+        case .catalog: return catalog.first ?? mine.first
         }
     }
 
@@ -304,7 +304,7 @@ struct ExercisePicker: View {
     @ViewBuilder
     private var yours: some View {
         // Cardio is part of the list like any exercise: first when the search names it, else after yours.
-        let bouts = cardioCatalogue.filter(matches)
+        let bouts = cardioCatalog.filter(matches)
         if !query.isEmpty && !bouts.isEmpty {
             section("Cardio", bouts, owned: false)
         }
@@ -324,10 +324,10 @@ struct ExercisePicker: View {
     }
 
     @ViewBuilder
-    private var catalogueList: some View {
-        let cardio = cardioCatalogue.filter(matches)
-        if catalogue.isEmpty && cardio.isEmpty {
-            Text("Nothing in the catalogue matches.")
+    private var catalogList: some View {
+        let cardio = cardioCatalog.filter(matches)
+        if catalog.isEmpty && cardio.isEmpty {
+            Text("Nothing in the catalog matches.")
                 .font(.body)
                 .frame(maxWidth: .infinity, alignment: .leading)
         } else {
@@ -341,7 +341,7 @@ struct ExercisePicker: View {
                         }
                     }
                 }
-                ForEach(catalogue, id: \.self) { name in
+                ForEach(catalog, id: \.self) { name in
                     // Already yours: shows your spelling, logs under it.
                     let yoursToo = mine.contains(model.key(name))
                     row(yoursToo ? model.canonicalName(name) : name, icon: nil, owned: yoursToo)

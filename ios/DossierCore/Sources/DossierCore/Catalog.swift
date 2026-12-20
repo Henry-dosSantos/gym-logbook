@@ -1,13 +1,13 @@
 import Foundation
 
-// A catalogue of common exercise names to pick from, and the "did you mean" check for a typed name. Names are
-// compared by their exercise key (case and spacing ignored), so a catalogue name and the same name in the log are
+// A catalog of common exercise names to pick from, and the "did you mean" check for a typed name. Names are
+// compared by their exercise key (case and spacing ignored), so a catalog name and the same name in the log are
 // one exercise.
 
 /// Common exercises, grouped loosely by body part, title-cased (`properName`).
-public let exerciseCatalogue: [String] = catalogueSource.map(properName)
+public let exerciseCatalog: [String] = catalogSource.map(properName)
 
-private let catalogueSource: [String] = [
+private let catalogSource: [String] = [
     // Chest
     "Bench press", "Incline bench press", "Decline bench press", "Dumbbell bench press", "Incline dumbbell press",
     "Machine chest press", "Cable fly", "Dumbbell fly", "Pec deck", "Push ups", "Dips",
