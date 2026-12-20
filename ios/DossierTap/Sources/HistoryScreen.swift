@@ -29,6 +29,8 @@ struct HistoryScreen: View {
     @State private var editingWorkout: WorkoutEditTarget?
     /// One calendar day: scale the text within the available column width.
     @ScaledMetric(relativeTo: .body) private var cellSize: CGFloat = 32
+    @Environment(\.horizontalSizeClass) private var hSize
+    @Environment(\.verticalSizeClass) private var vSize
 
     private let calendar = Calendar.current
     /// The ring keeps its speed when the finger changes direction (a spring retargets, a curve restarts).
@@ -54,39 +56,7 @@ struct HistoryScreen: View {
         let byDate = model.historyByDate
         let today = model.todayDate
         return NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    VStack(spacing: 4) {
-                        monthHeader(days)
-                        ZStack(alignment: .top) {
-                            if jumping {
-                                jumpPanel(days)
-                                    .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .top)))
-                            } else {
-                                grid(byDate, today: today)
-                                    .transition(.opacity)
-                            }
-                        }
-                    }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 8)
-                    .background(Theme.tile, in: Theme.squircle)
-                    .accessibilityAction(named: weekOnly ? "Show month" : "Show week") { setWeek(!weekOnly) }
-                    // Stacked, so the old day fades out over the new one instead of pushing it down.
-                    ZStack(alignment: .top) {
-                        if let selected {
-                            dayList(selected, workouts: byDate[selected] ?? [], today: today)
-                                .id(selected)
-                                .transition(reduceMotion ? .opacity : .asymmetric(
-                                    insertion: .opacity.combined(with: .offset(y: 6)),
-                                    removal: .opacity))
-                        }
-                    }
-                }
-                .scrollTargetLayout()
-                .padding(.horizontal, Theme.margin)
-            }
-            .scrollPosition($scrollPosition)
+            page(days: days, byDate: byDate, today: today)
             .onReceive(NotificationCenter.default.publisher(for: .repeatTab)) { event in
                 if event.object as? String == AppTab.history.rawValue {
                     withAnimation(reduceMotion ? nil : .smooth(duration: 0.32)) { scrollPosition.scrollTo(edge: .top) }
@@ -135,6 +105,72 @@ struct HistoryScreen: View {
         .planEditor($planTarget)
         .fullScreenCover(item: $editingWorkout) { target in
             WorkoutEditor(target: target).environmentObject(model)
+        }
+    }
+
+    private var screen: ScreenSize { ScreenSize(horizontal: hSize, vertical: vSize) }
+
+    /// Portrait: the month and the day under it, one scroll. Wide or short (a turned iPhone, an iPad): the month
+    /// on the left, the day beside it, each scrolling on its own.
+    @ViewBuilder
+    private func page(days: [WorkoutDay], byDate: [DayDate: [WorkoutDay]], today: DayDate) -> some View {
+        if screen.columns {
+            HStack(alignment: .top, spacing: Theme.section) {
+                ScrollView {
+                    monthCard(days, byDate: byDate, today: today)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .frame(maxWidth: 420)
+                ScrollView {
+                    selectedDay(byDate, today: today)
+                        .scrollTargetLayout()
+                }
+                .scrollPosition($scrollPosition)
+                .frame(maxWidth: .infinity)
+            }
+            .padding(.horizontal, Theme.margin)
+        } else {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    monthCard(days, byDate: byDate, today: today)
+                    selectedDay(byDate, today: today)
+                }
+                .scrollTargetLayout()
+                .padding(.horizontal, Theme.margin)
+            }
+            .scrollPosition($scrollPosition)
+        }
+    }
+
+    private func monthCard(_ days: [WorkoutDay], byDate: [DayDate: [WorkoutDay]], today: DayDate) -> some View {
+        VStack(spacing: 4) {
+            monthHeader(days)
+            ZStack(alignment: .top) {
+                if jumping {
+                    jumpPanel(days)
+                        .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .top)))
+                } else {
+                    grid(byDate, today: today)
+                        .transition(.opacity)
+                }
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .background(Theme.tile, in: Theme.squircle)
+        .accessibilityAction(named: weekOnly ? "Show month" : "Show week") { setWeek(!weekOnly) }
+    }
+
+    private func selectedDay(_ byDate: [DayDate: [WorkoutDay]], today: DayDate) -> some View {
+        // Stacked, so the old day fades out over the new one instead of pushing it down.
+        ZStack(alignment: .top) {
+            if let selected {
+                dayList(selected, workouts: byDate[selected] ?? [], today: today)
+                    .id(selected)
+                    .transition(reduceMotion ? .opacity : .asymmetric(
+                        insertion: .opacity.combined(with: .offset(y: 6)),
+                        removal: .opacity))
+            }
         }
     }
 
