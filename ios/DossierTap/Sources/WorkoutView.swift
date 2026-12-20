@@ -47,6 +47,8 @@ struct WorkoutView: View {
     @State private var placeOpen = false
     /// Scrolled down past the logging area: the top bar's items morph small and glide to the left.
     @State private var barCompact = false
+    /// Content is under the top bar: `TopGlass` shows behind it.
+    @State private var barGlass = false
     @State private var newDay = ""
     @State private var sessionName = ""
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -95,8 +97,13 @@ struct WorkoutView: View {
         }
         .overlay(alignment: .top) { placeDrop }
         // iPhone: the app's own top bar, so its items can morph and glide as the screen scrolls (see `morphBar`).
-        // No band or blur behind it: only the glass items float over the content.
-        .safeAreaInset(edge: .top, spacing: 0) { if usesMorphBar { morphBar } }
+        // No band behind it: the glass items float over the content, and once content scrolls under them,
+        // `TopGlass` blurs it in a gradient under the status bar and the bar (Henry, build 23).
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if usesMorphBar {
+                morphBar.background(alignment: .top) { TopGlass(amount: barGlass ? 1 : 0, cover: 56) }
+            }
+        }
         .toolbarVisibility(usesMorphBar ? .hidden : .automatic, for: .navigationBar)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -196,8 +203,13 @@ struct WorkoutView: View {
             .padding(.bottom, Theme.group)
         }
         .scrollPosition($scrollPosition)
-        // No dark fade at the top edge: the bar's glass items float over the content on their own.
+        // No system fade at the top edge: `TopGlass` does it, behind the bar's glass items.
         .scrollEdgeEffectHidden(true, for: .top)
+        // Content under the top bar: the glass fades in behind it (a bool, so scrolling doesn't redraw this screen).
+        .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 2 } action: { _, under in
+            guard under != barGlass else { return }
+            withAnimation(.easeOut(duration: 0.2)) { barGlass = under }
+        }
         // Past the logging area, the top bar goes compact; back at the top it returns.
         .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 64 } action: { _, down in
             guard down != barCompact else { return }
