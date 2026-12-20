@@ -526,7 +526,15 @@ Step 3, lint. Check every line of your draft against this list and write down ea
 - Nothing else is in the draft apart from Superset: lines: no headings, no commentary, no code fence, no blank line inside a session.
 Step 4, find problems in the original. Writing my log in this format is not a change. Changing what it says is. Find every place where the draft has to change or guess my information: spellings merged into one name, a date with a missing or doubtful year, dates out of order, a number that looks like a typo (2250 for 225, 8 reps written as 80), a set where it is unclear which number is the weight and which the reps, a line you could not read, an exercise with no sets, anything you would have to leave out.
 
-Reply 1. A numbered list of those problems, one per line: what I wrote, what you suggest, and why in a few words. Group repeats (RDLS and Rdls, 14 times, become RDLs) as one item. End with exactly this line: Reply "Approve all" to accept every suggestion, or tell me the numbers to change. If you found nothing, say so in one line and end with the same line.
+Reply 1. A numbered list of those problems. Show each change, don't describe it: every item is three short lines, so I can see the difference at a glance.
+1. Before: the line exactly as I wrote it, with its session date in front
+   After: the same line as you would write it
+   Why: the reason, in one short sentence
+For example:
+2. Before: 3/6/26 Bench-2250-5/
+   After: 3/6/26 Bench-225-5/
+   Why: 2250 lb looks like a typo for 225.
+Group repeats as one item: Before lists each spelling and how many times (RDLS x9, Rdls x5), After the one spelling (RDLs). Nothing else between items: no intro paragraph, no summary. End with exactly this line: Reply "Approve all" to accept every suggestion, or tell me the numbers to change. If you found nothing, say so in one line and end with the same line.
 Reply 2. When I answer, use every suggestion I approved ("Approve all" approves them all). For anything I did not approve, keep what I wrote, in the format. Run step 3 again on the lines you changed, fix what fails, and repeat until nothing fails. Then reply with the finished log only.
 
 Example. This log:

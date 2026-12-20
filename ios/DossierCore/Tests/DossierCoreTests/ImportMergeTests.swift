@@ -84,6 +84,9 @@ final class ImportMergeTests: XCTestCase {
         XCTAssertTrue(aiImportPrompt.contains("Reply 1 is a review"))
         XCTAssertTrue(aiImportPrompt.contains("Reply \"Approve all\" to accept every suggestion"))
         XCTAssertTrue(aiImportPrompt.contains("For anything I did not approve, keep what I wrote"))
+        // Each change is shown as before and after lines, with a short reason.
+        for label in ["Before: ", "After: ", "Why: "] { XCTAssertTrue(aiImportPrompt.contains(label), label) }
+        XCTAssertTrue(aiImportPrompt.contains("Show each change, don't describe it"))
         let order = ["Reply 1.", "Reply 2.", "Example. This log:"].map { aiImportPrompt.range(of: $0)!.lowerBound }
         XCTAssertEqual(order, order.sorted())
     }
