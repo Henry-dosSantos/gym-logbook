@@ -15,6 +15,7 @@ struct SettingsScreen: View {
     @State private var addingDay = false
     @State private var newDay = ""
     @State private var tutorial = false
+    @State private var beginnerTips = false
     /// Units tapped in the picker, waiting for the confirm (switching only relabels the numbers).
     @ObservedObject private var cloud = CloudSync.shared
     /// The spoken cue. `@AppStorage` so it survives apart from the log file. Default on, default phrase.
@@ -56,7 +57,7 @@ struct SettingsScreen: View {
             }
         }
         .padding(.horizontal, 16).frame(minHeight: 48).background(Theme.tile, in: Capsule())
-        let schedule = matches("training schedule other training sport BJJ split days repeat rotation weekly")
+        let schedule = matches("training schedule other training sport BJJ split days repeat rotation weekly beginner brand new lifter preset")
         let progression = matches("training progression weight reps")
         let live = matches("live activity activities lock screen lockscreen dynamic island timer workout")
         let timer = matches("training rest timer notifications voice speak")
@@ -67,6 +68,7 @@ struct SettingsScreen: View {
         let log = matches("workout data your log import export AI view")
         let backups = matches("workout data backups iCloud earlier versions restore")
         let advanced = matches("training rpe effort 1rm one rep max estimated advanced")
+        let beginner = matches("beginner tips brand new lifter lifting basics help")
         if schedule {
             SettingsCard(title: "Workout setup") {
                 destination("Schedule", "calendar") { splitCard; scheduleCard; sportCard }
@@ -84,8 +86,9 @@ struct SettingsScreen: View {
         if log { logExportCard }
         if backups { backupCard }
         if matches("how dossier works tutorial") { tutorialRow }
+        if beginner { beginnerCard }
         if matches("feedback shake reports") { feedbackCard }
-        if !(schedule || progression || advanced || matches("training rep ranges reps progression every exercise") || live || timer || warmups || appearance || units || ordering || log || backups || matches("how dossier works tutorial") || matches("feedback shake reports")) {
+        if !(beginner || schedule || progression || advanced || matches("training rep ranges reps progression every exercise") || live || timer || warmups || appearance || units || ordering || log || backups || matches("how dossier works tutorial") || matches("feedback shake reports")) {
             Text("No matching settings").foregroundStyle(Theme.mid)
         }
     }
@@ -122,6 +125,7 @@ struct SettingsScreen: View {
                         settingsIndex
                     } else {
                         tutorialRow
+                        beginnerCard
                         progressionCard
                         repRangesCard
                         advancedCard
@@ -164,6 +168,9 @@ struct SettingsScreen: View {
             .cardCover(isPresented: $tutorial, tall: true) {
                 TutorialView(onDone: { tutorial = false })
             }
+            .cardCover(isPresented: $beginnerTips, tall: true) {
+                BeginnerTipsView(onDone: { beginnerTips = false })
+            }
             .cardCover(isPresented: $addingDay) {
                 PromptCard(title: "New day", placeholder: "Name", text: $newDay, actionTitle: "Add", action: {
                     let day = newDay.trimmingCharacters(in: .whitespaces)
@@ -196,6 +203,22 @@ extension SettingsScreen {
             exportURL = url
         } catch {
             exportURL = nil
+        }
+    }
+
+    /// The lifting basics for brand new lifters: the tips button on Today, and the tips themselves.
+    fileprivate var beginnerCard: some View {
+        SettingsCard(title: "Beginner tips",
+                     explain: "A lightbulb beside the workout name on Today opens the lifting basics. Turn it off once you don't need it.") {
+            Toggle("Tips button", isOn: Binding(get: { model.prefs.beginnerTips },
+                                                set: { on in withAnimation(Theme.spring) { model.setBeginnerTips(on) } }))
+                .toggleStyle(.dossier)
+            Divider()
+            Button { beginnerTips = true } label: {
+                SettingsRowLabel(title: "Lifting basics", systemImage: "lightbulb",
+                                 detail: "Form, pain, plans, progress and recovery.")
+            }
+            .buttonStyle(.plain)
         }
     }
 
@@ -453,7 +476,13 @@ extension SettingsScreen {
                         withAnimation(Theme.spring) { model.setSplit(preset) }
                     } label: {
                         HStack {
-                            Text(preset.title).font(.body.weight(.semibold))
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(preset.title).font(.body.weight(.semibold))
+                                if preset == .beginner {
+                                    Text("Push, Pull and Legs. 4 exercises a day, 3 sets each.")
+                                        .font(.footnote)
+                                }
+                            }
                             Spacer()
                             if on { Image(systemName: "checkmark").font(.body.weight(.bold)) }
                         }

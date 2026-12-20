@@ -321,6 +321,8 @@ public enum SplitPreset: String, Codable, CaseIterable, Sendable {
     /// No fixed order: learn the rotation from the log.
     case auto
     case pushPullLegs, upperLowerAB, upperLower, fullBody
+    /// Push, Pull and Legs with a starter set of exercises (`BeginnerProgram`) for someone brand new to lifting.
+    case beginner
     /// The user's own list of days.
     case custom
 
@@ -328,7 +330,7 @@ public enum SplitPreset: String, Codable, CaseIterable, Sendable {
     public var days: [String] {
         switch self {
         case .auto, .custom: return []
-        case .pushPullLegs: return ["Push", "Pull", "Legs"]
+        case .pushPullLegs, .beginner: return ["Push", "Pull", "Legs"]
         case .upperLowerAB: return ["Lower A", "Upper A", "Lower B", "Upper B"]
         case .upperLower: return ["Upper", "Lower"]
         case .fullBody: return ["Full body"]
@@ -342,6 +344,7 @@ public enum SplitPreset: String, Codable, CaseIterable, Sendable {
         case .upperLowerAB: return "Upper / Lower A/B"
         case .upperLower: return "Upper / Lower"
         case .fullBody: return "Full body"
+        case .beginner: return "Brand new lifter"
         case .custom: return "Custom"
         }
     }

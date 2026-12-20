@@ -14,6 +14,14 @@ extension AppModel {
         return planned
     }
 
+    /// The brand new lifter preset's exercises for `dayName` (Push, Pull or Legs) while that preset is chosen and
+    /// the day type has never been logged. After the first session the log carries the same exercises with real
+    /// weights, so the preset steps aside.
+    func starterNames(_ dayName: String?) -> [String]? {
+        guard prefs.split == .beginner, let dayName else { return nil }
+        return starterExercises(doc, dayKey: normalizeDay(dayName).key)
+    }
+
     /// The sets planned today for `name`, in order; nil when it is not in today's plan.
     func plannedSets(_ name: String) -> [SetInput]? {
         todayPlan?.exercise(name, settings.aliases)?.sets
@@ -31,12 +39,19 @@ extension AppModel {
 
     /// `names` with today's planned exercises first, in the planned order, leaving out what is done and `current`.
     func planOrdered(_ names: [String], excluding current: String?) -> [String] {
-        guard let planned = todayPlan else { return names }
+        let lead: [String]
+        if let planned = todayPlan {
+            lead = planned.exercises.map(\.name)
+        } else if let starter = starterNames(today.started ? today.day : selectedChoice?.name) {
+            lead = starter
+        } else {
+            return names
+        }
         var skip = Set(today.exercises.map(\.key))
         if let current { skip.insert(key(current)) }
         var out: [String] = []
         var seen = Set<String>()
-        for name in planned.exercises.map(\.name) + names {
+        for name in lead + names {
             let k = key(name)
             guard !skip.contains(k), seen.insert(k).inserted else { continue }
             out.append(properName(name))
@@ -137,10 +152,28 @@ extension AppModel {
     func suggestedPlan(_ dayName: String, on day: DayDate) -> PlannedWorkout {
         if isActivityDay(dayName) { return PlannedWorkout(date: day, dayName: dayName, exercises: []) }
         if let cachedPreview, cachedPreview.date == day, cachedPreview.dayName == dayName { return cachedPreview }
+        if let starter = starterNames(dayName) {
+            let result = PlannedWorkout(date: day, dayName: dayName, exercises: starter.map {
+                PlannedExercise(name: $0, sets: starterSets($0))
+            })
+            cachedPreview = result
+            return result
+        }
         let result = suggestedWorkout(doc, settings, dayName: dayName, on: day, now, effort: effort,
                                       place: place, units: prefs.logUnit)
         cachedPreview = result
         return result
+    }
+
+    /// The preset's sets for `name`: three, each as the workout screen would fill it in (blank weight on a new
+    /// exercise).
+    func starterSets(_ name: String) -> [SetInput] {
+        var sets: [SetInput] = []
+        for _ in 0..<BeginnerProgram.setsPerExercise {
+            sets.append(prefill(doc, settings, name, today: sets, now, effort: effort, place: place,
+                                units: prefs.logUnit))
+        }
+        return sets
     }
 
     /// The sets an exercise added to a plan or a past day starts with: what the workout screen would offer.

@@ -1,0 +1,95 @@
+import DossierCore
+import SwiftUI
+
+/// Lifting basics for brand new lifters, grouped by subject (`beginnerTips` in core). Opens once after the
+/// tutorial when the brand new lifter preset is picked, then from the small tips button on Today, and from
+/// Settings > Beginner tips at any time.
+struct BeginnerTipsView: View {
+    /// "Start lifting" the first time, "Done" after.
+    var doneTitle = "Done"
+    let onDone: () -> Void
+
+    @Environment(\.horizontalSizeClass) private var hSize
+
+    private var margin: CGFloat { hSize == .regular ? 32 : 20 }
+    private var columnWidth: CGFloat { hSize == .regular ? 560 : .infinity }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Theme.section) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Lifting basics")
+                        .font(.largeTitle.bold())
+                        .fontDesign(.rounded)
+                        .accessibilityAddTraits(.isHeader)
+                    Text("Short notes from the person who built Dossier. Turn the tips button off any time in Settings.")
+                        .font(.body)
+                }
+                ForEach(beginnerTips, id: \.title) { section in
+                    TipSectionView(section: section)
+                }
+            }
+            .frame(maxWidth: columnWidth, alignment: .leading)
+            .padding(.horizontal, margin)
+            .padding(.top, Theme.section)
+            .padding(.bottom, Theme.group)
+            .frame(maxWidth: .infinity)
+        }
+        .background(Theme.background)
+        .safeAreaInset(edge: .bottom) {
+            Button(doneTitle, action: onDone)
+                .buttonStyle(.primary)
+                .frame(maxWidth: columnWidth)
+                .padding(.horizontal, margin)
+                .padding(.bottom, 8)
+        }
+    }
+}
+
+private struct TipSectionView: View {
+    let section: TipSection
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.group) {
+            Label(section.title, systemImage: section.symbol)
+                .font(.title3.bold())
+                .accessibilityAddTraits(.isHeader)
+            VStack(alignment: .leading, spacing: 14) {
+                ForEach(section.tips, id: \.self) { tip in
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        Circle().fill(Theme.text).frame(width: 5, height: 5)
+                            .alignmentGuide(.firstTextBaseline) { $0[.bottom] + 5 }
+                            .accessibilityHidden(true)
+                        Text(tip)
+                            .font(.body)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.tile, in: Theme.squircle)
+        }
+    }
+}
+
+/// The small button on Today for brand new lifters: a lightbulb beside the workout name that opens the lifting
+/// basics. Shown while Settings > Beginner tips is on.
+struct BeginnerTipsButton: View {
+    @State private var open = false
+
+    var body: some View {
+        Button { open = true } label: {
+            Image(systemName: "lightbulb")
+                .font(.body.weight(.semibold))
+                .foregroundStyle(Theme.text)
+                .frame(width: Theme.tap, height: Theme.tap)
+                .background(Theme.tile, in: Circle())
+        }
+        .buttonStyle(.fluid)
+        .accessibilityLabel("Lifting tips")
+        .cardCover(isPresented: $open, tall: true) {
+            BeginnerTipsView(onDone: { open = false })
+        }
+    }
+}

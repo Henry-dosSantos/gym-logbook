@@ -188,6 +188,9 @@ struct HomeView: View {
     private func header(_ choice: DayChoice?, tight: Bool, resting: Bool = false) -> some View {
         HStack(alignment: .center, spacing: 8) {
             workoutPicker(choice, tight: tight, title: resting ? "Rest day" : nil)
+            if model.prefs.beginnerTips {
+                BeginnerTipsButton().transition(.scale.combined(with: .opacity))
+            }
             // A rest day has no place or effort.
             if !resting {
                 placeControl
