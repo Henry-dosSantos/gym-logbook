@@ -392,14 +392,14 @@ public struct ProgressionHint: Equatable, Sendable {
 
     /// "Last: 135 × 8", or "Last: 12 reps" for bodyweight.
     public var lastText: String {
-        if let w = weightText(last) { return "Last: \(w) × \(last.reps)" }
-        return "Last: \(last.reps) \(last.reps == 1 ? "rep" : "reps")"
+        if let w = weightText(last) { return "Last: \(w) × \(last.countText)" }
+        return "Last: \(last.countText) \(last.count == 1 ? "rep" : "reps")"
     }
 
     /// "Try 135 × 9", or "Try 13 reps".
     public var tryText: String {
-        if let w = weightText(next) { return "Try \(w) × \(next.reps)" }
-        return "Try \(next.reps) \(next.reps == 1 ? "rep" : "reps")"
+        if let w = weightText(next) { return "Try \(w) × \(next.countText)" }
+        return "Try \(next.countText) \(next.count == 1 ? "rep" : "reps")"
     }
 }
 

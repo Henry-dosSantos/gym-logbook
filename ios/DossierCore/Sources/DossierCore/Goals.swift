@@ -92,7 +92,7 @@ public func setInputs(_ sets: [SetEntry]) -> [SetInput] {
     sets.compactMap { s in
         guard s.seconds == nil, let reps = s.reps, reps >= 1 else { return nil }
         let weight: Weight? = s.weight
-        return SetInput(weight: weight, pair: s.pair, reps: Int(reps.rounded()))
+        return SetInput(weight: weight, pair: s.pair, count: halfRounded(reps))
     }
 }
 
@@ -105,7 +105,7 @@ private func bestEstimate(_ sets: [SetEntry]) -> (set: SetInput, oneRm: Double)?
         best = (s, e, w)
     }
     guard let (set, oneRm, w) = best else { return nil }
-    return (SetInput(weight: .number(w), pair: set.pair, reps: Int((set.reps ?? 1).rounded())), oneRm)
+    return (SetInput(weight: .number(w), pair: set.pair, count: halfRounded(set.reps ?? 1)), oneRm)
 }
 
 /// One point per session of the exercise that has an estimate, oldest first. Full-effort sessions at the gym when
@@ -148,11 +148,12 @@ private func progressPoints(_ sessions: [Session], _ dates: [Date], _ label: Dat
 /// One session of an exercise done without added weight: the most reps in one set, on a real date.
 public struct RepsPoint: Equatable, Sendable {
     public let date: Date
-    public let reps: Int
+    /// Whole or half reps (8.5).
+    public let reps: Double
     /// "Nov 16".
     public let dayLabel: String
 
-    public init(date: Date, reps: Int, dayLabel: String) {
+    public init(date: Date, reps: Double, dayLabel: String) {
         self.date = date
         self.reps = reps
         self.dayLabel = dayLabel
@@ -169,7 +170,7 @@ public func repsPoints(_ doc: Doc, _ settings: Settings, _ key: String, _ now: D
     let label = dayFormatter(calendar)
     let points: [RepsPoint] = sessions.compactMap { s in
         guard dates.indices.contains(s.entry.index),
-              let reps = setInputs(s.sets).filter({ $0.weight == nil }).map(\.reps).max() else { return nil }
+              let reps = setInputs(s.sets).filter({ $0.weight == nil }).map(\.count).max() else { return nil }
         let date = dates[s.entry.index]
         return RepsPoint(date: date, reps: reps, dayLabel: label.string(from: date))
     }
