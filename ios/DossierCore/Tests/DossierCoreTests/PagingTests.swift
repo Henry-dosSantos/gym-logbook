@@ -66,6 +66,15 @@ final class PagingTests: XCTestCase {
         XCTAssertEqual(pageSettleSpeed(progress: 0, commit: false, velocity: 500, width: 400, duration: 0.28), 1)
     }
 
+    func testTheSettleFactorCountsOnlyWhatIsLeft() {
+        // A flick that dragged 75% of a 0.3 s animator must still take 0.24 s to land, not a quarter of that.
+        let factor = pageSettleFactor(seconds: 0.24, duration: 0.3, fractionComplete: 0.75, commit: true)
+        XCTAssertEqual(factor * 0.3 * 0.25, 0.24, accuracy: 1e-9)
+        let back = pageSettleFactor(seconds: 0.3, duration: 0.3, fractionComplete: 0.2, commit: false)
+        XCTAssertEqual(back * 0.3 * 0.2, 0.3, accuracy: 1e-9)
+        XCTAssertTrue(pageSettleFactor(seconds: 0.24, duration: 0.3, fractionComplete: 1, commit: true).isFinite)
+    }
+
     private let mids: [Double] = [25, 85, 145, 205]
 
     func testAHeldRowStaysPutUntilItPassesTheNeighbour() {
