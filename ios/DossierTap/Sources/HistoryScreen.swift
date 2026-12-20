@@ -525,8 +525,9 @@ struct HistoryScreen: View {
                     // A dot stays visible inside the selection ring. With workout colors on (Settings, the same
                     // switch as the week strip), it takes the color of the day's workout.
                     if mark == .done {
-                        let colored = model.prefs.weekColors
-                        Circle().fill(colored ? WorkoutColor.of(workouts.last?.dayName ?? "") : isToday ? selectedInk : cellInk)
+                        let tint = model.dayColorsShown?.color(workouts.last?.dayName ?? "")
+                        let colored = tint != nil
+                        Circle().fill(tint ?? (isToday ? selectedInk : cellInk))
                             .frame(width: colored ? 6 : 4, height: colored ? 6 : 4)
                             .padding(.bottom, colored ? 1 : 2)
                     }
