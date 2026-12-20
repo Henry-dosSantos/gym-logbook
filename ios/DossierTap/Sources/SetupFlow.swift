@@ -249,6 +249,8 @@ struct SetupFlow: View {
                                    detail: "Follow the order in the log you imported."))
         }
         out += [
+            SetupOption(.beginner, SplitPreset.beginner.title, symbol: "leaf",
+                        detail: "Push, Pull, Legs: 4 exercises, 3 sets each, with tips on lifting basics."),
             SetupOption(.pushPullLegs, SplitPreset.pushPullLegs.title, symbol: "arrow.triangle.2.circlepath",
                         detail: "Chest, shoulders, triceps; back, biceps; legs."),
             SetupOption(.upperLower, SplitPreset.upperLower.title, symbol: "arrow.up.arrow.down"),
