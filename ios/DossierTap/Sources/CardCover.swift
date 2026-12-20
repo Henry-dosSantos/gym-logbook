@@ -17,14 +17,20 @@ struct CardStage<Card: View>: View {
     /// stray tap can't skip its Discard changes? question. The grabber is hidden.
     var dragToClose = true
     let onDismiss: () -> Void
+    /// The slide away has finished: the owner can take the cover down.
+    var onClosed: () -> Void = {}
     @ViewBuilder var card: () -> Card
     @State private var visible = false
+    /// The slide away, run here inside the cover. Animated from the owner's side (`closing` changing in its
+    /// transaction), nothing moved: the change didn't carry an animation into the cover, and the owner's completion
+    /// fired at once with nothing animating, so the cover came down in one frame and the card just vanished.
+    @State private var leaving = false
     /// Where a drag let go of the card when that drag closes it: the slide away starts from there.
     @State private var released: CGFloat = 0
     @GestureState(resetTransaction: Transaction(animation: .smooth(duration: 0.24))) private var pull: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var shown: Bool { visible && !closing }
+    private var shown: Bool { visible && !leaving }
 
     var body: some View {
         GeometryReader { geo in
@@ -69,8 +75,20 @@ struct CardStage<Card: View>: View {
             }
         }
         .presentationBackground(.clear)
-        // Reopened while sliding away: back where it belongs.
-        .onChange(of: closing) { _, now in if !now { released = 0 } }
+        .onChange(of: closing, initial: true) { _, now in
+            guard now != leaving else { return }
+            if now {
+                withAnimation(reduceMotion ? .easeOut(duration: 0.15) : CardMotion.close) {
+                    leaving = true
+                } completion: {
+                    if leaving { onClosed() }
+                }
+            } else {
+                // Reopened while sliding away: back where it belongs.
+                released = 0
+                withAnimation(reduceMotion ? .easeOut(duration: 0.15) : CardMotion.open) { leaving = false }
+            }
+        }
         .onAppear {
             withAnimation(reduceMotion ? .easeOut(duration: 0.15) : CardMotion.open) { visible = true }
         }
@@ -181,6 +199,8 @@ private struct CardCoverModifier<Item, Card: View>: ViewModifier {
     @State private var shownID: AnyHashable?
     @State private var presented = false
     @State private var closing = false
+    /// Counts closings, so a late fallback from an earlier one can't cut a later slide short.
+    @State private var closings = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
@@ -188,7 +208,8 @@ private struct CardCoverModifier<Item, Card: View>: ViewModifier {
             .fullScreenCover(isPresented: Binding(get: { presented }, set: { if !$0 { close() } })) {
                 if let value = item ?? shown {
                     CardStage(tall: tall(value), backdropOpacity: backdropOpacity, closing: closing,
-                              swipeAnywhere: swipeAnywhere, dragToClose: dragToClose, onDismiss: close) {
+                              swipeAnywhere: swipeAnywhere, dragToClose: dragToClose, onDismiss: close,
+                              onClosed: finishClosing) {
                         card(value)
                             .id(shownID)
                             .transition(.opacity)
@@ -227,16 +248,21 @@ private struct CardCoverModifier<Item, Card: View>: ViewModifier {
         clear()
     }
 
+    /// The card slides itself away (`CardStage` sees `closing`) and calls `finishClosing` when it is off screen.
     private func slideAway() {
-        withAnimation(reduceMotion ? .easeOut(duration: 0.15) : CardMotion.close) {
-            closing = true
-        } completion: {
-            // Reopened while it was sliding: leave it up.
-            // `closing` and `shown` stay as they are until the next opening, so the card cannot flash back in
-            // the frame the cover goes away.
-            guard closing else { return }
-            presented = false
-        }
+        closing = true
+        closings += 1
+        let this = closings
+        // In case the card never gets to run its slide (the cover is already going): don't leave it up.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { if closings == this { finishClosing() } }
+    }
+
+    private func finishClosing() {
+        // Reopened while it was sliding: leave it up.
+        // `closing` and `shown` stay as they are until the next opening, so the card cannot flash back in
+        // the frame the cover goes away.
+        guard closing, presented else { return }
+        presented = false
     }
 }
 
