@@ -383,9 +383,10 @@ extension SettingsScreen {
                      explain: model.prefs.finishedLayout == FinishedLayout.rows
                         ? "Today lists every set on its own line. A long workout ends in a \"+ more\" row so the week still fits."
                         : "Today shows each exercise's sets in one line, so most workouts fit on the screen whole.") {
-            ChoiceBar(options: [("Sets in a line", FinishedLayout.line), ("Set by set", FinishedLayout.rows)],
-                      selection: Binding(get: { model.prefs.finishedLayout },
-                                         set: { value in withAnimation(Theme.snappy) { model.setFinishedLayout(value) } }))
+            HStack(spacing: 12) {
+                finishedChoice(FinishedLayout.line, "Sets in a line")
+                finishedChoice(FinishedLayout.rows, "Set by set")
+            }
             Divider()
             Toggle("Summary after Finish", isOn: Binding(get: { model.prefs.showSummary },
                                                          set: { on in withAnimation(Theme.snappy) { model.setShowSummary(on) } }))
@@ -648,6 +649,30 @@ extension SettingsScreen {
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 
+    /// One of Today's two finished-workout layouts, drawn small with sample sets, so both can be compared here.
+    private func finishedChoice(_ value: String, _ name: String) -> some View {
+        let on = model.prefs.finishedLayout == value
+        return Button {
+            Haptics.lightTap()
+            withAnimation(Theme.snappy) { model.setFinishedLayout(value) }
+        } label: {
+            VStack(spacing: 8) {
+                FinishedLayoutPreview(layout: value)
+                Text(name)
+                    .font(.subheadline.weight(on ? .bold : .medium))
+                    .foregroundStyle(on ? Theme.text : Theme.mid)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(8)
+            .background(Theme.tile, in: Theme.squircleSmall)
+            .overlay { if on { Theme.squircleSmall.strokeBorder(Theme.accent, lineWidth: 2.5) } }
+            .contentShape(Theme.squircleSmall)
+        }
+        .buttonStyle(.press)
+        .accessibilityLabel(name)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
     private var liveCard: some View {
         SettingsCard(title: "Live Activity") {
             visibility("Lock Screen", \.lockScreen)
@@ -703,16 +728,36 @@ extension SettingsScreen {
                 ))
                 .toggleStyle(.dossier)
                 if speakWhenRestEnds {
-                    TextField(RestSpeech.defaultPhrase, text: $restPhrase)
-                        .font(.body.weight(.semibold))
-                        .textInputAutocapitalization(.sentences)
-                        .submitLabel(.done)
-                        .focused($phraseFocused)
-                        .onSubmit(commitPhrase)
-                        .onChange(of: phraseFocused) { _, focused in
-                            if !focused { commitPhrase() }
+                    // A labeled, outlined field with a pencil, so it reads as something to type in.
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("What it says · tap to edit").font(.subheadline.weight(.semibold))
+                        HStack(spacing: 10) {
+                            TextField(RestSpeech.defaultPhrase, text: $restPhrase)
+                                .font(.body.weight(.semibold))
+                                .textInputAutocapitalization(.sentences)
+                                .submitLabel(.done)
+                                .focused($phraseFocused)
+                                .onSubmit(commitPhrase)
+                                .onChange(of: phraseFocused) { _, focused in
+                                    if !focused { commitPhrase() }
+                                }
+                            Image(systemName: phraseFocused ? "checkmark" : "pencil")
+                                .font(.body.weight(.semibold))
+                                .contentTransition(.symbolEffect(.replace))
+                                .accessibilityHidden(true)
                         }
+                        .padding(.horizontal, 14)
                         .frame(minHeight: Theme.tap)
+                        .background(Theme.text.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .strokeBorder(phraseFocused ? Theme.accent : Theme.text.opacity(0.35), lineWidth: phraseFocused ? 2 : 1)
+                        }
+                        .contentShape(Rectangle())
+                        .onTapGesture { phraseFocused = true }
+                        .animation(Theme.snappy, value: phraseFocused)
+                    }
+                    RestVoicePicker(commit: commitPhrase)
                     Button("Test") {
                         commitPhrase()
                         RestSpeaker.shared.test()
