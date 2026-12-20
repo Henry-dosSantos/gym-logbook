@@ -784,9 +784,9 @@ struct DayEditor: View {
                         changeSet(weightField) { $0.weight = scale.input(w, original: $0.weight) }
                         return true
                     }
-                    PlanNumberField(value: String(set.reps), field: repsField, focus: $focused) { text in
+                    PlanNumberField(value: set.countText, field: repsField, focus: $focused) { text in
                         guard let reps = NumberField.typedReps(text) else { return false }
-                        changeSet(repsField) { $0.reps = reps }
+                        changeSet(repsField) { $0.count = reps }
                         return true
                     }
                     if focused?.row == row.id && focused?.index == index {

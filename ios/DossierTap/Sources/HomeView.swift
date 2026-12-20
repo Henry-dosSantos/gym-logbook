@@ -976,9 +976,9 @@ struct HomeView: View {
     /// "3 × 12" in the plan's dashed outline when every planned set has the same reps, else the set count.
     private func targetPill(_ step: LeftStep) -> some View {
         let planned = model.plannedSets(step.name) ?? []
-        let reps = planned.first.map(\.reps)
-        let same = planned.count == step.target && reps.map { r in r > 0 && planned.allSatisfy { $0.reps == r && !$0.failure } } == true
-        return Text(same ? "\(step.target) \u{00D7} \(reps ?? 0)" : Format.setCount(step.target))
+        let reps = planned.first.map(\.count)
+        let same = planned.count == step.target && reps.map { r in r > 0 && planned.allSatisfy { $0.count == r && !$0.failure } } == true
+        return Text(same ? "\(step.target) \u{00D7} \(jsNumber(reps ?? 0))" : Format.setCount(step.target))
             .font(.subheadline.weight(.medium))
             .monospacedDigit()
             .foregroundStyle(Theme.mid)
@@ -1410,7 +1410,7 @@ struct WorkoutList: View {
                 } else if !sets.isEmpty {
                     let prefix = logged.isEmpty ? "Planned" : count > 0 ? "\(logged.count) of \(count) sets" : Format.setCount(logged.count)
                     if logged.isEmpty && sets.allSatisfy({ $0 == sets.first }) {
-                        Text("\(Format.setCount(count)) of \(sets[0].reps) reps" +
+                        Text("\(Format.setCount(count)) of \(sets[0].countText) reps" +
                              (Format.weight(model.scale(for: name).set(sets[0]), units: model.unit(name)).map { " at \($0)" } ?? ""))
                     } else {
                         Text(prefix)
@@ -1673,7 +1673,7 @@ enum Format {
 
     /// A set in a pill: "185 × 8", "60s × 10" for a pair, "Max × 6", "95 × F" to failure, "12 reps" for bodyweight.
     static func short(_ s: SetInput) -> String {
-        let reps = s.failure ? "F" : "\(s.reps)"
+        let reps = s.failure ? "F" : s.countText
         guard let weight = s.weightText else { return s.failure ? "Failure" : s.repsPhrase }
         return "\(weight)\(s.pair ? "s" : "") × \(reps)"
     }

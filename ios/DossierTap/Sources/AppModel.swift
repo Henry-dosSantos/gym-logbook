@@ -845,7 +845,7 @@ final class AppModel: ObservableObject {
                 changed = true
                 let (suggested, working) = (edit.suggested, edit.draft)
                 sets = sets.enumerated().map { i, set in
-                    i == 0 || (set.weight == suggested.weight && set.reps == suggested.reps) ? working : set
+                    i == 0 || (set.weight == suggested.weight && set.count == suggested.count) ? working : set
                 }
             }
             return PlannedExercise(name: name, sets: sets)
@@ -1784,11 +1784,11 @@ final class AppModel: ObservableObject {
         if next != draft.weight { draft.weight = next }
     }
 
-    /// Hold-and-drag on the reps tile: one rep per step, 1 to 100.
-    func dragReps(from start: Int, steps: Int) {
-        let next = Int(dragAdjustedValue(start: Double(start), steps: steps, increment: 1, lower: 1, upper: 100))
+    /// Hold-and-drag on the reps tile: half a rep per step (8, 8.5, 9), 1 to 100. The +/- buttons stay whole reps.
+    func dragReps(from start: Double, steps: Int) {
+        let next = dragAdjustedValue(start: start, steps: steps, increment: 0.5, lower: 1, upper: 100)
         if draft.failure { draft.failure = false }
-        if next != draft.reps { draft.reps = next }
+        if next != draft.count { draft.count = next }
     }
 
     /// Down to the previous multiple of the step: 122 goes to 120, 120 to 115. Below one step it becomes
@@ -1821,11 +1821,13 @@ final class AppModel: ObservableObject {
     /// From "to failure", + and - go back to a count, starting at the reps the set had before.
     func repsUp() {
         if draft.failure { draft.failure = false; draft.reps = max(draft.reps, 1); return }
-        draft.reps = min(draft.reps + 1, 100)
+        // From a half rep (8.5), up to the next whole rep (9).
+        draft.count = min(draft.count.rounded(.down) + 1, 100)
     }
     func repsDown() {
         if draft.failure { draft.failure = false; draft.reps = max(draft.reps, 1); return }
-        draft.reps = max(draft.reps - 1, 1)
+        // From a half rep (8.5), down to the whole rep below it (8).
+        draft.count = max(draft.count.rounded(.up) - 1, 1)
     }
     /// The set taken to failure without a count ("95-failure" in the log), or back to a count.
     func toggleFailure() {

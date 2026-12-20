@@ -57,7 +57,7 @@ struct WorkoutView: View {
     @State private var deletedWarmup: DeletedWarmup?
     /// Where a hold-and-drag on the weight or reps started.
     @State private var weightDragStart: Double = 0
-    @State private var repsDragStart = 8
+    @State private var repsDragStart: Double = 8
     /// Which way the name last moved, so the slide comes from that side.
     @State private var pageForward = true
     /// The rep range steppers are open under "Set N · to beat".
@@ -870,7 +870,7 @@ struct WorkoutView: View {
         layout {
             if model.warmupMode {
                 let index = model.warmupEditing ?? model.currentWarmups.count
-                comparison("Warm-up \(index + 1):", model.needsWeight ? "\(model.draft.reps) reps" : shortSet(model.draft))
+                comparison("Warm-up \(index + 1):", model.needsWeight ? model.draft.repsPhrase : shortSet(model.draft))
                 if let editing = model.warmupEditing {
                     // Changing a warm-up that was really a working set: one tap makes it set 1.
                     Button {
@@ -1010,8 +1010,8 @@ struct WorkoutView: View {
             )
             ValueTile(
                 label: "reps",
-                value: model.draft.failure ? "Fail" : "\(model.draft.reps)",
-                numeric: model.draft.failure ? 0 : Double(model.draft.reps),
+                value: model.draft.failure ? "Fail" : model.draft.countText,
+                numeric: model.draft.failure ? 0 : model.draft.count,
                 labelAction: nil,
                 tap: { cover = .wheel(.reps) },
                 minus: { withAnimation(Theme.quick) { model.repsDown() } },
@@ -1019,7 +1019,7 @@ struct WorkoutView: View {
                 noun: "reps",
                 spoken: model.draft.repsPhrase,
                 tapHint: "Type the reps, or choose Failure",
-                dragBegin: { repsDragStart = max(model.draft.reps, 1); return true },
+                dragBegin: { repsDragStart = max(model.draft.count, 1); return true },
                 dragApply: { model.dragReps(from: repsDragStart, steps: $0) },
                 tint: model.warmupMode ? Theme.warmup.opacity(0.16) : nil
             )
@@ -1524,9 +1524,14 @@ struct NumberField: View {
     }
 
     /// The reps typed, 1 to 100, or nil to keep what was there.
-    static func typedReps(_ text: String) -> Int? {
-        guard let r = Int(text.trimmingCharacters(in: .whitespaces)), (1...100).contains(r) else { return nil }
-        return r
+    /// The reps typed, 1 to 100, in whole or half reps ("8.5" from a set dragged to a half rep; a comma keypad's
+    /// "8,5" works). Anything else to the nearest half.
+    static func typedReps(_ text: String) -> Double? {
+        let typed = text.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")
+        guard let r = Double(typed), r.isFinite else { return nil }
+        let half = (r * 2).rounded() / 2
+        guard (1...100).contains(half) else { return nil }
+        return half
     }
 }
 
@@ -1595,7 +1600,7 @@ struct RepsEntrySheet: View {
     var body: some View {
         SheetCard(title: "Reps", onCancel: { dismiss() }, onConfirm: save) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                NumberField(label: "Reps", text: $text, start: model.draft.failure ? "" : "\(model.draft.reps)",
+                NumberField(label: "Reps", text: $text, start: model.draft.failure ? "" : model.draft.countText,
                             decimal: false, size: 56, onSubmit: save)
                     .focused($focused)
                 Text("reps")
@@ -1623,7 +1628,7 @@ struct RepsEntrySheet: View {
         if let reps = NumberField.typedReps(text) {
             withAnimation(Theme.quick) {
                 model.draft.failure = false
-                model.draft.reps = reps
+                model.draft.count = reps
             }
         }
         dismiss()
@@ -1770,7 +1775,7 @@ struct SetEditSheet: View {
                         .focused($field, equals: .weight)
                 }
                 box(label: "reps", focus: .reps) {
-                    NumberField(label: "Reps", text: $reps, start: original.failure ? "" : "\(original.reps)",
+                    NumberField(label: "Reps", text: $reps, start: original.failure ? "" : original.countText,
                                 decimal: false, onSubmit: save)
                         .focused($field, equals: .reps)
                 }
@@ -1873,12 +1878,12 @@ struct SetEditSheet: View {
             set.weight = w
         }
         if let r = NumberField.typedReps(reps) {
-            set.reps = r
+            set.count = r
             set.failure = false
         }
         if flipFailure {
             set.failure = !original.failure
-            if !set.failure { set.reps = max(set.reps, 1) }
+            if !set.failure { set.count = max(set.count, 1) }
         }
         if set != original {
             withAnimation(Theme.spring) { onSave(set) }

@@ -1094,7 +1094,7 @@ struct ExerciseDetail: View {
 
     private func setLoad(_ point: ProgressPoint) -> Double {
         if case let .number(n)? = point.best.weight, n > 0 { return n }
-        return Double(point.best.reps)
+        return point.best.count
     }
 
     private func goalLoad(_ goal: Goal) -> Double {
@@ -1247,7 +1247,7 @@ struct ExerciseDetail: View {
         return VStack(alignment: .leading, spacing: Theme.group) {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text("\(latest?.reps ?? 0)")
+                    Text(jsNumber(latest?.reps ?? 0))
                         .font(Theme.number(readoutSize))
                         .monospacedDigit()
                     Text("best reps")
@@ -1256,7 +1256,7 @@ struct ExerciseDetail: View {
                 if let latest, let first, reps.count > 1 {
                     let delta = latest.reps - first.reps
                     Text(delta == 0 ? "Holding steady"
-                         : "\(delta > 0 ? "↑" : "↓") \(abs(delta)) since \(first.dayLabel)")
+                         : "\(delta > 0 ? "↑" : "↓") \(jsNumber(abs(delta))) since \(first.dayLabel)")
                         .font(.headline)
                 }
             }
@@ -1288,7 +1288,7 @@ struct ExerciseDetail: View {
         guard let first = reps.first, let last = reps.last else { return "" }
         let sessions = reps.count == 1 ? "1 session on \(first.dayLabel)"
             : "\(reps.count) sessions from \(first.dayLabel) to \(last.dayLabel)"
-        return "\(name) best reps chart, \(sessions). Latest \(last.reps) reps"
+        return "\(name) best reps chart, \(sessions). Latest \(jsNumber(last.reps)) reps"
     }
 
     // MARK: Goal
@@ -1399,7 +1399,7 @@ struct ExerciseDetail: View {
         let series = displayedSeries
         if let best = series.max(by: { $0.oneRm < $1.oneRm }) {
             let single = series.flatMap { point in
-                point.sets.filter { $0.reps == 1 }.compactMap { set in set.weight?.value.map { (weight: $0, label: point.dayLabel) } }
+                point.sets.filter { $0.count == 1 }.compactMap { set in set.weight?.value.map { (weight: $0, label: point.dayLabel) } }
             }.max { $0.weight < $1.weight }
             HStack(alignment: .top, spacing: Theme.group) {
                 oneRMTile("Best est. 1RM", "\(jsNumber(best.oneRm.rounded())) \(units)", best.dayLabel)
@@ -1506,7 +1506,7 @@ private struct OneRMChartDescriptor: AXChartDescriptorRepresentable {
     func makeChartDescriptor() -> AXChartDescriptor {
         let values = points.map { point -> Double in
             if case let .number(n)? = point.best.weight, n > 0 { return n }
-            return Double(point.best.reps)
+            return point.best.count
         }
         let lo = values.min() ?? 0
         let hi = max(values.max() ?? 1, lo + 1)
@@ -1516,7 +1516,7 @@ private struct OneRMChartDescriptor: AXChartDescriptorRepresentable {
         }
         func load(_ point: ProgressPoint) -> Double {
             if case let .number(n)? = point.best.weight, n > 0 { return n }
-            return Double(point.best.reps)
+            return point.best.count
         }
         let series = AXDataSeriesDescriptor(name: name, isContinuous: true, dataPoints: points.map {
             AXDataPoint(x: $0.dayLabel, y: load($0), label: Format.set($0.best, units: units))
@@ -1956,7 +1956,7 @@ private struct TrendExplorer: View {
 private extension ProgressPoint {
     var load: Double {
         if let weight = best.weight?.value, weight > 0 { return weight }
-        return Double(best.reps)
+        return best.count
     }
 }
 

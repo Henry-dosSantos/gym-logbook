@@ -54,7 +54,7 @@ extension SetInput: Codable {
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        let reps = try c.decodeIfPresent(Int.self, forKey: .reps) ?? 8
+        let reps = try c.decodeIfPresent(Double.self, forKey: .reps) ?? 8
         let pair = try c.decodeIfPresent(Bool.self, forKey: .pair) ?? false
         let weight: Weight?
         if try c.decodeIfPresent(Bool.self, forKey: .max) == true {
@@ -63,7 +63,7 @@ extension SetInput: Codable {
             weight = try c.decodeIfPresent(Double.self, forKey: .weight).map(Weight.number)
         }
         let failure = try c.decodeIfPresent(Bool.self, forKey: .failure) ?? false
-        self.init(weight: weight, pair: pair, reps: reps, failure: failure)
+        self.init(weight: weight, pair: pair, count: reps, failure: failure)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -74,7 +74,7 @@ extension SetInput: Codable {
         case let .number(w): try c.encode(w, forKey: .weight)
         }
         if pair { try c.encode(true, forKey: .pair) }
-        try c.encode(reps, forKey: .reps)
+        if count == count.rounded() { try c.encode(reps, forKey: .reps) } else { try c.encode(count, forKey: .reps) }
         if failure { try c.encode(true, forKey: .failure) }
     }
 }
@@ -376,13 +376,13 @@ public func plannedSetsSummary(_ sets: [SetInput], units: String = "lb") -> Stri
         }
     }
     let sameWeight = sets.allSatisfy { $0.weight == first.weight && $0.pair == first.pair }
-    let sameReps = sets.allSatisfy { $0.reps == first.reps }
+    let sameReps = sets.allSatisfy { $0.count == first.count }
     let numbers = sets.compactMap { s -> Double? in if case let .number(n)? = s.weight { return n } else { return nil } }
     let repsLo = sets.map(\.reps).min() ?? first.reps
     let repsHi = sets.map(\.reps).max() ?? first.reps
     if sameWeight && sameReps {
-        if let w = weightText(first) { return "\(w)\(times)\(first.reps)" + count }
-        return (first.reps == 1 ? "1 rep" : "\(first.reps) reps") + count
+        if let w = weightText(first) { return "\(w)\(times)\(first.countText)" + count }
+        return first.repsPhrase + count
     }
     if !sameWeight, numbers.count == sets.count, let lo = numbers.min(), let hi = numbers.max(), lo != hi {
         var text = "\(jsNumber(lo))\(dash)\(jsNumber(hi)) \(units)" + (first.pair ? " each" : "")
