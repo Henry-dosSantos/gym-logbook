@@ -5,6 +5,18 @@ import WatchKit
 /// outline, the "open your iPhone" warning. Buttons are gray and Log set is white (Henry, 2026-12-20).
 private let timerOrange = Color(red: 1, green: 159 / 255, blue: 10 / 255)
 private let buttonGray = Color(white: 0.17)
+/// Labels under or beside the numbers: the phone's Theme.mid on the watch's black. Never the system gray.
+private let midInk = Color.white.opacity(0.72)
+
+/// Every watch button dips a little while pressed, like the phone's .press style.
+private struct WatchPress: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.94 : 1)
+            .opacity(configuration.isPressed ? 0.8 : 1)
+            .animation(.snappy(duration: 0.15), value: configuration.isPressed)
+    }
+}
 
 /// One of three screens: nothing open on the phone, the rest countdown, or the set to log.
 struct WatchRoot: View {
@@ -35,6 +47,8 @@ struct WatchRoot: View {
         }
         .animation(.snappy(duration: 0.25), value: state.resting)
         .animation(.snappy(duration: 0.25), value: restOver)
+        // Labels follow the wearer's text size; the fixed-height rows still fit up to this size.
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .task(id: state.restEnd) {
             // The rest is over: tap the wrist and show the set.
             guard let end = state.restEnd, end.timeIntervalSinceNow > 0 else { return }
@@ -56,8 +70,8 @@ private struct RestScreen: View {
     var body: some View {
         VStack(spacing: 6) {
             Text("Rest · then set \(state.setNumber)")
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(.secondary)
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(midInk)
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
             TimelineView(.periodic(from: .now, by: 0.5)) { context in
@@ -153,8 +167,8 @@ private struct BothScreen: View {
                     .animation(.snappy(duration: 0.2), value: value)
                 if let unit {
                     Text(unit)
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(.secondary)
+                        .font(.footnote.weight(.medium))
+                        .foregroundStyle(midInk)
                         .lineLimit(1)
                         .minimumScaleFactor(0.75)
                 }
@@ -241,10 +255,10 @@ private struct OneScreen: View {
             withAnimation(.snappy(duration: 0.2)) { action() }
         } label: {
             Text(label)
-                .font(.system(size: 14, weight: .bold))
+                .font(.footnote.weight(.bold))
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
-                .foregroundStyle(on ? .white : .secondary)
+                .foregroundStyle(on ? .white : midInk)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background {
                     if on {
@@ -254,7 +268,7 @@ private struct OneScreen: View {
                 }
                 .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(WatchPress())
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
@@ -266,8 +280,8 @@ private struct SetTitle: View {
 
     var body: some View {
         Text(text)
-            .font(.system(size: 14, weight: .semibold))
-            .foregroundStyle(reachable ? .secondary : timerOrange)
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(reachable ? midInk : timerOrange)
             .lineLimit(1)
             .minimumScaleFactor(0.75)
     }
@@ -291,14 +305,17 @@ private struct LogButton: View {
             send(.log)
         } label: {
             Text(state.needsWeight ? "Add weight" : "Log set")
-                .font(.system(size: 20, weight: .heavy, design: .rounded))
-                .foregroundStyle(state.needsWeight ? Color.gray : Color.black)
+                .font(.title3.weight(.heavy))
+                .fontDesign(.rounded)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .foregroundStyle(state.needsWeight ? midInk : Color.black)
                 .frame(maxWidth: .infinity)
                 .frame(height: height)
                 .background(state.needsWeight ? buttonGray : .white, in: Capsule())
                 .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(WatchPress())
         .disabled(state.needsWeight)
     }
 }
@@ -321,7 +338,7 @@ private struct WideButton: View {
                 .background(buttonGray, in: Capsule())
                 .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(WatchPress())
     }
 }
 
@@ -344,7 +361,7 @@ private struct RoundButton: View {
                 .background(buttonGray, in: Circle())
                 .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(WatchPress())
     }
 }
 
@@ -359,14 +376,17 @@ private struct BigButton: View {
             action()
         } label: {
             Text(label)
-                .font(.system(size: 20, weight: .bold, design: .rounded))
+                .font(.title3.bold())
+                .fontDesign(.rounded)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
                 .foregroundStyle(.white)
                 .frame(maxWidth: .infinity)
                 .frame(height: height)
                 .background(buttonGray, in: Capsule())
                 .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(WatchPress())
     }
 }
 
@@ -387,13 +407,14 @@ private struct MessageScreen: View {
     var body: some View {
         VStack(spacing: 8) {
             Text(title)
-                .font(.system(size: 20, weight: .heavy, design: .rounded))
+                .font(.title3.weight(.heavy))
+                .fontDesign(.rounded)
                 .lineLimit(2)
                 .multilineTextAlignment(.center)
             Text(message)
-                .font(.system(size: 15))
+                .font(.body)
                 .multilineTextAlignment(.center)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(midInk)
         }
         .padding(.horizontal, 6)
     }

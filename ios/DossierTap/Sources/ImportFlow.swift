@@ -167,7 +167,7 @@ struct ImportFlow: View {
                         let counts = importCounts(model.text, text, Date())
                         Text(counts.newSessions == 1 ? "1 new session" : "\(counts.newSessions) new sessions")
                             .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Theme.mid)
                     }
                     // The exercises done most often in the file, so it is easy to tell it is the right log.
                     if !s.top.isEmpty {

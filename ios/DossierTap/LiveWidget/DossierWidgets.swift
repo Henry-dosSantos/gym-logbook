@@ -2,7 +2,14 @@ import SwiftUI
 import WidgetKit
 
 // Home Screen and Lock Screen widgets. They read `WidgetSnapshot`, which the app writes to the App Group; nothing
-// here touches the log. Black and white like the app, with the reward green only for a finished workout.
+// here touches the log. Black and white like the app, with the reward green only for a finished workout. They follow
+// the system look (black in Dark, white in Light) and, on a tinted or clear Home Screen, the accented parts take the
+// tint: the day name, the done dots and the week ring.
+
+/// The page behind a widget: the system background, so Light Mode gets a white widget and Dark a black one.
+private let widgetPage = Color(uiColor: .systemBackground)
+/// The app's Theme.mid: dates and "Tomorrow:" labels. Never the system gray.
+private let mid = Color.primary.opacity(0.72)
 
 // MARK: - Timeline
 
@@ -56,7 +63,7 @@ struct NextWorkoutWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "DossierNextWorkout", provider: SnapshotProvider()) { entry in
             NextWorkoutView(entry: entry)
-                .containerBackground(.black, for: .widget)
+                .containerBackground(widgetPage, for: .widget)
         }
         .configurationDisplayName("Workout")
         .description("Today's workout: what is next, or how far you are.")
@@ -109,7 +116,7 @@ private struct NextWorkoutView: View {
                     .font(.system(.footnote, design: .rounded, weight: .semibold))
                 WeekDots(s: s, now: entry.date, labels: false)
             }
-            .foregroundStyle(.white)
+            .foregroundStyle(.primary)
         case .systemMedium:
             HStack(alignment: .top, spacing: 16) {
                 VStack(alignment: .leading, spacing: 4) {
@@ -120,7 +127,7 @@ private struct NextWorkoutView: View {
                 ItemList(items: Array(s.items.prefix(4)), current: s.current)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .foregroundStyle(.white)
+            .foregroundStyle(.primary)
         default:
             VStack(alignment: .leading, spacing: 12) {
                 Header(s: s)
@@ -134,7 +141,7 @@ private struct NextWorkoutView: View {
                         .font(.system(.footnote, design: .rounded, weight: .semibold))
                 }
             }
-            .foregroundStyle(.white)
+            .foregroundStyle(.primary)
         }
     }
 
@@ -182,6 +189,7 @@ private struct Header: View {
                 .font(.system(.title2, design: .rounded, weight: .bold))
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
+                .widgetAccentable()
             if s.phase == .inWorkout, let current = s.current {
                 Text(current)
                     .font(.system(.subheadline, design: .rounded, weight: .semibold))
@@ -246,9 +254,10 @@ private struct WeekDots: View {
                             .font(.system(.caption2, design: .rounded, weight: .bold))
                     }
                     Circle()
-                        .fill(day.done ? Color.white : Color.white.opacity(0.2))
-                        .overlay(Circle().stroke(Color.white, lineWidth: day.isToday ? 1.5 : 0).padding(-2.5))
+                        .fill(day.done ? Color.primary : Color.primary.opacity(0.2))
+                        .overlay(Circle().stroke(Color.primary, lineWidth: day.isToday ? 1.5 : 0).padding(-2.5))
                         .frame(width: labels ? 10 : 8, height: labels ? 10 : 8)
+                        .widgetAccentable(day.done)
                 }
             }
         }
@@ -273,7 +282,7 @@ private struct EmptyState: View {
                 Text("Open Dossier once to fill this in.")
                     .font(.system(.footnote, design: .rounded, weight: .semibold))
             }
-            .foregroundStyle(.white)
+            .foregroundStyle(.primary)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
     }
@@ -285,7 +294,7 @@ struct WeekWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "DossierWeek", provider: SnapshotProvider()) { entry in
             WeekView(entry: entry)
-                .containerBackground(.black, for: .widget)
+                .containerBackground(widgetPage, for: .widget)
                 .widgetURL(URL(string: "dossier://history"))
         }
         .configurationDisplayName("This week")
@@ -333,7 +342,7 @@ private struct WeekView: View {
                     Spacer(minLength: 0)
                     WeekDots(s: s, now: entry.date, labels: false)
                 }
-                .foregroundStyle(.white)
+                .foregroundStyle(.primary)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         } else {
@@ -357,7 +366,7 @@ struct ScheduleWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "DossierTwoDays", provider: SnapshotProvider()) { entry in
             ScheduleWidgetView(entry: entry, columns: false)
-                .containerBackground(.black, for: .widget)
+                .containerBackground(widgetPage, for: .widget)
                 .widgetURL(URL(string: "dossier://today"))
         }
         .configurationDisplayName("Today & Tomorrow")
@@ -370,7 +379,7 @@ struct TwoColumnWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "DossierTwoDaysColumns", provider: SnapshotProvider()) { entry in
             ScheduleWidgetView(entry: entry, columns: true)
-                .containerBackground(.black, for: .widget)
+                .containerBackground(widgetPage, for: .widget)
                 .widgetURL(URL(string: "dossier://today"))
         }
         .configurationDisplayName("Side by side")
@@ -398,7 +407,7 @@ private struct ScheduleWidgetView: View {
                 Text("Today").font(.system(.headline, design: .rounded, weight: .bold))
                 Text(date.formatted(.dateTime.weekday(small ? .abbreviated : .wide)
                     .month(small ? .abbreviated : .wide).day()))
-                    .font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+                    .font(.subheadline.weight(.medium)).foregroundStyle(mid)
                     .lineLimit(1).minimumScaleFactor(0.76)
                 Spacer(minLength: 2)
                 if columns {
@@ -406,7 +415,7 @@ private struct ScheduleWidgetView: View {
                         today.frame(maxWidth: .infinity, alignment: .leading)
                         Divider().frame(height: 48)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Tomorrow:").font(.subheadline).foregroundStyle(.secondary)
+                            Text("Tomorrow:").font(.subheadline).foregroundStyle(mid)
                             Text(tomorrow).font(.system(.title2, design: .rounded, weight: .bold))
                                 .lineLimit(2).minimumScaleFactor(0.6)
                         }
@@ -416,13 +425,13 @@ private struct ScheduleWidgetView: View {
                     today
                     Spacer(minLength: 2)
                     if !small { Divider().padding(.bottom, 4) }
-                    Text("Tomorrow: \(Text(tomorrow).bold().foregroundStyle(.white))")
+                    Text("Tomorrow: \(Text(tomorrow).bold().foregroundStyle(.primary))")
                         .font(small ? .footnote : .subheadline)
-                        .foregroundStyle(.secondary).lineLimit(2).minimumScaleFactor(0.8)
+                        .foregroundStyle(mid).lineLimit(2).minimumScaleFactor(0.8)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .foregroundStyle(.white)
+            .foregroundStyle(.primary)
         } else {
             EmptyState()
         }

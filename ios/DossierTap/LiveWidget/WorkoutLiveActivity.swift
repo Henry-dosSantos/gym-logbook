@@ -154,7 +154,7 @@ private struct RestCaption: View {
                 .minimumScaleFactor(0.8)
             Text(state.weight)
                 .font(.subheadline.weight(.medium))
-                .foregroundStyle(onIsland ? AnyShapeStyle(.white.opacity(0.72)) : AnyShapeStyle(.secondary))
+                .foregroundStyle(onIsland ? AnyShapeStyle(.white.opacity(0.72)) : AnyShapeStyle(Color.primary.opacity(0.72)))
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
         }

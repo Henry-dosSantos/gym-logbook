@@ -893,7 +893,7 @@ struct DayEditor: View {
                 // What the last session reached, and a small nudge (not a target).
                 VStack(alignment: .leading, spacing: 2) {
                     Text(hint.lastText).font(.subheadline.weight(.semibold))
-                    Text(hint.tryText).font(.footnote).foregroundStyle(.secondary)
+                    Text(hint.tryText).font(.footnote).foregroundStyle(Theme.mid)
                 }
             }
             exerciseSets(ex)

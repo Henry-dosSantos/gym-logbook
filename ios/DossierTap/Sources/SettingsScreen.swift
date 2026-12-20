@@ -280,7 +280,7 @@ extension SettingsScreen {
         model.prefs.lockScreen == .off && model.prefs.island == .off ? "Off" : "On"
     }
 
-    /// Rest length, units, look and exercise order as four small tiles, then the switches used most.
+    /// Rest length and look as full-width tiles, units and exercise order side by side, then the switches used most.
     private var quickSection: some View {
         let seconds = model.prefs.restSeconds
         let choices = Self.restChoices
@@ -310,9 +310,17 @@ extension SettingsScreen {
                         .animation(Theme.quick, value: seconds)
                         .opacity(model.prefs.restTimer ? 1 : 0.45)
                     }
+                        .gridCellColumns(2)
+                }
+                GridRow {
                     QuickTile(title: "Units") {
                         ChoiceBar(options: [("lb", "lb"), ("kg", "kg")],
                                   selection: Binding(get: { model.prefs.units }, set: { model.setUnits($0) }))
+                    }
+                    QuickTile(title: "Exercise order") {
+                        ChoiceBar(options: [("Auto", "auto"), ("Mine", "manual")],
+                                  selection: Binding(get: { model.prefs.automaticOrder ? "auto" : "manual" },
+                                                     set: { model.setAutomaticOrder($0 == "auto") }))
                     }
                 }
                 GridRow {
@@ -321,11 +329,7 @@ extension SettingsScreen {
                                   selection: Binding(get: { model.prefs.appearance },
                                                      set: { value in AppearanceFade.run { model.setAppearance(value) } }))
                     }
-                    QuickTile(title: "Exercise order") {
-                        ChoiceBar(options: [("Auto", "auto"), ("Mine", "manual")],
-                                  selection: Binding(get: { model.prefs.automaticOrder ? "auto" : "manual" },
-                                                     set: { model.setAutomaticOrder($0 == "auto") }))
-                    }
+                        .gridCellColumns(2)
                 }
             }
             VStack(spacing: 0) {
