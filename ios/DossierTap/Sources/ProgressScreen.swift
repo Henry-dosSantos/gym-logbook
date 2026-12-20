@@ -1806,7 +1806,9 @@ private struct TrendExplorer: View {
         return Color.clear.contentShape(Rectangle())
             .gesture(drag)
             .simultaneousGesture(magnify)
-            .simultaneousGesture(pan)
+            // A UIKit recognizer: SwiftUI attaches these only with gesture(_:). Its delegate lets it run with the
+            // others anyway.
+            .gesture(pan)
     }
 
     /// Two fingers came down (the first of the pinch or the slide to notice): remember the stretch shown and where
