@@ -1,0 +1,239 @@
+import DossierCore
+import SwiftUI
+import UIKit
+
+// MARK: - Orientation
+
+/// iPhone turns to landscape everywhere except the first-run setup and the tutorial, which are laid out for portrait
+/// only. While one of those is up the app holds portrait, and lets go when it closes.
+@MainActor
+enum OrientationLock {
+    private(set) static var portraitOnly = false
+
+    static func set(portraitOnly lock: Bool) {
+        guard lock != portraitOnly else { return }
+        portraitOnly = lock
+        for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {
+            for window in scene.windows {
+                window.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
+            }
+            if lock, scene.effectiveGeometry.interfaceOrientation.isLandscape {
+                scene.requestGeometryUpdate(.iOS(interfaceOrientations: .portrait)) { _ in }
+            }
+        }
+    }
+
+    static var mask: UIInterfaceOrientationMask {
+        if UIDevice.current.userInterfaceIdiom == .pad { return .all }
+        return portraitOnly ? .portrait : .allButUpsideDown
+    }
+}
+
+// MARK: - Tab rail
+
+/// The tab bar turned on its side, for a wide or short window (iPhone in landscape, iPad, a foldable open): a glass
+/// column of the same tabs in the side margin, so the pages get the whole height. On an iPhone in landscape it sits
+/// on the side away from the Dynamic Island.
+final class TabRail: UIView {
+    struct Item: Equatable {
+        let tab: AppTab
+        let title: String
+        let image: UIImage?
+        static func == (a: Item, b: Item) -> Bool { a.tab == b.tab && a.title == b.title }
+    }
+
+    static let width: CGFloat = 52
+    /// Space between the rail and the screen edge, and between the rail and the page.
+    static let gap: CGFloat = 8
+    /// The side margin the rail needs to itself.
+    static var room: CGFloat { width + gap * 2 }
+
+    var onSelect: ((AppTab) -> Void)?
+
+    private let glass: UIVisualEffectView
+    private let stack = UIStackView()
+    /// The solid pill behind the selected tab. It glides from tab to tab.
+    private let indicator = UIView()
+    private var items: [Item] = []
+    private var buttons: [UIButton] = []
+    private(set) var selected: AppTab?
+
+    override init(frame: CGRect) {
+        let effect = UIGlassEffect(style: .regular)
+        effect.isInteractive = true
+        glass = UIVisualEffectView(effect: effect)
+        super.init(frame: frame)
+        accessibilityIdentifier = "tab.rail"
+        glass.layer.cornerCurve = .continuous
+        glass.clipsToBounds = true
+        addSubview(glass)
+        indicator.backgroundColor = .label
+        indicator.layer.cornerCurve = .continuous
+        indicator.isUserInteractionEnabled = false
+        glass.contentView.addSubview(indicator)
+        stack.axis = .vertical
+        stack.spacing = 4
+        stack.alignment = .fill
+        stack.distribution = .fillEqually
+        glass.contentView.addSubview(stack)
+        layer.shadowColor = UIColor.black.cgColor
+        layer.shadowOpacity = 0.25
+        layer.shadowRadius = 12
+        layer.shadowOffset = CGSize(width: 0, height: 4)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    private static let rowHeight: CGFloat = 56
+
+    /// The height the rail wants for its items.
+    var preferredHeight: CGFloat {
+        CGFloat(items.count) * Self.rowHeight + CGFloat(max(0, items.count - 1)) * stack.spacing + 12
+    }
+
+    func setItems(_ next: [Item], animated: Bool) {
+        guard next != items else { return }
+        items = next
+        for button in buttons { button.removeFromSuperview() }
+        buttons = next.map(makeButton)
+        for button in buttons { stack.addArrangedSubview(button) }
+        if let superview {
+            let change = { superview.setNeedsLayout(); superview.layoutIfNeeded() }
+            if animated && !UIAccessibility.isReduceMotionEnabled {
+                UIView.animate(springDuration: 0.42, bounce: 0.22, animations: change)
+            } else {
+                change()
+            }
+        }
+        refresh(animated: false)
+    }
+
+    func select(_ tab: AppTab?, animated: Bool) {
+        guard tab != selected else { return }
+        selected = tab
+        refresh(animated: animated)
+    }
+
+    private func makeButton(_ item: Item) -> UIButton {
+        var config = UIButton.Configuration.plain()
+        config.image = item.image?.withConfiguration(UIImage.SymbolConfiguration(pointSize: 17, weight: .semibold))
+        config.imagePlacement = .top
+        config.imagePadding = 3
+        config.contentInsets = .zero
+        config.attributedTitle = AttributedString(item.title, attributes: AttributeContainer([
+            .font: UIFont.systemFont(ofSize: 10, weight: .semibold).rounded
+        ]))
+        config.titleLineBreakMode = .byClipping
+        let button = UIButton(configuration: config)
+        button.titleLabel?.adjustsFontSizeToFitWidth = true
+        button.titleLabel?.minimumScaleFactor = 0.7
+        button.accessibilityLabel = item.title
+        button.accessibilityIdentifier = "tab.\(item.tab.rawValue)"
+        button.addAction(UIAction { [weak self] _ in
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            self?.onSelect?(item.tab)
+        }, for: .touchUpInside)
+        return button
+    }
+
+    private func refresh(animated: Bool) {
+        let index = items.firstIndex { $0.tab == selected }
+        for (i, button) in buttons.enumerated() {
+            let on = i == index
+            button.tintColor = on ? .systemBackground : .label
+            button.accessibilityTraits = on ? [.button, .selected] : .button
+        }
+        let place = {
+            if let index, self.buttons.indices.contains(index) {
+                self.layoutIfNeeded()
+                self.indicator.frame = self.buttons[index].frame.offsetBy(dx: self.stack.frame.minX, dy: self.stack.frame.minY)
+                self.indicator.layer.cornerRadius = min(22, self.indicator.bounds.width / 2)
+                self.indicator.alpha = 1
+            } else {
+                self.indicator.alpha = 0
+            }
+        }
+        if animated && !UIAccessibility.isReduceMotionEnabled {
+            UIView.animate(springDuration: 0.42, bounce: 0.22, initialSpringVelocity: 0,
+                           options: [.allowUserInteraction, .beginFromCurrentState], animations: place)
+        } else {
+            place()
+        }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        glass.frame = bounds
+        glass.layer.cornerRadius = bounds.width / 2
+        layer.shadowPath = UIBezierPath(roundedRect: bounds, cornerRadius: bounds.width / 2).cgPath
+        stack.frame = bounds.insetBy(dx: 5, dy: 6)
+        if let index = items.firstIndex(where: { $0.tab == selected }), buttons.indices.contains(index) {
+            stack.layoutIfNeeded()
+            indicator.frame = buttons[index].frame.offsetBy(dx: stack.frame.minX, dy: stack.frame.minY)
+            indicator.layer.cornerRadius = min(22, indicator.bounds.width / 2)
+        }
+    }
+}
+
+private extension UIFont {
+    var rounded: UIFont {
+        guard let descriptor = fontDescriptor.withDesign(.rounded) else { return self }
+        return UIFont(descriptor: descriptor, size: pointSize)
+    }
+}
+
+// MARK: - Progress chart
+
+/// How an exercise's chart is laid out.
+enum ChartLayout {
+    /// Portrait: a fixed height, with the period slider under it.
+    case regular
+    /// A turned iPhone: the chart fills the left of the page beside a panel of the goal and sessions, with the
+    /// periods as a row of pills under it.
+    case side
+    /// Full screen: only the chart, the periods beside the readout.
+    case full
+}
+
+/// The periods as a row of pills, for a turned iPhone where the slider would take too much of the height. The
+/// selected pill glides to the one tapped.
+struct PeriodPills: View {
+    let stops: [PeriodStop]
+    let selected: ProgressPeriod
+    let onPick: (ProgressPeriod) -> Void
+
+    @Namespace private var pill
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(stops, id: \.period) { stop in
+                let on = stop.period == selected
+                Button { onPick(stop.period) } label: {
+                    Text(stop.period.title)
+                        .font(.footnote.weight(.bold))
+                        .fontDesign(.rounded)
+                        .foregroundStyle(on ? Theme.onText : Theme.text)
+                        .lineLimit(1)
+                        .fixedSize()
+                        .padding(.horizontal, 9)
+                        .frame(minWidth: 34, minHeight: 38)
+                        .background {
+                            if on {
+                                Capsule().fill(Theme.text).matchedGeometryEffect(id: "selected", in: pill)
+                            }
+                        }
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+        .padding(3)
+        .glassEffect(.regular, in: Capsule())
+        .animation(reduceMotion ? nil : Theme.snappy, value: selected)
+        .sensoryFeedback(.selection, trigger: selected)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Period")
+    }
+}

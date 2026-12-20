@@ -119,6 +119,9 @@ struct ProgressScreen: View {
     @FocusState private var searching: Bool
 
     private var screen: ScreenSize { ScreenSize(horizontal: hSize, vertical: vSize) }
+    /// List and chart side by side (iPad, a foldable open). Never on a turned iPhone, even a large one: there the
+    /// chart gets the whole page (`ExerciseDetail`'s side layout).
+    private var splits: Bool { screen.wide && !screen.short }
     private var hasFilters: Bool { !filters.isEmpty }
     private var motion: Animation? { reduceMotion ? nil : Theme.snappy }
     /// A dragged exercise is over the pin button (with some slack around it: the finger hides the button).
@@ -137,7 +140,7 @@ struct ProgressScreen: View {
     var body: some View {
         let all = model.progressExercises
         let items = filtered(all)
-        if screen.wide {
+        if splits {
             NavigationSplitView {
                 library(all, items: items)
             } detail: {
@@ -189,9 +192,21 @@ struct ProgressScreen: View {
                         Text(all.isEmpty ? "Log a workout to see progress." : "No exercises match")
                             .font(.body.weight(.semibold)).padding(.vertical, 18)
                     } else if hasFilters || !query.trimmingCharacters(in: .whitespaces).isEmpty {
-                        exerciseRows(items)
-                            .background(Theme.tile, in: Theme.squircleSmall)
+                        if screen.short && items.count > 1 {
+                            // A turned iPhone: the matches in two cards side by side.
+                            let half = (items.count + 1) / 2
+                            HStack(alignment: .top, spacing: Theme.group) {
+                                exerciseRows(Array(items.prefix(half)))
+                                    .background(Theme.tile, in: Theme.squircleSmall)
+                                exerciseRows(Array(items.dropFirst(half)))
+                                    .background(Theme.tile, in: Theme.squircleSmall)
+                            }
                             .transition(.opacity)
+                        } else {
+                            exerciseRows(items)
+                                .background(Theme.tile, in: Theme.squircleSmall)
+                                .transition(.opacity)
+                        }
                     } else {
                         let groups = sections(all)
                         pinSection(all)
@@ -202,8 +217,23 @@ struct ProgressScreen: View {
                                 .font(.subheadline).foregroundStyle(Theme.mid)
                         }
                         .padding(.vertical, 4)
-                        ForEach(groups) { group in
-                            groupView(group, first: groups.first?.id)
+                        if screen.short {
+                            // A turned iPhone: the muscle groups in two columns, alternating, so both columns
+                            // start with the groups trained most.
+                            HStack(alignment: .top, spacing: Theme.group) {
+                                ForEach(0..<2, id: \.self) { column in
+                                    VStack(spacing: 9) {
+                                        ForEach(Array(groups.enumerated()).filter { $0.offset % 2 == column }, id: \.element.id) { _, group in
+                                            groupView(group, first: groups.first?.id)
+                                        }
+                                    }
+                                    .frame(maxWidth: .infinity)
+                                }
+                            }
+                        } else {
+                            ForEach(groups) { group in
+                                groupView(group, first: groups.first?.id)
+                            }
                         }
                     }
                 }
@@ -510,7 +540,7 @@ struct ProgressScreen: View {
 
     @ViewBuilder
     private func exerciseLink<Content: View>(_ item: ExerciseProgress, @ViewBuilder content: () -> Content) -> some View {
-        if screen.wide {
+        if splits {
             Button { selection = item.key } label: { content() }
                 .buttonStyle(.fluid)
                 .background(selection == item.key ? Theme.text.opacity(0.1) : .clear, in: Theme.squircleSmall)
@@ -957,6 +987,9 @@ struct ExerciseDetail: View {
     @State private var focus: Date?
     /// Set by a tap on the chart's readout: scrolls down to that session's card.
     @State private var reveal: RevealRequest?
+    /// Landscape: the chart opened full screen (it zooms out of its place beside the panel, and back into it).
+    @State private var fullChart = false
+    @Namespace private var chartSpace
 
     init(key: String, name: String, points: [ProgressPoint], recent: [RecentSession], reps: [RepsPoint] = [],
          firstDate: Date?, showsCombine: Bool = true, scrolls: Bool = true) {
@@ -1160,9 +1193,83 @@ struct ExerciseDetail: View {
         route.progressExercise = nil
         route.showWorkout(workout, exercise: workout.exercises.first { $0.key == key }?.key)
     }
+    /// A turned iPhone: the chart on the left, the goal and sessions beside it (`sideLayout`).
+    private var sideBySide: Bool { scrolls && screen.short && !points.isEmpty }
+
+    private func explorer(_ layout: ChartLayout, height: CGFloat) -> some View {
+        TrendExplorer(name: name, units: units, series: displayedSeries, goal: displayedGoal,
+                      first: firstDate ?? points.first?.date, now: now,
+                      height: height, period: $period, focus: $focus,
+                      open: { date in
+                          // From full screen, back beside the sessions first, then on to the session's card.
+                          if fullChart {
+                              fullChart = false
+                              DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { revealWorkout(on: date) }
+                          } else {
+                              revealWorkout(on: date)
+                          }
+                      },
+                      order: orderText, layout: layout,
+                      expand: { withAnimation(reduceMotion ? nil : Theme.spring) { fullChart.toggle() } })
+    }
+
+    /// Landscape: the chart fills the left 60% of the page at the full height; the goal, 1RM and the sessions
+    /// scroll on the right. The corner button opens the chart full screen.
+    private var sideLayout: some View {
+        GeometryReader { geo in
+            HStack(alignment: .top, spacing: Theme.section) {
+                explorer(.side, height: geo.size.height)
+                    .padding(.top, 4)
+                    .frame(width: (geo.size.width - Theme.section) * 0.6)
+                    .frame(maxHeight: .infinity)
+                    .matchedTransitionSource(id: "chart", in: chartSpace)
+                VStack(alignment: .leading, spacing: Theme.group) {
+                    if places.count > 1, !basePoints.isEmpty { placeFilterBar }
+                    ScrollViewReader { proxy in
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: Theme.group) {
+                                if model.prefs.oneRMOn { oneRMSummary }
+                                goalSection(fill: false)
+                                recentTile
+                                if showsCombine { combineButton }
+                            }
+                            .padding(.top, 4)
+                            .padding(.bottom, Theme.group)
+                        }
+                        .scrollIndicators(.visible, axes: .vertical)
+                        .onChange(of: reveal) { _, request in
+                            guard let request else { return }
+                            withAnimation(reduceMotion ? nil : .smooth(duration: 0.6)) {
+                                proxy.scrollTo(request.entry, anchor: .center)
+                            }
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity)
+            }
+            .padding(.horizontal, screen.margin)
+            .padding(.bottom, 8)
+        }
+    }
+
+    /// The chart alone, edge to edge. It zooms out of the chart beside the panel and back into it.
+    private var fullScreenChart: some View {
+        GeometryReader { geo in
+            explorer(.full, height: geo.size.height)
+                .padding(.horizontal, screen.margin)
+                .padding(.top, 12)
+                .padding(.bottom, 8)
+        }
+        .background(Theme.background)
+        .statusBarHidden()
+        .navigationTransition(.zoom(sourceID: "chart", in: chartSpace))
+    }
+
     var body: some View {
         Group {
-            if scrolls {
+            if sideBySide {
+                sideLayout
+            } else if scrolls {
                 GeometryReader { geo in
                     ScrollViewReader { proxy in
                         ScrollView { sections(available: geo.size.height) }
@@ -1194,6 +1301,9 @@ struct ExerciseDetail: View {
         .sensoryFeedback(.impact(weight: .medium), trigger: period)
         .sensoryFeedback(.selection, trigger: reveal)
         .onAppear(perform: startCelebration)
+        .fullScreenCover(isPresented: $fullChart) { fullScreenChart }
+        // Turned back to portrait: the full-screen chart zooms back into its place.
+        .onChange(of: sideBySide) { _, side in if !side { fullChart = false } }
     }
 
     private func sections(available: CGFloat) -> some View {
@@ -1218,24 +1328,26 @@ struct ExerciseDetail: View {
                         if !reps.isEmpty { repsChart }
                         recentTile
                     }
-                    if showsCombine {
-                        // At the bottom: most people never need it. Filled and outlined so it reads as a button.
-                        Button { showGroup = true } label: {
-                            Label("Combine into another exercise", systemImage: "arrow.triangle.merge")
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(Theme.text)
-                                .frame(maxWidth: .infinity, minHeight: 52)
-                                .background(Theme.tile, in: Theme.squircleSmall)
-                                .overlay {
-                                    Theme.squircleSmall.strokeBorder(Theme.text.opacity(0.35), lineWidth: 1)
-                                }
-                                .contentShape(Theme.squircleSmall)
-                        }
-                        .buttonStyle(.fluid)
-                    }
+                    if showsCombine { combineButton }
                 }
                 .padding(.horizontal, screen.margin)
                 .padding(.bottom, screen.margin)
+    }
+
+    /// At the bottom: most people never need it. Filled and outlined so it reads as a button.
+    private var combineButton: some View {
+        Button { showGroup = true } label: {
+            Label("Combine into another exercise", systemImage: "arrow.triangle.merge")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Theme.text)
+                .frame(maxWidth: .infinity, minHeight: 52)
+                .background(Theme.tile, in: Theme.squircleSmall)
+                .overlay {
+                    Theme.squircleSmall.strokeBorder(Theme.text.opacity(0.35), lineWidth: 1)
+                }
+                .contentShape(Theme.squircleSmall)
+        }
+        .buttonStyle(.fluid)
     }
 
     // MARK: Bodyweight
@@ -1587,6 +1699,10 @@ private struct TrendExplorer: View {
     var open: ((Date) -> Void)? = nil
     /// Where the exercise fell in that day's order ("3rd of 5"), shown while a past point is under the finger or left on.
     var order: ((Date) -> String?)? = nil
+    /// Portrait (`height` tall, period slider), beside a side panel, or full screen (see `ChartLayout`).
+    var layout: ChartLayout = .regular
+    /// The full-screen button in the chart's corner (landscape only): opens or closes the full-screen chart.
+    var expand: (() -> Void)? = nil
     @State private var position: Double?
     @GestureState private var inspection: Double?
     /// The point the finger last let go on. It stays shown (and opens its workout on a tap) until Today, or until
@@ -1658,18 +1774,19 @@ private struct TrendExplorer: View {
         let readoutSubtitle: String = onGoal ? goalSubtitle : [detail, place].compactMap { $0 }.joined(separator: " \u{00B7} ")
         // All, down to the day: "2 years, 3 months, 5 days".
         let span = first.map { spanText(from: $0, to: now) }
-        return VStack(alignment: .leading, spacing: 14) {
+        let regular = layout == .regular
+        return VStack(alignment: .leading, spacing: regular ? 14 : 8) {
             HStack(alignment: .top, spacing: 8) {
                 Button {
                     if let held { open?(held.date) }
                 } label: {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(readout)
-                            .font(Theme.number(40)).monospacedDigit()
+                            .font(Theme.number(regular ? 40 : 30)).monospacedDigit()
                             .foregroundStyle(held == nil && !onGoal ? Theme.text : Theme.accent)
                             .lineLimit(1).minimumScaleFactor(0.46)
                         Text(readoutSubtitle)
-                            .font(.headline).lineLimit(1).minimumScaleFactor(0.7)
+                            .font(regular ? .headline : .subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
                             .foregroundStyle(Theme.text)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -1678,6 +1795,19 @@ private struct TrendExplorer: View {
                 .buttonStyle(.press)
                 .accessibilityHint(held == nil ? "" : "Opens this workout")
                 .transaction { $0.animation = nil }
+                // Full screen has the width for the periods beside the readout.
+                if layout == .full, stops.count > 1 {
+                    PeriodPills(stops: stops, selected: current) { period = $0 }
+                }
+                if let expand {
+                    Button(action: expand) {
+                        Image(systemName: layout == .full ? "arrow.down.right.and.arrow.up.left"
+                                                          : "arrow.up.left.and.arrow.down.right")
+                            .font(.body.weight(.semibold))
+                    }
+                    .buttonStyle(GlassCircleStyle())
+                    .accessibilityLabel(layout == .full ? "Close full screen" : "Full screen")
+                }
                 VStack(alignment: .trailing, spacing: 8) {
                     if held != nil {
                         Button("Today") { withAnimation(Theme.snappy) { pinned = nil } }
@@ -1700,7 +1830,7 @@ private struct TrendExplorer: View {
                 TrendPlot(series: series, endTime: end.timeIntervalSinceReferenceDate, logDuration: log(duration),
                           goal: target == nil || zoom != nil ? nil : goal, inspecting: inspection != nil || held != nil,
                           selected: shown?.date, goalSelected: onGoal)
-                    .frame(height: height - 28)
+                    .frame(minHeight: regular ? height - 28 : 120, maxHeight: regular ? height - 28 : .infinity)
                     .overlay {
                         GeometryReader { geo in
                             chartGestures(width: geo.size.width, window: start...end, bounds: periodStart...periodEnd,
@@ -1727,10 +1857,19 @@ private struct TrendExplorer: View {
                 .animation(Theme.snappy, value: wholeLog)
             }
             if stops.count > 1 {
-                PeriodSlider(stops: stops, selected: current, dragPosition: $position) { period = $0 }
-                    .transition(.opacity)
+                switch layout {
+                case .regular:
+                    PeriodSlider(stops: stops, selected: current, dragPosition: $position) { period = $0 }
+                        .transition(.opacity)
+                case .side:
+                    PeriodPills(stops: stops, selected: current) { period = $0 }
+                        .frame(maxWidth: .infinity)
+                case .full:
+                    EmptyView()
+                }
             }
         }
+        .frame(maxHeight: regular ? nil : .infinity, alignment: .top)
         .sensoryFeedback(.selection, trigger: inspection == nil ? nil : onGoal ? goalEnd : shown?.date) { _, new in
             new != nil
         }

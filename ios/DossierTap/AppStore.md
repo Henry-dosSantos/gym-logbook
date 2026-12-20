@@ -3,7 +3,7 @@
 A draft for App Store Connect, written for the tap-to-log app in this folder. `ios/AppStore.md` is the listing
 for the earlier typed-text app and does not describe this one. Lengths are checked against Apple's limits.
 
-Decided (Henry, 2026-12-18): 1.0 is iPhone-only and portrait-only, iCloud sync is off (the iCloud
+Decided (Henry, 2026-12-18, updated 2026-12-20): 1.0 runs on iPhone and iPad, with landscape on both, iCloud sync is off (the iCloud
 backup added 2026-12-20 only copies the log up; it never merges two phones), and the spoken rest cue
 plays only while the app is open. Name: Dossier, and heart rate is left out of 1.0 (Henry, 2026-12-20). **Not decided yet:** the price. The screenshots below have
 not been taken.
