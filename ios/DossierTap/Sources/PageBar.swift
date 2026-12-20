@@ -1,0 +1,143 @@
+import SwiftUI
+
+/// A tab page's own top bar (History, Progress, Settings): the page title, the page's buttons and its search,
+/// floating over the content with no band, blur or scroll-edge fade behind it. At the top it reads as the page always
+/// has. Scrolled down, in one spring the title takes a glass border of its own (same size: it never shrinks), the
+/// search folds into a magnifying glass beside the buttons, and everything glides to the left. Back at the top it all
+/// morphs back. The same motion as the logging screen's bar (WorkoutView `morphBar`).
+///
+/// Put it on the page with `.pageBar { compact in PageBar(...) }` on the page's ScrollView.
+struct PageBar<Buttons: View, Search: View>: View {
+    let title: String
+    let compact: Bool
+    /// Tapping the magnifying glass (shown only while compact). Nil: the page has no search.
+    var openSearch: (@MainActor () -> Void)?
+    /// Search has text in it: the magnifying glass shows it, so a filtered list is never a surprise.
+    var searching = false
+    @ViewBuilder var buttons: () -> Buttons
+    @ViewBuilder var search: () -> Search
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            GlassEffectContainer(spacing: 8) {
+                HStack(spacing: 8) {
+                    Text(title)
+                        .font(.largeTitle.bold()).fontDesign(.rounded)
+                        .foregroundStyle(Theme.text)
+                        .lineLimit(1)
+                        // Only on the narrowest phones with every button showing; it never shrinks on scroll.
+                        .minimumScaleFactor(0.7)
+                        .padding(.horizontal, compact ? 18 : 0)
+                        .frame(minHeight: 52)
+                        .glassEffect(compact ? .regular : .identity, in: Capsule())
+                        .accessibilityAddTraits(.isHeader)
+                    if !compact { Spacer(minLength: 8) }
+                    buttons()
+                    if compact, let openSearch {
+                        Button(action: openSearch) {
+                            Image(systemName: "magnifyingglass")
+                                .font(.body.weight(.semibold))
+                                .foregroundStyle(Theme.text)
+                                .frame(width: 52, height: 52)
+                                .overlay(alignment: .topTrailing) {
+                                    if searching {
+                                        Circle().fill(Theme.text).frame(width: 7, height: 7).offset(x: -11, y: 11)
+                                    }
+                                }
+                                .contentShape(Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .glassEffect(.regular.interactive(), in: Circle())
+                        .transition(.scale(scale: 0.4, anchor: .leading).combined(with: .opacity))
+                        .accessibilityLabel("Search")
+                        .accessibilityHint("Goes to the top and opens the search")
+                    }
+                    if compact { Spacer(minLength: 0) }
+                }
+            }
+            // Kept in the layout while compact (faded and folded toward the glass), so the bar's height never changes
+            // and the content under it never jumps. Touches there go through to the list.
+            search()
+                .opacity(compact ? 0 : 1)
+                .scaleEffect(compact ? 0.5 : 1, anchor: .topTrailing)
+                .allowsHitTesting(!compact)
+                .accessibilityHidden(compact)
+        }
+    }
+}
+
+extension PageBar where Search == EmptyView {
+    init(title: String, compact: Bool, @ViewBuilder buttons: @escaping () -> Buttons) {
+        self.init(title: title, compact: compact, openSearch: nil, buttons: buttons, search: { EmptyView() })
+    }
+}
+
+extension PageBar where Buttons == EmptyView, Search == EmptyView {
+    init(title: String, compact: Bool) {
+        self.init(title: title, compact: compact, openSearch: nil, buttons: { EmptyView() }, search: { EmptyView() })
+    }
+}
+
+/// Scrolled down past this, a page's bar goes compact.
+private let pageBarThreshold: CGFloat = 12
+
+/// Floats `bar` over the top of a ScrollView: the content starts under it and scrolls beneath it, with no dark fade
+/// at the top edge. `bar` is told whether the page is scrolled down.
+private struct PageBarScroll<Bar: View>: ViewModifier {
+    let bar: (Bool) -> Bar
+    @State private var compact = false
+    @State private var room: CGFloat = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
+            .safeAreaPadding(.top, room)
+            .scrollEdgeEffectHidden(true, for: .top)
+            .onScrollGeometryChange(for: Bool.self) {
+                $0.contentOffset.y + $0.contentInsets.top > pageBarThreshold
+            } action: { _, down in
+                guard down != compact else { return }
+                withAnimation(reduceMotion ? nil : .spring(duration: 0.5, bounce: 0.2)) { compact = down }
+            }
+            // Outside the padding, so the bar sits at the true top and the padding only moves the content.
+            .overlay(alignment: .top) {
+                bar(compact)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room = $0 + 12 }
+            }
+    }
+}
+
+extension View {
+    /// On a tab page's ScrollView: floats the page's `PageBar` over the content (see `PageBar`).
+    func pageBar<Bar: View>(@ViewBuilder _ bar: @escaping (_ compact: Bool) -> Bar) -> some View {
+        modifier(PageBarScroll(bar: bar))
+    }
+
+    /// A pushed page or sheet: the title in a glass border of its own, and no dark fade behind the top bar.
+    func pageTitle(_ title: String) -> some View {
+        navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .scrollEdgeEffectHidden(true, for: .top)
+            .toolbar {
+                ToolbarItem(placement: .principal) {
+                    Text(title)
+                        .font(.headline)
+                        .foregroundStyle(Theme.text)
+                        .lineLimit(1)
+                        .padding(.horizontal, 16)
+                        .frame(minHeight: 44)
+                        .glassEffect(.regular, in: Capsule())
+                        .accessibilityAddTraits(.isHeader)
+                }
+                .sharedBackgroundVisibility(.hidden)
+            }
+    }
+}
+
+enum PageSearch {
+    /// The magnifying glass: back to the top of `tab`'s page, then the cursor in its search.
+    @MainActor static func open(_ tab: AppTab, focus: @escaping @MainActor () -> Void) {
+        NotificationCenter.default.post(name: .repeatTab, object: tab.rawValue)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { focus() }
+    }
+}

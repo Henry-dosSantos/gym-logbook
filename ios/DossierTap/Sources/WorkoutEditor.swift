@@ -73,8 +73,7 @@ struct WorkoutEditor: View {
                     .padding(.bottom, 8)
                     .background(Theme.background)
             }
-            .navigationTitle("Edit workout")
-            .navigationBarTitleDisplayMode(.inline)
+            .pageTitle("Edit workout")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Close", systemImage: "xmark") { dismiss() }

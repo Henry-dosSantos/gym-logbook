@@ -21,6 +21,7 @@ struct SettingsScreen: View {
     @AppStorage(RestSpeech.enabledKey) private var speakWhenRestEnds = true
     @AppStorage(RestSpeech.phraseKey) private var restPhrase = RestSpeech.defaultPhrase
     @FocusState private var phraseFocused: Bool
+    @FocusState private var searchFocused: Bool
 
     private var margin: CGFloat { hSize == .regular ? 32 : Theme.margin }
     private var columnWidth: CGFloat { hSize == .regular ? 640 : .infinity }
@@ -47,15 +48,23 @@ struct SettingsScreen: View {
         search.split(separator: " ").allSatisfy { keywords.localizedCaseInsensitiveContains(String($0)) }
     }
 
-    @ViewBuilder private var settingsIndex: some View {
+    /// In the page's bar, under the title; scrolled down it folds into the magnifying glass.
+    private var searchField: some View {
         HStack {
             Image(systemName: "magnifyingglass")
-            TextField("Search settings", text: $search).autocorrectionDisabled()
+            TextField("Search settings", text: $search)
+                .autocorrectionDisabled()
+                .focused($searchFocused)
+                .submitLabel(.search)
+                .onSubmit { searchFocused = false }
             if !search.isEmpty {
                 Button("Clear", systemImage: "xmark.circle.fill") { search = "" }.labelStyle(.iconOnly)
             }
         }
         .padding(.horizontal, 16).frame(minHeight: 48).background(Theme.tile, in: Capsule())
+    }
+
+    @ViewBuilder private var settingsIndex: some View {
         let schedule = matches("training schedule other training sport BJJ split days repeat rotation weekly")
         let progression = matches("training progression weight reps")
         let live = matches("live activity activities lock screen lockscreen dynamic island timer workout")
@@ -100,8 +109,7 @@ struct SettingsScreen: View {
                     .padding(.vertical, Theme.group)
             }
             .returnToTop(on: .settings)
-            .navigationTitle(name)
-            .navigationBarTitleDisplayMode(.inline)
+            .pageTitle(name)
         } label: {
             HStack(spacing: 10) {
                 Label(name, systemImage: icon).font(.body.weight(.medium))
@@ -141,22 +149,41 @@ struct SettingsScreen: View {
                 }
                 .frame(maxWidth: columnWidth)
                 .padding(.horizontal, margin)
-                .padding(.vertical, Theme.group)
+                .padding(.bottom, Theme.group)
                 .frame(maxWidth: .infinity)
             }
             .returnToTop(on: .settings)
             .scrollDismissesKeyboard(.interactively)
+            // The app's own bar: the title gets a glass border and the search folds into a magnifying glass on
+            // scroll, everything gliding left. The title keeps its size.
+            .pageBar { compact in
+                PageBar(title: "Settings", compact: compact,
+                        openSearch: isTab ? { PageSearch.open(.settings) { searchFocused = true } } : nil,
+                        searching: !search.trimmingCharacters(in: .whitespaces).isEmpty) {
+                    if !isTab {
+                        Button { dismiss() } label: {
+                            Image(systemName: "xmark")
+                                .font(.body.weight(.semibold))
+                                .foregroundStyle(Theme.text)
+                                .frame(width: 52, height: 52)
+                                .contentShape(Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .glassEffect(.regular.interactive(), in: Circle())
+                        .accessibilityLabel("Close")
+                    }
+                } search: {
+                    if isTab { searchField }
+                }
+                .frame(maxWidth: columnWidth)
+                .padding(.horizontal, margin)
+                .padding(.top, Theme.group)
+                .frame(maxWidth: .infinity)
+            }
             .background(Theme.background)
             .tint(Theme.text)
             .navigationTitle("Settings")
-            .navigationBarTitleDisplayMode(isTab ? .large : .inline)
-            .toolbar {
-                if !isTab {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("Close", systemImage: "xmark") { dismiss() }
-                    }
-                }
-            }
+            .toolbar(.hidden, for: .navigationBar)
             .cardCover(isPresented: $importing, tall: true) {
                 ImportFlow(onCancel: { importing = false }, onImported: { importing = false })
                     .environmentObject(model)
@@ -708,8 +735,7 @@ private struct LogText: View {
                 .padding(20)
         }
         .defaultScrollAnchor(.bottom)
-        .navigationTitle("Log")
-        .navigationBarTitleDisplayMode(.inline)
+        .pageTitle("Log")
     }
 }
 
@@ -751,8 +777,7 @@ private struct SnapshotList: View {
             .padding(Theme.margin)
         }
         .background(Theme.background)
-        .navigationTitle("Earlier versions")
-        .navigationBarTitleDisplayMode(.inline)
+        .pageTitle("Earlier versions")
         .cardCover(isPresented: Binding(get: { picked != nil }, set: { if !$0 { picked = nil } })) {
             ConfirmCard(title: restoreFailed ? "Restore paused" : "Put this version back?",
                         message: restoreFailed

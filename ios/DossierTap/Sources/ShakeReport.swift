@@ -283,8 +283,7 @@ struct ShakeReportSheet: View {
                 .padding(20)
             }
             .background(Theme.background)
-            .navigationTitle("Report")
-            .navigationBarTitleDisplayMode(.inline)
+            .pageTitle("Report")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Close") { dismiss() }
@@ -433,8 +432,7 @@ struct FeedbackList: View {
             }
         }
         .background(Theme.background)
-        .navigationTitle("Feedback reports")
-        .navigationBarTitleDisplayMode(.inline)
+        .pageTitle("Feedback reports")
         .onAppear { library.reload() }
     }
 }
@@ -482,8 +480,7 @@ private struct FeedbackDetail: View {
             .padding(20)
         }
         .background(Theme.background)
-        .navigationTitle(report.title)
-        .navigationBarTitleDisplayMode(.inline)
+        .pageTitle(report.title)
         .cardCover(isPresented: $zoom, tall: true) {
             if let image = library.image(report.id) { ScreenshotViewer(image: image) }
         }
