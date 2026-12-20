@@ -39,27 +39,43 @@ Hammer Curls-40s-10/40s-9/35s-12/
 Tricep Pushdowns-70-12/70-11/65-12/
 Seated Calf Raises-180-12/180-12/180-10/
 "
-shoot() { # device-type log-name log-text
+dev() { # device-type-name -> booted udid
   local udid
-  udid=$(xcrun simctl create "qa-$1-$2" "$1" "$runtime")
+  udid=$(xcrun simctl create "qa" "$1" "$runtime")
   xcrun simctl boot "$udid"
+  xcrun simctl bootstatus "$udid" -b >/dev/null 2>&1 || true
   xcrun simctl install "$udid" "$app"
+  xcrun simctl status_bar "$udid" override --time 9:41 || true
+  echo "$udid"
+}
+shoot() { # udid label log-text appearance
+  local udid=$1
+  xcrun simctl terminate "$udid" "$bundle" 2>/dev/null || true
+  xcrun simctl ui "$udid" appearance "$4" || true
   data=$(xcrun simctl get_app_container "$udid" "$bundle" data)
   mkdir -p "$data/Documents" "$data/Library/Application Support/Dossier"
+  rm -f "$data/Library/Application Support/Dossier/order.json"
   printf '%s' "$3" > "$data/Documents/Dossier log.txt"
   echo '{"onboarded":true,"setupDone":true,"tutorialSeen":true,"beginnerTipsSeen":true}' > "$data/Library/Application Support/Dossier/prefs.json"
-  xcrun simctl status_bar "$udid" override --time 9:41 || true
   xcrun simctl launch "$udid" "$bundle" -qaSummary
-  sleep 6
-  xcrun simctl io "$udid" screenshot "shot-$2.png"
-  sips -s format jpeg -s formatOptions 55 -Z 1100 "shot-$2.png" --out "shot-$2.jpg" >/dev/null
-  echo "=====BEGIN $1 $2====="; base64 -i "shot-$2.jpg" | tr -d '\n'; echo; echo "=====END====="
-  xcrun simctl shutdown "$udid" || true
+  for t in 4 10; do
+    sleep "$t"
+    xcrun simctl spawn "$udid" launchctl list | grep -i dossier || echo "QA app not running"
+    xcrun simctl io "$udid" screenshot "shot-$2-$t.png"
+    sips -s format jpeg -s formatOptions 55 -Z 1100 "shot-$2-$t.png" --out "shot-$2-$t.jpg" >/dev/null
+    echo "=====BEGIN $2-$t====="; base64 -i "shot-$2-$t.jpg" | tr -d '\n'; echo; echo "=====END====="
+  done
 }
-types=$(xcrun simctl list devicetypes)
-big=$(echo "$types" | grep -o 'com.apple.CoreSimulator.SimDeviceType.iPhone-1[0-9]-Pro)' | tr -d ')' | tail -1)
-small=$(echo "$types" | grep -oE 'com.apple.CoreSimulator.SimDeviceType.iPhone-(SE-3rd-generation|1[0-9]e|13-mini)\)' | tr -d ')' | tail -1)
+xcrun simctl list devicetypes | grep iPhone
+big=$(xcrun simctl list devicetypes | grep -E '^iPhone 1[0-9] Pro \(' | sort -V | tail -1 | sed -E 's/.*\((com[^)]*)\).*/\1/')
+small=$(xcrun simctl list devicetypes | grep -E '^iPhone (13 mini|SE \(3rd generation\)|1[0-9]e) \(' | sort -V | tail -1 | sed -E 's/.*\((com[^)]*)\)$/\1/')
 echo "big $big small $small"
-shoot "$big" medium "$medium"
-shoot "$big" long "$long"
-[ -n "$small" ] && shoot "$small" long "$long" || true
+u=$(dev "$big" | tail -1)
+shoot "$u" big-medium-dark "$medium" dark
+shoot "$u" big-long-dark "$long" dark
+shoot "$u" big-long-light "$long" light
+xcrun simctl shutdown "$u" || true
+if [ -n "$small" ]; then
+  u=$(dev "$small" | tail -1)
+  shoot "$u" small-long-dark "$long" dark
+fi
