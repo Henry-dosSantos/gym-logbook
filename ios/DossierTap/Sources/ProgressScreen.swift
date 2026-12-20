@@ -2180,8 +2180,23 @@ private struct TrendPlot: View, Animatable {
                 context.fill(Path(ellipseIn: box), with: .color(color))
             }
 
+            // Look B (Henry's pick, Dec 2026): three faint weight guides, a soft fade under the line, no dot on every
+            // session (only the one held or stopped on).
+            let lowShown = high + pad - (size.height - 14) * (high - low + pad * 2) / height
+            for guide in Self.guides(from: lowShown, to: high + pad) {
+                let gy = y(guide)
+                guard gy > 18, gy < size.height - 4 else { continue }
+                var rule = Path()
+                rule.move(to: CGPoint(x: 0, y: gy))
+                rule.addLine(to: CGPoint(x: size.width, y: gy))
+                context.stroke(rule, with: .color(Theme.text.opacity(0.12)), lineWidth: 1)
+                context.draw(Text(jsNumber(guide)).font(.caption2.weight(.semibold)).foregroundStyle(Theme.text),
+                             at: CGPoint(x: 2, y: gy - 3), anchor: .bottomLeading)
+            }
+
             var path = Path()
             var previous: CGPoint?
+            var firstPoint: CGPoint?
             var highlight: CGPoint?
             for sample in samples.reversed() {
                 let point = CGPoint(x: sample.x, y: y(sample.value))
@@ -2192,10 +2207,22 @@ private struct TrendPlot: View, Animatable {
                                   control2: CGPoint(x: point.x - dx, y: point.y))
                 } else {
                     path.move(to: point)
+                    firstPoint = point
                 }
                 previous = point
-                if sample.x >= -4, sample.x <= size.width + 4 { dot(point, 3.2, Theme.text) }
                 if sample.date == selected { highlight = point }
+            }
+            if let firstPoint, let previous, previous.x > firstPoint.x {
+                var area = path
+                area.addLine(to: CGPoint(x: previous.x, y: size.height))
+                area.addLine(to: CGPoint(x: firstPoint.x, y: size.height))
+                area.closeSubpath()
+                context.fill(area, with: .linearGradient(
+                    Gradient(colors: [Theme.text.opacity(0.22), Theme.text.opacity(0)]),
+                    startPoint: CGPoint(x: 0, y: 14), endPoint: CGPoint(x: 0, y: size.height)))
+            } else if let previous {
+                // One session on screen: no line to fill, so it gets its dot.
+                dot(previous, 4, Theme.text)
             }
             context.stroke(path, with: .color(Theme.text), style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
             if let target, let previous {
@@ -2224,11 +2251,29 @@ private struct TrendPlot: View, Animatable {
                     cursor.addLine(to: CGPoint(x: highlight.x, y: size.height))
                     context.stroke(cursor, with: .color(Theme.mid), lineWidth: 1)
                 }
+                dot(highlight, 11, Theme.accent.opacity(0.3))
                 dot(highlight, 8, Theme.background)
                 dot(highlight, 5, Theme.accent)
             }
         }
         .clipped()
+    }
+
+    /// Up to three round weights to draw guides at, inside `low...high`: steps of 1, 2, 2.5 or 5 times a power of
+    /// ten, the smallest that keeps it to three.
+    static func guides(from low: Double, to high: Double) -> [Double] {
+        let span = high - low
+        guard span > 0, span.isFinite else { return [] }
+        let raw = span / 3
+        let power = pow(10, floor(log10(raw)))
+        let step = [1.0, 2, 2.5, 5, 10].map { $0 * power }.first { $0 >= raw } ?? 10 * power
+        var value = ceil(low / step) * step
+        var out: [Double] = []
+        while value <= high, out.count < 3 {
+            out.append(value)
+            value += step
+        }
+        return out
     }
 }
 
