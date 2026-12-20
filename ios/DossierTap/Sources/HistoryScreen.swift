@@ -56,11 +56,6 @@ struct HistoryScreen: View {
         return NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    HStack {
-                        Text("History").font(.largeTitle.bold()).fontDesign(.rounded)
-                            .accessibilityAddTraits(.isHeader)
-                        Spacer()
-                    }
                     VStack(spacing: 4) {
                         monthHeader(days)
                         ZStack(alignment: .top) {
@@ -90,7 +85,6 @@ struct HistoryScreen: View {
                 }
                 .scrollTargetLayout()
                 .padding(.horizontal, Theme.margin)
-                .padding(.top, Theme.group)
             }
             .scrollPosition($scrollPosition)
             .onReceive(NotificationCenter.default.publisher(for: .repeatTab)) { event in
@@ -100,6 +94,11 @@ struct HistoryScreen: View {
             }
             .contentMargins(.bottom, Theme.section, for: .scrollContent)
             .scrollIndicators(.hidden)
+            .pageBar { compact in
+                PageBar(title: "History", compact: compact)
+                    .padding(.horizontal, Theme.margin)
+                    .padding(.top, Theme.group)
+            }
             .background(Theme.background)
             .toolbar(.hidden, for: .navigationBar)
             .onAppear {

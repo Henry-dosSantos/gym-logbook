@@ -182,38 +182,9 @@ struct ProgressScreen: View {
 
     private func library(_ all: [ExerciseProgress], items: [ExerciseProgress]) -> some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Text("Progress").font(.largeTitle.bold()).fontDesign(.rounded)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer()
-                Button { calculator = true } label: {
-                    CalculatorGlyph()
-                        .frame(minWidth: 46, minHeight: 46)
-                        .modifier(ChipStyle(active: false))
-                }
-                .buttonStyle(.fluid)
-                .accessibilityLabel("1RM calculator")
-                if !all.isEmpty { pinButton }
-            }
-            if !all.isEmpty {
-                searchBar
-                if filtersOpen {
-                    FilterChips(all: all, layout: layout, selection: $filters)
-                        .transition(.move(edge: .top).combined(with: .opacity))
-                } else if hasFilters {
-                    HStack {
-                        Text(filterSummary)
-                            .font(.subheadline.weight(.semibold))
-                            .lineLimit(1)
-                        Spacer()
-                        Button("Clear filters") { withAnimation(motion) { filters = [] } }
-                            .font(.subheadline.bold()).frame(minHeight: Theme.tap)
-                    }
-                    .transition(.opacity)
-                }
-            }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 9) {
+                    if !all.isEmpty { filterArea }
                     if items.isEmpty {
                         Text(all.isEmpty ? "Log a workout to see progress." : "No exercises match")
                             .font(.body.weight(.semibold)).padding(.vertical, 18)
@@ -242,6 +213,22 @@ struct ProgressScreen: View {
             .scrollDismissesKeyboard(.immediately)
             .scrollIndicators(.hidden)
             .overlay(alignment: .top) { dropBox }
+            .pageBar { compact in
+                PageBar(title: "Progress", compact: compact,
+                        openSearch: all.isEmpty ? nil : Optional(openSearch),
+                        searching: !query.trimmingCharacters(in: .whitespaces).isEmpty || hasFilters) {
+                    Button { calculator = true } label: {
+                        CalculatorGlyph()
+                            .frame(minWidth: 46, minHeight: 46)
+                            .modifier(ChipStyle(active: false))
+                    }
+                    .buttonStyle(.fluid)
+                    .accessibilityLabel("1RM calculator")
+                    if !all.isEmpty { pinButton }
+                } search: {
+                    if !all.isEmpty { searchBar }
+                }
+            }
         }
         .coordinateSpace(name: "progress")
         .overlay(alignment: .topLeading) { dragChip }
@@ -277,6 +264,32 @@ struct ProgressScreen: View {
             ProgressOrganizer(route: route, all: all)
                 .environmentObject(model)
         }
+    }
+
+    /// The filter chips (opened from Filters) or, closed, what they are set to. At the top of the list, so they
+    /// scroll away under the bar with it.
+    @ViewBuilder private var filterArea: some View {
+        if filtersOpen {
+            FilterChips(all: model.progressExercises, layout: layout, selection: $filters)
+                .padding(.bottom, 5)
+                .transition(.move(edge: .top).combined(with: .opacity))
+        } else if hasFilters {
+            HStack {
+                Text(filterSummary)
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                Spacer()
+                Button("Clear filters") { withAnimation(motion) { filters = [] } }
+                    .font(.subheadline.bold()).frame(minHeight: Theme.tap)
+            }
+            .transition(.opacity)
+        }
+    }
+
+    /// The bar's magnifying glass: back to the top, cursor in the search.
+    private var openSearch: @MainActor () -> Void {
+        let focus = $searching
+        return { PageSearch.open(.progress) { focus.wrappedValue = true } }
     }
 
     /// "Chest, Back · Barbell": the muscle picks, then the equipment picks.
@@ -690,7 +703,7 @@ private struct ProgressOrganizer: View {
             .accessibilityLabel("\(pinned ? "Unpin" : "Pin") \(item.name)")
             .accessibilityAddTraits(pinned ? .isSelected : [])
         }
-        .navigationTitle("Pin exercises")
+        .pageTitle("Pin exercises")
         .searchable(text: $query, prompt: "Search exercises")
         .sensoryFeedback(.selection, trigger: layout.pins)
     }
@@ -711,7 +724,7 @@ private struct ProgressOrganizer: View {
             .disabled(included)
         }
         .searchable(text: $query, prompt: "Search exercises")
-        .navigationTitle("Add to \(group)")
+        .pageTitle("Add to \(group)")
         .safeAreaInset(edge: .bottom) {
             Button("Add exercises", systemImage: "plus") {
                 model.organizeProgress { layout in
@@ -750,7 +763,7 @@ private struct ProgressOrganizer: View {
             }
         }
         .onAppear { draft = layout.groups(for: item) }
-        .navigationTitle(item.name)
+        .pageTitle(item.name)
         .safeAreaInset(edge: .bottom) {
             Button("Done", systemImage: "checkmark") {
                 model.organizeProgress { $0.assign(draft, to: item) }
@@ -1169,8 +1182,7 @@ struct ExerciseDetail: View {
             }
         }
         .background(Theme.background)
-        .navigationTitle(name)
-        .navigationBarTitleDisplayMode(.inline)
+        .pageTitle(name)
         .cardCover(isPresented: $showGoal, tall: true) {
             GoalSheet(key: key, name: name, points: points)
                 .environmentObject(model)

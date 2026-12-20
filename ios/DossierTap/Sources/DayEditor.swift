@@ -180,8 +180,7 @@ struct DayEditor: View {
             }
             .animation(Theme.spring, value: canSave)
             .background(Theme.background)
-            .navigationTitle(title)
-            .navigationBarTitleDisplayMode(.inline)
+            .pageTitle(title)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel", systemImage: "xmark") {
@@ -1070,8 +1069,7 @@ private struct RepRangeSheet: View {
                     dismiss()
                 }.buttonStyle(.primary).padding(20)
             }
-            .navigationTitle(properName(name))
-            .navigationBarTitleDisplayMode(.inline)
+            .pageTitle(properName(name))
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
         }
         .presentationBackground(Theme.background)

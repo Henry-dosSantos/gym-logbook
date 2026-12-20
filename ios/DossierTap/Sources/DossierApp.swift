@@ -84,6 +84,8 @@ struct RootView: View {
                         }
                     }
                     .tabViewStyle(.sidebarAdaptable)
+                    // No dark band at the top of any page: bars float as glass items over the content.
+                    .scrollEdgeEffectHidden(true, for: .top)
                 } else {
                     PhonePages(sessionActive: model.sessionActive, today: { phoneToday }, workout: { phoneWorkout })
                 }
@@ -276,7 +278,9 @@ private struct PhonePages<Today: View, Workout: View>: UIViewControllerRepresent
 
     private func host<V: View>(_ view: V, _ tab: AppTab, _ title: String, _ icon: String) -> UIViewController {
         let page = UIHostingController(rootView: view.environmentObject(model).environment(route)
-            .tint(Theme.text).scrollIndicators(.hidden, axes: .vertical))
+            .tint(Theme.text).scrollIndicators(.hidden, axes: .vertical)
+            // No dark band at the top of any page: bars float as glass items over the content.
+            .scrollEdgeEffectHidden(true, for: .top))
         page.tabBarItem = UITabBarItem(title: title, image: UIImage(systemName: icon), tag: 0)
         page.tabBarItem.accessibilityIdentifier = "tab.\(tab.rawValue)"
         return page
