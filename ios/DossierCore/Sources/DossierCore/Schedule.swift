@@ -187,8 +187,8 @@ public func inferSchedule(_ doc: Doc, _ settings: Settings, _ now: Date, calenda
 
 /// The day type suggested for each day from today (tomorrow once today has a workout) through `through`, with
 /// "Rest" on rest days, following `schedule`. Days in `planned` (day type by date) are never suggested over; they
-/// move the rotation on (a planned workout counts as a workout day and sets which day type follows; a planned rest
-/// day starts the count again). Nothing when there is no day type to rotate through yet.
+/// move the rotation on (a planned workout counts as a workout day and as that day type done; a planned rest day
+/// starts the count again). In a rotation the next day type is the one done longest ago, logged or planned. Nothing when there is no day type to rotate through yet.
 public func scheduleSuggestions(_ schedule: Schedule, _ doc: Doc, _ settings: Settings, _ now: Date,
                                 split: [String]? = nil, planned: [DayDate: String] = [:], through: DayDate,
                                 calendar: Calendar = .current) -> [DayDate: String] {
@@ -219,22 +219,40 @@ public func scheduleSuggestions(_ schedule: Schedule, _ doc: Doc, _ settings: Se
         streak += 1
         back = back.adding(days: -1, calendar)
     }
-    var index = 0
+    // The order follows what was done most recently: the next day type is the one done (or planned, or already
+    // suggested) longest ago, so Legs, Pull, Push last week means Legs, Pull, Push again, and a plan that changes
+    // the order changes it for every suggestion after it. The cycle's own order only breaks ties (never done).
+    let keys = cycle.map { normalizeDay($0).key ?? $0.lowercased() }
+    var lastSeen: [String: DayDate] = [:]
+    for (d, k) in worked where d < from && keys.contains(k) {
+        if lastSeen[k].map({ d > $0 }) ?? true { lastSeen[k] = d }
+    }
+    func next() -> Int {
+        var best = 0
+        for j in keys.indices.dropFirst() {
+            switch (lastSeen[keys[j]], lastSeen[keys[best]]) {
+            case (nil, .some): best = j
+            case let (a?, b?) where a < b: best = j
+            default: break
+            }
+        }
+        return best
+    }
     while day <= through && guardCount < 1500 {
         if let name = planned[day] {
             if isRestDay(name) {
                 streak = 0
             } else {
                 streak += 1
-                if let k = normalizeDay(name).key,
-                   let j = cycle.firstIndex(where: { normalizeDay($0).key == k }) { index = j + 1 }
+                if let k = normalizeDay(name).key, keys.contains(k) { lastSeen[k] = day }
             }
         } else if streak >= schedule.restEvery {
             out[day] = restDayName
             streak = 0
         } else {
-            out[day] = cycle[index % cycle.count]
-            index += 1
+            let j = next()
+            out[day] = cycle[j]
+            lastSeen[keys[j]] = day
             streak += 1
         }
         day = day.adding(days: 1, calendar)
