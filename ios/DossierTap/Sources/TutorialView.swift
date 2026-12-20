@@ -117,9 +117,27 @@ struct TutorialView: View {
         Page(mock: .finish,
              title: "Done? Tap Finish",
              body: "Finish sits at the top right the whole workout. You see any new bests, and Today shows the workout on one screen. Continue workout reopens it."),
+        Page(mock: .history,
+             title: "Every workout, by day",
+             body: "History is a calendar. Tap a day to see it, then Edit workout to fix a set. Tap a day ahead to plan it. Tap the month to jump back years."),
+        Page(mock: .progressList,
+             title: "Find any lift",
+             body: "Progress lists every exercise. Search, or tap the chips to filter by muscle or equipment. Drag a lift up to pin it. Hold one to Combine two names for the same lift."),
         Page(mock: .progress,
-             title: "Watch it climb",
-             body: "Progress charts every lift. Drag along the line to read a day, hold still to zoom in. Drag a lift up to pin it to the top."),
+             title: "Read any day",
+             body: "Tap a lift for its chart. Slide one finger along it: the dot follows and the top shows that day's best set. Let go and the dot stays. Tap the readout to jump to that workout, outlined in orange below."),
+        Page(mock: .chartZoom,
+             title: "Zoom and move",
+             body: "Pinch to zoom in, or hold one finger still to zoom around it. Drag with two fingers to move along the timeline. The magnifier steps back out, one zoom per tap."),
+        Page(mock: .chartRange,
+             title: "Pick the time and place",
+             body: "Slide the period bar from a month to all time. The workouts under the chart follow it. The filter icon shows Gym, Apartment or Home, alone or together."),
+        Page(mock: .importAI,
+             title: "Bring your old log",
+             body: "Settings, Import: Import with AI is the suggested way. A chatbot converts any log and asks before changing anything. Reply \u{201C}Approve all\u{201D}, then paste its answer back."),
+        Page(mock: .watch,
+             title: "Got an Apple Watch? Use it",
+             body: "We recommend it at the gym. It shows the rest timer, then big + and \u{2212} buttons for weight and reps and one button to log. Your phone stays in your pocket."),
         Page(mock: .settings,
              title: "Make it yours",
              body: "Settings has rep ranges, the rest timer and your schedule. Turn on RPE or 1RM there if you track them. This tour is there too."),
@@ -154,7 +172,8 @@ private struct TutorialPageView: View {
 
 /// Which screen a tutorial page draws.
 enum TutorialMock {
-    case home, set, adjust, warmup, rest, next, place, finish, progress, settings
+    case home, set, adjust, warmup, rest, next, place, finish, history, progressList, progress, chartZoom, chartRange
+    case importAI, watch, settings
 }
 
 /// A small drawing of a real screen, built from the app's own pieces (tiles, glass buttons) so it looks like the app.
@@ -300,15 +319,101 @@ private struct TutorialMockView: View {
                 pillRow("Cable Fly", ["40 × 12", "40 × 12"])
             }
             fakeButton("Continue workout", primary: true, ring: false)
-        case .progress:
+        case .history:
             HStack {
-                Image(systemName: "pin.fill").font(.caption)
+                Text("December").font(.headline).padding(.horizontal, 6).overlay { TapRing(shape: Capsule()) }
+                Spacer()
+            }
+            MiniCalendar()
+            pillRow("Mon, Dec 15 · Push", ["190 × 6", "190 × 6", "190 × 5"])
+        case .progressList:
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass").font(.caption.bold())
+                Text("Search").font(.caption.bold())
+                Spacer()
+            }
+            .padding(.horizontal, 12)
+            .frame(height: 32)
+            .background(Theme.background, in: Capsule())
+            HStack(spacing: 6) {
+                chip("Chest", on: true)
+                chip("Back", on: false)
+                chip("Barbell", on: false)
+            }
+            listRow("Bench Press", "↑ 15 lb since Sep", lifted: true)
+            listRow("Incline DB Press", "Holding steady", lifted: false)
+            listRow("Cable Fly", "↑ 10 lb since Sep", lifted: false)
+        case .progress:
+            chartHeader("Dec 12 · 190 × 6", ring: true)
+            ZStack {
+                RisingLine()
+                // The dot under the finger, part way along.
+                GeometryReader { geo in
+                    Circle()
+                        .fill(Theme.accent)
+                        .frame(width: 14, height: 14)
+                        .position(x: geo.size.width * 0.5, y: geo.size.height * 0.46)
+                    Image(systemName: "hand.point.up.left.fill")
+                        .font(.title2)
+                        .position(x: geo.size.width * 0.5 + 10, y: geo.size.height * 0.46 + 34)
+                }
+            }
+            .frame(height: 110)
+            .frame(maxWidth: .infinity)
+            pillRow("Dec 12", ["190 × 6", "185 × 6", "185 × 5"])
+                .padding(8)
+                .overlay { RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.accent, lineWidth: 2) }
+        case .chartZoom:
+            chartHeader("Oct 1 – Dec 12", ring: false, zoomOut: true)
+            ZStack {
+                RisingLine()
+                HStack(spacing: 18) {
+                    Image(systemName: "hand.point.up.fill")
+                    Image(systemName: "hand.point.up.fill")
+                }
+                .font(.title2)
+                Image(systemName: "arrow.left.and.right")
+                    .font(.caption.bold())
+                    .offset(y: 30)
+            }
+            .frame(height: 110)
+            .frame(maxWidth: .infinity)
+        case .chartRange:
+            HStack {
                 Text("Bench Press").font(.headline)
                 Spacer()
-                Text("Dec 12 · 190 × 6").font(.caption.bold()).foregroundStyle(Theme.mid)
+                Image(systemName: "line.3.horizontal.decrease")
+                    .font(.caption.bold())
+                    .frame(width: 30, height: 30)
+                    .glassEffect(.regular, in: Circle())
+                    .overlay { TapRing(shape: Circle()) }
+            }
+            HStack(spacing: 6) {
+                placeChip("Gym", "dumbbell", on: true, ring: false)
+                placeChip("Home", "house", on: false, ring: false)
             }
             RisingLine()
-                .frame(height: 110)
+                .frame(height: 70)
+                .frame(maxWidth: .infinity)
+            HStack(spacing: 4) {
+                ForEach(["1M", "3M", "6M", "1Y", "All"], id: \.self) { label in
+                    Text(label)
+                        .font(.caption2.bold())
+                        .foregroundStyle(label == "6M" ? Theme.onText : Theme.text)
+                        .frame(maxWidth: .infinity, minHeight: 26)
+                        .background(label == "6M" ? Theme.text : Color.clear, in: Capsule())
+                }
+            }
+            .padding(3)
+            .background(Theme.background, in: Capsule())
+            .overlay { TapRing(shape: Capsule()) }
+        case .importAI:
+            Text("Import your log").font(.headline)
+            importChoice("Import with AI", "sparkles", suggested: true)
+            importChoice("Import a file", "doc", suggested: false)
+            fakeButton("Continue", primary: true, ring: false)
+        case .watch:
+            WatchMock()
                 .frame(maxWidth: .infinity)
         case .settings:
             settingRow("Rep ranges", value: "6–8")
@@ -347,7 +452,50 @@ private struct TutorialMockView: View {
         .shadow(color: .black.opacity(lifted ? 0.35 : 0), radius: 8, y: 4)
     }
 
-    private func placeChip(_ title: String, _ symbol: String, on: Bool) -> some View {
+    private func chartHeader(_ readout: String, ring: Bool, zoomOut: Bool = false) -> some View {
+        HStack {
+            Text("Bench Press").font(.headline)
+            Spacer()
+            Text(readout)
+                .font(.caption.bold())
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .overlay { if ring { TapRing(shape: Capsule()) } }
+            if zoomOut {
+                Image(systemName: "minus.magnifyingglass")
+                    .font(.caption.bold())
+                    .frame(width: 30, height: 30)
+                    .glassEffect(.regular, in: Circle())
+                    .overlay { TapRing(shape: Circle()) }
+            }
+        }
+    }
+
+    private func chip(_ title: String, on: Bool) -> some View {
+        Text(title)
+            .font(.caption.bold())
+            .foregroundStyle(on ? Theme.onText : Theme.text)
+            .padding(.horizontal, 10)
+            .frame(height: 28)
+            .background(on ? Theme.text : Theme.background, in: Capsule())
+    }
+
+    private func importChoice(_ title: String, _ symbol: String, suggested: Bool) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: symbol).font(.subheadline.weight(.semibold)).frame(width: 22)
+            Text(title).font(.subheadline.bold())
+            if suggested { SuggestedTag() }
+            Spacer(minLength: 4)
+            Image(systemName: suggested ? "checkmark.circle.fill" : "circle")
+        }
+        .foregroundStyle(suggested ? Theme.onText : Theme.text)
+        .padding(.horizontal, 12)
+        .frame(height: 48)
+        .background(suggested ? Theme.text : Theme.background, in: Theme.squircleSmall)
+        .overlay { if suggested { Theme.squircleSmall.strokeBorder(Theme.accent, lineWidth: 3) } }
+    }
+
+    private func placeChip(_ title: String, _ symbol: String, on: Bool, ring: Bool? = nil) -> some View {
         Label(title, systemImage: symbol)
             .font(.caption.bold())
             .foregroundStyle(on ? Theme.onText : Theme.text)
@@ -355,7 +503,7 @@ private struct TutorialMockView: View {
             .frame(height: 30)
             .background(on ? Theme.text : Color.clear, in: Capsule())
             .glassEffect(.regular, in: Capsule())
-            .overlay { if on { TapRing(shape: Capsule()) } }
+            .overlay { if ring ?? on { TapRing(shape: Capsule()) } }
     }
 
     private func pillRow(_ name: String, _ sets: [String]) -> some View {
@@ -471,5 +619,73 @@ private struct TapRing<S: Shape>: View {
                 guard !reduceMotion else { on = true; return }
                 withAnimation(.easeInOut(duration: 0.8).repeatForever(autoreverses: true)) { on = true }
             }
+    }
+}
+
+/// A month of days, a few done (solid) and one planned (dashed), for the History page.
+private struct MiniCalendar: View {
+    private static let done: Set<Int> = [1, 3, 5, 8, 10, 12, 15]
+    private static let planned = 17
+
+    var body: some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 7), spacing: 4) {
+            ForEach(1...21, id: \.self) { day in
+                Text("\(day)")
+                    .font(.caption2.bold())
+                    .monospacedDigit()
+                    .foregroundStyle(Self.done.contains(day) ? Theme.onText : Theme.text)
+                    .frame(maxWidth: .infinity, minHeight: 22)
+                    .background(Self.done.contains(day) ? Theme.text : Color.clear, in: Circle())
+                    .overlay {
+                        if day == Self.planned {
+                            Circle().strokeBorder(style: StrokeStyle(lineWidth: 1.5, dash: [3, 2]))
+                        }
+                        if day == 15 { TapRing(shape: Circle()) }
+                    }
+            }
+        }
+    }
+}
+
+/// The watch screen we recommend: the rest timer on top, then big − and + for weight and reps and one Log button.
+private struct WatchMock: View {
+    var body: some View {
+        VStack(spacing: 6) {
+            Text("1:12")
+                .font(Theme.number(22))
+                .foregroundStyle(Theme.timer)
+                .monospacedDigit()
+            row("190", "LB")
+            row("6", "REPS")
+            Text("Log")
+                .font(.subheadline.bold())
+                .foregroundStyle(.black)
+                .frame(maxWidth: .infinity, minHeight: 30)
+                .background(Theme.text, in: Capsule())
+        }
+        .padding(12)
+        .frame(width: 150, height: 184)
+        .background(.black, in: RoundedRectangle(cornerRadius: 38, style: .continuous))
+        .overlay { RoundedRectangle(cornerRadius: 38, style: .continuous).strokeBorder(Theme.mid, lineWidth: 4) }
+        .environment(\.colorScheme, .dark)
+    }
+
+    private func row(_ value: String, _ unit: String) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: "minus")
+                .font(.subheadline.bold())
+                .frame(width: 32, height: 32)
+                .background(Color.white.opacity(0.2), in: Circle())
+            VStack(spacing: 0) {
+                Text(value).font(Theme.number(20))
+                Text(unit).font(.system(size: 8, weight: .bold))
+            }
+            .frame(maxWidth: .infinity)
+            Image(systemName: "plus")
+                .font(.subheadline.bold())
+                .frame(width: 32, height: 32)
+                .background(Color.white.opacity(0.2), in: Circle())
+        }
+        .foregroundStyle(.white)
     }
 }

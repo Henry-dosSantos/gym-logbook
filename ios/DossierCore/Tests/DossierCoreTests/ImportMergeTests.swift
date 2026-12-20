@@ -67,7 +67,7 @@ final class ImportMergeTests: XCTestCase {
     /// The chatbot reads, converts, lints its draft, then fixes, before it answers. The lint list mirrors the
     /// parser's own flags so a clean draft imports without review flags.
     func testPromptWalksTheChatbotThroughALintPass() {
-        for step in ["Step 1, read.", "Step 2, convert.", "Step 3, lint.", "Step 4, fix."] {
+        for step in ["Step 1, read.", "Step 2, convert.", "Step 3, lint.", "Step 4, find problems in the original."] {
             XCTAssertTrue(aiImportPrompt.contains(step), step)
         }
         XCTAssertTrue(aiImportPrompt.contains("Dates never go backwards"))
@@ -77,6 +77,15 @@ final class ImportMergeTests: XCTestCase {
         XCTAssertTrue(aiImportPrompt.contains("reply with the finished log only"))
         let steps = ["Step 1", "Step 2", "Step 3", "Step 4", "Example. This log:"].map { aiImportPrompt.range(of: $0)!.lowerBound }
         XCTAssertEqual(steps, steps.sorted())
+    }
+
+    /// Changes to the person's information wait for their answer: reply 1 lists them, "Approve all" accepts them.
+    func testPromptAsksBeforeChangingInformation() {
+        XCTAssertTrue(aiImportPrompt.contains("Reply 1 is a review"))
+        XCTAssertTrue(aiImportPrompt.contains("Reply \"Approve all\" to accept every suggestion"))
+        XCTAssertTrue(aiImportPrompt.contains("For anything I did not approve, keep what I wrote"))
+        let order = ["Reply 1.", "Reply 2.", "Example. This log:"].map { aiImportPrompt.range(of: $0)!.lowerBound }
+        XCTAssertEqual(order, order.sorted())
     }
 
     /// Read as written, the example input names a workout after a remark. That is the problem the prompt exists for.

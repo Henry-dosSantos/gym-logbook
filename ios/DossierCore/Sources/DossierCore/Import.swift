@@ -482,7 +482,9 @@ Note: With my brother.
 /// The main job is keeping names and notes apart: the line after a date becomes the workout's name, so a remark
 /// left there ("Got 4 hours of sleep") turns into a workout called that.
 public let aiImportPrompt = """
-Convert the workout log I paste after this into Dossier's plain-text format. Output only the result. No commentary, no code fence. If the log is too long for one reply, stop at the end of a session and I will ask you to continue.
+Convert the workout log I paste after this into Dossier's plain-text format. This takes two replies from you.
+Reply 1 is a review: the changes you want to make to my information, for me to approve. No log yet.
+Reply 2 comes after I answer: the finished log. Output only the result. No commentary, no code fence. If the log is too long for one reply, stop at the end of a session and I will ask you to continue.
 
 The most important rule: keep names and notes apart. Workout names and exercise names are short labels that repeat across many workouts. Everything else the person wrote is a note: how they felt, sleep, stress, where they trained, who with, the time, why a set went badly, plans for next time. Never leave a note inside a name, and never throw a note away.
 
@@ -509,9 +511,9 @@ Cardio
 - activity is one of walk, jog, row, cycling, stairClimber, elliptical, other. place is indoor or outdoor (a treadmill or bike machine is indoor; a walk around the neighborhood is outdoor). minutes is required. Add only what the log says: speed with speedUnit (mph or km/h), incline in percent, distance with distanceUnit (mi or km), resistance, cadence.
 - A session with only cardio is named Cardio. Anything that is not a bout, such as a sauna, goes to the note.
 
-How to work. Do all four steps before you answer, in your own thinking if you have it. Your reply is only the final log from step 4.
-Step 1, read. Read the whole log first. Make two lists: every workout name and every exercise name, with how many times each appears. Merge spellings of the same thing into one (RDLS, Rdls and RDL's become RDLs; legs and Leg day become Legs). Note whether the log uses lb or kg, and the year, so a date like 3/4 gets the right year.
-Step 2, convert. Write the log in the format above, using only the names from your lists. Put sessions in date order, oldest first.
+How to work. Do steps 1 to 4 before reply 1, in your own thinking if you have it.
+Step 1, read. Read the whole log first. Make two lists: every workout name and every exercise name, with how many times each appears. Find spellings of the same thing (RDLS, Rdls and RDL's; legs and Leg day). Note whether the log uses lb or kg, and the year, so a date like 3/4 gets the right year.
+Step 2, convert. Write the log in the format above, using one spelling per name. Put sessions in date order, oldest first.
 Step 3, lint. Check every line of your draft against this list and write down each line that fails:
 - Each date line is month/day/year and nothing else (apart from #2 or #3). Dates never go backwards. No two sessions share a date unless the later one has #2.
 - The line after each date is a workout name of one to three words from your list. It holds no feelings, sleep, people, times or places other than the (light) and (home) tags.
@@ -522,7 +524,10 @@ Step 3, lint. Check every line of your draft against this list and write down ea
 - Every remark from the original is in your draft once: in a Note line, or in parentheses after a name or a set. Nothing was dropped and nothing was made up. Note lines hold no - / or :.
 - Each cardio line is {cardio} followed by valid JSON with an activity from the list and minutes.
 - Nothing else is in the draft apart from Superset: lines: no headings, no commentary, no code fence, no blank line inside a session.
-Step 4, fix. Fix every failing line, then run step 3 again on the lines you changed. Repeat until nothing fails. Then reply with the finished log only.
+Step 4, find problems in the original. Writing my log in this format is not a change. Changing what it says is. Find every place where the draft has to change or guess my information: spellings merged into one name, a date with a missing or doubtful year, dates out of order, a number that looks like a typo (2250 for 225, 8 reps written as 80), a set where it is unclear which number is the weight and which the reps, a line you could not read, an exercise with no sets, anything you would have to leave out.
+
+Reply 1. A numbered list of those problems, one per line: what I wrote, what you suggest, and why in a few words. Group repeats (RDLS and Rdls, 14 times, become RDLs) as one item. End with exactly this line: Reply "Approve all" to accept every suggestion, or tell me the numbers to change. If you found nothing, say so in one line and end with the same line.
+Reply 2. When I answer, use every suggestion I approved ("Approve all" approves them all). For anything I did not approve, keep what I wrote, in the format. Run step 3 again on the lines you changed, fix what fails, and repeat until nothing fails. Then reply with the finished log only.
 
 Example. This log:
 \(aiImportExampleInput)

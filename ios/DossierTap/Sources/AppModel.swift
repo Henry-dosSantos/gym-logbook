@@ -102,6 +102,8 @@ struct Prefs: Codable, Equatable {
     var restNotify = true
     /// The welcome screen has been dealt with (started fresh or imported), or the log already had workouts.
     var onboarded = false
+    /// The first-run setup has been finished. Older files have no key: whoever was onboarded already counts as set up.
+    var setupDone = false
     /// Exercise keys hidden from the picker's lists (a typo, one you no longer do). Searching still finds them.
     var hiddenExercises: [String] = []
     /// "dark" (the default), "light" or "system".
@@ -184,6 +186,7 @@ struct Prefs: Codable, Equatable {
         restSeconds = try c.decodeIfPresent(Int.self, forKey: .restSeconds) ?? 90
         restNotify = try c.decodeIfPresent(Bool.self, forKey: .restNotify) ?? true
         onboarded = try c.decodeIfPresent(Bool.self, forKey: .onboarded) ?? false
+        setupDone = try c.decodeIfPresent(Bool.self, forKey: .setupDone) ?? onboarded
         hiddenExercises = try c.decodeIfPresent([String].self, forKey: .hiddenExercises) ?? []
         appearance = try c.decodeIfPresent(String.self, forKey: .appearance) ?? "dark"
         tutorialSeen = try c.decodeIfPresent(Bool.self, forKey: .tutorialSeen) ?? false
@@ -212,7 +215,7 @@ struct Prefs: Codable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case finished, exerciseUnits, additionalTraining, units, baseUnits, effort, lightPromptDismissed, sportName, sportDays, sportEffort, apartmentDate, apartmentUnavailable
-        case split, customSplit, lockScreen, island, restTimer, restSeconds, restNotify, onboarded, hiddenExercises, appearance, tutorialSeen
+        case split, customSplit, lockScreen, island, restTimer, restSeconds, restNotify, onboarded, setupDone, hiddenExercises, appearance, tutorialSeen
         case workoutOrder, workoutOrderDate, warmupSeconds, powerlifter, automaticOrder, completedKeys, selectedLift, shakeToReport, schedule, seenDayHint, organization
         case speedUnit, weekColors, finishedLayout
         case placeChoice, homeUnavailable, showRPE, showOneRM, dayMerges, hiddenDays
@@ -393,7 +396,10 @@ final class AppModel: ObservableObject {
             if case .unreadable(let kept) = found { StorageProblem.unreadable("Your preferences", kept: kept != nil) }
         }
         // A log that already has workouts means the welcome screen has nothing to offer.
-        if !text.isEmpty { prefs.onboarded = true }
+        if !text.isEmpty {
+            prefs.onboarded = true
+            prefs.setupDone = true
+        }
         self.text = text
         self.settings = settings
         self.prefs = prefs
@@ -543,7 +549,8 @@ final class AppModel: ObservableObject {
     }
 
     /// First launch with nothing to show yet: the welcome screen.
-    var showWelcome: Bool { !prefs.onboarded }
+    /// The first-run setup is on screen. Importing during it marks the log onboarded, so setup has its own flag.
+    var showWelcome: Bool { !prefs.setupDone }
 
     var currentSets: [SetInput] {
         guard let current else { return [] }
@@ -1207,10 +1214,22 @@ final class AppModel: ObservableObject {
     }
 
     /// "Get started": the welcome screen is done and Home opens on an empty log.
-    func completeOnboarding() { setPrefs { $0.onboarded = true } }
+    func completeOnboarding() { setPrefs { $0.onboarded = true; $0.setupDone = true } }
+
+    /// Settings, Set up again: the setup pages come back over the app. The log and every setting stay.
+    func restartSetup() { setPrefs { $0.setupDone = false } }
+
+    /// The end of setup. `tour`: the tutorial opens next; otherwise it counts as seen (it stays in Settings).
+    func finishSetup(tour: Bool) {
+        setPrefs {
+            $0.onboarded = true
+            $0.setupDone = true
+            if !tour { $0.tutorialSeen = true }
+        }
+    }
 
     /// The walkthrough shows after the welcome screen, once, and never over a workout in progress.
-    var showTutorial: Bool { prefs.onboarded && !prefs.tutorialSeen && !inWorkout }
+    var showTutorial: Bool { prefs.setupDone && !prefs.tutorialSeen && !inWorkout }
 
     func finishTutorial() { setPrefs { $0.tutorialSeen = true } }
 

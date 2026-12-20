@@ -65,7 +65,7 @@ struct RootView: View {
         @Bindable var navigation = route
         ZStack {
             if model.showWelcome {
-                WelcomeView()
+                SetupFlow()
                     .transition(.opacity)
             } else {
                 if UIDevice.current.userInterfaceIdiom == .pad {

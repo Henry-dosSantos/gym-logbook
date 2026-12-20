@@ -85,10 +85,10 @@ struct SettingsScreen: View {
         if advanced { advancedCard }
         if log { logExportCard }
         if backups { backupCard }
-        if matches("how dossier works tutorial") { tutorialRow }
+        if matches("how dossier works tutorial setup again") { tutorialRow }
         if beginner { beginnerCard }
         if matches("feedback shake reports") { feedbackCard }
-        if !(beginner || schedule || progression || advanced || matches("training rep ranges reps progression every exercise") || live || timer || warmups || appearance || units || ordering || log || backups || matches("how dossier works tutorial") || matches("feedback shake reports")) {
+        if !(beginner || schedule || progression || advanced || matches("training rep ranges reps progression every exercise") || live || timer || warmups || appearance || units || ordering || log || backups || matches("how dossier works tutorial setup again") || matches("feedback shake reports")) {
             Text("No matching settings").foregroundStyle(Theme.mid)
         }
     }
@@ -223,13 +223,22 @@ extension SettingsScreen {
     }
 
     fileprivate var tutorialRow: some View {
-        Button { tutorial = true } label: {
-            SettingsRowLabel(title: "How Dossier works", systemImage: "play.circle",
-                             detail: "Walk through one workout, start to finish.")
-                .padding(16)
-                .background(Theme.tile, in: Theme.squircle)
+        VStack(spacing: Theme.group) {
+            Button { tutorial = true } label: {
+                SettingsRowLabel(title: "How Dossier works", systemImage: "play.circle",
+                                 detail: "Logging, Progress charts, History and Apple Watch, start to finish.")
+                    .padding(16)
+                    .background(Theme.tile, in: Theme.squircle)
+            }
+            .buttonStyle(FluidButtonStyle())
+            Button { withAnimation(Theme.spring) { model.restartSetup() } } label: {
+                SettingsRowLabel(title: "Set up again", systemImage: "arrow.counterclockwise",
+                                 detail: "Walk through the first-run setup. Your log stays as it is.")
+                    .padding(16)
+                    .background(Theme.tile, in: Theme.squircle)
+            }
+            .buttonStyle(FluidButtonStyle())
         }
-        .buttonStyle(FluidButtonStyle())
     }
 
     @ViewBuilder

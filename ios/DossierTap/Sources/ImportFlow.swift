@@ -3,17 +3,19 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-/// Bring a history in: a Dossier log, or a CSV from Strong, Hevy or similar, pasted or chosen as a file. See what is
-/// in it, then import. One view for the welcome screen and for Settings (as a sheet). Importing over a log that
-/// already has workouts asks first.
+/// Bring a history in: any log converted by a chatbot (the suggested way), or a file (a CSV from Strong or Hevy, an
+/// Excel file, a Dossier backup). See what is in it, then import. One view for setup and for Settings (as a sheet).
+/// Importing over a log that already has workouts asks first.
 struct ImportFlow: View {
     @EnvironmentObject private var model: AppModel
     /// Leave without importing (the "Back" on the first step).
     let onCancel: () -> Void
     /// The log was replaced.
     let onImported: () -> Void
-    /// Open on the AI prompt, for the empty welcome screen.
-    var opensAI = false
+    /// Where it opens: the choice of AI or file (Settings), or straight into one of them (setup already asked).
+    var start: Start = .choose
+
+    enum Start: Hashable { case choose, ai, file }
 
     /// What a CSV import adds to the preview.
     private struct CSVInfo: Equatable {
@@ -33,8 +35,6 @@ struct ImportFlow: View {
     private enum Stage: Equatable {
         case source
         case ask
-        /// A text box to paste (or type, or fix up) a log by hand.
-        case write
         case preview(String, LogSummary, CSVInfo?, [ImportFix])
         case empty
     }
@@ -45,8 +45,8 @@ struct ImportFlow: View {
     @State private var confirming = false
     @State private var importFailed = false
     @State private var aiText = ""
-    @State private var pastedText = ""
-    @FocusState private var writing: Bool
+    /// The pick on the first step: AI is suggested and picked to begin with.
+    @State private var choice = Start.ai
     @State private var copied = false
     @State private var mergeOnImport = false
     /// The import review: per flagged line, the text the user is approving (the proposed fix or their own edit),
@@ -73,7 +73,6 @@ struct ImportFlow: View {
             switch stage {
             case .source: source
             case .ask: ask
-            case .write: write
             case let .preview(_, summary, csv, fixes): preview(fixedSummary ?? summary, csv, fixes)
             case .empty: empty
             }
@@ -84,7 +83,22 @@ struct ImportFlow: View {
         .background(Theme.background)
         .safeAreaInset(edge: .bottom) { actions }
         .animation(Theme.spring, value: stage)
-        .onAppear { if opensAI, stage == .source { stage = .ask } }
+        .onAppear {
+            guard stage == .source else { return }
+            switch start {
+            case .ai: mergeOnImport = true; stage = .ask
+            case .file: choosing = true
+            case .choose: break
+            }
+        }
+        // Opened straight into the file picker and it was closed without a file: back out to where it came from.
+        .onChange(of: choosing) { _, open in
+            guard !open, start == .file else { return }
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(300))
+                if stage == .source { onCancel() }
+            }
+        }
         .cardCover(isPresented: $confirmFile) {
             ConfirmCard(title: "Choose a file on this iPhone?",
                         message: "iOS opens its own file picker. A Dossier log, a CSV or an Excel file all work.",
@@ -115,18 +129,20 @@ struct ImportFlow: View {
     // MARK: Stages
 
     private var source: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: Theme.group) {
             Text("Import your log")
                 .font(.largeTitle.bold())
                 .fontDesign(.rounded)
-            Text("Paste it, or choose a file.")
-                .font(.title3.weight(.semibold))
-            Text("A Dossier log, a CSV from Strong or Hevy, an Excel file, or a log an AI converted for you.")
+            Text("Dossier keeps everything it can read and learns your split, exercises and weights from it. Nothing is changed without your OK.")
                 .font(.body.weight(.semibold))
-            Text("Dossier keeps everything it can read and learns your split, exercises and weights from it. If it can't make sense of something, it tells you before importing instead of guessing.")
-                .font(.body)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 8)
+                .padding(.bottom, 8)
+            SetupChoices(options: [
+                SetupOption(.ai, "Import with AI", symbol: "sparkles",
+                            detail: "From any app, notes or spreadsheet. A chatbot converts it and asks you before changing anything."),
+                SetupOption(.file, "Import a file", symbol: "doc",
+                            detail: "A CSV from Strong or Hevy, an Excel file, or a Dossier backup."),
+            ], suggested: .ai, selection: $choice)
         }
     }
 
@@ -336,78 +352,67 @@ struct ImportFlow: View {
     }
 
     private var ask: some View {
-        VStack(alignment: .leading, spacing: Theme.group) {
-            Text("Ask an AI")
-                .font(.largeTitle.bold())
-                .fontDesign(.rounded)
-            Text("Copy the prompt into any chatbot with your log. Paste only its answer here.")
-                .font(.body)
-                .fixedSize(horizontal: false, vertical: true)
-            Button(copied ? "Copied" : "Copy prompt") {
-                UIPasteboard.general.string = aiImportPrompt
-                copied = true
-                Haptics.success()
-            }
-            .buttonStyle(.glassSquircle)
-            TextEditor(text: $aiText)
-                .font(.system(.footnote, design: .monospaced))
-                .scrollContentBackground(.hidden)
-                .padding(8)
-                .frame(minHeight: 160)
-                .background(Theme.tile, in: Theme.squircleSmall)
-                .accessibilityLabel("Converted log")
-        }
-    }
-
-    /// Paste with a long press (or the keyboard's paste), edit if needed, then Review. The same reader as files:
-    /// a Dossier log or a Strong/Hevy CSV.
-    private var write: some View {
-        VStack(alignment: .leading, spacing: Theme.group) {
-            Text("Paste your log")
-                .font(.largeTitle.bold())
-                .fontDesign(.rounded)
-            Text("Touch and hold in the box, then Paste. A Dossier log or a CSV from Strong or Hevy both work.")
-                .font(.body)
-                .fixedSize(horizontal: false, vertical: true)
-            ZStack(alignment: .topLeading) {
-                TextEditor(text: $pastedText)
+        ScrollView {
+            VStack(alignment: .leading, spacing: Theme.group) {
+                Text("Import with AI")
+                    .font(.largeTitle.bold())
+                    .fontDesign(.rounded)
+                VStack(alignment: .leading, spacing: 10) {
+                    aiStep(1, "Copy the prompt below.")
+                    aiStep(2, "Paste it into ChatGPT, Claude or any chatbot, then paste or attach your log after it.")
+                    aiStep(3, "It lists anything that looks wrong and what it would change. Reply \u{201C}Approve all\u{201D}, or tell it what to change.")
+                    aiStep(4, "Copy the log it sends back and paste it here.")
+                }
+                Button(copied ? "Copied" : "Copy prompt", systemImage: copied ? "checkmark" : "doc.on.doc") {
+                    UIPasteboard.general.string = aiImportPrompt
+                    withAnimation(Theme.quick) { copied = true }
+                    Haptics.success()
+                }
+                .buttonStyle(.glassSquircle)
+                .padding(.top, 4)
+                TextEditor(text: $aiText)
                     .font(.system(.footnote, design: .monospaced))
                     .scrollContentBackground(.hidden)
                     .autocorrectionDisabled()
                     .textInputAutocapitalization(.never)
-                    .focused($writing)
                     .padding(8)
-                    .accessibilityLabel("Log to import")
-                if pastedText.isEmpty {
-                    // An example of the format, in full colour (no faint placeholder text).
-                    Text("11/21\nPush\nBench-290-3/270-5/")
-                        .font(.system(.footnote, design: .monospaced))
-                        .padding(.horizontal, 13)
-                        .padding(.vertical, 16)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
+                    .frame(minHeight: 160)
+                    .background(Theme.tile, in: Theme.squircleSmall)
+                    .accessibilityLabel("The chatbot's log")
+                if !aiText.isEmpty {
+                    Button("Clear", systemImage: "xmark.circle") { aiText = "" }
+                        .buttonStyle(GlassCapsuleStyle())
                 }
             }
-            .frame(minHeight: 200, maxHeight: .infinity)
-            .background(Theme.tile, in: Theme.squircleSmall)
-            if !pastedText.isEmpty {
-                Button("Clear", systemImage: "xmark.circle") { pastedText = "" }
-                    .buttonStyle(GlassCapsuleStyle())
-            }
+            .padding(.vertical, Theme.section)
         }
-        .onAppear { writing = true }
+        .scrollBounceBehavior(.basedOnSize)
+    }
+
+    private func aiStep(_ n: Int, _ text: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Text("\(n)")
+                .font(.subheadline.bold())
+                .monospacedDigit()
+                .foregroundStyle(Theme.onText)
+                .frame(width: 24, height: 24)
+                .background(Theme.text, in: Circle())
+            Text(text)
+                .font(.body.weight(.semibold))
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     private var empty: some View {
         VStack(alignment: .leading, spacing: Theme.group) {
-            Text(emptyReason ?? "No workouts found in that text.")
+            Text(emptyReason ?? "No workouts found in that.")
                 .font(.title3.weight(.semibold))
                 .fixedSize(horizontal: false, vertical: true)
-            Text("11/21\nPush\nBench-290-3/270-5/")
-                .font(.system(.footnote, design: .monospaced))
-                .padding(16)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Theme.tile, in: Theme.squircleSmall)
+            Text(mergeOnImport
+                 ? "Check that you pasted the log the chatbot sent back after you approved its changes, not its list of suggestions."
+                 : "Try Import with AI instead: it reads logs in any layout.")
+                .font(.body)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -419,43 +424,36 @@ struct ImportFlow: View {
             VStack(spacing: Theme.group) {
                 switch stage {
                 case .source:
-                    PasteButton(payloadType: String.self) { strings in
-                        let text = normalizeImportedText(strings.joined(separator: "\n"))
-                        Task { @MainActor in show(text) }
-                    }
-                    .buttonBorderShape(.roundedRectangle(radius: Theme.radiusButton))
-                    // Follows the appearance: white in Dark Mode, black in Light (white on white was invisible).
-                    .tint(Theme.text)
-                    .labelStyle(.titleAndIcon)
-                    .controlSize(.large)
-                    .frame(maxWidth: .infinity, minHeight: Theme.actionHeight)
-                    Button("Paste into a text box", systemImage: "doc.on.clipboard") {
-                        withAnimation(Theme.spring) { stage = .write }
-                    }
-                    .buttonStyle(.glassSquircle)
-                    Button("Ask an AI") {
-                        mergeOnImport = true
-                        withAnimation(Theme.spring) { stage = .ask }
-                    }
-                    .buttonStyle(.glassSquircle)
-                    Button("Choose a file") { confirmFile = true }
-                        .buttonStyle(.glassSquircle)
-                        .glassEffectID("main", in: glass)
-                    back("Back", to: nil)
-                case .write:
-                    Button("Review") {
-                        writing = false
-                        show(normalizeImportedText(pastedText))
+                    Button("Continue") {
+                        if choice == .ai {
+                            mergeOnImport = true
+                            withAnimation(Theme.spring) { stage = .ask }
+                        } else {
+                            confirmFile = true
+                        }
                     }
                     .buttonStyle(.primary)
                     .glassEffectID("main", in: glass)
-                    .disabled(pastedText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    back("Back", to: .source)
+                    back("Back", to: nil)
                 case .ask:
-                    Button("Review") { show(aiText, merge: true) }
-                        .buttonStyle(.primary)
-                        .disabled(aiText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    back("Back", to: .source)
+                    if aiText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        // Fills the box with the chatbot's answer; becomes Review once there is something to read.
+                        PasteButton(payloadType: String.self) { strings in
+                            let text = strings.joined(separator: "\n")
+                            Task { @MainActor in aiText = text }
+                        }
+                        .buttonBorderShape(.roundedRectangle(radius: Theme.radiusButton))
+                        // Follows the appearance: white in Dark Mode, black in Light (white on white was invisible).
+                        .tint(Theme.text)
+                        .labelStyle(.titleAndIcon)
+                        .controlSize(.large)
+                        .frame(maxWidth: .infinity, minHeight: Theme.actionHeight)
+                    } else {
+                        Button("Review") { show(normalizeImportedText(aiText), merge: true) }
+                            .buttonStyle(.primary)
+                            .glassEffectID("main", in: glass)
+                    }
+                    back("Back", to: start == .choose ? .source : nil)
                 case .preview:
                     if editingLine != nil {
                         Button("Done") { editingLine = nil }
@@ -466,11 +464,11 @@ struct ImportFlow: View {
                         }
                         .buttonStyle(.primary)
                         .glassEffectID("main", in: glass)
-                        // Back to the text box when that's where it came from, with the text still there to fix.
-                        back("Back", to: pastedText.isEmpty ? .source : .write)
+                        // Back to the AI step when that's where it came from, with the text still there to fix.
+                        back("Back", to: backStep)
                     }
                 case .empty:
-                    back("Back", to: pastedText.isEmpty ? .source : .write)
+                    back("Back", to: backStep)
                 }
             }
         }
@@ -481,6 +479,12 @@ struct ImportFlow: View {
         // Solid behind the buttons, so a long review list never shows through or under them.
         .frame(maxWidth: .infinity)
         .background(Theme.background.ignoresSafeArea(edges: .bottom))
+    }
+
+    /// Where Back goes from the preview: the AI step, or the first step (out of the flow when it skipped that).
+    private var backStep: Stage? {
+        if mergeOnImport { return .ask }
+        return start == .choose ? .source : nil
     }
 
     /// A small glass capsule: one step back, or out of the flow when `step` is nil.
@@ -574,110 +578,6 @@ struct ImportFlow: View {
     /// "Mar 3, 2025".
     private static func day(_ date: Date) -> String {
         date.formatted(.dateTime.month(.abbreviated).day().year())
-    }
-}
-
-/// First launch: one big "Get started", and a small way in for someone who already has a Dossier log.
-/// The two choices that change what you see from the first set: units and how your days cycle.
-private struct WelcomeSetup: View {
-    @EnvironmentObject private var model: AppModel
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Theme.group) {
-            HStack {
-                Text("Units").font(.headline)
-                Spacer(minLength: 8)
-                Picker("Units", selection: Binding(get: { model.prefs.units }, set: { model.setUnits($0) })) {
-                    Text("lb").tag("lb")
-                    Text("kg").tag("kg")
-                }
-                .pickerStyle(.segmented)
-                .frame(maxWidth: 160)
-            }
-            .frame(minHeight: Theme.tap)
-            PowerlifterOption()
-            HStack {
-                Text("Split").font(.headline)
-                Spacer(minLength: 8)
-                Picker("Split", selection: Binding(get: { model.prefs.split }, set: { model.setSplit($0) })) {
-                    ForEach(SplitPreset.allCases, id: \.self) { preset in
-                        Text(preset.title).tag(preset)
-                    }
-                }
-                .pickerStyle(.menu)
-            }
-            .frame(minHeight: Theme.tap)
-        }
-        .padding(16)
-        .background(Theme.tile, in: Theme.squircle)
-    }
-}
-
-struct WelcomeView: View {
-    @EnvironmentObject private var model: AppModel
-    @State private var importing = false
-    @State private var opensAI = false
-    @Environment(\.horizontalSizeClass) private var hSize
-
-    private var margin: CGFloat { hSize == .regular ? 32 : 20 }
-    private var columnWidth: CGFloat { hSize == .regular ? 640 : .infinity }
-
-    var body: some View {
-        ZStack {
-            if importing {
-                ImportFlow(onCancel: { importing = false; opensAI = false },
-                           onImported: { importing = false; opensAI = false },
-                           opensAI: opensAI)
-                    .transition(.opacity)
-            } else {
-                welcome
-                    .transition(.opacity)
-            }
-        }
-        .animation(Theme.spring, value: importing)
-        .background(Theme.background)
-        // A new phone with iCloud set up gets its log back here, before the user does anything.
-        .task { await CloudSync.shared.attach(model) }
-    }
-
-    private var setup: some View { WelcomeSetup() }
-
-    private var welcome: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Spacer()
-            Text("Dossier")
-                .font(.system(.largeTitle, design: .rounded).weight(.bold))
-            Text("Log a workout in a few taps.")
-                .font(.title3.weight(.semibold))
-            Text("Import your history and Dossier learns your split, your exercises and the weights you use. Every workout after that comes planned and filled in, so most sets are a single tap.")
-                .font(.body)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, Theme.group)
-            Text("No history? Start fresh and it learns as you go.")
-                .font(.body)
-                .padding(.top, 4)
-            Spacer()
-            setup
-            Spacer()
-        }
-        .frame(maxWidth: columnWidth, alignment: .leading)
-        .padding(.horizontal, margin)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-        .safeAreaInset(edge: .bottom) {
-            GlassEffectContainer(spacing: Theme.group) {
-                VStack(spacing: Theme.group) {
-                    Button("Get started") {
-                        withAnimation(Theme.spring) { model.completeOnboarding() }
-                    }
-                    .buttonStyle(.primary)
-                    Button("Import") { opensAI = false; importing = true }
-                        .buttonStyle(GlassCapsuleStyle())
-                }
-            }
-            .frame(maxWidth: columnWidth)
-            .padding(.horizontal, margin)
-            .padding(.bottom, 8)
-        }
     }
 }
 

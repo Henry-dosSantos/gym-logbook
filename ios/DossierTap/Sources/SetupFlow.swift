@@ -1,0 +1,501 @@
+import DossierCore
+import SwiftUI
+
+/// First launch: a few short pages, each with the suggested choice already picked and Continue in the same place at
+/// the bottom, so someone in a hurry can tap Continue straight through to their first workout. Every choice is
+/// applied as it is made (the look changes live) and every one can be changed later in Settings.
+struct SetupFlow: View {
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.horizontalSizeClass) private var hSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    enum Step: Int, CaseIterable {
+        case welcome, history, units, split, rest, tracking, look, tour
+    }
+
+    enum HistoryChoice: Hashable { case ai, file, fresh }
+
+    @State private var step = Step.welcome
+    /// Which way the last move went, so the pages slide the right way.
+    @State private var forward = true
+    @State private var history = HistoryChoice.ai
+    /// The import screens, over the setup pages, while an import is under way.
+    @State private var importing: ImportFlow.Start?
+    @State private var units = "lb"
+    @State private var split = SplitPreset.pushPullLegs
+    /// Rest in seconds; 0 is the timer off.
+    @State private var rest = 90
+    @State private var extras = false
+    @State private var appearance = "dark"
+    @State private var colors = false
+    @State private var tour = true
+    /// Opened again from Settings: every page starts on what is set now, so Continue all the way changes nothing.
+    @State private var rerun = false
+
+    private var margin: CGFloat { hSize == .regular ? 32 : 20 }
+    private var columnWidth: CGFloat { hSize == .regular ? 560 : .infinity }
+    private var motion: Animation? { reduceMotion ? nil : Theme.spring }
+    private var hasLog: Bool { !model.text.isEmpty }
+
+    var body: some View {
+        ZStack {
+            if let importing {
+                ImportFlow(onCancel: { withAnimation(motion) { self.importing = nil } },
+                           onImported: {
+                               withAnimation(motion) { self.importing = nil }
+                               go(to: .units)
+                           },
+                           start: importing)
+                    .transition(.move(edge: .trailing).combined(with: .opacity))
+            } else {
+                pages
+                    .transition(.move(edge: .leading).combined(with: .opacity))
+            }
+        }
+        .background(Theme.background)
+        .animation(motion, value: importing)
+        // A new phone with iCloud set up gets its log back here, before the user does anything.
+        .task { await CloudSync.shared.attach(model) }
+        .onAppear {
+            rerun = model.prefs.onboarded
+            suggest()
+        }
+    }
+
+    // MARK: Pages
+
+    private var pages: some View {
+        VStack(spacing: 0) {
+            topBar
+            ScrollView {
+                page(step)
+                    .frame(maxWidth: columnWidth, alignment: .leading)
+                    .padding(.horizontal, margin)
+                    .padding(.vertical, Theme.section)
+                    .frame(maxWidth: .infinity)
+                    .id(step)
+                    .transition(reduceMotion ? AnyTransition.opacity : AnyTransition.push(from: forward ? .trailing : .leading))
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .clipped()
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .safeAreaInset(edge: .bottom) {
+            // Always here, always the same size: tapping it again and again walks the whole setup.
+            Button(step == .tour ? "Start" : "Continue", action: next)
+                .buttonStyle(.primary)
+                .frame(maxWidth: columnWidth)
+                .padding(.horizontal, margin)
+                .padding(.top, 12)
+                .padding(.bottom, 8)
+                .frame(maxWidth: .infinity)
+                .background(Theme.background.ignoresSafeArea(edges: .bottom))
+                .contentTransition(.opacity)
+        }
+        .sensoryFeedback(.selection, trigger: step)
+    }
+
+    private var topBar: some View {
+        HStack {
+            if step != .welcome {
+                Button("Back") { back() }
+                    .buttonStyle(GlassCapsuleStyle())
+                    .transition(.scale.combined(with: .opacity))
+            }
+            Spacer()
+            HStack(spacing: 6) {
+                ForEach(Step.allCases, id: \.self) { s in
+                    Capsule()
+                        .fill(Theme.text.opacity(s == step ? 1 : 0.3))
+                        .frame(width: s == step ? 18 : 6, height: 6)
+                }
+            }
+            .accessibilityElement()
+            .accessibilityLabel("Step \(step.rawValue + 1) of \(Step.allCases.count)")
+        }
+        .frame(minHeight: Theme.tap)
+        .padding(.horizontal, margin)
+        .padding(.top, 8)
+        .animation(motion, value: step)
+    }
+
+    @ViewBuilder
+    private func page(_ step: Step) -> some View {
+        switch step {
+        case .welcome:
+            VStack(alignment: .leading, spacing: 8) {
+                DossierMarkFrame(frame: introAt(.infinity))
+                    .frame(width: 72, height: 72)
+                    .padding(.bottom, Theme.group)
+                    .accessibilityHidden(true)
+                Text("Dossier")
+                    .font(.system(.largeTitle, design: .rounded).weight(.bold))
+                Text("Log a workout in a few taps.")
+                    .font(.title3.weight(.semibold))
+                Text("Setup takes under a minute. The suggested choice on each page is already picked, so you can tap Continue all the way through. Everything can be changed later in Settings.")
+                    .font(.body)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, Theme.group)
+            }
+            .padding(.top, 40)
+        case .history:
+            SetupPage(title: "Bring your workouts in",
+                      line: "Dossier learns your split, exercises and weights from your history, so your next workout comes planned and filled in.") {
+                SetupChoices(options: [
+                    SetupOption(.ai, "Import with AI", symbol: "sparkles",
+                                detail: "From any app, notes or spreadsheet. A chatbot converts it and asks you before changing anything."),
+                    SetupOption(.file, "Import a file", symbol: "doc",
+                                detail: "A CSV from Strong or Hevy, an Excel file, or a Dossier backup."),
+                    SetupOption(.fresh, hasLog ? "Keep what's here" : "Start fresh", symbol: "plus",
+                                detail: hasLog ? "Your log already has \(model.doc.entries.count) workouts." : "No history yet. Dossier learns as you go."),
+                ], suggested: hasLog ? .fresh : .ai, selection: $history)
+            }
+        case .units:
+            SetupPage(title: "Pounds or kilograms?", line: "You can still pick a unit for any one exercise later.") {
+                SetupChoices(options: [
+                    SetupOption("lb", "Pounds", symbol: "scalemass", detail: "lb"),
+                    SetupOption("kg", "Kilograms", symbol: "scalemass", detail: "kg"),
+                ], suggested: suggestedUnits, selection: $units)
+                PowerlifterOption()
+                    .padding(.top, Theme.group)
+            }
+        case .split:
+            SetupPage(title: "How do you train?",
+                      line: "The order your workouts come in. Dossier plans the next one from it.") {
+                SetupChoices(options: splitOptions, suggested: suggestedSplit, selection: $split)
+                Text("Your own list of days is in Settings, under Schedule.")
+                    .font(.subheadline)
+                    .padding(.top, 4)
+            }
+        case .rest:
+            SetupPage(title: "Rest between sets",
+                      line: "The timer starts by itself when you log a set and buzzes when it's time, even with the screen off.") {
+                SetupChoices(options: [
+                    SetupOption(60, "1:00", symbol: "timer"),
+                    SetupOption(90, "1:30", symbol: "timer"),
+                    SetupOption(120, "2:00", symbol: "timer"),
+                    SetupOption(180, "3:00", symbol: "timer", detail: "Heavy compound lifts"),
+                    SetupOption(0, "No timer", symbol: "timer.slash"),
+                ] + customRest, suggested: 90, selection: $rest)
+            }
+        case .tracking:
+            SetupPage(title: "What to track",
+                      line: "Weight and reps are all you need to see progress.") {
+                SetupChoices(options: [
+                    SetupOption(false, "Weight and reps", symbol: "dumbbell",
+                                detail: "Simple and fast. Most sets are one tap."),
+                    SetupOption(true, "Add RPE and 1RM", symbol: "gauge.with.needle",
+                                detail: "Rate how hard each set felt, and see your estimated one-rep max."),
+                ], suggested: false, selection: $extras)
+            }
+        case .look:
+            SetupPage(title: "How it looks", line: "This changes as you pick.") {
+                SetupChoices(options: [
+                    SetupOption("dark", "Dark", symbol: "moon.fill"),
+                    SetupOption("light", "Light", symbol: "sun.max.fill"),
+                    SetupOption("system", "Match my iPhone", symbol: "circle.lefthalf.filled"),
+                ], suggested: "dark", selection: Binding(get: { appearance }, set: { new in
+                    appearance = new
+                    model.setAppearance(new)
+                }))
+                Text("Home's week")
+                    .font(.headline)
+                    .padding(.top, Theme.section)
+                SetupChoices(options: [
+                    SetupOption(false, "Plain", symbol: "circle.dashed",
+                                detail: "Done days are solid, planned days dashed."),
+                    SetupOption(true, "Colored", symbol: "paintpalette",
+                                detail: "Each workout gets its own color: Push, Pull, Legs and so on."),
+                ], suggested: false, selection: Binding(get: { colors }, set: { new in
+                    colors = new
+                    model.setWeekColors(new)
+                }))
+                .rowPreview { value in WeekPreview(colored: value) }
+            }
+        case .tour:
+            SetupPage(title: "You're set", line: "One more choice, then straight to your first workout.") {
+                SetupChoices(options: [
+                    SetupOption(true, "Show me around", symbol: "hand.tap",
+                                detail: "A quick tour: logging, the rest timer, Progress charts, History and Apple Watch."),
+                    SetupOption(false, "Skip the tour", symbol: "forward",
+                                detail: "It's in Settings any time, under How Dossier works."),
+                ], suggested: true, selection: $tour)
+            }
+        }
+    }
+
+    // MARK: Choices
+
+    private var suggestedUnits: String {
+        if hasLog { return model.prefs.units }
+        return Locale.current.measurementSystem == .us ? "lb" : "kg"
+    }
+
+    /// A rest length set in Settings that is not one of the four choices, so it is kept on Continue.
+    private var customRest: [SetupOption<Int>] {
+        let seconds = model.prefs.restSeconds
+        guard model.prefs.restTimer, ![60, 90, 120, 180].contains(seconds) else { return [] }
+        return [SetupOption(seconds, String(format: "%d:%02d", seconds / 60, seconds % 60), symbol: "timer",
+                            detail: "Your current rest")]
+    }
+
+    /// With a log, its own rotation; without one, push/pull/legs.
+    private var suggestedSplit: SplitPreset { hasLog ? .auto : .pushPullLegs }
+
+    private var splitOptions: [SetupOption<SplitPreset>] {
+        var out: [SetupOption<SplitPreset>] = []
+        if hasLog {
+            out.append(SetupOption(.auto, SplitPreset.auto.title, symbol: "sparkles",
+                                   detail: "Follow the order in the log you imported."))
+        }
+        out += [
+            SetupOption(.pushPullLegs, SplitPreset.pushPullLegs.title, symbol: "arrow.triangle.2.circlepath",
+                        detail: "Chest, shoulders, triceps; back, biceps; legs."),
+            SetupOption(.upperLower, SplitPreset.upperLower.title, symbol: "arrow.up.arrow.down"),
+            SetupOption(.upperLowerAB, SplitPreset.upperLowerAB.title, symbol: "arrow.up.arrow.down",
+                        detail: "Two versions of each, for more variety."),
+            SetupOption(.fullBody, SplitPreset.fullBody.title, symbol: "figure.strengthtraining.traditional"),
+        ]
+        if model.prefs.split == .custom {
+            out.append(SetupOption(.custom, "Your own days", symbol: "list.bullet",
+                                   detail: model.prefs.customSplit.joined(separator: ", ")))
+        }
+        if !hasLog {
+            out.append(SetupOption(.auto, "Not sure yet", symbol: "questionmark",
+                                   detail: "Pick a workout each day. Dossier learns your order as you go."))
+        }
+        return out
+    }
+
+    /// Puts the suggested choice on every page that has not been answered yet. Runs again after an import, which
+    /// changes what is suggested (the log's own units and rotation).
+    private func suggest() {
+        units = rerun ? model.prefs.units : suggestedUnits
+        split = rerun ? model.prefs.split : suggestedSplit
+        rest = model.prefs.restTimer ? model.prefs.restSeconds : 0
+        extras = model.prefs.showRPE || model.prefs.showOneRM
+        appearance = model.prefs.appearance
+        colors = model.prefs.weekColors
+        history = hasLog ? .fresh : .ai
+    }
+
+    // MARK: Moving
+
+    private func next() {
+        Haptics.lightTap()
+        switch step {
+        case .welcome: go(to: .history)
+        case .history:
+            switch history {
+            case .ai: withAnimation(motion) { importing = .ai }
+            case .file: withAnimation(motion) { importing = .file }
+            case .fresh: go(to: .units)
+            }
+        case .units:
+            model.setUnits(units)
+            go(to: .split)
+        case .split:
+            model.setSplit(split)
+            go(to: .rest)
+        case .rest:
+            model.setRestTimer(rest > 0)
+            if rest > 0 { model.setRestSeconds(rest) }
+            go(to: .tracking)
+        case .tracking:
+            // Only a changed answer is applied, so one of the two turned on by itself in Settings stays that way.
+            if extras != (model.prefs.showRPE || model.prefs.showOneRM) {
+                model.setShowRPE(extras)
+                model.setShowOneRM(extras)
+            }
+            go(to: .look)
+        case .look: go(to: .tour)
+        case .tour:
+            Haptics.success()
+            withAnimation(motion) { model.finishSetup(tour: tour) }
+        }
+    }
+
+    private func back() {
+        guard let previous = Step(rawValue: step.rawValue - 1) else { return }
+        forward = false
+        withAnimation(motion) { step = previous }
+    }
+
+    private func go(to new: Step) {
+        // An import changes what is suggested next; the pages after it start from the new suggestions.
+        if step == .history || importing != nil { suggest() }
+        forward = true
+        withAnimation(motion) { step = new }
+    }
+}
+
+// MARK: - Pieces
+
+/// A setup page: a large title, one line about it, then its choices.
+private struct SetupPage<Content: View>: View {
+    let title: String
+    let line: String
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.group) {
+            Text(title)
+                .font(.largeTitle.bold())
+                .fontDesign(.rounded)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(line)
+                .font(.body.weight(.semibold))
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.bottom, 8)
+            content
+        }
+    }
+}
+
+/// One choice: a title, an optional line under it and an icon.
+struct SetupOption<Value: Hashable>: Identifiable {
+    let value: Value
+    let title: String
+    var symbol: String?
+    var detail: String?
+
+    init(_ value: Value, _ title: String, symbol: String? = nil, detail: String? = nil) {
+        self.value = value
+        self.title = title
+        self.symbol = symbol
+        self.detail = detail
+    }
+
+    var id: Value { value }
+}
+
+/// A list of big choices, one picked. The suggested one has an orange edge and says Suggested, picked or not, so it
+/// is easy to go back to.
+struct SetupChoices<Value: Hashable>: View {
+    let options: [SetupOption<Value>]
+    let suggested: Value?
+    @Binding var selection: Value
+    var accessoryView: ((Value) -> AnyView)?
+
+    init(options: [SetupOption<Value>], suggested: Value?, selection: Binding<Value>) {
+        self.options = options
+        self.suggested = suggested
+        _selection = selection
+    }
+
+    /// Something drawn inside each row under its text, such as a small preview.
+    func rowPreview<V: View>(@ViewBuilder _ make: @escaping (Value) -> V) -> SetupChoices {
+        var copy = self
+        copy.accessoryView = { AnyView(make($0)) }
+        return copy
+    }
+
+    var body: some View {
+        VStack(spacing: 10) {
+            ForEach(options) { option in
+                SetupChoiceRow(title: option.title,
+                               detail: option.detail,
+                               symbol: option.symbol,
+                               selected: option.value == selection,
+                               suggested: option.value == suggested,
+                               accessory: accessoryView?(option.value)) {
+                    withAnimation(Theme.quick) { selection = option.value }
+                }
+            }
+        }
+        .sensoryFeedback(.selection, trigger: selection)
+    }
+}
+
+/// One big choice. Picked: solid in the text colour with a check. Suggested: an orange edge and an orange tag.
+struct SetupChoiceRow: View {
+    let title: String
+    var detail: String?
+    var symbol: String?
+    let selected: Bool
+    let suggested: Bool
+    var accessory: AnyView?
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(alignment: .center, spacing: 14) {
+                if let symbol {
+                    Image(systemName: symbol)
+                        .font(.title3.weight(.semibold))
+                        .frame(width: 28)
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 8) {
+                        Text(title)
+                            .font(.headline)
+                        if suggested { SuggestedTag() }
+                    }
+                    if let detail {
+                        Text(detail)
+                            .font(.subheadline.weight(.medium))
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if let accessory { accessory.padding(.top, 4) }
+                }
+                Spacer(minLength: 8)
+                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                    .font(.title2)
+                    .contentTransition(.symbolEffect(.replace))
+            }
+            .foregroundStyle(selected ? Theme.onText : Theme.text)
+            .padding(16)
+            .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
+            .background(selected ? Theme.text : Theme.tile, in: Theme.squircle)
+            .overlay {
+                if suggested {
+                    Theme.squircle.strokeBorder(Theme.accent, lineWidth: 3)
+                }
+            }
+            .contentShape(Theme.squircle)
+        }
+        .buttonStyle(.fluid)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+        .accessibilityHint(suggested ? "Suggested" : "")
+    }
+}
+
+/// "Suggested", in black on orange, beside a choice's title.
+struct SuggestedTag: View {
+    var body: some View {
+        Text("Suggested")
+            .font(.caption.bold())
+            .foregroundStyle(.black)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(Theme.accent, in: Capsule())
+            .fixedSize()
+    }
+}
+
+/// A week of day chips as Home draws them, plain or colored, inside the Look choices.
+private struct WeekPreview: View {
+    let colored: Bool
+    private static let days = ["Push", "Pull", "Legs"]
+
+    var body: some View {
+        HStack(spacing: 6) {
+            ForEach(Self.days, id: \.self) { name in
+                Text(name)
+                    .font(.caption2.bold())
+                    .padding(.horizontal, 8)
+                    .frame(height: 22)
+                    .foregroundStyle(colored ? .black : Theme.onText)
+                    .background(colored ? WorkoutColor.of(name) : Theme.text, in: Capsule())
+            }
+            Text("Push")
+                .font(.caption2.bold())
+                .padding(.horizontal, 8)
+                .frame(height: 22)
+                .overlay { Capsule().strokeBorder(style: StrokeStyle(lineWidth: 1.5, dash: [3, 2])) }
+        }
+        .accessibilityHidden(true)
+    }
+}
