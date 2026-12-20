@@ -4,7 +4,7 @@ import XCTest
 /// slide to Documents/pageqa.log: how many frames the page moved over and the largest single-frame step.
 final class PageQA: XCTestCase {
     private func flick(_ app: XCUIApplication, left: Bool, speed: Double = 3200, from: Double = 0.85, to: Double = 0.15,
-                       y: Double = 0.32) {
+                       y: Double = 0.13) {
         let a = app.coordinate(withNormalizedOffset: .init(dx: left ? from : 1 - from, dy: y))
         let b = app.coordinate(withNormalizedOffset: .init(dx: left ? to : 1 - to, dy: y))
         a.press(forDuration: 0.01, thenDragTo: b, withVelocity: .init(rawValue: speed), thenHoldForDuration: 0)
