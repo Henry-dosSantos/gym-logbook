@@ -61,10 +61,13 @@ struct HomeView: View {
             // Under 660: an iPhone SE, and an iPhone Duo closed (644 pt with its tabs in the strip).
             let tight = height < 660
             let pad = dashboard(width: geo.size.width)
+            // The middle of the screen, across this page (the page stops short of the tabs and the clock strip).
+            let sides = geo.safeAreaInsets
+            let middle = (geo.size.width + sides.leading + sides.trailing) / 2 - sides.leading
             if model.workoutFinished && (pad || (screen.columns && !regular)) {
                 let _ = remembered.plan = nil
                 Group {
-                    if pad { completedPad(geo.size) } else { completedColumns }
+                    if pad { completedPad(geo.size, middle: middle) } else { completedColumns }
                 }
                 .transition(.opacity)
             } else if model.workoutFinished {
@@ -83,14 +86,14 @@ struct HomeView: View {
                 .transition(.opacity)
             } else if showsActiveWorkout {
                 Group {
-                    if pad { activePad(geo.size) }
+                    if pad { activePad(geo.size, middle: middle) }
                     else if screen.columns && !regular { activeColumns }
                     else { activeWorkout(tight: tight) }
                 }
                 .transition(.opacity)
             } else {
                 Group {
-                    if pad { preparationPad(geo.size) }
+                    if pad { preparationPad(geo.size, middle: middle) }
                     else if screen.columns && !regular { preparationColumns }
                     else { preparation(tight: tight) }
                 }
@@ -1025,12 +1028,16 @@ struct HomeView: View {
     /// The dashboard page. `names` are the exercises the trend and goal cards are about; `day` is the workout whose
     /// last session is shown.
     private func padPage<Head: View, Tiles: View, Main: View, Actions: View>(
-        size: CGSize, week: [WeekDay], today: String?, names: [String], day: DayChoice?,
+        size: CGSize, middle: CGFloat, week: [WeekDay], today: String?, names: [String], day: DayChoice?,
         @ViewBuilder head: () -> Head, @ViewBuilder tiles: () -> Tiles,
         @ViewBuilder main: () -> Main, @ViewBuilder actions: () -> Actions
     ) -> some View {
         let three = size.width >= 1100
         let dense = padDense(size)
+        // Open flat, a foldable's hinge runs down the middle of the screen, a few points off the middle of the page
+        // (the tabs take one side, the clock the other). Where the gap between the columns is within reach of it,
+        // the gap goes on it: the left column gets this width and the right one the rest.
+        let left: CGFloat? = abs(middle - size.width / 2) <= 16 ? max(0, middle - screen.margin - 8) : nil
         let trend = trendItems(names)
         let goal = shownGoal(names)
         let last = day.flatMap { lastSessionTotals(model.doc, dayKey: $0.key, model.now) }
@@ -1079,15 +1086,23 @@ struct HomeView: View {
                     strip
                     if dense {
                         // The plan starts the left column and the tiles the right one, so both are on the first
-                        // screen; the page is longer than the screen, so the other cards keep their own height and
-                        // go where the two columns end closest (no card stretched around an empty block).
-                        CardColumns(spacing: 16) {
-                            main
-                            tiles
-                            if !trend.isEmpty { trendCard(trend, fill: false) }
-                            if let goal { goalCard(goal, fill: false) }
-                            if let last, let day { lastCard(last, day: day, fill: false) }
-                            monthCard(fill: false)
+                        // screen. The page is longer than the screen, so every card keeps its own height (none is
+                        // stretched around an empty block), and each has one place before, during and after a
+                        // workout: today's lifts on the left, the numbers and the calendar on the right.
+                        HStack(alignment: .top, spacing: 16) {
+                            VStack(spacing: 16) {
+                                main
+                                if !trend.isEmpty { trendCard(trend, fill: false) }
+                                if let goal { goalCard(goal, fill: false) }
+                            }
+                            .frame(width: left)
+                            .frame(maxWidth: left == nil ? .infinity : nil)
+                            VStack(spacing: 16) {
+                                tiles
+                                if let last, let day { lastCard(last, day: day, fill: false) }
+                                monthCard(fill: false)
+                            }
+                            .frame(maxWidth: .infinity)
                         }
                     } else {
                         tiles
@@ -1138,13 +1153,13 @@ struct HomeView: View {
         return trainingChoices.first { $0.key == key }
     }
 
-    private func preparationPad(_ size: CGSize) -> some View {
+    private func preparationPad(_ size: CGSize, middle: CGFloat) -> some View {
         let (resting, choice, plan, week) = preparationState()
         let sets = plan.exercises.reduce(0) { $0 + $1.sets.count }
         let date = model.todayDate.date().formatted(.dateTime.weekday(.wide).month(.abbreviated).day())
         let line = resting || plan.exercises.isEmpty
             ? date : "\(date) · \(countText(plan.exercises.count)) · \(Format.setCount(sets))"
-        return padPage(size: size, week: week, today: resting ? restDayName : choice?.name,
+        return padPage(size: size, middle: middle, week: week, today: resting ? restDayName : choice?.name,
                        names: plan.exercises.map(\.name), day: resting ? nil : choice) {
             header(resting ? nil : choice, tight: false, resting: resting)
             Text(line).font(.title3.weight(.semibold)).foregroundStyle(Theme.mid).padding(.top, 2)
@@ -1158,8 +1173,8 @@ struct HomeView: View {
         }
     }
 
-    private func activePad(_ size: CGSize) -> some View {
-        padPage(size: size, week: model.weekStrip(), today: model.today.day,
+    private func activePad(_ size: CGSize, middle: CGFloat) -> some View {
+        padPage(size: size, middle: middle, week: model.weekStrip(), today: model.today.day,
                 names: model.workoutSteps.map(\.name), day: todayChoice) {
             activeHeader(tight: false)
         } tiles: {
@@ -1171,11 +1186,11 @@ struct HomeView: View {
         }
     }
 
-    private func completedPad(_ size: CGSize) -> some View {
+    private func completedPad(_ size: CGSize, middle: CGFloat) -> some View {
         let byRow = model.prefs.finishedLayout == FinishedLayout.rows
         let total = byRow ? recapLineCount : model.loggedSteps.count
         let week = model.weekStrip()
-        return padPage(size: size, week: week, today: nil, names: model.workoutSteps.map(\.name), day: todayChoice) {
+        return padPage(size: size, middle: middle, week: week, today: nil, names: model.workoutSteps.map(\.name), day: todayChoice) {
             Button { openCompleted() } label: {
                 workoutName(model.today.day ?? "Workout", tight: false)
             }
