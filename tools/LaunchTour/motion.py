@@ -78,12 +78,14 @@ windows = []
 for i, (name, t) in enumerate(marks):
     end = marks[i + 1][1] - 0.05 if i + 1 < len(marks) else t + 2.0
     # A swipe's touch can start seconds after its mark (XCTest waits for the app to be idle first).
-    windows.append([name, t - LEAD, min(end, t + (6.0 if name.startswith("bounce_") else 3.0)), t, []])
+    # Up to the next step (at most 12 s) for swipes and drags.
+    windows.append([name, t - LEAD, min(end, t + (12.0 if name.startswith(("bounce_", "glass_")) else 3.0)), t, []])
 
 container = av.open(video)
 stream = container.streams.video[0]
 W, H = screen if screen else (stream.codec_context.width // 2, stream.codec_context.height // 2)
 wi = 0
+prev_frame = None
 for frame in container.decode(stream):
     if frame.time is None:
         continue
@@ -93,9 +95,18 @@ for frame in container.decode(stream):
     if wi >= len(windows):
         break
     # A frame can belong to the window it falls in, and the frame just before a window is its starting picture.
+    img = None
     for w in windows[wi:wi + 2]:
         if w[1] - 0.2 <= t <= w[2]:
-            w[4].append((t, frame.to_ndarray(format="gray", width=W, height=H)))
+            if img is None:
+                img = frame.to_ndarray(format="gray", width=W, height=H)
+            # The simulator records a frame only when the screen changes: on a still screen the last frame before
+            # the window, however old, is what the screen showed at its start.
+            if not w[4] and prev_frame is not None and prev_frame[0] < w[1]:
+                w[4].append((w[1], prev_frame[1]))
+            w[4].append((t, img))
+    if img is not None or (wi < len(windows) and t >= windows[wi][1] - 2.0):
+        prev_frame = (t, img if img is not None else frame.to_ndarray(format="gray", width=W, height=H))
 container.close()
 
 
@@ -275,8 +286,10 @@ def glass_check(name, frames):
     """A scroll that starts on a glass control: in every frame the control must look as it did before the touch,
     just moved with the page. Each frame is searched up and down for the best match to the control's first picture;
     a poor best match means it swelled, brightened or stretched under the finger."""
-    if name not in rects or len(frames) < 2:
-        return None
+    if name not in rects:
+        return "no QA RECT for the control: the drag was not checked"
+    if len(frames) < 2:
+        return "nothing on screen changed: the drag was not seen"
     x, y, w, h = rects[name]
     pad = 4
     x0, x1 = max(0, x - pad), x + w + pad
