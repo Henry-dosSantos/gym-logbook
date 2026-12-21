@@ -4,6 +4,7 @@
 #   bash tools/DuoQA/run.sh build            builds this checkout for the Duo simulator (adds the DuoQA UI test)
 #   bash tools/DuoQA/run.sh shots <prefix>   seeds the made-up log, runs the UI test, saves <prefix>-NN-name.png
 #   bash tools/DuoQA/run.sh links <prefix>   every tab by dossier:// link, captured with simctl (each display)
+#   bash tools/DuoQA/run.sh swipe <prefix>   a slow Today-to-History drag, shot by simctl while it moves
 #   bash tools/DuoQA/run.sh pose             sets QA_HINGE (degrees) / QA_ORIENT through XCUIDevice, nothing else
 #
 # The pose (closed, open, turned) is whatever the simulator is in: set it in Device Hub first. Work files go to
@@ -76,7 +77,7 @@ shots() {
   TEST_RUNNER_QA_PREFIX="${1:-duo}" TEST_RUNNER_QA_SHOTS="$qa/shots" \
   TEST_RUNNER_QA_HINGE="${QA_HINGE:-}" TEST_RUNNER_QA_ORIENT="${QA_ORIENT:-}" \
   xcodebuild -scheme DossierTap -destination "platform=iOS Simulator,id=$u" -derivedDataPath "$qa/dd" \
-    test-without-building -only-testing:DuoQA/DuoQA/testShots > "$qa/test.log" 2>&1
+    test-without-building -only-testing:"DuoQA/DuoQA/${QA_TEST:-testShots}" > "$qa/test.log" 2>&1
   grep -E "QA |error:|passed|failed|Executed" "$qa/test.log" | cut -c1-260 | head -n 120
 }
 
@@ -97,6 +98,26 @@ links() {
   ls "$qa/shots" | sed 's/^/QA file /'
 }
 
+swipe() {
+  local u i=0; u=$(duo) || return 1
+  boot "$u"; seed "$u"
+  cd "$root/ios/DossierTap"
+  TEST_RUNNER_QA_PREFIX="${1:-duo}" xcodebuild -scheme DossierTap -destination "platform=iOS Simulator,id=$u" \
+    -derivedDataPath "$qa/dd" test-without-building -only-testing:DuoQA/DuoQA/testSwipe > "$qa/swipe.log" 2>&1 &
+  local job=$! d displays
+  # A Duo has two displays and simctl will not choose: the lit one is given by QA_DISPLAY (1 is the outer screen,
+  # the closed pose), else every display simctl names.
+  displays=${QA_DISPLAY:-$(xcrun simctl io "$u" screenshot "$qa/probe.png" 2>&1 | grep -oE -- '--display=[0-9]+' | cut -d= -f2)}
+  # simctl shoots while the test drags: one picture about every 0.7 s until the test ends.
+  while kill -0 "$job" 2>/dev/null; do
+    for d in ${displays:-1}; do
+      xcrun simctl io "$u" screenshot --display="$d" "$qa/shots/${1:-duo}-swipe-$(printf %03d $i)-d$d.png" > /dev/null 2>&1
+    done
+    echo "QA frame $i $(python3 -c 'import time;print(time.time())')"; i=$((i+1)); sleep 0.5
+  done
+  grep -E "QA |error:|passed|failed" "$qa/swipe.log" | cut -c1-260
+}
+
 pose() {
   local u; u=$(duo) || return 1
   boot "$u"; cd "$root/ios/DossierTap"
@@ -110,6 +131,7 @@ case "${1:-}" in
   build) build ;;
   shots) shots "${2:-duo}" ;;
   links) links "${2:-duo}" ;;
+  swipe) swipe "${2:-duo}" ;;
   pose) pose ;;
-  *) echo "usage: run.sh build | shots <prefix> | links <prefix> | pose"; exit 2 ;;
+  *) echo "usage: run.sh build | shots <prefix> | links <prefix> | swipe <prefix> | pose"; exit 2 ;;
 esac

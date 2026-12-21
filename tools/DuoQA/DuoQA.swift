@@ -80,6 +80,91 @@ final class DuoQA: XCTestCase {
         print("QA pose hinge \(hinge) orientation \(XCUIDevice.shared.orientation.rawValue)")
     }
 
+    /// The Weight tile's big number. It is adjustable (swipe up and down), so XCUITest does not list it among
+    /// buttons: look at every element for the label "Weight" with a value (the card's field has no value yet).
+    private func tapWeightTile() -> Bool {
+        let any = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Weight'"))
+        var tiles: [XCUIElement] = []
+        // The tour scrolled the workout down to its exercise list; the tile is at the top.
+        for _ in 0..<4 {
+            _ = any.firstMatch.waitForExistence(timeout: 2)
+            tiles = any.allElementsBoundByIndex.filter { e in
+                guard e.isHittable, let v = e.value as? String else { return false }
+                return !v.isEmpty
+            }
+            if !tiles.isEmpty { break }
+            app.swipeDown(velocity: .fast); sleep(1)
+        }
+        print("QA weight tile candidates \(tiles.map { "\($0.elementType.rawValue) \($0.frame) value \($0.value ?? "")" })")
+        if let t = tiles.first { t.tap(); sleep(2); return true }
+        // Fallback: the barbell button beside the unit opens the same card with the bar loader.
+        let tree = app.debugDescription.split(separator: "\n").filter { $0.contains("Weight") || $0.contains("Plates") || $0.contains("265") }
+        print("QA no Weight tile; tree lines: \(tree.prefix(20).joined(separator: " | "))")
+        return tapFirst(["Plates"])
+    }
+
+    /// Waits for the number keypad; taps the card's number field if it is not up.
+    private func keypad() {
+        if app.keyboards.firstMatch.waitForExistence(timeout: 3) { sleep(1); return }
+        print("QA no keypad; tapping the first text field")
+        app.textFields.firstMatch.tap(); _ = app.keyboards.firstMatch.waitForExistence(timeout: 3); sleep(1)
+    }
+
+    /// Frames (points) of the keypad and of every element above it, to say where a card starts and ends.
+    private func frames(_ name: String) {
+        let kb = app.keyboards.firstMatch
+        let kbTop = kb.exists ? kb.frame.minY : app.frame.maxY
+        print("QA \(name) keypad \(kb.exists ? "\(kb.frame)" : "none")")
+        var top = CGFloat.infinity, bottom = CGFloat(0)
+        for type in [XCUIElement.ElementType.button, .staticText, .textField, .image, .switch, .segmentedControl] {
+            for e in app.descendants(matching: type).allElementsBoundByIndex where e.exists {
+                let f = e.frame
+                guard !f.isEmpty, f.width < app.frame.width - 1 || f.height < app.frame.height - 1, f.minY >= 0 else { continue }
+                if type != .other { print("QA \(name) el \(type.rawValue) \"\(e.label)\" \(f)") }
+                if f.maxY <= kbTop + 0.5, type != .other { top = min(top, f.minY); bottom = max(bottom, f.maxY) }
+            }
+        }
+        print("QA \(name) content above keypad y \(top)...\(bottom), keypad top \(kbTop)")
+    }
+
+    /// A slow drag from Today toward History, for `run.sh swipe`, which shoots the screen with simctl while it runs.
+    func testSwipe() {
+        app.launch()
+        _ = app.buttons["tab.today"].waitForExistence(timeout: 90)
+        sleep(3)
+        tab("today")
+        let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.13))
+        let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.13))
+        print("QA swipe start \(Date().timeIntervalSince1970)")
+        from.press(forDuration: 0.1, thenDragTo: to, withVelocity: 25, thenHoldForDuration: 3)
+        print("QA swipe end \(Date().timeIntervalSince1970)")
+        sleep(2)
+    }
+
+    /// Closes a keypad card with its X ("Cancel"); says so if it is still up afterwards (a later step would then
+    /// shoot the card again instead of its own screen), and tries once more.
+    private func closeCard(_ name: String) {
+        tapFirst(["Cancel"])
+        for attempt in 1...2 where app.keyboards.firstMatch.exists || app.buttons["Save"].exists {
+            print("QA \(name) still open after close \(attempt); alerts \(app.alerts.count), buttons \(app.buttons.allElementsBoundByIndex.filter { $0.isHittable }.map(\.label).prefix(12))")
+            if !tapFirst(["Discard", "Don't save", "Cancel"], wait: 1) { app.swipeDown(velocity: .fast); sleep(1) }
+        }
+    }
+
+    /// Only the workout cards, quicker than the whole tour: start, log a set, then the Weight card and the set card.
+    func testCards() {
+        continueAfterFailure = true
+        app.launch()
+        _ = app.buttons["tab.today"].waitForExistence(timeout: 90)
+        sleep(3)
+        guard tapFirst(["Start ", "Continue workout", "Back to workout"]) else { return }
+        sleep(1)
+        if tapFirst(["Log set"]) { sleep(1) }
+        if tapWeightTile() { keypad(); shot("weight-card"); frames("weight-card"); closeCard("weight-card") }
+        if tapFirst(["Set 1,"]) { keypad(); shot("set-card"); frames("set-card"); closeCard("set-card") }
+        shot("after-cards")
+    }
+
     func testPose() { pose() }
 
     func testShots() {
@@ -110,11 +195,14 @@ final class DuoQA: XCTestCase {
             shot("workout-start")
             if tapFirst(["Choose exercise"]) { shot("picker"); tapFirst(["Bench"]); sleep(1) }
             shot("workout"); scrolled("workout")
-            if tapFirst(["Log set"]) { shot("workout-rest") ; scrolled("workout-rest") }
+            let logged = tapFirst(["Log set"])
+            if logged { shot("workout-rest") }
             // The two cards that stand on the keypad with the bar loader in them: the Weight card (the Weight tile)
-            // and the set card (a logged set's row, "Set 1, 265 lb for 3 reps").
-            if tapFirst(["Weight"]) { shot("weight-card"); tapFirst(["Cancel", "Done", "Close"]) }
-            if tapFirst(["Set 1,"]) { shot("set-card"); tapFirst(["Cancel", "Close"]) }
+            // and the set card (a logged set's row, "Set 1, 265 lb for 3 reps"). Before scrolling: once the workout
+            // is scrolled down to its list, the tile is not found again.
+            if tapWeightTile() { keypad(); shot("weight-card"); frames("weight-card"); closeCard("weight-card") }
+            if tapFirst(["Set 1,"]) { keypad(); shot("set-card"); frames("set-card"); closeCard("set-card") }
+            if logged { scrolled("workout-rest") }
             if tapFirst(["Plate calculator", "Bar loader", "Plates"]) { shot("bar-loader"); tapFirst(["Close", "Done"]) }
             if tapFirst(["Add exercise"]) { shot("picker-add"); tapFirst(["Close", "Cancel", "Back"]) }
             tab("today"); shot("today-during"); scrolled("today-during")
