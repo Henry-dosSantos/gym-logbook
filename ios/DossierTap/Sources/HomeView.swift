@@ -1077,9 +1077,10 @@ struct HomeView: View {
                     .zIndex(1)
                     tiles
                     HStack(alignment: .top, spacing: 16) {
+                        // The actions sit right under the plan. Pushed to the foot of the column they ended at the
+                        // screen's bottom edge, level with the tab bar, on a page a little longer than the screen.
                         VStack(spacing: 16) {
                             main
-                            Spacer(minLength: 0)
                             actions
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -1163,12 +1164,16 @@ struct HomeView: View {
           .overlay(alignment: .top) {
               TopGlass(amount: padUnder ? 1 : 0, cover: 0).padding(.horizontal, -screen.margin)
           }
-          // A page longer than the screen dissolves into the background at the bottom edge instead of being cut by a
-          // hard line. Drawn over the page (not a mask), so the glass buttons on it are left as they are.
+          // One column ends at the actions pinned under it: the page dissolves into the background there instead of
+          // being cut by a hard line. Drawn over the page (not a mask), so the glass buttons on it are left as they
+          // are. With columns the page runs on under the tab bar to the bottom of the screen, as every other page
+          // does, and a band at the bar's top edge would cross the cards on both sides of the bar (an iPad).
           .overlay(alignment: .bottom) {
-              LinearGradient(colors: [Theme.background.opacity(0), Theme.background], startPoint: .top, endPoint: .bottom)
-                  .frame(height: 16)
-                  .allowsHitTesting(false)
+              if single {
+                  LinearGradient(colors: [Theme.background.opacity(0), Theme.background], startPoint: .top, endPoint: .bottom)
+                      .frame(height: 16)
+                      .allowsHitTesting(false)
+              }
           }
           if single { actions.padding(.bottom, 10) }
         }
