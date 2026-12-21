@@ -286,6 +286,7 @@ final class LaunchTour: XCTestCase {
                      "Live Activity", "Apple Watch", "Apple Health", "Your log", "Backups", "Help and tips", "Feedback"]
         for page in pages {
             if open("Settings \(page)", [page], scroll: true) {
+                mark("scroll Settings \(page)")  // ends the open's window: the fling is the test's, not the app's
                 app.swipeUp(velocity: .fast)  // the whole page draws, bottom included
                 pause(1.5)  // the scroll coasts to a stop before going back (it would read as part of the close)
                 alive("scroll Settings \(page)")

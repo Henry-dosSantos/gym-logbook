@@ -393,6 +393,8 @@ for name, start, end, mark, frames, _ in windows:
         else:
             report.append(f"ok   {name}: the control only moved with the page")
         continue
+    if name.startswith("scroll_"):
+        continue  # the test's own fling; marked only so the page's open window ends before it
     if name.startswith("bounce_"):
         desc, bad = check_bounce(name, start, end, mark, frames)
         if bad:
@@ -413,7 +415,10 @@ for name, start, end, mark, frames, _ in windows:
         a, b = frames[i - 1][1], frames[i][1]
         change = float(np.abs(a[::2, ::2].astype(np.int16) - b[::2, ::2].astype(np.int16)).mean())
         moving = change >= MOVE
-        found = slide(prof[i - 1], prof[i], last) if moving else None
+        # A fade (the whole screen brightening or dimming) has no slide: profile matching on it finds made-up
+        # shifts, like a 206 pt jump on a screen fading in from black.
+        fade = moving and abs(float(b[::2, ::2].mean()) - float(a[::2, ::2].mean())) > 0.6 * change
+        found = slide(prof[i - 1], prof[i], last) if moving and not fade else None
         last = found or (0, 0)
         steps.append((t, moving, found, change))
     moving = [s for s in steps if s[1] and s[0] >= start]
@@ -440,7 +445,9 @@ for name, start, end, mark, frames, _ in windows:
     main = sy if axis else sx
     back = sum(abs(st[2][axis]) for st in opening if st[2] and main and st[2][axis] * main < 0)
     # The rest timer counts down: its digits roll every second by design.
-    late = [] if "rest_timer" in name else [(st[0] - landed, st[2]) for st in later if st[2]]
+    # A drag's finger stays down for as long as the test holds it, so its slides after a pause are the finger.
+    late = [] if ("rest_timer" in name or name.startswith("drag")) else \
+        [(st[0] - landed, st[2]) for st in later if st[2]]
     # The open carrying on the same way after a pause is a dropped-frames hitch (the CI Mac is slower than a
     # phone): reported, not failed. Movement the other way, or on the other axis, is a jump after landing.
     hitch = [d for dt, d in late if dt < 0.4 and main and d[axis] * main > 0 and d[1 - axis] == 0]
@@ -449,8 +456,8 @@ for name, start, end, mark, frames, _ in windows:
         late = []
     else:
         report_hitch = 0
-    drift = max(abs(sum(d[0] for _, d in late)), abs(sum(d[1] for _, d in late)),
-                max([max(abs(d[0]), abs(d[1])) for _, d in late] or [0]))
+    # A single slide of LATE_PT or more fails; 1 pt steps alone are a spring's tail seen through dropped frames.
+    drift = max([max(abs(d[0]), abs(d[1])) for _, d in late] or [0])
     if drift < LATE_PT:
         late = []
     other = [st for st in later if not st[2]]
