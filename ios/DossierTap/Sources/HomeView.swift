@@ -1750,8 +1750,10 @@ struct HomeView: View {
                       systemImage: "play.fill")
             }
             .buttonStyle(PrimaryButtonStyle(height: 56, radius: 21))
+            // Side by side they share the width by what each needs (`SharedRow`): at equal widths "New workout"
+            // was drawn smaller than "Log cardio" on a narrow screen.
             let layout = typeSize.isAccessibilitySize
-                ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
+                ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(SharedRow(spacing: 10))
             layout {
                 Button { namingSession = true } label: {
                     Label("New workout", systemImage: "plus")
