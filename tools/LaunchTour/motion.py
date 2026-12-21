@@ -78,8 +78,8 @@ windows = []
 for i, (name, t) in enumerate(marks):
     end = marks[i + 1][1] - 0.05 if i + 1 < len(marks) else t + 2.0
     # A swipe's touch can start seconds after its mark (XCTest waits for the app to be idle first).
-    # Up to the next step (at most 12 s) for swipes and drags.
-    windows.append([name, t - LEAD, min(end, t + (12.0 if name.startswith(("bounce_", "glass_")) else 3.0)), t, []])
+    # Up to the next step (at most 20 s) for swipes and drags.
+    windows.append([name, t - LEAD, min(end, t + (20.0 if name.startswith(("bounce_", "glass_")) else 3.0)), t, []])
 
 container = av.open(video)
 stream = container.streams.video[0]

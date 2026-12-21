@@ -289,8 +289,11 @@ final class LaunchTour: XCTestCase {
                 if kg.exists {
                     let f = kg.frame
                     log(String(format: "RECT glass_drag_settings %.0f %.0f %.0f %.0f", f.minX, f.minY, f.width, f.height))
-                    mark("glass drag settings")
+                    // Resolved before the mark: XCTest's element queries can take many seconds on the CI Mac, and the
+                    // motion check reads the recording from the mark on.
                     let start = kg.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                    _ = start.screenPoint
+                    mark("glass drag settings")
                     start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 220)),
                                 withVelocity: .slow, thenHoldForDuration: 0.4)
                     pause(3)
