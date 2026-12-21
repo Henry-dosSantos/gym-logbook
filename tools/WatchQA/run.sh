@@ -10,7 +10,7 @@ set -uo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 qa="${QA_DIR:-/tmp/watchqa}"
 bundle=com.henrydossantos.dossier.tap.watchkitapp
-export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/Developer/tools/xcodegen/bin:$HOME/bin/xcodegen-dist/bin:$PATH"
 mkdir -p "$qa/shots"
 cd "$root/ios/DossierTap"
 
@@ -28,7 +28,12 @@ echo "QA runtime $runtime"
 states="one one,long one,noweight one,failure one,nophone both both,long both,max rest rest,long idle idle,nophone cardio"
 # One device type per case size, smallest to largest, newest model of each size.
 for size in ${SIZES:-40mm 41mm 42mm 44mm 45mm 46mm 49mm}; do
-  type=$(xcrun simctl list devicetypes | grep -i "watch" | grep -i "$size" | tail -1 | sed -E 's/ \(com\.apple.*//')
+  # The newest watch of that size the runtime supports (listed newest first; older models do not install).
+  type=$(xcrun simctl list runtimes available -j | python3 -c "import json,sys
+rt,size=sys.argv[1],sys.argv[2]
+r=[r for r in json.load(sys.stdin)['runtimes'] if r['identifier']==rt][0]
+ok=[d['name'] for d in r.get('supportedDeviceTypes',[]) if 'Watch' in d['name'] and size in d['name']]
+print(ok[0] if ok else '')" "$runtime" "$size")
   [ -n "$type" ] || { echo "QA no $size watch type"; continue; }
   u=$(xcrun simctl create "watchqa-$size" "$type" "$runtime" 2>/dev/null) || { echo "QA cannot create $type on $runtime"; continue; }
   xcrun simctl boot "$u"; xcrun simctl bootstatus "$u" -b > /dev/null 2>&1
