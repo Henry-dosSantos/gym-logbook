@@ -108,7 +108,7 @@ struct WorkoutView: View {
             }
         }
         .onGeometryChange(for: Bool.self) { page in
-            page.size.width < 640 && Fold.of(page).key == Fold.none.key
+            page.size.width < 700 && Fold.of(page).key == Fold.none.key
         } action: { slim = $0 }
         .overlay(alignment: .top) { placeDrop }
         .overlay(alignment: .bottom) { deleteUndo }
@@ -609,10 +609,10 @@ struct WorkoutView: View {
     /// One column draws its own bar; two columns (landscape, iPad, a foldable's inner screen) keep the system toolbar.
     private var usesMorphBar: Bool { !columns }
 
-    /// Two columns on a wide or short screen, but not on a regular one too narrow for them: a foldable's open screen
-    /// turned upright is 669 pt wide less the tabs, where the right column had 250 pt and the left one was mostly
-    /// empty. There the screen is the phone's single column. Half folded it keeps its two halves either side of
-    /// the crease, whatever the width.
+    /// Two columns on a wide or short screen, but not on a regular one too narrow for them (under 700 pt, like the
+    /// Today dashboard): a foldable's open screen turned upright is 669 pt wide, where the right column was cramped
+    /// and the left one mostly empty. There the screen is the phone's single column. Half folded it keeps its two
+    /// halves either side of the crease, whatever the width.
     private var columns: Bool { screen.short || (screen.wide && !slim) }
 
     /// The top bar: rest timer (or today's date), the workout name with its place, Note and Finish, each in its

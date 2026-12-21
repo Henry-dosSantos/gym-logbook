@@ -73,11 +73,11 @@ struct RootView: View {
                     // Up to the top of the screen, like a UIKit root, so UIKit hands the status bar's inset to the
                     // pages itself. Laid out below the status bar instead, every pushed screen jumped when its slide
                     // landed: one frame drawn 62 pt too high, then settled 10 pt lower than it slid in (build 23,
-                    // measured frame by frame). The sides too: on an iPhone Duo the system keeps a strip clear
-                    // beside the clock and camera and stands the tab bar on end in it, as in Apple's own apps, but
-                    // only for a tab controller that reaches into the strip. UIKit still insets every page by it.
-                    // Not the bottom: on every other iPhone the tab bar keeps its place there.
-                    .ignoresSafeArea(.container, edges: [.top, .horizontal])
+                    // measured frame by frame). Top only: the tab bar keeps its place at the bottom. On an iPhone
+                    // Duo that also keeps the tabs out of the strip beside the clock and camera: a tab controller
+                    // that reaches into the strip has its bar stood on end there by the system, and Henry wants
+                    // the bar at the bottom on every iPhone, in every pose.
+                    .ignoresSafeArea(.container, edges: .top)
             }
 
             // Finish switches tabs immediately. Cover Today while the summary comes up.
@@ -289,40 +289,6 @@ private struct ClearOfTabBar: ViewModifier {
     }
 }
 
-/// A tab's page that can hold its side insets still (see `PageController`).
-private protocol SteadySides: UIViewController {
-    func holdSides()
-}
-
-/// A tab's page. On an iPhone Duo closed it keeps the strip's inset wherever it is. UIKit works a view's safe area
-/// out from where the view is when it goes on screen, and a page starts its slide a screen's width to the side,
-/// clear of the strip: it was laid out the full width of the screen for the whole slide (History's calendar ran
-/// under the clock), then jumped into its column as it landed. The page makes up the difference itself, so its
-/// content is the same width from the first frame of a slide to the last.
-private final class PageController<Content: View>: UIHostingController<Content>, SteadySides {
-    override func viewSafeAreaInsetsDidChange() {
-        super.viewSafeAreaInsetsDidChange()
-        holdSides()
-    }
-
-    func holdSides() {
-        guard isViewLoaded else { return }
-        var extra = additionalSafeAreaInsets
-        if let want = (tabBarController as? PhoneTabs)?.pageSides {
-            // What UIKit gives the page where it is now, without what was added here.
-            let now = view.safeAreaInsets
-            extra.left = max(0, (want.left - (now.left - extra.left)).rounded())
-            extra.right = max(0, (want.right - (now.right - extra.right)).rounded())
-        } else {
-            extra.left = 0
-            extra.right = 0
-        }
-        if abs(extra.left - additionalSafeAreaInsets.left) > 0.5 || abs(extra.right - additionalSafeAreaInsets.right) > 0.5 {
-            additionalSafeAreaInsets = extra
-        }
-    }
-}
-
 private struct PhonePages<Today: View, Workout: View>: UIViewControllerRepresentable {
     @Environment(AppRoute.self) private var route
     @EnvironmentObject private var model: AppModel
@@ -331,7 +297,7 @@ private struct PhonePages<Today: View, Workout: View>: UIViewControllerRepresent
     @ViewBuilder let workout: () -> Workout
 
     private func host<V: View>(_ view: V, _ tab: AppTab, _ title: String, _ icon: String) -> UIViewController {
-        let page = PageController(rootView: view.environmentObject(model).environment(route)
+        let page = UIHostingController(rootView: view.environmentObject(model).environment(route)
             .tint(Theme.text).scrollIndicators(.hidden, axes: .vertical)
             // No dark band at the top of any page: bars float as glass items over the content.
             .scrollEdgeEffectHidden(true, for: .top)
@@ -566,26 +532,13 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
 
     // MARK: Rail
 
-    /// Regular width and height (an iPad, a foldable's open screen): the tabs go in a rail at the side, so the pages
-    /// get the whole height. A turned iPhone keeps the bar at the bottom (Henry: the rail covered the pages); the
-    /// bar rides the rotation to the new bottom edge.
-    ///
-    /// The iPhone Duo closed is compact, so it keeps UIKit's own bar, which UIKit stands on end in the 84 pt strip
-    /// beside the clock and camera there (this controller reaches into that strip, see `RootView`): the same bar,
-    /// icons only, and the pages get the whole height with nothing under a bottom bar.
+    /// An iPad (regular width and height): the tabs go in a rail at the side, so the pages get the whole height.
+    /// Every iPhone keeps the bar at the bottom, the same bar in every pose (Henry: "the tab switcher MUST always
+    /// be on the bottom"): turned (the rail covered the pages), and an iPhone Duo closed, open, turned and half
+    /// folded, although its open screen is regular both ways.
     private var usesRail: Bool {
-        traitCollection.horizontalSizeClass == .regular && traitCollection.verticalSizeClass == .regular
-    }
-
-    /// The side insets every page keeps, at rest and while it slides (`PageController`): the strip of an iPhone Duo
-    /// closed (compact width, regular height, the window inset at a side). Nil everywhere else, where a page's
-    /// sides are UIKit's own.
-    fileprivate var pageSides: (left: CGFloat, right: CGFloat)? {
-        guard isViewLoaded, !usesRail, traitCollection.horizontalSizeClass == .compact,
-              traitCollection.verticalSizeClass == .regular else { return nil }
-        let own = view.safeAreaInsets
-        guard own.left > 0 || own.right > 0 else { return nil }
-        return (own.left, own.right)
+        traitCollection.userInterfaceIdiom == .pad
+            && traitCollection.horizontalSizeClass == .regular && traitCollection.verticalSizeClass == .regular
     }
 
     /// iPhone turned with the Dynamic Island on the left (interface landscape right): the rail takes the right side.
@@ -611,7 +564,11 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         super.viewDidLayoutSubviews()
         layoutRail()
         fitPagesAboveBar()
-        for page in viewControllers ?? [] { (page as? SteadySides)?.holdSides() }
+        // An iPhone Duo keeps a strip beside the clock and camera, and the tabs stop short of it: a page sliding in
+        // from that side starts at the strip's edge instead of crossing under the clock.
+        let window = view.window?.safeAreaInsets ?? .zero
+        let beside = window.left > 0 || window.right > 0
+        if view.clipsToBounds != beside { view.clipsToBounds = beside }
     }
 
     /// A turned iPhone: every page ends just above the floating tab bar, so the bar never sits on a button, a tile
