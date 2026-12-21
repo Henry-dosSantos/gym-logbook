@@ -211,6 +211,35 @@ final class DuoQA: XCTestCase {
 
     func testPose() { pose() }
 
+    /// Today only, in its three states (before, during and after a workout): the top of the page and its very end,
+    /// with element frames at both.
+    func testToday() {
+        continueAfterFailure = true
+        app.launch()
+        _ = app.buttons["tab.today"].waitForExistence(timeout: 90)
+        sleep(4)
+        func both(_ name: String) {
+            shot(name); frames(name)
+            for _ in 0..<6 { page.swipeUp(velocity: .fast) }
+            sleep(2); shot("\(name)-end"); frames("\(name)-end")
+            for _ in 0..<7 { page.swipeDown(velocity: .fast) }
+            sleep(1)
+        }
+        both("today-before")
+        guard tapFirst(["Start ", "Continue workout"]) else { return }
+        let field = app.textFields.firstMatch
+        if field.waitForExistence(timeout: 1.5) { field.tap(); field.typeText("Push"); tapFirst(["Start"]) }
+        sleep(1)
+        for _ in 0..<2 { if tapFirst(["Log set"]) { sleep(1) } }
+        tab("today"); both("today-during")
+        tab("workout")
+        let finish = app.buttons["Finish workout"]
+        guard finish.waitForExistence(timeout: 3) else { print("QA no Finish workout button"); return }
+        finish.tap(); sleep(3)
+        tapFirst(["Close", "Done"]); sleep(2)
+        tab("today"); both("today-after")
+    }
+
     /// Which way of scrolling moves Today on this pose: prints a text's frame before and after each kind of swipe.
     func testScroll() {
         app.launch()
