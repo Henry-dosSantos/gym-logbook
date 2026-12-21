@@ -481,7 +481,7 @@ for name, start, end, mark, frames, _ in windows:
             f"{landed - opening[0][0] + 1 / 60:.2f} s, {int((opening[0][0] - mark) * 1000)} ms after the mark")
     bad = []
     big = [st for st in opening if st[3] >= 2.0]
-    if name.startswith(("close", "swipe_tab")) and big:
+    if name.startswith(("close", "swipe_tab")) and big and abs(main) < 20:
         span = big[-1][0] - big[0][0] + 1 / 60
         if len(big) <= 2 and span < 0.1:
             # The recorder only writes a frame when the screen changes, and on a busy CI Mac it drops frames. A

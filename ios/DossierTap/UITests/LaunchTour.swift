@@ -419,6 +419,12 @@ final class LaunchTour: XCTestCase {
     /// Not marked: a drag that scrolls is not an open.
     private func workoutTop() {
         let name = app.descendants(matching: .any).matching(identifier: "workout.exercise").firstMatch
+        // The way a thumb does it: tap the selected tab again and the page goes back to its top.
+        let tab = app.buttons["tab.workout"]
+        if name.exists, name.frame.minY < 70, tab.exists, tab.isSelected {
+            tab.tap()
+            pause(1)
+        }
         for _ in 0..<6 where name.exists && name.frame.minY < 70 {
             // In the left margin, off the cards: a drag that starts on a workout card has never scrolled this page
             // under XCTest.
