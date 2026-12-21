@@ -13,8 +13,6 @@ final class LaunchTour: XCTestCase {
     /// Seconds left after each close: long enough to see the card slide away and the page under it stay put.
     private let closing = 1.4
     private var opened = 0
-    private var marksSent = 0
-    private let qaDir = "/tmp/launchtour"
     private var shots = 0
 
     override func setUp() {
@@ -113,24 +111,6 @@ final class LaunchTour: XCTestCase {
     /// `QA MARK <name> <unix time>`: the motion check reads the recording around it. Names starting `close` and
     /// `swipe_tab` must animate out (no one-frame vanish); `drag` follows the finger, so it may move both ways.
     private func mark(_ name: String) {
-        // The CI script flips the status bar clock for each mark (run-ci.sh, marks.txt -> acks.txt): the flip is in
-        // the recording, so the motion check finds this step's frames without trusting the recorder's clock. Waits
-        // (at most 2 s) until the flip is done, so it comes before the touch.
-        marksSent += 1
-        let line = Data("\(name)\n".utf8)
-        if let file = FileHandle(forWritingAtPath: "\(qaDir)/marks.txt") {
-            file.seekToEndOfFile(); file.write(line); try? file.close()
-        } else {
-            FileManager.default.createFile(atPath: "\(qaDir)/marks.txt", contents: line)
-        }
-        let deadline = Date().addingTimeInterval(2)
-        var flipped = false
-        while !flipped && Date() < deadline {
-            let acks = (try? String(contentsOfFile: "\(qaDir)/acks.txt", encoding: .utf8)) ?? ""
-            flipped = acks.split(separator: "\n").count >= marksSent
-            if !flipped { pause(0.02) }
-        }
-        if !flipped { log("no clock flip for mark \(marksSent) (\(name))") }
         log(String(format: "MARK %@ %.3f", name.replacingOccurrences(of: " ", with: "_"), Date().timeIntervalSince1970))
     }
 
@@ -309,6 +289,7 @@ final class LaunchTour: XCTestCase {
         for page in pages {
             if open("Settings \(page)", [page], scroll: true) {
                 app.swipeUp(velocity: .fast)  // the whole page draws, bottom included
+                pause(1.5)  // the scroll coasts to a stop before going back (it would read as part of the close)
                 alive("scroll Settings \(page)")
                 back(page)
             }
@@ -812,7 +793,7 @@ final class LaunchTour: XCTestCase {
         }
         let point = e.coordinate(withNormalizedOffset: CGVector(dx: kg ? 0.75 : 0.25, dy: 0.5))
         _ = point.screenPoint
-        log(String(format: "MARK %@ %.3f", name.replacingOccurrences(of: " ", with: "_"), Date().timeIntervalSince1970))
+        mark(name)
         point.tap()
         opened += 1
         pause(settle)
