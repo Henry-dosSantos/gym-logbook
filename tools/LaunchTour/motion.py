@@ -204,7 +204,9 @@ for name, start, end, mark, frames in windows:
     desc = (f"opened {abs(main)} pt {word[axis][0] if main > 0 else word[axis][1]} in "
             f"{landed - opening[0][0] + 1 / 60:.2f} s, {int((opening[0][0] - mark) * 1000)} ms after the mark")
     bad = []
-    if back >= BACK_PT:
+    # A drag ("drag_" marks): the finger moves the card both ways and the others slide aside to make room, so only
+    # what moves after it is let go counts.
+    if back >= BACK_PT and not name.startswith("drag_"):
         bad.append(f"jolted {back} pt backward while opening")
     if late:
         moves = ", ".join(f"{('%+d pt down' % d[1]) if d[1] else ('%+d pt right' % d[0])} at +{int(dt * 1000)} ms"

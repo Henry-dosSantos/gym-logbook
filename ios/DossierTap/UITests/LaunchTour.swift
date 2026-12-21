@@ -339,7 +339,7 @@ final class LaunchTour: XCTestCase {
             alive("drag \(name)")
         }
         // Onto the middle of the next card: they join.
-        drag("superset_join", from: a.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)),
+        drag("drag_superset_join", from: a.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)),
              to: b.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)))
         shot("superset joined")
         let joined = members.count
@@ -387,7 +387,7 @@ final class LaunchTour: XCTestCase {
         }
         let (member, above) = out
         let beforeOut = members.count
-        drag("superset_out", from: member.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)),
+        drag("drag_superset_out", from: member.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)),
              to: above.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0)).withOffset(CGVector(dx: 0, dy: -5)))
         let undoSplit = find(["Undo superset split"], wait: 2)
         shot("superset split")
