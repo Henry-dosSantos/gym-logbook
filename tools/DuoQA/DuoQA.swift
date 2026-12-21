@@ -55,6 +55,21 @@ final class DuoQA: XCTestCase {
         sleep(1)
     }
 
+    /// Closes the finish summary with its own Close capsule: the hittable button labelled exactly "Close" that is
+    /// not the full-window backdrop, the narrowest one if there are several. Never anything labelled Cooldown. If a
+    /// Cooldown sheet is up afterwards, it is closed the same way.
+    private func closeSummary() {
+        func tapClose() -> Bool {
+            let all = app.buttons.matching(NSPredicate(format: "label == %@", "Close")).allElementsBoundByIndex
+                .filter { $0.isHittable && $0.frame != app.frame && $0.frame != page.frame }
+            guard let b = all.min(by: { $0.frame.width < $1.frame.width }) else { print("QA no summary Close"); return false }
+            print("QA close \(b.frame)"); b.tap(); usleep(1_500_000); return true
+        }
+        _ = app.buttons["Close"].waitForExistence(timeout: 3)
+        guard tapClose() else { return }
+        if app.staticTexts["Cooldown"].exists { print("QA cooldown sheet open after Close"); _ = tapClose() }
+    }
+
     @discardableResult
     private func tapFirst(_ labels: [String], wait: Double = 2) -> Bool {
         for label in labels {
@@ -287,8 +302,8 @@ final class DuoQA: XCTestCase {
         usleep(700_000); shot("finish-1s")
         sleep(2); shot("summary"); frames("summary")
         for i in 1...2 { page.swipeUp(velocity: .slow); sleep(1); shot("summary-scrolled-\(i)") }
-        tapFirst(["Close", "Done"])
-        sleep(2)
+        closeSummary()
+        sleep(1)
         tab("today"); shot("today-after"); frames("today-after"); scrolled("today-after")
         page.swipeUp(velocity: .slow); sleep(1); page.swipeUp(velocity: .slow); sleep(1); shot("today-after-bottom")
     }
@@ -333,7 +348,7 @@ final class DuoQA: XCTestCase {
             if tapFirst(["Add exercise"]) { shot("picker-add"); tapFirst(["Close", "Cancel", "Back"]) }
             tab("today"); shot("today-during"); frames("today-during"); scrolled("today-during")
             tab("workout")
-            if tapFirst(["Finish"]) { shot("finish"); tapFirst(["Finish workout", "Finish", "Save"]); shot("summary"); tapFirst(["Done", "Close"]) }
+            if tapFirst(["Finish"]) { shot("finish"); tapFirst(["Finish workout", "Finish", "Save"]); shot("summary"); closeSummary() }
             tab("today"); shot("today-after"); frames("today-after"); scrolled("today-after")
         }
     }
