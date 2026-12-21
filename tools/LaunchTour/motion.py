@@ -67,7 +67,11 @@ def clock_offset():
     if len(jumps) < 2:
         return rec_start, f"recorder start (found {len(jumps)} of 2 flips)"
     offsets = [sync[0] - jumps[0], sync[1] - jumps[1]]
-    return sum(offsets) / 2, f"Light/Dark flips (offsets {offsets[0]:.3f}, {offsets[1]:.3f}; recorder said {rec_start:.3f})"
+    # Each flip shows up on screen some time after the command that made it (the simulator's render lag varies by
+    # up to a second on the CI Mac), so each offset is an underestimate by that lag: the larger one has the smaller
+    # lag. The recorder's own start (logged once it said so) is an upper bound.
+    best = min(max(offsets), rec_start)
+    return best, f"Light/Dark flips (offsets {offsets[0]:.3f}, {offsets[1]:.3f}, used {best:.3f}; recorder said {rec_start:.3f})"
 
 
 rec_start, how = clock_offset()
