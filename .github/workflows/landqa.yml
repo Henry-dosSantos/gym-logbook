@@ -1,0 +1,18 @@
+# TEMPORARY (remove before merge): landscape + iPhone Duo screenshots for the landscape tab bar fix.
+name: LandQA
+on:
+  push:
+    branches: [claude/project-thread-6ljzyf]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  shots:
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: brew install xcodegen
+      - run: REVS="${{ github.sha }}" bash tools/LandQA/run-ci.sh
