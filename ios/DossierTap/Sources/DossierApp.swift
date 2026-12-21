@@ -168,6 +168,15 @@ struct RootView: View {
             celebrateSummary = false
             showSummary = true
         }
+        // Simulator QA (tools/PlanIconQA): History open on the next suggested workout day.
+        .task {
+            guard ProcessInfo.processInfo.arguments.contains("-qaPlanIcon") else { return }
+            try? await Task.sleep(for: .seconds(1))
+            let today = model.todayDate
+            let days = model.suggestedDayTypes(through: today.adding(days: 10))
+            let day = days.filter { $0.key > today && !isRestDay($0.value) }.keys.min() ?? today.adding(days: 1)
+            route.openDay(day)
+        }
         #endif
     }
 

@@ -161,7 +161,31 @@ struct HistoryScreen: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
         .background(Theme.tile, in: Theme.squircle)
+        .overlay(alignment: .bottom) {
+            if let selected, showsPlanIcon(selected, at: .calendar, byDate: byDate, today: today) {
+                planIcon(selected)
+                    .offset(y: Theme.tap / 2 + 6)
+                    .transition(Theme.transition(.opacity.combined(with: .scale(scale: 0.8))))
+            }
+        }
+        .padding(.bottom, selected.map { showsPlanIcon($0, at: .calendar, byDate: byDate, today: today) } == true
+                 ? Theme.tap / 2 + 6 : 0)
         .accessibilityAction(named: weekOnly ? "Show month" : "Show week") { setWeek(!weekOnly) }
+    }
+
+    /// The icon-only Plan day / Edit plan button near the top of an upcoming day, so the plan opens without
+    /// scrolling to the button under its exercises.
+    private func showsPlanIcon(_ day: DayDate, at place: TopPlanButton.Place, byDate: [DayDate: [WorkoutDay]],
+                               today: DayDate) -> Bool {
+        TopPlanButton.current?.place == place && day >= today && (byDate[day] ?? []).isEmpty
+    }
+
+    private func planIcon(_ day: DayDate) -> some View {
+        Button { planTarget = PlanTarget(date: day) } label: {
+            Image(systemName: TopPlanButton.current?.symbol ?? "square.and.pencil")
+        }
+        .buttonStyle(GlassCircleStyle())
+        .accessibilityLabel(plans.plan(on: day) == nil ? "Plan day" : "Edit plan")
     }
 
     private func selectedDay(_ byDate: [DayDate: [WorkoutDay]], today: DayDate) -> some View {
@@ -607,11 +631,16 @@ struct HistoryScreen: View {
 
     private func dayList(_ day: DayDate, workouts: [WorkoutDay], today: DayDate) -> some View {
         let date = day.date(calendar).formatted(.dateTime.weekday(.wide).month(.abbreviated).day())
+        let iconOnDate = showsPlanIcon(day, at: .date, byDate: [day: workouts], today: today)
         return VStack(alignment: .leading, spacing: 8) {
-            Text(day == today ? "Today · \(date)" : date)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Theme.mid)
-                .accessibilityAddTraits(.isHeader)
+            HStack {
+                Text(day == today ? "Today · \(date)" : date)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Theme.mid)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 8)
+                if iconOnDate { planIcon(day) }
+            }
             if !workouts.isEmpty {
                 ForEach(workouts, id: \.entry) { workout in
                     loggedWorkout(workout, on: day).id("session-\(workout.entry)")
@@ -633,13 +662,13 @@ struct HistoryScreen: View {
         .padding(.top, 4)
     }
 
-    private func title(_ name: String, status: String) -> some View {
+    private func title(_ name: String, status: String, padded: Bool = true) -> some View {
         HStack(alignment: .firstTextBaseline) {
             Text(name).font(.title2.bold()).fontDesign(.rounded).accessibilityAddTraits(.isHeader)
             Spacer(minLength: 8)
             Text(status).font(.subheadline.weight(.medium)).foregroundStyle(Theme.mid)
         }
-        .padding(.bottom, 6)
+        .padding(.bottom, padded ? 6 : 0)
     }
 
     private func upcoming(_ day: DayDate) -> some View {
@@ -647,17 +676,22 @@ struct HistoryScreen: View {
         let name = saved?.dayName ?? suggestions[day]
         let rest = isRestDay(name)
         let workout = saved ?? name.flatMap { rest ? nil : model.suggestedPlan($0, on: day) }
+        let iconOnTitle = TopPlanButton.current?.place == .title
         return VStack(alignment: .leading, spacing: 0) {
             if let name {
                 // The name switches the workout; the exercises below and Edit plan open the editor.
-                Button {
-                    withAnimation(Theme.spring) { switchingName = switchingName == day ? nil : day }
-                } label: {
-                    title(rest ? "Rest day" : name, status: saved == nil ? "Suggested" : "Planned")
-                        .contentShape(Rectangle())
+                HStack(spacing: 10) {
+                    Button {
+                        withAnimation(Theme.spring) { switchingName = switchingName == day ? nil : day }
+                    } label: {
+                        title(rest ? "Rest day" : name, status: saved == nil ? "Suggested" : "Planned", padded: false)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.press)
+                    .accessibilityHint("Shows the other workouts")
+                    if iconOnTitle { planIcon(day) }
                 }
-                .buttonStyle(.press)
-                .accessibilityHint("Shows the other workouts")
+                .padding(.bottom, 6)
                 if switchingName == day {
                     nameSwitcher(day, current: rest ? restDayName : name)
                         .transition(Theme.transition(.scale(scale: 0.9, anchor: .top).combined(with: .opacity)))
@@ -674,7 +708,11 @@ struct HistoryScreen: View {
                     }
                 }
             } else {
-                Text("No workout planned").font(.headline)
+                HStack {
+                    Text("No workout planned").font(.headline)
+                    Spacer(minLength: 8)
+                    if iconOnTitle { planIcon(day) }
+                }
             }
             Button(saved == nil ? "Plan day" : "Edit plan") { planTarget = PlanTarget(date: day) }
                 .buttonStyle(.glassSquircle)
@@ -803,4 +841,23 @@ private struct PastEdit: Identifiable {
     let index: Int
     let set: SetInput
     var id: String { "\(entry)-\(name)-\(index)" }
+}
+
+/// Where the icon-only plan button sits on an upcoming day in History, and its symbol. Henry picked the workout
+/// title row. Simulator QA can try others with `-qaPlanIcon <title|date|calendar|none> <symbol>` (DEBUG).
+struct TopPlanButton {
+    enum Place: String { case title, date, calendar }
+    let place: Place
+    let symbol: String
+
+    static let current: TopPlanButton? = {
+        let picked = TopPlanButton(place: .title, symbol: "pencil")
+        #if DEBUG
+        let args = ProcessInfo.processInfo.arguments
+        guard let i = args.firstIndex(of: "-qaPlanIcon"), args.count > i + 2 else { return picked }
+        return Place(rawValue: args[i + 1]).map { TopPlanButton(place: $0, symbol: args[i + 2]) }
+        #else
+        return picked
+        #endif
+    }()
 }
