@@ -513,9 +513,36 @@ final class LaunchTour: XCTestCase {
         recover("history")
     }
 
+    /// Taps one side of Progress's lb/kg switch (one accessibility element: the left half is lb, the right kg) and
+    /// checks the switch now says that unit.
+    private func unitSwitch(_ name: String, kg: Bool) {
+        let e = app.buttons["progress-unit-switch"]
+        guard e.waitForExistence(timeout: 3), e.isHittable, clear(e) else {
+            XCTFail("MISSING: no lb/kg switch for \(name)")
+            dump(name)
+            return
+        }
+        let point = e.coordinate(withNormalizedOffset: CGVector(dx: kg ? 0.75 : 0.25, dy: 0.5))
+        _ = point.screenPoint
+        log(String(format: "MARK %@ %.3f", name.replacingOccurrences(of: " ", with: "_"), Date().timeIntervalSince1970))
+        point.tap()
+        opened += 1
+        pause(settle)
+        alive(name)
+        let want = kg ? "Kilograms" : "Pounds"
+        if (e.value as? String) != want {
+            XCTFail("BROKEN: \(name): the switch says \(String(describing: e.value)), wanted \(want)")
+            dump(name)
+        }
+        shot(name)
+    }
+
     private func progress() {
         tab("progress")
+        unitSwitch("progress kg", kg: true)
         if open("exercise chart", ["Bench", "Squats", "RDLs"], scroll: true) {
+            shot("chart in kg")
+            unitSwitch("chart lb", kg: false)
             if open("goal card", ["Set a goal", "Edit the goal"], scroll: true, required: false) { closeCard("goal card") }
             // A session card under the chart slides to History on that day with the workout showing.
             if open("session to history", ["progress.session"], scroll: true) {

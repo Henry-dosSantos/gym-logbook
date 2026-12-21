@@ -160,6 +160,9 @@ struct Prefs: Codable, Equatable {
     var showSummary = true
     /// The small Cooldown button after a workout (Summary and Today). On by default.
     var cooldownButton = true
+    /// The lb/kg switch on Progress (list and charts). Nil: each exercise in its own unit, as on the logging screen.
+    /// Display only: the log, goals and plans keep their stored unit.
+    var progressUnit: String?
 
     init() {}
 
@@ -226,13 +229,14 @@ struct Prefs: Codable, Equatable {
         watchLayout = try c.decodeIfPresent(String.self, forKey: .watchLayout) ?? WatchLayout.one
         showSummary = try c.decodeIfPresent(Bool.self, forKey: .showSummary) ?? true
         cooldownButton = try c.decodeIfPresent(Bool.self, forKey: .cooldownButton) ?? true
+        progressUnit = try c.decodeIfPresent(String.self, forKey: .progressUnit).flatMap { ["lb", "kg"].contains($0) ? $0 : nil }
     }
 
     private enum CodingKeys: String, CodingKey {
         case finished, exerciseUnits, additionalTraining, units, baseUnits, effort, lightPromptDismissed, sportName, sportDays, sportEffort, apartmentDate, apartmentUnavailable
         case split, customSplit, lockScreen, island, restTimer, restSeconds, restNotify, onboarded, setupDone, hiddenExercises, appearance, tutorialSeen
         case workoutOrder, workoutOrderDate, warmupSeconds, powerlifter, automaticOrder, completedKeys, selectedLift, shakeToReport, schedule, seenDayHint, organization
-        case speedUnit, weekColors, colorPalette, dayColors, finishedLayout, watchLayout, showSummary, cooldownButton
+        case speedUnit, weekColors, colorPalette, dayColors, finishedLayout, watchLayout, showSummary, cooldownButton, progressUnit
         case placeChoice, homeUnavailable, showRPE, showOneRM, dayMerges, hiddenDays
         case pinnedKeys, lastActivity, activityDate, sessionStart, sessionStartDate
         case beginnerTips, beginnerTipsSeen
@@ -1821,6 +1825,15 @@ final class AppModel: ObservableObject {
                      powerlifter: prefs.powerlifter, general: prefs.units)
     }
     func scale(for name: String) -> WeightScale { WeightScale(from: prefs.logUnit, to: unit(name)) }
+    /// Progress shows every weight in the unit picked on its lb/kg switch, or each exercise's own until one is picked.
+    func progressUnit(_ name: String) -> String { prefs.progressUnit ?? unit(name) }
+    func progressScale(for name: String) -> WeightScale { WeightScale(from: prefs.logUnit, to: progressUnit(name)) }
+    /// The side the Progress list's switch shows lit: the picked unit, else the app's weight unit.
+    var progressListUnit: String { prefs.progressUnit ?? prefs.units }
+    func setProgressUnit(_ unit: String) {
+        guard ["lb", "kg"].contains(unit), unit != prefs.progressUnit else { return }
+        setPrefs { $0.progressUnit = unit }
+    }
     var liftUnit: String { current.map(unit) ?? prefs.units }
     func toggleLiftUnit() {
         guard let current else { return }
