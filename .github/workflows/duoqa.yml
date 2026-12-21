@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        device: [duo-closed, ipad, ipad-wide]
+        device: [ipad, ipad-wide]
     steps:
       - uses: actions/checkout@v4
       - name: Install XcodeGen
@@ -50,10 +50,13 @@ jobs:
       - name: Pictures
         run: |
           set -uo pipefail
-          # Does the app ever fail to come to rest on an iPad (regular width, bar held at the bottom)? The
-          # "QA idle" lines say after which step. Upright and on its side; the closed Duo is the control.
-          if [ "${{ matrix.device }}" = ipad-wide ]; then export QA_ORIENT=landscapeLeft; fi
-          bash tools/DuoQA/run.sh shots "${{ matrix.device }}13" || true
+          # Today without the four stat boxes: an iPad upright (before, during and after a workout) and on its
+          # side (the whole tour; only that test turns the device).
+          if [ "${{ matrix.device }}" = ipad-wide ]; then
+            QA_ORIENT=landscapeLeft bash tools/DuoQA/run.sh shots ipad-wide14 || true
+          else
+            QA_TEST=testToday bash tools/DuoQA/run.sh shots ipad14-today || true
+          fi
       - name: Print pictures
         if: always()
         run: |
