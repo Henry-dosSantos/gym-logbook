@@ -7,6 +7,8 @@ private let timerOrange = Color(red: 1, green: 159 / 255, blue: 10 / 255)
 private let buttonGray = Color(white: 0.17)
 /// Labels under or beside the numbers: the phone's Theme.mid on the watch's black. Never the system gray.
 private let midInk = Color.white.opacity(0.72)
+/// Where a full-screen logging screen starts: just under the clock row (about 38 pt on a 46 mm watch).
+private let watchTopInset = (WKInterfaceDevice.current().screenBounds.height * 0.155).rounded()
 
 /// Every watch button dips a little while pressed, like the phone's .press style.
 private struct WatchPress: ButtonStyle {
@@ -49,8 +51,10 @@ struct WatchRoot: View {
                         OneScreen(state: state, reachable: link.reachable, send: link.send)
                     }
                 }
-                // The navigation container keeps room at the bottom the logging screens don't need.
-                .ignoresSafeArea(.container, edges: .bottom)
+                // Use the whole screen: the navigation container's top band is taller than the set count beside the
+                // clock needs, and it keeps room at the bottom the logging screens don't need. Each screen starts
+                // just under the clock row itself (`watchTopInset`).
+                .ignoresSafeArea(.container, edges: [.top, .bottom])
                 // "Bench Press · Set 1 of 2" goes in the top bar, left of the clock, so the buttons keep that row
                 // (Henry, build 23: the watch is too small to give a line to it).
                 .toolbar {
@@ -145,8 +149,11 @@ private struct BothScreen: View {
             // buttons come out about 52 pt; on 41 mm about 46, still above Apple's 44.
             let logHeight = max(44, min(54, geo.size.height * 0.24))
             let spacing: CGFloat = 8
-            let row = min(56, max(40, (geo.size.height - logHeight - spacing * 2) / 2))
+            let nameHeight: CGFloat = 24
+            let row = min(56, max(40, (geo.size.height - nameHeight - logHeight - spacing * 3) / 2))
             VStack(spacing: spacing) {
+                ExerciseName(name: state.exercise)
+                    .frame(height: nameHeight)
                 stepperRow(value: state.weight, unit: state.unit.isEmpty ? nil : state.unit, size: row,
                            what: "weight", down: .weightDown, up: .weightUp)
                 stepperRow(value: state.failure ? "F" : "\(state.reps)", unit: state.reps == 1 ? "rep" : "reps",
@@ -156,6 +163,8 @@ private struct BothScreen: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .padding(.horizontal, 2)
+        .padding(.top, watchTopInset)
+        .padding(.bottom, 4)
         .focusable()
         .digitalCrownRotation($crown, from: -1000, through: 1000, by: 1, sensitivity: .low,
                               isContinuous: true, isHapticFeedbackEnabled: true)
@@ -211,11 +220,14 @@ private struct OneScreen: View {
             // Big and roomy (Henry, build 23): three rows, every control at least Apple's 44 pt, 8 pt between them.
             // The weight and reps switch is also the read-out (the separate big number repeated it), so it gets
             // the height that is left and its numbers grow with it.
-            let logHeight = max(44, min(54, geo.size.height * 0.26))
-            let spacing: CGFloat = 8
-            let buttons = max(44, min(56, geo.size.height * 0.28))
-            let switchHeight = max(48, geo.size.height - logHeight - buttons - spacing * 2)
+            let nameHeight: CGFloat = 24
+            let spacing: CGFloat = 7
+            let logHeight = max(44, min(52, geo.size.height * 0.23))
+            let buttons = max(44, min(54, geo.size.height * 0.24))
+            let switchHeight = max(44, geo.size.height - nameHeight - logHeight - buttons - spacing * 3)
             VStack(spacing: spacing) {
+                ExerciseName(name: state.exercise)
+                    .frame(height: nameHeight)
                 HStack(spacing: 0) {
                     choice(state.weight, unit: state.unit.isEmpty ? nil : state.unit, on: !editingReps,
                            size: switchHeight) { editingReps = false }
@@ -237,6 +249,8 @@ private struct OneScreen: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .padding(.horizontal, 2)
+        .padding(.top, watchTopInset)
+        .padding(.bottom, 4)
         .focusable()
         .digitalCrownRotation($crown, from: -1000, through: 1000, by: 1, sensitivity: .low,
                               isContinuous: true, isHapticFeedbackEnabled: true)
@@ -288,39 +302,51 @@ private struct OneScreen: View {
     }
 }
 
-/// "Bench Press" over "Set 3 of 4" beside the clock, or the warning when the phone can't be reached.
+/// The exercise across the whole width under the top bar. A long name shrinks to fit, never "..." (Henry's
+/// no-dots rule).
+private struct ExerciseName: View {
+    let name: String
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            ForEach([20.0, 18, 16, 14, 12, 11, 10], id: \.self) { size in
+                Text(name)
+                    .font(.system(size: size, weight: .bold, design: .rounded))
+                    .lineLimit(1)
+                    .fixedSize()
+            }
+        }
+        .foregroundStyle(.white)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 4)
+        .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// "Set 3 of 4" beside the clock, or the warning when the phone can't be reached.
 private struct SetTitle: View {
     let state: WatchState
     let reachable: Bool
 
     var body: some View {
-        // Beside the clock: two short lines, so the time keeps its place (a wide title makes watchOS hide it).
-        // Never "...": a long exercise name shrinks to fit its line instead (Henry's no-dots rule); the top bar
-        // has room for one line of name.
-        VStack(alignment: .leading, spacing: 0) {
+        // Beside the clock: just the set count, so the time keeps its place. The exercise name runs full width
+        // under the bar (`ExerciseName`).
+        Group {
             if reachable {
-                // The top bar cuts text off rather than honouring minimumScaleFactor, so step the size down
-                // until the whole name fits.
-                ViewThatFits(in: .horizontal) {
-                    ForEach([12.0, 11, 10, 9, 8, 7], id: \.self) { size in
-                        Text(state.exercise)
-                            .font(.system(size: size, weight: .semibold))
-                            .lineLimit(1)
-                            .fixedSize()
-                    }
-                }
                 Text(set)
-                    .lineLimit(1)
-                    .fixedSize()
             } else {
-                Text("Open Dossier")
-                Text("on iPhone")
+                Text("No iPhone")
             }
         }
-        .font(.caption2.weight(.semibold))
+        .font(.headline.weight(.bold))
+        .fontDesign(.rounded)
         .foregroundStyle(reachable ? .white : timerOrange)
-        // Up to the clock: the screen less the time and the bar's edges (about 110 pt on 46 mm; wider and watchOS hides the time).
+        .lineLimit(1)
+        .minimumScaleFactor(0.6)
+        // Up to the clock: any wider and watchOS hides the time (about 110 pt on 46 mm).
         .frame(maxWidth: WKInterfaceDevice.current().screenBounds.width - 98, alignment: .leading)
+        // Level with the time: the bar centres its items a little below the clock.
+        .offset(y: -9)
         .accessibilityElement(children: .combine)
     }
 
