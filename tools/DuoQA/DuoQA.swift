@@ -12,6 +12,8 @@ final class DuoQA: XCTestCase {
     /// Open, a Duo lights its inner display, which is not XCUIScreen.main (that stays the dark outer one): shoot the
     /// largest screen there is. Picked once per test, so per pose.
     private lazy var screen: XCUIScreen = {
+        // QA_SCREEN=main: the outer display whatever else is listed (a Duo that was never opened).
+        if ProcessInfo.processInfo.environment["QA_SCREEN"] == "main" { return XCUIScreen.main }
         let all = XCUIScreen.screens.map { s -> (XCUIScreen, CGFloat) in let z = s.screenshot().image.size; return (s, z.width * z.height) }
         print("QA screens \(all.map { "\($0.1)" })")
         return all.max { $0.1 < $1.1 }?.0 ?? XCUIScreen.main

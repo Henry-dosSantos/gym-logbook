@@ -79,7 +79,7 @@ shots() {
   boot "$u"; seed "$u"
   cd "$root/ios/DossierTap"
   TEST_RUNNER_QA_PREFIX="${1:-duo}" TEST_RUNNER_QA_SHOTS="$qa/shots" \
-  TEST_RUNNER_QA_HINGE="${QA_HINGE:-}" TEST_RUNNER_QA_ORIENT="${QA_ORIENT:-}" \
+  TEST_RUNNER_QA_HINGE="${QA_HINGE:-}" TEST_RUNNER_QA_ORIENT="${QA_ORIENT:-}" TEST_RUNNER_QA_SCREEN="${QA_SCREEN:-}" \
   xcodebuild -scheme DossierTap -destination "platform=iOS Simulator,id=$u" -derivedDataPath "$qa/dd" \
     test-without-building -only-testing:"DuoQA/DuoQA/${QA_TEST:-testShots}" > "$qa/test.log" 2>&1
   grep -E "QA |error:|passed|failed|Executed" "$qa/test.log" | cut -c1-260 | head -n 120
