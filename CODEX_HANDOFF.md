@@ -1,6 +1,62 @@
 # Dossier Tap handoff
 
-Read this first. It lets another model resume without the original conversation.
+## iPhone Duo: start here (2026-12-21, build 25)
+
+Everything finished so far is on this branch: build 25 (PRs 85-96), the iPhone Duo and Apple Watch work (PR 97) and the
+Excel import cap (PR 32). The sections below this one are older history; where they differ, this one is right.
+
+Build with Xcode 27.1 or later (the Duo simulator and the hinge API need the iOS 27.1 SDK):
+`cd ios/DossierTap && xcodegen generate`, then open `DossierTap.xcodeproj`. Never commit the generated project.
+
+### Rules from the owner
+
+- 1.0 is iPhone only, Duo included. iPad ships later. Keep the wide layouts: the open Duo uses them.
+- The tab bar is always at the bottom, the same bar as an iPhone in portrait, in every Duo pose. No side rail.
+- Today has no "This week", "Last week", "Streak" or "This month" boxes, and no total weight lifted anywhere.
+- No text cut with "...". Nothing moves after a page or card has landed. A regular iPhone stays in portrait.
+- Never commit a real workout log. The repository is public; the test log is made up (`tools/LaunchTour/make-log.py`).
+
+### Measured on the Duo simulator (Xcode 27.3, iOS 27.2), in points
+
+| Pose | Window | Size class (width) | Notes |
+|---|---|---|---|
+| Closed | 466 x 678 | compact | Safe area right 84 (clock strip), bottom 34; usable 382 wide. Keypad top at y 410 |
+| Open flat | 951 x 669 | regular | Safe area right 84; about 586 above the tab bar. Hinge vertical at x 475 |
+| Open, turned upright | 669 x 951 | regular | Today and logging are one column |
+| Half folded | 951 x 669 | regular | The gap between the two columns sits on the crease |
+
+### Where it lives (`ios/DossierTap/Sources`)
+
+- `DossierApp.swift`: `PhoneTabs.keepBarAtBottom()` reads as compact width so UIKit leaves the bar at the bottom, and
+  gives each page its real width class back. `PhonePages` ignores only the top and side safe areas. If the tab
+  controller itself reaches into the clock strip, UIKit stands the bar on end.
+- `Fold.swift`: the hinge (`Fold.of(geo).verticalCrease`, only when half folded). `Layout.swift`: size rules.
+  `Landscape.swift`: which screens may turn.
+- `HomeView.swift`: `dashboard`, `padDense`. `WorkoutView.swift`: two columns around `Fold.of(geo)`, `slim`. `CardCover.swift`:
+  where cards sit. `ProgressScreen.swift`: list beside chart.
+
+### Checking it
+
+- `tools/DuoQA/run.sh` (its header explains it) takes pictures of every screen with the made-up log. The pose is set
+  in Device Hub: there is no command for it. The inner screen is display 3 and its pictures come out rotated.
+- CI runs the core tests, the app build, and a tour of every screen on the smallest iPhone, which also fails on
+  motion after landing. CI has no Duo tour. Keep all three green.
+
+### Open
+
+1. Open flat, after the Weight or Plates card, the UI test waits 60 s per step ("App animations complete notification
+   not received"). The app looks still and its main thread is idle. Not seen in the other poses. Cause unknown;
+   untested suspects: an unfinished page-swipe animator in `PhoneTabs`, the end of the rest timer, chart scrubbing.
+2. Today without the four boxes has not been looked at in the open poses.
+3. Half folded, the Weight and set cards are centred on the crease, so the fold runs through the number.
+4. Open flat, the finish summary is mostly empty after a very short workout.
+5. In Progress beside the chart, an exercise without weight has no lb/kg switch, and the exercise chosen by default
+   is not highlighted in the list.
+6. Swiping between tabs in the open poses is unchecked. Nothing here has run on a real Duo.
+
+## Earlier history (builds 11-16)
+
+This lets another model resume without the original conversation.
 `DEVELOPMENT_HANDOFF.md` (build 10) is the previous handoff and still holds the build and swipe-QA commands.
 
 ## Project overview

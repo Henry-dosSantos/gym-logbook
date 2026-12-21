@@ -207,9 +207,10 @@ Black and white only, Dark Mode only (like Apple's Fitness app). SF Pro Rounded 
   from `Theme.swift`: they give under the finger and spring back past their size before settling (not with Reduce
   Motion). It is driven by the press state, not a drag gesture, because a drag gesture on a row inside a ScrollView
   steals the scroll.
-- **1.0 ships on iPhone and iPad** (`project.yml`, `TARGETED_DEVICE_FAMILY` 1,2; iPad in every orientation).
+- **1.0 ships on iPhone only, iPhone Duo included** (`project.yml`, `TARGETED_DEVICE_FAMILY` 1). iPad comes in a later
+  version: its layouts stay in the code, because the Duo's open screen uses the same wide ones.
   Tall cards float centred with rounded corners when both size classes are regular (`CardStage.floats`). On a
-  half-folded iPhone Duo the workout's two columns sit either side of the fold (`FoldSplit`, iOS 27.1).
+  half-folded iPhone Duo the workout's two columns sit either side of the fold (`Fold`, iOS 27.1).
 - **Every size.** iPhone (portrait and landscape), the foldable Duo's small and near-square screens, and iPad, from
   size classes and the real available size, never a device check: regular width is `wide`, compact height is
   `short` (`Layout.swift`); margins are 20 pt, or 32 pt when wide; nothing is capped to a narrow column except

@@ -3,7 +3,7 @@
 A draft for App Store Connect, written for the tap-to-log app in this folder. `ios/AppStore.md` is the listing
 for the earlier typed-text app and does not describe this one. Lengths are checked against Apple's limits.
 
-Decided (Henry, 2026-12-18, updated 2026-12-20): 1.0 runs on iPhone and iPad, with landscape on iPad and the iPhone Duo's open screen (a regular iPhone is portrait only, Henry 2026-12-21), iCloud sync is off (the iCloud
+Decided (Henry, 2026-12-18, updated 2026-12-21): 1.0 runs on iPhone only, iPhone Duo included, with landscape only on the Duo's open screen; iPad comes in a later version (Henry, 2026-12-21), iCloud sync is off (the iCloud
 backup added 2026-12-20 only copies the log up; it never merges two phones), and the spoken rest cue
 plays only while the app is open. Name: Dossier, and heart rate is left out of 1.0 (Henry, 2026-12-20). **Not decided yet:** the price. The screenshots below have
 not been taken.
@@ -117,9 +117,8 @@ iPhone large display, 1320 x 2868, from the simulator with a made-up log. One se
 
 Apple Watch: a set of watch screenshots is also required, because the build includes a watch app.
 
-The app runs on iPad, so App Store Connect also needs an iPad set: 13-inch iPad, 2064 x 2752 (or 2048 x 2732),
-from the iPad Pro 13-inch simulator, same six screens. Take them in landscape too if the two-column layouts look better
-there. iPhone Duo uses the iPhone set; if App Store Connect offers a Duo slot, add the open (inner screen) Workout and
+No iPad set: 1.0 is iPhone only. (Apple still lets iPad owners run an iPhone app in a phone-sized window, and may
+review it that way.) iPhone Duo uses the iPhone set; if App Store Connect offers a Duo slot, add the open (inner screen) Workout and
 History.
 
 ## Notes for the reviewer
@@ -144,8 +143,8 @@ chatbot; the app does not send anything to one.
 - [ ] Support page has a way to reach a person without a GitHub account (an email address).
 - [ ] App Privacy answers: "Data Not Collected" still holds.
 - [ ] Age rating: answer the new (2026) questionnaire; nothing in the app raises it.
-- [ ] Screenshots: iPhone 6.9" set; Apple Watch set (required because the build includes a watch app); a 13"
-      iPad set only if TARGETED_DEVICE_FAMILY includes iPad.
+- [ ] Screenshots: iPhone 6.9" set; Apple Watch set (required because the build includes a watch app).
+      No iPad set: 1.0 is iPhone only.
 - [ ] Store name "Dossier" is free in App Store Connect (the Home Screen name is already "Dossier"). If it is
       taken, the store name needs a suffix such as "Dossier: Gym Log"; the Home Screen can stay "Dossier".
 - [ ] Test on a real device with Health denied, with no watch, in airplane mode, and on a fresh install.
