@@ -354,18 +354,30 @@ final class LaunchTour: XCTestCase {
         } else {
             XCTFail("SUPERSET: no Undo after joining")
         }
-        // A superset card dragged away from its partner, above the top card: it comes out.
-        let member = (0..<members.count).map { members.element(boundBy: $0) }.first(where: visible)
-        // The first card on screen outside any superset, so landing above it lands next to no partner.
-        let top = (0..<rows.count).map { rows.element(boundBy: $0) }
-            .first { visible($0) && $0.value as? String != "In a superset" }
-        guard let member, let top, member.frame.minY > top.frame.maxY else {
-            log("skipped superset drag out: no superset card below another on screen")
+        // The first card of a superset dragged up a short way, into the gap above the plain card just above it: it
+        // lands away from its partner and comes out. Short, so the list does not scroll under the finger.
+        func rowsNow() -> [XCUIElement] { (0..<rows.count).map { rows.element(boundBy: $0) } }
+        func memberAndAbove() -> (XCUIElement, XCUIElement)? {
+            guard let member = rowsNow().first(where: { $0.value as? String == "In a superset" && visible($0) }) else { return nil }
+            let above = rowsNow().filter { $0.frame.maxY < member.frame.minY }.max { $0.frame.maxY < $1.frame.maxY }
+            guard let above, above.value as? String != "In a superset" else { return nil }
+            return (member, above)
+        }
+        var out = memberAndAbove()
+        for _ in 0..<3 where out == nil || out!.1.frame.minY < 160 {
+            app.swipeDown(velocity: .slow)
+            pause(0.6)
+            out = memberAndAbove()
+        }
+        guard let out, out.1.frame.minY >= 120 else {
+            log("skipped superset drag out: no plain card on screen above a superset card")
+            dump("superset drag out")
             return
         }
+        let (member, above) = out
         let beforeOut = members.count
         drag("superset_out", from: member.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)),
-             to: top.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: -0.15)))
+             to: above.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0)).withOffset(CGVector(dx: 0, dy: -5)))
         shot("superset split")
         if members.count > beforeOut - 1 {
             XCTFail("SUPERSET: dragging a card out did not split it (\(beforeOut) -> \(members.count))")

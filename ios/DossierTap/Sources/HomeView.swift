@@ -1896,16 +1896,19 @@ struct WorkoutList: View {
                 }
             }
             .coordinateSpace(name: "workoutRows")
-            .animation(reduceMotion ? nil : Theme.snappy, value: keys)
-            .animation(reduceMotion ? nil : Theme.snappy, value: groups)
-            .animation(reduceMotion ? nil : Theme.snappy, value: joinTarget)
-            .animation(reduceMotion ? nil : Theme.snappy, value: lifted.map { leaves($0, keys, groups) })
+            // No bounce: a dropped card glides into place and stays (a spring's overshoot read as moving after landing).
+            .animation(settle, value: keys)
+            .animation(settle, value: groups)
+            .animation(settle, value: joinTarget)
+            .animation(settle, value: lifted.map { leaves($0, keys, groups) })
             .sensoryFeedback(.selection, trigger: joinTarget) { _, new in new != nil }
             .onDisappear { if lifted != nil { lifted = nil; joinTarget = nil; model.endReorder() } }
             supersetUndo
           }
         }
     }
+
+    private var settle: Animation? { reduceMotion ? nil : .smooth(duration: 0.28) }
 
     /// "Superset made" or "Superset split", with Undo, for a few seconds after a change.
     @ViewBuilder
@@ -1988,7 +1991,7 @@ struct WorkoutList: View {
         let groups = model.supersets.map { $0.map(model.key) }
         let target = cardUnder(key, keys, groups, center: frame.midY + translation)
         if target != joinTarget {
-            withAnimation(reduceMotion ? nil : Theme.snappy) { joinTarget = target }
+            withAnimation(settle) { joinTarget = target }
         }
         if target != nil { return }
         // Cross the neighbor’s original midpoint, then require 12 points of reverse travel.
@@ -2015,9 +2018,9 @@ struct WorkoutList: View {
                   !group.contains(key) else { return nil }
             return steps.first { model.key($0.name) == order[i - 1] }?.name
         }
-        lifted = nil
-        joinTarget = nil
-        withAnimation(reduceMotion ? nil : Theme.snappy) {
+        withAnimation(settle) {
+            lifted = nil
+            joinTarget = nil
             if cancelled {
             } else if let onto = target ?? between {
                 model.joinSuperset(name, onto: onto)
