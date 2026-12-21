@@ -307,7 +307,7 @@ struct ProgressScreen: View {
                         openSearch: all.isEmpty ? nil : Optional(openSearch),
                         searching: !query.trimmingCharacters(in: .whitespaces).isEmpty || hasFilters) {
                     if !all.isEmpty {
-                        UnitSwitch(unit: model.progressListUnit) { model.setProgressUnit($0) }
+                        ProgressUnitSwitch(unit: model.progressListUnit) { model.setProgressUnit($0) }
                     }
                     Button { calculator = true } label: {
                         CalculatorGlyph()
@@ -1303,7 +1303,7 @@ struct ExerciseDetail: View {
         if !basePoints.isEmpty || filters {
             HStack(alignment: .top, spacing: 8) {
                 if !basePoints.isEmpty {
-                    UnitSwitch(unit: units) { model.setProgressUnit($0) }
+                    ProgressUnitSwitch(unit: units) { model.setProgressUnit($0) }
                 }
                 Spacer(minLength: 0)
                 if filters { placeFilterBar }
@@ -2703,7 +2703,7 @@ struct WarmupLines: View {
 
 /// Progress's lb/kg switch (list and charts): both units in one capsule, the shown one lit; the light slides
 /// across. Display only: the log keeps its own unit.
-struct UnitSwitch: View {
+struct ProgressUnitSwitch: View {
     let unit: String
     let choose: (String) -> Void
     @Namespace private var space
