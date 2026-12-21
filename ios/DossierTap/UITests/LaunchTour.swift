@@ -9,7 +9,7 @@ import XCTest
 final class LaunchTour: XCTestCase {
     private let app = XCUIApplication()
     /// Seconds left still after each open, for the motion check to see the screen settle.
-    private let settle = 1.8
+    private let settle = 2.6
     private var opened = 0
 
     override func setUp() {
@@ -79,9 +79,12 @@ final class LaunchTour: XCTestCase {
     }
 
     private func tapMarked(_ name: String, _ e: XCUIElement) {
-        // The mark goes out just before the touch; the recording is read from a little before it.
+        // Resolved first, so the mark goes out as close to the touch as XCTest allows (it still waits for the app to
+        // be idle before touching); the motion check reads the recording from a little before the mark.
+        let point = e.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        _ = point.screenPoint
         log(String(format: "MARK %@ %.3f", name.replacingOccurrences(of: " ", with: "_"), Date().timeIntervalSince1970))
-        e.tap()
+        point.tap()
         opened += 1
         pause(settle)
         alive("open \(name)")
@@ -159,6 +162,7 @@ final class LaunchTour: XCTestCase {
     func testTour() {
         let launched = Date()
         app.launch()
+        log(String(format: "launch() returned after %.1f s", Date().timeIntervalSince(launched)))
         // The launch intro plays first; the tab bar means the app is up.
         guard app.buttons["tab.today"].waitForExistence(timeout: 30) else {
             alive("launch")
