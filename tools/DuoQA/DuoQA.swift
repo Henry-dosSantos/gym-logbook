@@ -245,7 +245,7 @@ final class DuoQA: XCTestCase {
         app.launch()
         _ = app.buttons["tab.today"].waitForExistence(timeout: 90)
         sleep(4)
-        let probe = app.staticTexts["This week"]
+        let probe = app.staticTexts["Plan"]
         func y() -> String { probe.exists ? "\(probe.frame.minY)" : "gone" }
         print("QA scroll app \(app.frame) window \(app.windows.firstMatch.frame) scrollViews \(app.scrollViews.count) start \(y())")
         app.swipeUp(velocity: .slow); sleep(1); print("QA scroll after app.swipeUp \(y())")

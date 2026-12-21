@@ -1020,8 +1020,8 @@ struct HomeView: View {
     /// An iPad or a foldable's open screen (never a turned iPhone, which is short).
     private var regular: Bool { screen.wide && !screen.short }
 
-    /// Today as a dashboard: big type, the plan, and the numbers a lifter looks for (the week, the streak, the month,
-    /// each lift's trend, the goal, the last time this workout was done). A narrow split or the largest text sizes
+    /// Today as a dashboard: big type, the plan, and the numbers a lifter looks for (each lift's trend, the goal, the
+    /// last time this workout was done, the month). A narrow split or the largest text sizes
     /// keep the phone's single column.
     private func dashboard(width: CGFloat) -> Bool {
         regular && width >= 520 && !typeSize.isAccessibilitySize
@@ -1106,10 +1106,11 @@ struct HomeView: View {
                     .zIndex(1)
                     strip
                     if dense {
-                        // The plan starts the left column and the tiles the right one, so both are on the first
-                        // screen. The page is longer than the screen, so every card keeps its own height (none is
-                        // stretched around an empty block), and each has one place before, during and after a
-                        // workout: today's lifts on the left, the numbers and the calendar on the right.
+                        // The plan starts the left column and the right one starts with a workout's time and sets
+                        // (or, with none underway, the last session). The page is longer than the screen, so every
+                        // card keeps its own height (none is stretched around an empty block), and each has one
+                        // place before, during and after a workout: today's lifts on the left, the last session and
+                        // the calendar on the right.
                         HStack(alignment: .top, spacing: 16) {
                             VStack(spacing: 16) {
                                 main
@@ -1178,8 +1179,9 @@ struct HomeView: View {
     /// 669 pt wide): one column.
     private func padSingle(_ size: CGSize) -> Bool { size.width < 700 }
 
-    /// A dashboard on a regular screen that is short (a foldable open on its side, 951 x 669 pt): the stat tiles go
-    /// two by two at the top of the right column instead of across the page, so the plan starts on the first screen.
+    /// A dashboard on a regular screen that is short (a foldable open on its side, 951 x 669 pt): a workout's time
+    /// and sets tiles go at the top of the right column instead of across the page, so the plan starts on the first
+    /// screen.
     /// The gap between the two columns is in the middle of the page, where a foldable's hinge is.
     private func padDense(_ size: CGSize) -> Bool { !padSingle(size) && size.width < 1100 && size.height < 700 }
 
@@ -1202,7 +1204,9 @@ struct HomeView: View {
             Text(line).font(.title3.weight(.semibold)).foregroundStyle(Theme.mid).padding(.top, 2)
             trainingNote
         } tiles: {
-            statTiles(week, pairs: padDense(size) || padSingle(size))
+            // Henry: the This week, Last week, Streak and This month boxes "are not needed". Only a workout
+            // underway has tiles here (its time and sets).
+            EmptyView()
         } main: {
             planCard(plan, upcoming: resting, tight: false, big: true, narrow: padDense(size))
         } actions: {
@@ -1238,40 +1242,15 @@ struct HomeView: View {
                 Text("Last night · \(date)").font(.title3.weight(.semibold))
             }
         } tiles: {
-            statTiles(week, pairs: padDense(size) || padSingle(size))
+            // Henry: the This week, Last week, Streak and This month boxes "are not needed". Only a workout
+            // underway has tiles here (its time and sets).
+            EmptyView()
         } main: {
             finishedCard(byRow: byRow, shown: total, total: total, roomy: !byRow)
         } actions: {
             completedActions
         }
         .animation(Theme.spring, value: model.prefs.finishedLayout)
-    }
-
-    /// This week, last week, the streak and the month, as four tiles. Counts only.
-    private func statTiles(_ week: [WeekDay], pairs: Bool = false) -> some View {
-        let stats = model.homeStats
-        let aimed = week.filter {
-            switch $0.state {
-            case .done, .planned: return true
-            case .rest, .none: return false
-            }
-        }.count
-        let thisWeek = scoreTile("This week", value: "\(stats.weekWorkouts)", unit: aimed > stats.weekWorkouts ? " of \(aimed)" : nil,
-                                 detail: stats.weekWorkouts == 1 && aimed <= 1 ? "workout" : "workouts", dimUnit: true, big: true)
-        let lastWeek = scoreTile("Last week", value: "\(stats.lastWeekWorkouts)", unit: nil,
-                                 detail: "\(stats.lastWeekWorkouts == 1 ? "workout" : "workouts") · \(Format.setCount(stats.lastWeekSets))", big: true)
-        let streak = scoreTile("Streak", value: "\(stats.weekStreak)", unit: stats.weekStreak == 1 ? " week" : " weeks",
-                               detail: "in a row", dimUnit: true, big: true)
-        let month = scoreTile("This month", value: "\(stats.monthWorkouts)", unit: nil,
-                              detail: "\(stats.monthWorkouts == 1 ? "workout" : "workouts") · \(Format.setCount(stats.monthSets))", big: true)
-        return VStack(spacing: 12) {
-            if pairs {
-                HStack(spacing: 12) { thisWeek; lastWeek }
-                HStack(spacing: 12) { streak; month }
-            } else {
-                HStack(spacing: 12) { thisWeek; lastWeek; streak; month }
-            }
-        }
     }
 
     /// A dashboard card: a heading with a quieter note at its right, then the content, on a tile.
