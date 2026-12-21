@@ -38,6 +38,8 @@ struct HomeView: View {
     @State private var renameShown: DayChoice?
     @State private var undo: NameUndo?
     @State private var showSetAside = false
+    /// Height of the Start / Train anyway button pinned under Today's plan, so a short day still fills the page.
+    @State private var pinnedActionHeight: CGFloat = 74
     @Environment(AppRoute.self) private var route
     @Environment(\.horizontalSizeClass) private var hSize
     @Environment(\.verticalSizeClass) private var vSize
@@ -319,12 +321,19 @@ struct HomeView: View {
                     Spacer(minLength: 16)
                     weekStrip(week, tight: tight, today: resting ? restDayName : choice?.name)
                     Spacer(minLength: 16)
-                    preparationActions(plan, resting: resting, choice: choice)
+                    preparationTiles(plan, resting: resting)
                 }
                 .padding(.top, 8)
-                .frame(maxWidth: .infinity, minHeight: max(0, available.size.height - 10), alignment: .topLeading)
+                // A short day fills the page above the pinned button, so the tiles sit just over it.
+                .frame(maxWidth: .infinity, minHeight: max(0, available.size.height - 10 - pinnedActionHeight - 14),
+                       alignment: .topLeading)
             }
             .scrollBounceBehavior(.always)
+            // Start / Train anyway stays above the tab bar however long the plan is; the plan scrolls under it.
+            .safeAreaInset(edge: .bottom, spacing: 14) {
+                preparationPrimary(plan, resting: resting, choice: choice)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { pinnedActionHeight = $0 }
+            }
             .returnToTop(on: .today)
             .scrollIndicators(.hidden)
             // Scrolling Today puts away whatever is popped out (the name list, place, effort).
@@ -727,25 +736,34 @@ struct HomeView: View {
     }
 
     private func preparationActions(_ plan: PlannedWorkout, resting: Bool, choice: DayChoice?) -> some View {
+        VStack(spacing: 14) {
+            preparationTiles(plan, resting: resting)
+            preparationPrimary(plan, resting: resting, choice: choice)
+        }
+    }
+
+    private func preparationTiles(_ plan: PlannedWorkout, resting: Bool) -> some View {
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
-        return VStack(spacing: 14) {
-            layout {
-                actionTile("Edit plan", "square.and.pencil", detail: resting ? upcomingLabel(plan.date) : nil) {
-                    editPlan(plan)
-                }
-                if resting || !isCardioDay(plan.dayName) || !plan.exercises.isEmpty {
-                    actionTile("Log cardio", "waveform.path.ecg", detail: resting ? "Today" : nil) { showCardio = true }
-                }
+        return layout {
+            actionTile("Edit plan", "square.and.pencil", detail: resting ? upcomingLabel(plan.date) : nil) {
+                editPlan(plan)
             }
-            if resting {
-                Button("Train anyway", systemImage: "play.fill") {
-                    overrideKey = trainingChoices.first { $0.key == normalizeDay(plan.dayName).key }?.key
-                    trainAnyway = true
-                }
-                .buttonStyle(PrimaryButtonStyle(height: 74, radius: 30))
-            } else {
-                startButton(choice)
+            if resting || !isCardioDay(plan.dayName) || !plan.exercises.isEmpty {
+                actionTile("Log cardio", "waveform.path.ecg", detail: resting ? "Today" : nil) { showCardio = true }
             }
+        }
+    }
+
+    @ViewBuilder
+    private func preparationPrimary(_ plan: PlannedWorkout, resting: Bool, choice: DayChoice?) -> some View {
+        if resting {
+            Button("Train anyway", systemImage: "play.fill") {
+                overrideKey = trainingChoices.first { $0.key == normalizeDay(plan.dayName).key }?.key
+                trainAnyway = true
+            }
+            .buttonStyle(PrimaryButtonStyle(height: 74, radius: 30))
+        } else {
+            startButton(choice)
         }
     }
 

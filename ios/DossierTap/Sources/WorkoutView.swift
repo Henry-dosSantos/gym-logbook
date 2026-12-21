@@ -737,7 +737,7 @@ struct WorkoutView: View {
             if model.workoutSteps.count > 1, let index = model.workoutIndex {
                 Text("\(index + 1) of \(model.workoutSteps.count)")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.mid)
                     .monospacedDigit()
                     .contentTransition(.numericText())
                     .animation(reduceMotion ? nil : Theme.snappy, value: index)
@@ -1311,7 +1311,8 @@ struct WorkoutView: View {
                 Button("One more set") {
                     if model.needsWeight { cover = .wheel(.weightThenLog) } else { logSet() }
                 }
-                .buttonStyle(.glassCapsule)
+                // No press tap: the saved set already plays the success haptic (one haptic per set).
+                .buttonStyle(GlassCapsuleStyle(haptic: nil))
                 .glassEffectID("secondary", in: glass)
                 // Fades where it stands. The default melts it into the white button above as it goes (Undo
                 // taking the exercise back under its target did that), which left a white blob on Log set.
@@ -1326,7 +1327,9 @@ struct WorkoutView: View {
                 } label: {
                     Text("Log set")
                 }
-                .buttonStyle(PrimaryButtonStyle(height: warming ? Theme.actionHeight : Theme.actionHeight + 20))
+                // No press tap: the saved set already plays the success haptic (one haptic per set).
+                .buttonStyle(PrimaryButtonStyle(height: warming ? Theme.actionHeight : Theme.actionHeight + 20,
+                                                haptic: nil))
                 .glassEffectID("primary", in: glass)
                 .accessibilityAction(named: "Log as warm-up") {
                     enterWarmupMode()

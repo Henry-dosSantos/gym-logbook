@@ -404,7 +404,7 @@ struct FeedbackList: View {
             if library.reports.isEmpty {
                 Text("Nothing saved yet. Shake the phone to write one.")
                     .font(.body.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.mid)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .padding(20)
             } else {
@@ -419,7 +419,7 @@ struct FeedbackList: View {
                                         .font(.headline)
                                     Text(report.note.isEmpty ? "No note" : report.note)
                                         .font(.subheadline)
-                                        .foregroundStyle(.secondary)
+                                        .foregroundStyle(Theme.mid)
                                         .lineLimit(2)
                                 }
                                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -469,7 +469,7 @@ private struct FeedbackDetail: View {
                 }
                 Text(report.context)
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.mid)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .textSelection(.enabled)
                 HStack(spacing: Theme.group) {

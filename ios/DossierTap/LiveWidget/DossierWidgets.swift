@@ -2,7 +2,12 @@ import SwiftUI
 import WidgetKit
 
 // Home Screen and Lock Screen widgets. They read `WidgetSnapshot`, which the app writes to the App Group; nothing
-// here touches the log. Black and white like the app, with the reward green only for a finished workout.
+// here touches the log. Black and white like the app, with the reward green only for a finished workout. They follow
+// the system look (black in Dark, white in Light) and, on a tinted or clear Home Screen, the accented parts take the
+// tint: the day name, the done dots and the week ring.
+
+/// The app's Theme.mid: dates and "Tomorrow:" labels. Never the system gray.
+private let mid = Color.primary.opacity(0.72)
 
 // MARK: - Timeline
 
@@ -182,6 +187,7 @@ private struct Header: View {
                 .font(.system(.title2, design: .rounded, weight: .bold))
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
+                .widgetAccentable()
             if s.phase == .inWorkout, let current = s.current {
                 Text(current)
                     .font(.system(.subheadline, design: .rounded, weight: .semibold))
@@ -249,6 +255,7 @@ private struct WeekDots: View {
                         .fill(day.done ? Color.primary : Color.primary.opacity(0.2))
                         .overlay(Circle().stroke(Color.primary, lineWidth: day.isToday ? 1.5 : 0).padding(-2.5))
                         .frame(width: labels ? 10 : 8, height: labels ? 10 : 8)
+                        .widgetAccentable(day.done)
                 }
             }
         }
@@ -398,7 +405,7 @@ private struct ScheduleWidgetView: View {
                 Text("Today").font(.system(.headline, design: .rounded, weight: .bold))
                 Text(date.formatted(.dateTime.weekday(small ? .abbreviated : .wide)
                     .month(small ? .abbreviated : .wide).day()))
-                    .font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+                    .font(.subheadline.weight(.medium)).foregroundStyle(mid)
                     .lineLimit(1).minimumScaleFactor(0.76)
                 Spacer(minLength: 2)
                 if columns {
@@ -406,7 +413,7 @@ private struct ScheduleWidgetView: View {
                         today.frame(maxWidth: .infinity, alignment: .leading)
                         Divider().frame(height: 48)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Tomorrow:").font(.subheadline).foregroundStyle(.secondary)
+                            Text("Tomorrow:").font(.subheadline).foregroundStyle(mid)
                             Text(tomorrow).font(.system(.title2, design: .rounded, weight: .bold))
                                 .lineLimit(2).minimumScaleFactor(0.6)
                         }
@@ -418,7 +425,7 @@ private struct ScheduleWidgetView: View {
                     if !small { Divider().padding(.bottom, 4) }
                     Text("Tomorrow: \(Text(tomorrow).bold().foregroundStyle(.primary))")
                         .font(small ? .footnote : .subheadline)
-                        .foregroundStyle(.secondary).lineLimit(2).minimumScaleFactor(0.8)
+                        .foregroundStyle(mid).lineLimit(2).minimumScaleFactor(0.8)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
