@@ -14,4 +14,4 @@ jobs:
       - run: bash tools/PlanIconQA/run-ci.sh
         env:
           PLACES: title
-          SYMBOLS: calendar.badge.plus calendar.badge.clock list.bullet.clipboard pencil.and.list.clipboard
+          SYMBOLS: pencil

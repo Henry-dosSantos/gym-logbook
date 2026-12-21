@@ -851,7 +851,7 @@ struct TopPlanButton {
     let symbol: String
 
     static let current: TopPlanButton? = {
-        let picked = TopPlanButton(place: .title, symbol: "calendar.badge.plus")
+        let picked = TopPlanButton(place: .title, symbol: "pencil")
         #if DEBUG
         let args = ProcessInfo.processInfo.arguments
         guard let i = args.firstIndex(of: "-qaPlanIcon"), args.count > i + 2 else { return picked }
