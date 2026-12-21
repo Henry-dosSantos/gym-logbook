@@ -42,6 +42,7 @@ final class LaunchTour: XCTestCase {
         repeat {
             for label in labels {
                 let b = button(label)
+                if b.exists && !clear(b) && b.frame.height > 0 { scrollIntoView(b) }
                 if b.exists && b.isHittable && clear(b) { return b }
                 let t = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH[c] %@", label)).firstMatch
                 if t.exists && t.isHittable && clear(t) { return t }
@@ -58,6 +59,22 @@ final class LaunchTour: XCTestCase {
         let bottom = bar.exists ? bar.frame.minY - 8 : h * 0.86
         let mid = f.midY
         return mid > 40 && mid < bottom && f.minY < h
+    }
+
+    /// Drags the page (from a spot clear of the bars) until `e` sits in the clear part of the screen.
+    private func scrollIntoView(_ e: XCUIElement) {
+        let bar = app.buttons["tab.today"]
+        let bottom = bar.exists ? bar.frame.minY - 8 : app.frame.height * 0.86
+        for _ in 0..<10 where e.exists && !clear(e) {
+            let f = e.frame
+            let up = f.midY >= bottom  // below the clear area: move the content up
+            let distance = min(320, abs(up ? f.midY - (bottom - 80) : 160 - f.midY))
+            let fromY = up ? bottom - 30 : 140
+            let from = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 30, dy: fromY))
+            let to = from.withOffset(CGVector(dx: 0, dy: up ? -distance : distance))
+            from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.15)
+            pause(0.4)
+        }
     }
 
     /// Saves a screenshot; the CI script prints it into the job log.
@@ -235,6 +252,7 @@ final class LaunchTour: XCTestCase {
         }
         let started = open("start workout", ["Start ", "Continue workout", "New workout"], scroll: true)
         guard started else { return }
+        shot("after start")
         // A name card asks first when nothing is planned.
         if let field = app.textFields.firstMatch as XCUIElement?, field.waitForExistence(timeout: 1.5) {
             field.tap(); field.typeText("Push")
@@ -242,7 +260,7 @@ final class LaunchTour: XCTestCase {
         }
         if let choose = find(["Choose exercise"], wait: 2) {
             tapMarked("picker", choose)
-            if let bench = find(["Bench"], wait: 3) { bench.tap(); pause(1.2) } else { closeCard("picker") }
+            if let bench = find(["Bench"], wait: 3) { bench.tap(); pause(1.2); shot("after pick") } else { closeCard("picker") }
         } else if open("picker", ["Add exercise"], scroll: true, required: false) {
             closeCard("picker")
         }

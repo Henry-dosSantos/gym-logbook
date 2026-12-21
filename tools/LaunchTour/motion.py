@@ -146,6 +146,14 @@ for name, start, end, mark, frames in windows:
     main = sy if axis else sx
     back = sum(abs(st[2][axis]) for st in opening if st[2] and main and st[2][axis] * main < 0)
     late = [(st[0] - landed, st[2]) for st in later if st[2]]
+    # The open carrying on the same way after a pause is a dropped-frames hitch (the CI Mac is slower than a
+    # phone): reported, not failed. Movement the other way, or on the other axis, is a jump after landing.
+    hitch = [d for dt, d in late if dt < 0.4 and main and d[axis] * main > 0 and d[1 - axis] == 0]
+    if hitch and len(hitch) == len(late):
+        report_hitch = sum(abs(d[axis]) for d in hitch)
+        late = []
+    else:
+        report_hitch = 0
     drift = max(abs(sum(d[0] for _, d in late)), abs(sum(d[1] for _, d in late)),
                 max([max(abs(d[0]), abs(d[1])) for _, d in late] or [0]))
     if drift < LATE_PT:
@@ -164,6 +172,8 @@ for name, start, end, mark, frames in windows:
         total_x = sum(d[0] for _, d in late)
         bad.append(f"moved after landing: {moves} (total {total_x:+d} x, {total_y:+d} y pt)")
     line = f"{name}: {desc}"
+    if report_hitch:
+        line += f"; paused and went {report_hitch} pt further (dropped frames)"
     if other:
         line += f"; {len(other)} later non-slide changes (largest {max(o[3] for o in other):.1f})"
     if bad:

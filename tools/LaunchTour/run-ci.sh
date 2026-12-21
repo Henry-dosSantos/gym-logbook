@@ -70,10 +70,11 @@ tour() {
   rm -rf "$qa/shots" "$qa/samples"; mkdir -p "$qa/shots" "$qa/samples"
   # While the app starts: screenshots, and what its main thread is doing (a slow launch shows up as the stack it is
   # stuck in). The simulator's apps are ordinary Mac processes, so `sample` can read them.
-  ( for s in 20 45 90 150; do
+  ( for s in 30 50 70 90 120 150; do
       sleep $(( s - ${last:-0} )); last=$s
       xcrun simctl io "$udid" screenshot "$qa/shots/00-launch-${s}s.png" > /dev/null 2>&1
-      pid=$(pgrep -f "Release-iphonesimulator/Dossier.app/Dossier" | head -1)
+      pid=$(pgrep -f "Dossier.app/Dossier" | head -1)
+      echo "QA at ${s}s app pid: ${pid:-none}" >> "$qa/samples/pids.txt"
       [ -n "$pid" ] && sample "$pid" 2 -mayDie -file "$qa/samples/launch-${s}s.txt" > /dev/null 2>&1
     done ) &
   local watcher=$!
@@ -87,11 +88,14 @@ tour() {
   grep -E "QA |error:|: error|Test Case|failed|passed|Executed|XCTAssert|CRASH|MISSING|animations|Timed out|to idle|Launch com|Terminate" \
     "$qa/test.log" | cut -c1-240 | head -n 1500
   # The main thread while launching: its heaviest frames.
-  for f in "$qa"/samples/*.txt; do
+  cat "$qa/samples/pids.txt" 2>/dev/null
+  for f in "$qa"/samples/launch-*.txt; do
     [ -f "$f" ] || continue
     echo "QA SAMPLE $(basename "$f")"
-    awk '/^Call graph:/{on=1} on && /Thread_[0-9]+.*(main-thread|DispatchQueue_1)/{m=1} on && m{print; n++} n>70{exit}' "$f" \
-      | cut -c1-200 | sed 's/^/QA   /'
+    # The main thread's call tree, deepest heavy frames included; then the heaviest frames overall.
+    awk '/^Call graph:/{on=1} on && /Thread_[0-9]+/{m = ($0 ~ /main-thread|com.apple.main-thread|DispatchQueue_1:/)} on && m{print; n++} n>160{exit}' "$f" \
+      | cut -c1-220 | sed 's/^/QA   /'
+    awk '/^Sort by top of stack/{on=1} on{print; n++} n>25{exit}' "$f" | cut -c1-200 | sed 's/^/QA   /'
   done
   # Screenshots, small, as base64 between markers (the job log is the only thing readable from outside).
   for f in "$qa"/shots/*.png; do
