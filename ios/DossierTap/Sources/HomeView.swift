@@ -1785,12 +1785,12 @@ struct WorkoutList: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var frames: [String: CGRect] = [:]
     @State private var lifted: String?
+    /// The card just let go: it stays drawn over the others while it settles into its place.
+    @State private var settling: String?
     @State private var consumedPress = false
     @State private var destination = 0
     @State private var translation: CGFloat = 0
     @State private var holdStart: CGFloat = 0
-    /// The card just let go: it stays drawn over the others while it settles into its place.
-    @State private var settling: String?
 
     var body: some View {
         let steps = model.workoutSteps
@@ -1851,7 +1851,6 @@ struct WorkoutList: View {
                 }
             }
             .coordinateSpace(name: "workoutRows")
-            .animation(reduceMotion ? nil : Theme.snappy, value: keys)
             // Lift and let go glide (let go in place, the card eases back instead of jumping).
             .animation(reduceMotion ? nil : Theme.snappy, value: lifted)
             // Let go, the card stays over the others while it slides into place (landing higher puts it earlier
@@ -1861,6 +1860,7 @@ struct WorkoutList: View {
                 settling = old
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { if settling == old { settling = nil } }
             }
+            .animation(reduceMotion ? nil : Theme.snappy, value: keys)
             .onDisappear { if lifted != nil { lifted = nil; model.endReorder() } }
         }
     }
