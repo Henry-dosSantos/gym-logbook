@@ -42,7 +42,7 @@ print(ok[0] if ok else '')" "$runtime" "$size")
     xcrun simctl terminate "$u" "$bundle" > /dev/null 2>&1
     SIMCTL_CHILD_WATCH_QA="$state" xcrun simctl launch "$u" "$bundle" > /dev/null || { echo "QA launch failed $size $state"; continue; }
     sleep 4
-    xcrun simctl io "$u" screenshot "$qa/shots/$size-$(echo "$state" | tr ',' '-').png" > /dev/null 2>&1
+    xcrun simctl io "$u" screenshot --mask=black "$qa/shots/$size-$(echo "$state" | tr ',' '-').png" > /dev/null 2>&1
   done
   echo "QA shot $type"
   xcrun simctl shutdown "$u"; xcrun simctl delete "$u"

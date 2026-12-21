@@ -101,22 +101,30 @@ private struct RestScreen: View {
             TimelineView(.periodic(from: .now, by: 0.5)) { context in
                 let left = max(0, end.timeIntervalSince(context.date))
                 let fraction = state.restTotal > 0 ? left / state.restTotal : 0
-                ZStack {
-                    Circle().stroke(buttonGray, lineWidth: 7)
-                    Circle()
-                        .trim(from: 0, to: fraction)
-                        .stroke(timerOrange, style: StrokeStyle(lineWidth: 7, lineCap: .round))
-                        .rotationEffect(.degrees(-90))
-                        .animation(.linear(duration: 0.5), value: fraction)
-                    Text(clock(left))
-                        .font(.system(size: 40, weight: .heavy, design: .rounded))
-                        .monospacedDigit()
-                        .foregroundStyle(.white)
-                        .minimumScaleFactor(0.6)
-                        .lineLimit(1)
-                        .padding(.horizontal, 10)
+                GeometryReader { room in
+                    // The ring is as big as the space allows and the time is sized from it, so the digits always sit
+                    // inside the ring (at a fixed 40 pt they ran over its stroke on every watch).
+                    let width: CGFloat = 7
+                    let diameter = max(40, min(room.size.width, room.size.height) - width)
+                    ZStack {
+                        Circle().stroke(buttonGray, lineWidth: width)
+                        Circle()
+                            .trim(from: 0, to: fraction)
+                            .stroke(timerOrange, style: StrokeStyle(lineWidth: width, lineCap: .round))
+                            .rotationEffect(.degrees(-90))
+                            .animation(.linear(duration: 0.5), value: fraction)
+                        Text(clock(left))
+                            .font(.system(size: diameter * 0.32, weight: .heavy, design: .rounded))
+                            .monospacedDigit()
+                            .foregroundStyle(.white)
+                            .minimumScaleFactor(0.5)
+                            .lineLimit(1)
+                            // The chord of the ring at the digits' height, less the stroke and a little air.
+                            .frame(width: diameter * 0.74)
+                    }
+                    .frame(width: diameter, height: diameter)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .accessibilityElement()
                 .accessibilityLabel("Rest, \(Int(left.rounded(.up))) seconds left")
             }
@@ -148,14 +156,18 @@ private struct BothScreen: View {
 
     var body: some View {
         GeometryReader { geo in
-            // Two rows of round buttons and Log set share the whole height (the title sits beside the clock). On a 46 mm watch the
-            // buttons come out about 52 pt; on 41 mm about 46, still above Apple's 44.
-            let logHeight = max(44, min(54, geo.size.height * 0.24))
-            let spacing: CGFloat = 8
-            let nameHeight: CGFloat = 24
-            let row = min(56, max(40, (geo.size.height - nameHeight - logHeight - spacing * 3) / 2))
+            // Two rows of round buttons and Log set share the whole height (the title sits beside the clock). On a
+            // 46 mm watch the buttons come out about 54 pt, on 41 mm about 46. The 40 mm watch has no room for
+            // Apple's 44 everywhere: its rows share what there is (about 41 each), so Log set never runs off the
+            // bottom of the screen.
+            let small = geo.size.height < 172
+            let spacing: CGFloat = small ? 6 : 8
+            let nameHeight: CGFloat = small ? 20 : 24
+            let rest = geo.size.height - nameHeight - spacing * 3
+            let logHeight = max(min(44, (rest / 3).rounded(.down)), min(54, geo.size.height * 0.24))
+            let row = max(30, min(56, (rest - logHeight) / 2))
             VStack(spacing: spacing) {
-                ExerciseName(name: state.exercise)
+                ExerciseName(name: state.exercise, largest: small ? 17 : 20)
                     .frame(height: nameHeight)
                 stepperRow(value: state.weight, unit: state.unit.isEmpty ? nil : state.unit, size: row,
                            what: "weight", down: .weightDown, up: .weightUp)
@@ -185,7 +197,8 @@ private struct BothScreen: View {
                 .accessibilityLabel(what == "weight" ? "Less weight" : "Fewer reps")
             VStack(spacing: 0) {
                 Text(value)
-                    .font(.system(size: size * 0.62, weight: .heavy, design: .rounded))
+                    // With a unit under it, the number leaves that line its height: the row never grows past `size`.
+                    .font(.system(size: unit == nil ? size * 0.62 : min(size * 0.62, size - 17), weight: .heavy, design: .rounded))
                     .monospacedDigit()
                     .lineLimit(1)
                     .minimumScaleFactor(0.5)
@@ -204,6 +217,7 @@ private struct BothScreen: View {
             RoundButton(symbol: "plus", size: size) { send(up) }
                 .accessibilityLabel(what == "weight" ? "More weight" : "More reps")
         }
+        .frame(height: size)
     }
 }
 
@@ -220,16 +234,20 @@ private struct OneScreen: View {
 
     var body: some View {
         GeometryReader { geo in
-            // Big and roomy (Henry, build 23): three rows, every control at least Apple's 44 pt, 8 pt between them.
+            // Big and roomy (Henry, build 23): three rows, every control at least Apple's 44 pt, 7 pt between them.
             // The weight and reps switch is also the read-out (the separate big number repeated it), so it gets
-            // the height that is left and its numbers grow with it.
-            let nameHeight: CGFloat = 24
-            let spacing: CGFloat = 7
-            let logHeight = max(44, min(52, geo.size.height * 0.23))
-            let buttons = max(44, min(54, geo.size.height * 0.24))
-            let switchHeight = max(44, geo.size.height - nameHeight - logHeight - buttons - spacing * 3)
+            // the height that is left and its numbers grow with it. The 40 mm watch has no room for three rows of
+            // 44: there they share what there is (about 42 each), so Log set never runs off the bottom.
+            let small = geo.size.height < 172
+            let nameHeight: CGFloat = small ? 20 : 24
+            let spacing: CGFloat = small ? 5 : 7
+            let rows = geo.size.height - nameHeight - spacing * 3
+            let least = min(44, (rows / 3).rounded(.down))
+            let logHeight = max(least, min(52, geo.size.height * 0.23))
+            let buttons = max(least, min(54, geo.size.height * 0.24))
+            let switchHeight = max(least, rows - logHeight - buttons)
             VStack(spacing: spacing) {
-                ExerciseName(name: state.exercise)
+                ExerciseName(name: state.exercise, largest: small ? 17 : 20)
                     .frame(height: nameHeight)
                 HStack(spacing: 0) {
                     choice(state.weight, unit: state.unit.isEmpty ? nil : state.unit, on: !editingReps,
@@ -274,7 +292,8 @@ private struct OneScreen: View {
             WKInterfaceDevice.current().play(.click)
             withAnimation(watchMotion(.snappy(duration: 0.2))) { action() }
         } label: {
-            VStack(spacing: 0) {
+            // On a short switch (40 mm) the number and its unit close up, so both stay inside the pill.
+            VStack(spacing: size < 50 ? -3 : 0) {
                 Text(value)
                     .font(.system(size: min(46, size * 0.5), weight: .heavy, design: .rounded))
                     .monospacedDigit()
@@ -309,10 +328,12 @@ private struct OneScreen: View {
 /// no-dots rule).
 private struct ExerciseName: View {
     let name: String
+    /// The size a short name gets; 17 on the smallest watch, where the row is lower.
+    var largest: CGFloat = 20
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
-            ForEach([20.0, 18, 16, 14, 12, 11, 10], id: \.self) { size in
+            ForEach(([20, 18, 17, 16, 14, 12, 11, 10] as [CGFloat]).filter { $0 <= largest }, id: \.self) { size in
                 Text(name)
                     .font(.system(size: size, weight: .bold, design: .rounded))
                     .lineLimit(1)

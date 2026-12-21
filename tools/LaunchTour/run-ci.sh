@@ -94,7 +94,7 @@ tour() {
       python3 -c "print(f'{($b + $a) / 2:.3f}')" >> "$qa/ticks"
     done ) &
   local ticker=$!
-  ( for s in 30 50 70 90 120 150; do
+  ( for s in 30 50 70 90 120 150 180 210 240 270 300 330; do
       sleep $(( s - ${last:-0} )); last=$s
       xcrun simctl io "$udid" screenshot "$qa/shots/00-launch-${s}s.png" > /dev/null 2>&1
       pid=$(pgrep -f "Dossier.app/Dossier" | head -1)

@@ -10,6 +10,18 @@ struct BarLoader: View {
     /// The weight typed, in `weightUnit`. Nil (nothing typed, bodyweight, Max) shows the empty bar.
     let weight: Double?
     let weightUnit: String
+    /// How much height it may take. The cards it sits in stand on the keypad, and on a short screen (an iPhone Duo
+    /// closed) the full drawing pushed the rest of the card down behind the keypad.
+    var fit = Fit.full
+
+    enum Fit {
+        /// Title and switch, the drawing, then the sum and the conversion.
+        case full
+        /// The same with shorter plates.
+        case short
+        /// One row: slim plates with their numbers, the switch beside them. No sum or conversion lines.
+        case row
+    }
 
     @EnvironmentObject private var model: AppModel
     /// The plates' unit; nil until it starts on the weight's own unit.
@@ -28,6 +40,17 @@ struct BarLoader: View {
     private var load: PlateLoad { Plates.load(target ?? Plates.bar(plateUnit), unit: plateUnit) }
 
     var body: some View {
+        Group {
+            if fit == .row { row } else { stack }
+        }
+        .foregroundStyle(Theme.text)
+        .onAppear { place(animated: false) }
+        .onChange(of: load.plates) { place(animated: true) }
+        .onChange(of: plateUnit) { place(animated: true) }
+        .onDisappear { loading?.cancel() }
+    }
+
+    private var stack: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text("Each side")
@@ -36,7 +59,7 @@ struct BarLoader: View {
                 UnitSwitch(unit: Binding(get: { plateUnit }, set: { unit = $0 }))
             }
             ScrollView(.horizontal, showsIndicators: false) {
-                BarDrawing(plates: shown, colored: model.prefs.weekColors)
+                BarDrawing(plates: shown, colored: model.prefs.weekColors, height: fit == .short ? 0.55 : 1)
                     .padding(.vertical, 2)
             }
             .scrollBounceBehavior(.basedOnSize)
@@ -53,11 +76,35 @@ struct BarLoader: View {
             .fontDesign(.rounded)
             .accessibilityElement(children: .combine)
         }
-        .foregroundStyle(Theme.text)
-        .onAppear { place(animated: false) }
-        .onChange(of: load.plates) { place(animated: true) }
-        .onChange(of: plateUnit) { place(animated: true) }
-        .onDisappear { loading?.cancel() }
+    }
+
+    /// The plates' numbers under them say the sum; only a load that comes up light gets a word, under the switch.
+    private var row: some View {
+        HStack(spacing: 10) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                BarDrawing(plates: shown, colored: model.prefs.weekColors, height: 0.36, thickness: 0.6, gap: 5)
+                    .padding(.vertical, 2)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .accessibilityElement()
+            .accessibilityLabel("Each side: \(sum). \(status)")
+            VStack(alignment: .trailing, spacing: 2) {
+                UnitSwitch(unit: Binding(get: { plateUnit }, set: { unit = $0 }))
+                if let light {
+                    Text(light)
+                        .font(.caption2.weight(.semibold))
+                        .fontDesign(.rounded)
+                        .foregroundStyle(Theme.mid)
+                        .fixedSize()
+                }
+            }
+        }
+    }
+
+    /// "2 lb light" when the plates can't make the typed weight, "Under the bar" below the empty bar.
+    private var light: String? {
+        if load.underBar { return "Under the bar" }
+        return load.short > 0 ? "\(Self.short(load.short)) \(plateUnit) light" : nil
     }
 
     /// "45 + 45 + 10", or "Empty bar".
@@ -126,10 +173,14 @@ private struct ShownPlate: Identifiable, Equatable {
 private struct BarDrawing: View {
     let plates: [ShownPlate]
     let colored: Bool
+    /// Shares of the full-size drawing, for the smaller fits.
+    var height: CGFloat = 1
+    var thickness: CGFloat = 1
+    var gap: CGFloat = 2
 
-    /// The tallest plate's height; the others are a share of it.
-    @ScaledMetric(relativeTo: .body) private var tallest: CGFloat = 116
-    private let gap: CGFloat = 2
+    /// The tallest plate's height at full size; the others are a share of it.
+    @ScaledMetric(relativeTo: .body) private var fullHeight: CGFloat = 116
+    private var tallest: CGFloat { fullHeight * height }
 
     var body: some View {
         HStack(alignment: .top, spacing: gap) {
@@ -137,7 +188,7 @@ private struct BarDrawing: View {
             Color.clear.frame(width: 10, height: tallest)
             RoundedRectangle(cornerRadius: 3, style: .continuous)
                 .fill(Color(light: 0x8E8E93, dark: 0x8E8E93))
-                .frame(width: 10, height: 30)
+                .frame(width: 10, height: min(30, tallest * 0.6))
                 .frame(height: tallest)
             ForEach(plates) { plate in
                 column(plate.spec)
@@ -150,23 +201,27 @@ private struct BarDrawing: View {
         .background(alignment: .topLeading) {
             Capsule()
                 .fill(Color(light: 0x8E8E93, dark: 0x636366))
-                .frame(height: 10)
-                .padding(.top, tallest / 2 - 5)
+                .frame(height: bar)
+                .padding(.top, (tallest - bar) / 2)
         }
     }
+
+    /// The bar itself, thinner in the small drawings.
+    private var bar: CGFloat { height < 0.5 ? 6 : 10 }
 
     private func column(_ spec: PlateSpec) -> some View {
         let look = PlateLook(spec)
         let height = tallest * look.height
+        let width = look.thickness * thickness
         let fill = colored ? look.color : look.plain
-        return VStack(spacing: 6) {
-            RoundedRectangle(cornerRadius: min(look.thickness, height) * 0.24, style: .continuous)
+        return VStack(spacing: self.height < 0.5 ? 4 : 6) {
+            RoundedRectangle(cornerRadius: min(width, height) * 0.24, style: .continuous)
                 .fill(fill)
                 .overlay {
-                    RoundedRectangle(cornerRadius: min(look.thickness, height) * 0.24, style: .continuous)
+                    RoundedRectangle(cornerRadius: min(width, height) * 0.24, style: .continuous)
                         .strokeBorder(Theme.text.opacity(0.16), lineWidth: 1)
                 }
-                .frame(width: look.thickness, height: height)
+                .frame(width: width, height: height)
                 .frame(height: tallest)
             Text(jsNumber(spec.size))
                 .font(.system(size: 15, weight: .bold, design: .rounded))
@@ -174,7 +229,7 @@ private struct BarDrawing: View {
                 .foregroundStyle(Theme.text)
                 .fixedSize()
         }
-        .frame(minWidth: look.thickness)
+        .frame(minWidth: width)
     }
 }
 

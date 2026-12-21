@@ -107,7 +107,7 @@ private extension WatchState {
                 s.targetSets = 12
             case "noweight":
                 s.weight = "\u{2013}"
-                s.unit = ""
+                s.unit = "lb"
                 s.needsWeight = true
             case "failure": s.failure = true
             case "max":

@@ -16,8 +16,15 @@ xcodegen generate
 bundle=com.henrydossantos.dossier.tap
 runtime=$(xcrun simctl list runtimes | grep -oE 'com.apple.CoreSimulator.SimRuntime.iOS-[0-9]+(-[0-9]+)*' | tail -1)
 today=$(date +%-m/%-d/%y)
+last=$(date -v-7d +%-m/%-d/%y)
 
-medium="$today
+medium="$last
+Push
+Bench-215-5/215-5/205-6/
+Incline DB-75s-8/75s-8/
+Overhead Press-125-6/125-6/
+
+$today
 Push
 Bench (warm-up)-135-8/185-5/
 Bench-225-5/225-5/215-6/205-8/
@@ -76,11 +83,13 @@ small=$(xcrun simctl list devicetypes | grep -E '^iPhone (13 mini|SE \(3rd gener
 echo "big $big small $small"
 u=$(dev "$big" | tail -1)
 if [ -z "${SMALL_ONLY:-}" ]; then
+  shoot "$u" big-medium-dark "$medium" dark
+  shoot "$u" big-medium-light "$medium" light
   shoot "$u" big-long-dark "$long" dark
   shoot "$u" big-long-light "$long" light
 fi
 xcrun simctl shutdown "$u" || true
-if [ -n "$small" ]; then
+if [ -n "$small" ] && [ -z "${BIG_ONLY:-}" ]; then
   u=$(dev "$small" | tail -1)
   shoot "$u" small-long-dark "$long" dark
   [ -n "${SMALL_ONLY:-}" ] || shoot "$u" small-medium-dark "$medium" dark

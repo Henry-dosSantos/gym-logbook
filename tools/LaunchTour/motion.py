@@ -383,6 +383,10 @@ for name, start, end, mark, frames, _ in windows:
         line += f"; {len(other)} later non-slide changes (largest {max(o[3] for o in other):.1f})"
     if bad:
         failures.append(f"{name}: " + "; ".join(bad))
+        # Every moving frame of the window, to read what happened from the job log.
+        for st in steps:
+            if st[1]:
+                print(f"QA TRACE {name} {int((st[0] - mark) * 1000):+6d} ms  change {st[3]:5.1f}  slide {st[2]}")
         line = "FAIL " + line + " | " + "; ".join(bad)
         # A strip of what moved, printed into the log as a PNG (the job log is what can be read from outside).
         film = [img for t, img in frames if opening[0][0] - 0.05 <= t <= landed + 0.8]

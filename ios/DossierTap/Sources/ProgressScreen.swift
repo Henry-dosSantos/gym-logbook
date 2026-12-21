@@ -1147,8 +1147,10 @@ private struct FilterChips: View {
 /// "↑ 18 lb since Sep", "↓ 5 lb since Sep", "Holding steady", or nil without a change.
 private func changeText(_ change: Double?, _ tail: String, units: String) -> String? {
     guard let change else { return nil }
-    if abs(change) < 1 { return "Holding steady" }
-    return "\(change > 0 ? "↑" : "↓") \(jsNumber(abs(change).rounded())) \(units) \(tail)"
+    // Up to two decimals, like every weight shown (10 lb is 4.54 kg, not 5).
+    let shown = (abs(change) * 100).rounded() / 100
+    if shown == 0 { return "Holding steady" }
+    return "\(change > 0 ? "↑" : "↓") \(jsNumber(shown)) \(units) \(tail)"
 }
 
 struct Sparkline: View {
@@ -1261,9 +1263,14 @@ struct ExerciseDetail: View {
 
     private var screen: ScreenSize { ScreenSize(horizontal: hSize, vertical: vSize) }
 
-    /// 250 pt on compact width; wide: 40% of the available height, at least 250.
+    /// Compact width: 250 pt, less on a short page (the iPhone Duo closed, an iPhone SE) so the period slider and
+    /// Set a goal are all on screen when the page opens instead of cut off at the bottom, never under 180. About
+    /// 340 pt of the page is everything but the plot: the switch row, the readout, the axis, the slider, the goal
+    /// button and the gaps between them. Wide: 40% of the available height, at least 250.
     private func chartHeight(_ available: CGFloat) -> CGFloat {
-        screen.wide ? max(250, available * 0.4) : 250
+        if screen.wide { return max(250, available * 0.4) }
+        guard available > 0 else { return 250 }
+        return min(250, max(180, (available - 340).rounded()))
     }
 
     private var now: Date { model.now }

@@ -26,6 +26,22 @@ extension View {
         frame(maxWidth: 680).frame(maxWidth: .infinity)
     }
 
+    /// A scrolling page that ends at a button pinned under it: what scrolls out at the bottom dissolves over the last
+    /// `height` points instead of being cut by a hard line just above the button. Leave that much clear space at the
+    /// end of the page's content, so nothing is faded while it rests.
+    func fadesOutAtBottom(_ height: CGFloat) -> some View {
+        mask {
+            VStack(spacing: 0) {
+                Rectangle()
+                LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
+                    .frame(height: height)
+            }
+            // Open above and to the sides, so nothing else is clipped (a popped-out list, a shadow).
+            .padding(.horizontal, -400)
+            .padding(.top, -2000)
+        }
+    }
+
     /// Makes this the content of a ScrollView exactly as tall as the space (or `minHeight` if that is more), so
     /// flexible children (`maxHeight: .infinity`, a Spacer) fill a tall screen and the whole thing scrolls on a
     /// short one.

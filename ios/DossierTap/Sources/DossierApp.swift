@@ -56,6 +56,7 @@ struct RootView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(AppRoute.self) private var route
     @State private var showIntro = true
+    @Environment(\.colorScheme) private var colorScheme
     @State private var showSummary = false
     @State private var celebrateSummary = true
     @State private var shakeDraft: ShakeDraft?
@@ -72,8 +73,16 @@ struct RootView: View {
                     // Up to the top of the screen, like a UIKit root, so UIKit hands the status bar's inset to the
                     // pages itself. Laid out below the status bar instead, every pushed screen jumped when its slide
                     // landed: one frame drawn 62 pt too high, then settled 10 pt lower than it slid in (build 23,
-                    // measured frame by frame). Top only: the tab bar keeps its place at the bottom.
-                    .ignoresSafeArea(.container, edges: .top)
+                    // measured frame by frame). The sides too: on an iPhone Duo the system keeps a strip clear
+                    // beside the clock and camera and stands the tab bar on end in it, as in Apple's own apps, but
+                    // only for a tab controller that reaches into the strip. UIKit still insets every page by it.
+                    // Not the bottom: on every other iPhone the tab bar keeps its place there.
+                    .ignoresSafeArea(.container, edges: [.top, .horizontal])
+            }
+
+            // Finish switches tabs immediately. Cover Today while the summary comes up.
+            if showSummary && celebrateSummary {
+                Theme.background.ignoresSafeArea()
             }
 
             if showIntro {
@@ -103,7 +112,7 @@ struct RootView: View {
         ), tall: true) {
             BeginnerTipsView(doneTitle: "Start lifting", onDone: { model.finishBeginnerIntro() })
         }
-        .cardCover(isPresented: $showSummary, tall: true, backdropOpacity: 1) {
+        .cardCover(isPresented: $showSummary, tall: true, backdropOpacity: colorScheme == .dark ? 1 : 0.12) {
             SummarySheet(celebrate: celebrateSummary)
                 .environmentObject(model)
         }
@@ -526,6 +535,10 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
     /// Regular width and height (an iPad, a foldable's open screen): the tabs go in a rail at the side, so the pages
     /// get the whole height. A turned iPhone keeps the bar at the bottom (Henry: the rail covered the pages); the
     /// bar rides the rotation to the new bottom edge.
+    ///
+    /// The iPhone Duo closed is compact, so it keeps UIKit's own bar, which UIKit stands on end in the 84 pt strip
+    /// beside the clock and camera there (this controller reaches into that strip, see `RootView`): the same bar,
+    /// icons only, and the pages get the whole height with nothing under a bottom bar.
     private var usesRail: Bool {
         traitCollection.horizontalSizeClass == .regular && traitCollection.verticalSizeClass == .regular
     }
