@@ -405,9 +405,9 @@ struct ConfirmCard: View {
             Button(confirmTitle, action: confirm)
                 .buttonStyle(.primary)
                 .padding(.top, 4)
+            // A whole button, so the full width under the confirm button takes the tap (not only the word).
             Button(cancelTitle, action: cancel)
-                .font(.body.weight(.semibold))
-                .frame(maxWidth: .infinity, minHeight: Theme.tap)
+                .buttonStyle(GlassSquircleStyle())
         }
         .padding(20)
         .padding(.top, 4)

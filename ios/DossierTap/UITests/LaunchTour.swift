@@ -293,11 +293,11 @@ final class LaunchTour: XCTestCase {
         tab("progress")
         if open("exercise chart", ["Bench", "Squats", "RDLs"], scroll: true) {
             if open("goal card", ["Set a goal", "Edit the goal"], scroll: true, required: false) { closeCard("goal card") }
-            // A session card under the chart jumps to that workout in History.
+            // A session card under the chart slides to History on that day with the workout showing.
             if open("session to history", ["progress.session"], scroll: true) {
                 let history = app.buttons["tab.history"]
-                if !(history.exists && history.isSelected) {
-                    XCTFail("BROKEN: a Progress session card did not open History")
+                if !(history.exists && history.isSelected) || findScrolling(["Edit workout"]) == nil {
+                    XCTFail("BROKEN: a Progress session card did not open its workout in History")
                     dump("session to history")
                 }
                 recover("session to history")

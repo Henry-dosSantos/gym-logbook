@@ -2122,7 +2122,9 @@ final class AppModel: ObservableObject {
             }
         }
         text = new
+        let before = doc
         doc = parseDoc(new)  // the one parse of a tap
+        refreshPlans(from: before)
         refreshAll()
         if today.started {
             if reordering { pendingCompletion = true }

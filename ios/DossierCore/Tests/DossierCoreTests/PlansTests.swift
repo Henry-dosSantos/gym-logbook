@@ -219,3 +219,52 @@ final class RecentProgressTests: XCTestCase {
         XCTAssertEqual(recentProgress(progressList(doc, s, now), doc, s, now).count, 2)
     }
 }
+
+final class RefreshedPlanTests: XCTestCase {
+    private let now = local(2026, 12, 14, 9)
+    private let before = """
+    12/12/26
+    Push
+    Bench-225-5/225-5/
+    Dips-12/10/
+    """
+    private let after = """
+    12/12/26
+    Push
+    Bench-275-5/275-5/
+    Dips-12/10/
+    """
+    private let day = DayDate(year: 2026, month: 12, day: 16)
+
+    func testUntouchedSetsFollowTheEditedDay() throws {
+        let plan = suggestedWorkout(parseDoc(before), s, dayName: "Push", on: day, now)
+        let fresh = suggestedWorkout(parseDoc(after), s, dayName: "Push", on: day, now)
+        XCTAssertNotEqual(plan.exercises[0].sets, fresh.exercises[0].sets)
+        let out = try XCTUnwrap(refreshedPlan(plan, before: parseDoc(before), after: parseDoc(after), s, now))
+        XCTAssertEqual(out.exercises[0].sets, fresh.exercises[0].sets)
+        XCTAssertEqual(out.exercises[1].sets, plan.exercises[1].sets)
+    }
+
+    func testTypedSetsStay() throws {
+        var plan = suggestedWorkout(parseDoc(before), s, dayName: "Push", on: day, now)
+        let fresh = suggestedWorkout(parseDoc(after), s, dayName: "Push", on: day, now)
+        let typed = SetInput(weight: .number(240), reps: 3)
+        plan.exercises[0].sets[1] = typed
+        let out = try XCTUnwrap(refreshedPlan(plan, before: parseDoc(before), after: parseDoc(after), s, now))
+        XCTAssertEqual(out.exercises[0].sets[0], fresh.exercises[0].sets[0])
+        XCTAssertEqual(out.exercises[0].sets[1], typed)
+    }
+
+    func testNoChangeIsNil() {
+        let plan = suggestedWorkout(parseDoc(before), s, dayName: "Push", on: day, now)
+        XCTAssertNil(refreshedPlan(plan, before: parseDoc(before), after: parseDoc(before), s, now))
+        let edited = """
+        12/12/26
+        Push
+        Bench-225-5/225-5/
+        Dips-12/10/
+        Curl-30-10/
+        """
+        XCTAssertNil(refreshedPlan(plan, before: parseDoc(before), after: parseDoc(edited), s, now))
+    }
+}
