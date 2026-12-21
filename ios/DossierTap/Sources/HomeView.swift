@@ -737,10 +737,12 @@ struct HomeView: View {
                                 .lineLimit(2)
                                 .multilineTextAlignment(.leading)
                             if let last = latest[model.key(exercise.name)] {
+                                // Wraps beside wide targets in a narrow column; never cut with "…".
                                 Text("Last best \(last)").font(.callout.weight(.medium).monospacedDigit())
                                     .foregroundStyle(Theme.mid)
-                                    .lineLimit(1)
-                                    .minimumScaleFactor(0.75)
+                                    .lineLimit(3)
+                                    .multilineTextAlignment(.leading)
+                                    .fixedSize(horizontal: false, vertical: true)
                             }
                         }
                         Spacer(minLength: 8)
@@ -1025,11 +1027,14 @@ struct HomeView: View {
         @ViewBuilder main: () -> Main, @ViewBuilder actions: () -> Actions
     ) -> some View {
         let three = size.width >= 1100
+        let dense = padDense(size)
         let trend = trendItems(names)
         let goal = shownGoal(names)
         let last = day.flatMap { lastSessionTotals(model.doc, dayKey: $0.key, model.now) }
         let strip = weekStrip(week, tight: false, today: today, big: true)
-        let head = head(), tiles = tiles(), main = main(), actions = actions()
+        // At its own height, whatever is beside it: next to a card that fills its column, a stack offers the first
+        // card only half the room, and its rows (which may shrink to their minimum height) ran into each other.
+        let head = head(), tiles = tiles(), main = main().fixedSize(horizontal: false, vertical: true), actions = actions()
         return ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 if three {
@@ -1069,7 +1074,7 @@ struct HomeView: View {
                     }
                     .zIndex(1)
                     strip
-                    tiles
+                    if !dense { tiles }
                     HStack(alignment: .top, spacing: 16) {
                         VStack(spacing: 16) {
                             main
@@ -1077,6 +1082,7 @@ struct HomeView: View {
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                         VStack(spacing: 16) {
+                            if dense { tiles }
                             if !trend.isEmpty { trendCard(trend, fill: false) }
                             if let goal { goalCard(goal, fill: false) }
                             monthCard(fill: true)
@@ -1094,8 +1100,19 @@ struct HomeView: View {
         .scrollIndicators(.hidden)
         .returnToTop(on: .today)
         .onScrollPhaseChange { _, phase in if phase.isScrolling { closeControls() } }
+        // A page longer than the screen dissolves into the background at the bottom edge instead of being cut by a
+        // hard line. Drawn over the page (not a mask), so the glass buttons on it are left as they are.
+        .overlay(alignment: .bottom) {
+            LinearGradient(colors: [Theme.background.opacity(0), Theme.background], startPoint: .top, endPoint: .bottom)
+                .frame(height: 16)
+                .allowsHitTesting(false)
+        }
         .padding(.horizontal, screen.margin)
     }
+
+    /// A dashboard on a regular screen that is short (a foldable open on its side, 951 x 669 pt): the stat tiles go
+    /// two by two at the top of the right column instead of across the page, so the plan starts on the first screen.
+    private func padDense(_ size: CGSize) -> Bool { size.width < 1100 && size.height < 700 }
 
     /// The workout underway or just finished, as a day type (for its last session before today).
     private var todayChoice: DayChoice? {
@@ -1116,7 +1133,7 @@ struct HomeView: View {
             Text(line).font(.title3.weight(.semibold)).foregroundStyle(Theme.mid).padding(.top, 2)
             trainingNote
         } tiles: {
-            statTiles(week)
+            statTiles(week, pairs: padDense(size))
         } main: {
             planCard(plan, upcoming: resting, tight: false, big: true)
         } actions: {
@@ -1152,7 +1169,7 @@ struct HomeView: View {
                 Text("Last night · \(date)").font(.title3.weight(.semibold))
             }
         } tiles: {
-            statTiles(week)
+            statTiles(week, pairs: padDense(size))
         } main: {
             finishedCard(byRow: byRow, shown: total, total: total, roomy: !byRow)
         } actions: {
@@ -1162,7 +1179,7 @@ struct HomeView: View {
     }
 
     /// This week, last week, the streak and the month, as four tiles. Counts only.
-    private func statTiles(_ week: [WeekDay]) -> some View {
+    private func statTiles(_ week: [WeekDay], pairs: Bool = false) -> some View {
         let stats = model.homeStats
         let aimed = week.filter {
             switch $0.state {
@@ -1170,15 +1187,21 @@ struct HomeView: View {
             case .rest, .none: return false
             }
         }.count
-        return HStack(spacing: 12) {
-            scoreTile("This week", value: "\(stats.weekWorkouts)", unit: aimed > stats.weekWorkouts ? " of \(aimed)" : nil,
-                      detail: stats.weekWorkouts == 1 && aimed <= 1 ? "workout" : "workouts", dimUnit: true, big: true)
-            scoreTile("Last week", value: "\(stats.lastWeekWorkouts)", unit: nil,
-                      detail: "\(stats.lastWeekWorkouts == 1 ? "workout" : "workouts") · \(Format.setCount(stats.lastWeekSets))", big: true)
-            scoreTile("Streak", value: "\(stats.weekStreak)", unit: stats.weekStreak == 1 ? " week" : " weeks",
-                      detail: "in a row", dimUnit: true, big: true)
-            scoreTile("This month", value: "\(stats.monthWorkouts)", unit: nil,
-                      detail: "\(stats.monthWorkouts == 1 ? "workout" : "workouts") · \(Format.setCount(stats.monthSets))", big: true)
+        let thisWeek = scoreTile("This week", value: "\(stats.weekWorkouts)", unit: aimed > stats.weekWorkouts ? " of \(aimed)" : nil,
+                                 detail: stats.weekWorkouts == 1 && aimed <= 1 ? "workout" : "workouts", dimUnit: true, big: true)
+        let lastWeek = scoreTile("Last week", value: "\(stats.lastWeekWorkouts)", unit: nil,
+                                 detail: "\(stats.lastWeekWorkouts == 1 ? "workout" : "workouts") · \(Format.setCount(stats.lastWeekSets))", big: true)
+        let streak = scoreTile("Streak", value: "\(stats.weekStreak)", unit: stats.weekStreak == 1 ? " week" : " weeks",
+                               detail: "in a row", dimUnit: true, big: true)
+        let month = scoreTile("This month", value: "\(stats.monthWorkouts)", unit: nil,
+                              detail: "\(stats.monthWorkouts == 1 ? "workout" : "workouts") · \(Format.setCount(stats.monthSets))", big: true)
+        return VStack(spacing: 12) {
+            if pairs {
+                HStack(spacing: 12) { thisWeek; lastWeek }
+                HStack(spacing: 12) { streak; month }
+            } else {
+                HStack(spacing: 12) { thisWeek; lastWeek; streak; month }
+            }
         }
     }
 
@@ -1198,6 +1221,7 @@ struct HomeView: View {
         }
         .padding(.horizontal, 20).padding(.top, 18).padding(.bottom, 14)
         .frame(maxWidth: .infinity, maxHeight: fill ? .infinity : nil, alignment: .topLeading)
+        .fixedSize(horizontal: false, vertical: !fill)
         .background(Theme.tile, in: Theme.squircle)
         .contentShape(Theme.squircle)
     }
@@ -1420,22 +1444,32 @@ struct HomeView: View {
                            big: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(label).font(big ? .headline : .subheadline.weight(.medium)).foregroundStyle(Theme.mid)
-            HStack(alignment: .firstTextBaseline, spacing: 0) {
-                Text(value)
-                    .font(.system(size: big ? 52 : 44, weight: .bold, design: .rounded))
-                    .contentTransition(.numericText())
-                    .animation(Theme.snappy, value: value)
-                if let unit {
-                    Text(unit)
-                        .font(.system(.title2, design: .rounded).weight(.semibold))
-                        .foregroundStyle(dimUnit ? Theme.mid : Theme.text)
+            // Each line keeps its full height, on its baseline, when its text is drawn smaller to fit ("232 weeks" in
+            // a narrow tile): tiles in a row stay the same height with their lines level.
+            let number = Font.system(size: big ? 52 : 44, weight: .bold, design: .rounded)
+            let small = big ? Font.callout.weight(.medium) : Font.footnote.weight(.medium)
+            ZStack(alignment: .leadingFirstTextBaseline) {
+                Text("0").font(number).hidden()
+                HStack(alignment: .firstTextBaseline, spacing: 0) {
+                    Text(value)
+                        .font(number)
+                        .contentTransition(.numericText())
+                        .animation(Theme.snappy, value: value)
+                    if let unit {
+                        Text(unit)
+                            .font(.system(.title2, design: .rounded).weight(.semibold))
+                            .foregroundStyle(dimUnit ? Theme.mid : Theme.text)
+                    }
                 }
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
             }
-            .monospacedDigit()
-            .lineLimit(1)
-            .minimumScaleFactor(0.6)
-            Text(detail).font(big ? .callout.weight(.medium) : .footnote.weight(.medium)).foregroundStyle(Theme.mid)
-                .lineLimit(1).minimumScaleFactor(0.7)
+            ZStack(alignment: .leadingFirstTextBaseline) {
+                Text("0").font(small).hidden()
+                Text(detail).font(small).foregroundStyle(Theme.mid)
+                    .lineLimit(1).minimumScaleFactor(0.7)
+            }
         }
         .padding(.horizontal, 18).padding(.vertical, 15)
         .frame(maxWidth: .infinity, alignment: .leading)

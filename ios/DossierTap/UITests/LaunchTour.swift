@@ -677,7 +677,11 @@ final class LaunchTour: XCTestCase {
             return
         }
         if let undo = find(["Undo superset made"], wait: 2) {
-            tapMarked("superset undo join", undo)
+            // Straight away: the Undo bar does not wait for the coordinate lookup tapMarked does.
+            mark("superset undo join")
+            if undo.exists { undo.tap() }
+            opened += 1
+            pause(settle)
             if members.count != before { XCTFail("SUPERSET: Undo did not split the join (\(members.count) vs \(before))") }
         } else {
             XCTFail("SUPERSET: no Undo after joining")
@@ -720,7 +724,11 @@ final class LaunchTour: XCTestCase {
             dump("superset out")
         }
         if let undo = find(["Undo superset split"], wait: 2) {
-            tapMarked("superset undo split", undo)
+            // Straight away: the Undo bar does not wait for the coordinate lookup tapMarked does.
+            mark("superset undo split")
+            if undo.exists { undo.tap() }
+            opened += 1
+            pause(settle)
             if members.count != beforeOut { XCTFail("SUPERSET: Undo did not put the split back (\(members.count) vs \(beforeOut))") }
         } else {
             XCTFail("SUPERSET: no Undo after splitting")
