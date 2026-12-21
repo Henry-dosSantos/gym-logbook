@@ -56,6 +56,12 @@ def clock_offset():
     if len(jumps) < 2:
         return rec_start, f"recorder start (found {len(jumps)} of 2 flips)"
     offsets = [sync[0] - jumps[0], sync[1] - jumps[1]]
+    if abs(offsets[0] - offsets[1]) > 0.3:
+        # The two flips disagree: one jump found was something else (seen 2.5 s apart on a slow CI Mac). Trust the
+        # one nearer the recorder's own start, which is never off by more than about a second.
+        best = min(offsets, key=lambda o: abs(o - rec_start))
+        return best, (f"Light/Dark flips disagreed ({offsets[0]:.3f}, {offsets[1]:.3f}); used {best:.3f}, nearest "
+                      f"the recorder's start {rec_start:.3f}")
     return sum(offsets) / 2, f"Light/Dark flips (offsets {offsets[0]:.3f}, {offsets[1]:.3f}; recorder said {rec_start:.3f})"
 
 
