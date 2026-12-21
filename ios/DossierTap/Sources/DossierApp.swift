@@ -69,6 +69,11 @@ struct RootView: View {
                 // Every device uses the phone's tabs and paging, iPad and a foldable's inner screen included, so
                 // opening the phone or resizing a window changes the layout inside each tab, never where things live.
                 PhonePages(sessionActive: model.sessionActive, today: { phoneToday }, workout: { phoneWorkout })
+                    // Up to the top of the screen, like a UIKit root, so UIKit hands the status bar's inset to the
+                    // pages itself. Laid out below the status bar instead, every pushed screen jumped when its slide
+                    // landed: one frame drawn 62 pt too high, then settled 10 pt lower than it slid in (build 23,
+                    // measured frame by frame). Top only: the tab bar keeps its place at the bottom.
+                    .ignoresSafeArea(.container, edges: .top)
             }
 
             if showIntro {
