@@ -6,6 +6,7 @@
 #   bash tools/DuoQA/run.sh links <prefix>   every tab by dossier:// link, captured with simctl (each display)
 #   bash tools/DuoQA/run.sh swipe <prefix>   a slow Today-to-History drag, shot by simctl while it moves
 #                                            (QA_TEST=testSwipeBack: History to Today; testTabTaps: tab bar taps)
+#   QA_TEST=testFinish bash tools/DuoQA/run.sh shots <prefix>   only the Plates card, finishing, summary, Today after
 #   bash tools/DuoQA/run.sh pose             sets QA_HINGE (degrees) / QA_ORIENT through XCUIDevice, nothing else
 #
 # The pose (closed, open, turned) is whatever the simulator is in: set it in Device Hub first. Work files go to

@@ -194,6 +194,39 @@ final class DuoQA: XCTestCase {
 
     func testPose() { pose() }
 
+    /// What the whole tour does not reach: the Plates (bar loader) card, finishing (the completion moment and the
+    /// summary) and Today afterwards. Starts the planned workout, logs two sets, then finishes.
+    func testFinish() {
+        continueAfterFailure = true
+        app.launch()
+        _ = app.buttons["tab.today"].waitForExistence(timeout: 90)
+        sleep(3)
+        guard tapFirst(["Start ", "Continue workout", "Back to workout"]) else { return }
+        let field = app.textFields.firstMatch
+        if field.waitForExistence(timeout: 1.5) { field.tap(); field.typeText("Push"); tapFirst(["Start"]) }
+        sleep(1)
+        print("QA finish buttons \(app.buttons.allElementsBoundByIndex.filter { $0.isHittable }.map(\.label).prefix(30))")
+        for _ in 0..<2 { if tapFirst(["Log set"]) { sleep(1) } }
+        // The barbell beside the Weight tile's unit.
+        let plates = app.buttons["Plates"]
+        if plates.waitForExistence(timeout: 3), plates.isHittable {
+            plates.tap(); sleep(2); shot("bar-loader"); frames("bar-loader"); scrolled("bar-loader")
+            closeCard("bar-loader")
+        } else { print("QA no Plates button") }
+        let finish = app.buttons["Finish workout"]
+        guard finish.waitForExistence(timeout: 3) else { print("QA no Finish workout button"); return }
+        finish.tap()
+        // The completion moment animates: a few frames of it, then the summary once it has settled.
+        usleep(300_000); shot("finish-0.3s")
+        usleep(700_000); shot("finish-1s")
+        sleep(2); shot("summary"); frames("summary")
+        for i in 1...2 { app.swipeUp(velocity: .slow); sleep(1); shot("summary-scrolled-\(i)") }
+        tapFirst(["Close", "Done"])
+        sleep(2)
+        tab("today"); shot("today-after"); scrolled("today-after")
+        app.swipeUp(velocity: .slow); sleep(1); app.swipeUp(velocity: .slow); sleep(1); shot("today-after-bottom")
+    }
+
     func testShots() {
         continueAfterFailure = true
         pose()
