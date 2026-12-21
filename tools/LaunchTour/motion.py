@@ -301,8 +301,11 @@ def check_bounce(name, start, end, mark, frames):
                            f"{int((away[i][0] - mark) * 1000):+d} ms")
                 break
         # Parts disagreeing: two quarters both sliding, in different amounts (beyond a 2 pt rounding slack).
-        split = [st for st in moving
-                 if len([p for p in st[2] if p]) >= 2 and max(p for p in st[2] if p) - min(p for p in st[2] if p) > 2]
+        # A quarter whose best match sits at the edge of the search (+-220 pt) found nothing real: a fast fling
+        # moves 120 pt a frame, and a sparse quarter (blank right edge) then "matches" at the limit.
+        def real(per):
+            return [p for p in per if p and abs(p) < 215]
+        split = [st for st in moving if len(real(st[2])) >= 2 and max(real(st[2])) - min(real(st[2])) > 2]
         if split:
             bad.append("parts of the page slid apart: " + ", ".join(
                 f"{st[2]} at {int((st[0] - mark) * 1000):+d} ms" for st in split[:6]))
