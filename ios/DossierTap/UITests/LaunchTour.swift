@@ -281,8 +281,8 @@ final class LaunchTour: XCTestCase {
         homeCards()
         workout()
         history()
-        progress()
         classes()
+        progress()
         tab("today")
         log("opened \(opened) screens and cards")
     }
@@ -844,11 +844,12 @@ final class LaunchTour: XCTestCase {
     }
 
     /// Progress > Filters > the class chip: the list of every class of that kind (the log has Solid Core days).
+    /// Before progress(), which leaves an exercise's chart open over the list.
     private func classes() {
         tab("progress")
         for _ in 0..<3 { app.swipeDown(velocity: .fast) }
         pause(0.6)
-        guard open("filters", ["Filters"], required: false) else { recover("classes"); return }
+        guard open("filters", ["Filters"], scroll: true) else { recover("classes"); return }
         if open("class list", ["Solid Core"]) {
             shot("class list")
             closeCard("class list")
