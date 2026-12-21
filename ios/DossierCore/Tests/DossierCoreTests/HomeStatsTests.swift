@@ -36,8 +36,8 @@ final class HomeStatsTests: XCTestCase {
     func testWeekMonthAndStreak() {
         let stats = homeStats(parseDoc(text), local(2026, 12, 21, 18), calendar: calendar)
         XCTAssertEqual(stats.weekWorkouts, 1)
-        XCTAssertEqual(stats.lastWeekVolume, 3000 + 600)
-        XCTAssertEqual(stats.priorWeekVolume, 2000)
+        XCTAssertEqual(stats.lastWeekWorkouts, 2)
+        XCTAssertEqual(stats.lastWeekSets, 3 + 1)
         // This week, last week, the week of the 8th and the week of Nov 30.
         XCTAssertEqual(stats.weekStreak, 4)
         XCTAssertEqual(stats.monthWorkouts, 4)
@@ -60,7 +60,7 @@ final class HomeStatsTests: XCTestCase {
         let doc = parseDoc(text)
         let legs = lastSessionTotals(doc, dayKey: "legs", local(2026, 12, 21, 18), calendar: calendar)
         XCTAssertEqual(legs?.sets, 3)
-        XCTAssertEqual(legs?.volume, 3000)
+        XCTAssertEqual(legs?.exercises, 1)
         XCTAssertEqual(legs.map { calendar.component(.day, from: $0.date) }, 15)
         XCTAssertNil(lastSessionTotals(doc, dayKey: "pull", local(2026, 12, 21, 18), calendar: calendar))
     }

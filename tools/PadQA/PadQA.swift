@@ -42,72 +42,58 @@ final class PadQA: XCTestCase {
 
     func rotate(_ o: UIDeviceOrientation) { XCUIDevice.shared.orientation = o; pause(1.8) }
 
-    func launch(_ layout: String) {
+    func launch() {
         app.terminate()
         app = XCUIApplication()
-        app.launchArguments = ["-padHome", layout]
         app.launch()
         pause(3)
         let skip = app.buttons["Skip"]
         if skip.waitForExistence(timeout: 2) { skip.tap(); pause(1.5) }
     }
 
+    func both(_ name: String) {
+        shot("\(name)-portrait")
+        rotate(.landscapeLeft)
+        shot("\(name)-landscape")
+        rotate(.portrait)
+    }
+
     func testPad() {
         rotate(.portrait)
-        // Before a workout, each layout, both ways up.
-        for layout in ["A", "B", "C"] {
-            launch(layout)
-            shot("\(layout)-before-portrait")
-            rotate(.landscapeLeft)
-            shot("\(layout)-before-landscape")
-            rotate(.portrait)
-        }
-        // Light, to check the rail's selected tab both ways.
-        launch("A")
+        launch()
+        both("before")
         app.buttons["tab.progress"].tap(); pause(1.5)
         shot("progress-portrait")
-        app.buttons["tab.history"].tap(); pause(1.5)
-        shot("history-portrait")
         app.buttons["tab.settings"].tap(); pause(1.5)
         if tap("Light", wait: 2) {
             pause(1)
             app.buttons["tab.today"].tap(); pause(1.5)
-            shot("A-before-portrait-light")
+            both("before-light")
             app.buttons["tab.settings"].tap(); pause(1.5)
             tap("Dark", wait: 2)
         }
         app.buttons["tab.today"].tap(); pause(1.5)
-        // A floating tall card.
         if tap("Log cardio", wait: 2) {
             pause(1.2)
             shot("cardio-card")
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.5)).tap(); pause(1.2)
-            if app.buttons["Discard"].exists { app.buttons["Discard"].tap(); pause() }
+            tap("Close", wait: 2)
+            pause(1.2)
         }
-        // During a workout: log two sets, then Home in each layout.
+        if tap("Train anyway", wait: 1) { pause(1) }
         tap("Start ")
         pause(1.5)
         allowAlerts()
         tap("Log set"); allowAlerts(); pause(1)
         tap("Log set"); pause(1)
         shot("workout-portrait")
-        for layout in ["A", "B", "C"] {
-            launch(layout)
-            app.buttons["tab.today"].tap(); pause(1.5)
-            shot("\(layout)-during-portrait")
-            if layout != "B" { rotate(.landscapeLeft); shot("\(layout)-during-landscape"); rotate(.portrait) }
-        }
-        // Finished.
+        app.buttons["tab.today"].tap(); pause(1.5)
+        both("during")
         tap("Back to workout", wait: 2)
         tap("Finish workout")
         if tap("Finish", wait: 1) { pause(2.5) }
         pause(2)
         if tap("Done", wait: 1) { pause(1.5) }
-        for layout in ["A", "B", "C"] {
-            launch(layout)
-            app.buttons["tab.today"].tap(); pause(1.5)
-            shot("\(layout)-after-portrait")
-            if layout != "B" { rotate(.landscapeLeft); shot("\(layout)-after-landscape"); rotate(.portrait) }
-        }
+        app.buttons["tab.today"].tap(); pause(1.5)
+        both("after")
     }
 }

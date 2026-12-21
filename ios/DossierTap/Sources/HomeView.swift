@@ -7,6 +7,7 @@ struct HomeView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dynamicTypeSize) private var typeSize
     @ObservedObject private var plans = PlanStore.shared
+    @ObservedObject private var goals = GoalStore.shared
     @State private var trainAnyway = false
     @State private var overrideKey: String?
     @State private var naming = false
@@ -57,11 +58,11 @@ struct HomeView: View {
         GeometryReader { geo in
             let height = geo.size.height
             let tight = height < 640
-            let pad = padLayout(width: geo.size.width)
-            if model.workoutFinished && screen.columns && pad != .column {
+            let pad = dashboard(width: geo.size.width)
+            if model.workoutFinished && (pad || (screen.columns && !regular)) {
                 let _ = remembered.plan = nil
                 Group {
-                    if let pad { completedPad(pad) } else { completedColumns }
+                    if pad { completedPad(geo.size) } else { completedColumns }
                 }
                 .transition(.opacity)
             } else if model.workoutFinished {
@@ -80,15 +81,15 @@ struct HomeView: View {
                 .transition(.opacity)
             } else if showsActiveWorkout {
                 Group {
-                    if let pad, pad != .column { activePad(pad) }
-                    else if screen.columns && pad == nil { activeColumns }
+                    if pad { activePad(geo.size) }
+                    else if screen.columns && !regular { activeColumns }
                     else { activeWorkout(tight: tight) }
                 }
                 .transition(.opacity)
             } else {
                 Group {
-                    if let pad, pad != .column { preparationPad(pad) }
-                    else if screen.columns && pad == nil { preparationColumns }
+                    if pad { preparationPad(geo.size) }
+                    else if screen.columns && !regular { preparationColumns }
                     else { preparation(tight: tight) }
                 }
                 .transition(.opacity)
@@ -353,7 +354,7 @@ struct HomeView: View {
 
     private func workoutName(_ title: String, tight: Bool) -> some View {
         Text(title)
-            .font(.system(size: tight ? 48 : 57, weight: .bold, design: .rounded))
+            .font(.system(size: regular && !tight ? 84 : tight ? 48 : 57, weight: .bold, design: .rounded))
             .lineLimit(1)
             .minimumScaleFactor(0.5)
             .accessibilityAddTraits(.isHeader)
@@ -675,8 +676,14 @@ struct HomeView: View {
     }
 
     /// `editable`: tapping the heading opens the plan editor, tapping an exercise opens it on that exercise.
-    private func planCard(_ plan: PlannedWorkout, upcoming: Bool, tight: Bool, editable: Bool = true) -> some View {
+    private func planCard(_ plan: PlannedWorkout, upcoming: Bool, tight: Bool, editable: Bool = true,
+                          big: Bool = false) -> some View {
         let exercises = plan.exercises
+        // The iPad dashboard's rows say what each lift did last time.
+        let latest: [String: String] = big
+            ? Dictionary(model.progressExercises.compactMap { item in latestText(item).map { (item.key, $0) } },
+                         uniquingKeysWith: { first, _ in first })
+            : [:]
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout(spacing: 8))
         return VStack(alignment: .leading, spacing: 0) {
             if upcoming {
@@ -686,7 +693,7 @@ struct HomeView: View {
             Button { if editable { editPlan(plan) } } label: {
                 layout {
                     Text(upcoming ? (plan.isRest ? "Rest day" : plan.dayName.isEmpty ? "No plan yet" : plan.dayName) : "Plan")
-                        .font(upcoming ? .title2.bold() : .headline)
+                        .font(upcoming || big ? .title2.bold() : .headline)
                         .fontDesign(.rounded)
                         .accessibilityAddTraits(.isHeader)
                     if !exercises.isEmpty {
@@ -711,16 +718,22 @@ struct HomeView: View {
                 // Tap an exercise to edit it directly: the plan editor opens with it expanded.
                 Button { if editable { editPlan(plan, focus: exercise.name) } } label: {
                     layout {
-                        Text(properName(exercise.name)).font(.body.weight(.medium))
-                            .lineLimit(2)
-                            .multilineTextAlignment(.leading)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(properName(exercise.name)).font(big ? .title3.weight(.semibold) : .body.weight(.medium))
+                                .lineLimit(2)
+                                .multilineTextAlignment(.leading)
+                            if let last = latest[model.key(exercise.name)] {
+                                Text("Last best \(last)").font(.callout.weight(.medium).monospacedDigit())
+                                    .foregroundStyle(Theme.mid)
+                            }
+                        }
                         Spacer(minLength: 8)
                         PlanTargets(name: exercise.name, sets: exercise.sets)
                             .layoutPriority(1)
                     }
                     .foregroundStyle(Theme.text)
                     .padding(.vertical, 6)
-                    .frame(minHeight: tight ? 38 : 46)
+                    .frame(minHeight: big ? 64 : tight ? 38 : 46)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.fluid)
@@ -810,13 +823,13 @@ struct HomeView: View {
         .presentationBackground(Theme.background)
     }
 
-    private func weekStrip(_ days: [WeekDay], tight: Bool, today: String?) -> some View {
-        HStack(spacing: 4) {
+    private func weekStrip(_ days: [WeekDay], tight: Bool, today: String?, big: Bool = false) -> some View {
+        HStack(spacing: big ? 8 : 4) {
             ForEach(days, id: \.date) { day in
                 Button {
                     route.openDay(day.date)
                 } label: {
-                    WeekCell(day: day, todayName: today, tight: tight, colors: model.dayColorsShown)
+                    WeekCell(day: day, todayName: today, tight: tight, colors: model.dayColorsShown, big: big)
                 }
                 .buttonStyle(.fluid)
             }
@@ -964,92 +977,134 @@ struct HomeView: View {
 
     // MARK: iPad (regular width and height)
 
-    /// How Today is laid out on an iPad or a foldable's open screen.
-    private enum PadLayout: String {
-        /// Two columns, both starting at the top: the name and the list on the left, the week and the actions on
-        /// the right.
-        case top = "A"
-        /// One column in the middle, as on the phone.
-        case column = "B"
-        /// Two columns; the week at the top right and the actions at the bottom right, by the thumb.
-        case thumb = "C"
+    /// An iPad or a foldable's open screen (never a turned iPhone, which is short).
+    private var regular: Bool { screen.wide && !screen.short }
+
+    /// Today as a dashboard: big type, the plan, and the numbers a lifter looks for (the week, the streak, the month,
+    /// each lift's trend, the goal, the last time this workout was done). A narrow split or the largest text sizes
+    /// keep the phone's single column.
+    private func dashboard(width: CGFloat) -> Bool {
+        regular && width >= 700 && !typeSize.isAccessibilitySize
     }
 
-    /// The iPad layout for this window, or nil on a turned iPhone (short), which keeps its own two columns. A narrow
-    /// split or the largest text sizes get the single column.
-    private func padLayout(width: CGFloat) -> PadLayout? {
-        guard screen.wide && !screen.short else { return nil }
-        if width < 700 || typeSize.isAccessibilitySize { return .column }
-        // Temporary, for the layout previews: `-padHome B` at launch.
-        return UserDefaults.standard.string(forKey: "padHome").flatMap { PadLayout(rawValue: $0) } ?? .top
-    }
-
-    private func padPage<Head: View, Main: View, Week: View, Actions: View>(
-        _ layout: PadLayout, @ViewBuilder head: () -> Head, @ViewBuilder main: () -> Main,
-        @ViewBuilder week: () -> Week, @ViewBuilder actions: () -> Actions
+    /// The dashboard page. `names` are the exercises the trend and goal cards are about; `day` is the workout whose
+    /// last session is shown.
+    private func padPage<Head: View, Tiles: View, Main: View, Actions: View>(
+        size: CGSize, week: [WeekDay], today: String?, names: [String], day: DayChoice?,
+        @ViewBuilder head: () -> Head, @ViewBuilder tiles: () -> Tiles,
+        @ViewBuilder main: () -> Main, @ViewBuilder actions: () -> Actions
     ) -> some View {
-        HStack(alignment: .top, spacing: 32) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    head()
-                    main().padding(.top, 20)
+        let three = size.width >= 1100
+        let trend = trendItems(names)
+        let goal = shownGoal(names)
+        let last = day.flatMap { lastSessionTotals(model.doc, dayKey: $0.key, model.now) }
+        let strip = weekStrip(week, tight: false, today: today, big: true)
+        let head = head(), tiles = tiles(), main = main(), actions = actions()
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                if three {
+                    HStack(alignment: .bottom, spacing: 24) {
+                        VStack(alignment: .leading, spacing: 0) { head }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        strip.frame(width: min(700, size.width * 0.52))
+                    }
+                    .zIndex(1)
+                    tiles
+                    HStack(alignment: .top, spacing: 16) {
+                        VStack(spacing: 16) {
+                            main
+                            Spacer(minLength: 0)
+                            actions
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                        if !trend.isEmpty || goal != nil {
+                            VStack(spacing: 16) {
+                                if !trend.isEmpty { trendCard(trend, fill: goal == nil) }
+                                if let goal { goalCard(goal, fill: true) }
+                            }
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                        }
+                        VStack(spacing: 16) {
+                            if let last, let day { lastCard(last, day: day, fill: false) }
+                            monthCard(fill: true)
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    }
+                    .frame(maxHeight: .infinity)
+                } else {
+                    HStack(alignment: .bottom, spacing: 24) {
+                        VStack(alignment: .leading, spacing: 0) { head }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        actions.frame(width: min(400, size.width * 0.44))
+                    }
+                    .zIndex(1)
+                    strip
+                    tiles
+                    HStack(alignment: .top, spacing: 16) {
+                        VStack(spacing: 16) {
+                            main
+                            if let last, let day { lastCard(last, day: day, fill: true) }
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                        VStack(spacing: 16) {
+                            if !trend.isEmpty { trendCard(trend, fill: false) }
+                            if let goal { goalCard(goal, fill: false) }
+                            monthCard(fill: true)
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    }
+                    .frame(maxHeight: .infinity)
                 }
-                .padding(.top, 8)
-                .padding(.bottom, 16)
-                .frame(maxWidth: .infinity, alignment: .topLeading)
             }
-            .scrollBounceBehavior(.basedOnSize)
-            .scrollIndicators(.hidden)
-            .returnToTop(on: .today)
-            .onScrollPhaseChange { _, phase in if phase.isScrolling { closeControls() } }
-            .frame(maxWidth: .infinity)
-            // The name's list drops over the right column too.
-            .zIndex(1)
-            VStack(spacing: 16) {
-                week()
-                if layout == .thumb { Spacer(minLength: 16) }
-                actions()
-            }
-            .padding(.top, 20)
+            .padding(.top, 8)
             .padding(.bottom, 16)
-            .frame(maxWidth: 400, maxHeight: layout == .thumb ? .infinity : nil, alignment: .top)
+            .frame(minHeight: max(size.height, 1), alignment: .top)
         }
-        .frame(maxWidth: 1040)
+        .scrollBounceBehavior(.basedOnSize)
+        .scrollIndicators(.hidden)
+        .returnToTop(on: .today)
+        .onScrollPhaseChange { _, phase in if phase.isScrolling { closeControls() } }
         .padding(.horizontal, screen.margin)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
-    private func preparationPad(_ layout: PadLayout) -> some View {
+    private func preparationPad(_ size: CGSize) -> some View {
         let (resting, choice, plan, week) = preparationState()
-        return padPage(layout) {
+        let sets = plan.exercises.reduce(0) { $0 + $1.sets.count }
+        let date = model.todayDate.date().formatted(.dateTime.weekday(.wide).month(.abbreviated).day())
+        let line = resting || plan.exercises.isEmpty
+            ? date : "\(date) · \(countText(plan.exercises.count)) · \(Format.setCount(sets))"
+        return padPage(size: size, week: week, today: resting ? restDayName : choice?.name,
+                       names: plan.exercises.map(\.name), day: resting ? nil : choice) {
             header(resting ? nil : choice, tight: false, resting: resting)
+            Text(line).font(.title3.weight(.semibold)).foregroundStyle(Theme.mid).padding(.top, 2)
             trainingNote
+        } tiles: {
+            statTiles(week)
         } main: {
-            planCard(plan, upcoming: resting, tight: false)
-        } week: {
-            weekStrip(week, tight: false, today: resting ? restDayName : choice?.name)
+            planCard(plan, upcoming: resting, tight: false, big: true)
         } actions: {
             preparationActions(plan, resting: resting, choice: choice)
         }
     }
 
-    private func activePad(_ layout: PadLayout) -> some View {
-        padPage(layout) {
+    private func activePad(_ size: CGSize) -> some View {
+        padPage(size: size, week: model.weekStrip(), today: model.today.day,
+                names: model.workoutSteps.map(\.name), day: currentChoice) {
             activeHeader(tight: false)
-            scoreTiles().padding(.top, 20)
+        } tiles: {
+            scoreTiles(big: true)
         } main: {
             stillToDo(remainingSteps)
-        } week: {
-            weekStrip(model.weekStrip(), tight: false, today: model.today.day)
         } actions: {
             backToWorkout(tight: false)
         }
     }
 
-    private func completedPad(_ layout: PadLayout) -> some View {
+    private func completedPad(_ size: CGSize) -> some View {
         let byRow = model.prefs.finishedLayout == FinishedLayout.rows
         let total = byRow ? recapLineCount : model.loggedSteps.count
-        return padPage(layout) {
+        let week = model.weekStrip()
+        return padPage(size: size, week: week, today: nil, names: model.workoutSteps.map(\.name), day: nil) {
             Button { openCompleted() } label: {
                 workoutName(model.today.day ?? "Workout", tight: false)
             }
@@ -1057,16 +1112,220 @@ struct HomeView: View {
             .accessibilityHint("Show this workout in History")
             trainingNote
             if let date = previousSessionDate {
-                Text("Last night · \(date)").font(.subheadline.weight(.semibold))
+                Text("Last night · \(date)").font(.title3.weight(.semibold))
             }
+        } tiles: {
+            statTiles(week)
         } main: {
             finishedCard(byRow: byRow, shown: total, total: total, roomy: !byRow)
-        } week: {
-            weekStrip(model.weekStrip(), tight: false, today: nil)
         } actions: {
             completedActions
         }
         .animation(Theme.spring, value: model.prefs.finishedLayout)
+    }
+
+    /// This week, last week, the streak and the month, as four tiles. Counts only.
+    private func statTiles(_ week: [WeekDay]) -> some View {
+        let stats = model.homeStats
+        let aimed = week.filter {
+            switch $0.state {
+            case .done, .planned: return true
+            case .rest, .none: return false
+            }
+        }.count
+        return HStack(spacing: 12) {
+            scoreTile("This week", value: "\(stats.weekWorkouts)", unit: aimed > stats.weekWorkouts ? " of \(aimed)" : nil,
+                      detail: stats.weekWorkouts == 1 && aimed <= 1 ? "workout" : "workouts", dimUnit: true, big: true)
+            scoreTile("Last week", value: "\(stats.lastWeekWorkouts)", unit: nil,
+                      detail: "\(stats.lastWeekWorkouts == 1 ? "workout" : "workouts") · \(Format.setCount(stats.lastWeekSets))", big: true)
+            scoreTile("Streak", value: "\(stats.weekStreak)", unit: stats.weekStreak == 1 ? " week" : " weeks",
+                      detail: "in a row", dimUnit: true, big: true)
+            scoreTile("This month", value: "\(stats.monthWorkouts)", unit: nil,
+                      detail: "\(stats.monthWorkouts == 1 ? "workout" : "workouts") · \(Format.setCount(stats.monthSets))", big: true)
+        }
+    }
+
+    /// A dashboard card: a heading with a quieter note at its right, then the content, on a tile.
+    private func padCard<Content: View>(_ title: String, note: String?, fill: Bool,
+                                        @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(title).font(.title2.bold()).fontDesign(.rounded).accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 8)
+                if let note {
+                    Text(note).font(.callout.weight(.semibold)).foregroundStyle(Theme.mid).lineLimit(1)
+                }
+            }
+            .padding(.bottom, 10)
+            content()
+        }
+        .padding(.horizontal, 20).padding(.top, 18).padding(.bottom, 14)
+        .frame(maxWidth: .infinity, maxHeight: fill ? .infinity : nil, alignment: .topLeading)
+        .background(Theme.tile, in: Theme.squircle)
+        .contentShape(Theme.squircle)
+    }
+
+    /// Up to four of `names` that have a trend to draw (two or more sessions), in that order; with none of them,
+    /// the most trained exercises instead.
+    private func trendItems(_ names: [String]) -> [ExerciseProgress] {
+        let all = model.progressExercises.filter { $0.spark.count > 1 }
+        let keys = names.map(model.key)
+        let mine = keys.compactMap { key in all.first { $0.key == key } }
+        return Array((mine.isEmpty ? all : mine).prefix(4))
+    }
+
+    private func latestText(_ item: ExerciseProgress) -> String? {
+        (item.latest?.best ?? item.latestSets.last).map {
+            Format.set(model.scale(for: item.key).set($0), units: model.unit(item.key))
+        }
+    }
+
+    private func trendCard(_ items: [ExerciseProgress], fill: Bool) -> some View {
+        padCard("Trend", note: "Best set by session", fill: fill) {
+            ForEach(items, id: \.key) { item in
+                Divider()
+                Button { route.progressExercise = item.name } label: {
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(item.name).font(.title3.weight(.semibold))
+                                .lineLimit(2).multilineTextAlignment(.leading)
+                            if let text = latestText(item) {
+                                Text(text).font(.callout.weight(.medium).monospacedDigit()).foregroundStyle(Theme.mid)
+                            }
+                        }
+                        Spacer(minLength: 8)
+                        Sparkline(values: item.spark.map { Double?($0) })
+                            .frame(width: 96, height: 40)
+                    }
+                    .foregroundStyle(Theme.text)
+                    .padding(.vertical, 8)
+                    .frame(maxWidth: .infinity, minHeight: 64, maxHeight: fill ? .infinity : nil)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.fluid)
+                .accessibilityElement(children: .combine)
+                .accessibilityHint("Shows the chart")
+            }
+        }
+    }
+
+    /// The goal the page shows: an open one on today's exercises first, then the open goal due soonest.
+    private func shownGoal(_ names: [String]) -> (item: ExerciseProgress, goal: Goal)? {
+        let pending = goals.goals.filter { $0.value.reachedOn == nil }
+        guard !pending.isEmpty else { return nil }
+        let all = model.progressExercises
+        for key in names.map(model.key) {
+            if let goal = pending[key], let item = all.first(where: { $0.key == key }) { return (item, goal) }
+        }
+        for (key, goal) in pending.sorted(by: { ($0.value.date, $0.key) < ($1.value.date, $1.key) }) {
+            if let item = all.first(where: { $0.key == key }) { return (item, goal) }
+        }
+        return nil
+    }
+
+    private func goalCard(_ shown: (item: ExerciseProgress, goal: Goal), fill: Bool) -> some View {
+        let (item, goal) = shown
+        let target = SetInput(weight: .number(model.scale(for: item.key).shown(goal.weight)), reps: goal.reps)
+        let by = goal.date.formatted(.dateTime.month(.abbreviated).day())
+        return Button { route.progressExercise = item.name } label: {
+            padCard("Goal", note: "by \(by)", fill: fill) {
+                Text(item.name).font(.title3.weight(.semibold)).foregroundStyle(Theme.mid)
+                Text(Format.set(target, units: model.unit(item.key)))
+                    .font(.system(size: 34, weight: .bold, design: .rounded))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                    .padding(.top, 2)
+                if let now = latestText(item) {
+                    Text("Now \(now)").font(.callout.weight(.semibold).monospacedDigit()).padding(.top, 8)
+                }
+            }
+            .foregroundStyle(Theme.text)
+        }
+        .buttonStyle(.fluid)
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Shows the chart")
+    }
+
+    /// The last time this workout was done: when, how much, and the first set of each exercise.
+    private func lastCard(_ last: SessionTotals, day: DayChoice, fill: Bool) -> some View {
+        let items = model.lastSession(for: day)?.items ?? []
+        let when = last.date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
+        return Button { route.openDay(DayDate(last.date)) } label: {
+            padCard("Last \(day.name)", note: when, fill: fill) {
+                HStack(alignment: .firstTextBaseline, spacing: 22) {
+                    bigCount(last.sets, last.sets == 1 ? "set" : "sets")
+                    bigCount(last.exercises, last.exercises == 1 ? "exercise" : "exercises")
+                }
+                .padding(.bottom, 8)
+                ForEach(Array(items.prefix(6).enumerated()), id: \.offset) { _, item in
+                    Divider()
+                    HStack(spacing: 8) {
+                        Text(properName(item.name)).font(.body.weight(.medium)).lineLimit(1)
+                        Spacer(minLength: 8)
+                        if let first = item.first {
+                            Text(Format.set(model.scale(for: item.name).set(first), units: model.unit(item.name)))
+                                .font(.body.weight(.semibold).monospacedDigit())
+                                .lineLimit(1)
+                                .layoutPriority(1)
+                        }
+                    }
+                    .frame(minHeight: 40)
+                }
+            }
+            .foregroundStyle(Theme.text)
+        }
+        .buttonStyle(.fluid)
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Shows that workout in History")
+    }
+
+    private func bigCount(_ value: Int, _ unit: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 5) {
+            Text("\(value)").font(.system(size: 40, weight: .bold, design: .rounded)).monospacedDigit()
+            Text(unit).font(.title3.weight(.semibold)).foregroundStyle(Theme.mid)
+        }
+    }
+
+    /// This month at a glance: the days trained are filled, today is the solid one. A tap opens History.
+    private func monthCard(fill: Bool) -> some View {
+        let calendar = Calendar.current
+        let now = model.now
+        let stats = model.homeStats
+        let today = calendar.component(.day, from: now)
+        let count = calendar.range(of: .day, in: .month, for: now)?.count ?? 30
+        let first = calendar.dateInterval(of: .month, for: now)?.start ?? now
+        let lead = (calendar.component(.weekday, from: first) - calendar.firstWeekday + 7) % 7
+        let cells: [Int?] = Array(repeating: nil, count: lead) + (1...count).map { Optional($0) }
+        return Button { route.tab = .history } label: {
+            padCard(now.formatted(.dateTime.month(.wide)),
+                    note: stats.monthWorkouts == 1 ? "1 workout" : "\(stats.monthWorkouts) workouts", fill: fill) {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 7), spacing: 6) {
+                    ForEach(Array(cells.enumerated()), id: \.offset) { _, day in
+                        if let day {
+                            let trained = stats.monthDays.contains(day)
+                            Text("\(day)")
+                                .font(.callout.weight(.semibold).monospacedDigit())
+                                .foregroundStyle(day == today ? Theme.onText : trained ? Theme.text : Theme.mid)
+                                .frame(maxWidth: .infinity, minHeight: 36)
+                                .background {
+                                    let shape = RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                    if day == today { shape.fill(Theme.text) }
+                                    else if trained { shape.fill(Theme.text.opacity(0.16)) }
+                                }
+                        } else {
+                            Color.clear.frame(minHeight: 36)
+                        }
+                    }
+                }
+                .frame(maxHeight: fill ? .infinity : nil, alignment: .top)
+            }
+            .foregroundStyle(Theme.text)
+        }
+        .buttonStyle(.fluid)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(now.formatted(.dateTime.month(.wide))), \(stats.monthWorkouts) workouts")
+        .accessibilityHint("Opens History")
     }
 
     /// One strength exercise of today's workout with sets still to do.
@@ -1094,7 +1353,7 @@ struct HomeView: View {
             .filter { $0.left > 0 }
     }
 
-    private func scoreTiles() -> some View {
+    private func scoreTiles(big: Bool = false) -> some View {
         let totals = setTotals
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
         return layout {
@@ -1103,12 +1362,13 @@ struct HomeView: View {
                 let start = model.sessionStartedAt
                 let minutes = start.map { max(Int(context.date.timeIntervalSince($0) / 60), 0) }
                 scoreTile("Time", value: minutes.map(elapsedValue) ?? "\u{2013}", unit: minutes.map { $0 >= 60 ? " h" : " min" },
-                          detail: start.map { "since \($0.formatted(date: .omitted, time: .shortened))" } ?? "Start not saved")
+                          detail: start.map { "since \($0.formatted(date: .omitted, time: .shortened))" } ?? "Start not saved",
+                          big: big)
             }
             let percent = totals.target > 0 ? Int((Double(totals.done) / Double(totals.target) * 100).rounded()) : nil
             scoreTile("Sets", value: "\(totals.done)", unit: totals.target > 0 ? " of \(totals.target)" : nil,
                       detail: percent.map { "\($0)% done" } ?? (totals.done == 1 ? "set logged" : "sets logged"),
-                      dimUnit: true)
+                      dimUnit: true, big: big)
         }
     }
 
@@ -1117,12 +1377,13 @@ struct HomeView: View {
         minutes < 60 ? "\(minutes)" : String(format: "%d:%02d", minutes / 60, minutes % 60)
     }
 
-    private func scoreTile(_ label: String, value: String, unit: String?, detail: String, dimUnit: Bool = false) -> some View {
+    private func scoreTile(_ label: String, value: String, unit: String?, detail: String, dimUnit: Bool = false,
+                           big: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(label).font(.subheadline.weight(.medium)).foregroundStyle(Theme.mid)
+            Text(label).font(big ? .headline : .subheadline.weight(.medium)).foregroundStyle(Theme.mid)
             HStack(alignment: .firstTextBaseline, spacing: 0) {
                 Text(value)
-                    .font(.system(size: 44, weight: .bold, design: .rounded))
+                    .font(.system(size: big ? 52 : 44, weight: .bold, design: .rounded))
                     .contentTransition(.numericText())
                     .animation(Theme.snappy, value: value)
                 if let unit {
@@ -1134,7 +1395,8 @@ struct HomeView: View {
             .monospacedDigit()
             .lineLimit(1)
             .minimumScaleFactor(0.6)
-            Text(detail).font(.footnote.weight(.medium)).foregroundStyle(Theme.mid)
+            Text(detail).font(big ? .callout.weight(.medium) : .footnote.weight(.medium)).foregroundStyle(Theme.mid)
+                .lineLimit(1).minimumScaleFactor(0.7)
         }
         .padding(.horizontal, 18).padding(.vertical, 15)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -2022,6 +2284,8 @@ private struct WeekCell: View {
     let tight: Bool
     /// Settings > Workout colors > Color: each workout in its own color (nil: Plain). Today's tile stays as it is.
     let colors: DayColors?
+    /// The iPad dashboard's larger cell.
+    var big = false
 
     private var state: WeekDay.State {
         if day.isToday, let todayName {
@@ -2069,10 +2333,11 @@ private struct WeekCell: View {
     }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 17, style: .continuous)
-        VStack(spacing: 5) {
-            Text(day.date.date().formatted(.dateTime.weekday(.narrow))).font(.caption.weight(.medium))
-            Text("\(day.date.day)").font(.body.bold()).fontDesign(.rounded)
+        let shape = RoundedRectangle(cornerRadius: big ? 22 : 17, style: .continuous)
+        VStack(spacing: big ? 6 : 5) {
+            Text(day.date.date().formatted(.dateTime.weekday(big ? .abbreviated : .narrow)))
+                .font(big ? .subheadline.weight(.semibold) : .caption.weight(.medium))
+            Text("\(day.date.day)").font(big ? .title.bold() : .body.bold()).fontDesign(.rounded)
             Group {
                 switch state {
                 case let .done(name): chip(name, done: true)
@@ -2081,11 +2346,11 @@ private struct WeekCell: View {
                 case .none: Text(" ").padding(.vertical, 2)
                 }
             }
-            .font(.caption2.weight(.semibold))
+            .font(big ? .subheadline.weight(.semibold) : .caption2.weight(.semibold))
         }
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
         .foregroundStyle(day.isToday ? Theme.onText : Theme.text)
-        .frame(maxWidth: .infinity, minHeight: tight ? 68 : 80)
+        .frame(maxWidth: .infinity, minHeight: big ? 108 : tight ? 68 : 80)
         .background {
             shape.fill(day.isToday ? Theme.text : Theme.tile)
             if let tint = doneTint { shape.fill(tint.opacity(0.2)) }

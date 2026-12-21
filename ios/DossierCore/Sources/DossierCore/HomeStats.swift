@@ -1,13 +1,13 @@
 import Foundation
 
-/// Numbers for the wide Today page (iPad): this week, last week's volume against the week before, the run of weeks
-/// trained, and this month. Weeks are calendar weeks (they start on the calendar's first weekday).
+/// Numbers for the wide Today page (iPad): this week, last week, the run of weeks trained, and this month. Counts
+/// only: total weight lifted is deliberately not among them. Weeks are calendar weeks (they start on the calendar's first weekday).
 public struct HomeStats: Equatable, Sendable {
     /// Workouts logged in the week that holds today.
     public var weekWorkouts = 0
-    /// Weight times reps over last week's working sets, in the log's unit; the week before it, to compare.
-    public var lastWeekVolume = 0.0
-    public var priorWeekVolume = 0.0
+    /// Workouts and sets logged last week.
+    public var lastWeekWorkouts = 0
+    public var lastWeekSets = 0
     /// Weeks in a row with a workout, ending this week (or last week, when this week has none yet).
     public var weekStreak = 0
     /// Workouts and sets in the month that holds today, and the days of the month trained.
@@ -22,22 +22,13 @@ public struct HomeStats: Equatable, Sendable {
 public struct SessionTotals: Equatable, Sendable {
     public let date: Date
     public let sets: Int
-    public let volume: Double
+    public let exercises: Int
 }
 
-/// Counted sets (warm-ups left out) and weight times reps of an entry. A set without a weight or reps (a timed
-/// hold, bodyweight) counts as a set and adds no volume.
-func entryTotals(_ entry: Entry) -> (sets: Int, volume: Double) {
-    var sets = 0
-    var volume = 0.0
-    for line in countingLines(entry) {
-        for set in line.sets ?? [] {
-            sets += 1
-            guard set.seconds == nil, let reps = set.reps, reps > 0, let weight = set.weight?.value, weight > 0 else { continue }
-            volume += weight * Double(reps) * (set.pair ? 2 : 1)
-        }
-    }
-    return (sets, volume)
+/// Counted sets and exercises of an entry (warm-ups left out).
+func entryTotals(_ entry: Entry) -> (sets: Int, exercises: Int) {
+    let lines = countingLines(entry)
+    return (lines.reduce(0) { $0 + ($1.sets?.count ?? 0) }, Set(lines.compactMap { $0.name.map { exerciseKey($0, []) } }).count)
 }
 
 /// An entry with something logged: an exercise or a cardio line.
@@ -62,8 +53,10 @@ public func homeStats(_ doc: Doc, _ now: Date, calendar: Calendar = .current) ->
         trained.insert(back)
         let totals = entryTotals(entry)
         if back == 0 { stats.weekWorkouts += 1 }
-        if back == 1 { stats.lastWeekVolume += totals.volume }
-        if back == 2 { stats.priorWeekVolume += totals.volume }
+        if back == 1 {
+            stats.lastWeekWorkouts += 1
+            stats.lastWeekSets += totals.sets
+        }
         if month.contains(date) {
             stats.monthWorkouts += 1
             stats.monthSets += totals.sets
@@ -85,5 +78,5 @@ public func lastSessionTotals(_ doc: Doc, dayKey: String, _ now: Date, calendar:
     let dates = entryDates(doc, now, calendar: calendar)
     guard dates.indices.contains(entry.index) else { return nil }
     let totals = entryTotals(entry)
-    return SessionTotals(date: dates[entry.index], sets: totals.sets, volume: totals.volume)
+    return SessionTotals(date: dates[entry.index], sets: totals.sets, exercises: totals.exercises)
 }

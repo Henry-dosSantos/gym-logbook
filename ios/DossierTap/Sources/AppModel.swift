@@ -333,7 +333,17 @@ final class AppModel: ObservableObject {
     /// The set the buttons were prefilled with, to compare with what was logged.
     private var suggested: SetInput?
 
-    private(set) var doc: Doc { didSet { progressCache = nil; historyCache = nil; chartCache.removeAll(); entryCache = nil } }
+    private(set) var doc: Doc { didSet { progressCache = nil; historyCache = nil; chartCache.removeAll(); entryCache = nil; homeStatsCache = nil } }
+
+    private var homeStatsCache: (day: DayDate, stats: HomeStats)?
+    /// The week, streak and month numbers on the iPad's Today page.
+    var homeStats: HomeStats {
+        let day = todayDate
+        if let homeStatsCache, homeStatsCache.day == day { return homeStatsCache.stats }
+        let stats = DossierCore.homeStats(doc, now)
+        homeStatsCache = (day, stats)
+        return stats
+    }
 
     // A query, filter change or tab swipe should never rescan all sessions.
     private var progressCache: (day: DayDate, items: [ExerciseProgress])?
