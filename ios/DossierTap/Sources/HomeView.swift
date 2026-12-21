@@ -9,6 +9,8 @@ struct HomeView: View {
     @ObservedObject private var plans = PlanStore.shared
     @ObservedObject private var goals = GoalStore.shared
     @State private var trainAnyway = false
+    /// The dashboard is scrolled: its content is under the status bar (see `padPage`).
+    @State private var padUnder = false
     @State private var overrideKey: String?
     @State private var naming = false
     @State private var newDay = ""
@@ -1150,6 +1152,16 @@ struct HomeView: View {
           .scrollIndicators(.hidden)
           .returnToTop(on: .today)
           .onScrollPhaseChange { _, phase in if phase.isScrolling { closeControls() } }
+          // Scrolled, the cards pass under the status bar: the same blur as under every other page's top bar, so a
+          // row never runs through the clock (an iPhone Duo open and turned upright has it at the top right, over
+          // the cards' right edge). The whole width of the page, margins included.
+          .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 2 } action: { _, under in
+              guard under != padUnder else { return }
+              withAnimation(Theme.fade) { padUnder = under }
+          }
+          .overlay(alignment: .top) {
+              TopGlass(amount: padUnder ? 1 : 0, cover: 0).padding(.horizontal, -screen.margin)
+          }
           // A page longer than the screen dissolves into the background at the bottom edge instead of being cut by a
           // hard line. Drawn over the page (not a mask), so the glass buttons on it are left as they are.
           .overlay(alignment: .bottom) {
