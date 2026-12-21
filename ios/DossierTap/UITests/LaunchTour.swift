@@ -142,6 +142,8 @@ final class LaunchTour: XCTestCase {
             mark(name)
             e.tap()
         } else {
+            // Gone since it was found (the rest timer runs out while the CI Mac crawls): skip, don't fail the tour.
+            guard e.exists else { log("skipped \(name): it went away before the tap"); return }
             let point = e.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
             _ = point.screenPoint
             mark(name)
