@@ -67,6 +67,19 @@ tour() {
   # The recording's first frame: when simctl says it has started.
   for _ in $(seq 1 500); do grep -q "Recording started" "$qa/rec.err" 2>/dev/null && break; sleep 0.02; done
   python3 -c 'import time; print(f"{time.time():.3f}")' > "$qa/rec-start"
+  cat "$qa/rec.err" | sed 's/^/QA recorder: /' | head -5
+  # Clock marks for the recording: the whole screen flips Light then back to Dark at known times, which motion.py
+  # finds in the video to line its frames up with the tour's marks (the recorder's own start is not exact).
+  rm -f "$qa/sync"
+  for look in light dark; do
+    sleep 2
+    local before after
+    before=$(python3 -c 'import time; print(time.time())')
+    xcrun simctl ui "$udid" appearance $look
+    after=$(python3 -c 'import time; print(time.time())')
+    python3 -c "print(f'{($before + $after) / 2:.3f}')" >> "$qa/sync"
+  done
+  sleep 2
   rm -rf "$qa/shots" "$qa/samples"; mkdir -p "$qa/shots" "$qa/samples"
   # While the app starts: screenshots, and what its main thread is doing (a slow launch shows up as the stack it is
   # stuck in). The simulator's apps are ordinary Mac processes, so `sample` can read them.
@@ -139,7 +152,7 @@ motion() {
   python3 -m venv "$qa/venv" > /dev/null && "$qa/venv/bin/pip" install -q numpy av > /dev/null || {
     echo "QA could not install numpy and av"; return 1; }
   "$qa/venv/bin/python" "$root/tools/LaunchTour/motion.py" "$qa/tour.mp4" "$(cat "$qa/rec-start")" "$qa/test.log" \
-    --strips "$qa/strips"
+    --strips "$qa/strips" --sync "$(paste -sd, "$qa/sync" 2>/dev/null)"
 }
 
 case "${1:-all}" in

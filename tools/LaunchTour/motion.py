@@ -30,6 +30,37 @@ LEAD = 0.25       # s before the mark that the window starts (touch and clock al
 
 video, rec_start, test_log = sys.argv[1], float(sys.argv[2]), sys.argv[3]
 strips_dir = sys.argv[sys.argv.index("--strips") + 1] if "--strips" in sys.argv else None
+sync = []
+if "--sync" in sys.argv:
+    sync = [float(x) for x in sys.argv[sys.argv.index("--sync") + 1].split(",") if x.strip()]
+
+
+def clock_offset():
+    """Unix time of the video's time 0, from the Light/Dark flips the CI script made at known times: the first
+    two frames whose average brightness jumps. Falls back to the recorder's reported start."""
+    if len(sync) < 2:
+        return rec_start, "recorder start"
+    c = av.open(video)
+    st = c.streams.video[0]
+    jumps, prev = [], None
+    for fr in c.decode(st):
+        if fr.time is None:
+            continue
+        if fr.time > sync[-1] - rec_start + 15:
+            break
+        level = float(fr.to_ndarray(format="gray", width=64, height=112).mean())
+        if prev is not None and abs(level - prev[1]) > 25 and (not jumps or fr.time - jumps[-1] > 1.0):
+            jumps.append(fr.time)
+        prev = (fr.time, level)
+    c.close()
+    if len(jumps) < 2:
+        return rec_start, f"recorder start (found {len(jumps)} of 2 flips)"
+    offsets = [sync[0] - jumps[0], sync[1] - jumps[1]]
+    return sum(offsets) / 2, f"Light/Dark flips (offsets {offsets[0]:.3f}, {offsets[1]:.3f}; recorder said {rec_start:.3f})"
+
+
+rec_start, how = clock_offset()
+print(f"QA MOTION clock from {how}")
 
 marks, screen = [], None
 for line in open(test_log, errors="replace"):
