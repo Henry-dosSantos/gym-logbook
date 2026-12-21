@@ -732,7 +732,10 @@ final class LaunchTour: XCTestCase {
             undoJoin.tap()
             opened += 1
             pause(settle)
-            if members.count != before { XCTFail("SUPERSET: Undo did not split the join (\(members.count) vs \(before))") }
+            if !waitForCount(members, before) {
+                XCTFail("SUPERSET: Undo did not split the join (\(members.count) vs \(before))")
+                dump("superset undo join")
+            }
         } else {
             XCTFail("SUPERSET: no Undo after joining")
         }
@@ -785,12 +788,26 @@ final class LaunchTour: XCTestCase {
             undo.tap()
             opened += 1
             pause(settle)
-            if members.count != beforeOut { XCTFail("SUPERSET: Undo did not put the split back (\(members.count) vs \(beforeOut))") }
+            shot("superset split undone")
+            if !waitForCount(members, beforeOut) {
+                XCTFail("SUPERSET: Undo did not put the split back (\(members.count) vs \(beforeOut))")
+                dump("superset undo split")
+            }
         } else {
             XCTFail("SUPERSET: no Undo after splitting")
         }
         workoutTop()
         recover("superset drags")
+    }
+
+    /// Waits up to `seconds` for `query` to hold `count` elements: rows re-render as the list animates back.
+    private func waitForCount(_ query: XCUIElementQuery, _ count: Int, seconds: Double = 5) -> Bool {
+        let deadline = Date().addingTimeInterval(seconds)
+        repeat {
+            if query.count == count { return true }
+            pause(0.5)
+        } while Date() < deadline
+        return query.count == count
     }
 
     private func history() {
