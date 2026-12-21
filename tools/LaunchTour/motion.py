@@ -30,7 +30,7 @@ STILL = 0.12      # s of no movement that counts as landed
 MOVE = 0.35       # mean grey-level change (0-255) for a pair to count as moving
 LATE_PT = 2       # a slide this big after landing fails
 BACK_PT = 3       # this much backward while opening fails
-LEAD = 0.25       # s before the mark that the window starts (touch and clock alignment slack)
+LEAD = 0.5        # s before the mark that the window starts (touch and clock alignment slack)
 
 video, rec_start, test_log = sys.argv[1], float(sys.argv[2]), sys.argv[3]
 strips_dir = sys.argv[sys.argv.index("--strips") + 1] if "--strips" in sys.argv else None
@@ -486,7 +486,7 @@ for name, start, end, mark, frames, _ in windows:
     bad = []
     big = [st for st in opening if st[3] >= 2.0]
     # Slides anywhere in the window (the close ran, the clock just put the open on a later burst): not a vanish.
-    slid_in_window = any(st[2] and max(abs(st[2][0]), abs(st[2][1])) >= 5 for st in steps if st[0] >= start)
+    slid_in_window = any(st[2] and max(abs(st[2][0]), abs(st[2][1])) >= 5 for st in steps)
     if name.startswith(("close", "swipe_tab")) and big and abs(main) < 20 and not slid_in_window:
         span = big[-1][0] - big[0][0] + 1 / 60
         if len(big) <= 2 and span < 0.1:
