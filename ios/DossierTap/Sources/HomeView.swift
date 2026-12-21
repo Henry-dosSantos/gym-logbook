@@ -2006,7 +2006,7 @@ struct WorkoutList: View {
 
     private var settle: Animation? { reduceMotion ? nil : .smooth(duration: 0.28) }
 
-    /// "Superset made" or "Superset split", with Undo, for a few seconds after a change.
+    /// "Superset made" or "Superset split", with Undo, for ten seconds after a change.
     @ViewBuilder
     private var supersetUndo: some View {
         if let undo = model.supersetUndo {
@@ -2027,7 +2027,7 @@ struct WorkoutList: View {
             .frame(minHeight: 48)
             .transition(.opacity)
             .task(id: undo.id) {
-                try? await Task.sleep(for: .seconds(6))
+                try? await Task.sleep(for: .seconds(10))
                 withAnimation(reduceMotion ? nil : Theme.snappy) { model.clearSupersetUndo(undo.id) }
             }
         }

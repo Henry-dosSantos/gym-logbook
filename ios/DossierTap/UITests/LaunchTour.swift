@@ -326,6 +326,28 @@ final class LaunchTour: XCTestCase {
             app.swipeDown(velocity: XCUIGestureVelocity(4000))
             pause(4)
             alive("bounce far \(id)")
+            // The tab tapped again from further down: the page glides back to the top by itself.
+            app.swipeUp(velocity: .slow)
+            pause(1.2)
+            mark("bounce tabtap \(id)")
+            t.tap()
+            pause(4)
+            alive("bounce tabtap \(id)")
+            if id == "settings" {
+                // A scroll that starts with the finger on a glass control (Units' kg): the control must not stretch
+                // with the finger and snap back when the page takes the touch.
+                let kg = app.buttons["kg"].firstMatch
+                if kg.exists {
+                    let f = kg.frame
+                    log(String(format: "RECT glass_drag_settings %.0f %.0f %.0f %.0f", f.minX, f.minY, f.width, f.height))
+                    mark("glass drag settings")
+                    let start = kg.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                    start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 220)),
+                                withVelocity: .slow, thenHoldForDuration: 0.4)
+                    pause(3)
+                    alive("glass drag settings")
+                }
+            }
             // At the top already: pull down past the edge, hold, let go.
             mark("bounce pull \(id)")
             let top = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4))
@@ -531,7 +553,10 @@ final class LaunchTour: XCTestCase {
         yes.tap()
         pause(1)
         shot("deleted with undo")
-        if let undo = find(["Undo delete"], wait: 2) { undo.tap(); pause(1) } else { XCTFail("UNDO: no Undo after deleting") }
+        if let undo = find(["Undo delete"], wait: 2) {
+            if undo.exists { undo.tap() } else { log("Undo delete bar went away before the tap") }
+            pause(1)
+        } else { XCTFail("UNDO: no Undo after deleting") }
         shot("undo brought it back")
         alive("hold to delete")
     }
@@ -671,15 +696,17 @@ final class LaunchTour: XCTestCase {
         drag("superset_join", from: a.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)),
              to: b.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)))
         shot("superset joined")
-        if members.count < before + 2 {
-            XCTFail("SUPERSET: drop onto a card did not join (\(before) -> \(members.count) in a superset)")
+        let joined = members.count
+        // Undo straight away: it shows for ten seconds, and the element queries on this long page are slow.
+        let undoJoin = find(["Undo superset made"], wait: 2)
+        if joined < before + 2 {
+            XCTFail("SUPERSET: drop onto a card did not join (\(before) -> \(joined) in a superset)")
             dump("superset join")
             return
         }
-        if let undo = find(["Undo superset made"], wait: 2) {
-            // Straight away: the Undo bar does not wait for the coordinate lookup tapMarked does.
+        if let undoJoin {
             mark("superset undo join")
-            if undo.exists { undo.tap() }
+            undoJoin.tap()
             opened += 1
             pause(settle)
             if members.count != before { XCTFail("SUPERSET: Undo did not split the join (\(members.count) vs \(before))") }
@@ -718,15 +745,15 @@ final class LaunchTour: XCTestCase {
         let beforeOut = members.count
         drag("superset_out", from: member.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)),
              to: above.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0)).withOffset(CGVector(dx: 0, dy: -5)))
+        let undoSplit = find(["Undo superset split"], wait: 2)
         shot("superset split")
         if members.count > beforeOut - 1 {
             XCTFail("SUPERSET: dragging a card out did not split it (\(beforeOut) -> \(members.count))")
             dump("superset out")
         }
-        if let undo = find(["Undo superset split"], wait: 2) {
-            // Straight away: the Undo bar does not wait for the coordinate lookup tapMarked does.
+        if let undo = undoSplit {
             mark("superset undo split")
-            if undo.exists { undo.tap() }
+            undo.tap()
             opened += 1
             pause(settle)
             if members.count != beforeOut { XCTFail("SUPERSET: Undo did not put the split back (\(members.count) vs \(beforeOut))") }

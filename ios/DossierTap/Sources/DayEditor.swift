@@ -612,13 +612,17 @@ struct DayEditor: View {
                         HStack(spacing: 8) {
                             ForEach(types, id: \.self) { name in
                                 let on = normalizeDay(dayName).key == normalizeDay(name).key
-                                Button(name) { pickDay(name) }
-                                    .font(.subheadline.weight(.semibold))
-                                    .fontDesign(.rounded)
-                                    .foregroundStyle(on ? Theme.onText : Theme.text)
-                                    .padding(.horizontal, 16)
-                                    .frame(minHeight: Theme.tap)
-                                    .glassEffect(.choice(selected: on), in: Capsule())
+                                Button { pickDay(name) } label: {
+                                    Text(name)
+                                        .font(.subheadline.weight(.semibold))
+                                        .fontDesign(.rounded)
+                                        .foregroundStyle(on ? Theme.onText : Theme.text)
+                                        .padding(.horizontal, 16)
+                                        .frame(minHeight: Theme.tap)
+                                        .contentShape(Capsule())
+                                        .glassEffect(.choice(selected: on), in: Capsule())
+                                }
+                                .buttonStyle(.glassPress)
                             }
                         }
                         .padding(.vertical, 2)

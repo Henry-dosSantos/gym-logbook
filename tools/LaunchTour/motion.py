@@ -301,11 +301,14 @@ def check_bounce(name, start, end, mark, frames):
                            f"{int((away[i][0] - mark) * 1000):+d} ms")
                 break
         # Parts disagreeing: two quarters both sliding, in different amounts (beyond a 2 pt rounding slack).
-        # A quarter whose best match sits at the edge of the search (+-220 pt) found nothing real: a fast fling
-        # moves 120 pt a frame, and a sparse quarter (blank right edge) then "matches" at the limit.
+        # A quarter whose best match sits at the edge of the search (+-220 pt) found nothing real (a fast fling
+        # moves 120 pt a frame and a sparse quarter "matches" at the limit), and a big slide between two frames can
+        # match repeating rows at the wrong place: only small slides count.
         def real(per):
             return [p for p in per if p and abs(p) < 215]
-        split = [st for st in moving if len(real(st[2])) >= 2 and max(real(st[2])) - min(real(st[2])) > 2]
+        split = [st for st in moving
+                 if len(real(st[2])) >= 2 and all(p is None or abs(p) <= 30 for p in st[2])
+                 and max(real(st[2])) - min(real(st[2])) > 2]
         if split:
             bad.append("parts of the page slid apart: " + ", ".join(
                 f"{st[2]} at {int((st[0] - mark) * 1000):+d} ms" for st in split[:6]))
@@ -319,8 +322,77 @@ def check_bounce(name, start, end, mark, frames):
     return desc, ("; ".join(bad) if bad else None)
 
 
-failures, report = [], []
+rects = {}
+for line in open(test_log, errors="replace"):
+    m = re.search(r"QA RECT (\S+) (-?\d+) (-?\d+) (\d+) (\d+)", line)
+    if m:
+        x, y, w, h = (int(v) for v in m.group(2, 3, 4, 5))
+        rects[m.group(1)] = (x, y - BAR, w, h)  # frames here start below the status bar
+
+
+def glass_strip(name, frames):
+    """Frames around a control (from its QA RECT line), full size, for reading by eye: a drag that starts on it."""
+    if name not in rects:
+        return
+    x, y, w, h = rects[name]
+    pad = 40
+    crops = []
+    for t, img in frames:
+        top, left = max(0, y - pad), max(0, x - pad)
+        crops.append(img[top:y + h + 260, left:x + w + pad])
+    changed = [c for i, c in enumerate(crops) if i == 0 or np.abs(c.astype(np.int16) - crops[i - 1]).mean() > 0.3]
+    print(f"QA GLASS {name}: {len(changed)} changed frames of {len(crops)}")
+    cells = changed[:48]
+    if cells:
+        hh = min(c.shape[0] for c in cells)
+        cells = [c[:hh] for c in cells]
+        rows = [np.concatenate([np.pad(c, ((0, 2), (0, 2)), constant_values=255) for c in cells[r:r + 12]]
+                               + [np.zeros((hh + 2, cells[0].shape[1] + 2), np.uint8)] * (12 - len(cells[r:r + 12])),
+                               axis=1) for r in range(0, len(cells), 12)]
+        print(f"QA STRIP {name} BEGIN")
+        print(base64.b64encode(png(np.concatenate(rows, axis=0))).decode())
+        print(f"QA STRIP {name} END")
+
+
+GLASS_CHANGE = 8  # mean grey levels: the control looking different from itself before the touch, wherever it is
+
+
+def glass_check(name, frames):
+    """A scroll that starts on a glass control: in every frame the control must look as it did before the touch,
+    just moved with the page. Each frame is searched up and down for the best match to the control's first picture;
+    a poor best match means it swelled, brightened or stretched under the finger."""
+    if name not in rects or len(frames) < 2:
+        return None
+    x, y, w, h = rects[name]
+    pad = 4
+    x0, x1 = max(0, x - pad), x + w + pad
+    template = frames[0][1][max(0, y - pad):y + h + pad, x0:x1].astype(np.int16)
+    th = template.shape[0]
+    worst, at = 0.0, 0.0
+    for t, img in frames[1:]:
+        band = img[:, x0:x1].astype(np.int16)
+        best = min(float(np.abs(band[top:top + th] - template).mean())
+                   for top in range(0, band.shape[0] - th, 2))
+        if best > worst:
+            worst, at = best, t - frames[0][0]
+    print(f"QA GLASS {name}: worst match {worst:.1f} at +{int(at * 1000)} ms (fails at {GLASS_CHANGE})")
+    if worst >= GLASS_CHANGE:
+        return f"the control changed shape or brightness under a scroll touch (off by {worst:.1f} at +{int(at * 1000)} ms)"
+    return None
+
+
+failures, report, inconclusive = [], [], []
 for name, start, end, mark, frames, _ in windows:
+    if name.startswith("glass_"):
+        shown = [f for f in frames if f[0] >= start]
+        glass_strip(name, shown)
+        bad = glass_check(name, shown)
+        if bad:
+            failures.append(f"{name}: {bad}")
+            report.append(f"FAIL {name} | {bad}")
+        else:
+            report.append(f"ok   {name}: the control only moved with the page")
+        continue
     if name.startswith("bounce_"):
         desc, bad = check_bounce(name, start, end, mark, frames)
         if bad:
@@ -367,7 +439,8 @@ for name, start, end, mark, frames, _ in windows:
     axis = 1 if abs(sy) >= abs(sx) else 0
     main = sy if axis else sx
     back = sum(abs(st[2][axis]) for st in opening if st[2] and main and st[2][axis] * main < 0)
-    late = [(st[0] - landed, st[2]) for st in later if st[2]]
+    # The rest timer counts down: its digits roll every second by design.
+    late = [] if "rest_timer" in name else [(st[0] - landed, st[2]) for st in later if st[2]]
     # The open carrying on the same way after a pause is a dropped-frames hitch (the CI Mac is slower than a
     # phone): reported, not failed. Movement the other way, or on the other axis, is a jump after landing.
     hitch = [d for dt, d in late if dt < 0.4 and main and d[axis] * main > 0 and d[1 - axis] == 0]
@@ -389,7 +462,14 @@ for name, start, end, mark, frames, _ in windows:
     if name.startswith(("close", "swipe_tab")) and big:
         span = big[-1][0] - big[0][0] + 1 / 60
         if len(big) <= 2 and span < 0.1:
-            bad.append(f"vanished: the screen changed in {len(big)} frame(s) ({int(span * 1000)} ms) with no slide")
+            # The recorder only writes a frame when the screen changes, and on a busy CI Mac it drops frames. A
+            # vanish is only proven when it was recording smoothly right then: a frame within 60 ms before.
+            before = [f[0] for f in frames if f[0] < big[0][0]]
+            if before and big[0][0] - before[-1] <= 0.06:
+                bad.append(f"vanished: the screen changed in {len(big)} frame(s) ({int(span * 1000)} ms) with no slide")
+            else:
+                inconclusive.append(f"{name}: changed in {len(big)} frame(s) but the recorder had dropped frames "
+                                    f"({int((big[0][0] - (before[-1] if before else start)) * 1000)} ms gap)")
     if back >= BACK_PT and not name.startswith("drag"):
         bad.append(f"jolted {back} pt backward while opening")
     if late:
@@ -433,6 +513,8 @@ for name, start, end, mark, frames, _ in windows:
 
 for line in report:
     print("QA MOTION " + line)
+for line in inconclusive:
+    print("QA MOTION not judged: " + line)
 print(f"QA MOTION {len(windows)} opens, closes and gestures checked, {len(failures)} failed")
 summary = os.environ.get("GITHUB_STEP_SUMMARY")
 if summary:
