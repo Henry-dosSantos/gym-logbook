@@ -172,6 +172,8 @@ struct ProgressScreen: View {
         if splits {
             NavigationSplitView {
                 library(all, items: items)
+                    // Wide enough for the search field and a long exercise name on one or two lines.
+                    .navigationSplitViewColumnWidth(min: 340, ideal: 360, max: 420)
             } detail: {
                 if let key = selection ?? items.first?.key { detail(key, all).id(key) }
             }

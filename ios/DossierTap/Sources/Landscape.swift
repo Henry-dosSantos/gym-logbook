@@ -42,7 +42,7 @@ final class TabRail: UIView {
         static func == (a: Item, b: Item) -> Bool { a.tab == b.tab && a.title == b.title }
     }
 
-    static let width: CGFloat = 52
+    static let width: CGFloat = 56
     /// Space between the rail and the screen edge, and between the rail and the page.
     static let gap: CGFloat = 8
     /// The side margin the rail needs to itself.
@@ -70,16 +70,22 @@ final class TabRail: UIView {
         indicator.backgroundColor = .label
         indicator.layer.cornerCurve = .continuous
         indicator.isUserInteractionEnabled = false
-        glass.contentView.addSubview(indicator)
+        // The pill and the tabs sit over the glass, not in its content view: glass recolours what is inside it for
+        // legibility against the page behind, which drew the selected tab's icon in the pill's own colour (a blank
+        // pill).
+        addSubview(indicator)
         stack.axis = .vertical
         stack.spacing = 4
         stack.alignment = .fill
         stack.distribution = .fillEqually
-        glass.contentView.addSubview(stack)
+        addSubview(stack)
         layer.shadowColor = UIColor.black.cgColor
         layer.shadowOpacity = 0.25
         layer.shadowRadius = 12
         layer.shadowOffset = CGSize(width: 0, height: 4)
+        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (rail: TabRail, _: UITraitCollection) in
+            rail.refresh(animated: false)
+        }
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
@@ -116,14 +122,9 @@ final class TabRail: UIView {
 
     private func makeButton(_ item: Item) -> UIButton {
         var config = UIButton.Configuration.plain()
-        config.image = item.image?.withConfiguration(UIImage.SymbolConfiguration(pointSize: 17, weight: .semibold))
         config.imagePlacement = .top
         config.imagePadding = 3
         config.contentInsets = .zero
-        config.attributedTitle = AttributedString(item.title, attributes: AttributeContainer([
-            .font: UIFontMetrics(forTextStyle: .caption2)
-                .scaledFont(for: UIFont.systemFont(ofSize: 10, weight: .semibold).rounded, maximumPointSize: 13)
-        ]))
         config.titleLineBreakMode = .byClipping
         let button = UIButton(configuration: config)
         button.titleLabel?.adjustsFontSizeToFitWidth = true
@@ -137,15 +138,28 @@ final class TabRail: UIView {
         return button
     }
 
+    /// The icon and label of a tab in one colour, spelled out on both (not left to the tint), so the selected tab
+    /// always reads against its pill.
+    private func paint(_ button: UIButton, _ item: Item, ink: UIColor) {
+        var config = button.configuration ?? .plain()
+        config.baseForegroundColor = ink
+        config.image = item.image?
+            .withConfiguration(UIImage.SymbolConfiguration(pointSize: 17, weight: .semibold))
+            .withTintColor(ink, renderingMode: .alwaysOriginal)
+        config.attributedTitle = AttributedString(item.title, attributes: AttributeContainer([
+            .font: UIFontMetrics(forTextStyle: .caption2)
+                .scaledFont(for: UIFont.systemFont(ofSize: 10, weight: .semibold).rounded, maximumPointSize: 13),
+            .foregroundColor: ink
+        ]))
+        button.configuration = config
+        button.tintColor = ink
+    }
+
     private func refresh(animated: Bool) {
         let index = items.firstIndex { $0.tab == selected }
-        for (i, button) in buttons.enumerated() {
+        for (i, button) in buttons.enumerated() where items.indices.contains(i) {
             let on = i == index
-            // The colour is set on the configuration too: inside glass, a plain button's tint alone is not always
-            // honoured, which left the selected tab as a blank pill.
-            let ink: UIColor = on ? .systemBackground : .label
-            button.tintColor = ink
-            button.configuration?.baseForegroundColor = ink
+            paint(button, items[i], ink: (on ? UIColor.systemBackground : UIColor.label).resolvedColor(with: traitCollection))
             button.accessibilityTraits = on ? [.button, .selected] : .button
         }
         let place = {
@@ -171,7 +185,7 @@ final class TabRail: UIView {
         glass.frame = bounds
         glass.layer.cornerRadius = bounds.width / 2
         layer.shadowPath = UIBezierPath(roundedRect: bounds, cornerRadius: bounds.width / 2).cgPath
-        stack.frame = bounds.insetBy(dx: 5, dy: 6)
+        stack.frame = bounds.insetBy(dx: 4, dy: 6)
         if let index = items.firstIndex(where: { $0.tab == selected }), buttons.indices.contains(index) {
             stack.layoutIfNeeded()
             indicator.frame = buttons[index].frame.offsetBy(dx: stack.frame.minX, dy: stack.frame.minY)

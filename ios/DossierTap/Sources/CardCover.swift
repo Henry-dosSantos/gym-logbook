@@ -72,6 +72,22 @@ struct CardStage<Card: View>: View {
                         // Close and Done buttons inside the card slide it away too (see `CloseCard`).
                         .environment(\.cardClose, CardCloseAction(run: onDismiss))
                 }
+                // Floating on an iPad, the card needs the hairline the short cards have and a shadow, or its edge is
+                // lost against the page behind.
+                .overlay {
+                    if floats {
+                        RoundedRectangle(cornerRadius: 26, style: .continuous)
+                            .strokeBorder(Theme.text.opacity(0.16), lineWidth: 1)
+                            .allowsHitTesting(false)
+                    }
+                }
+                .background {
+                    if floats {
+                        RoundedRectangle(cornerRadius: 26, style: .continuous)
+                            .fill(Theme.background)
+                            .shadow(color: .black.opacity(0.35), radius: 30, y: 12)
+                    }
+                }
                 .frame(maxWidth: 640,
                        maxHeight: tall ? (floats ? min(geo.size.height - 64, 900) : geo.size.height) : nil,
                        alignment: .bottom)
