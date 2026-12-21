@@ -753,8 +753,9 @@ final class LaunchTour: XCTestCase {
         drag("superset_out", from: member.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)),
              to: above.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0)).withOffset(CGVector(dx: 0, dy: -5)))
         let undoSplit = find(["Undo superset split"], wait: 2)
-        shot("superset split")
-        if members.count > beforeOut - 1 {
+        // The Undo toast shows only after a split, and it times out: tap it first (a screenshot and a count query
+        // took long enough on the CI Mac for it to be gone).
+        if undoSplit == nil, members.count > beforeOut - 1 {
             XCTFail("SUPERSET: dragging a card out did not split it (\(beforeOut) -> \(members.count))")
             dump("superset out")
         }

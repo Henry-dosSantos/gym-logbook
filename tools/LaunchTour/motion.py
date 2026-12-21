@@ -445,6 +445,13 @@ for name, start, end, mark, frames, _ in windows:
     opening = bursts[pick]
     landed = opening[-1][0]
     later = [st for b in bursts[pick + 1:] for st in b]
+    # A page swap's first frame (two different pages) can match as a long slide the wrong way; when every later
+    # slide of the open goes the other way, it was that.
+    slid = [st for st in opening if st[2]]
+    if len(slid) >= 4 and not name.startswith("close"):
+        k = 0 if abs(slid[0][2][0]) >= abs(slid[0][2][1]) else 1
+        if slid[0][2][k] and all(st[2][k] * slid[0][2][k] <= 0 for st in slid[1:]):
+            opening = [st for st in opening if st is not slid[0]]
     sx = sum(st[2][0] for st in opening if st[2])
     sy = sum(st[2][1] for st in opening if st[2])
     axis = 1 if abs(sy) >= abs(sx) else 0
