@@ -265,6 +265,11 @@ final class LaunchTour: XCTestCase {
         if open("weight card", ["Weight"]) { closeCard("weight card") }
         if open("reps card", ["Reps"]) { closeCard("reps card") }
         if open("plates card", ["Plates"], required: false) { closeCard("plates card") }
+        // One-tap warm-up ramp (only before the first set, with a weight to warm up for).
+        if open("fill ramp", ["Fill warm-up ramp"], required: false) {
+            pause(1.2); alive("fill ramp"); shot("after fill ramp")
+            if let undo = find(["Undo the warm-up ramp"], wait: 1) { undo.tap(); pause(1) }
+        }
         if open("log set", ["Log set"]) {
             // Log set with no weight yet opens the weight card first.
             if !tabBarReady { closeCard("weight before log") }

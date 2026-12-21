@@ -333,7 +333,7 @@ final class AppModel: ObservableObject {
     /// The set the buttons were prefilled with, to compare with what was logged.
     private var suggested: SetInput?
 
-    private(set) var doc: Doc { didSet { progressCache = nil; historyCache = nil; chartCache.removeAll(); entryCache = nil; homeStatsCache = nil } }
+    private(set) var doc: Doc { didSet { progressCache = nil; historyCache = nil; chartCache.removeAll(); entryCache = nil; homeStatsCache = nil; rampCache.removeAll() } }
 
     private var homeStatsCache: (day: DayDate, stats: HomeStats)?
     /// The week, streak and month numbers on the iPad's Today page.
@@ -365,6 +365,8 @@ final class AppModel: ObservableObject {
 
     /// Home's plan per day key, until something it depends on changes.
     private var planCache: [String: [PlanItem]] = [:]
+    /// Warm-up ramps worked out for this log, by exercise, working weight and units.
+    private var rampCache: [String: WarmupRamp?] = [:]
     /// Personal-record stars, worked out once per change to the log (see recordStars).
     private var recordCache: [RecordSlot: Int]?
     private var recordCacheText: String?
@@ -1306,6 +1308,64 @@ final class AppModel: ObservableObject {
             return saved
         }
         return logWarmup(draft, for: current, seconds: prefs.warmupSeconds)
+    }
+
+    // MARK: Warm-up ramp
+
+    /// The ramp toward the working set on the tiles (shown units), learned from the warm-ups typed before today.
+    /// Nil once a working set is logged, for cardio, or with nothing to warm up for.
+    var currentRamp: WarmupRamp? {
+        guard let current, currentSets.isEmpty, cardioSpec(current) == nil else { return nil }
+        let working = displaySet(warmupMode ? (workingDraft ?? draft) : draft)
+        let id = "\(key(current))|\(working.logText)|\(liftUnit)|\(prefs.logUnit)|\(todayIndex ?? -1)"
+        if let cached = rampCache[id] { return cached }
+        let ramp = warmupRamp(doc, settings, current, toward: working, before: todayIndex ?? doc.entries.count,
+                              scale: liftScale, unit: liftUnit)
+        rampCache[id] = ramp
+        return ramp
+    }
+
+    /// The part of the ramp still to do (shown units): warm-ups already logged today count toward it, so only the
+    /// heavier steps are left. Empty when there is nothing left to fill.
+    var rampToFill: [SetInput] {
+        guard let ramp = currentRamp else { return [] }
+        let logged = currentWarmups.map(displaySet)
+        guard !logged.isEmpty else { return ramp.sets }
+        let heaviest = logged.compactMap { $0.weight?.value }.max() ?? 0
+        return ramp.sets.filter { ($0.weight?.value ?? 0) > heaviest + 0.001 }
+    }
+
+    /// One tap: logs the rest of the ramp as today's warm-ups of the exercise on screen, in one change (one Undo
+    /// in the log's history). No rest starts: they are filled in, not done yet. Returns how many were added.
+    @discardableResult
+    func fillRamp() -> Int {
+        guard let current else { return 0 }
+        let sets = rampToFill.map { set -> SetInput in
+            var stored = set
+            stored.weight = logWeight(set.weight)
+            return stored
+        }
+        guard !sets.isEmpty else { return 0 }
+        var revised = text
+        for set in sets { revised = DossierCore.logWarmup(revised, current, set, settings, now) }
+        guard revised != text else { return 0 }
+        apply(revised)
+        touch(current)
+        return sets.count
+    }
+
+    /// Takes back the last `count` warm-ups of the exercise on screen (the Undo after a ramp fill).
+    func unfillRamp(_ count: Int) {
+        guard let current else { return }
+        var revised = text
+        for _ in 0..<count {
+            guard let entry = todayEntry(parseDoc(revised), now) else { break }
+            let n = DossierCore.warmups(entry, current, settings).count
+            guard n > 0 else { break }
+            revised = DossierCore.deleteWarmup(revised, entry: entry.index, current, n - 1, settings)
+        }
+        applyRemoval(revised)
+        touch(current)
     }
 
     /// The warm-up sets of `name` in any workout, for the calendar.
