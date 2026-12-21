@@ -1893,11 +1893,12 @@ struct WorkoutList: View {
                                         began: { beginReorder(key, keys, at: $0.y) },
                                         changed: { moveReorder(key, keys, to: $0.y, scroll) },
                                         ended: { endReorder(key, steps, groups, cancelled: $0) }))
-                    // Measured before the offset: where the card sits in the list, which the drag maths work from.
+                    .offset(y: offset(key, keys))
+                    // Read after the offset: the reorder maths were tuned on these frames (read before it, drops
+                    // overshot by a card).
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("workoutRows")) } action: {
                         frames[key] = $0
                     }
-                    .offset(y: offset(key, keys))
                     // Lifted, the card rises a little with a shadow, so it reads as on top of the others (after the
                     // frame is read, so the lift never changes where the others make room).
                     .scaleEffect(lifted == key ? 1.03 : 1)
