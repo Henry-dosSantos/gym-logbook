@@ -1,0 +1,145 @@
+import DossierCore
+import SwiftUI
+
+/// Every logged class of one kind (core class, Pilates), newest first, named as the user calls it.
+struct ClassGroup: Identifiable, Equatable {
+    struct Item: Equatable {
+        let day: WorkoutDay
+        let bout: CardioEntry
+    }
+
+    let activity: CardioActivity
+    /// The user's own name for the class, from their latest one ("Solid Core"), else the built-in one.
+    let title: String
+    let items: [Item]
+    var id: String { activity.rawValue }
+}
+
+extension AppModel {
+    /// The class kinds the log has, each with its classes. Empty without any class.
+    var classGroups: [ClassGroup] {
+        var found: [CardioActivity: [ClassGroup.Item]] = [:]
+        var titles: [CardioActivity: String] = [:]
+        for day in history.reversed() {
+            for bout in cardio(on: day.entry) where bout.activity.isClass {
+                found[bout.activity, default: []].append(ClassGroup.Item(day: day, bout: bout))
+                if titles[bout.activity] == nil, let name = day.dayName, classActivity(name) == bout.activity {
+                    titles[bout.activity] = name
+                }
+            }
+        }
+        return CardioActivity.allCases.compactMap { activity in
+            guard let items = found[activity], !items.isEmpty else { return nil }
+            return ClassGroup(activity: activity, title: titles[activity] ?? activity.title, items: items)
+        }
+    }
+}
+
+/// One chip per class kind, in Progress's filters: a tap opens the list of every class of that kind.
+struct ClassChips: View {
+    let groups: [ClassGroup]
+    let open: (ClassGroup) -> Void
+
+    var body: some View {
+        if !groups.isEmpty {
+            ScrollView(.horizontal) {
+                HStack(spacing: 8) {
+                    ForEach(groups) { group in
+                        Button { open(group) } label: {
+                            HStack(spacing: 5) {
+                                Text(group.title)
+                                Image(systemName: "chevron.right").font(.caption.bold())
+                            }
+                            .font(.subheadline.weight(.semibold))
+                            .padding(.horizontal, 14).frame(minHeight: Theme.tap)
+                            .modifier(ChipStyle(active: false))
+                        }
+                        .buttonStyle(.fluid)
+                        .accessibilityLabel("\(group.title), \(group.items.count) classes")
+                        .accessibilityHint("Shows every \(group.title) class")
+                    }
+                }
+                .padding(.vertical, 3)
+            }
+            .scrollIndicators(.hidden)
+            .scrollClipDisabled()
+            .reservesHorizontalDrag()
+        }
+    }
+}
+
+/// Every class of one kind: which class, the day, how long. A tap opens that workout in History.
+struct ClassListCard: View {
+    let group: ClassGroup
+    @CloseCard private var dismiss
+
+    private var totalText: String {
+        let minutes = Int(group.items.reduce(0) { $0 + $1.bout.minutes }.rounded())
+        let count = group.items.count == 1 ? "1 class" : "\(group.items.count) classes"
+        let time = minutes >= 60 ? "\(minutes / 60) h \(minutes % 60) min" : "\(minutes) min"
+        return "\(count) · \(time)"
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.group) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(group.title).font(.title2.bold()).fontDesign(.rounded).accessibilityAddTraits(.isHeader)
+                Text(totalText).font(.subheadline.weight(.medium)).foregroundStyle(Theme.mid)
+            }
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(group.items.enumerated()), id: \.offset) { index, item in
+                        if index > 0 { Divider() }
+                        row(item)
+                    }
+                }
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            Button("Close") { dismiss() }
+                .buttonStyle(GlassCapsuleStyle(fullWidth: true))
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Theme.background)
+    }
+
+    private func row(_ item: ClassGroup.Item) -> some View {
+        let date = item.day.date.date().formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day().year())
+        let start = item.bout.startTime.flatMap(Self.clock)
+        return Button {
+            dismiss()
+            AppRoute.shared.showWorkout(item.day)
+        } label: {
+            HStack(alignment: .center, spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(item.bout.classType.flatMap { $0.isEmpty ? nil : $0 } ?? group.title)
+                        .font(.body.weight(.semibold))
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text([date, start].compactMap { $0 }.joined(separator: " · "))
+                        .font(.subheadline).foregroundStyle(Theme.mid)
+                }
+                Spacer(minLength: 8)
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text("\(jsNumber(item.bout.minutes)) min").font(.body.weight(.medium)).monospacedDigit()
+                    if let avg = item.bout.avgHeartRate {
+                        Text("\(avg) bpm avg").font(.subheadline).foregroundStyle(Theme.mid)
+                    }
+                }
+                .fixedSize()
+            }
+            .foregroundStyle(Theme.text)
+            .frame(minHeight: 58)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.fluid)
+        .accessibilityHint("Opens this class in History")
+    }
+
+    /// "18:05" as "6:05 PM".
+    private static func clock(_ text: String) -> String? {
+        let parts = text.split(separator: ":").compactMap { Int($0) }
+        guard parts.count == 2 else { return nil }
+        return CardioForm.clockText(Double(parts[0] * 60 + parts[1]))
+    }
+}

@@ -65,7 +65,7 @@ enum AppTab: String, Hashable {
         if model.today.started {
             if !model.workoutFinished { withAnimation(Theme.spring) { model.atHome = false } }
         } else if let day = model.selectedChoice {
-            withAnimation(Theme.spring) { model.start(day.name) }
+            withAnimation(Theme.spring) { model.begin(day.name) }
         }
     }
 

@@ -513,7 +513,7 @@ struct DayEditor: View {
                 }
             } else {
                 if isActivityDay(dayName), exercises.isEmpty {
-                    Text(isClassDay(dayName) ? "Choose the class and its length when you go." : "Choose the activity and duration when you train.").font(.subheadline)
+                    Text(isClassDay(dayName) ? "Log it when class ends: which one, when, how long." : "Choose the activity and duration when you train.").font(.subheadline)
                 } else if let basis = basisText { Text(basis).font(.subheadline) }
                 Button { picking = true } label: {
                     HStack {

@@ -888,6 +888,25 @@ public func logCardio(_ text: String, _ entry: CardioEntry, _ now: Date, calenda
     return replace(text, end.to, end.to, "\n" + entry.logText)
 }
 
+/// Logs a finished class as a workout of its own, named `day` (the user's name for it, "Solid Core"). Today with no
+/// entry yet gets a new day; a class day started but still empty takes the line; after any other workout today it
+/// becomes the next session ("12/21/26 #2"), so a class never lands inside a lifting day.
+public func logClass(_ text: String, _ entry: CardioEntry, day: String, _ now: Date,
+                     calendar: Calendar = .current) -> String {
+    var text = text
+    let name = day.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? entry.activity.title : day
+    if let today = todayEntry(parseDoc(text), now, calendar: calendar) {
+        let emptyClass = classActivity(today.dayRaw) != nil
+            && !today.lines.contains { $0.kind == .exercise || $0.kind == .superset || $0.kind == .cardio }
+        if !emptyClass { text = startSession(text, name, now, calendar: calendar) }
+    } else {
+        text = startDay(text, name, now, calendar: calendar)
+    }
+    guard let today = todayEntry(parseDoc(text), now, calendar: calendar) else { return text }
+    let end = today.lines.last(where: { $0.kind != .blank }) ?? today.dayLine ?? today.dateLine
+    return replace(text, end.to, end.to, "\n" + entry.logText)
+}
+
 // MARK: - Warm-ups
 
 /// The warm-up sets of `name` in one workout, in order. Empty when there are none.
