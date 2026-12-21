@@ -420,8 +420,10 @@ final class LaunchTour: XCTestCase {
     private func workoutTop() {
         let name = app.descendants(matching: .any).matching(identifier: "workout.exercise").firstMatch
         for _ in 0..<6 where name.exists && name.frame.minY < 70 {
-            point(app.frame.width * 0.5, app.frame.height * 0.3)
-                .press(forDuration: 0.02, thenDragTo: point(app.frame.width * 0.5, app.frame.height * 0.8),
+            // In the left margin, off the cards: a drag that starts on a workout card has never scrolled this page
+            // under XCTest.
+            point(6, app.frame.height * 0.3)
+                .press(forDuration: 0.02, thenDragTo: point(6, app.frame.height * 0.8),
                        withVelocity: XCUIGestureVelocity(rawValue: 2500), thenHoldForDuration: 0)
             pause(0.8)
         }
@@ -776,7 +778,7 @@ final class LaunchTour: XCTestCase {
         } else {
             XCTFail("SUPERSET: no Undo after splitting")
         }
-        for _ in 0..<4 { app.swipeDown(velocity: .fast) }
+        workoutTop()
         recover("superset drags")
     }
 

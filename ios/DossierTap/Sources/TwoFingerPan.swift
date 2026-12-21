@@ -15,7 +15,6 @@ struct TwoFingerPan: UIGestureRecognizerRepresentable {
 
     @MainActor final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         private weak var lockedScroll: UIScrollView?
-        private var wasScrollEnabled = true
         private var holding = false
 
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
@@ -27,8 +26,7 @@ struct TwoFingerPan: UIGestureRecognizerRepresentable {
             while let current = candidate, !(current is UIScrollView) { candidate = current.superview }
             if let scroll = candidate as? UIScrollView {
                 lockedScroll = scroll
-                wasScrollEnabled = scroll.isScrollEnabled
-                scroll.isScrollEnabled = false
+                ScrollLock.lock(scroll)
             }
             PageGesture.hold()
             holding = true
@@ -37,7 +35,7 @@ struct TwoFingerPan: UIGestureRecognizerRepresentable {
         func finish() {
             if holding { PageGesture.release() }
             holding = false
-            lockedScroll?.isScrollEnabled = wasScrollEnabled
+            if let lockedScroll { ScrollLock.unlock(lockedScroll) }
             lockedScroll = nil
         }
     }
