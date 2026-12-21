@@ -267,8 +267,9 @@ final class LaunchTour: XCTestCase {
         if open("plates card", ["Plates"], required: false) { closeCard("plates card") }
         // One-tap warm-up ramp (only before the first set, with a weight to warm up for).
         if open("fill ramp", ["Fill warm-up ramp"], required: false) {
+            // No Undo tap: its row leaves on its own after 6 s, and XCTest's idle waits outlast that (a query on the
+            // row as it faded failed the tour). The filled warm-ups stay; Log set below still logs set 1.
             pause(1.2); alive("fill ramp"); shot("after fill ramp")
-            if let undo = find(["Undo the warm-up ramp"], wait: 1) { undo.tap(); pause(1) }
         }
         if open("log set", ["Log set"]) {
             // Log set with no weight yet opens the weight card first.
