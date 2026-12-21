@@ -65,8 +65,9 @@ p=$(xcrun simctl create cardphone "$phone" "$runtime")
 xcrun simctl boot "$p"
 build "$p"
 seed "$p"
-run "$p" phone testCards
 run "$p" cool testCooldown
+xcrun simctl terminate "$p" com.henrydossantos.dossier.tap || true
+run "$p" phone testCards
 xcrun simctl shutdown "$p" || true
 cd /tmp/cardshots
 ls | head -200

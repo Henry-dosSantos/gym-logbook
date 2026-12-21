@@ -381,7 +381,7 @@ struct ExercisePicker: View {
 
     private func row(_ name: String, icon: String?, prefix: String = "", owned: Bool = false) -> some View {
         Button {
-            choose(name)
+            if !HoldGate.justHeld { choose(name) }
         } label: {
             HStack(spacing: Theme.group) {
                 if let icon {

@@ -90,6 +90,7 @@ final class CardQA: XCTestCase {
         // Progress: hold a group header, the organizer in its three forms.
         tab("progress", 2)
         shot("progress")
+        if tap("Chest", wait: 1) { pause() }  // the first group starts open: close it
         if hold("Chest") { shot("progress-group-hold") } else { dump("progress") }
         if tap("Add exercises", wait: 2) {
             pause(1); shot("organizer-add")
@@ -99,15 +100,20 @@ final class CardQA: XCTestCase {
             tap("Close")
         }
         if hold("Chest") { tap("Edit pins", wait: 2); pause(1); shot("organizer-pins"); tap("Close") }
+        // The hold must not also toggle the group: still closed here.
+        shot("progress-after-holds")
         if !app.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] %@", "Actions for")).firstMatch.exists { tap("Chest", wait: 1) }
         if tap("Actions for", wait: 2) { tap("Groups", wait: 2); pause(1); shot("organizer-groups"); tap("Close") }
 
         // Settings > Schedule: the weekday card.
         tab("settings", 3)
-        if tap("Schedule", wait: 2) {
+        shot("settings")
+        if !tap("Schedule", wait: 2) { dump("settings") }
+        do {
             pause(1)
             tap("Weekly", wait: 2)
             pause(1)
+            dump("schedule")
             if tap("Monday", wait: 2) { pause(0.6); shot("settings-weekday-card"); tap("Cancel", wait: 1) } else { dump("schedule") }
             back()
         }
@@ -119,6 +125,9 @@ final class CardQA: XCTestCase {
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.55)).tap(); pause()
         if tap("Edit plan", wait: 2) {
             pause(1)
+            tap("Deadlift,", wait: 2)
+            pause(0.8)
+            shot("plan-editor-expanded")
             if tap("Options for", wait: 2) {
                 pause(0.6); shot("plan-exercise-options")
                 if tap("Rep range", wait: 2) { pause(0.8); shot("plan-rep-range") }
@@ -135,10 +144,11 @@ final class CardQA: XCTestCase {
         tap("Start ", wait: 2)
         pause(1.5)
         allowAlerts()
-        if tap("Add exercise", wait: 2) || tap("Choose exercise", wait: 1) {
+        if tap("Deadlift", wait: 2) {
             pause(1)
+            shot("picker")
             if hold("Bench Press") { shot("picker-hold-options"); if tap("Rename", wait: 1) { pause(0.8); shot("picker-rename-swap") }; tap("Cancel", wait: 1) }
-            if !tap("Close", wait: 1) { tap("Cancel", wait: 1) }
+            if !tap("Close", wait: 1) { app.swipeDown(); pause() }
         }
         if tap("Warm-up", wait: 2) {
             tap("Log warm-up", wait: 2)

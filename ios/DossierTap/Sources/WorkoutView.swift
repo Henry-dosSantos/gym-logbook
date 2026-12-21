@@ -1161,6 +1161,7 @@ struct WorkoutView: View {
             ForEach(rows, id: \.index) { row in
                 let text = Format.set(model.displaySet(row.set), units: model.liftUnit)
                 SwipeToDelete(id: row.index, open: $openWarmup, deleteLabel: "Delete warm-up", onTap: {
+                    guard !HoldGate.justHeld else { return }
                     withAnimation(reduceMotion ? nil : Theme.snappy) { model.beginEditingWarmup(row.index) }
                     scrollPosition.scrollTo(edge: .top)
                 }, onDelete: {

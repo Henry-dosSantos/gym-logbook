@@ -587,6 +587,7 @@ struct ProgressScreen: View {
         let open = (expanded ?? first) == group.id
         return VStack(spacing: 0) {
             Button {
+                guard !HoldGate.justHeld else { return }
                 // One smooth, unbouncy glide: quick, but the rows unroll instead of popping in.
                 withAnimation(reduceMotion ? nil : .smooth(duration: 0.34)) {
                     expanded = open ? "" : group.id
