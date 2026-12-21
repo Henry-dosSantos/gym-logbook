@@ -259,6 +259,27 @@ private struct PageHost<Content: View>: View {
     }
 }
 
+/// On a turned iPhone a page draws nothing below its bottom edge (just above the tab bar, see
+/// `PhoneTabs.fitPagesAboveBar`): a list stops at the bar instead of scrolling on under it. Cards are full-screen
+/// covers, not part of the page, so they still reach the bottom.
+private struct ClearOfTabBar: ViewModifier {
+    @Environment(\.verticalSizeClass) private var vSize
+
+    func body(content: Content) -> some View {
+        content.clipShape(AboveBottom(on: vSize == .compact))
+    }
+
+    /// The view's own rect, open far past every edge but the bottom.
+    private struct AboveBottom: Shape {
+        let on: Bool
+        func path(in rect: CGRect) -> Path {
+            let far: CGFloat = 4000
+            return Path(CGRect(x: rect.minX - far, y: rect.minY - far, width: rect.width + far * 2,
+                               height: rect.height + far + (on ? 0 : far)))
+        }
+    }
+}
+
 private struct PhonePages<Today: View, Workout: View>: UIViewControllerRepresentable {
     @Environment(AppRoute.self) private var route
     @EnvironmentObject private var model: AppModel
@@ -270,7 +291,8 @@ private struct PhonePages<Today: View, Workout: View>: UIViewControllerRepresent
         let page = UIHostingController(rootView: view.environmentObject(model).environment(route)
             .tint(Theme.text).scrollIndicators(.hidden, axes: .vertical)
             // No dark band at the top of any page: bars float as glass items over the content.
-            .scrollEdgeEffectHidden(true, for: .top))
+            .scrollEdgeEffectHidden(true, for: .top)
+            .modifier(ClearOfTabBar()))
         page.tabBarItem = UITabBarItem(title: title, image: UIImage(systemName: icon), tag: 0)
         page.tabBarItem.accessibilityIdentifier = "tab.\(tab.rawValue)"
         return page
@@ -485,6 +507,7 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         view.addSubview(rail)
         // Turning the phone, opening a foldable, resizing an iPad window: bar or rail, and where the rail goes.
         registerForTraitChanges([UITraitHorizontalSizeClass.self, UITraitVerticalSizeClass.self]) { (self: Self, _) in
+            OrientationLock.refresh(self.view.window)
             self.view.setNeedsLayout()
             self.show(self.route.tab)
         }
@@ -500,10 +523,11 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
 
     // MARK: Rail
 
-    /// Wide (iPad, a foldable open, a large iPhone turned) or short (any iPhone turned): the tabs go in a rail at
-    /// the side, so the pages get the whole height.
+    /// Regular width and height (an iPad, a foldable's open screen): the tabs go in a rail at the side, so the pages
+    /// get the whole height. A turned iPhone keeps the bar at the bottom (Henry: the rail covered the pages); the
+    /// bar rides the rotation to the new bottom edge.
     private var usesRail: Bool {
-        traitCollection.horizontalSizeClass == .regular || traitCollection.verticalSizeClass == .compact
+        traitCollection.horizontalSizeClass == .regular && traitCollection.verticalSizeClass == .regular
     }
 
     /// iPhone turned with the Dynamic Island on the left (interface landscape right): the rail takes the right side.
@@ -528,6 +552,28 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         layoutRail()
+        fitPagesAboveBar()
+    }
+
+    /// A turned iPhone: every page ends just above the floating tab bar, so the bar never sits on a button, a tile
+    /// or a row (Henry: "nothing should be overlapping"). UIKit's own bottom inset there covers only the home
+    /// indicator, which left the workout's +/- buttons and the chart's period pills under the bar. Pages also clip at
+    /// that edge (`clearOfTabBar`), so lists stop above the bar instead of scrolling under it.
+    private func fitPagesAboveBar() {
+        let pages = viewControllers ?? []
+        let compact = traitCollection.verticalSizeClass == .compact
+        guard compact, !usesRail, !isTabBarHidden, let shown = selectedViewController else {
+            for page in pages where page.additionalSafeAreaInsets.bottom != 0 { page.additionalSafeAreaInsets.bottom = 0 }
+            return
+        }
+        let barTop = tabBar.convert(tabBar.bounds, to: view).minY
+        guard barTop > view.bounds.midY else { return }
+        let need = view.bounds.maxY - barTop + 6
+        let base = shown.view.safeAreaInsets.bottom - shown.additionalSafeAreaInsets.bottom
+        let extra = max(0, (need - base).rounded())
+        for page in pages where abs(page.additionalSafeAreaInsets.bottom - extra) > 0.5 {
+            page.additionalSafeAreaInsets.bottom = extra
+        }
     }
 
     override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {

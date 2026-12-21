@@ -43,7 +43,8 @@ enum AppTab: String, Hashable {
     /// The exercise whose progress card is drawn over the whole app, above the tab bar. Nil hides it.
     var progressExercise: String?
 
-    /// `dossier://today`, `dossier://start`, `dossier://history`, `dossier://progress`. Unknown links are ignored.
+    /// `dossier://today`, `dossier://start`, `dossier://history`, `dossier://progress`,
+    /// `dossier://settings`. Unknown links are ignored.
     func open(_ url: URL) {
         guard url.scheme == "dossier" else { return }
         switch url.host() ?? "" {
@@ -52,6 +53,7 @@ enum AppTab: String, Hashable {
         case "workout": startWorkout()
         case "history": tab = .history
         case "progress": tab = .progress
+        case "settings": tab = .settings
         default: break
         }
     }
@@ -102,7 +104,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     /// Portrait and landscape, except while setup or the tutorial holds portrait (`OrientationLock`).
     func application(_ application: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?)
         -> UIInterfaceOrientationMask {
-        OrientationLock.mask
+        OrientationLock.mask(for: window)
     }
 }
 

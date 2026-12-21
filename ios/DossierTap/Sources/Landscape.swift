@@ -4,8 +4,8 @@ import UIKit
 
 // MARK: - Orientation
 
-/// iPhone turns to landscape everywhere except the first-run setup and the tutorial, which are laid out for portrait
-/// only. While one of those is up the app holds portrait, and lets go when it closes.
+/// A regular iPhone stays in portrait. iPad and a foldable's inner screen turn, except during the first-run setup and
+/// the tutorial, which are laid out for portrait only: while one of those is up the app holds portrait.
 @MainActor
 enum OrientationLock {
     private(set) static var portraitOnly = false
@@ -23,17 +23,37 @@ enum OrientationLock {
         }
     }
 
-    static var mask: UIInterfaceOrientationMask {
+    /// iPad: every way. A regular iPhone: portrait only (Henry, 2026-12-21: landscape on a 400 pt tall screen was
+    /// cramped everywhere). A big iPhone screen (the iPhone Duo opened) turns like an iPad, unless setup or the
+    /// tutorial holds portrait.
+    static func mask(for window: UIWindow?) -> UIInterfaceOrientationMask {
         if UIDevice.current.userInterfaceIdiom == .pad { return .all }
-        return portraitOnly ? .portrait : .allButUpsideDown
+        if portraitOnly { return .portrait }
+        return bigScreen(window) ? .allButUpsideDown : .portrait
+    }
+
+    /// The window's screen is at least 500 pt across its short side: a foldable's inner screen, never a phone's.
+    private static func bigScreen(_ window: UIWindow?) -> Bool {
+        guard let screen = window?.windowScene?.screen ?? (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.screen
+        else { return false }
+        return min(screen.bounds.width, screen.bounds.height) >= 500
+    }
+
+    /// Asks UIKit for the mask again and turns back to portrait if the window may no longer be sideways (an iPhone
+    /// Duo folded shut while it was turned).
+    static func refresh(_ window: UIWindow?) {
+        guard let window, let scene = window.windowScene else { return }
+        window.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
+        if mask(for: window) == .portrait, scene.effectiveGeometry.interfaceOrientation.isLandscape {
+            scene.requestGeometryUpdate(.iOS(interfaceOrientations: .portrait)) { _ in }
+        }
     }
 }
 
 // MARK: - Tab rail
 
-/// The tab bar turned on its side, for a wide or short window (iPhone in landscape, iPad, a foldable open): a glass
-/// column of the same tabs in the side margin, so the pages get the whole height. On an iPhone in landscape it sits
-/// on the side away from the Dynamic Island.
+/// The tab bar turned on its side, for a regular width and height window (an iPad, a foldable open): a glass column
+/// of the same tabs in the side margin, so the pages get the whole height. A turned iPhone keeps the bottom bar.
 final class TabRail: UIView {
     struct Item: Equatable {
         let tab: AppTab
