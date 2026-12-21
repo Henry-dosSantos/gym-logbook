@@ -25,15 +25,16 @@ public enum BeginnerProgram {
 // MARK: - Default exercises for the other presets
 
 /// Starting exercises for the Push / Pull / Legs, Upper / Lower, Upper / Lower A/B and Full body presets, so a
-/// fresh start opens on a full workout instead of an empty one. Catalog names, three sets each, five or six per
-/// day. Like the brand new lifter's, they apply only until the day type is first logged.
+/// fresh start opens on a full workout instead of an empty one. Three sets each. Push / Pull / Legs is the
+/// developer's own days, spelled as in his log, with lat pulldowns in place of weighted pull-ups; the others use
+/// catalog names. Like the brand new lifter's, they apply only until the day type is first logged.
 public enum PresetProgram {
     public static let setsPerExercise = 3
 
     public static let pushPullLegs: [(day: String, exercises: [String])] = [
-        ("Push", ["Bench press", "Overhead press", "Incline dumbbell press", "Lateral raises", "Tricep pushdowns"]),
-        ("Pull", ["Lat pulldown", "Barbell row", "Seated cable row", "Barbell curl", "Hammer curl"]),
-        ("Legs", ["Squat", "Romanian deadlift", "Leg press", "Lying leg curl", "Standing calf raises"])
+        ("Push", ["Bench", "Incline DB", "DB Lat Raises", "Tricep Pushdowns"]),
+        ("Pull", ["Lat pulldowns", "Horizontal rows", "Hammer Curls", "Shrugs"]),
+        ("Legs", ["RDLs", "Leg press", "Leg Extensions", "Leg curls", "Calf raises"])
     ]
 
     public static let upperLower: [(day: String, exercises: [String])] = [

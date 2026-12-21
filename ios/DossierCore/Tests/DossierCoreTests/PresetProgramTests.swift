@@ -19,7 +19,7 @@ final class PresetProgramTests: XCTestCase {
 
     func testNonBeginnerNamesComeFromTheCatalog() {
         let catalog = Set(exerciseCatalog.map { normName($0) })
-        for split in presets where split != .beginner {
+        for split in presets where split != .beginner && split != .pushPullLegs {
             for (day, names) in PresetProgram.days(split) {
                 for name in names {
                     XCTAssertTrue(catalog.contains(normName(name)), "\(name) on \(split) \(day) is not in the catalog")
@@ -37,6 +37,12 @@ final class PresetProgramTests: XCTestCase {
                 }
             }
         }
+    }
+
+    func testPushPullLegsIsTheDevelopersDays() {
+        XCTAssertEqual(PresetProgram.exercises(.pushPullLegs, for: "Pull"),
+                       ["Lat pulldowns", "Horizontal rows", "Hammer Curls", "Shrugs"])
+        XCTAssertEqual(bodyPart("Shrugs"), .back)
     }
 
     func testStarterFollowsTheSplitUntilLogged() {

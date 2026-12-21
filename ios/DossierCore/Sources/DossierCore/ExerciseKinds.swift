@@ -54,12 +54,14 @@ private let bodyPartWords: [(BodyPart, [String])] = [
     (.forearms, ["wrist", "forearm", "grip", "farmer"]),
     (.shoulders, ["shoulder", "overhead press", "ohp", "military", "arnold", "lateral", "lat raise", "side raise",
                   "front raise", "rear delt", "reverse fly", "reverse pec", "face pull", "upright row", "delt",
-                  "shrug", "landmine press"]),
+                  "landmine press"]),
     (.chest, ["bench", "chest", "pec", "fly", "flye", "dip", "push up", "pushup", "press up",
               "incline press", "incline dumbbell press", "incline dumbell press", "incline db press",
               "incline barbell press", "decline"]),
     (.back, ["deadlift", "pull up", "pullup", "chin up", "chinup", "pulldown", "pull down", "row", "lat ", "lats", "back ext",
-             "hyperext", "pullover", "rack pull", "muscle up", "t bar", "back"]),
+             "hyperext", "pullover", "rack pull", "muscle up", "t bar", "back",
+             // Traps: trained on pull days, so shrugs count as back.
+             "shrug"]),
     (.fullBody, ["clean", "snatch", "jerk", "thruster", "burpee", "swing", "carry", "turkish", "box jump"]),
 ]
 
