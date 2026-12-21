@@ -476,8 +476,8 @@ private struct TypeValueCard: View {
     }
 }
 
-/// Log cardio from Home: the cardio exercises as a list (the ones you do first), then the bout's numbers on the
-/// same card. No second card slides up.
+/// Log cardio from Home: your three most recent first, then the rest grouped Indoor and Outdoor. A pick shows the
+/// bout's numbers on the same card. No second card slides up.
 struct CardioCard: View {
     let onLog: (CardioEntry) -> Void
     @EnvironmentObject private var model: AppModel
@@ -485,17 +485,26 @@ struct CardioCard: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var pick: String?
 
-    /// Cardio you have logged, most recent first, then the rest of the catalog.
-    private var names: [String] {
+    /// The three cardio bouts you logged most recently, newest first. Classes are logged from their own workout
+    /// name, not from this list.
+    private var recent: [String] {
         var seen = Set<String>()
         var out: [String] = []
         for day in model.history.reversed().prefix(120) {
-            // Classes are logged from their own workout name, not from this list.
             for bout in model.cardio(on: day.entry) where !bout.activity.isClass && seen.insert(bout.name).inserted {
                 out.append(bout.name)
+                if out.count == 3 { return out }
             }
         }
-        return out + cardioCatalog.filter { !seen.contains($0) }
+        return out
+    }
+
+    /// The rest of the catalog where it was done, Indoor or Outdoor, in catalog order.
+    private func others(_ place: CardioPlace, skipping shown: [String]) -> [String] {
+        let skip = Set(shown.map(normName))
+        return cardioCatalog.filter { name in
+            cardioSpec(name)?.place == place && !skip.contains(normName(name))
+        }
     }
 
     var body: some View {
@@ -512,24 +521,14 @@ struct CardioCard: View {
     }
 
     private var list: some View {
-        VStack(alignment: .leading, spacing: Theme.group) {
+        let recent = self.recent
+        return VStack(alignment: .leading, spacing: Theme.group) {
             Text("Cardio").font(.title2.bold()).fontDesign(.rounded).accessibilityAddTraits(.isHeader)
             ScrollView {
-                VStack(spacing: 8) {
-                    ForEach(names, id: \.self) { name in
-                        Button { pick = name } label: {
-                            HStack {
-                                Text(name).font(.body.weight(.semibold))
-                                Spacer()
-                            }
-                            .foregroundStyle(Theme.text)
-                            .padding(.horizontal, 16)
-                            .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
-                            .background(Theme.tile, in: Theme.squircleSmall)
-                            .contentShape(Theme.squircleSmall)
-                        }
-                        .buttonStyle(.fluid)
-                    }
+                VStack(alignment: .leading, spacing: Theme.section) {
+                    group("Recent", recent, fullName: true)
+                    group("Indoor", others(.indoor, skipping: recent), fullName: false)
+                    group("Outdoor", others(.outdoor, skipping: recent), fullName: false)
                 }
             }
             .scrollBounceBehavior(.basedOnSize)
@@ -538,5 +537,32 @@ struct CardioCard: View {
         }
         .padding(20)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    /// A titled group of rows. Under Indoor or Outdoor a row reads just the activity ("Walk"); under Recent it
+    /// keeps the full name ("Outdoor Walk").
+    @ViewBuilder
+    private func group(_ title: String, _ names: [String], fullName: Bool) -> some View {
+        if !names.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(title).font(.headline).accessibilityAddTraits(.isHeader)
+                ForEach(names, id: \.self) { name in
+                    Button { pick = name } label: {
+                        HStack {
+                            Text(fullName ? name : (cardioSpec(name)?.activity.title ?? name))
+                                .font(.body.weight(.semibold))
+                            Spacer()
+                        }
+                        .foregroundStyle(Theme.text)
+                        .padding(.horizontal, 16)
+                        .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+                        .background(Theme.tile, in: Theme.squircleSmall)
+                        .contentShape(Theme.squircleSmall)
+                    }
+                    .buttonStyle(.fluid)
+                    .accessibilityLabel(name)
+                }
+            }
+        }
     }
 }

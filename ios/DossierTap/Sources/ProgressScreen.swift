@@ -209,13 +209,41 @@ struct ProgressScreen: View {
         }
     }
 
+    /// Nothing logged yet: the outline of a chart to come and one way forward, Start a workout.
+    private var emptyProgress: some View {
+        VStack(alignment: .leading, spacing: Theme.section) {
+            VStack(alignment: .leading, spacing: Theme.group) {
+                SampleChartOutline()
+                    .stroke(Theme.text, style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round,
+                                                           dash: [8, 8]))
+                    .frame(height: 140)
+                    .accessibilityHidden(true)
+                Text("Each exercise gets a chart like this once you log it.")
+                    .font(.body.weight(.semibold))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(20)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.tile, in: Theme.squircle)
+            Button {
+                AppRoute.shared.startWorkout()
+            } label: {
+                Text("Start a workout")
+            }
+            .buttonStyle(.primary)
+        }
+        .padding(.vertical, Theme.group)
+    }
+
     private func library(_ all: [ExerciseProgress], items: [ExerciseProgress]) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 9) {
                     if !all.isEmpty { filterArea }
-                    if items.isEmpty {
-                        Text(all.isEmpty ? "Log a workout to see progress." : "No exercises match")
+                    if all.isEmpty {
+                        emptyProgress
+                    } else if items.isEmpty {
+                        Text("No exercises match")
                             .font(.body.weight(.semibold)).padding(.vertical, 18)
                     } else if hasFilters || !query.trimmingCharacters(in: .whitespaces).isEmpty {
                         if screen.short && items.count > 1 {
@@ -2458,5 +2486,19 @@ struct WarmupLines: View {
             Text("Warm-up · \(Format.set(model.scale(for: name).set(sets[index]), units: model.unit(name)))")
                 .font(.subheadline.monospacedDigit())
         }
+    }
+}
+
+/// The empty Progress card's chart: a line that climbs with a few dips, as a log usually does.
+private struct SampleChartOutline: Shape {
+    func path(in rect: CGRect) -> Path {
+        let points: [CGFloat] = [0.15, 0.3, 0.25, 0.45, 0.55, 0.5, 0.7, 0.85]
+        var path = Path()
+        for (i, y) in points.enumerated() {
+            let p = CGPoint(x: rect.minX + rect.width * CGFloat(i) / CGFloat(points.count - 1),
+                            y: rect.maxY - rect.height * y)
+            if i == 0 { path.move(to: p) } else { path.addLine(to: p) }
+        }
+        return path
     }
 }

@@ -14,12 +14,12 @@ extension AppModel {
         return planned
     }
 
-    /// The brand new lifter preset's exercises for `dayName` (Push, Pull or Legs) while that preset is chosen and
-    /// the day type has never been logged. After the first session the log carries the same exercises with real
-    /// weights, so the preset steps aside.
+    /// The chosen preset's starting exercises for `dayName` (Push, Upper A, Full body...) while the day type has
+    /// never been logged. After the first session the log carries the same exercises with real weights, so the
+    /// preset steps aside. Nil for Learn from my log and Custom.
     func starterNames(_ dayName: String?) -> [String]? {
-        guard prefs.split == .beginner, let dayName else { return nil }
-        return starterExercises(doc, dayKey: normalizeDay(dayName).key)
+        guard let dayName else { return nil }
+        return starterExercises(doc, dayKey: normalizeDay(dayName).key, split: prefs.split)
     }
 
     /// The sets planned today for `name`, in order; nil when it is not in today's plan.
@@ -169,7 +169,7 @@ extension AppModel {
     /// exercise).
     func starterSets(_ name: String) -> [SetInput] {
         var sets: [SetInput] = []
-        for _ in 0..<BeginnerProgram.setsPerExercise {
+        for _ in 0..<PresetProgram.sets(prefs.split) {
             sets.append(prefill(doc, settings, name, today: sets, now, effort: effort, place: place,
                                 units: prefs.logUnit))
         }
