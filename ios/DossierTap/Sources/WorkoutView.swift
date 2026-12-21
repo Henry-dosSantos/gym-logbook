@@ -103,7 +103,7 @@ struct WorkoutView: View {
         // `TopGlass` blurs it in a gradient under the status bar and the bar (Henry, build 23).
         .safeAreaInset(edge: .top, spacing: 0) {
             if usesMorphBar {
-                morphBar.background(alignment: .top) { TopGlass(amount: barGlass ? 1 : 0, cover: 56) }
+                morphBar.background(alignment: .top) { TopGlass(amount: barGlass ? 1 : 0, cover: 48) }
             }
         }
         .toolbarVisibility(usesMorphBar ? .hidden : .automatic, for: .navigationBar)

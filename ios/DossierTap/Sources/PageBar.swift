@@ -113,7 +113,7 @@ private struct PageBarScroll<Bar: View>: ViewModifier {
             .overlay(alignment: .top) {
                 // Under the bar: fades in over the first stretch of scrolling, as content reaches the status bar.
                 // Covers the row of buttons (the title is gone by then); the search left in the layout is not covered.
-                TopGlass(amount: Double(min(1, scrolled / 24)), cover: 52)
+                TopGlass(amount: Double(min(1, scrolled / 24)), cover: 44)
             }
             .overlay(alignment: .top) {
                 bar(compact)

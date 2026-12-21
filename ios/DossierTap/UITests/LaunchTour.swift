@@ -269,6 +269,12 @@ final class LaunchTour: XCTestCase {
     private func settings() {
         tab("settings")
         tabSwipes()
+        // The top blur over content scrolled under the status bar and buttons (compare with the Claude app).
+        app.swipeUp(velocity: .slow)
+        pause(1.2)
+        shot("top blur settings")
+        app.swipeDown(velocity: .fast)
+        pause(0.8)
         let pages = ["Schedule", "Progression", "Rep ranges", "Rest timer", "Units", "Workout colors", "Finished workout",
                      "Live Activity", "Apple Watch", "Apple Health", "Your log", "Backups", "Help and tips", "Feedback"]
         for page in pages {
