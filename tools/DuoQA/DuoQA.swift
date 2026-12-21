@@ -141,6 +141,33 @@ final class DuoQA: XCTestCase {
         sleep(2)
     }
 
+    /// The same slow drag the other way: from History back to Today.
+    func testSwipeBack() {
+        app.launch()
+        _ = app.buttons["tab.today"].waitForExistence(timeout: 90)
+        sleep(3)
+        tab("history")
+        sleep(1)
+        let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.13))
+        let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.13))
+        print("QA swipe start \(Date().timeIntervalSince1970)")
+        from.press(forDuration: 0.1, thenDragTo: to, withVelocity: 25, thenHoldForDuration: 3)
+        print("QA swipe end \(Date().timeIntervalSince1970)")
+        sleep(2)
+    }
+
+    /// Taps History, then Progress, then Today in the tab bar a few seconds apart, for simctl to catch a slide.
+    func testTabTaps() {
+        app.launch()
+        _ = app.buttons["tab.today"].waitForExistence(timeout: 90)
+        sleep(3)
+        for id in ["history", "progress", "today", "history", "today"] {
+            print("QA tap \(id) \(Date().timeIntervalSince1970)")
+            app.buttons["tab.\(id)"].tap()
+            sleep(3)
+        }
+    }
+
     /// Closes a keypad card with its X ("Cancel"); says so if it is still up afterwards (a later step would then
     /// shoot the card again instead of its own screen), and tries once more.
     private func closeCard(_ name: String) {
