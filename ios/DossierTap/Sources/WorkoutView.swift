@@ -803,6 +803,7 @@ struct WorkoutView: View {
                         .transition(reduceMotion ? .opacity : .push(from: pageForward ? .trailing : .leading))
                         .accessibilityAddTraits([.isHeader, .isButton])
                         .accessibilityHint("Tap to change exercise or swipe for the next or previous exercise")
+                        .accessibilityIdentifier("workout.exercise")
                         .accessibilityAdjustableAction { direction in
                             switch direction {
                             case .increment: turnPage(forward: true)

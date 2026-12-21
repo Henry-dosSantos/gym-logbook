@@ -15,6 +15,10 @@ a slide of that many points. The open has landed at its first stillness of 120 m
 - FAIL "backward": while opening, slides against the open's own direction adding to 3 pt or more (a jolt back; the
   cards' spring, bounce 0.08, overshoots well under 1 pt).
 
+- FAIL "vanished" (closes, names starting `close`, and tab swipes, `swipe_tab`): the screen changed in one or two
+  frames inside 100 ms, so the card or page disappeared or jumped instead of sliding.
+- Steps named `drag...` follow a finger that may go both ways, so the backward rule is skipped for them.
+
 Changes that are not slides (a number rolling, a fade, a cursor) are listed but never fail.
 Needs numpy and av (PyAV).
 """
@@ -204,7 +208,12 @@ for name, start, end, mark, frames in windows:
     desc = (f"opened {abs(main)} pt {word[axis][0] if main > 0 else word[axis][1]} in "
             f"{landed - opening[0][0] + 1 / 60:.2f} s, {int((opening[0][0] - mark) * 1000)} ms after the mark")
     bad = []
-    if back >= BACK_PT:
+    big = [st for st in opening if st[3] >= 2.0]
+    if name.startswith(("close", "swipe_tab")) and big:
+        span = big[-1][0] - big[0][0] + 1 / 60
+        if len(big) <= 2 and span < 0.1:
+            bad.append(f"vanished: the screen changed in {len(big)} frame(s) ({int(span * 1000)} ms) with no slide")
+    if back >= BACK_PT and not name.startswith("drag"):
         bad.append(f"jolted {back} pt backward while opening")
     if late:
         moves = ", ".join(f"{('%+d pt down' % d[1]) if d[1] else ('%+d pt right' % d[0])} at +{int(dt * 1000)} ms"
@@ -243,11 +252,11 @@ for name, start, end, mark, frames in windows:
 
 for line in report:
     print("QA MOTION " + line)
-print(f"QA MOTION {len(windows)} opens checked, {len(failures)} moved after landing or jolted")
+print(f"QA MOTION {len(windows)} opens, closes and gestures checked, {len(failures)} failed")
 summary = os.environ.get("GITHUB_STEP_SUMMARY")
 if summary:
     with open(summary, "a") as fh:
-        fh.write(f"### Motion check: {len(failures)} of {len(windows)} opens moved after landing\n\n")
+        fh.write(f"### Motion check: {len(failures)} of {len(windows)} opens, closes and gestures failed\n\n")
         for f in failures:
             fh.write(f"- {f}\n")
         fh.write("\n<details><summary>Every open</summary>\n\n```\n" + "\n".join(report) + "\n```\n</details>\n")

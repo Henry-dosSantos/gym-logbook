@@ -10,6 +10,8 @@ final class LaunchTour: XCTestCase {
     private let app = XCUIApplication()
     /// Seconds left still after each open, for the motion check to see the screen settle.
     private let settle = 2.6
+    /// Seconds left after each close: long enough to see the card slide away and the page under it stay put.
+    private let closing = 1.4
     private var opened = 0
     private var shots = 0
 
@@ -104,16 +106,43 @@ final class LaunchTour: XCTestCase {
         return true
     }
 
+    /// `QA MARK <name> <unix time>`: the motion check reads the recording around it. Names starting `close` and
+    /// `swipe_tab` must animate out (no one-frame vanish); `drag` follows the finger, so it may move both ways.
+    private func mark(_ name: String) {
+        log(String(format: "MARK %@ %.3f", name.replacingOccurrences(of: " ", with: "_"), Date().timeIntervalSince1970))
+    }
+
+    /// A finger gesture as a marked step: hold, drag to `to` at `velocity` points a second, let go.
+    private func drag(_ name: String, from: XCUICoordinate, to: XCUICoordinate, hold: Double = 0.05,
+                      velocity: CGFloat = 900) {
+        mark(name)
+        from.press(forDuration: hold, thenDragTo: to, withVelocity: XCUIGestureVelocity(rawValue: velocity), thenHoldForDuration: 0)
+        opened += 1
+        pause(settle)
+        alive(name)
+    }
+
+    private func point(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: y))
+    }
+
+    /// A gesture that did not do its job.
+    private func broken(_ what: String, _ name: String) {
+        XCTFail("BROKEN: \(what)")
+        log("BROKEN \(what)")
+        dump(name)
+    }
+
     private func tapMarked(_ name: String, _ e: XCUIElement) {
         // Resolved first, so the mark goes out as close to the touch as XCTest allows (it still waits for the app to
         // be idle before touching); the motion check reads the recording from a little before the mark.
         if offscreen(e) {
-            log(String(format: "MARK %@ %.3f", name.replacingOccurrences(of: " ", with: "_"), Date().timeIntervalSince1970))
+            mark(name)
             e.tap()
         } else {
             let point = e.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
             _ = point.screenPoint
-            log(String(format: "MARK %@ %.3f", name.replacingOccurrences(of: " ", with: "_"), Date().timeIntervalSince1970))
+            mark(name)
             point.tap()
         }
         opened += 1
@@ -146,18 +175,20 @@ final class LaunchTour: XCTestCase {
                 let e = b.element(boundBy: i)
                 // The dimmed backdrop is also "Close", and covers the whole screen: its middle is the card.
                 if e.exists, e.isHittable, e.frame.height < app.frame.height * 0.8 {
-                    e.tap(); pause(0.9); alive("close \(name)"); return
+                    mark("close \(name)"); e.tap(); pause(closing); alive("close \(name)"); return
                 }
             }
         }
         let grabber = app.buttons["Dismiss"]
         if grabber.exists && grabber.isHittable {
             let start = grabber.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            mark("close drag \(name)")
             start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 600)))
-            pause(0.9); alive("close \(name)"); return
+            pause(closing); alive("close \(name)"); return
         }
+        mark("close tap above \(name)")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.07)).tap()
-        pause(0.9)
+        pause(closing)
         alive("close \(name)")
     }
 
@@ -165,12 +196,14 @@ final class LaunchTour: XCTestCase {
     private func back(_ name: String) {
         let bar = app.navigationBars.buttons.firstMatch
         if bar.exists && bar.isHittable && bar.frame.minX < 80 {
+            mark("close back \(name)")
             bar.tap()
         } else {
+            mark("close edge swipe \(name)")
             let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5))
             edge.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)))
         }
-        pause(0.9)
+        pause(closing)
         alive("back from \(name)")
     }
 
@@ -224,6 +257,7 @@ final class LaunchTour: XCTestCase {
 
     private func settings() {
         tab("settings")
+        tabSwipes()
         let pages = ["Schedule", "Progression", "Rep ranges", "Rest timer", "Units", "Workout colors", "Finished workout",
                      "Live Activity", "Apple Watch", "Apple Health", "Your log", "Backups", "Help and tips", "Feedback"]
         for page in pages {
@@ -238,8 +272,149 @@ final class LaunchTour: XCTestCase {
     }
 
     private func homeCards() {
-        if open("cardio card", ["Log cardio"], scroll: true) { closeCard("cardio card") }
+        if open("cardio card", ["Log cardio"], scroll: true) { cardGrabberDrags("cardio card") }
         recover("cardio card")
+    }
+
+    // MARK: Gestures
+
+    /// The tab pages follow a sideways swipe: right from Settings is Progress, left again is Settings.
+    private func tabSwipes() {
+        let w = app.frame.width, y = app.frame.height * 0.55
+        drag("swipe tab to progress", from: point(w * 0.25, y), to: point(w * 0.9, y))
+        if !app.buttons["tab.progress"].isSelected {
+            broken("a swipe right on Settings did not slide to Progress", "swipe tab to progress")
+        }
+        drag("swipe tab to settings", from: point(w * 0.75, y), to: point(w * 0.1, y))
+        if !app.buttons["tab.settings"].isSelected {
+            broken("a swipe left on Progress did not slide back to Settings", "swipe tab to settings")
+            tab("settings")
+        }
+    }
+
+    /// A short drag on the grabber springs the card back; a long one closes it.
+    private func cardGrabberDrags(_ name: String) {
+        let grabber = app.buttons["Dismiss"]
+        guard grabber.exists, grabber.isHittable else { closeCard(name); return }
+        let start = grabber.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        drag("drag \(name) a little", from: start, to: start.withOffset(CGVector(dx: 0, dy: 50)), velocity: 300)
+        if tabBarReady || !grabber.exists {
+            broken("a 50 pt drag on the \(name)'s grabber closed it (it should spring back)", "drag \(name) a little")
+            return
+        }
+        mark("close drag \(name)")
+        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 420)),
+                    withVelocity: XCUIGestureVelocity(rawValue: 1200), thenHoldForDuration: 0)
+        pause(closing)
+        alive("close drag \(name)")
+        if !tabBarReady { broken("dragging the \(name)'s grabber down did not close it", "close drag \(name)") }
+    }
+
+    /// The number tile of the given name (it carries the number as its value), in reach of a finger.
+    private func numberTile(_ label: String) -> XCUIElement? {
+        let tiles = app.buttons.matching(NSPredicate(format: "label ==[c] %@", label))
+        for i in 0..<min(tiles.count, 6) {
+            let e = tiles.element(boundBy: i)
+            if let v = e.value as? String, !v.isEmpty, e.isHittable, clear(e) { return e }
+        }
+        return nil
+    }
+
+    /// In a workout: hold and drag the weight number, and swipe the exercise name to the next exercise and back.
+    private func workoutGestures() {
+        var tile = numberTile("Weight")
+        if tile == nil {
+            // Lift the page a little so the tile is clear of the tab bar.
+            drag("drag page up", from: point(app.frame.width * 0.5, app.frame.height * 0.45),
+                 to: point(app.frame.width * 0.5, app.frame.height * 0.3), velocity: 400)
+            tile = numberTile("Weight")
+        }
+        if let tile {
+            let before = tile.value as? String ?? ""
+            let c = tile.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            drag("drag weight up", from: c, to: c.withOffset(CGVector(dx: 0, dy: -60)), hold: 0.45, velocity: 120)
+            let up = tile.value as? String ?? ""
+            log("weight drag: \(before) -> \(up)")
+            if !tabBarReady {
+                broken("letting go of a hold-and-drag on Weight opened a card", "drag weight up")
+                closeCard("weight after drag")
+            } else if up == before {
+                broken("holding and dragging the weight up did not change it (\(before))", "drag weight up")
+            }
+            drag("drag weight down", from: c, to: c.withOffset(CGVector(dx: 0, dy: 60)), hold: 0.45, velocity: 120)
+            let down = tile.value as? String ?? ""
+            log("weight drag back: \(up) -> \(down)")
+            if !tabBarReady { closeCard("weight after drag") }
+            else if down == up { broken("dragging the weight down did not change it (\(up))", "drag weight down") }
+        } else {
+            broken("no weight number in reach to hold and drag", "drag weight")
+        }
+
+        let name = app.descendants(matching: .any).matching(identifier: "workout.exercise").firstMatch
+        guard name.waitForExistence(timeout: 2), name.isHittable else {
+            broken("no exercise name to swipe", "swipe exercise"); return
+        }
+        let first = name.label
+        let f = name.frame
+        let y = f.midY
+        drag("swipe exercise next", from: point(f.minX + min(f.width * 0.8, 160), y), to: point(f.minX - 10, y),
+             velocity: 1200)
+        let next = name.exists ? name.label : ""
+        log("exercise swipe: \(first) -> \(next)")
+        guard next != first, !next.isEmpty else {
+            broken("swiping the exercise name left did not go to the next exercise (\(first))", "swipe exercise next")
+            return
+        }
+        let g = name.frame
+        drag("swipe exercise back", from: point(g.minX + 10, g.midY), to: point(g.minX + 200, g.midY), velocity: 1200)
+        let back = name.exists ? name.label : ""
+        if back != first {
+            broken("swiping the exercise name right did not come back to \(first) (shows \(back))", "swipe exercise back")
+        }
+        if !app.buttons["tab.today"].isSelected {
+            broken("an exercise swipe changed the tab", "swipe exercise back")
+            tab("today")
+        }
+    }
+
+    /// In Edit workout: swipe a row left to show its delete, swipe it back, hold it for the trash, then cancel.
+    private func editorGestures() {
+        let removes = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Remove '"))
+        guard removes.count > 0 else { broken("Edit workout shows no exercise to swipe", "editor gestures"); return }
+        let minus = removes.element(boundBy: 0)
+        let label = minus.label
+        let exercise = String(label.dropFirst("Remove ".count))
+        let f = minus.frame
+        guard minus.isHittable, f.midY > 80, f.midY < app.frame.height - 80 else {
+            broken("the first Edit workout row is out of reach", "editor gestures"); return
+        }
+        let start = point(max(40, f.minX - 70), f.midY)
+        let same = app.buttons.matching(NSPredicate(format: "label == %@", label))
+        drag("drag row to show delete", from: start, to: start.withOffset(CGVector(dx: -150, dy: 0)), velocity: 600)
+        if same.count < 2 {
+            broken("swiping the \(exercise) row left did not show its delete button", "drag row to show delete")
+        } else {
+            drag("drag row closed", from: point(app.frame.width * 0.35, f.midY), to: point(app.frame.width * 0.8, f.midY),
+                 velocity: 600)
+            if same.count > 1 { broken("swiping the \(exercise) row right did not hide its delete button", "drag row closed") }
+        }
+        alive("editor swipe")
+        let trash = app.buttons.matching(NSPredicate(format: "label == %@", "Delete \(exercise)")).firstMatch
+        mark("drag hold for trash")
+        start.press(forDuration: 0.8)
+        pause(settle)
+        alive("hold for trash")
+        guard trash.waitForExistence(timeout: 1) else {
+            broken("holding the \(exercise) row did not show the trash button", "drag hold for trash"); return
+        }
+        tapMarked("trash confirm", trash)
+        let cancel = app.buttons.matching(NSPredicate(format: "label ==[c] %@", "Cancel")).firstMatch
+        if cancel.waitForExistence(timeout: 2) {
+            mark("close trash confirm"); cancel.tap(); pause(closing); alive("close trash confirm")
+        } else {
+            broken("the trash button did not ask before deleting \(exercise)", "trash confirm")
+        }
+        if same.count == 0 { broken("\(exercise) is gone after Cancel", "close trash confirm") }
     }
 
     private func workout() {
@@ -275,6 +450,8 @@ final class LaunchTour: XCTestCase {
         if open("1RM calculator card", ["1RM calculator"], required: false) { closeCard("1RM calculator card") }
         if open("note card", ["Add note", "Edit note"], required: false) { closeCard("note card") }
         recover("workout")
+        workoutGestures()
+        recover("workout gestures")
         if open("finish", ["Finish workout"]) {
             // A confirm card first, then the summary.
             if let confirm = find(["Finish"], wait: 2) { tapMarked("summary", confirm) }
@@ -297,6 +474,7 @@ final class LaunchTour: XCTestCase {
         guard target.isHittable else { XCTFail("MISSING: logged day not tappable"); dump("history"); return }
         tapMarked("history day", target)
         if open("edit workout", ["Edit workout"], scroll: true) {
+            editorGestures()
             closeCard("edit workout")
             if let discard = find(["Discard"], wait: 1) { discard.tap(); pause(1) }
         }
