@@ -220,8 +220,10 @@ def check_bounce(name, start, end, mark, frames):
                            f"{int((away[i][0] - mark) * 1000):+d} ms")
                 break
         # Parts disagreeing: two quarters both sliding, in different amounts (beyond a 2 pt rounding slack).
+        # Only small slides: a big one between two frames can match repeating rows at the wrong place.
         split = [st for st in moving
-                 if len([p for p in st[2] if p]) >= 2 and max(p for p in st[2] if p) - min(p for p in st[2] if p) > 2]
+                 if len([p for p in st[2] if p]) >= 2 and all(p is None or abs(p) <= 30 for p in st[2])
+                 and max(p for p in st[2] if p) - min(p for p in st[2] if p) > 2]
         if split:
             bad.append("parts of the page slid apart: " + ", ".join(
                 f"{st[2]} at {int((st[0] - mark) * 1000):+d} ms" for st in split[:6]))

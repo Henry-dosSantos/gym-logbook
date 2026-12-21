@@ -275,6 +275,13 @@ final class LaunchTour: XCTestCase {
             app.swipeDown(velocity: XCUIGestureVelocity(4000))
             pause(4)
             alive("bounce far \(id)")
+            // The tab tapped again from further down: the page glides back to the top by itself.
+            app.swipeUp(velocity: .slow)
+            pause(1.2)
+            mark("bounce tabtap \(id)")
+            t.tap()
+            pause(4)
+            alive("bounce tabtap \(id)")
             // At the top already: pull down past the edge, hold, let go.
             mark("bounce pull \(id)")
             let top = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4))

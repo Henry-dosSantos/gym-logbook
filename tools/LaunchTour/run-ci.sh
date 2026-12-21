@@ -19,7 +19,8 @@ cd "$root/ios/DossierTap"
 make_sim() {
   local runtime udid
   runtime=$(xcrun simctl list runtimes available | grep -oE 'com.apple.CoreSimulator.SimRuntime.iOS-[0-9]+(-[0-9]+)*' | tail -1)
-  for name in "iPhone SE (3rd generation)" "iPhone 13 mini" "iPhone 16e" "iPhone 17e" "iPhone 16" "iPhone 17"; do
+  # TOUR_DEVICE picks another iPhone (a Pro with the Dynamic Island, say) for a one-off run.
+  for name in ${TOUR_DEVICE:+"$TOUR_DEVICE"} "iPhone SE (3rd generation)" "iPhone 13 mini" "iPhone 16e" "iPhone 17e" "iPhone 16" "iPhone 17"; do
     udid=$(xcrun simctl create "launchtour" "$name" "$runtime" 2>/dev/null) && {
       echo "$udid" > "$qa/udid"; echo "$name on $runtime" > "$qa/device"
       echo "QA simulator: $name on $runtime ($udid)"; return 0; }
