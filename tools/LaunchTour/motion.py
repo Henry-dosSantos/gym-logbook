@@ -268,11 +268,44 @@ def glass_strip(name, frames):
         print(f"QA STRIP {name} END")
 
 
+GLASS_CHANGE = 8  # mean grey levels: the control looking different from itself before the touch, wherever it is
+
+
+def glass_check(name, frames):
+    """A scroll that starts on a glass control: in every frame the control must look as it did before the touch,
+    just moved with the page. Each frame is searched up and down for the best match to the control's first picture;
+    a poor best match means it swelled, brightened or stretched under the finger."""
+    if name not in rects or len(frames) < 2:
+        return None
+    x, y, w, h = rects[name]
+    pad = 4
+    x0, x1 = max(0, x - pad), x + w + pad
+    template = frames[0][1][max(0, y - pad):y + h + pad, x0:x1].astype(np.int16)
+    th = template.shape[0]
+    worst, at = 0.0, 0.0
+    for t, img in frames[1:]:
+        band = img[:, x0:x1].astype(np.int16)
+        best = min(float(np.abs(band[top:top + th] - template).mean())
+                   for top in range(0, band.shape[0] - th, 2))
+        if best > worst:
+            worst, at = best, t - frames[0][0]
+    print(f"QA GLASS {name}: worst match {worst:.1f} at +{int(at * 1000)} ms (fails at {GLASS_CHANGE})")
+    if worst >= GLASS_CHANGE:
+        return f"the control changed shape or brightness under a scroll touch (off by {worst:.1f} at +{int(at * 1000)} ms)"
+    return None
+
+
 failures, report = [], []
 for name, start, end, mark, frames in windows:
     if name.startswith("glass_"):
-        glass_strip(name, [f for f in frames if f[0] >= start])
-        report.append(f"seen {name}")
+        shown = [f for f in frames if f[0] >= start]
+        glass_strip(name, shown)
+        bad = glass_check(name, shown)
+        if bad:
+            failures.append(f"{name}: {bad}")
+            report.append(f"FAIL {name} | {bad}")
+        else:
+            report.append(f"ok   {name}: the control only moved with the page")
         continue
     if name.startswith("bounce_"):
         desc, bad = check_bounce(name, start, end, mark, frames)

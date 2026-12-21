@@ -230,7 +230,7 @@ struct GoalSheet: View {
                                     .contentShape(Capsule())
                                     .glassEffect(.choice(selected: selected), in: Capsule())
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.glassPress)
                         }
                     }
                     .padding(.vertical, 2)
