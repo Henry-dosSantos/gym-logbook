@@ -1248,13 +1248,9 @@ struct ExerciseDetail: View {
 
     private var screen: ScreenSize { ScreenSize(horizontal: hSize, vertical: vSize) }
 
-    /// Compact width: 250 pt, less on a short screen (an iPhone SE, the iPhone Duo folded) so the period slider and
-    /// Set a goal still sit above the tab bar on opening (Henry: nothing overlapping), never under 150. Wide: 40% of
-    /// the available height, at least 250.
+    /// 250 pt on compact width; wide: 40% of the available height, at least 250.
     private func chartHeight(_ available: CGFloat) -> CGFloat {
-        if screen.wide { return max(250, available * 0.4) }
-        guard available > 0 else { return 250 }
-        return min(250, max(150, available - 425))
+        screen.wide ? max(250, available * 0.4) : 250
     }
 
     private var now: Date { model.now }
