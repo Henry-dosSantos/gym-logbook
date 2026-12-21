@@ -31,9 +31,8 @@ enum OrientationLock {
 
 // MARK: - Tab rail
 
-/// The tab bar turned on its side, for a wide or short window (iPhone in landscape, iPad, a foldable open): a glass
-/// column of the same tabs in the side margin, so the pages get the whole height. On an iPhone in landscape it sits
-/// on the side away from the Dynamic Island.
+/// The tab bar turned on its side, for a regular width and height window (an iPad, a foldable open): a glass column
+/// of the same tabs in the side margin, so the pages get the whole height. A turned iPhone keeps the bottom bar.
 final class TabRail: UIView {
     struct Item: Equatable {
         let tab: AppTab

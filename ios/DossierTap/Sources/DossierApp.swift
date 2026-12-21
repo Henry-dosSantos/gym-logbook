@@ -500,10 +500,11 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
 
     // MARK: Rail
 
-    /// Wide (iPad, a foldable open, a large iPhone turned) or short (any iPhone turned): the tabs go in a rail at
-    /// the side, so the pages get the whole height.
+    /// Regular width and height (an iPad, a foldable's open screen): the tabs go in a rail at the side, so the pages
+    /// get the whole height. A turned iPhone keeps the bar at the bottom (Henry: the rail covered the pages); the
+    /// bar rides the rotation to the new bottom edge.
     private var usesRail: Bool {
-        traitCollection.horizontalSizeClass == .regular || traitCollection.verticalSizeClass == .compact
+        traitCollection.horizontalSizeClass == .regular && traitCollection.verticalSizeClass == .regular
     }
 
     /// iPhone turned with the Dynamic Island on the left (interface landscape right): the rail takes the right side.
