@@ -100,8 +100,8 @@ def flip_offsets():
     where the clock changed is just before the mark's logged time. Each flip is matched to the clock change nearest
     where it is expected; the offset between anchors is interpolated."""
     anchors = [(sync[0] if sync else rec_start, rec_start)]
-    if not marks:
-        return anchors
+    if not marks or not ticks:
+        return anchors  # no flips recorded: the Light/Dark sync alone
     c = av.open(video)
     changes, prev = [], None
     for fr in c.decode(c.streams.video[0]):

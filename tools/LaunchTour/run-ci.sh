@@ -83,33 +83,6 @@ tour() {
   rm -rf "$qa/shots" "$qa/samples"; mkdir -p "$qa/shots" "$qa/samples"
   # While the app starts: screenshots, and what its main thread is doing (a slow launch shows up as the stack it is
   # stuck in). The simulator's apps are ordinary Mac processes, so `sample` can read them.
-  # A clock flip for every step the tour marks: the tour appends the step to marks.txt and waits for acks.txt to
-  # catch up; the status bar time switches between 9:41 and 8:08, which motion.py finds in the recording to line
-  # each step up with its frames (the recorder's own timing drifts by seconds on a busy CI Mac). The app never sees it.
-  rm -f "$qa/marks.txt" "$qa/acks.txt"; : > "$qa/acks.txt"
-  python3 - "$udid" "$qa" > "$qa/marker.log" 2>&1 <<'PY' &
-import os, subprocess, sys, time
-udid, qa = sys.argv[1], sys.argv[2]
-done = 0
-while True:
-    try:
-        with open(os.path.join(qa, "marks.txt")) as f:
-            n = sum(1 for _ in f)
-    except OSError:
-        n = 0
-    while done < n:
-        done += 1
-        b = time.time()
-        r = subprocess.run(["xcrun", "simctl", "status_bar", udid, "override", "--time", "8:08" if done % 2 else "9:41"],
-                           capture_output=True, text=True)
-        if r.returncode:
-            print(f"mark {done}: simctl {r.returncode} {r.stderr.strip()[:200]}", flush=True)
-        a = time.time()
-        with open(os.path.join(qa, "acks.txt"), "a") as f:
-            f.write(f"{(a + b) / 2:.3f}\n")
-    time.sleep(0.02)
-PY
-  local ticker=$!
   ( for s in 30 50 70 90 120 150 180 210 240 270 300 330; do
       sleep $(( s - ${last:-0} )); last=$s
       xcrun simctl io "$udid" screenshot "$qa/shots/00-launch-${s}s.png" > /dev/null 2>&1
@@ -124,9 +97,6 @@ PY
     -derivedDataPath "$qa/dd" test-without-building -only-testing:LaunchTour/LaunchTour/testTour \
     > "$qa/test.log" 2>&1 || status=1
   kill $watcher 2>/dev/null
-  kill $ticker 2>/dev/null
-  echo "QA marks $(wc -l < "$qa/marks.txt" 2>/dev/null || echo 0), clock flips $(wc -l < "$qa/acks.txt" 2>/dev/null || echo 0)"
-  head -n 20 "$qa/marker.log" 2>/dev/null | sed 's/^/QA marker: /'
   kill -INT $rec 2>/dev/null; wait $rec 2>/dev/null || true
   # The tour's own lines (with what was on screen when a step failed), and XCTest's waits that took long: a
   # screen that never stops animating makes every step wait for an idle that never comes.
@@ -184,7 +154,7 @@ motion() {
   python3 -m venv "$qa/venv" > /dev/null && "$qa/venv/bin/pip" install -q numpy av > /dev/null || {
     echo "QA could not install numpy and av"; return 1; }
   "$qa/venv/bin/python" "$root/tools/LaunchTour/motion.py" "$qa/tour.mp4" "$(cat "$qa/rec-start")" "$qa/test.log" \
-    --strips "$qa/strips" --sync "$(paste -sd, "$qa/sync" 2>/dev/null)" --ticks "$qa/acks.txt"
+    --strips "$qa/strips" --sync "$(paste -sd, "$qa/sync" 2>/dev/null)"
 }
 
 case "${1:-all}" in
