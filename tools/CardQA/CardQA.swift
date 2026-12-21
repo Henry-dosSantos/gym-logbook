@@ -23,8 +23,11 @@ final class CardQA: XCTestCase {
 
     func find(_ label: String, wait: Double = 3) -> XCUIElement? {
         let p = NSPredicate(format: "label BEGINSWITH[c] %@", label)
-        let b = app.buttons.matching(p).firstMatch
-        if b.waitForExistence(timeout: wait) { return b }
+        let buttons = app.buttons.matching(p)
+        if buttons.firstMatch.waitForExistence(timeout: wait) {
+            // Skip a card's full-screen backdrop (also labelled Close).
+            if let b = buttons.allElementsBoundByIndex.first(where: { $0.frame.height < 300 }) { return b }
+        }
         let t = app.staticTexts.matching(p).firstMatch
         if t.exists { return t }
         let o = app.otherElements.matching(p).firstMatch
@@ -96,7 +99,7 @@ final class CardQA: XCTestCase {
             pause(1); shot("organizer-add")
             let field = app.textFields.firstMatch
             if field.exists { field.tap(); field.typeText("press"); pause(); shot("organizer-add-search") }
-            if let b = find("Bench", wait: 1) { b.tap(); pause(); shot("organizer-add-picked") }
+            if let b = find("Leg Press", wait: 1) { b.tap(); pause(); shot("organizer-add-picked") }
             tap("Close")
         }
         if hold("Chest") { tap("Edit pins", wait: 2); pause(1); shot("organizer-pins"); tap("Close") }
