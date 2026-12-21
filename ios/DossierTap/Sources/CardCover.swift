@@ -53,7 +53,7 @@ struct CardStage<Card: View>: View {
                             .opacity(dragToClose ? 1 : 0)
                             .frame(maxWidth: .infinity, minHeight: 42)
                             .background {
-                                UnevenRoundedRectangle(topLeadingRadius: 26, topTrailingRadius: 26)
+                                UnevenRoundedRectangle(topLeadingRadius: Theme.radiusLarge, topTrailingRadius: Theme.radiusLarge)
                                     .fill(Theme.background)
                             }
                             .contentShape(Rectangle())

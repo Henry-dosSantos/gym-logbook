@@ -222,7 +222,7 @@ struct HomeView: View {
         HStack(alignment: .center, spacing: 8) {
             workoutPicker(choice, tight: tight, title: resting ? "Rest day" : nil)
             if model.prefs.beginnerTips {
-                BeginnerTipsButton().transition(.scale.combined(with: .opacity))
+                BeginnerTipsButton().transition(Theme.transition(.scale.combined(with: .opacity)))
             }
             // A rest day has no place or effort.
             if !resting {
@@ -376,7 +376,7 @@ struct HomeView: View {
             ZStack(alignment: .topLeading) {
                 if openControl == .name {
                     nameMenu(choice)
-                        .transition(.scale(scale: 0.5, anchor: .topLeading).combined(with: .opacity))
+                        .transition(Theme.transition(.scale(scale: 0.5, anchor: .topLeading).combined(with: .opacity)))
                 }
             }
             .fixedSize()
@@ -1368,7 +1368,7 @@ struct HomeView: View {
                     }
                     .buttonStyle(GlassCircleStyle(size: 46))
                     .accessibilityLabel("Cooldown")
-                    .transition(.scale.combined(with: .opacity))
+                    .transition(Theme.transition(.scale.combined(with: .opacity)))
                 }
             }
             .buttonStyle(GlassSquircleStyle(height: 46, radius: 18))
@@ -1973,7 +1973,7 @@ private struct WeekCell: View {
     }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 17, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous)
         VStack(spacing: 5) {
             Text(day.date.date().formatted(.dateTime.weekday(.narrow))).font(.caption.weight(.medium))
             Text("\(day.date.day)").font(.body.bold()).fontDesign(.rounded)

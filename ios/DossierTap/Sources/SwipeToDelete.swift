@@ -122,7 +122,7 @@ struct SwipeToDelete<ID: Hashable, Content: View>: View {
                         .foregroundStyle(.white)
                         .frame(width: max(reveal, -offset), alignment: .center)
                         .frame(maxHeight: .infinity)
-                        .background(Color.red, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .background(Color.red, in: RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous))
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -321,7 +321,7 @@ private struct HoldForTrash<ID: Hashable>: ViewModifier {
                     }
                     .buttonStyle(.press)
                     .offset(x: 8, y: -16)
-                    .transition(.scale(scale: 0.2, anchor: .bottomLeading).combined(with: .opacity))
+                    .transition(Theme.transition(.scale(scale: 0.2, anchor: .bottomLeading).combined(with: .opacity)))
                     .accessibilityLabel(label)
                 }
             }

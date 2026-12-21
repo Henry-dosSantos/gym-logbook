@@ -511,9 +511,9 @@ struct CardioCard: View {
         ZStack {
             if let pick {
                 CardioForm(name: pick, standalone: true, onLog: onLog)
-                    .transition(.move(edge: .trailing).combined(with: .opacity))
+                    .transition(Theme.transition(.move(edge: .trailing).combined(with: .opacity)))
             } else {
-                list.transition(.move(edge: .leading).combined(with: .opacity))
+                list.transition(Theme.transition(.move(edge: .leading).combined(with: .opacity)))
             }
         }
         .animation(reduceMotion ? nil : Theme.snappy, value: pick)

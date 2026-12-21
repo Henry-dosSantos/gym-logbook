@@ -231,7 +231,7 @@ struct ExercisePicker: View {
                 Button("Add", action: add)
                     .buttonStyle(PrimaryButtonStyle(fullWidth: false))
                     .accessibilityLabel(newName.map { "Add \($0)" } ?? "Add exercise")
-                    .transition(.scale.combined(with: .opacity))
+                    .transition(Theme.transition(.scale.combined(with: .opacity)))
             }
         }
         .animation(Theme.snappy, value: canAddTypedName)

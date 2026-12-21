@@ -211,7 +211,7 @@ struct RestVoicePicker: View {
                         .font(.footnote)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                .transition(.opacity.combined(with: .move(edge: .top)))
+                .transition(Theme.transition(.opacity.combined(with: .move(edge: .top))))
             }
         }
         .onAppear { voices = RestSpeech.voices() }

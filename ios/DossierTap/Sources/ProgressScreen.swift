@@ -123,6 +123,7 @@ struct ProgressScreen: View {
     @Environment(\.horizontalSizeClass) private var hSize
     @Environment(\.verticalSizeClass) private var vSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var selection: String?
     @State private var query = ""
     @State private var filters: Set<ProgressFilter> = []
@@ -357,7 +358,7 @@ struct ProgressScreen: View {
         if filtersOpen {
             FilterChips(all: model.progressExercises, layout: layout, selection: $filters)
                 .padding(.bottom, 5)
-                .transition(.move(edge: .top).combined(with: .opacity))
+                .transition(Theme.transition(.move(edge: .top).combined(with: .opacity)))
         } else if hasFilters {
             HStack {
                 Text(filterSummary)
@@ -386,7 +387,10 @@ struct ProgressScreen: View {
     }
 
     private var searchBar: some View {
-        HStack(spacing: 8) {
+        // At accessibility text sizes Filters goes under the search, so the field keeps the width for its prompt.
+        let row = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .trailing, spacing: 8))
+                                               : AnyLayout(HStackLayout(spacing: 8))
+        return row {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").foregroundStyle(Theme.mid)
                 TextField("Search exercises", text: $query)
@@ -617,7 +621,7 @@ struct ProgressScreen: View {
         return VStack(spacing: 0) {
             Button {
                 // One smooth, unbouncy glide: quick, but the rows unroll instead of popping in.
-                withAnimation(reduceMotion ? nil : .smooth(duration: 0.34)) { expanded = open ? "" : group.id }
+                withAnimation(reduceMotion ? nil : Theme.move) { expanded = open ? "" : group.id }
             } label: {
                 HStack {
                     Text(group.id).font(.body.weight(.semibold))
@@ -945,7 +949,7 @@ private struct FilterChips: View {
                                 .modifier(ChipStyle(active: false))
                         }
                         .buttonStyle(.fluid)
-                        .transition(.scale(scale: 0.6).combined(with: .opacity))
+                        .transition(Theme.transition(.scale(scale: 0.6).combined(with: .opacity)))
                     }
                     ForEach(options, id: \.self) { option in
                         let active = selection.contains(option)
@@ -957,7 +961,7 @@ private struct FilterChips: View {
                             HStack(spacing: 5) {
                                 if active {
                                     Image(systemName: "checkmark").font(.caption.bold())
-                                        .transition(.scale.combined(with: .opacity))
+                                        .transition(Theme.transition(.scale.combined(with: .opacity)))
                                 }
                                 Text(option.title)
                             }
@@ -1776,7 +1780,7 @@ private struct ReachedBadge: View {
     let reduceMotion: Bool
 
     private func motion(_ animation: Animation) -> Animation {
-        reduceMotion ? .easeOut(duration: 0.2) : animation
+        reduceMotion ? Theme.fade : animation
     }
 
     var body: some View {
@@ -1945,7 +1949,7 @@ private struct TrendExplorer: View {
                     if held != nil {
                         Button("Today") { withAnimation(Theme.snappy) { pinned = nil } }
                             .buttonStyle(GlassCapsuleStyle(height: Theme.tap))
-                            .transition(.opacity.combined(with: .scale(scale: 0.8)))
+                            .transition(Theme.transition(.opacity.combined(with: .scale(scale: 0.8))))
                     }
                     if zoom != nil {
                         Button { stepOut() } label: {
@@ -1953,7 +1957,7 @@ private struct TrendExplorer: View {
                         }
                         .buttonStyle(GlassCapsuleStyle(height: Theme.tap))
                         .accessibilityLabel("Zoom out")
-                        .transition(.opacity.combined(with: .scale(scale: 0.8)))
+                        .transition(Theme.transition(.opacity.combined(with: .scale(scale: 0.8))))
                     }
                 }
             }
@@ -1970,7 +1974,7 @@ private struct TrendExplorer: View {
                             HoldRing(duration: Self.holdDelay - Self.ringDelay, reduceMotion: reduceMotion)
                                 .position(x: ring.x, y: max(18, ring.y - 64))
                                 .allowsHitTesting(false)
-                                .transition(.opacity.combined(with: .scale(scale: 0.6)))
+                                .transition(Theme.transition(.opacity.combined(with: .scale(scale: 0.6))))
                         }
                     }
                     .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: holdRing == nil)
@@ -1984,17 +1988,34 @@ private struct TrendExplorer: View {
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel("\(name), \(visible.count) sessions, \(dateText) to \(endText)")
                     .accessibilityChartDescriptor(OneRMChartDescriptor(name: name, units: units, points: visible))
-                HStack(spacing: 8) {
-                    Text(dateText).contentTransition(.numericText())
-                    Spacer(minLength: 4)
-                    if wholeLog, let span {
-                        Label(span, systemImage: "calendar")
-                            .lineLimit(1).minimumScaleFactor(0.75)
-                            .transition(.scale(scale: 0.85).combined(with: .opacity))
-                            .accessibilityLabel("All is \(span)")
+                // One line when it fits; at large text sizes the span drops to its own line under the dates, so it
+                // never shows "2 months, 1…".
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) {
+                        Text(dateText).contentTransition(.numericText())
                         Spacer(minLength: 4)
+                        if wholeLog, let span {
+                            Label(span, systemImage: "calendar")
+                                .fixedSize()
+                                .transition(Theme.transition(.scale(scale: 0.85).combined(with: .opacity)))
+                                .accessibilityLabel("All is \(span)")
+                            Spacer(minLength: 4)
+                        }
+                        Text(endText)
                     }
-                    Text(endText)
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Text(dateText).contentTransition(.numericText())
+                            Spacer(minLength: 4)
+                            Text(endText).multilineTextAlignment(.trailing)
+                        }
+                        if wholeLog, let span {
+                            Label(span, systemImage: "calendar")
+                                .fixedSize(horizontal: false, vertical: true)
+                                .transition(Theme.transition(.opacity))
+                                .accessibilityLabel("All is \(span)")
+                        }
+                    }
                 }
                 .font(.footnote.weight(.semibold))
                 .animation(Theme.snappy, value: wholeLog)

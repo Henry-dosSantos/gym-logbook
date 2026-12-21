@@ -23,16 +23,16 @@ struct CooldownCard: View {
         ZStack {
             switch page {
             case .menu:
-                menu.transition(.move(edge: .leading).combined(with: .opacity))
+                menu.transition(Theme.transition(.move(edge: .leading).combined(with: .opacity)))
             case .cardio(let name):
                 CardioForm(name: name, standalone: true, startMinutes: 10) { entry in
                     model.logCardio(entry)
                     dismiss()
                 }
-                .transition(.move(edge: .trailing).combined(with: .opacity))
+                .transition(Theme.transition(.move(edge: .trailing).combined(with: .opacity)))
             case .routine(let kind):
                 CooldownRoutine(kind: kind, moves: kind.moves(lower: lower), back: { go(.menu) })
-                    .transition(.move(edge: .trailing).combined(with: .opacity))
+                    .transition(Theme.transition(.move(edge: .trailing).combined(with: .opacity)))
             }
         }
         .background(Theme.background)
@@ -265,7 +265,7 @@ private struct CooldownRoutine: View {
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
                 .id(index)
-                .transition(.push(from: .trailing))
+                .transition(Theme.transition(.push(from: .trailing)))
             if move.eachSide {
                 Text(switched ? "Second side" : "First side")
                     .font(.headline)
@@ -294,7 +294,7 @@ private struct CooldownRoutine: View {
             Image(systemName: "checkmark.circle.fill")
                 .font(.system(size: 64, weight: .semibold))
                 .foregroundStyle(Theme.reward)
-                .transition(.scale.combined(with: .opacity))
+                .transition(Theme.transition(.scale.combined(with: .opacity)))
             Text("Cooldown done").font(.title2.bold()).fontDesign(.rounded)
         }
         .frame(maxWidth: .infinity)

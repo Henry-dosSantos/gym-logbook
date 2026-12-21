@@ -163,7 +163,7 @@ struct RepRangeList: View {
                         if isOpen {
                             RepRangeSteppers(name: name)
                                 .padding(.bottom, 8)
-                                .transition(.opacity.combined(with: .move(edge: .top)))
+                                .transition(Theme.transition(.opacity.combined(with: .move(edge: .top))))
                         }
                     }
                     .padding(.horizontal, 16)

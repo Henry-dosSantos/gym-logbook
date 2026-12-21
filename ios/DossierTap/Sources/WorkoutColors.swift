@@ -196,7 +196,7 @@ struct WorkoutColorPicker: View {
                         .accessibilityAddTraits(picked ? .isSelected : [])
                     }
                 }
-                .transition(.opacity.combined(with: .move(edge: .top)))
+                .transition(Theme.transition(.opacity.combined(with: .move(edge: .top))))
             }
         }
     }

@@ -46,10 +46,10 @@ struct SetupFlow: View {
                                go(to: .units)
                            },
                            start: importing)
-                    .transition(.move(edge: .trailing).combined(with: .opacity))
+                    .transition(Theme.transition(.move(edge: .trailing).combined(with: .opacity)))
             } else {
                 pages
-                    .transition(.move(edge: .leading).combined(with: .opacity))
+                    .transition(Theme.transition(.move(edge: .leading).combined(with: .opacity)))
             }
         }
         .background(Theme.background)
@@ -100,7 +100,7 @@ struct SetupFlow: View {
             if step != .welcome {
                 Button("Back") { back() }
                     .buttonStyle(GlassCapsuleStyle())
-                    .transition(.scale.combined(with: .opacity))
+                    .transition(Theme.transition(.scale.combined(with: .opacity)))
             }
             Spacer()
             HStack(spacing: 6) {

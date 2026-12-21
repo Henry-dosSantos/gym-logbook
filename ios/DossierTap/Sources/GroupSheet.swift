@@ -68,7 +68,7 @@ struct GroupSheet: View {
                 .buttonStyle(.primary)
                 .padding(.horizontal, Theme.margin)
                 .padding(.bottom, 8)
-                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .transition(Theme.transition(.move(edge: .bottom).combined(with: .opacity)))
             }
         }
         .animation(reduceMotion ? nil : Theme.spring, value: picked.isEmpty)

@@ -92,7 +92,7 @@ struct BarLoader: View {
         }
         let removing = keep < shown.count
         if removing {
-            withAnimation(Self.slide) { shown.removeSubrange(keep...) }
+            withAnimation(Theme.motion(Self.slide)) { shown.removeSubrange(keep...) }
         }
         let adding = want[keep...]
         // One tap for the whole change, not one per plate: typing or holding + would buzz in bursts.
@@ -102,11 +102,12 @@ struct BarLoader: View {
             for (i, spec) in adding.enumerated() {
                 if i > 0 || removing { try? await Task.sleep(for: .milliseconds(60)) }
                 if Task.isCancelled { return }
-                withAnimation(Self.slide) { shown.append(ShownPlate(spec: spec)) }
+                withAnimation(Theme.motion(Self.slide)) { shown.append(ShownPlate(spec: spec)) }
             }
         }
     }
 
+    /// Its own curve: a heavier spring reads as a plate sliding on. A fade under Reduce Motion (`Theme.motion`).
     static let slide = Animation.spring(duration: 0.45, bounce: 0.24)
 }
 
@@ -140,8 +141,8 @@ private struct BarDrawing: View {
                 .frame(height: tallest)
             ForEach(plates) { plate in
                 column(plate.spec)
-                    .transition(.asymmetric(insertion: .offset(x: 44).combined(with: .opacity),
-                                            removal: .offset(x: 56).combined(with: .opacity)))
+                    .transition(Theme.transition(.asymmetric(insertion: .offset(x: 44).combined(with: .opacity),
+                                            removal: .offset(x: 56).combined(with: .opacity))))
             }
             // The sleeve ends just past the last plate.
             Color.clear.frame(width: 12, height: tallest)
