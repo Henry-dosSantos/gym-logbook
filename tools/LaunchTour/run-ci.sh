@@ -71,7 +71,10 @@ tour() {
     -derivedDataPath "$qa/dd" test-without-building -only-testing:LaunchTour/LaunchTour/testTour \
     > "$qa/test.log" 2>&1 || status=1
   kill -INT $rec 2>/dev/null; wait $rec 2>/dev/null || true
-  grep -E "QA |error:|: error|Test Case|failed|passed|Executed|XCTAssert|CRASH|MISSING" "$qa/test.log" | grep -v "QA   " | cut -c1-300 | head -n 400
+  # The tour's own lines (with what was on screen when a step failed), and XCTest's waits that took long: a
+  # screen that never stops animating makes every step wait for an idle that never comes.
+  grep -E "QA |error:|: error|Test Case|failed|passed|Executed|XCTAssert|CRASH|MISSING|animations|Timed out|to idle|Launch com|Terminate" \
+    "$qa/test.log" | cut -c1-240 | head -n 1500
   # Crash reports from this run, with the crashed thread's top frames.
   local found=0
   for f in $(find "$HOME/Library/Logs/DiagnosticReports" -name "Dossier*" -newer "$qa/tour-start" 2>/dev/null); do

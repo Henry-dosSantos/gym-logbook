@@ -46,7 +46,7 @@ if not marks:
 windows = []
 for i, (name, t) in enumerate(marks):
     end = marks[i + 1][1] - 0.05 if i + 1 < len(marks) else t + 2.0
-    windows.append([name, t - LEAD, min(end, t + 2.2), t, []])
+    windows.append([name, t - LEAD, min(end, t + 3.0), t, []])
 
 container = av.open(video)
 stream = container.streams.video[0]
@@ -122,31 +122,38 @@ for name, start, end, mark, frames in windows:
         change = float(np.abs(a[::2, ::2].astype(np.int16) - b[::2, ::2].astype(np.int16)).mean())
         moving = change >= MOVE
         steps.append((t, moving, slide(prof[i - 1], prof[i]) if moving else None, change))
-    moving_t = [s[0] for s in steps if s[1] and s[0] >= start]
-    if not moving_t:
+    moving = [s for s in steps if s[1] and s[0] >= start]
+    if not moving:
         report.append(f"{name}: nothing moved (did the tap open anything?)")
         continue
-    # Landed: the end of the first move followed by STILL seconds of nothing moving (or the end of the window).
-    landed = None
-    for i, t in enumerate(moving_t):
-        nxt = moving_t[i + 1] if i + 1 < len(moving_t) else None
-        if nxt is None or nxt - t >= STILL:
-            landed = t
-            break
-    opening = [s for s in steps if s[1] and start <= s[0] <= landed]
-    later = [s for s in steps if s[1] and s[0] > landed]
-    sx = sum(s[2][0] for s in opening if s[2])
-    sy = sum(s[2][1] for s in opening if s[2])
+    # Bursts of movement, split at STILL seconds of nothing moving. The open is the burst that slides furthest
+    # (or changes most when nothing slides): XCTest's tap lands anywhere from 0.1 to 1.5 s after the mark, and a
+    # button's own press highlight comes first, so the first change is not always the open.
+    bursts = [[moving[0]]]
+    for st in moving[1:]:
+        if st[0] - bursts[-1][-1][0] >= STILL:
+            bursts.append([])
+        bursts[-1].append(st)
+    def travel(b):
+        return sum(abs(x[2][0]) + abs(x[2][1]) for x in b if x[2])
+    pick = max(range(len(bursts)), key=lambda k: (travel(bursts[k]), sum(x[3] for x in bursts[k])))
+    opening = bursts[pick]
+    landed = opening[-1][0]
+    later = [st for b in bursts[pick + 1:] for st in b]
+    sx = sum(st[2][0] for st in opening if st[2])
+    sy = sum(st[2][1] for st in opening if st[2])
     axis = 1 if abs(sy) >= abs(sx) else 0
     main = sy if axis else sx
-    back = sum(abs(s[2][axis]) for s in opening if s[2] and main and s[2][axis] * main < 0)
-    late = [(s[0] - landed, s[2]) for s in later if s[2]]
-    drift = max(abs(sum(d[0] for _, d in late)), abs(sum(d[1] for _, d in late)), max([max(abs(d[0]), abs(d[1])) for _, d in late] or [0]))
+    back = sum(abs(st[2][axis]) for st in opening if st[2] and main and st[2][axis] * main < 0)
+    late = [(st[0] - landed, st[2]) for st in later if st[2]]
+    drift = max(abs(sum(d[0] for _, d in late)), abs(sum(d[1] for _, d in late)),
+                max([max(abs(d[0]), abs(d[1])) for _, d in late] or [0]))
     if drift < LATE_PT:
         late = []
-    other = [s for s in later if not s[2]]
+    other = [st for st in later if not st[2]]
     word = {0: ("right", "left"), 1: ("down", "up")}
-    desc = f"opened {abs(main)} pt {word[axis][0] if main > 0 else word[axis][1]} in {landed - opening[0][0] + 1 / 60:.2f} s" if opening else "no slide"
+    desc = (f"opened {abs(main)} pt {word[axis][0] if main > 0 else word[axis][1]} in "
+            f"{landed - opening[0][0] + 1 / 60:.2f} s, {int((opening[0][0] - mark) * 1000)} ms after the mark")
     bad = []
     if back >= BACK_PT:
         bad.append(f"jolted {back} pt backward while opening")
