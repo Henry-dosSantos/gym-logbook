@@ -17,8 +17,9 @@ private struct PlanEditorPresentation: ViewModifier {
     @EnvironmentObject private var model: AppModel
 
     func body(content: Content) -> some View {
-        // The app's own card (slides in and out); only its own buttons close it, so unsaved plan edits are asked about.
-        content.cardCover(item: $target, tall: true, dragToClose: false) { target in
+        // A very large card: the page shows dimmed above it. A drag down on its top edge (or a tap above it) closes
+        // it; with unsaved edits the editor asks Discard changes? first (`cardCloseGuard`).
+        content.cardCover(item: $target, tall: true, topGap: 14) { target in
             DayEditor(target: DayEditorTarget(mode: .plan, date: target.date, start: start(target), focus: target.focus))
                 .environmentObject(model)
         }
@@ -173,6 +174,14 @@ struct DayEditor: View {
     }
 
     var body: some View {
+        editor.cardCloseGuard {
+            guard planning && hasEdits else { return true }
+            discarding = true
+            return false
+        }
+    }
+
+    private var editor: some View {
         NavigationStack {
             Group {
                 if planning {
