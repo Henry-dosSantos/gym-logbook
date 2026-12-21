@@ -2059,6 +2059,7 @@ private struct MaxCapsuleStyle: ButtonStyle {
             .frame(minHeight: Theme.tap)
             .contentShape(Capsule())
             .glassEffect(.choice(selected: selected), in: Capsule())
+            .modifier(GlassPress(isPressed: configuration.isPressed))
             .sensoryFeedback(.impact(weight: .light), trigger: configuration.isPressed) { old, new in !old && new }
     }
 }

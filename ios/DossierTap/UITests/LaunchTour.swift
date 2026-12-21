@@ -324,6 +324,28 @@ final class LaunchTour: XCTestCase {
             app.swipeDown(velocity: XCUIGestureVelocity(4000))
             pause(4)
             alive("bounce far \(id)")
+            // The tab tapped again from further down: the page glides back to the top by itself.
+            app.swipeUp(velocity: .slow)
+            pause(1.2)
+            mark("bounce tabtap \(id)")
+            t.tap()
+            pause(4)
+            alive("bounce tabtap \(id)")
+            if id == "settings" {
+                // A scroll that starts with the finger on a glass control (Units' kg): the control must not stretch
+                // with the finger and snap back when the page takes the touch.
+                let kg = app.buttons["kg"].firstMatch
+                if kg.exists {
+                    let f = kg.frame
+                    log(String(format: "RECT glass_drag_settings %.0f %.0f %.0f %.0f", f.minX, f.minY, f.width, f.height))
+                    mark("glass drag settings")
+                    let start = kg.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                    start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 220)),
+                                withVelocity: .slow, thenHoldForDuration: 0.4)
+                    pause(3)
+                    alive("glass drag settings")
+                }
+            }
             // At the top already: pull down past the edge, hold, let go.
             mark("bounce pull \(id)")
             let top = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4))

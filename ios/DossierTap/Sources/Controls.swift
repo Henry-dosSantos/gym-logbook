@@ -81,7 +81,7 @@ struct ChoiceBar<Value: Hashable>: View {
                             // as a darker grey. The tint crossfades with the selection's animation.
                             .glassEffect(.choice(selected: on), in: Capsule())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.glassPress)
                     .accessibilityAddTraits(on ? .isSelected : [])
                 }
             }
