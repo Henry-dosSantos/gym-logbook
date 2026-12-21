@@ -70,16 +70,39 @@ extension AppModel {
     /// After the log changed (a past day edited, a set logged): coming plans' suggested sets follow it. Sets the
     /// user typed in a plan stay as typed (`refreshedPlan`). Today's plan is left alone once today's workout has
     /// started, so the plan being worked through doesn't shift under the finger.
-    func refreshPlans(from before: Doc) {
+    ///
+    /// `efforts` is each coming plan's effort from before a Settings change that moves it (another sport put on
+    /// that weekday), so the plan's untouched sets follow the new effort too.
+    func refreshPlans(from before: Doc, efforts: [DayDate: Effort] = [:]) {
         let today = todayDate
         let started = todayState(doc, settings, now).started
         let changed = PlanStore.shared.plans.values.compactMap { plan -> PlannedWorkout? in
             guard !plan.isRest, plan.date > today || (plan.date == today && !started) else { return nil }
-            return refreshedPlan(plan, before: before, after: doc, settings, now, effort: effort, place: place,
-                                 units: prefs.logUnit)
+            return refreshedPlan(plan, before: before, after: doc, settings, now, effort: dayEffort(on: plan.date),
+                                 beforeEffort: efforts[plan.date], place: dayPlace(on: plan.date), units: prefs.logUnit)
         }
         do { try PlanStore.shared.set(changed) } catch { StorageProblem.saveFailed("plans", error) }
     }
+
+    /// Each coming plan's day effort now, to hand to `refreshPlans` after a Settings change.
+    func planEfforts() -> [DayDate: Effort] {
+        PlanStore.shared.plans.keys.reduce(into: [:]) { out, day in out[day] = dayEffort(on: day) }
+    }
+
+    /// The effort a day's workout is suggested at: today's own effort (Home's choice), else the usual effort,
+    /// eased on a weekday with other training (Settings > Other training), as `startingEffort` does for today.
+    func dayEffort(on day: DayDate) -> Effort {
+        if day == todayDate { return effort }
+        let sessions = prefs.training(on: day.date())
+        guard !sessions.isEmpty else { return prefs.effort }
+        let sport: Effort = sessions.contains { $0.effort == .light } ? .light : .maintain
+        func rank(_ e: Effort) -> Int { e == .light ? 0 : e == .maintain ? 1 : 2 }
+        return rank(sport) <= rank(prefs.effort) ? sport : prefs.effort
+    }
+
+    /// Where a day's workout is suggested for: today's place (the apartment is only ever picked for today), else
+    /// the gym.
+    func dayPlace(on day: DayDate) -> Place { day == todayDate ? place : .gym }
 
     func removePlan(on day: DayDate) throws {
         try PlanStore.shared.remove(on: day)
@@ -173,8 +196,9 @@ extension AppModel {
             cachedPreview = result
             return result
         }
-        let result = suggestedWorkout(doc, settings, dayName: dayName, on: day, now, effort: effort,
-                                      place: place, units: prefs.logUnit)
+        // The day's own effort: a weekday with other training (Settings) starts easier, like Home does for today.
+        let result = suggestedWorkout(doc, settings, dayName: dayName, on: day, now, effort: dayEffort(on: day),
+                                      place: dayPlace(on: day), units: prefs.logUnit)
         cachedPreview = result
         return result
     }
