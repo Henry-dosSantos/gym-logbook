@@ -211,7 +211,7 @@ private struct SummaryContent: View {
     /// The app's orange accent; a deeper orange keeps best-set text readable on white.
     private var reward: Color { scheme == .dark ? Theme.accent : Color(red: 0.78, green: 0.33, blue: 0) }
     private var largeText: Bool { typeSize >= .xxLarge }
-    private var split: Bool { size.width >= 540 && !largeText }
+    private var split: Bool { size.width >= 540 && size.width > size.height && !largeText && !recap.steps.isEmpty }
 
     private enum Density {
         case spacious, standard, compact, tight
@@ -234,6 +234,7 @@ private struct SummaryContent: View {
             HStack(alignment: .top, spacing: 20) {
                 ScrollView {
                     overview(.standard, stacked: true)
+                        .frame(minHeight: size.height)
                 }
                 .frame(width: left)
                 .scrollBounceBehavior(.basedOnSize)
@@ -258,7 +259,7 @@ private struct SummaryContent: View {
                 page(.tight, width: width)
                 scrolling(.standard, width: width)
             }
-            .frame(maxHeight: .infinity, alignment: split ? .top : .center)
+            .frame(maxHeight: .infinity, alignment: .center)
         }
     }
 

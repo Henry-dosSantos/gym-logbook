@@ -1,7 +1,7 @@
 import DossierCore
 import SwiftUI
 
-/// Month and selected day's workout in one scroll view.
+/// Month and selected day's workout, paired when there is room.
 struct HistoryScreen: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @EnvironmentObject private var model: AppModel
@@ -65,11 +65,6 @@ struct HistoryScreen: View {
             }
             .contentMargins(.bottom, Theme.section, for: .scrollContent)
             .scrollIndicators(.hidden)
-            .pageBar { compact in
-                PageBar(title: "History", compact: compact)
-                    .padding(.horizontal, screen.margin)
-                    .padding(.top, Theme.group)
-            }
             .background(Theme.background)
             .toolbar(.hidden, for: .navigationBar)
             .onAppear {
@@ -117,35 +112,49 @@ struct HistoryScreen: View {
     /// on the left, the day beside it, each scrolling on its own.
     @ViewBuilder
     private func page(days: [WorkoutDay], byDate: [DayDate: [WorkoutDay]], today: DayDate) -> some View {
-        if screen.columns {
-            HStack(alignment: .top, spacing: Theme.section) {
-                ScrollView {
-                    monthCard(days, byDate: byDate, today: today)
+        GeometryReader { page in
+            if screen.pairs(in: page) || screen.short {
+                PairedPanes(share: 0.47) {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: Theme.group) {
+                            PageBar(title: "History", compact: false)
+                            monthCard(days, byDate: byDate, today: today, available: page.size.height)
+                        }
+                    }
+                    .scrollBounceBehavior(.basedOnSize)
+                    .returnToTop(on: .history)
+                    .paneInset()
+                } secondary: {
+                    ScrollView {
+                        selectedDay(byDate, today: today)
+                            .scrollTargetLayout()
+                    }
+                    .scrollPosition($scrollPosition)
+                    .onChange(of: selected) { _, _ in scrollPosition.scrollTo(edge: .top) }
+                    .paneInset()
                 }
-                .scrollBounceBehavior(.basedOnSize)
-                .frame(maxWidth: 420)
+                .padding(.horizontal, 10)
+            } else {
                 ScrollView {
-                    selectedDay(byDate, today: today)
-                        .scrollTargetLayout()
+                    VStack(alignment: .leading, spacing: 16) {
+                        monthCard(days, byDate: byDate, today: today)
+                        selectedDay(byDate, today: today)
+                    }
+                    .scrollTargetLayout()
+                    .padding(.horizontal, screen.margin)
                 }
                 .scrollPosition($scrollPosition)
-                .frame(maxWidth: .infinity)
-            }
-            .padding(.horizontal, screen.margin)
-        } else {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    monthCard(days, byDate: byDate, today: today)
-                    selectedDay(byDate, today: today)
+                .pageBar { compact in
+                    PageBar(title: "History", compact: compact)
+                        .padding(.horizontal, screen.margin)
+                        .padding(.top, Theme.group)
                 }
-                .scrollTargetLayout()
-                .padding(.horizontal, screen.margin)
             }
-            .scrollPosition($scrollPosition)
         }
     }
 
-    private func monthCard(_ days: [WorkoutDay], byDate: [DayDate: [WorkoutDay]], today: DayDate) -> some View {
+    private func monthCard(_ days: [WorkoutDay], byDate: [DayDate: [WorkoutDay]], today: DayDate,
+                           available: CGFloat = 0) -> some View {
         VStack(spacing: 4) {
             monthHeader(days)
             ZStack(alignment: .top) {
@@ -153,7 +162,7 @@ struct HistoryScreen: View {
                     jumpPanel(days)
                         .transition(Theme.transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .top))))
                 } else {
-                    grid(byDate, today: today)
+                    grid(byDate, today: today, available: available)
                         .transition(.opacity)
                 }
             }
@@ -445,7 +454,7 @@ struct HistoryScreen: View {
         return .empty
     }
 
-    private func grid(_ byDate: [DayDate: [WorkoutDay]], today: DayDate) -> some View {
+    private func grid(_ byDate: [DayDate: [WorkoutDay]], today: DayDate, available: CGFloat) -> some View {
         let first = calendar.date(from: DateComponents(year: year, month: month, day: 1)) ?? model.now
         let count = calendar.range(of: .day, in: .month, for: first)?.count ?? 30
         let lead = (calendar.component(.weekday, from: first) - calendar.firstWeekday + 7) % 7
@@ -464,6 +473,8 @@ struct HistoryScreen: View {
         // Today lives inside the calendar, in the cells the month leaves empty: after the last day when two or more
         // are free, else before the first day. A full grid (or the week view) gets it on a line under the days.
         let rows = (cells.count + 6) / 7
+        // Keep six-week months on screen with room for both headers.
+        let dayHeight = screen.wide ? min(74, max(54, (available - 210) / CGFloat(rows))) : Theme.tap
         let away = !onToday(today)
         // At accessibility text sizes the capsule is wider than two cells and would cover a date: it gets its own line.
         let spot: Alignment? = typeSize.isAccessibilitySize ? nil
@@ -486,9 +497,9 @@ struct HistoryScreen: View {
                     ForEach(cells.indices, id: \.self) { cell in
                         if let d = cells[cell] {
                             cellView(d, mark: mark(d, byDate, today: today), isToday: d == today,
-                                     isSelected: d == selected, workouts: byDate[d] ?? [])
+                                     isSelected: d == selected, workouts: byDate[d] ?? [], dayHeight: dayHeight)
                         } else {
-                            Color.clear.frame(height: Theme.tap)
+                            Color.clear.frame(height: dayHeight)
                         }
                     }
                 }
@@ -524,11 +535,11 @@ struct HistoryScreen: View {
                         .accessibilityHidden(true)
                 }
             }
-            .frame(height: CGFloat((cells.count + 6) / 7) * Theme.tap)
+            .frame(height: CGFloat(rows) * dayHeight)
             .overlay(alignment: spot ?? .bottomTrailing) {
                 if away, spot != nil {
                     todayButton
-                        .frame(height: Theme.tap)
+                        .frame(height: dayHeight)
                         .padding(.horizontal, 2)
                         .transition(Theme.transition(.opacity.combined(with: .scale(scale: 0.8))))
                 }
@@ -557,14 +568,14 @@ struct HistoryScreen: View {
     }
 
     private func cellView(_ d: DayDate, mark: Mark, isToday: Bool, isSelected: Bool,
-                          workouts: [WorkoutDay]) -> some View {
+                          workouts: [WorkoutDay], dayHeight: CGFloat) -> some View {
         let selectedInk = Theme.onText
         let cellInk = mark == .rest || mark == .empty || mark == .suggested ? Theme.mid : Theme.text
         return Button {
             withAnimation(Theme.snappy) { selected = d }
         } label: {
             Text("\(d.day)")
-                .font(.body.weight((mark == .empty || mark == .suggested || mark == .rest) && !isToday ? .regular : .bold))
+                .font((screen.wide ? Font.title3 : Font.body).weight((mark == .empty || mark == .suggested || mark == .rest) && !isToday ? .regular : .bold))
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
@@ -594,7 +605,7 @@ struct HistoryScreen: View {
                             .padding(.bottom, colored ? 1 : 2)
                     }
                 }
-                .frame(maxWidth: .infinity, minHeight: Theme.tap)
+                .frame(maxWidth: .infinity, minHeight: dayHeight)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.press)
@@ -627,7 +638,8 @@ struct HistoryScreen: View {
         let date = day.date(calendar).formatted(.dateTime.weekday(.wide).month(.abbreviated).day())
         return VStack(alignment: .leading, spacing: 8) {
             Text(day == today ? "Today · \(date)" : date)
-                .font(.subheadline.weight(.semibold))
+                .font(screen.wide ? .title3.bold() : .subheadline.weight(.semibold))
+                .frame(minHeight: screen.wide ? 44 : nil)
                 .foregroundStyle(Theme.mid)
                 .accessibilityAddTraits(.isHeader)
             if !workouts.isEmpty {
@@ -680,7 +692,9 @@ struct HistoryScreen: View {
                     .buttonStyle(.press)
                     .accessibilityHint("Shows the other workouts")
                     VStack(alignment: .trailing, spacing: 6) {
-                        planShortcut(day)
+                        if !screen.wide || (workout?.exercises.count ?? 0) > 4 || typeSize.isAccessibilitySize {
+                            planShortcut(day)
+                        }
                         Text(saved == nil ? "Suggested" : "Planned")
                             .font(.subheadline.weight(.medium)).foregroundStyle(Theme.mid)
                     }

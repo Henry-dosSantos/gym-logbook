@@ -119,3 +119,48 @@ struct SharedRow: Layout {
         }
     }
 }
+
+/// Two related parts of a page. Keep navigation outside so it can adapt independently.
+/// The system uses the usable areas on either side of an active fold. In a flat window
+/// the preferred ratio leaves enough width for the secondary controls.
+struct PairedPanes<Primary: View, Secondary: View>: View {
+    var share: CGFloat = 0.5
+    @ViewBuilder let primary: () -> Primary
+    @ViewBuilder let secondary: () -> Secondary
+
+    var body: some View {
+        if #available(iOS 27.1, *) {
+            ArrangementView {
+                primary().splitArrangementLayoutRatio(share)
+            } secondary: {
+                secondary()
+            }
+            .arrangementViewStyle(.split)
+        } else {
+            GeometryReader { geo in
+                HStack(spacing: 0) {
+                    primary().frame(width: geo.size.width * share)
+                    secondary().frame(maxWidth: .infinity)
+                }
+            }
+        }
+    }
+}
+
+extension ScreenSize {
+    /// Room for two phone-sized panes, including margins. A horizontal fold
+    /// gives them a usable region each even in a tall window.
+    func pairs(in page: GeometryProxy) -> Bool {
+        guard wide && !short else { return false }
+        return Fold.of(page).isActive || (page.size.width >= 740 && page.size.width > page.size.height)
+    }
+}
+
+extension View {
+    /// Give both panes a 20 pt gutter and keep scrollable content within its pane.
+    func paneInset() -> some View {
+        frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .clipped()
+            .padding(10)
+    }
+}

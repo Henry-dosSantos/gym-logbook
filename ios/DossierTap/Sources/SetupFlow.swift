@@ -33,7 +33,8 @@ struct SetupFlow: View {
     @State private var rerun = false
 
     private var margin: CGFloat { hSize == .regular ? 32 : 20 }
-    private var columnWidth: CGFloat { hSize == .regular ? 560 : .infinity }
+    private var columnWidth: CGFloat { hSize == .regular ? 820 : .infinity }
+    @Environment(\.dynamicTypeSize) private var typeSize
     private var motion: Animation? { reduceMotion ? nil : Theme.spring }
     private var hasLog: Bool { !model.text.isEmpty }
 
@@ -67,17 +68,20 @@ struct SetupFlow: View {
     private var pages: some View {
         VStack(spacing: 0) {
             topBar
-            ScrollView {
-                page(step)
-                    .frame(maxWidth: columnWidth, alignment: .leading)
-                    .padding(.horizontal, margin)
-                    .padding(.vertical, Theme.section)
-                    .frame(maxWidth: .infinity)
-                    .id(step)
-                    .transition(reduceMotion ? AnyTransition.opacity : AnyTransition.push(from: forward ? .trailing : .leading))
+            GeometryReader { room in
+                let pair = room.size.width >= 740 && !typeSize.isAccessibilitySize
+                ScrollView {
+                    page(step, paired: pair)
+                        .frame(maxWidth: columnWidth, alignment: .leading)
+                        .padding(.horizontal, margin)
+                        .padding(.vertical, Theme.section)
+                        .frame(maxWidth: .infinity, minHeight: pair ? room.size.height : nil)
+                        .id(step)
+                        .transition(reduceMotion ? AnyTransition.opacity : AnyTransition.push(from: forward ? .trailing : .leading))
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .clipped()
             }
-            .scrollBounceBehavior(.basedOnSize)
-            .clipped()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .safeAreaInset(edge: .bottom) {
@@ -120,25 +124,28 @@ struct SetupFlow: View {
     }
 
     @ViewBuilder
-    private func page(_ step: Step) -> some View {
+    private func page(_ step: Step, paired: Bool) -> some View {
         switch step {
         case .welcome:
-            VStack(alignment: .leading, spacing: 8) {
-                DossierPlate(size: 80)
+            let layout = paired ? AnyLayout(HStackLayout(spacing: 40)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            layout {
+                DossierPlate(size: paired ? 168 : 80)
                     .padding(.bottom, Theme.group)
                     .accessibilityHidden(true)
-                Text("Dossier")
-                    .font(.system(.largeTitle, design: .rounded).weight(.bold))
-                Text("Log a workout in a few taps.")
-                    .font(.title3.weight(.semibold))
-                Text("Setup takes under a minute. The suggested choice on each page is already picked, so you can tap Continue all the way through. Everything can be changed later in Settings.")
-                    .font(.body)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, Theme.group)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Dossier")
+                        .font(.system(.largeTitle, design: .rounded).weight(.bold))
+                    Text("Log a workout in a few taps.")
+                        .font(.title3.weight(.semibold))
+                    Text("Setup takes under a minute. The suggested choice on each page is already picked, so you can tap Continue all the way through. Everything can be changed later in Settings.")
+                        .font(.body)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, Theme.group)
+                }
             }
-            .padding(.top, 40)
+            .padding(.top, paired ? 0 : 40)
         case .history:
-            SetupPage(title: "Bring your workouts in",
+            SetupPage(paired: paired, title: "Bring your workouts in",
                       line: "Dossier learns your split, exercises and weights from your history, so your next workout comes planned and filled in.") {
                 SetupChoices(options: [
                     SetupOption(.ai, "Import with AI", symbol: "sparkles",
@@ -150,7 +157,7 @@ struct SetupFlow: View {
                 ], suggested: .fresh, selection: $history)
             }
         case .units:
-            SetupPage(title: "Pounds or kilograms?", line: "You can still pick a unit for any one exercise later.") {
+            SetupPage(paired: paired, title: "Pounds or kilograms?", line: "You can still pick a unit for any one exercise later.") {
                 SetupChoices(options: [
                     SetupOption("lb", "Pounds", symbol: "scalemass", detail: "lb"),
                     SetupOption("kg", "Kilograms", symbol: "scalemass", detail: "kg"),
@@ -159,7 +166,7 @@ struct SetupFlow: View {
                     .padding(.top, Theme.group)
             }
         case .split:
-            SetupPage(title: "How do you train?",
+            SetupPage(paired: paired, title: "How do you train?",
                       line: "The order your workouts come in. Dossier plans the next one from it.") {
                 SetupChoices(options: splitOptions, suggested: suggestedSplit, selection: $split)
                 Text("Your own list of days is in Settings, under Schedule.")
@@ -167,7 +174,7 @@ struct SetupFlow: View {
                     .padding(.top, 4)
             }
         case .rest:
-            SetupPage(title: "Rest between sets",
+            SetupPage(paired: paired, title: "Rest between sets",
                       line: "The timer starts by itself when you log a set and buzzes when it's time, even with the screen off.") {
                 SetupChoices(options: [
                     SetupOption(60, "1:00", symbol: "timer"),
@@ -178,7 +185,7 @@ struct SetupFlow: View {
                 ] + customRest, suggested: 90, selection: $rest)
             }
         case .tracking:
-            SetupPage(title: "What to track",
+            SetupPage(paired: paired, title: "What to track",
                       line: "Weight and reps are all you need to see progress.") {
                 SetupChoices(options: [
                     SetupOption(false, "Weight and reps", symbol: "dumbbell",
@@ -188,7 +195,7 @@ struct SetupFlow: View {
                 ], suggested: false, selection: $extras)
             }
         case .look:
-            SetupPage(title: "How it looks", line: "This changes as you pick.") {
+            SetupPage(paired: paired, title: "How it looks", line: "This changes as you pick.") {
                 SetupChoices(options: [
                     SetupOption("dark", "Dark", symbol: "moon.fill"),
                     SetupOption("light", "Light", symbol: "sun.max.fill"),
@@ -219,7 +226,7 @@ struct SetupFlow: View {
                 }
             }
         case .tour:
-            SetupPage(title: "You're set", line: "One more choice, then straight to your first workout.") {
+            SetupPage(paired: paired, title: "You're set", line: "One more choice, then straight to your first workout.") {
                 SetupChoices(options: [
                     SetupOption(true, "Show me around", symbol: "hand.tap",
                                 detail: "A quick tour: logging, the rest timer, Progress charts, History and Apple Watch."),
@@ -345,21 +352,27 @@ struct SetupFlow: View {
 
 /// A setup page: a large title, one line about it, then its choices.
 private struct SetupPage<Content: View>: View {
+    let paired: Bool
     let title: String
     let line: String
     @ViewBuilder let content: Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.group) {
-            Text(title)
-                .font(.largeTitle.bold())
-                .fontDesign(.rounded)
-                .fixedSize(horizontal: false, vertical: true)
-            Text(line)
-                .font(.body.weight(.semibold))
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.bottom, 8)
-            content
+        let layout = paired ? AnyLayout(HStackLayout(alignment: .top, spacing: 32))
+                            : AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.group))
+        layout {
+            VStack(alignment: .leading, spacing: Theme.group) {
+                Text(title)
+                    .font(.largeTitle.bold())
+                    .fontDesign(.rounded)
+                Text(line)
+                    .font(.body.weight(.semibold))
+                    .padding(.bottom, 8)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: paired ? 320 : .infinity, alignment: .leading)
+            VStack(alignment: .leading, spacing: Theme.group) { content }
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 }

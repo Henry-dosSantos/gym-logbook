@@ -152,7 +152,13 @@ struct ProgressScreen: View {
     private var screen: ScreenSize { ScreenSize(horizontal: hSize, vertical: vSize) }
     /// List and chart side by side (iPad, a foldable open). Never on a turned iPhone, even a large one: there the
     /// chart gets the whole page (`ExerciseDetail`'s side layout).
-    private var splits: Bool { screen.wide && !screen.short }
+    @State private var roomForSidebar = false
+    private var splits: Bool { screen.wide && !screen.short && roomForSidebar && !model.progressExercises.isEmpty }
+
+    /// The pushed chart and the selected row represent the same navigation state.
+    private var chartPath: Binding<[String]> {
+        Binding(get: { selection.map { [$0] } ?? [] }, set: { selection = $0.last })
+    }
     private var hasFilters: Bool { !filters.isEmpty }
     private var motion: Animation? { reduceMotion ? nil : Theme.snappy }
     /// A dragged exercise is over the pin button (with some slack around it: the finger hides the button).
@@ -171,20 +177,25 @@ struct ProgressScreen: View {
     var body: some View {
         let all = model.progressExercises
         let items = filtered(all)
-        if splits {
-            NavigationSplitView {
-                library(all, items: items)
-                    // Wide enough for the search field and a long exercise name on one or two lines.
-                    .navigationSplitViewColumnWidth(min: 340, ideal: 360, max: 420)
-            } detail: {
-                if let key = selection ?? items.first?.key { detail(key, all).id(key) }
-            }
-        } else {
-            NavigationStack {
-                library(all, items: items)
-                    .navigationDestination(for: String.self) { detail($0, all) }
+        Group {
+            if splits {
+                NavigationSplitView {
+                    library(all, items: items)
+                        .navigationSplitViewColumnWidth(min: 326, ideal: 354, max: 430)
+                } detail: {
+                    if let key = selection ?? items.first?.key { detail(key, all) }
+                }
+                .navigationSplitViewStyle(.balanced)
+            } else {
+                NavigationStack(path: chartPath) {
+                    library(all, items: items)
+                        .navigationDestination(for: String.self) { detail($0, all) }
+                }
             }
         }
+        .onGeometryChange(for: Bool.self) { geo in
+            geo.size.width >= 740 && !typeSize.isAccessibilitySize
+        } action: { roomForSidebar = $0 }
     }
 
     /// The exercises left by the search and the chips. A search matches every word typed, anywhere in the name
@@ -333,7 +344,7 @@ struct ProgressScreen: View {
         }
         .coordinateSpace(name: "progress")
         .overlay(alignment: .topLeading) { dragChip }
-        .padding(.horizontal, screen.margin)
+        .padding(.horizontal, splits ? 20 : screen.margin)
         .padding(.top, 10)
         .background(Theme.background)
         .animation(motion, value: filters)
@@ -1222,6 +1233,7 @@ struct ExerciseDetail: View {
     @ObservedObject private var goals = GoalStore.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.horizontalSizeClass) private var hSize
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.verticalSizeClass) private var vSize
 
     @State private var period: ProgressPeriod
@@ -1269,9 +1281,9 @@ struct ExerciseDetail: View {
     /// Compact width: 250 pt, less on a short page (the iPhone Duo closed, an iPhone SE) so the period slider and
     /// Set a goal are all on screen when the page opens instead of cut off at the bottom, never under 180. About
     /// 340 pt of the page is everything but the plot: the switch row, the readout, the axis, the slider, the goal
-    /// button and the gaps between them. Wide: 40% of the available height, at least 250.
+    /// button and the gaps between them. Reserve space for the controls and the range selector on wide pages.
     private func chartHeight(_ available: CGFloat) -> CGFloat {
-        if screen.wide { return max(250, available * 0.4) }
+        if screen.wide && available > 0 { return min(340, max(166, min(available * 0.4, available - 336))) }
         guard available > 0 else { return 250 }
         return min(250, max(180, (available - 340).rounded()))
     }
@@ -1568,7 +1580,7 @@ struct ExerciseDetail: View {
                     ScrollViewReader { proxy in
                         ScrollView {
                             Color.clear.frame(height: 0).id(Self.topID)
-                            sections(available: geo.size.height)
+                            sections(available: geo.size.height, width: geo.size.width)
                         }
                             // The app hides scroll bars; this list can run to hundreds of sessions, so its bar shows
                             // (hold it to drag through the list fast).
@@ -1636,8 +1648,8 @@ struct ExerciseDetail: View {
         .onChange(of: sideBySide) { _, side in if !side { fullChart = false } }
     }
 
-    private func sections(available: CGFloat) -> some View {
-                VStack(alignment: .leading, spacing: Theme.section) {
+    private func sections(available: CGFloat, width: CGFloat = 0) -> some View {
+                VStack(alignment: .leading, spacing: screen.wide && available < 610 ? 16 : Theme.section) {
                     topRow
                     if !points.isEmpty {
                         TrendExplorer(name: name, units: units, series: displayedSeries, goal: displayedGoal,
@@ -1645,7 +1657,7 @@ struct ExerciseDetail: View {
                                       height: chartHeight(available), period: $period, focus: $focus,
                                       open: revealWorkout, order: orderText)
                         if model.prefs.oneRMOn { oneRMSummary }
-                        if screen.wide {
+                        if width >= 620 && !typeSize.isAccessibilitySize {
                             HStack(alignment: .top, spacing: Theme.section) {
                                 goalSection(fill: true)
                                 recentTile
@@ -1661,7 +1673,7 @@ struct ExerciseDetail: View {
                     // At the bottom: most people never need it.
                     if showsCombine { combineButton }
                 }
-                .padding(.horizontal, screen.margin)
+                .padding(.horizontal, width < 560 ? Theme.margin : screen.margin)
                 .padding(.bottom, screen.margin)
     }
 

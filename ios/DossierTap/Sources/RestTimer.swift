@@ -64,11 +64,19 @@ struct RestTimerSheet: View {
     @EnvironmentObject private var model: AppModel
     @CloseCard private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .largeTitle) private var clockSize: CGFloat = 64
 
     var body: some View {
         GeometryReader { geo in
-            content(ring: min(max(min(geo.size.width, geo.size.height) * 0.6, 200), 360))
+            let horizontal = geo.size.width >= 540 && geo.size.width > geo.size.height && !typeSize.isAccessibilitySize
+            let diameter = horizontal ? min(geo.size.width * 0.45, geo.size.height * 0.78)
+                : min(geo.size.width * 0.8, max(180, geo.size.height - 252))
+            ScrollView {
+                content(ring: min(diameter, 360), horizontal: horizontal)
+                    .frame(maxWidth: .infinity, minHeight: geo.size.height)
+            }
+            .scrollBounceBehavior(.basedOnSize)
         }
         .padding(.horizontal, Theme.margin)
         .animation(reduceMotion ? nil : Theme.spring, value: model.restRemaining)
@@ -83,9 +91,10 @@ struct RestTimerSheet: View {
         }
     }
 
-    /// The ring is 60% of the smaller side (200 to 360 pt) and the digits scale with it.
-    private func content(ring: CGFloat) -> some View {
-        VStack(spacing: Theme.section) {
+    private func content(ring: CGFloat, horizontal: Bool) -> some View {
+        let layout = horizontal ? AnyLayout(HStackLayout(spacing: Theme.section))
+                                : AnyLayout(VStackLayout(spacing: Theme.section))
+        return layout {
             ZStack {
                 RestRing(size: ring, lineWidth: 14 * ring / 240)
                 Text(RestFormat.clock(model.restRemaining))
@@ -96,45 +105,47 @@ struct RestTimerSheet: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Rest")
             .accessibilityValue("\(RestFormat.spoken(model.restRemaining)) left")
-            .padding(.top, 28)
+            // The stroke extends by half its width outside the ring's frame.
+            .padding(12)
 
-            if let next = model.restNextText {
-                Text(next)
-                    .font(.headline)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.center)
-            }
-
-            GlassEffectContainer(spacing: Theme.group) {
-                VStack(spacing: Theme.group) {
-                    HStack(spacing: Theme.group) {
-                        Button {
-                            withAnimation(Theme.spring) { model.addRest(-15) }
-                        } label: {
-                            Text("\u{2212}15")
-                        }
-                        .buttonStyle(GlassCapsuleStyle(fullWidth: true))
-                        .holdToRepeat { model.addRest(-15) }
-                        .accessibilityLabel("15 seconds less")
-
-                        Button {
-                            withAnimation(Theme.spring) { model.addRest(15) }
-                        } label: {
-                            Text("+15")
-                        }
-                        .buttonStyle(GlassCapsuleStyle(fullWidth: true))
-                        .holdToRepeat { model.addRest(15) }
-                        .accessibilityLabel("15 seconds more")
-                    }
-                    Button("Skip rest") {
-                        model.skipRest()
-                        dismiss()
-                    }
-                    .buttonStyle(GlassCapsuleStyle(fullWidth: true))
+            VStack(spacing: Theme.section) {
+                if let next = model.restNextText {
+                    Text(next)
+                        .font(.headline)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.center)
                 }
-                .frame(maxWidth: 360)
+
+                GlassEffectContainer(spacing: Theme.group) {
+                    VStack(spacing: Theme.group) {
+                        HStack(spacing: Theme.group) {
+                            Button {
+                                withAnimation(Theme.spring) { model.addRest(-15) }
+                            } label: {
+                                Text("\u{2212}15")
+                            }
+                            .buttonStyle(GlassCapsuleStyle(fullWidth: true))
+                            .holdToRepeat { model.addRest(-15) }
+                            .accessibilityLabel("15 seconds less")
+
+                            Button {
+                                withAnimation(Theme.spring) { model.addRest(15) }
+                            } label: {
+                                Text("+15")
+                            }
+                            .buttonStyle(GlassCapsuleStyle(fullWidth: true))
+                            .holdToRepeat { model.addRest(15) }
+                            .accessibilityLabel("15 seconds more")
+                        }
+                        Button("Skip rest") {
+                            model.skipRest()
+                            dismiss()
+                        }
+                        .buttonStyle(GlassCapsuleStyle(fullWidth: true))
+                    }
+                    .frame(maxWidth: 360)
+                }
             }
-            Spacer(minLength: 0)
         }
     }
 }

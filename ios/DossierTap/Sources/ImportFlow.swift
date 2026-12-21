@@ -70,7 +70,11 @@ struct ImportFlow: View {
         // Centred in the height that is left above the buttons.
         VStack(alignment: .leading, spacing: Theme.section) {
             switch stage {
-            case .source: source
+            case .source:
+                ViewThatFits(in: .vertical) {
+                    source.fixedSize(horizontal: false, vertical: true)
+                    ScrollView { source }
+                }
             case .ask: ask
             case let .preview(_, summary, csv, fixes): preview(fixedSummary ?? summary, csv, fixes)
             case .empty: empty

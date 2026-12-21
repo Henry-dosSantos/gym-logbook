@@ -209,21 +209,20 @@ Black and white only, Dark Mode only (like Apple's Fitness app). SF Pro Rounded 
   steals the scroll.
 - **1.0 ships on iPhone and iPad** (`project.yml`, `TARGETED_DEVICE_FAMILY` 1,2; iPad in every orientation).
   Tall cards float centred with rounded corners when both size classes are regular (`CardStage.floats`). On a
-  half-folded iPhone Duo the workout's two columns sit either side of the fold (`FoldSplit`, iOS 27.1).
-- **Every size.** iPhone (portrait and landscape), the foldable Duo's small and near-square screens, and iPad, from
-  size classes and the real available size, never a device check: regular width is `wide`, compact height is
-  `short` (`Layout.swift`); margins are 20 pt, or 32 pt when wide; nothing is capped to a narrow column except
-  the single-task Welcome and Import screens (640 pt, centred). **Home**: portrait is one column with the plan card
-  taking the height that is left and as many 44 pt rows as fit; wide or short is two columns, days and plan on the
-  left (60%), the effort picker on the right, a "Last Pull" card (date, each exercise's first set, then "N more"; "First time" when never done) filling the space under it, and Start at the bottom of that column, in the thumb zone; after Finish
-  the summary card fills the height (wide: summary left, exercises right). **Workout**: the weight and reps tiles are only as tall
-  as their contents (it scrolls when the content is taller); wide or
-  short is two columns, exercise, last time and the large tiles on the left, sets, note, an Up next card (tap to switch; starting weights, then "N more") filling the rest, the Tough day banner
-  and the Log set / Next buttons at the bottom of the right. **Progress**: wide is a `NavigationSplitView` (exercises
-  in the sidebar, the first selected), with a chart 40% of the height, the goal and full exercise history side by side under it.
-  Compact width pushes the detail. **Finish** fits the workout to one screen when possible and scrolls
-  longer sessions. Wide layouts put totals and rewards on the left and exercises on the right. Close stays at the bottom. The timer ring is 60% of the smaller side. Settings, picker, goal and note are form sheets on
-  iPad (`presentationSizing(.form)`), sheets with detents on iPhone.
+  half-folded iPhone Duo, a floating form stays on one usable surface when there is room.
+- **Adaptive layouts.** Use the size classes and actual available space. UIKit places the phone tabs beside
+  the camera on the Duo outer display and in open landscape. The inner display in portrait uses bottom tabs.
+  Keep the side insets steady while a tab slides into place. On iOS 27.1 and later, `PairedPanes` uses
+  `ArrangementView` to follow an active fold. Earlier systems use proportional columns.
+  - **Today** keeps the plan, active workout or recap together. On the wide Duo screen the week and previous
+    lifts scroll above the pinned actions in the other pane. Larger tablets retain the dashboard.
+  - **Workout** puts weight, reps and Log set together, with the session list scrolling independently.
+    In tabletop mode the controls move onto the lower surface. In a narrow window the screen uses the
+    phone sequence.
+  - **History** pairs the calendar with the selected day. **Progress** pairs the library with the chart
+    when both fit and carries the selection into the single-column navigation stack.
+  - **Settings** puts quick controls next to the searchable list on wide screens. The plan editor, rest
+    timer and finish summary fit their contents side by side when the card has room.
 - One spring for every change, numbers roll (`numericText`), haptics on every set, step and selection.
 
 ### Haptics

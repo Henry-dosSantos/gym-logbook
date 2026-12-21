@@ -80,8 +80,6 @@ struct WorkoutView: View {
     @State private var trashShown = false
     /// The exercise just deleted, for Undo.
     @State private var deletedExercise: DeletedExercise?
-    /// One Up next row, 44 pt at the default text size.
-    @ScaledMetric(relativeTo: .body) private var upNextRow: CGFloat = 44
     @Environment(\.horizontalSizeClass) private var hSize
     @Environment(\.verticalSizeClass) private var vSize
 
@@ -108,7 +106,7 @@ struct WorkoutView: View {
             }
         }
         .onGeometryChange(for: Bool.self) { page in
-            page.size.width < 700 && Fold.of(page).key == Fold.none.key
+            !screen.pairs(in: page)
         } action: { slim = $0 }
         .overlay(alignment: .top) { placeDrop }
         .overlay(alignment: .bottom) { deleteUndo }
@@ -252,133 +250,108 @@ struct WorkoutView: View {
         }
     }
 
-    /// Wide or short: the exercise, last time and the large tiles on the left; the sets, today's list, the
-    /// note, the Tough day banner and the action area on the right, the buttons at its bottom.
-    /// A half-folded iPhone Duo puts the crease between the two: held like a book the columns sit either side of
-    /// it; stood on a table like a laptop the tiles go on the upright half and the sets and Log set on the flat one.
+    /// Keep the logging sequence together. Looking through today's exercises
+    /// should never move the weight controls or the button that commits a set.
     private var twoColumns: some View {
         GeometryReader { geo in
-            let fold = Fold.of(geo)
-            Group {
-                if case .horizontal(let crease) = fold {
-                    VStack(spacing: 0) {
-                        workoutLeft
-                            .padding(.trailing, screen.margin)
-                            .frame(height: max(0, crease.minY))
-                        workoutRight
-                            .padding(.leading, screen.margin)
-                            .padding(.top, max(0, crease.maxY - crease.minY) + Theme.group / 2)
-                            .frame(maxHeight: .infinity)
-                    }
-                } else {
-                    let crease = fold.verticalCrease
-                    HStack(alignment: .top, spacing: crease.map { $0.width + Theme.group } ?? Theme.group) {
-                        workoutLeft
-                            .frame(width: crease.map { max(0, $0.minX - Theme.group / 2) }
-                                ?? (geo.size.width - Theme.group) * 0.56)
-                        workoutRight
-                    }
-                }
+            let stacked = geo.size.height > geo.size.width
+            PairedPanes(share: 0.52) {
+                loggingPane(stacked: stacked).paneInset()
+            } secondary: {
+                sessionPane(stacked: stacked).paneInset()
             }
-            .animation(reduceMotion ? nil : Theme.spring, value: fold.key)
+            .padding(.horizontal, 10)
         }
     }
 
-    private var workoutLeft: some View {
-        FillOrScroll { fill in
-            VStack(alignment: .leading, spacing: Theme.group) {
-                pager
-                if fill { Spacer(minLength: 16) }
-                if let name = model.current, cardioSpec(name) != nil {
-                    cardioLogger(name)
-                        .id(name)
-                } else if model.current != nil {
-                    tiles
-                    rpeRow
-                    lastTime
-                }
-            }
-            .padding(.leading, screen.margin)
-            .padding(.top, 4)
-            .padding(.bottom, Theme.group)
-        }
-    }
-
-    private var workoutRight: some View {
-        VStack(spacing: Theme.group) {
-            FillOrScroll { fill in
-                VStack(alignment: .leading, spacing: Theme.group) {
-                    if fill { Spacer(minLength: 12) }
-                    if model.current.flatMap(cardioSpec) == nil { bottomArea }
-                    todaysSets
-                    doneToday
-                    noteCard
-                    if !emptyWorkout { addExercise }
-                    if !model.upNextPlan.isEmpty {
-                        upNextCard(fill: fill)
-                    }
-                }
-                .padding(.top, 4)
-            }
-            .frame(maxHeight: .infinity)
-        }
-        .padding(.trailing, screen.margin)
-        .padding(.bottom, 8)
-        .frame(maxWidth: .infinity)
-    }
-
-    /// Two columns: the exercises after this one, each with the weight it starts at; tap to switch to it. Fills the
-    /// height between the sets and the buttons, as many rows as fit, then "N more".
-    private func upNextCard(fill: Bool) -> some View {
-        let items = model.upNextPlan
-        return VStack(alignment: .leading, spacing: Theme.group) {
-            Text("Up next").font(.headline)
-            GeometryReader { geo in
-                let fit = max(1, Int(geo.size.height / upNextRow))
-                let count = items.count
-                let rows = count <= fit ? count : max(1, fit - 1)
-                VStack(alignment: .leading, spacing: 0) {
-                    ForEach(items.prefix(rows)) { item in
-                        Button {
-                            withAnimation(Theme.spring) { model.select(item.name) }
-                        } label: {
-                            HStack(alignment: .firstTextBaseline, spacing: Theme.group) {
-                                Text(item.name)
-                                    .font(.body.weight(.semibold))
-                                    .lineLimit(2)
-                                Spacer(minLength: 8)
-                                if let set = item.set, let weight = Format.weight(model.scale(for: item.name).set(set), units: model.unit(item.name)) {
-                                    Text(weight)
-                                        .font(.body)
-                                        .monospacedDigit()
-                                        .lineLimit(1)
-                                        .minimumScaleFactor(0.7)
-                                        .layoutPriority(1)
-                                }
-                            }
-                            .frame(height: upNextRow)
-                            .contentShape(Rectangle())
+    private func loggingPane(stacked: Bool) -> some View {
+        GeometryReader { room in
+            let compact = room.size.height < 490
+            ScrollView {
+                VStack(alignment: .leading, spacing: compact ? 7 : Theme.group) {
+                    pager
+                    if let name = model.current, cardioSpec(name) != nil {
+                        cardioLogger(name).id(name)
+                    } else {
+                        if model.current != nil {
+                            // Grow the digits into the available height. Keep both steppers
+                            // and the warm-up actions visible on short pages.
+                            tiles
+                                .environment(\.loggingHeight, room.size.height)
+                            rpeRow
+                            lastTime
                         }
-                        .buttonStyle(.fluid)
-                    }
-                    if count > rows {
-                        Text("\(count - rows) more")
-                            .font(.body.weight(.semibold))
-                            .frame(height: upNextRow, alignment: .leading)
+                        if !stacked {
+                            if !compact { Spacer(minLength: 0).frame(maxHeight: model.current == nil ? .infinity : 22) }
+                            bottomArea
+                        }
                     }
                 }
-                .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
+                .frame(minHeight: room.size.height, alignment: .top)
             }
-            .frame(maxHeight: .infinity)
+            .scrollBounceBehavior(.basedOnSize)
+            .scrollPosition($scrollPosition)
+            .onScrollPhaseChange { _, phase in if phase != .idle { hideTrash() } }
+            .onChange(of: model.current) { _, _ in
+                withAnimation(reduceMotion ? nil : Theme.snappy) { scrollPosition.scrollTo(edge: .top) }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .repeatTab)) { event in
+                if event.object as? String == AppTab.workout.rawValue {
+                    withAnimation(reduceMotion ? nil : Theme.snappy) { scrollPosition.scrollTo(edge: .top) }
+                }
+            }
+        }
+    }
+
+    private func sessionPane(stacked: Bool) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Theme.group) {
+                // In a tabletop pose the numbers face the user and the buttons
+                // sit on the lower surface, just beyond the fold.
+                if stacked && model.current.flatMap(cardioSpec) == nil { bottomArea }
+                todaysSets
+                doneToday
+                noteCard
+                if !emptyWorkout { addExercise }
+                if !model.upNextPlan.isEmpty { upNextCard }
+            }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .returnToTop(on: .workout)
+    }
+
+    /// The list owns its scroll view, so suggestions can use their natural height.
+    private var upNextCard: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Up next").font(.headline).padding(.bottom, Theme.group)
+            ForEach(model.upNextPlan) { item in
+                Button {
+                    withAnimation(Theme.spring) { model.select(item.name) }
+                } label: {
+                    HStack(alignment: .firstTextBaseline, spacing: Theme.group) {
+                        Text(item.name)
+                            .font(.body.weight(.semibold))
+                            .lineLimit(2)
+                        Spacer(minLength: 8)
+                        if let set = item.set, let weight = Format.weight(model.scale(for: item.name).set(set), units: model.unit(item.name)) {
+                            Text(weight)
+                                .font(.body)
+                                .monospacedDigit()
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.7)
+                                .layoutPriority(1)
+                        }
+                    }
+                    .frame(minHeight: Theme.tap)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.fluid)
+            }
         }
         .padding(20)
-        .frame(maxWidth: .infinity, minHeight: upNextMin, alignment: .topLeading)
-        .frame(maxHeight: fill ? .infinity : upNextMin, alignment: .topLeading)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
         .background(Theme.tile, in: Theme.squircle)
     }
-
-    /// Room for the header and three rows; below that the column scrolls instead.
-    private var upNextMin: CGFloat { 40 + 40 + 3 * upNextRow }
 
     /// Nothing on screen and nothing to start next: the primary button is Add exercise, so the small capsule
     /// would only repeat it.
@@ -609,10 +582,7 @@ struct WorkoutView: View {
     /// One column draws its own bar; two columns (landscape, iPad, a foldable's inner screen) keep the system toolbar.
     private var usesMorphBar: Bool { !columns }
 
-    /// Two columns on a wide or short screen, but not on a regular one too narrow for them (under 700 pt, like the
-    /// Today dashboard): a foldable's open screen turned upright is 669 pt wide, where the right column was cramped
-    /// and the left one mostly empty. There the screen is the phone's single column. Half folded it keeps its two
-    /// halves either side of the crease, whatever the width.
+    /// Use the phone sequence in narrow windows, and keep active folds clear.
     private var columns: Bool { screen.short || (screen.wide && !slim) }
 
     /// The top bar: rest timer (or today's date), the workout name with its place, Note and Finish, each in its
@@ -1183,13 +1153,16 @@ struct WorkoutView: View {
         VStack(spacing: 3) {
             Text(label).font(.subheadline.weight(.medium))
             Text(value).font(.headline)
+                .multilineTextAlignment(.center)
+                .minimumScaleFactor(0.9)
         }
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .combine)
     }
 
-    /// "275 × 3", or "12 reps" with no weight.
+    /// Use the available width to include the unit in the comparison.
     private func shortSet(_ set: SetInput) -> String {
+        if screen.wide { return Format.set(model.displaySet(set), units: model.liftUnit) }
         let times = " \u{00D7} "
         switch model.displayWeight(set.weight) {
         case let .number(n): return "\(jsNumber(n))\(times)\(set.repsText)"
@@ -1674,6 +1647,11 @@ enum NoteTarget: Identifiable {
 
 // MARK: - Number tile
 
+private extension EnvironmentValues {
+    /// Nil outside the side-by-side workout. Phone tiles retain their original dimensions.
+    @Entry var loggingHeight: CGFloat? = nil
+}
+
 /// A number with a minus and a plus under it. Holding a button repeats it; tapping the number opens a keypad
 /// (weight) or a wheel (reps).
 struct ValueTile: View {
@@ -1704,6 +1682,12 @@ struct ValueTile: View {
     /// The giant number: 80% of its 76 pt row (about 60 pt), scaled with Dynamic Type.
     @ScaledMetric(relativeTo: .largeTitle) private var numberSize: CGFloat = 96
     @ScaledMetric(relativeTo: .largeTitle) private var numberHeight: CGFloat = 76
+    @Environment(\.loggingHeight) private var loggingHeight
+
+    private var digitHeight: CGFloat {
+        guard let loggingHeight else { return numberHeight }
+        return numberHeight * min(1.55, max(0.8, (loggingHeight - 385) / 100))
+    }
 
     var body: some View {
         VStack(spacing: 6) {
@@ -1785,7 +1769,7 @@ struct ValueTile: View {
                     }
                 }
             }
-            .frame(height: numberHeight)
+            .frame(height: digitHeight)
 
             GlassEffectContainer(spacing: 8) {
                 HStack(spacing: 8) {
@@ -1804,7 +1788,7 @@ struct ValueTile: View {
             Image(systemName: symbol)
         }
         // No press haptic: the draft's selection tick already fires once per value, and holding repeats it.
-        .buttonStyle(GlassSquircleStyle(height: 58, radius: Theme.radiusSmall + 6, haptic: nil))
+        .buttonStyle(GlassSquircleStyle(height: (loggingHeight ?? 500) < 490 ? 48 : 58, radius: Theme.radiusSmall + 6, haptic: nil))
         // Tap: one step. Hold: repeat, faster the longer it's held (no haptic: the value already ticks).
         .holdToRepeat(haptic: false, action)
         .accessibilityLabel("\(symbol == "plus" ? "Increase" : "Decrease") \(noun)")
