@@ -24,7 +24,6 @@ struct HoldRepeat: UIGestureRecognizerRepresentable {
         private var step = 0
         private var lastTick = Date.distantPast
         private weak var lockedScroll: UIScrollView?
-        private var wasScrollEnabled = true
         private let feedback = UISelectionFeedbackGenerator()
         private var resign: NSObjectProtocol?
         private var holding = false
@@ -39,8 +38,7 @@ struct HoldRepeat: UIGestureRecognizerRepresentable {
             while let current = candidate, !(current is UIScrollView) { candidate = current.superview }
             if let scroll = candidate as? UIScrollView {
                 lockedScroll = scroll
-                wasScrollEnabled = scroll.isScrollEnabled
-                scroll.isScrollEnabled = false
+                ScrollLock.lock(scroll)
             }
             resign = NotificationCenter.default.addObserver(forName: UIApplication.willResignActiveNotification,
                                                             object: nil, queue: .main) { [weak self] _ in
@@ -76,7 +74,7 @@ struct HoldRepeat: UIGestureRecognizerRepresentable {
             timer = nil
             if let resign { NotificationCenter.default.removeObserver(resign) }
             resign = nil
-            lockedScroll?.isScrollEnabled = wasScrollEnabled
+            if let lockedScroll { ScrollLock.unlock(lockedScroll) }
             lockedScroll = nil
         }
 
@@ -85,8 +83,7 @@ struct HoldRepeat: UIGestureRecognizerRepresentable {
             timer?.invalidate()
             if let resign { NotificationCenter.default.removeObserver(resign) }
             if let scroll = lockedScroll {
-                let enabled = wasScrollEnabled
-                DispatchQueue.main.async { scroll.isScrollEnabled = enabled }
+                DispatchQueue.main.async { ScrollLock.unlock(scroll) }
             }
         }
     }
