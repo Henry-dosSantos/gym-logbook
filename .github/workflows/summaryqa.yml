@@ -1,0 +1,19 @@
+# Temporary: before/after simulator screenshots of the finish summary colours. Remove before merge.
+name: SummaryQA
+on:
+  push:
+    branches: [claude/project-thread-gno7hu]
+jobs:
+  shots:
+    strategy:
+      matrix:
+        which: [before, after]
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - if: matrix.which == 'before'
+        run: git checkout 8d6506fe3df2da4f5100616a859faf4156673423 -- ios/DossierTap/Sources/SummarySheet.swift
+      - run: brew install xcodegen
+      - run: BIG_ONLY=1 bash tools/SummaryQA/run-ci.sh
