@@ -292,9 +292,9 @@ final class LaunchTour: XCTestCase {
         let card = member.element(boundBy: 0)
         // Out from under the floating tab bar first.
         for _ in 0..<4 where !offscreen(card) && !(card.isHittable && clear(card)) { app.swipeUp(velocity: .slow) }
+        shot("superset list")
+        // Picking it scrolls the page back up on its own: no swipe here, it would read as motion after landing.
         tapMarked("superset exercise", card)
-        app.swipeDown(velocity: .fast)
-        pause(0.8)
         shot("superset first")
         if find(["Superset with"], wait: 3) == nil {
             XCTFail("MISSING: no Superset with line on a superset exercise")
