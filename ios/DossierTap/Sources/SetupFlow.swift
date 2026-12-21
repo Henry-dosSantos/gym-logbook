@@ -124,8 +124,7 @@ struct SetupFlow: View {
         switch step {
         case .welcome:
             VStack(alignment: .leading, spacing: 8) {
-                DossierMarkFrame(frame: introAt(.infinity))
-                    .frame(width: 72, height: 72)
+                DossierPlate(size: 80)
                     .padding(.bottom, Theme.group)
                     .accessibilityHidden(true)
                 Text("Dossier")
