@@ -267,4 +267,12 @@ final class RefreshedPlanTests: XCTestCase {
         """
         XCTAssertNil(refreshedPlan(plan, before: parseDoc(before), after: parseDoc(edited), s, now))
     }
+
+    func testEffortChangeOnTheSameLog() throws {
+        let doc = parseDoc(before)
+        let plan = suggestedWorkout(doc, s, dayName: "Push", on: day, now)
+        let light = suggestedWorkout(doc, s, dayName: "Push", on: day, now, effort: .light)
+        let out = try XCTUnwrap(refreshedPlan(plan, before: doc, after: doc, s, now, effort: .light, beforeEffort: .full))
+        XCTAssertEqual(out.exercises[0].sets, light.exercises[0].sets)
+    }
 }

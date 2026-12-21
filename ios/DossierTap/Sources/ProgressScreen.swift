@@ -1146,7 +1146,8 @@ struct Sparkline: View {
         Chart {
             ForEach(points) { p in
                 LineMark(x: .value("Session", p.x), y: .value("Value", p.y))
-                    .interpolationMethod(.catmullRom)
+                    // Monotone never overshoots its points (Catmull-Rom dipped below the lowest and was cut off).
+                    .interpolationMethod(.monotone)
                     .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
                     .foregroundStyle(Theme.text)
             }
@@ -2502,7 +2503,11 @@ private struct TrendPlot: View, Animatable {
             let seconds = exp(logDuration)
             let end = Date(timeIntervalSinceReferenceDate: endTime)
             let width = max(1, size.width - 20)
-            let height = max(1, size.height - 28)
+            // Room above and below the line, never more than the chart has: while the chart's frame grows (opening,
+            // going full screen) a fixed 14 pt each side put the line under the bottom edge, where it was cut off.
+            // The line may only leave through the sides (the time period), never the top or bottom.
+            let inset = min(14, size.height / 6)
+            let height = max(1, size.height - inset * 2)
             let target = goal.map { $0.weight > 0 ? $0.weight : Double($0.reps) }
             let fractions = series.map { 1 - end.timeIntervalSince($0.date) / seconds }
             // The vertical scale fits everything drawn on screen: the points inside the window, and where the line
@@ -2535,7 +2540,7 @@ private struct TrendPlot: View, Animatable {
             }
             let pad = max((high - low) * 0.12, high * 0.02, 1)
             func y(_ value: Double) -> Double {
-                14 + height * (high + pad - value) / (high - low + pad * 2)
+                inset + height * (high + pad - value) / (high - low + pad * 2)
             }
             func dot(_ point: CGPoint, _ radius: Double, _ color: Color) {
                 let box = CGRect(x: point.x - radius, y: point.y - radius, width: radius * 2, height: radius * 2)
@@ -2544,7 +2549,7 @@ private struct TrendPlot: View, Animatable {
 
             // Look B (Henry's pick, Dec 2026): three faint weight guides, a soft fade under the line, no dot on every
             // session (only the one held or stopped on).
-            let lowShown = high + pad - (size.height - 14) * (high - low + pad * 2) / height
+            let lowShown = high + pad - (size.height - inset) * (high - low + pad * 2) / height
             for guide in Self.guides(from: lowShown, to: high + pad) {
                 let gy = y(guide)
                 guard gy > 18, gy < size.height - 4 else { continue }
