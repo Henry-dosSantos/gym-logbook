@@ -7,7 +7,7 @@ import SwiftUI
 // MARK: - Switch
 
 /// A switch in the app's style. On: a solid white track with a black knob, so it never reads as "all white" the way
-/// the stock switch does when tinted the text colour. Off: a dark track with a grey knob.
+/// the stock switch does when tinted the text colour. Off: a grey track with a white knob, so it reads as off rather than disabled.
 struct DossierToggleStyle: ToggleStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -21,11 +21,11 @@ struct DossierToggleStyle: ToggleStyle {
                     .foregroundStyle(Theme.text)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Capsule()
-                    .fill(configuration.isOn ? Theme.text : Color(uiColor: .tertiarySystemFill))
+                    .fill(configuration.isOn ? Theme.text : Color(uiColor: .systemGray3))
                     .frame(width: 52, height: 32)
                     .overlay(alignment: configuration.isOn ? .trailing : .leading) {
                         Circle()
-                            .fill(configuration.isOn ? Theme.onText : Color(uiColor: .systemGray))
+                            .fill(configuration.isOn ? Theme.onText : Color.white)
                             .padding(3)
                     }
             }
@@ -53,10 +53,13 @@ struct ChoiceBar<Value: Hashable>: View {
     @Binding var selection: Value
     /// An icon before each label, or nil for text only.
     var symbol: ((Value) -> String)? = nil
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        GlassEffectContainer(spacing: 6) {
-            HStack(spacing: 6) {
+        // At accessibility text sizes the choices stack, one per line, so no label is ever cut to "D…".
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 6)) : AnyLayout(HStackLayout(spacing: 6))
+        return GlassEffectContainer(spacing: 6) {
+            layout {
                 ForEach(options.indices, id: \.self) { i in
                     let (label, value) = options[i]
                     let on = value == selection
@@ -72,7 +75,7 @@ struct ChoiceBar<Value: Hashable>: View {
                             .foregroundStyle(on ? Theme.onText : Theme.text)
                             .lineLimit(1)
                             .minimumScaleFactor(0.8)
-                            .frame(maxWidth: .infinity, minHeight: 40)
+                            .frame(maxWidth: .infinity, minHeight: Theme.tap)
                             .contentShape(Capsule())
                             // The lighter tinted glass for the selected choice; a solid fill under plain glass read
                             // as a darker grey. The tint crossfades with the selection's animation.
@@ -280,11 +283,24 @@ struct SettingsRowLabel: View {
     }
 }
 
-/// A row of the Settings list: an icon on a small tile, the name, its current value and a chevron.
+/// A row of the Settings list: an icon on a small tile, the name, its current value. No chevron: rows are taken to be tappable.
 struct SettingsListRow: View {
     let title: String
     let systemImage: String
     var value: String?
+
+    private var name: some View {
+        Text(title).font(.body.weight(.semibold))
+    }
+
+    @ViewBuilder private var detail: some View {
+        if let value {
+            Text(value)
+                .font(.subheadline)
+                .foregroundStyle(Theme.mid)
+                .contentTransition(.opacity)
+        }
+    }
 
     var body: some View {
         HStack(spacing: 12) {
@@ -292,21 +308,22 @@ struct SettingsListRow: View {
                 .font(.subheadline.weight(.semibold))
                 .frame(width: 32, height: 32)
                 .background(Color.primary.opacity(0.1), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            Text(title)
-                .font(.body.weight(.semibold))
+            // Side by side when both fit on one line; otherwise the value goes under the name and both wrap, so
+            // neither is ever cut short at large text sizes.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) {
+                    name.lineLimit(1).fixedSize()
+                    Spacer(minLength: 0)
+                    detail.lineLimit(1).fixedSize()
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    name.fixedSize(horizontal: false, vertical: true)
+                    detail.fixedSize(horizontal: false, vertical: true)
+                }
                 .frame(maxWidth: .infinity, alignment: .leading)
-            if let value {
-                Text(value)
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.mid)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
-                    .contentTransition(.opacity)
             }
-            Image(systemName: "chevron.right")
-                .font(.footnote.weight(.bold))
-                .foregroundStyle(Theme.mid)
         }
+        .padding(.vertical, 6)
         .foregroundStyle(Theme.text)
         .frame(minHeight: 56)
         .contentShape(Rectangle())

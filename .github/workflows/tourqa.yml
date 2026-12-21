@@ -1,0 +1,19 @@
+# Temporary: audit screenshots from the simulator. Lives only on the audit branch; never merged.
+name: TourQA
+on:
+  push:
+    branches: [claude/project-thread-pk8btz]
+permissions:
+  contents: read
+concurrency:
+  group: tourqa
+  cancel-in-progress: true
+jobs:
+  tour:
+    runs-on: xcode-27
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen
+      - name: Tour
+        run: bash tools/TourQA/run-ci.sh

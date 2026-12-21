@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// A tab page's own top bar (History, Progress, Settings): the page title, the page's buttons and its search,
-/// floating over the content with no band, blur or scroll-edge fade behind it. At the top it reads as the page always
+/// floating over the content with no band behind it. Once content scrolls up under it, `TopGlass` blurs it in a
+/// gradient under the status bar and the buttons (Henry, build 23). At the top it reads as the page always
 /// has. Scrolling down, the title goes up and away with the content (plain text, no border: Henry, build 20), the
 /// search folds into a magnifying glass beside the buttons, and the buttons stay in reach. Back at the top it all
 /// comes back.
@@ -83,8 +84,8 @@ extension PageBar where Buttons == EmptyView, Search == EmptyView {
 /// Scrolled down past this, a page's bar goes compact.
 private let pageBarThreshold: CGFloat = 12
 
-/// Floats `bar` over the top of a ScrollView: the content starts under it and scrolls beneath it, with no dark fade
-/// at the top edge. `bar` is told whether the page is scrolled down.
+/// Floats `bar` over the top of a ScrollView: the content starts under it and scrolls beneath it, blurred in a
+/// gradient by `TopGlass` (no system scroll-edge fade). `bar` is told whether the page is scrolled down.
 private struct PageBarScroll<Bar: View>: ViewModifier {
     let bar: (Bool) -> Bar
     @State private var compact = false
@@ -109,6 +110,11 @@ private struct PageBarScroll<Bar: View>: ViewModifier {
                 withAnimation(reduceMotion ? nil : .spring(duration: 0.5, bounce: 0.2)) { compact = down }
             }
             // Outside the padding, so the bar sits at the true top and the padding only moves the content.
+            .overlay(alignment: .top) {
+                // Under the bar: fades in over the first stretch of scrolling, as content reaches the status bar.
+                // Covers the row of buttons (the title is gone by then); the search left in the layout is not covered.
+                TopGlass(amount: Double(min(1, scrolled / 24)), cover: 52)
+            }
             .overlay(alignment: .top) {
                 bar(compact)
                     .environment(\.pageScroll, scrolled)

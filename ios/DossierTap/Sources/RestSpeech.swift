@@ -176,7 +176,7 @@ struct RestVoicePicker: View {
     @State private var voices: [AVSpeechSynthesisVoice] = []
 
     private var current: String {
-        voices.first { $0.identifier == voiceID }.map(RestSpeech.label) ?? "iPhone default"
+        voices.first { $0.identifier == voiceID }.map(RestSpeech.label) ?? "\(Device.name) default"
     }
 
     var body: some View {
@@ -202,12 +202,12 @@ struct RestVoicePicker: View {
             if open {
                 VStack(alignment: .leading, spacing: 10) {
                     PillFlow(spacing: 8) {
-                        pill("iPhone default", id: "")
+                        pill("\(Device.name) default", id: "")
                         ForEach(voices, id: \.identifier) { voice in
                             pill(RestSpeech.label(voice), id: voice.identifier)
                         }
                     }
-                    Text("More natural voices: iPhone Settings > Accessibility > Spoken Content > Voices. Download one, then come back here.")
+                    Text("More natural voices: \(Device.name) Settings > Accessibility > Spoken Content > Voices. Download one, then come back here.")
                         .font(.footnote)
                         .fixedSize(horizontal: false, vertical: true)
                 }

@@ -151,7 +151,7 @@ struct WorkoutEditor: View {
             .cardCover(isPresented: $picking, tall: true) {
                 ZStack {
                     if let cardioPick {
-                        CardioForm(name: cardioPick, standalone: true, liveHeartRate: false) { entry in
+                        CardioForm(name: cardioPick, standalone: true) { entry in
                             withAnimation(animation) { model.addToWorkout(entry: target.entry, [], cardio: [entry]) }
                             picking = false
                         }
@@ -354,7 +354,7 @@ struct WorkoutEditor: View {
             Group {
                 if on {
                     Text("Delete").font(.subheadline.weight(.bold)).foregroundStyle(.white)
-                        .padding(.horizontal, 14).frame(minHeight: 34)
+                        .padding(.horizontal, 14).frame(minHeight: Theme.tap)
                         .background(Color.red, in: Capsule())
                         .transition(.scale(scale: 0.8).combined(with: .opacity))
                 } else {

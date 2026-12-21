@@ -47,6 +47,8 @@ struct WorkoutView: View {
     @State private var placeOpen = false
     /// Scrolled down past the logging area: the top bar's items morph small and glide to the left.
     @State private var barCompact = false
+    /// Content is under the top bar: `TopGlass` shows behind it.
+    @State private var barGlass = false
     @State private var newDay = ""
     @State private var sessionName = ""
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -95,8 +97,13 @@ struct WorkoutView: View {
         }
         .overlay(alignment: .top) { placeDrop }
         // iPhone: the app's own top bar, so its items can morph and glide as the screen scrolls (see `morphBar`).
-        // No band or blur behind it: only the glass items float over the content.
-        .safeAreaInset(edge: .top, spacing: 0) { if usesMorphBar { morphBar } }
+        // No band behind it: the glass items float over the content, and once content scrolls under them,
+        // `TopGlass` blurs it in a gradient under the status bar and the bar (Henry, build 23).
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if usesMorphBar {
+                morphBar.background(alignment: .top) { TopGlass(amount: barGlass ? 1 : 0, cover: 56) }
+            }
+        }
         .toolbarVisibility(usesMorphBar ? .hidden : .automatic, for: .navigationBar)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -196,8 +203,13 @@ struct WorkoutView: View {
             .padding(.bottom, Theme.group)
         }
         .scrollPosition($scrollPosition)
-        // No dark fade at the top edge: the bar's glass items float over the content on their own.
+        // No system fade at the top edge: `TopGlass` does it, behind the bar's glass items.
         .scrollEdgeEffectHidden(true, for: .top)
+        // Content under the top bar: the glass fades in behind it (a bool, so scrolling doesn't redraw this screen).
+        .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 2 } action: { _, under in
+            guard under != barGlass else { return }
+            withAnimation(.easeOut(duration: 0.2)) { barGlass = under }
+        }
         // Past the logging area, the top bar goes compact; back at the top it returns.
         .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 64 } action: { _, down in
             guard down != barCompact else { return }
@@ -484,6 +496,7 @@ struct WorkoutView: View {
                          onNote: { model.setSetNote(at: edit.index, $0) },
                          rpe: model.currentExercise?.rpe(edit.index),
                          onRPE: model.prefs.rpeOn ? { model.setSetRPE(at: edit.index, $0) } : nil,
+                         showsPlates: loadsPlates(model.current),
                          onSwitch: {
                 guard let name = model.current, let entry = model.currentEntry else { return }
                 model.makeWarmup(entry: entry, name, at: edit.index)
@@ -523,14 +536,20 @@ struct WorkoutView: View {
                 }
             }
         case .rename:
-            PromptCard(title: "Rename day", placeholder: "Name", text: $newDay, actionTitle: "Save", action: {
+            PromptCard(title: "Rename day", placeholder: "Name", text: $newDay, actionTitle: "Save",
+                       suggestions: model.workoutNames, action: {
                 let day = newDay.trimmingCharacters(in: .whitespaces)
                 if !day.isEmpty { model.rename(day) }
                 cover = nil
             }, cancel: { cover = nil })
         case .session:
             PromptCard(title: "Add another workout today", message: "A separate workout, same day.",
-                       placeholder: "Abs, Arms, Cardio\u{2026}", text: $sessionName, actionTitle: "Start", action: {
+                       placeholder: "Abs, Arms, Cardio\u{2026}", text: $sessionName, actionTitle: "Start",
+                       suggestions: model.workoutNames, onPick: { day in
+                withAnimation(Theme.spring) { model.startSession(day) }
+                sessionName = ""
+                cover = nil
+            }, action: {
                 let day = sessionName.trimmingCharacters(in: .whitespaces)
                 if !day.isEmpty { withAnimation(Theme.spring) { model.startSession(day) } }
                 sessionName = ""
@@ -799,7 +818,7 @@ struct WorkoutView: View {
                             .frame(width: Theme.tap, height: Theme.tap)
                             .contentShape(Circle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.press)
                     .accessibilityLabel("1RM calculator")
                     .accessibilityHint("Opens the calculator with the weight and reps on the tiles")
                     Button {
@@ -1025,7 +1044,8 @@ struct WorkoutView: View {
                     return true
                 },
                 dragApply: { model.dragWeight(from: weightDragStart, steps: $0) },
-                tint: model.warmupMode ? Theme.warmup.opacity(0.16) : nil
+                tint: model.warmupMode ? Theme.warmup.opacity(0.16) : nil,
+                platesAction: loadsPlates(model.current) && !model.draft.pair ? { cover = .wheel(.weight) } : nil
             )
             ValueTile(
                 label: "reps",
@@ -1386,6 +1406,8 @@ struct ValueTile: View {
     var dragApply: ((Int) -> Void)? = nil
     /// The tile's colour when not the usual one (warm-up mode).
     var tint: Color? = nil
+    /// A barbell button beside the unit that opens the Weight card with the bar loader. None when nil.
+    var platesAction: (() -> Void)? = nil
 
     /// The giant number: 80% of its 76 pt row (about 60 pt), scaled with Dynamic Type.
     @ScaledMetric(relativeTo: .largeTitle) private var numberSize: CGFloat = 96
@@ -1424,6 +1446,18 @@ struct ValueTile: View {
                 } else if unitAction == nil {
                     Text(label)
                         .textCase(.uppercase)
+                }
+                if let platesAction {
+                    Button(action: platesAction) {
+                        BarbellGlyph()
+                            .frame(width: 20, height: 20)
+                            .frame(minWidth: Theme.tap, minHeight: Theme.tap)
+                            .background(Theme.text.opacity(0.1), in: Circle())
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.press)
+                    .accessibilityLabel("Plates")
+                    .accessibilityHint("Shows the plates to load for this weight")
                 }
             }
             .font(.footnote.weight(.bold))
@@ -1568,6 +1602,12 @@ struct WeightEntrySheet: View {
     /// The whole stack, for a machine or cable maxed out. Not offered on barbell, dumbbell or bodyweight lifts.
     private var showsMax: Bool { model.draft.weight == .max || (model.current.map(offersMax) ?? false) }
 
+    /// The weight as typed so far, for the bar loader; what the set had until a key is pressed.
+    private var typed: Double? {
+        if let w = NumberField.typedWeight(text) { return w?.value }
+        return text.isEmpty ? nil : model.displayWeight(model.draft.weight)?.value
+    }
+
     var body: some View {
         SheetCard(title: "Weight", confirmTitle: logAfter ? "Log set" : "Done", onCancel: { dismiss() }, onConfirm: save) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -1583,6 +1623,9 @@ struct WeightEntrySheet: View {
             .background(Theme.tile, in: Theme.squircleSmall)
             .contentShape(Theme.squircleSmall)
             .onTapGesture { focused = true }
+            if loadsPlates(model.current), !model.draft.pair {
+                BarLoader(weight: typed, weightUnit: model.liftUnit)
+            }
             if showsMax {
                 MaxButton(selected: model.draft.weight == .max) {
                     withAnimation(Theme.quick) { model.setMax() }
@@ -1763,6 +1806,8 @@ struct SetEditSheet: View {
     var onRPE: ((Double?) -> Void)? = nil
     /// The set is a warm-up (title and Delete say so, and the Warm-up pill shows selected).
     var isWarmup = false
+    /// Shows the bar loader for the weight being typed (barbell lifts).
+    var showsPlates = false
     /// Moves the set to the other side: a working set becomes a warm-up, a warm-up becomes set 1. Runs after any
     /// typed change is saved. No Warm-up pill when nil.
     var onSwitch: (() -> Void)? = nil
@@ -1798,6 +1843,10 @@ struct SetEditSheet: View {
                                 decimal: false, onSubmit: save)
                         .focused($field, equals: .reps)
                 }
+            }
+            if showsPlates, !original.pair {
+                BarLoader(weight: NumberField.typedWeight(weight).flatMap { $0?.value } ?? original.weight?.value,
+                          weightUnit: displayUnit ?? model.prefs.units)
             }
             if onRPE != nil {
                 RPEStrip(selection: $rpeValue)

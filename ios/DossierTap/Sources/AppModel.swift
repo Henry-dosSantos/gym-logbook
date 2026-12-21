@@ -637,6 +637,17 @@ final class AppModel: ObservableObject {
 
     var allNames: [String] { allExercises(doc, settings).map(properName) }
 
+    /// Every workout name you have (newest first), then Cardio and the studio classes: what a name prompt
+    /// offers to pick from. Rest is left out.
+    var workoutNames: [String] {
+        var names = choices.map(\.name).filter { !isRestDay($0) }
+        for extra in ["Cardio", CardioActivity.solidCore.title, CardioActivity.pilates.title]
+        where !names.contains(where: { normalizeDay($0).key == normalizeDay(extra).key }) {
+            names.append(extra)
+        }
+        return names
+    }
+
     /// Exercise keys today's place cannot do (none at the gym).
     var unavailable: Set<String> { Set(prefs.unavailable(at: place)) }
 

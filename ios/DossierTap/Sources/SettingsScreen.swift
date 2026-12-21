@@ -5,6 +5,7 @@ import SwiftUI
 /// The few settings there are, each with a line saying what it does, and the log itself: import, export, read.
 /// Built from the app's own cards and controls (Controls.swift) rather than a stock Form.
 struct SettingsScreen: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     var isTab = false
     @EnvironmentObject private var model: AppModel
     @CloseCard private var dismiss
@@ -85,7 +86,7 @@ struct SettingsScreen: View {
         let ordering = matches("training workout order exercises by completion finished first keep my order drag")
         let log = matches("workout data your log import export AI view")
         let backups = matches("workout data backups iCloud earlier versions restore")
-        let healthMatch = matches("apple health workouts sync fitness rings heart rate watch bpm")
+        let healthMatch = matches("apple health workouts sync fitness rings watch")
         let advanced = matches("training rpe effort 1rm one rep max estimated advanced")
         let beginner = matches("beginner tips brand new lifter lifting basics help")
         if schedule {
@@ -169,7 +170,7 @@ struct SettingsScreen: View {
                                 .frame(width: 52, height: 52)
                                 .contentShape(Circle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.press)
                         .glassEffect(.regular.interactive(), in: Circle())
                         .accessibilityLabel("Close")
                     }
@@ -196,7 +197,14 @@ struct SettingsScreen: View {
                 BeginnerTipsView(onDone: { beginnerTips = false })
             }
             .cardCover(isPresented: $addingDay) {
-                PromptCard(title: "New day", placeholder: "Name", text: $newDay, actionTitle: "Add", action: {
+                PromptCard(title: "New day", placeholder: "Name", text: $newDay, actionTitle: "Add",
+                           suggestions: model.workoutNames.filter { name in
+                               !model.prefs.customSplit.contains { normalizeDay($0).key == normalizeDay(name).key }
+                           }, onPick: { day in
+                    withAnimation(Theme.spring) { model.setCustomSplit(model.prefs.customSplit + [day]) }
+                    newDay = ""
+                    addingDay = false
+                }, action: {
                     let day = newDay.trimmingCharacters(in: .whitespaces)
                     if !day.isEmpty {
                         withAnimation(Theme.spring) { model.setCustomSplit(model.prefs.customSplit + [day]) }
@@ -278,48 +286,56 @@ extension SettingsScreen {
         let seconds = model.prefs.restSeconds
         let choices = Self.restChoices
         let index = choices.firstIndex(of: seconds) ?? choices.firstIndex(where: { $0 >= seconds }) ?? choices.count - 1
+        let restTile = QuickTile(title: "Rest between sets") {
+            HStack(spacing: 6) {
+                Button { model.setRestSeconds(choices[max(0, index - 1)]) } label: { Image(systemName: "minus") }
+                    .buttonStyle(QuickStepStyle())
+                    .disabled(index == 0)
+                    .accessibilityLabel("Shorter rest")
+                Text(RestFormat.clock(seconds))
+                    .font(.title3.bold())
+                    .fontDesign(.rounded)
+                    .monospacedDigit()
+                    .contentTransition(.numericText())
+                    .fixedSize()
+                    .frame(maxWidth: .infinity)
+                Button { model.setRestSeconds(choices[min(choices.count - 1, index + 1)]) } label: { Image(systemName: "plus") }
+                    .buttonStyle(QuickStepStyle())
+                    .disabled(index == choices.count - 1)
+                    .accessibilityLabel("Longer rest")
+            }
+            .animation(Theme.quick, value: seconds)
+            .opacity(model.prefs.restTimer ? 1 : 0.45)
+        }
+        let unitsTile = QuickTile(title: "Units") {
+            ChoiceBar(options: [("lb", "lb"), ("kg", "kg")],
+                      selection: Binding(get: { model.prefs.units }, set: { model.setUnits($0) }))
+        }
+        // Three choices need the full width: in a half-width tile the capsules were jammed together.
+        let lookTile = QuickTile(title: "Look") {
+            ChoiceBar(options: [("Dark", "dark"), ("Light", "light"), ("Auto", "system")],
+                      selection: Binding(get: { model.prefs.appearance },
+                                         set: { value in AppearanceFade.run { model.setAppearance(value) } }))
+        }
+        let orderTile = QuickTile(title: "Exercise order") {
+            ChoiceBar(options: [("Auto", "auto"), ("Mine", "manual")],
+                      selection: Binding(get: { model.prefs.automaticOrder ? "auto" : "manual" },
+                                         set: { model.setAutomaticOrder($0 == "auto") }))
+        }
         return VStack(alignment: .leading, spacing: 10) {
-            Grid(horizontalSpacing: 10, verticalSpacing: 10) {
-                GridRow {
-                    QuickTile(title: "Rest between sets") {
-                        HStack(spacing: 6) {
-                            Button { model.setRestSeconds(choices[max(0, index - 1)]) } label: { Image(systemName: "minus") }
-                                .buttonStyle(QuickStepStyle())
-                                .disabled(index == 0)
-                                .accessibilityLabel("Shorter rest")
-                            Text(RestFormat.clock(seconds))
-                                .font(.title3.bold())
-                                .fontDesign(.rounded)
-                                .monospacedDigit()
-                                .contentTransition(.numericText())
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.7)
-                                .frame(maxWidth: .infinity)
-                            Button { model.setRestSeconds(choices[min(choices.count - 1, index + 1)]) } label: { Image(systemName: "plus") }
-                                .buttonStyle(QuickStepStyle())
-                                .disabled(index == choices.count - 1)
-                                .accessibilityLabel("Longer rest")
-                        }
-                        .animation(Theme.quick, value: seconds)
-                        .opacity(model.prefs.restTimer ? 1 : 0.45)
-                    }
-                    QuickTile(title: "Units") {
-                        ChoiceBar(options: [("lb", "lb"), ("kg", "kg")],
-                                  selection: Binding(get: { model.prefs.units }, set: { model.setUnits($0) }))
-                    }
+            if typeSize.isAccessibilitySize {
+                // One tile per line at accessibility text sizes, so nothing is cut short.
+                restTile
+                unitsTile
+                lookTile
+                orderTile
+            } else {
+                HStack(alignment: .top, spacing: 10) {
+                    restTile
+                    unitsTile
                 }
-                GridRow {
-                    QuickTile(title: "Look") {
-                        ChoiceBar(options: [("Dark", "dark"), ("Light", "light"), ("Auto", "system")],
-                                  selection: Binding(get: { model.prefs.appearance },
-                                                     set: { value in AppearanceFade.run { model.setAppearance(value) } }))
-                    }
-                    QuickTile(title: "Exercise order") {
-                        ChoiceBar(options: [("Auto", "auto"), ("Mine", "manual")],
-                                  selection: Binding(get: { model.prefs.automaticOrder ? "auto" : "manual" },
-                                                     set: { model.setAutomaticOrder($0 == "auto") }))
-                    }
-                }
+                lookTile
+                orderTile
             }
             VStack(spacing: 0) {
                 Toggle("Rest timer", isOn: Binding(
@@ -384,8 +400,7 @@ private struct QuickTile<Content: View>: View {
             Text(title)
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(Theme.mid)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
+                .fixedSize(horizontal: false, vertical: true)
             content
         }
         .padding(14)
@@ -435,7 +450,7 @@ extension SettingsScreen {
                 SettingsRowLabel(title: "Lifting basics", systemImage: "lightbulb",
                                  detail: "Form, pain, plans, progress and recovery.")
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.press)
         }
     }
 
@@ -823,7 +838,7 @@ extension SettingsScreen {
             .overlay { if on { Theme.squircleSmall.strokeBorder(Theme.accent, lineWidth: 2.5) } }
             .contentShape(Theme.squircleSmall)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
         .accessibilityLabel(name)
         .accessibilityAddTraits(on ? .isSelected : [])
     }
@@ -1035,19 +1050,22 @@ extension SettingsScreen {
         SettingsCard(title: "Backups",
                      explain: "A copy before each training day, import, and restore.") {
             VStack(alignment: .leading, spacing: 8) {
-                Label("On this iPhone", systemImage: "iphone").font(.headline)
+                Label("On this \(Device.name)", systemImage: "iphone").font(.headline)
                 Text("A local copy is saved before the first change each day.").font(.subheadline)
-                Divider()
-                Label("iCloud", systemImage: "icloud").font(.headline)
-                switch cloud.status {
-                case .starting: Text("Checking iCloud…")
-                case .on:
-                    Text("On. Your log is copied to iCloud Drive after every change, with a copy for each of the last \(CloudSync.keepDays) days. A new iPhone gets it back on first launch.")
-                    if let last = cloud.lastBackup {
-                        Text("Last backup \(last.formatted(date: .omitted, time: .shortened)).")
+                // Without the iCloud entitlement the section is left out: a shipped build never says "not yet".
+                if cloud.status != .notInBuild {
+                    Divider()
+                    Label("iCloud", systemImage: "icloud").font(.headline)
+                    switch cloud.status {
+                    case .starting: Text("Checking iCloud…")
+                    case .on:
+                        Text("On. Your log is copied to iCloud Drive after every change, with a copy for each of the last \(CloudSync.keepDays) days. A new device gets it back on first launch.")
+                        if let last = cloud.lastBackup {
+                            Text("Last backup \(last.formatted(date: .omitted, time: .shortened)).")
+                        }
+                    case .signedOut: Text("Off. Sign in to iCloud and turn on iCloud Drive in the Settings app.")
+                    case .notInBuild: EmptyView()
                     }
-                case .signedOut: Text("Off. Sign in to iCloud and turn on iCloud Drive in the Settings app.")
-                case .notInBuild: Text("Not in this build yet. It turns on with a paid Apple Developer account.")
                 }
             }.font(.subheadline)
             if cloud.status == .on {
@@ -1058,7 +1076,7 @@ extension SettingsScreen {
                     SettingsRowLabel(title: "iCloud copies", systemImage: "icloud.and.arrow.down",
                                      detail: "Put back the log from an earlier day's iCloud copy.")
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.press)
             }
             Divider()
             NavigationLink {
@@ -1093,18 +1111,6 @@ extension SettingsScreen {
                     Text("Last saved \(saved.formatted(date: .omitted, time: .shortened)).").font(.subheadline)
                 }
             }
-            if HealthSync.heartRateAvailable {
-                Divider()
-                Toggle("Heart rate from Apple Watch", isOn: Binding(
-                    get: { health.heartRateOn },
-                    set: { on in Task { await health.setHeartRate(on) } }
-                ))
-                .toggleStyle(.dossier)
-                .disabled(health.status == .unavailable)
-                Text("Cardio, Pilates and Solid Core show your average and highest heart rate while you log them, and it’s saved with the bout. Start a workout on your watch for the most readings.")
-                    .font(.subheadline)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
         }
         .onAppear { health.refreshStatus() }
     }
@@ -1137,7 +1143,7 @@ private struct CloudCopyList: View {
                                 .frame(maxWidth: .infinity, minHeight: Theme.tap, alignment: .leading)
                                 .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.press)
                     }
                 } else {
                     ProgressView().frame(maxWidth: .infinity, minHeight: Theme.tap)
@@ -1286,7 +1292,7 @@ private struct SnapshotList: View {
             case "restore": return "Before restore"
             case "icloud": return "Before iCloud copy"
             case "icloud conflict": return "iCloud conflict"
-            case "icloud other phone": return "From another iPhone"
+            case "icloud other phone": return "From another device"
             default: return "Before change"
             }
         }

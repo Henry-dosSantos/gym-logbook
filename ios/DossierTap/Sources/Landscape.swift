@@ -121,7 +121,8 @@ final class TabRail: UIView {
         config.imagePadding = 3
         config.contentInsets = .zero
         config.attributedTitle = AttributedString(item.title, attributes: AttributeContainer([
-            .font: UIFont.systemFont(ofSize: 10, weight: .semibold).rounded
+            .font: UIFontMetrics(forTextStyle: .caption2)
+                .scaledFont(for: UIFont.systemFont(ofSize: 10, weight: .semibold).rounded, maximumPointSize: 13)
         ]))
         config.titleLineBreakMode = .byClipping
         let button = UIButton(configuration: config)
@@ -140,7 +141,11 @@ final class TabRail: UIView {
         let index = items.firstIndex { $0.tab == selected }
         for (i, button) in buttons.enumerated() {
             let on = i == index
-            button.tintColor = on ? .systemBackground : .label
+            // The colour is set on the configuration too: inside glass, a plain button's tint alone is not always
+            // honoured, which left the selected tab as a blank pill.
+            let ink: UIColor = on ? .systemBackground : .label
+            button.tintColor = ink
+            button.configuration?.baseForegroundColor = ink
             button.accessibilityTraits = on ? [.button, .selected] : .button
         }
         let place = {
@@ -225,7 +230,7 @@ struct PeriodPills: View {
                         }
                         .contentShape(Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.press)
                 .accessibilityAddTraits(on ? .isSelected : [])
             }
         }

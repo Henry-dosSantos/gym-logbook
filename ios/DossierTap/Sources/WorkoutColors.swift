@@ -176,7 +176,7 @@ struct WorkoutColorPicker: View {
                 .frame(minHeight: Theme.tap)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.press)
             if isOpen {
                 HStack(spacing: 0) {
                     ForEach(0..<8, id: \.self) { slot in
@@ -191,7 +191,7 @@ struct WorkoutColorPicker: View {
                                 .frame(maxWidth: .infinity, minHeight: Theme.tap)
                                 .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.press)
                         .accessibilityLabel("Color \(slot + 1)")
                         .accessibilityAddTraits(picked ? .isSelected : [])
                     }

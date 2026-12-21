@@ -20,8 +20,8 @@ struct LogProblemView: View {
             return "Your log file is safe and hasn’t been changed. You can keep it as a copy and carry on with everything that can still be read."
         case .unreadable:
             return confirming
-                ? "Your log file will be kept, unchanged, in the Files app under On My iPhone, Dossier, as “Dossier log set aside”. The app will start with an empty log."
-                : "Your log file is still on this iPhone and hasn’t been changed. Nothing is saved until it opens, so it can’t be overwritten."
+                ? "Your log file will be kept, unchanged, in the Files app under On My \(Device.name), Dossier, as “Dossier log set aside”. The app will start with an empty log."
+                : "Your log file is still on this \(Device.name) and hasn’t been changed. Nothing is saved until it opens, so it can’t be overwritten."
         }
     }
 

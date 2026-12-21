@@ -155,6 +155,15 @@ struct RootView: View {
                 .environmentObject(model)
         }
         .qaCooldownHook()
+        #if DEBUG
+        // Simulator QA (tools/SummaryQA): opens the finish summary for today's logged workout, already settled.
+        .task {
+            guard ProcessInfo.processInfo.arguments.contains("-qaSummary") else { return }
+            try? await Task.sleep(for: .seconds(1))
+            celebrateSummary = false
+            showSummary = true
+        }
+        #endif
     }
 
     private var holdsPortrait: Bool {
@@ -355,6 +364,10 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
     /// A tapped tab's slide. It plays outside UIKit's tab transition: UIKit ignores every touch until a
     /// non-interactive transition completes, so taps made during the old 0.3 s slide never reached the bar.
     private var tapSlide: UIViewPropertyAnimator?
+    /// The page a tapped tab is sliding in.
+    private weak var tapPage: UIView?
+    /// Glides the pages the rest of the way after a slide was landed early (see `carry`).
+    private var catchUp: UIViewPropertyAnimator?
     /// The tabs on their side, in place of the bar, while the window is wide or short (see `usesRail`).
     private let rail = TabRail()
 
@@ -633,9 +646,56 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
     /// Lands a tapped tab's slide where it was heading, at once.
     private func landTapSlide() {
         guard let animator = tapSlide else { return }
+        let before = tapPage.map { [($0, Self.offset(of: $0))] } ?? []
         tapSlide = nil
         animator.stopAnimation(false)
         animator.finishAnimation(at: .end)
+        carry(before)
+    }
+
+    /// Lands a released swipe's slide now (a new swipe or tap is starting), without the page jumping.
+    private func landRunningSlide() {
+        guard let slide = runningSlide else { return }
+        let before = slide.offsets()
+        slide.finishNow()
+        carry(before)
+    }
+
+    /// How far a page is from where it rests, on screen right now (points).
+    private static func offset(of page: UIView) -> CGFloat {
+        (page.layer.presentation() ?? page.layer).affineTransform().tx
+    }
+
+    /// A slide still landing was finished at once so the next swipe or tap could start, which made the page jump the
+    /// rest of the way in a single frame: a quick second swipe looked like a cut. The pages' holder now takes over
+    /// what was left and glides it out (bounds, so UIKit's frames and the next slide's transforms are untouched),
+    /// while the next slide runs on top. `before` is where each page of the landed slide was just before it landed.
+    private func carry(_ before: [(UIView, CGFloat)]) {
+        guard !UIAccessibility.isReduceMotionEnabled, let page = selectedViewController?.viewIfLoaded,
+              let container = page.superview else { return }
+        var left = before.first { $0.0 === page }?.1 ?? 0
+        if let running = catchUp {
+            // Still gliding from an earlier landing: keep where it is and add the new remainder.
+            running.stopAnimation(true)
+            left -= container.bounds.origin.x
+        }
+        catchUp = nil
+        guard abs(left) > 0.5 else {
+            container.bounds.origin.x = 0
+            return
+        }
+        container.bounds.origin.x = -left
+        // Critically damped and starting at the speed of a page that far out, so it carries on at about the pace it
+        // had instead of stopping and starting again: an even ease-out, settled in about 0.35 s.
+        let glide = UIViewPropertyAnimator(duration: 0.4, timingParameters: UISpringTimingParameters(
+            mass: 1, stiffness: 256, damping: 32, initialVelocity: CGVector(dx: 16, dy: 0)))
+        glide.isUserInteractionEnabled = true
+        glide.addAnimations { container.bounds.origin.x = 0 }
+        glide.addCompletion { [weak self] _ in
+            if self?.catchUp === glide { self?.catchUp = nil }
+        }
+        catchUp = glide
+        glide.startAnimation()
     }
 
     /// Shows `target` at once (no UIKit transition, so touches keep working), then slides it in from its side over
@@ -672,6 +732,7 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
             if self?.tapSlide === animator { self?.tapSlide = nil }
         }
         tapSlide = animator
+        tapPage = page
         animator.startAnimation()
     }
 
@@ -681,7 +742,7 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         let busy = settling || transitionCoordinator != nil
         // A released swipe is still landing: land it now, so quick taps in a row all count, the same way quick
         // swipes do.
-        if busy { runningSlide?.finishNow() }
+        if busy { landRunningSlide() }
         if transition != nil || settling || transitionCoordinator != nil {
             // Still not landed: take the tap as the route, and the landing slide picks it up.
             if let tab = self.tab(of: page) {
@@ -742,7 +803,7 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         }
         // The last page change is still settling (or a tapped tab is sliding in): land it now and start from there.
         landTapSlide()
-        if settling || (transition == nil && transitionCoordinator != nil) { runningSlide?.finishNow() }
+        if settling || (transition == nil && transitionCoordinator != nil) { landRunningSlide() }
         guard transition == nil, !settling, !barChanging, transitionCoordinator == nil else { return false }
         // With no page that way, the page follows the finger a little and springs back.
         return (viewControllers ?? []).indices.contains(selectedIndex + (dx < 0 ? 1 : -1))
@@ -881,8 +942,16 @@ private final class PageInteraction: NSObject, UIViewControllerInteractiveTransi
         animator.pauseAnimation()
         animator.fractionComplete = fraction
         self.animator = animator
-        // Released before UIKit started the transition: settle now.
-        if let pending { self.pending = nil; settle(commit: pending.0, progress: pending.1, velocity: pending.2, width: pending.3) }
+        // Released before UIKit started the transition (any flick quicker than about two frames: a short one, or a
+        // very fast one). Settling in this same turn continued an animator that had never been on screen, and the page
+        // was drawn straight at its end: no slide at all (seen in the simulator, 0 frames moving). Wait until the
+        // paused slide has been drawn, then settle.
+        if let pending {
+            self.pending = nil
+            FrameWait.after(2) { [weak self] in
+                self?.settle(commit: pending.0, progress: pending.1, velocity: pending.2, width: pending.3)
+            }
+        }
     }
 
     private var pending: (Bool, CGFloat, CGFloat, CGFloat)?
@@ -924,8 +993,41 @@ private final class PageInteraction: NSObject, UIViewControllerInteractiveTransi
             self.landed = nil
             animator.addCompletion { position in landed(commit && position == .end) }
         }
-        animator.continueAnimation(withTimingParameters: spring,
-                                   durationFactor: CGFloat(seconds / max(0.01, animator.duration)))
+        // The factor scales what is left of the animator's own length, not all of it. Dividing by the whole length
+        // shrank the settle by the share already dragged: a fast flick that went 75% of the way landed in about 60 ms
+        // (three or four frames, none if the new page was still laying out), so the page seemed to appear with no
+        // slide at all.
+        let factor = pageSettleFactor(seconds: seconds, duration: animator.duration,
+                                      fractionComplete: Double(animator.fractionComplete), commit: commit)
+        animator.continueAnimation(withTimingParameters: spring, durationFactor: CGFloat(factor))
+    }
+}
+
+/// Runs a block after a number of screen refreshes.
+private final class FrameWait: NSObject {
+    private var left: Int
+    private let then: () -> Void
+    private var link: CADisplayLink?
+
+    private init(_ frames: Int, _ then: @escaping () -> Void) {
+        left = frames
+        self.then = then
+    }
+
+    static func after(_ frames: Int, _ then: @escaping () -> Void) {
+        let wait = FrameWait(frames, then)
+        // The link holds the wait until it fires.
+        let link = CADisplayLink(target: wait, selector: #selector(tick))
+        wait.link = link
+        link.add(to: .main, forMode: .common)
+    }
+
+    @objc private func tick() {
+        left -= 1
+        guard left <= 0 else { return }
+        link?.invalidate()
+        link = nil
+        then()
     }
 }
 
@@ -934,6 +1036,8 @@ private final class Slide: NSObject, UIViewControllerAnimatedTransitioning {
     /// True when a finger drives it (`PageInteraction`); false for a tapped tab, which plays on its own.
     let interactive: Bool
     private var animator: UIViewPropertyAnimator?
+    private weak var fromView: UIView?
+    private weak var toView: UIView?
     init(direction: CGFloat, interactive: Bool) {
         self.direction = direction
         self.interactive = interactive
@@ -957,6 +1061,11 @@ private final class Slide: NSObject, UIViewControllerAnimatedTransitioning {
         animator.finishAnimation(at: .current)
     }
 
+    /// Where each of the two pages is on screen right now, in points from where it rests.
+    func offsets() -> [(UIView, CGFloat)] {
+        [fromView, toView].compactMap { $0 }.map { ($0, ($0.layer.presentation() ?? $0.layer).affineTransform().tx) }
+    }
+
     /// One animator per transition: the finger scrubs it, then a spring finishes or reverses it.
     func propertyAnimator(using context: UIViewControllerContextTransitioning) -> UIViewPropertyAnimator {
         if let animator { return animator }
@@ -976,6 +1085,8 @@ private final class Slide: NSObject, UIViewControllerAnimatedTransitioning {
         to.frame = context.finalFrame(for: target)
         to.transform = CGAffineTransform(translationX: shift, y: 0)
         context.containerView.addSubview(to)
+        fromView = from
+        toView = to
         animator.addAnimations {
             from.transform = CGAffineTransform(translationX: -shift, y: 0)
             to.transform = .identity
