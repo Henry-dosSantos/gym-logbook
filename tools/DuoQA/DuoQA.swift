@@ -18,10 +18,28 @@ final class DuoQA: XCTestCase {
         print("QA shot \(path) app \(Int(app.frame.width))x\(Int(app.frame.height)) tab.today \(bar.exists ? "\(bar.frame)" : "none")")
     }
 
+    /// Taps a tab and waits until its button reports selected; retries the tap once. A tap that lands while the
+    /// previous page is still animating can be dropped, which made earlier tours shoot History as "progress".
     private func tab(_ id: String) {
-        let t = app.buttons["tab.\(id)"]
-        if t.waitForExistence(timeout: 5) { t.tap() } else { print("QA no tab \(id)") }
-        sleep(2)
+        var t = app.buttons["tab.\(id)"]
+        if !t.waitForExistence(timeout: 5) {
+            // A tab added later (Workout) can come without its identifier: fall back to the tab bar's label.
+            t = app.tabBars.buttons[id.capitalized]
+            guard t.exists else {
+                print("QA no tab \(id); tab bar: \(app.tabBars.buttons.allElementsBoundByIndex.map { "\($0.identifier)|\($0.label)" })")
+                return
+            }
+            print("QA tab \(id) found by label, identifier \"\(t.identifier)\"")
+        }
+        let selected = NSPredicate(format: "isSelected == true")
+        for attempt in 1...2 {
+            t.tap()
+            if XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: selected, object: t)], timeout: 4) == .completed {
+                sleep(1); return
+            }
+            print("QA tab \(id) not selected after tap \(attempt)")
+        }
+        sleep(1)
     }
 
     @discardableResult
@@ -38,11 +56,35 @@ final class DuoQA: XCTestCase {
         app.swipeUp(velocity: .slow); sleep(1); shot("\(name)-scrolled"); app.swipeDown(velocity: .fast); sleep(1)
     }
 
+    /// QA_HINGE (degrees: 0 closed, 180 open) and QA_ORIENT (portrait, landscapeLeft, landscapeRight) set the pose
+    /// through Apple's own XCUIDevice API before anything else.
+    private func pose() {
+        let env = ProcessInfo.processInfo.environment
+        if let deg = env["QA_HINGE"].flatMap(Double.init) {
+            if let h = XCUIDevice.shared.hinge { h.angle = CGFloat(deg * .pi / 180); sleep(3) } else { print("QA no hinge") }
+        }
+        switch env["QA_ORIENT"] {
+        case "landscapeLeft": XCUIDevice.shared.orientation = .landscapeLeft; sleep(2)
+        case "landscapeRight": XCUIDevice.shared.orientation = .landscapeRight; sleep(2)
+        case "portrait": XCUIDevice.shared.orientation = .portrait; sleep(2)
+        default: break
+        }
+        // Reading the hinge angle fails the test on a simulator that cannot report it, so only when one was set.
+        let hinge = (env["QA_HINGE"] ?? "").isEmpty ? "not asked" : XCUIDevice.shared.hinge.map { "\($0.angle * 180 / .pi)" } ?? "none"
+        print("QA pose hinge \(hinge) orientation \(XCUIDevice.shared.orientation.rawValue)")
+    }
+
+    func testPose() { pose() }
+
     func testShots() {
         continueAfterFailure = true
+        pose()
         app.launch()
         _ = app.buttons["tab.today"].waitForExistence(timeout: 90)
         sleep(4)
+        // A dossier:// link opened earlier by `run.sh links` can leave an "Open in Dossier?" alert up.
+        let cancel = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Cancel"]
+        if cancel.exists { cancel.tap(); sleep(1); print("QA dismissed a system alert") }
         print("QA windows \(app.windows.allElementsBoundByIndex.map { "\($0.frame)" })")
         shot("today"); scrolled("today")
         tab("history"); shot("history"); scrolled("history")

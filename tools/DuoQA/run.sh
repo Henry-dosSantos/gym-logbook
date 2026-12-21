@@ -4,6 +4,7 @@
 #   bash tools/DuoQA/run.sh build            builds this checkout for the Duo simulator (adds the DuoQA UI test)
 #   bash tools/DuoQA/run.sh shots <prefix>   seeds the made-up log, runs the UI test, saves <prefix>-NN-name.png
 #   bash tools/DuoQA/run.sh links <prefix>   every tab by dossier:// link, captured with simctl (each display)
+#   bash tools/DuoQA/run.sh pose             sets QA_HINGE (degrees) / QA_ORIENT through XCUIDevice, nothing else
 #
 # The pose (closed, open, turned) is whatever the simulator is in: set it in Device Hub first. Work files go to
 # $QA_DIR (default /tmp/duoqa), pictures to $QA_DIR/shots. Not run by CI.
@@ -11,15 +12,19 @@ set -uo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 qa="${QA_DIR:-/tmp/duoqa}"
 bundle=com.henrydossantos.dossier.tap
-export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/Developer/tools/xcodegen/bin:$HOME/bin/xcodegen-dist/bin:$PATH"
 mkdir -p "$qa/shots"
 
 duo() {
   if [ -s "$qa/udid" ] && xcrun simctl list devices | grep -q "$(cat "$qa/udid")"; then cat "$qa/udid"; return 0; fi
   local runtime type u
-  runtime=$(xcrun simctl list runtimes available | grep -oE 'com.apple.CoreSimulator.SimRuntime.iOS-[0-9]+(-[0-9]+)*' | tail -1)
-  type=$(xcrun simctl list devicetypes | grep -i "duo" | head -1 | sed -E 's/ \(com\.apple.*//')
+  type=$(xcrun simctl list devicetypes | grep -i "duo" | head -1 | grep -oE 'com\.apple\.CoreSimulator\.SimDeviceType\.[A-Za-z0-9.-]+')
   [ -n "$type" ] || { echo "QA no iPhone Duo device type in this Xcode" >&2; return 1; }
+  # The Duo ships with its own runtime (iOS-27-2-iPhone19-4): take the last available iOS runtime that lists it.
+  runtime=$(xcrun simctl list runtimes available -j | python3 -c "import json,sys
+t=sys.argv[1]; ok=[r['identifier'] for r in json.load(sys.stdin)['runtimes'] if r.get('platform')=='iOS' and any(d.get('identifier')==t for d in r.get('supportedDeviceTypes',[]))]
+print(ok[-1] if ok else '')" "$type")
+  [ -n "$runtime" ] || { echo "QA no iOS runtime supports $type" >&2; return 1; }
   u=$(xcrun simctl create "duoqa" "$type" "$runtime") || return 1
   echo "$u" > "$qa/udid"; echo "$u"
 }
@@ -69,6 +74,7 @@ shots() {
   boot "$u"; seed "$u"
   cd "$root/ios/DossierTap"
   TEST_RUNNER_QA_PREFIX="${1:-duo}" TEST_RUNNER_QA_SHOTS="$qa/shots" \
+  TEST_RUNNER_QA_HINGE="${QA_HINGE:-}" TEST_RUNNER_QA_ORIENT="${QA_ORIENT:-}" \
   xcodebuild -scheme DossierTap -destination "platform=iOS Simulator,id=$u" -derivedDataPath "$qa/dd" \
     test-without-building -only-testing:DuoQA/DuoQA/testShots > "$qa/test.log" 2>&1
   grep -E "QA |error:|passed|failed|Executed" "$qa/test.log" | cut -c1-260 | head -n 120
@@ -81,7 +87,8 @@ links() {
   xcrun simctl io "$u" enumerate 2>/dev/null | grep -i -E "display|screen|class|size|power" | sed 's/^/QA io /' | head -n 60
   for t in today history progress settings start; do
     xcrun simctl openurl "$u" "dossier://$t"; sleep 3
-    for d in $(xcrun simctl io "$u" enumerate 2>/dev/null | grep -oE 'Display class: *[0-9]+|display=[0-9a-z-]+' | grep -oE '[0-9a-z-]+$' | sort -u); do
+    # A Duo has two displays (inner and outer); simctl names their ids when asked to choose between them.
+    for d in $(xcrun simctl io "$u" screenshot "$qa/probe.png" 2>&1 | grep -oE -- '--display=[0-9]+' | cut -d= -f2); do
       xcrun simctl io "$u" screenshot --display="$d" "$qa/shots/${1:-duo}-link-$i-$t-display$d.png" > /dev/null 2>&1
     done
     xcrun simctl io "$u" screenshot "$qa/shots/${1:-duo}-link-$i-$t.png" > /dev/null 2>&1
@@ -90,9 +97,19 @@ links() {
   ls "$qa/shots" | sed 's/^/QA file /'
 }
 
+pose() {
+  local u; u=$(duo) || return 1
+  boot "$u"; cd "$root/ios/DossierTap"
+  TEST_RUNNER_QA_HINGE="${QA_HINGE:-}" TEST_RUNNER_QA_ORIENT="${QA_ORIENT:-}" \
+  xcodebuild -scheme DossierTap -destination "platform=iOS Simulator,id=$u" -derivedDataPath "$qa/dd" \
+    test-without-building -only-testing:DuoQA/DuoQA/testPose > "$qa/pose.log" 2>&1
+  grep -E "QA |error:|passed|failed" "$qa/pose.log" | cut -c1-260
+}
+
 case "${1:-}" in
   build) build ;;
   shots) shots "${2:-duo}" ;;
   links) links "${2:-duo}" ;;
-  *) echo "usage: run.sh build | shots <prefix> | links <prefix>"; exit 2 ;;
+  pose) pose ;;
+  *) echo "usage: run.sh build | shots <prefix> | links <prefix> | pose"; exit 2 ;;
 esac
