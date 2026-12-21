@@ -58,12 +58,12 @@ struct HomeView: View {
     private var content: some View {
         GeometryReader { geo in
             let height = geo.size.height
-            // Under 660: an iPhone SE, and an iPhone Duo closed (644 pt with its tabs in the strip).
+            // Under 660: an iPhone SE, and an iPhone Duo closed (678 pt, less the tab bar).
             let tight = height < 660
             let pad = dashboard(width: geo.size.width)
-            // The middle of the screen, across this page (the page stops short of the tabs and the clock strip).
-            let sides = geo.safeAreaInsets
-            let middle = (geo.size.width + sides.leading + sides.trailing) / 2 - sides.leading
+            // Where the dashboard's two columns part: on the crease of a half-folded iPhone Duo held like a book,
+            // otherwise the middle of the page.
+            let middle = Fold.of(geo).verticalCrease?.midX ?? geo.size.width / 2
             if model.workoutFinished && (pad || (screen.columns && !regular)) {
                 let _ = remembered.plan = nil
                 Group {
@@ -1036,10 +1036,11 @@ struct HomeView: View {
         let three = size.width >= 1100
         let single = padSingle(size)
         let dense = padDense(size)
-        // Open flat, a foldable's hinge runs down the middle of the screen, a few points off the middle of the page
-        // (the tabs take one side, the clock the other). Where the gap between the columns is within reach of it,
-        // the gap goes on it: the left column gets this width and the right one the rest.
-        let left: CGFloat? = abs(middle - size.width / 2) <= 16 ? max(0, middle - screen.margin - 8) : nil
+        // The gap between the two columns goes on `middle`: the left column gets this width and the right one the
+        // rest. A half-folded foldable's crease is off the middle of the page (the clock strip takes one side), so
+        // the columns are unequal there; where that would leave either one under 300 pt they stay equal.
+        let split = max(0, middle - screen.margin - 8)
+        let left: CGFloat? = min(split, size.width - screen.margin * 2 - 16 - split) >= 300 ? split : nil
         let trend = trendItems(names)
         let goal = shownGoal(names)
         let last = day.flatMap { lastSessionTotals(model.doc, dayKey: $0.key, model.now) }
@@ -1162,7 +1163,7 @@ struct HomeView: View {
     }
 
     /// A dashboard on a regular screen too narrow for columns of cards (a foldable's open screen turned upright,
-    /// 669 pt wide less the tabs): one column.
+    /// 669 pt wide): one column.
     private func padSingle(_ size: CGSize) -> Bool { size.width < 700 }
 
     /// A dashboard on a regular screen that is short (a foldable open on its side, 951 x 669 pt): the stat tiles go
