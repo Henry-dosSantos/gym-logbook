@@ -29,7 +29,7 @@ struct TopGlass: View {
         // hard top edge.)
         GeometryReader { proxy in
             let above = max(0, proxy.frame(in: .global).minY)
-            glass
+            glass(solid: above / (above + cover + fade))
                 .frame(width: proxy.size.width, height: above + cover + fade)
                 .offset(y: -above)
         }
@@ -39,19 +39,21 @@ struct TopGlass: View {
         .accessibilityHidden(true)
     }
 
-    private var glass: some View {
+    /// `solid` is the share of the height, from the top, that is the status bar.
+    private func glass(solid: CGFloat) -> some View {
         ZStack(alignment: .top) {
             ForEach(0..<Self.layers, id: \.self) { layer in
                 Rectangle()
                     .fill(.ultraThinMaterial)
                     .mask { mask(layer) }
             }
-            // The page color over the blur, strongest under the status bar and gone by the end of the fade. On top
-            // of the material, so the top of the screen stays the page's own black or white instead of the
-            // material's grey, and text passing under the status bar does not ghost through.
+            // The page color over the blur. It starts fully solid, because the page above this point is solid too
+            // (tab pages are clipped at the status bar, so nothing scrolls behind it): the glass grows out of the
+            // page color with no edge, in Dark and in Light, then thins out to nothing by the end of the fade.
             LinearGradient(
-                stops: [.init(color: Theme.background.opacity(0.82), location: 0),
-                        .init(color: Theme.background.opacity(0.5), location: 0.5),
+                stops: [.init(color: Theme.background, location: 0),
+                        .init(color: Theme.background, location: solid),
+                        .init(color: Theme.background.opacity(0.55), location: solid + (1 - solid) * 0.45),
                         .init(color: Theme.background.opacity(0), location: 1)],
                 startPoint: .top, endPoint: .bottom)
         }
