@@ -970,8 +970,10 @@ final class AppModel: ObservableObject {
     func setShowOneRM(_ on: Bool) { setPrefs { $0.showOneRM = on } }
 
     func setExtraTraining(_ sessions: [ExtraTraining]) {
+        let efforts = planEfforts()
         setPrefs { $0.additionalTraining = sessions }
         rerunStartingEffort()
+        refreshPlans(from: doc, efforts: efforts)
     }
 
     func setSportName(_ name: String) {
@@ -980,13 +982,17 @@ final class AppModel: ObservableObject {
     }
 
     func setSportDays(_ days: [Int]) {
+        let efforts = planEfforts()
         setPrefs { $0.sportDays = days.sorted() }
         rerunStartingEffort()
+        refreshPlans(from: doc, efforts: efforts)
     }
 
     func setSportEffort(_ new: Effort) {
+        let efforts = planEfforts()
         setPrefs { $0.sportEffort = new }
         rerunStartingEffort()
+        refreshPlans(from: doc, efforts: efforts)
     }
 
     /// The schedule in force: the one the user chose, else the one guessed from the log.
@@ -2122,7 +2128,9 @@ final class AppModel: ObservableObject {
             }
         }
         text = new
+        let before = doc
         doc = parseDoc(new)  // the one parse of a tap
+        refreshPlans(from: before)
         refreshAll()
         if today.started {
             if reordering { pendingCompletion = true }

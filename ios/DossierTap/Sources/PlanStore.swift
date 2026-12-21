@@ -28,6 +28,17 @@ final class PlanStore: ObservableObject {
         try update(plan, on: plan.date)
     }
 
+    /// Several plans in one write (plans brought up to date after a log change).
+    func set(_ changed: [PlannedWorkout]) throws {
+        guard !changed.isEmpty else { return }
+        guard let store else { throw CocoaError(.fileWriteUnknown) }
+        var next = plans
+        for plan in changed { next[plan.date] = plan }
+        let data = try JSONEncoder().encode(next.values.sorted { $0.date < $1.date })
+        try store.saveData("plans", data)
+        plans = next
+    }
+
     func remove(on day: DayDate) throws {
         try update(nil, on: day)
     }

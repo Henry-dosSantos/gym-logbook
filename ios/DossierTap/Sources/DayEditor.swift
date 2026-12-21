@@ -358,9 +358,22 @@ struct DayEditor: View {
         }
     }
 
+    /// Whether Save would change anything. Compares what is on screen with what the editor opened with, so an
+    /// edit that was undone (a unit flipped back, a rep range set back, a day picked and then picked back) is
+    /// not a change. Drafts kept for other day names are not saved, so they don't count.
     private var hasEdits: Bool {
-        dayName != target.start.dayName || !units.isEmpty || !repRanges.isEmpty || !drafts.isEmpty ||
-        exercises.map { PlannedExercise(name: $0.name, sets: $0.sets) } != target.start.exercises
+        let name = dayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let start = target.start.dayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if name != start && (normalizeDay(name).key ?? name.lowercased()) != (normalizeDay(start).key ?? start.lowercased()) {
+            return true
+        }
+        if exercises.map({ PlannedExercise(name: $0.name, sets: $0.sets) }) != target.start.exercises { return true }
+        for row in exercises {
+            let key = model.key(row.name)
+            if let unit = units[key], unit != model.unit(row.name) { return true }
+            if let range = repRanges[key], range != model.repRange(row.name) { return true }
+        }
+        return false
     }
 
     private var planList: some View {

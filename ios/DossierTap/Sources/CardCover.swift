@@ -21,6 +21,9 @@ struct CardStage<Card: View>: View {
     var onClosed: () -> Void = {}
     @ViewBuilder var card: () -> Card
     @State private var visible = false
+    /// The card opens the keypad as it appears (`ridesKeyboard()`): it rises on the keypad instead of sliding.
+    @State private var rides = false
+    @State private var fadedIn = false
     /// The slide away, run here inside the cover. Animated from the owner's side (`closing` changing in its
     /// transaction), nothing moved: the change didn't carry an animation into the cover, and the owner's completion
     /// fired at once with nothing animating, so the cover came down in one frame and the card just vanished.
@@ -102,6 +105,7 @@ struct CardStage<Card: View>: View {
                 }
                 .simultaneousGesture(dismissDrag, isEnabled: !tall && swipeAnywhere && dragToClose)
                 .opacity(shown || !reduceMotion ? 1 : 0)
+                .opacity(rides && !fadedIn ? 0 : 1)
                 .offset(y: shown ? pull + released : (reduceMotion ? 0 : geo.size.height + 60))
                 .frame(maxWidth: .infinity, alignment: .bottom)
             }
@@ -121,8 +125,25 @@ struct CardStage<Card: View>: View {
                 withAnimation(reduceMotion ? .easeOut(duration: 0.15) : CardMotion.open) { leaving = false }
             }
         }
+        .onPreferenceChange(CardRidesKeyboard.self) { rides = $0 }
         .onAppear {
-            withAnimation(reduceMotion ? .easeOut(duration: 0.15) : CardMotion.open) { visible = true }
+            // One turn of the run loop first, so the card's `ridesKeyboard()` has been read. The card is still off
+            // screen until then.
+            DispatchQueue.main.async {
+                if rides && !reduceMotion {
+                    // The keypad is a window above the app: a card sliding up on its own runs behind it and comes
+                    // out over the keypad's top edge only after the keypad has landed, which reads as the card
+                    // jumping into place. Instead the card starts on the keypad's top edge and the keypad carries it
+                    // up (the keyboard safe area follows the keypad's own curve), fading in on the way.
+                    var still = Transaction()
+                    still.disablesAnimations = true
+                    withTransaction(still) { visible = true }
+                    withAnimation(.easeOut(duration: 0.16)) { fadedIn = true }
+                } else {
+                    fadedIn = true
+                    withAnimation(reduceMotion ? .easeOut(duration: 0.15) : CardMotion.open) { visible = true }
+                }
+            }
         }
     }
 
@@ -206,6 +227,17 @@ extension View {
 }
 
 /// How every card moves: one curve in, one curve out.
+/// Set by a card that brings up the keypad as it opens (the number pads, the notes): see `CardStage`.
+struct CardRidesKeyboard: PreferenceKey {
+    static let defaultValue = false
+    static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
+}
+
+extension View {
+    /// This card focuses a text field as it opens, so it rises with the keypad instead of sliding up behind it.
+    func ridesKeyboard() -> some View { preference(key: CardRidesKeyboard.self, value: true) }
+}
+
 enum CardMotion {
     static let open = Animation.spring(duration: 0.38, bounce: 0.08)
     static let close = Animation.smooth(duration: 0.26)
@@ -405,9 +437,9 @@ struct ConfirmCard: View {
             Button(confirmTitle, action: confirm)
                 .buttonStyle(.primary)
                 .padding(.top, 4)
+            // A whole button, so the full width under the confirm button takes the tap (not only the word).
             Button(cancelTitle, action: cancel)
-                .font(.body.weight(.semibold))
-                .frame(maxWidth: .infinity, minHeight: Theme.tap)
+                .buttonStyle(GlassSquircleStyle())
         }
         .padding(20)
         .padding(.top, 4)

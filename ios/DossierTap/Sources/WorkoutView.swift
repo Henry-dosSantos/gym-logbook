@@ -1666,6 +1666,7 @@ struct WeightEntrySheet: View {
             }
         }
         .onAppear { focused = true }
+        .ridesKeyboard()
     }
 
     private func save() {
@@ -1715,6 +1716,7 @@ struct RepsEntrySheet: View {
             }
         }
         .onAppear { focused = true }
+        .ridesKeyboard()
     }
 
     private func save() {
@@ -2019,6 +2021,7 @@ struct NoteSheet: View {
             text = model.note ?? ""
             focused = true
         }
+        .ridesKeyboard()
     }
 }
 
@@ -2053,6 +2056,7 @@ struct TextNoteSheet: View {
             text = initial
             focused = true
         }
+        .ridesKeyboard()
     }
 }
 

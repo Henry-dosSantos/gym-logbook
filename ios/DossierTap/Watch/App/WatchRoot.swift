@@ -7,6 +7,8 @@ private let timerOrange = Color(red: 1, green: 159 / 255, blue: 10 / 255)
 private let buttonGray = Color(white: 0.17)
 /// Labels under or beside the numbers: the phone's Theme.mid on the watch's black. Never the system gray.
 private let midInk = Color.white.opacity(0.72)
+/// Where a full-screen logging screen starts: just under the clock row (about 38 pt on a 46 mm watch).
+private let watchTopInset = (WKInterfaceDevice.current().screenBounds.height * 0.155).rounded()
 
 /// Every watch button dips a little while pressed, like the phone's .press style.
 private struct WatchPress: ButtonStyle {
@@ -31,6 +33,8 @@ struct WatchRoot: View {
 
     var body: some View {
         let state = link.state
+        // For the top bar beside the clock (see the toolbar below).
+        NavigationStack {
         ZStack {
             if !state.active {
                 IdleScreen(reachable: link.reachable)
@@ -47,8 +51,20 @@ struct WatchRoot: View {
                         OneScreen(state: state, reachable: link.reachable, send: link.send)
                     }
                 }
+                // Use the whole screen: the navigation container's top band is taller than the set count beside the
+                // clock needs, and it keeps room at the bottom the logging screens don't need. Each screen starts
+                // just under the clock row itself (`watchTopInset`).
+                .ignoresSafeArea(.container, edges: [.top, .bottom])
+                // "Bench Press · Set 1 of 2" goes in the top bar, left of the clock, so the buttons keep that row
+                // (Henry, build 23: the watch is too small to give a line to it).
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        SetTitle(state: state, reachable: link.reachable)
+                    }
+                }
                 .transition(.opacity)
             }
+        }
         }
         .animation(watchMotion(.snappy(duration: 0.25)), value: state.resting)
         .animation(watchMotion(.snappy(duration: 0.25)), value: restOver)
@@ -129,15 +145,15 @@ private struct BothScreen: View {
 
     var body: some View {
         GeometryReader { geo in
-            // Two rows of round buttons and Log set share the height left under the title. On a 46 mm watch the
+            // Two rows of round buttons and Log set share the whole height (the title sits beside the clock). On a 46 mm watch the
             // buttons come out about 52 pt; on 41 mm about 46, still above Apple's 44.
-            let titleHeight: CGFloat = 18
-            let logHeight = min(48, geo.size.height * 0.22)
-            let spacing: CGFloat = 5
-            let row = min(56, max(40, (geo.size.height - titleHeight - logHeight - spacing * 3) / 2))
+            let logHeight = max(44, min(54, geo.size.height * 0.24))
+            let spacing: CGFloat = 8
+            let nameHeight: CGFloat = 24
+            let row = min(56, max(40, (geo.size.height - nameHeight - logHeight - spacing * 3) / 2))
             VStack(spacing: spacing) {
-                SetTitle(state: state, reachable: reachable)
-                    .frame(height: titleHeight)
+                ExerciseName(name: state.exercise)
+                    .frame(height: nameHeight)
                 stepperRow(value: state.weight, unit: state.unit.isEmpty ? nil : state.unit, size: row,
                            what: "weight", down: .weightDown, up: .weightUp)
                 stepperRow(value: state.failure ? "F" : "\(state.reps)", unit: state.reps == 1 ? "rep" : "reps",
@@ -147,6 +163,8 @@ private struct BothScreen: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .padding(.horizontal, 2)
+        .padding(.top, watchTopInset)
+        .padding(.bottom, 4)
         .focusable()
         .digitalCrownRotation($crown, from: -1000, through: 1000, by: 1, sensitivity: .low,
                               isContinuous: true, isHapticFeedbackEnabled: true)
@@ -199,30 +217,27 @@ private struct OneScreen: View {
 
     var body: some View {
         GeometryReader { geo in
-            let titleHeight: CGFloat = 18
-            let switchHeight: CGFloat = 30
-            let logHeight = min(46, geo.size.height * 0.21)
-            let spacing: CGFloat = 5
-            let buttons = max(40, min(52, geo.size.height * 0.24))
+            // Big and roomy (Henry, build 23): three rows, every control at least Apple's 44 pt, 8 pt between them.
+            // The weight and reps switch is also the read-out (the separate big number repeated it), so it gets
+            // the height that is left and its numbers grow with it.
+            let nameHeight: CGFloat = 24
+            let spacing: CGFloat = 7
+            let logHeight = max(44, min(52, geo.size.height * 0.23))
+            let buttons = max(44, min(54, geo.size.height * 0.24))
+            let switchHeight = max(44, geo.size.height - nameHeight - logHeight - buttons - spacing * 3)
             VStack(spacing: spacing) {
-                SetTitle(state: state, reachable: reachable)
-                    .frame(height: titleHeight)
+                ExerciseName(name: state.exercise)
+                    .frame(height: nameHeight)
                 HStack(spacing: 0) {
-                    choice(weightText, on: !editingReps) { editingReps = false }
-                    choice(repsText, on: editingReps) { editingReps = true }
+                    choice(state.weight, unit: state.unit.isEmpty ? nil : state.unit, on: !editingReps,
+                           size: switchHeight) { editingReps = false }
+                    choice(state.failure ? "F" : "\(state.reps)", unit: state.failure ? "failure" : (state.reps == 1 ? "rep" : "reps"),
+                           on: editingReps, size: switchHeight) { editingReps = true }
                 }
-                .padding(2)
+                .padding(3)
                 .frame(height: switchHeight)
-                .background(Color(white: 0.12), in: Capsule())
-                Text(editingReps ? (state.failure ? "F" : "\(state.reps)") : state.weight)
-                    .font(.system(size: 52, weight: .heavy, design: .rounded))
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.5)
-                    .contentTransition(.numericText())
-                    .animation(watchMotion(.snappy(duration: 0.2)), value: editingReps ? state.reps : 0)
-                    .frame(maxHeight: .infinity)
-                    .accessibilityLabel(editingReps ? repsText : weightText)
+                .background(Color(white: 0.12), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .accessibilityElement(children: .contain)
                 HStack(spacing: 6) {
                     WideButton(symbol: "minus", height: buttons) { send(editingReps ? .repsDown : .weightDown) }
                         .accessibilityLabel(editingReps ? "Fewer reps" : "Less weight")
@@ -234,6 +249,8 @@ private struct OneScreen: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .padding(.horizontal, 2)
+        .padding(.top, watchTopInset)
+        .padding(.bottom, 4)
         .focusable()
         .digitalCrownRotation($crown, from: -1000, through: 1000, by: 1, sensitivity: .low,
                               isContinuous: true, isHapticFeedbackEnabled: true)
@@ -248,53 +265,93 @@ private struct OneScreen: View {
         .onChange(of: state.setNumber) { _, _ in editingReps = false }
     }
 
-    private var weightText: String { state.unit.isEmpty ? state.weight : "\(state.weight) \(state.unit)" }
-    private var repsText: String {
-        if state.failure { return "Failure" }
-        return state.reps == 1 ? "1 rep" : "\(state.reps) reps"
-    }
-
-    private func choice(_ label: String, on: Bool, action: @escaping () -> Void) -> some View {
+    private func choice(_ value: String, unit: String?, on: Bool, size: CGFloat,
+                        action: @escaping () -> Void) -> some View {
         Button {
             WKInterfaceDevice.current().play(.click)
             withAnimation(watchMotion(.snappy(duration: 0.2))) { action() }
         } label: {
-            Text(label)
-                .font(.footnote.weight(.bold))
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-                .foregroundStyle(on ? .white : midInk)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background {
-                    if on {
-                        Capsule().fill(Color(white: 0.3))
-                            .overlay { Capsule().strokeBorder(timerOrange, lineWidth: 1.5) }
-                    }
+            VStack(spacing: 0) {
+                Text(value)
+                    .font(.system(size: min(46, size * 0.5), weight: .heavy, design: .rounded))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
+                    .contentTransition(.numericText())
+                    .animation(watchMotion(.snappy(duration: 0.2)), value: value)
+                if let unit {
+                    Text(unit)
+                        .font(.footnote.weight(.bold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
                 }
-                .contentShape(Capsule())
+            }
+            .foregroundStyle(.white)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background {
+                if on {
+                    RoundedRectangle(cornerRadius: 19, style: .continuous).fill(Color(white: 0.3))
+                        .overlay { RoundedRectangle(cornerRadius: 19, style: .continuous).strokeBorder(timerOrange, lineWidth: 2) }
+                }
+            }
+            .contentShape(RoundedRectangle(cornerRadius: 19, style: .continuous))
         }
         .buttonStyle(WatchPress())
+        .accessibilityLabel(unit.map { "\(value) \($0)" } ?? value)
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 
-/// "Bench Press · Set 3 of 4", or the warning when the phone can't be reached.
+/// The exercise across the whole width under the top bar. A long name shrinks to fit, never "..." (Henry's
+/// no-dots rule).
+private struct ExerciseName: View {
+    let name: String
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            ForEach([20.0, 18, 16, 14, 12, 11, 10], id: \.self) { size in
+                Text(name)
+                    .font(.system(size: size, weight: .bold, design: .rounded))
+                    .lineLimit(1)
+                    .fixedSize()
+            }
+        }
+        .foregroundStyle(.white)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 4)
+        .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// "Set 3 of 4" beside the clock, or the warning when the phone can't be reached.
 private struct SetTitle: View {
     let state: WatchState
     let reachable: Bool
 
     var body: some View {
-        Text(text)
-            .font(.footnote.weight(.semibold))
-            .foregroundStyle(reachable ? midInk : timerOrange)
-            .lineLimit(1)
-            .minimumScaleFactor(0.75)
+        // Beside the clock: just the set count, so the time keeps its place. The exercise name runs full width
+        // under the bar (`ExerciseName`).
+        Group {
+            if reachable {
+                Text(set)
+            } else {
+                Text("No iPhone")
+            }
+        }
+        .font(.headline.weight(.bold))
+        .fontDesign(.rounded)
+        .foregroundStyle(reachable ? .white : timerOrange)
+        .lineLimit(1)
+        .minimumScaleFactor(0.6)
+        // Up to the clock: any wider and watchOS hides the time (about 110 pt on 46 mm).
+        .frame(maxWidth: WKInterfaceDevice.current().screenBounds.width - 98, alignment: .leading)
+        // Level with the time: the bar centres its items a little below the clock.
+        .offset(y: -9)
+        .accessibilityElement(children: .combine)
     }
 
-    private var text: String {
-        if !reachable { return "Open Dossier on iPhone" }
-        let set = state.targetSets > 0 ? "Set \(state.setNumber) of \(state.targetSets)" : "Set \(state.setNumber)"
-        return "\(state.exercise) · \(set)"
+    private var set: String {
+        state.targetSets > 0 ? "Set \(state.setNumber) of \(state.targetSets)" : "Set \(state.setNumber)"
     }
 }
 
@@ -310,7 +367,7 @@ private struct LogButton: View {
             send(.log)
         } label: {
             Text(state.needsWeight ? "Add weight" : "Log set")
-                .font(.title3.weight(.heavy))
+                .font(.title2.weight(.heavy))
                 .fontDesign(.rounded)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
