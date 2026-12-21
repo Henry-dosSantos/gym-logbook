@@ -690,8 +690,10 @@ struct HomeView: View {
     }
 
     /// `editable`: tapping the heading opens the plan editor, tapping an exercise opens it on that exercise.
+    /// `narrow`: the dashboard's half-width column on a foldable, where "Last best" gets a smaller font so it takes two
+    /// lines beside the targets, not three.
     private func planCard(_ plan: PlannedWorkout, upcoming: Bool, tight: Bool, editable: Bool = true,
-                          big: Bool = false) -> some View {
+                          big: Bool = false, narrow: Bool = false) -> some View {
         let exercises = plan.exercises
         // The iPad dashboard's rows say what each lift did last time.
         let latest: [String: String] = big
@@ -738,7 +740,8 @@ struct HomeView: View {
                                 .multilineTextAlignment(.leading)
                             if let last = latest[model.key(exercise.name)] {
                                 // Wraps beside wide targets in a narrow column; never cut with "…".
-                                Text("Last best \(last)").font(.callout.weight(.medium).monospacedDigit())
+                                Text("Last best \(last)")
+                                    .font((narrow ? Font.footnote : Font.callout).weight(.medium).monospacedDigit())
                                     .foregroundStyle(Theme.mid)
                                     .lineLimit(3)
                                     .multilineTextAlignment(.leading)
@@ -1074,22 +1077,35 @@ struct HomeView: View {
                     }
                     .zIndex(1)
                     strip
-                    if !dense { tiles }
-                    HStack(alignment: .top, spacing: 16) {
-                        VStack(spacing: 16) {
+                    if dense {
+                        // The plan starts the left column and the tiles the right one, so both are on the first
+                        // screen; the page is longer than the screen, so the other cards keep their own height and
+                        // go where the two columns end closest (no card stretched around an empty block).
+                        CardColumns(spacing: 16) {
                             main
-                            if let last, let day { lastCard(last, day: day, fill: true) }
-                        }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                        VStack(spacing: 16) {
-                            if dense { tiles }
+                            tiles
                             if !trend.isEmpty { trendCard(trend, fill: false) }
                             if let goal { goalCard(goal, fill: false) }
-                            monthCard(fill: true)
+                            if let last, let day { lastCard(last, day: day, fill: false) }
+                            monthCard(fill: false)
                         }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    } else {
+                        tiles
+                        HStack(alignment: .top, spacing: 16) {
+                            VStack(spacing: 16) {
+                                main
+                                if let last, let day { lastCard(last, day: day, fill: true) }
+                            }
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                            VStack(spacing: 16) {
+                                if !trend.isEmpty { trendCard(trend, fill: false) }
+                                if let goal { goalCard(goal, fill: false) }
+                                monthCard(fill: true)
+                            }
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                        }
+                        .frame(maxHeight: .infinity)
                     }
-                    .frame(maxHeight: .infinity)
                 }
             }
             .padding(.top, 8)
@@ -1112,6 +1128,7 @@ struct HomeView: View {
 
     /// A dashboard on a regular screen that is short (a foldable open on its side, 951 x 669 pt): the stat tiles go
     /// two by two at the top of the right column instead of across the page, so the plan starts on the first screen.
+    /// The gap between the two columns is in the middle of the page, where a foldable's hinge is.
     private func padDense(_ size: CGSize) -> Bool { size.width < 1100 && size.height < 700 }
 
     /// The workout underway or just finished, as a day type (for its last session before today).
@@ -1135,7 +1152,7 @@ struct HomeView: View {
         } tiles: {
             statTiles(week, pairs: padDense(size))
         } main: {
-            planCard(plan, upcoming: resting, tight: false, big: true)
+            planCard(plan, upcoming: resting, tight: false, big: true, narrow: padDense(size))
         } actions: {
             preparationActions(plan, resting: resting, choice: choice)
         }
