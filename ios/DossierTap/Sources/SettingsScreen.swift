@@ -116,12 +116,16 @@ struct SettingsScreen: View {
     }
 
     /// `scrollBar`: long lists (every exercise's rep range) show the scroll bar, so it can be dragged through.
+    ///
+    /// The page is type-erased on purpose. Without it every sub-page's full view type nests inside the Settings
+    /// home's type, and in build 23 that type grew deep enough that resolving it at launch overflowed the iPhone's
+    /// 1 MB main-thread stack (the simulator's 8 MB stack hid it). Keep the erasure.
     private func destination<Details: View>(_ name: String, _ icon: String, _ value: String? = nil,
                                             scrollBar: Bool = false,
                                             @ViewBuilder details: @escaping () -> Details) -> some View {
         NavigationLink {
             ScrollView {
-                VStack(alignment: .leading, spacing: Theme.section) { details() }
+                VStack(alignment: .leading, spacing: Theme.section) { AnyView(details()) }
                     .frame(maxWidth: columnWidth)
                     .padding(.horizontal, margin)
                     .padding(.vertical, Theme.group)
@@ -224,7 +228,7 @@ extension SettingsScreen {
     /// The Settings page itself: what gets changed often sits on top and changes in place; everything else is one
     /// row per subject, showing its current value, opening its own page.
     @ViewBuilder fileprivate var settingsHome: some View {
-        quickSection
+        AnyView(quickSection)   // erased to keep this type shallow; see destination(_:_:_:scrollBar:details:)
         SettingsGroup(title: "Training") {
             destination("Schedule", "calendar", scheduleValue) { splitCard; scheduleCard; sportCard }
             rowDivider()
