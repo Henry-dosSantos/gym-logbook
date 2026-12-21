@@ -304,20 +304,56 @@ public func suggestedWorkout(_ doc: Doc, _ settings: Settings, dayName: String, 
         names = Array(upNext(doc, settings, now, dayKey: key, limit: 6, calendar: calendar).prefix(6))
     }
     let exercises = names.map { name -> PlannedExercise in
-        // Each set of the last session, one rep further on (the logging screen's Try rule, set by set).
-        if let predicted = predictedSets(doc, settings, name, now, effort: effort, place: place,
-                                         units: units, calendar: calendar) {
-            return PlannedExercise(name: properName(name), sets: predicted)
-        }
-        let n = targetSets(doc, settings, name, now, calendar: calendar)
-        var sets: [SetInput] = []
-        for _ in 0..<n {
-            sets.append(prefill(doc, settings, name, today: sets, now, effort: effort, place: place,
-                                 units: units, calendar: calendar))
-        }
-        return PlannedExercise(name: properName(name), sets: sets)
+        PlannedExercise(name: properName(name), sets: plannedSuggestion(doc, settings, name, now, effort: effort,
+                                                                       place: place, units: units, calendar: calendar))
     }
     return PlannedWorkout(date: date, dayName: dayName, exercises: Array(exercises))
+}
+
+/// The sets a plan suggests for `name`: each set of the last session one rep further on (the logging screen's Try
+/// rule, set by set), or, with nothing to go on, `count` (else the usual number of) prefilled sets.
+public func plannedSuggestion(_ doc: Doc, _ settings: Settings, _ name: String, _ now: Date, count: Int? = nil,
+                              effort: Effort = .full, place: Place = .gym, units: String = "lb",
+                              calendar: Calendar = .current) -> [SetInput] {
+    if let predicted = predictedSets(doc, settings, name, now, effort: effort, place: place,
+                                     units: units, calendar: calendar) {
+        return predicted
+    }
+    let n = count ?? targetSets(doc, settings, name, now, calendar: calendar)
+    var sets: [SetInput] = []
+    for _ in 0..<max(0, n) {
+        sets.append(prefill(doc, settings, name, today: sets, now, effort: effort, place: place,
+                             units: units, calendar: calendar))
+    }
+    return sets
+}
+
+/// A saved plan brought up to date after the log changed from `before` to `after` (a past workout edited, a set
+/// logged). A plan stores its sets, so without this a plan made before the edit kept suggesting the old numbers.
+/// Only what the user left as suggested moves: a set still equal to what `before` suggested becomes what `after`
+/// suggests; a set the user typed in stays. An exercise left entirely as suggested takes the new suggestion whole,
+/// set count included. Returns nil when nothing changes.
+public func refreshedPlan(_ plan: PlannedWorkout, before: Doc, after: Doc, _ settings: Settings, _ now: Date,
+                          effort: Effort = .full, place: Place = .gym, units: String = "lb",
+                          calendar: Calendar = .current) -> PlannedWorkout? {
+    var out = plan
+    for i in out.exercises.indices {
+        let ex = out.exercises[i]
+        guard !ex.sets.isEmpty else { continue }
+        let old = plannedSuggestion(before, settings, ex.name, now, count: ex.sets.count, effort: effort,
+                                    place: place, units: units, calendar: calendar)
+        let new = plannedSuggestion(after, settings, ex.name, now, count: ex.sets.count, effort: effort,
+                                    place: place, units: units, calendar: calendar)
+        guard old != new else { continue }
+        if ex.sets == old, !new.isEmpty {
+            out.exercises[i].sets = new
+            continue
+        }
+        for j in ex.sets.indices where j < old.count && j < new.count && ex.sets[j] == old[j] {
+            out.exercises[i].sets[j] = new[j]
+        }
+    }
+    return out == plan ? nil : out
 }
 
 extension PlannedExercise {

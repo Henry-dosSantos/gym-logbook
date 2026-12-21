@@ -1439,6 +1439,14 @@ struct ExerciseDetail: View {
         route.progressExercise = nil
         route.showWorkout(workout, exercise: workout.exercises.first { $0.key == key }?.key)
     }
+    /// A session card: that workout opened in History on its day, this exercise expanded.
+    private func openWorkout(entry: Int) {
+        guard let workout = model.workout(entry: entry) else { return }
+        let route = AppRoute.shared
+        route.progressExercise = nil
+        route.showWorkout(workout, exercise: workout.exercises.first { $0.key == key }?.key)
+    }
+
     /// A turned iPhone: the chart on the left, the goal and sessions beside it (`sideLayout`).
     private var sideBySide: Bool { scrolls && screen.short && !points.isEmpty }
 
@@ -1834,26 +1842,32 @@ struct ExerciseDetail: View {
                     .padding(.horizontal, 4)
             }
             ForEach(sessions, id: \.entryIndex) { session in
-                VStack(alignment: .leading, spacing: 8) {
-                    if session.sets.isEmpty { Text(session.dayLabel).font(.headline) }
-                    WarmupLines(name: key, sets: session.warmups)
-                    if !session.sets.isEmpty {
-                        SetTable(title: session.dayLabel,
-                                 detail: SetTable.detail(day: session.day, tags: session.tags),
-                                 sets: session.sets.map(model.scale(for: key).set), units: units,
-                                 rpes: model.prefs.rpeOn ? model.rpes(entry: session.entryIndex, key) : [],
-                                 showsOneRM: model.prefs.oneRMOn)
+                // A tap slides to History on that session's day with the whole workout showing.
+                Button { openWorkout(entry: session.entryIndex) } label: {
+                    VStack(alignment: .leading, spacing: 8) {
+                        if session.sets.isEmpty { Text(session.dayLabel).font(.headline) }
+                        WarmupLines(name: key, sets: session.warmups)
+                        if !session.sets.isEmpty {
+                            SetTable(title: session.dayLabel,
+                                     detail: SetTable.detail(day: session.day, tags: session.tags),
+                                     sets: session.sets.map(model.scale(for: key).set), units: units,
+                                     rpes: model.prefs.rpeOn ? model.rpes(entry: session.entryIndex, key) : [],
+                                     showsOneRM: model.prefs.oneRMOn)
+                        }
                     }
+                    .padding(20)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Theme.tile, in: Theme.squircle)
+                    // The session the chart is stopped on: outlined where it is, nothing moves.
+                    .overlay {
+                        Theme.squircle.strokeBorder(Theme.accent, lineWidth: 2.5)
+                            .opacity(focused == session.entryIndex ? 1 : 0)
+                    }
+                    .animation(reduceMotion ? nil : Theme.snappy, value: focused == session.entryIndex)
+                    .contentShape(Theme.squircle)
                 }
-                .padding(20)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Theme.tile, in: Theme.squircle)
-                // The session the chart is stopped on: outlined where it is, nothing moves.
-                .overlay {
-                    Theme.squircle.strokeBorder(Theme.accent, lineWidth: 2.5)
-                        .opacity(focused == session.entryIndex ? 1 : 0)
-                }
-                .animation(reduceMotion ? nil : Theme.snappy, value: focused == session.entryIndex)
+                .buttonStyle(.fluid)
+                .accessibilityHint("Opens this workout in History")
                 .id(session.entryIndex)
             }
         }

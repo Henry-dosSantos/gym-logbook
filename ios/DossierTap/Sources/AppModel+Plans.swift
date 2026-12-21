@@ -67,6 +67,20 @@ extension AppModel {
         refreshAll()
     }
 
+    /// After the log changed (a past day edited, a set logged): coming plans' suggested sets follow it. Sets the
+    /// user typed in a plan stay as typed (`refreshedPlan`). Today's plan is left alone once today's workout has
+    /// started, so the plan being worked through doesn't shift under the finger.
+    func refreshPlans(from before: Doc) {
+        let today = todayDate
+        let started = todayState(doc, settings, now).started
+        let changed = PlanStore.shared.plans.values.compactMap { plan -> PlannedWorkout? in
+            guard !plan.isRest, plan.date > today || (plan.date == today && !started) else { return nil }
+            return refreshedPlan(plan, before: before, after: doc, settings, now, effort: effort, place: place,
+                                 units: prefs.logUnit)
+        }
+        do { try PlanStore.shared.set(changed) } catch { StorageProblem.saveFailed("plans", error) }
+    }
+
     func removePlan(on day: DayDate) throws {
         try PlanStore.shared.remove(on: day)
         if day == todayDate { selectDay(nil) }
