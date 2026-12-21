@@ -266,14 +266,21 @@ final class LaunchTour: XCTestCase {
             let low = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
             low.press(forDuration: 0.02, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8)),
                       withVelocity: .fast, thenHoldForDuration: 0)
-            pause(settle)
+            pause(4)
             alive("bounce fling \(id)")
+            // From a screen or more down, flung hard: the page arrives at the top fast and overshoots further.
+            app.swipeUp(velocity: .slow); app.swipeUp(velocity: .slow)
+            pause(1.2)
+            mark("bounce far \(id)")
+            app.swipeDown(velocity: XCUIGestureVelocity(4000))
+            pause(4)
+            alive("bounce far \(id)")
             // At the top already: pull down past the edge, hold, let go.
             mark("bounce pull \(id)")
             let top = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4))
             top.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7)),
                       withVelocity: .default, thenHoldForDuration: 0.3)
-            pause(settle)
+            pause(4)
             alive("bounce pull \(id)")
         }
         tab("today")

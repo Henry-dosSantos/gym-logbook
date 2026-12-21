@@ -77,7 +77,8 @@ if not marks:
 windows = []
 for i, (name, t) in enumerate(marks):
     end = marks[i + 1][1] - 0.05 if i + 1 < len(marks) else t + 2.0
-    windows.append([name, t - LEAD, min(end, t + 3.0), t, []])
+    # A swipe's touch can start seconds after its mark (XCTest waits for the app to be idle first).
+    windows.append([name, t - LEAD, min(end, t + (6.0 if name.startswith("bounce_") else 3.0)), t, []])
 
 container = av.open(video)
 stream = container.streams.video[0]
@@ -195,16 +196,29 @@ def check_bounce(name, start, end, mark, frames):
     moving = [st for st in steps if st[1] >= MOVE and st[0] >= start]
     bad = []
     if moving:
-        # Still for STILL seconds after the first movement: from then on nothing may slide.
-        settled = None
-        for j in range(1, len(moving)):
-            if moving[j][0] - moving[j - 1][0] >= STILL and moving[j - 1][0] > moving[0][0]:
-                settled = moving[j - 1][0]
+        # Where each frame sits against the last one (the page at rest), per quarter of the width. Once the page has
+        # come back from the bounce to within 1 pt of rest, it must stay there: a part sliding 2 pt or more away
+        # again is the jump after the bounce. Holding a pull is not "back at rest", so this only starts after the
+        # last frame that was 8 pt or more away.
+        rest = profiles(frames[-1][1])[0]
+        away = []
+        for t, img in frames:
+            r = profiles(img)[0]
+            per = []
+            for k in range(4):
+                found = best_shift(rest[k:k + 1], r[k:k + 1], 220)
+                per.append(0 if found is None else found[0] if found[1] < 0.5 * found[2] else None)
+            away.append((t, per))
+        far = [i for i, (t, per) in enumerate(away) if any(p is None or abs(p) >= 8 for p in per)]
+        back = None
+        for i in range((far[-1] + 1) if far else 0, len(away)):
+            per = away[i][1]
+            if back is None and all(p is not None and abs(p) <= 1 for p in per):
+                back = away[i][0]
+            elif back is not None and any(p is None or abs(p) >= LATE_PT for p in per):
+                bad.append(f"back at rest at {int((back - mark) * 1000):+d} ms, then {per} pt off at "
+                           f"{int((away[i][0] - mark) * 1000):+d} ms")
                 break
-        late = [st for st in moving if settled and st[0] > settled and any(p and abs(p) >= LATE_PT for p in st[2])]
-        if late:
-            bad.append("moved after the bounce settled: " + ", ".join(
-                f"{[p for p in st[2]]} at +{int((st[0] - settled) * 1000)} ms" for st in late[:6]))
         # Parts disagreeing: two quarters both sliding, in different amounts (beyond a 2 pt rounding slack).
         split = [st for st in moving
                  if len([p for p in st[2] if p]) >= 2 and max(p for p in st[2] if p) - min(p for p in st[2] if p) > 2]
