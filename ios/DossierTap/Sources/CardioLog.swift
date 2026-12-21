@@ -36,7 +36,7 @@ struct CardioForm: View {
     @State private var touched: Set<Field>
     @State private var typing: Field?
     @State private var sliding = false
-    /// A class's type ("Signature50: Full Body") and, for Pilates, its level. Both start on the last ones logged.
+    /// A class's type ("S 50 · Full body") and, for Pilates, its level. Both start on the last ones logged.
     @State private var classType: String
     @State private var level: String
     @AppStorage private var lastClassType: String
@@ -82,7 +82,7 @@ struct CardioForm: View {
         _types = State(initialValue: classes)
         let saved = UserDefaults.standard.string(forKey: typeKey) ?? ""
         let picked = classes.first { $0.name == saved }
-            ?? classes.first { $0.name.hasPrefix("Full body") } ?? classes.first
+            ?? classes.first { $0.name.hasPrefix("S 50") } ?? classes.first
         _classType = State(initialValue: picked?.name ?? "")
         if let picked, spec.activity.isClass { _minutes = State(initialValue: picked.minutes) }
         if let startMinutes { _minutes = State(initialValue: startMinutes) }
@@ -238,7 +238,8 @@ struct CardioForm: View {
 
     private func classTile(_ item: StudioClass) -> some View {
         let on = item.name == classType
-        let parts = item.name.components(separatedBy: ": ")
+        // "F 50 · Core + obliques + upper" (or a studio's own "Focus50: Core"): the code over what it works.
+        let parts = item.name.components(separatedBy: item.name.contains(" · ") ? " · " : ": ")
         let shown = ClassTypes.display(item)
         return Button {
             pickType(item)

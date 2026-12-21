@@ -216,20 +216,20 @@ public struct StudioClass: Equatable, Hashable, Sendable, Identifiable {
 
 /// Core class types, generic on purpose: studios' own class names are their branding, so the app ships none.
 /// One for one, in the same order, with the lineup of the best-known core studio (2025), named by what each works
-/// and its length, so a member can tell which is which. The number is the length in minutes and is part of the
-/// name, because two types differ only by length. Users can add or rename types to their studio's exact names.
+/// and its length, so a member can tell which is which: a short code (letter for the format, then the minutes)
+/// before what it works. Users can add or rename types to their studio's exact names.
 public let solidCoreClasses: [StudioClass] = [
-    StudioClass("Intro 50", 50),
-    StudioClass("Basics 50", 50),
-    StudioClass("Full body 50", 50),
-    StudioClass("Core + obliques + upper 50", 50),
-    StudioClass("Core + obliques + lower 50", 50),
-    StudioClass("Core + lower + upper 50", 50),
-    StudioClass("Core + lower 30", 30),
-    StudioClass("Core + obliques 30", 30),
-    StudioClass("Core + upper 30", 30),
-    StudioClass("Advanced full body 50", 50),
-    StudioClass("Advanced full body 65", 65),
+    StudioClass("I 50 · Intro", 50),
+    StudioClass("B 50 · Basics", 50),
+    StudioClass("S 50 · Full body", 50),
+    StudioClass("F 50 · Core + obliques + upper", 50),
+    StudioClass("F 50 · Core + obliques + lower", 50),
+    StudioClass("F 50 · Core + lower + upper", 50),
+    StudioClass("P 30 · Core + lower", 30),
+    StudioClass("P 30 · Core + obliques", 30),
+    StudioClass("P 30 · Core + upper", 30),
+    StudioClass("A 50 · Full body", 50),
+    StudioClass("A 65 · Full body", 65),
 ]
 
 /// Pilates class types by equipment and style, the words most studios use. No chain's own format names.

@@ -17,7 +17,7 @@ final class CardioTests: XCTestCase {
     }
 
     func testClassLogsAsItsOwnWorkout() {
-        let cls = CardioEntry(activity: .solidCore, place: .indoor, minutes: 50, classType: "Full body 50", startTime: "18:00")
+        let cls = CardioEntry(activity: .solidCore, place: .indoor, minutes: 50, classType: "S 50 · Full body", startTime: "18:00")
         let fresh = logClass("", cls, day: "[solidcore]", now)
         let one = parseDoc(fresh).entries
         XCTAssertEqual(one.count, 1)
@@ -150,8 +150,8 @@ final class CardioTests: XCTestCase {
         XCTAssertEqual(CardioEntry.read(pilates.logText), pilates)
         XCTAssertEqual(pilates.name, "Pilates")
         XCTAssertEqual(pilates.summary, "Reformer Flow · Level 1.5 · 50 min")
-        let core = CardioEntry(activity: .solidCore, place: .indoor, minutes: 30, classType: "Core + lower 30")
-        XCTAssertEqual(core.summary, "Core + lower 30 · 30 min")
+        let core = CardioEntry(activity: .solidCore, place: .indoor, minutes: 30, classType: "P 30 · Core + lower")
+        XCTAssertEqual(core.summary, "P 30 · Core + lower · 30 min")
         // Logged from Home with nothing started, the workout is named after the class.
         let text = logCardio("", core, now)
         XCTAssertEqual(parseDoc(text).entries.first?.dayRaw, "Core class")
