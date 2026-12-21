@@ -31,6 +31,8 @@ struct WatchRoot: View {
 
     var body: some View {
         let state = link.state
+        // For the top bar beside the clock (see the toolbar below).
+        NavigationStack {
         ZStack {
             if !state.active {
                 IdleScreen(reachable: link.reachable)
@@ -47,8 +49,18 @@ struct WatchRoot: View {
                         OneScreen(state: state, reachable: link.reachable, send: link.send)
                     }
                 }
+                // The navigation container keeps room at the bottom the logging screens don't need.
+                .ignoresSafeArea(.container, edges: .bottom)
+                // "Bench Press · Set 1 of 2" goes in the top bar, left of the clock, so the buttons keep that row
+                // (Henry, build 23: the watch is too small to give a line to it).
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        SetTitle(state: state, reachable: link.reachable)
+                    }
+                }
                 .transition(.opacity)
             }
+        }
         }
         .animation(watchMotion(.snappy(duration: 0.25)), value: state.resting)
         .animation(watchMotion(.snappy(duration: 0.25)), value: restOver)
@@ -129,15 +141,12 @@ private struct BothScreen: View {
 
     var body: some View {
         GeometryReader { geo in
-            // Two rows of round buttons and Log set share the height left under the title. On a 46 mm watch the
+            // Two rows of round buttons and Log set share the whole height (the title sits beside the clock). On a 46 mm watch the
             // buttons come out about 52 pt; on 41 mm about 46, still above Apple's 44.
-            let titleHeight: CGFloat = 18
             let logHeight = min(48, geo.size.height * 0.22)
             let spacing: CGFloat = 5
-            let row = min(56, max(40, (geo.size.height - titleHeight - logHeight - spacing * 3) / 2))
+            let row = min(56, max(40, (geo.size.height - logHeight - spacing * 2) / 2))
             VStack(spacing: spacing) {
-                SetTitle(state: state, reachable: reachable)
-                    .frame(height: titleHeight)
                 stepperRow(value: state.weight, unit: state.unit.isEmpty ? nil : state.unit, size: row,
                            what: "weight", down: .weightDown, up: .weightUp)
                 stepperRow(value: state.failure ? "F" : "\(state.reps)", unit: state.reps == 1 ? "rep" : "reps",
@@ -199,14 +208,11 @@ private struct OneScreen: View {
 
     var body: some View {
         GeometryReader { geo in
-            let titleHeight: CGFloat = 18
             let switchHeight: CGFloat = 30
             let logHeight = min(46, geo.size.height * 0.21)
             let spacing: CGFloat = 5
             let buttons = max(40, min(52, geo.size.height * 0.24))
             VStack(spacing: spacing) {
-                SetTitle(state: state, reachable: reachable)
-                    .frame(height: titleHeight)
                 HStack(spacing: 0) {
                     choice(weightText, on: !editingReps) { editingReps = false }
                     choice(repsText, on: editingReps) { editingReps = true }
@@ -278,23 +284,35 @@ private struct OneScreen: View {
     }
 }
 
-/// "Bench Press · Set 3 of 4", or the warning when the phone can't be reached.
+/// "Bench Press" over "Set 3 of 4" beside the clock, or the warning when the phone can't be reached.
 private struct SetTitle: View {
     let state: WatchState
     let reachable: Bool
 
     var body: some View {
-        Text(text)
-            .font(.footnote.weight(.semibold))
-            .foregroundStyle(reachable ? midInk : timerOrange)
-            .lineLimit(1)
-            .minimumScaleFactor(0.75)
+        // Beside the clock: two short lines, so the time keeps its place (a wide title makes watchOS hide it).
+        // A long exercise name is cut, never the set count.
+        VStack(alignment: .leading, spacing: 0) {
+            if reachable {
+                Text(state.exercise)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Text(set)
+                    .lineLimit(1)
+            } else {
+                Text("Open Dossier")
+                Text("on iPhone")
+            }
+        }
+        .font(.caption2.weight(.semibold))
+        .foregroundStyle(reachable ? .white : timerOrange)
+        .minimumScaleFactor(0.8)
+        .frame(maxWidth: 110, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
 
-    private var text: String {
-        if !reachable { return "Open Dossier on iPhone" }
-        let set = state.targetSets > 0 ? "Set \(state.setNumber) of \(state.targetSets)" : "Set \(state.setNumber)"
-        return "\(state.exercise) · \(set)"
+    private var set: String {
+        state.targetSets > 0 ? "Set \(state.setNumber) of \(state.targetSets)" : "Set \(state.setNumber)"
     }
 }
 
