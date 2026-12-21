@@ -494,7 +494,9 @@ for name, start, end, mark, frames, _ in windows:
                                     f"({int((big[0][0] - (before[-1] if before else start)) * 1000)} ms gap)")
     # A card's open spring (CardMotion.open, bounce 0.08) overshoots by about 1% of its travel: 3-4 pt on a tall
     # card is the design. A jolt is more than that.
-    if back >= max(BACK_PT, 0.02 * abs(main)) and not name.startswith("drag"):
+    # A drag's own course and a dropped card's snap into its slot can both run either way; "drop_" windows still
+    # get the after-landing check (the drop mark is logged once the finger is up).
+    if back >= max(BACK_PT, 0.02 * abs(main)) and not name.startswith(("drag", "drop")):
         bad.append(f"jolted {back} pt backward while opening")
     if late:
         moves = ", ".join(f"{('%+d pt down' % d[1]) if d[1] else ('%+d pt right' % d[0])} at +{int(dt * 1000)} ms"

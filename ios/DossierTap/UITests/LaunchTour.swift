@@ -117,6 +117,8 @@ final class LaunchTour: XCTestCase {
                       velocity: CGFloat = 900) {
         mark(name)
         from.press(forDuration: hold, thenDragTo: to, withVelocity: XCUIGestureVelocity(rawValue: velocity), thenHoldForDuration: 0)
+        // press() returns once the finger is up: from here nothing may move once it has landed.
+        if name.hasPrefix("drag ") { mark("drop " + name.dropFirst(5)) }
         opened += 1
         pause(settle)
         alive(name)
@@ -706,6 +708,7 @@ final class LaunchTour: XCTestCase {
         func drag(_ name: String, from: XCUICoordinate, to: XCUICoordinate) {
             mark("drag \(name)")
             from.press(forDuration: 0.8, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.4)
+            mark("drop \(name)")  // the finger is up: the after-landing check runs from here
             opened += 1
             pause(settle)
             alive("drag \(name)")
