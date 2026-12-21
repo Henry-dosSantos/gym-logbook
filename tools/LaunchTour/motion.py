@@ -237,8 +237,43 @@ def check_bounce(name, start, end, mark, frames):
     return desc, ("; ".join(bad) if bad else None)
 
 
+rects = {}
+for line in open(test_log, errors="replace"):
+    m = re.search(r"QA RECT (\S+) (-?\d+) (-?\d+) (\d+) (\d+)", line)
+    if m:
+        rects[m.group(1)] = tuple(int(v) for v in m.group(2, 3, 4, 5))
+
+
+def glass_strip(name, frames):
+    """Frames around a control (from its QA RECT line), full size, for reading by eye: a drag that starts on it."""
+    if name not in rects:
+        return
+    x, y, w, h = rects[name]
+    pad = 40
+    crops = []
+    for t, img in frames:
+        top, left = max(0, y - pad), max(0, x - pad)
+        crops.append(img[top:y + h + 260, left:x + w + pad])
+    changed = [c for i, c in enumerate(crops) if i == 0 or np.abs(c.astype(np.int16) - crops[i - 1]).mean() > 0.3]
+    print(f"QA GLASS {name}: {len(changed)} changed frames of {len(crops)}")
+    cells = changed[:48]
+    if cells:
+        hh = min(c.shape[0] for c in cells)
+        cells = [c[:hh] for c in cells]
+        rows = [np.concatenate([np.pad(c, ((0, 2), (0, 2)), constant_values=255) for c in cells[r:r + 12]]
+                               + [np.zeros((hh + 2, cells[0].shape[1] + 2), np.uint8)] * (12 - len(cells[r:r + 12])),
+                               axis=1) for r in range(0, len(cells), 12)]
+        print(f"QA STRIP {name} BEGIN")
+        print(base64.b64encode(png(np.concatenate(rows, axis=0))).decode())
+        print(f"QA STRIP {name} END")
+
+
 failures, report = [], []
 for name, start, end, mark, frames in windows:
+    if name.startswith("glass_"):
+        glass_strip(name, [f for f in frames if f[0] >= start])
+        report.append(f"seen {name}")
+        continue
     if name.startswith("bounce_"):
         desc, bad = check_bounce(name, start, end, mark, frames)
         if bad:
