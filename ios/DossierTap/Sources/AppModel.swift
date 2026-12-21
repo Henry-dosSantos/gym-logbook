@@ -1805,7 +1805,9 @@ final class AppModel: ObservableObject {
         supersetUndo = nil
         setPrefs {
             $0.supersets = undo.groups
-            $0.supersetDate = undo.hadSessionGroups ? sessionID : ""
+            // Always this session's own from here: the log may already hold the change being undone, and with no
+            // date the groups would be read back from it.
+            $0.supersetDate = sessionID
             $0.workoutOrder = undo.order
             $0.workoutOrderDate = undo.orderDate
             $0.pinnedKeys = undo.pinned

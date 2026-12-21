@@ -669,15 +669,17 @@ final class LaunchTour: XCTestCase {
         drag("superset_join", from: a.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)),
              to: b.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)))
         shot("superset joined")
-        if members.count < before + 2 {
-            XCTFail("SUPERSET: drop onto a card did not join (\(before) -> \(members.count) in a superset)")
+        let joined = members.count
+        // Undo straight away: it shows for ten seconds, and the element queries on this long page are slow.
+        let undoJoin = find(["Undo superset made"], wait: 2)
+        if joined < before + 2 {
+            XCTFail("SUPERSET: drop onto a card did not join (\(before) -> \(joined) in a superset)")
             dump("superset join")
             return
         }
-        if let undo = find(["Undo superset made"], wait: 2) {
-            // Straight away: the Undo bar does not wait for the coordinate lookup tapMarked does.
+        if let undoJoin {
             mark("superset undo join")
-            if undo.exists { undo.tap() }
+            undoJoin.tap()
             opened += 1
             pause(settle)
             if members.count != before { XCTFail("SUPERSET: Undo did not split the join (\(members.count) vs \(before))") }
@@ -716,15 +718,15 @@ final class LaunchTour: XCTestCase {
         let beforeOut = members.count
         drag("superset_out", from: member.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)),
              to: above.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0)).withOffset(CGVector(dx: 0, dy: -5)))
+        let undoSplit = find(["Undo superset split"], wait: 2)
         shot("superset split")
         if members.count > beforeOut - 1 {
             XCTFail("SUPERSET: dragging a card out did not split it (\(beforeOut) -> \(members.count))")
             dump("superset out")
         }
-        if let undo = find(["Undo superset split"], wait: 2) {
-            // Straight away: the Undo bar does not wait for the coordinate lookup tapMarked does.
+        if let undo = undoSplit {
             mark("superset undo split")
-            if undo.exists { undo.tap() }
+            undo.tap()
             opened += 1
             pause(settle)
             if members.count != beforeOut { XCTFail("SUPERSET: Undo did not put the split back (\(members.count) vs \(beforeOut))") }
