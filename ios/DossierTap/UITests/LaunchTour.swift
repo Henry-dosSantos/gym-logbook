@@ -242,6 +242,34 @@ final class LaunchTour: XCTestCase {
         recover("cardio card")
     }
 
+    /// Hold the exercise name: the trash pops in; it asks first, deletes, and Undo brings the exercise back.
+    private func holdToDelete() {
+        let trash = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Delete ' AND label ENDSWITH ' from today'")).firstMatch
+        // The big name at the top (a header the app also marks as a button), the highest "Bench" on screen.
+        guard let name = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Bench'"))
+                .allElementsBoundByIndex.filter({ $0.isHittable && $0.frame.height > 20 })
+                .min(by: { $0.frame.minY < $1.frame.minY }) else {
+            log("skipped hold to delete: no Bench name")
+            return
+        }
+        name.press(forDuration: 0.8)
+        pause(0.6)
+        shot("trash after hold")
+        guard trash.waitForExistence(timeout: 2) else {
+            XCTFail("HOLD: no trash after holding the exercise name")
+            dump("hold to delete")
+            return
+        }
+        tapMarked("delete exercise card", trash)
+        guard let yes = find(["Yes, delete"], wait: 2) else { closeCard("delete exercise card"); return }
+        yes.tap()
+        pause(1)
+        shot("deleted with undo")
+        if let undo = find(["Undo delete"], wait: 2) { undo.tap(); pause(1) } else { XCTFail("UNDO: no Undo after deleting") }
+        shot("undo brought it back")
+        alive("hold to delete")
+    }
+
     private func workout() {
         if open("train anyway card", ["Train anyway"], required: false) {
             // Its Start button starts today's planned workout.
@@ -292,34 +320,6 @@ final class LaunchTour: XCTestCase {
             closeCard("summary")
         }
         recover("finish")
-    }
-
-    /// Hold the exercise name: the trash pops in; it asks first, deletes, and Undo brings the exercise back.
-    private func holdToDelete() {
-        let trash = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Delete ' AND label ENDSWITH ' from today'")).firstMatch
-        // The big name at the top (a header the app also marks as a button), the highest "Bench" on screen.
-        guard let name = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Bench'"))
-                .allElementsBoundByIndex.filter({ $0.isHittable && $0.frame.height > 20 })
-                .min(by: { $0.frame.minY < $1.frame.minY }) else {
-            log("skipped hold to delete: no Bench name")
-            return
-        }
-        name.press(forDuration: 0.8)
-        pause(0.6)
-        shot("trash after hold")
-        guard trash.waitForExistence(timeout: 2) else {
-            XCTFail("HOLD: no trash after holding the exercise name")
-            dump("hold to delete")
-            return
-        }
-        tapMarked("delete exercise card", trash)
-        guard let yes = find(["Yes, delete"], wait: 2) else { closeCard("delete exercise card"); return }
-        yes.tap()
-        pause(1)
-        shot("deleted with undo")
-        if let undo = find(["Undo delete"], wait: 2) { undo.tap(); pause(1) } else { XCTFail("UNDO: no Undo after deleting") }
-        shot("undo brought it back")
-        alive("hold to delete")
     }
 
     private func history() {
