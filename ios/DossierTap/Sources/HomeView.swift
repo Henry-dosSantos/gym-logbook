@@ -58,7 +58,8 @@ struct HomeView: View {
     private var content: some View {
         GeometryReader { geo in
             let height = geo.size.height
-            let tight = height < 640
+            // Under 660: an iPhone SE, and an iPhone Duo closed (644 pt with its tabs in the strip).
+            let tight = height < 660
             let pad = dashboard(width: geo.size.width)
             if model.workoutFinished && (pad || (screen.columns && !regular)) {
                 let _ = remembered.plan = nil

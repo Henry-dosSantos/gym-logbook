@@ -10,6 +10,29 @@ private let midInk = Color.white.opacity(0.72)
 /// Where a full-screen logging screen starts: just under the clock row (about 38 pt on a 46 mm watch).
 private let watchTopInset = (WKInterfaceDevice.current().screenBounds.height * 0.155).rounded()
 
+/// The display's corner radius in points. watchOS has no call for it: these are measured from each simulator's
+/// display mask (tools/WatchQA), by screen width. An unknown size gets about the same share of its width.
+private let watchCorner: CGFloat = {
+    let width = WKInterfaceDevice.current().screenBounds.width
+    let measured: [Int: CGFloat] = [162: 28, 176: 36, 184: 34, 187: 49, 198: 41, 205: 54, 208: 54]
+    return measured[Int(width.rounded())] ?? (width * 0.26).rounded()
+}()
+
+/// How far in from the side of the display a capsule `height` tall has to start, sitting `bottom` above the bottom
+/// edge, for its round ends to stay inside the display's rounded corner. Full width, the bottom button's corners
+/// were cut off by the glass on the 41, 42, 45, 46 and 49 mm watches.
+private func cornerClearance(height: CGFloat, bottom: CGFloat) -> CGFloat {
+    let end = height / 2
+    // The end's centre has to stay within `reach` of the corner's centre; it sits `down` below that centre.
+    let reach = watchCorner - end
+    let down = watchCorner - bottom - end
+    guard reach > 0, down > 0 else { return 0 }
+    return reach - (max(0, reach * reach - down * down)).squareRoot() + 1
+}
+
+/// Space between the screen's content and the bottom of the display on the logging screens.
+private let watchBottomGap: CGFloat = 4
+
 /// Every watch button dips a little while pressed, like the phone's .press style.
 private struct WatchPress: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
@@ -173,13 +196,13 @@ private struct BothScreen: View {
                            what: "weight", down: .weightDown, up: .weightUp)
                 stepperRow(value: state.failure ? "F" : "\(state.reps)", unit: state.reps == 1 ? "rep" : "reps",
                            size: row, what: "reps", down: .repsDown, up: .repsUp)
-                LogButton(state: state, height: logHeight, send: send)
+                LogButton(state: state, height: logHeight, width: geo.size.width, send: send)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .padding(.horizontal, 2)
         .padding(.top, watchTopInset)
-        .padding(.bottom, 4)
+        .padding(.bottom, watchBottomGap)
         .focusable()
         .digitalCrownRotation($crown, from: -1000, through: 1000, by: 1, sensitivity: .low,
                               isContinuous: true, isHapticFeedbackEnabled: true)
@@ -265,13 +288,13 @@ private struct OneScreen: View {
                     WideButton(symbol: "plus", height: buttons) { send(editingReps ? .repsUp : .weightUp) }
                         .accessibilityLabel(editingReps ? "More reps" : "More weight")
                 }
-                LogButton(state: state, height: logHeight, send: send)
+                LogButton(state: state, height: logHeight, width: geo.size.width, send: send)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .padding(.horizontal, 2)
         .padding(.top, watchTopInset)
-        .padding(.bottom, 4)
+        .padding(.bottom, watchBottomGap)
         .focusable()
         .digitalCrownRotation($crown, from: -1000, through: 1000, by: 1, sensitivity: .low,
                               isContinuous: true, isHapticFeedbackEnabled: true)
@@ -384,7 +407,15 @@ private struct SetTitle: View {
 private struct LogButton: View {
     let state: WatchState
     let height: CGFloat
+    /// The width it is given, for how far that already is from the display's sides.
+    let width: CGFloat
     let send: (WatchCommand) -> Void
+
+    /// What is still missing at each side for the round ends to clear the display's corners.
+    private var inset: CGFloat {
+        let edge = (WKInterfaceDevice.current().screenBounds.width - width) / 2
+        return max(0, (cornerClearance(height: height, bottom: watchBottomGap) - edge).rounded(.up))
+    }
 
     var body: some View {
         Button {
@@ -404,6 +435,7 @@ private struct LogButton: View {
         }
         .buttonStyle(WatchPress())
         .disabled(state.needsWeight)
+        .padding(.horizontal, inset)
     }
 }
 

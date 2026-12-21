@@ -59,7 +59,7 @@ struct BarLoader: View {
                 UnitSwitch(unit: Binding(get: { plateUnit }, set: { unit = $0 }))
             }
             ScrollView(.horizontal, showsIndicators: false) {
-                BarDrawing(plates: shown, colored: model.prefs.weekColors, height: fit == .short ? 0.55 : 1)
+                BarDrawing(plates: shown, colored: model.prefs.weekColors, height: fit == .short ? 0.48 : 1)
                     .padding(.vertical, 2)
             }
             .scrollBounceBehavior(.basedOnSize)
