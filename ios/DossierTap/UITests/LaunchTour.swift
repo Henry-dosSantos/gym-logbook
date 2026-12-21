@@ -42,7 +42,7 @@ final class LaunchTour: XCTestCase {
         repeat {
             for label in labels {
                 let b = button(label)
-                if b.exists && !clear(b) && b.frame.height > 0 { scrollIntoView(b) }
+                if b.exists && offscreen(b) { return b }  // tapMarked lets XCTest scroll it into view
                 if b.exists && b.isHittable && clear(b) { return b }
                 let t = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH[c] %@", label)).firstMatch
                 if t.exists && t.isHittable && clear(t) { return t }
@@ -61,20 +61,11 @@ final class LaunchTour: XCTestCase {
         return mid > 40 && mid < bottom && f.minY < h
     }
 
-    /// Drags the page (from a spot clear of the bars) until `e` sits in the clear part of the screen.
-    private func scrollIntoView(_ e: XCUIElement) {
-        let bar = app.buttons["tab.today"]
-        let bottom = bar.exists ? bar.frame.minY - 8 : app.frame.height * 0.86
-        for _ in 0..<10 where e.exists && !clear(e) {
-            let f = e.frame
-            let up = f.midY >= bottom  // below the clear area: move the content up
-            let distance = min(320, abs(up ? f.midY - (bottom - 80) : 160 - f.midY))
-            let fromY = up ? bottom - 30 : 140
-            let from = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 30, dy: fromY))
-            let to = from.withOffset(CGVector(dx: 0, dy: up ? -distance : distance))
-            from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.15)
-            pause(0.4)
-        }
+    /// Wholly above or below the screen, inside a scrolling page: XCTest's own tap scrolls it into view first (an
+    /// accessibility scroll, no drag, so a chart under the finger is never scrubbed).
+    private func offscreen(_ e: XCUIElement) -> Bool {
+        let f = e.frame
+        return f.height > 0 && (f.maxY <= 0 || f.minY >= app.frame.height)
     }
 
     /// Saves a screenshot; the CI script prints it into the job log.
@@ -116,10 +107,15 @@ final class LaunchTour: XCTestCase {
     private func tapMarked(_ name: String, _ e: XCUIElement) {
         // Resolved first, so the mark goes out as close to the touch as XCTest allows (it still waits for the app to
         // be idle before touching); the motion check reads the recording from a little before the mark.
-        let point = e.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        _ = point.screenPoint
-        log(String(format: "MARK %@ %.3f", name.replacingOccurrences(of: " ", with: "_"), Date().timeIntervalSince1970))
-        point.tap()
+        if offscreen(e) {
+            log(String(format: "MARK %@ %.3f", name.replacingOccurrences(of: " ", with: "_"), Date().timeIntervalSince1970))
+            e.tap()
+        } else {
+            let point = e.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            _ = point.screenPoint
+            log(String(format: "MARK %@ %.3f", name.replacingOccurrences(of: " ", with: "_"), Date().timeIntervalSince1970))
+            point.tap()
+        }
         opened += 1
         pause(settle)
         alive("open \(name)")

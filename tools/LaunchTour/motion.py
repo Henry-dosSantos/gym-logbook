@@ -18,7 +18,7 @@ a slide of that many points. The open has landed at its first stillness of 120 m
 Changes that are not slides (a number rolling, a fade, a cursor) are listed but never fail.
 Needs numpy and av (PyAV).
 """
-import re, sys, os
+import base64, re, sys, os, struct, zlib
 import numpy as np
 import av
 
@@ -65,6 +65,16 @@ for frame in container.decode(stream):
         if w[1] - 0.2 <= t <= w[2]:
             w[4].append((t, frame.to_ndarray(format="gray", width=W, height=H)))
 container.close()
+
+
+def png(gray):
+    """A greyscale PNG of a uint8 array."""
+    h, w = gray.shape
+    raw = b"".join(b"\x00" + gray[r].tobytes() for r in range(h))
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xffffffff)
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 0, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(raw, 6)) + chunk(b"IEND", b""))
 
 
 def profiles(img):
@@ -179,6 +189,15 @@ for name, start, end, mark, frames in windows:
     if bad:
         failures.append(f"{name}: " + "; ".join(bad))
         line = "FAIL " + line + " | " + "; ".join(bad)
+        # A strip of what moved, printed into the log as a PNG (the job log is what can be read from outside).
+        film = [img for t, img in frames if opening[0][0] - 0.05 <= t <= landed + 0.8]
+        if film:
+            step = max(1, len(film) // 10)
+            pick = film[::step][:10]
+            strip = np.concatenate([p[::3, ::3] for p in pick], axis=1)
+            print(f"QA STRIP {name} BEGIN")
+            print(base64.b64encode(png(strip)).decode())
+            print(f"QA STRIP {name} END")
         if strips_dir:
             os.makedirs(strips_dir, exist_ok=True)
             pick = [img for t, img in frames if landed - 0.1 <= t <= landed + 0.5][:10]
