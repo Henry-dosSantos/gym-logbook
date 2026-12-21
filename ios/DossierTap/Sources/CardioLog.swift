@@ -84,9 +84,11 @@ struct CardioForm: View {
         let picked = classes.first { $0.name == saved }
             ?? classes.first { $0.name.hasPrefix("S 50") } ?? classes.first
         _classType = State(initialValue: picked?.name ?? "")
-        if let picked, spec.activity.isClass { _minutes = State(initialValue: picked.minutes) }
-        if let startMinutes { _minutes = State(initialValue: startMinutes) }
-        _startClock = State(initialValue: CardioForm.startGuess(minutes: _minutes.wrappedValue))
+        var length: Double = 20
+        if let picked, spec.activity.isClass { length = picked.minutes }
+        if let startMinutes { length = startMinutes }
+        _minutes = State(initialValue: length)
+        _startClock = State(initialValue: CardioForm.startGuess(minutes: length))
         let savedLevel = UserDefaults.standard.string(forKey: levelKey) ?? ""
         _level = State(initialValue: pilatesLevels.contains(savedLevel) ? savedLevel : pilatesLevels[0])
     }
