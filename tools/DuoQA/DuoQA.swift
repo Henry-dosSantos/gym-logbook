@@ -24,11 +24,13 @@ final class DuoQA: XCTestCase {
         var t = app.buttons["tab.\(id)"]
         if !t.waitForExistence(timeout: 5) {
             // A tab added later (Workout) can come without its identifier: fall back to the tab bar's label.
-            t = app.tabBars.buttons[id.capitalized]
-            guard t.exists else {
-                print("QA no tab \(id); tab bar: \(app.tabBars.buttons.allElementsBoundByIndex.map { "\($0.identifier)|\($0.label)" })")
+            // (A vertical bar is not a TabBar element, so look among all buttons, skipping page buttons by width.)
+            guard let found = app.buttons.matching(NSPredicate(format: "label == %@", id.capitalized))
+                .allElementsBoundByIndex.first(where: { $0.frame.width < 100 }) else {
+                print("QA no tab \(id)")
                 return
             }
+            t = found
             print("QA tab \(id) found by label, identifier \"\(t.identifier)\"")
         }
         let selected = NSPredicate(format: "isSelected == true")
@@ -45,8 +47,12 @@ final class DuoQA: XCTestCase {
     @discardableResult
     private func tapFirst(_ labels: [String], wait: Double = 2) -> Bool {
         for label in labels {
-            let b = app.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] %@ OR identifier == %@", label, label)).firstMatch
-            if b.waitForExistence(timeout: wait) && b.isHittable { b.tap(); sleep(2); return true }
+            let all = app.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] %@ OR identifier == %@", label, label))
+            _ = all.firstMatch.waitForExistence(timeout: wait)
+            // Skip the whole-window dimming layer behind a sheet (it is also a "Close" button; its centre is the sheet).
+            if let b = all.allElementsBoundByIndex.first(where: { $0.isHittable && $0.frame != app.frame }) {
+                b.tap(); sleep(2); return true
+            }
         }
         print("QA none of \(labels)")
         return false
@@ -88,7 +94,7 @@ final class DuoQA: XCTestCase {
         print("QA windows \(app.windows.allElementsBoundByIndex.map { "\($0.frame)" })")
         shot("today"); scrolled("today")
         tab("history"); shot("history"); scrolled("history")
-        if tapFirst(["Edit plan", "Plan day", "Plan"]) { shot("plan-editor"); tapFirst(["Close", "Done", "Cancel"]) }
+        if tapFirst(["Edit plan", "Plan day", "Plan"]) { shot("plan-editor"); tapFirst(["Cancel", "Done", "Close"]) }
         tab("progress"); shot("progress"); scrolled("progress")
         if tapFirst(["Bench", "Squats", "RDLs"]) {
             sleep(1); shot("chart"); scrolled("chart")
