@@ -1,0 +1,19 @@
+# Temporary: screenshots of the new cards (PR 77). Remove before merge.
+name: CardQA
+on:
+  push:
+    branches: [claude/project-thread-u1psp1]
+permissions:
+  contents: read
+concurrency:
+  group: cardqa
+  cancel-in-progress: true
+jobs:
+  cards:
+    runs-on: xcode-27
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen
+      - name: Cards
+        run: bash tools/CardQA/run-ci.sh
