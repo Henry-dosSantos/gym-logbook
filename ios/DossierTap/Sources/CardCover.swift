@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// The app's own card over a dimmed screen: a full-screen cover with a clear background and a card at the
 /// bottom, the same idea as the plan card. Not a system sheet.
@@ -114,6 +115,9 @@ struct CardStage<Card: View>: View {
         .onChange(of: closing, initial: true) { _, now in
             guard now != leaving else { return }
             if now {
+                // Put the keypad away as the slide starts, so it slides down with the card. Left up, it stayed until
+                // the cover came down and then vanished in one frame.
+                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
                 withAnimation(reduceMotion ? .easeOut(duration: 0.15) : CardMotion.close) {
                     leaving = true
                 } completion: {

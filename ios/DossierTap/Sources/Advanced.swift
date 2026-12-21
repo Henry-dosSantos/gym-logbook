@@ -271,6 +271,8 @@ struct OneRMCalculator: View {
         }
         .sensoryFeedback(.selection, trigger: picked)
         .onAppear { field = startWeight == nil ? .weight : .reps }
+        // Opens the keypad as it appears: rises on it, like the weight and reps cards.
+        .ridesKeyboard()
     }
 
     /// Everything under the two boxes. The card keeps the height of the 1RM, the guide and the table's title (a
