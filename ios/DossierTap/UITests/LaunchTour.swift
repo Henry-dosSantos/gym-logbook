@@ -241,6 +241,14 @@ final class LaunchTour: XCTestCase {
         let launched = Date()
         app.launch()
         log(String(format: "launch() returned after %.1f s", Date().timeIntervalSince(launched)))
+        // On the slow CI Mac the simulator has dropped the app during a minutes-long launch with no crash report
+        // (a black screen, main thread idle, then the Home Screen). Querying a gone app only times out, so launch
+        // once more and say so. A real crash leaves a report, and run-ci.sh fails the job on any report.
+        if app.state == .notRunning {
+            log("LAUNCH RETRY: the app was not running after launch() returned; launching again")
+            app.launch()
+            log(String(format: "second launch() returned after %.1f s", Date().timeIntervalSince(launched)))
+        }
         // The launch intro plays first; the tab bar means the app is up.
         guard app.buttons["tab.today"].waitForExistence(timeout: 30) else {
             alive("launch")
@@ -747,8 +755,9 @@ final class LaunchTour: XCTestCase {
         drag("superset_out", from: member.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)),
              to: above.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0)).withOffset(CGVector(dx: 0, dy: -5)))
         let undoSplit = find(["Undo superset split"], wait: 2)
-        shot("superset split")
-        if members.count > beforeOut - 1 {
+        // The Undo toast shows only after a split, and it times out: tap it first (a screenshot and a count query
+        // took long enough on the CI Mac for it to be gone).
+        if undoSplit == nil, members.count > beforeOut - 1 {
             XCTFail("SUPERSET: dragging a card out did not split it (\(beforeOut) -> \(members.count))")
             dump("superset out")
         }

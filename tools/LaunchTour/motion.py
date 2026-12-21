@@ -445,6 +445,13 @@ for name, start, end, mark, frames, _ in windows:
     opening = bursts[pick]
     landed = opening[-1][0]
     later = [st for b in bursts[pick + 1:] for st in b]
+    # A page swap's first frame (two different pages) can match as a long slide the wrong way; when every later
+    # slide of the open goes the other way, it was that.
+    slid = [st for st in opening if st[2]]
+    if len(slid) >= 4 and not name.startswith("close"):
+        k = 0 if abs(slid[0][2][0]) >= abs(slid[0][2][1]) else 1
+        if slid[0][2][k] and all(st[2][k] * slid[0][2][k] <= 0 for st in slid[1:]):
+            opening = [st for st in opening if st is not slid[0]]
     sx = sum(st[2][0] for st in opening if st[2])
     sy = sum(st[2][1] for st in opening if st[2])
     axis = 1 if abs(sy) >= abs(sx) else 0
@@ -485,7 +492,9 @@ for name, start, end, mark, frames, _ in windows:
             else:
                 inconclusive.append(f"{name}: changed in {len(big)} frame(s) but the recorder had dropped frames "
                                     f"({int((big[0][0] - (before[-1] if before else start)) * 1000)} ms gap)")
-    if back >= BACK_PT and not name.startswith("drag"):
+    # A card's open spring (CardMotion.open, bounce 0.08) overshoots by about 1% of its travel: 3-4 pt on a tall
+    # card is the design. A jolt is more than that.
+    if back >= max(BACK_PT, 0.02 * abs(main)) and not name.startswith("drag"):
         bad.append(f"jolted {back} pt backward while opening")
     if late:
         moves = ", ".join(f"{('%+d pt down' % d[1]) if d[1] else ('%+d pt right' % d[0])} at +{int(dt * 1000)} ms"
