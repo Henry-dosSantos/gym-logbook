@@ -81,6 +81,8 @@ struct CardStage<Card: View>: View {
                         // Close and Done buttons inside the card slide it away too (see `CloseCard`).
                         .environment(\.cardClose, CardCloseAction(run: onDismiss))
                         .environment(\.cardCloseGuard, closeGuard)
+                        .environment(\.cardShort,
+                                     geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom < 720)
                 }
                 // Floating on an iPad, the card needs the hairline the short cards have and a shadow, or its edge is
                 // lost against the page behind.
@@ -224,6 +226,13 @@ extension View {
     func cardCloseGuard(_ check: @escaping () -> Bool) -> some View {
         modifier(CardCloseGuardSetter(check: check))
     }
+}
+
+extension EnvironmentValues {
+    /// The screen a card is on is short (an iPhone Duo closed is 678 pt, less than any other iPhone the app runs
+    /// on once the keypad is up): a card that stands on the keypad takes its smaller form. The whole screen's
+    /// height, so it doesn't change as the keypad comes and goes.
+    @Entry var cardShort = false
 }
 
 /// Closes the card a view sits in by sliding it away, the same as the grabber does.

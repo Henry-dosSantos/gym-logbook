@@ -111,7 +111,10 @@ final class DuoQA: XCTestCase {
             if tapFirst(["Choose exercise"]) { shot("picker"); tapFirst(["Bench"]); sleep(1) }
             shot("workout"); scrolled("workout")
             if tapFirst(["Log set"]) { shot("workout-rest") ; scrolled("workout-rest") }
-            if tapFirst(["workout.weight", "Weight"]) { shot("weight-keypad"); tapFirst(["Done", "Close"]) }
+            // The two cards that stand on the keypad with the bar loader in them: the Weight card (the Weight tile)
+            // and the set card (a logged set's row, "Set 1, 265 lb for 3 reps").
+            if tapFirst(["Weight"]) { shot("weight-card"); tapFirst(["Cancel", "Done", "Close"]) }
+            if tapFirst(["Set 1,"]) { shot("set-card"); tapFirst(["Cancel", "Close"]) }
             if tapFirst(["Plate calculator", "Bar loader", "Plates"]) { shot("bar-loader"); tapFirst(["Close", "Done"]) }
             if tapFirst(["Add exercise"]) { shot("picker-add"); tapFirst(["Close", "Cancel", "Back"]) }
             tab("today"); shot("today-during"); scrolled("today-during")
