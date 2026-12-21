@@ -72,6 +72,12 @@ struct WorkoutView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Namespace for the primary workout controls.
     @Namespace private var glass
+    /// The calculator and chart buttons, which glide between the exercise name and the top bar.
+    @Namespace private var toolSpace
+    /// The exercise name was held: a red trash stands where the calculator and chart sit.
+    @State private var trashShown = false
+    /// The exercise just deleted, for Undo.
+    @State private var deletedExercise: DeletedExercise?
     /// One Up next row, 44 pt at the default text size.
     @ScaledMetric(relativeTo: .body) private var upNextRow: CGFloat = 44
     @Environment(\.horizontalSizeClass) private var hSize
@@ -100,6 +106,8 @@ struct WorkoutView: View {
             }
         }
         .overlay(alignment: .top) { placeDrop }
+        .overlay(alignment: .bottom) { deleteUndo }
+        .animation(reduceMotion ? nil : Theme.spring, value: deletedExercise?.id)
         // iPhone: the app's own top bar, so its items can morph and glide as the screen scrolls (see `morphBar`).
         // No band behind it: the glass items float over the content, and once content scrolls under them,
         // `TopGlass` blurs it in a gradient under the status bar and the bar (Henry, build 23).
@@ -217,6 +225,7 @@ struct WorkoutView: View {
         }
         .animation(reduceMotion ? nil : Theme.spring, value: model.current == nil)
         .scrollPosition($scrollPosition)
+        .onScrollPhaseChange { _, phase in if phase != .idle { hideTrash() } }
         // No system fade at the top edge: `TopGlass` does it, behind the bar's glass items.
         .scrollEdgeEffectHidden(true, for: .top)
         // Content under the top bar: the glass fades in behind it (a bool, so scrolling doesn't redraw this screen).
@@ -542,7 +551,9 @@ struct WorkoutView: View {
             NoteSheet().environmentObject(model)
         case .deleteExercise(let ref):
             DeleteExerciseSheet(name: ref.name, sets: ref.sets) {
-                withAnimation(Theme.spring) { model.deleteExercise(ref.name) }
+                withAnimation(Theme.spring) {
+                    if let deleted = model.deleteExerciseForUndo(ref.name) { deletedExercise = deleted }
+                }
             }
         case .writeNote(let target):
             TextNoteSheet(title: target.title, initial: target.initial) { text in
@@ -603,6 +614,17 @@ struct WorkoutView: View {
                 if !barCompact { Spacer(minLength: 8) }
                 barTitle
                 if !barCompact { Spacer(minLength: 8) }
+                if barHoldsTools, let name = model.current {
+                    // Popped out of the header: the calculator and chart, together in one glass.
+                    HStack(spacing: 0) {
+                        calculatorButton(inBar: true)
+                        chartButton(name, inBar: true)
+                    }
+                    .padding(.horizontal, 2)
+                    .glassEffect(.regular.interactive(), in: Capsule())
+                    .glassEffectTransition(.materialize)
+                    .transition(Theme.transition(.scale(scale: 0.5).combined(with: .opacity)))
+                }
                 Button { cover = .note } label: {
                     Image(systemName: model.note == nil ? "square.and.pencil" : "pencil.line")
                         .font(.body.weight(.semibold))
@@ -691,18 +713,23 @@ struct WorkoutView: View {
     private var barTitle: some View {
         HStack(spacing: 6) {
             Button { cover = .options } label: {
+                // Narrower while the calculator and chart ride in the bar: a long name wraps, never "...".
                 Text(titleText)
-                    .font(.headline)
+                    .font(barHoldsTools ? .subheadline.weight(.semibold) : .headline)
                     .foregroundStyle(Theme.text)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                    .lineLimit(barHoldsTools ? 2 : 1)
+                    .minimumScaleFactor(barHoldsTools ? 0.75 : 0.8)
             }
             .buttonStyle(.press)
             .accessibilityLabel("Workout options")
             .accessibilityHint("Opens the list of changes for this workout")
-            placeMenu
+            // The place icon steps aside for the calculator and chart; back at the top it returns.
+            if !barHoldsTools {
+                placeMenu.transition(Theme.transition(.scale(scale: 0.5).combined(with: .opacity)))
+            }
         }
         .padding(.leading, barCompact ? 14 : 0)
+        .padding(.trailing, barHoldsTools ? 14 : 0)
         .frame(minHeight: 44)
         .glassEffect(barCompact ? .regular.interactive() : .identity, in: Capsule())
     }
@@ -813,7 +840,19 @@ struct WorkoutView: View {
                         .padding(.vertical, 4)
                         .padding(.trailing, Self.nameSwipeReach)
                         .contentShape(Rectangle())
-                        .onTapGesture { cover = .picker }
+                        .onTapGesture {
+                            guard !HoldGate.justHeld else { return }
+                            if trashShown { hideTrash() } else { cover = .picker }
+                        }
+                        // Hold still: the trash pops in beside the name (a moving finger still swipes or scrolls).
+                        .gesture(HoldToDrag(minimumDuration: 0.4, coordinateSpace: .local, began: { _ in
+                            HoldGate.began()
+                            guard cardioSpec(name) == nil else { return }
+                            withAnimation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.62)) {
+                                trashShown = true
+                            }
+                        }, changed: { _ in }, ended: { _ in HoldGate.ended() }))
+                        .scaleEffect(trashShown ? 0.97 : 1, anchor: .leading)
                         .simultaneousGesture(pageSwipe)
                         .reservesHorizontalDrag()
                         // Takes back the band's room in the layout: the name wraps where it did, and the buttons
@@ -827,6 +866,7 @@ struct WorkoutView: View {
                         // Where it is in today's workout ("2 of 5"), read with the swipe up/down hint.
                         .accessibilityValue(model.workoutSteps.count > 1 ? model.workoutIndex
                             .map { "\($0 + 1) of \(model.workoutSteps.count)" } ?? "" : "")
+                        .accessibilityAction(named: "Delete \(name) from today") { askDelete(name) }
                         .accessibilityAdjustableAction { direction in
                             switch direction {
                             case .increment: turnPage(forward: true)
@@ -848,44 +888,141 @@ struct WorkoutView: View {
                 }
 
                 if let name = model.current, cardioSpec(name) == nil {
-                    Button {
-                        cover = .calculator
-                    } label: {
-                        CalculatorGlyph()
-                            .foregroundStyle(Theme.text)
-                            .frame(width: 40, height: 40)
-                            .overlay { Circle().strokeBorder(Theme.text.opacity(0.35), lineWidth: 1) }
-                            .frame(width: Theme.tap, height: Theme.tap)
-                            .contentShape(Circle())
-                    }
-                    .buttonStyle(.press)
-                    .accessibilityLabel("1RM calculator")
-                    .accessibilityHint("Opens the calculator with the weight and reps on the tiles")
-                    Button {
-                        route.progressExercise = name
-                    } label: {
-                        Image(systemName: "chart.xyaxis.line")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(Theme.text)
-                            .frame(width: 40, height: 40)
-                            .overlay { Circle().strokeBorder(Theme.text.opacity(0.35), lineWidth: 1) }
-                            .frame(width: Theme.tap, height: Theme.tap)
-                            .contentShape(Circle())
-                    }
-                    .buttonStyle(.press)
-                    .accessibilityLabel("Progress for \(name)")
-                    Button {
-                        cover = .deleteExercise(ExerciseRef(name: name, sets: model.currentSets.count))
-                    } label: {
-                        Image(systemName: "trash")
-                    }
-                    .buttonStyle(GlassCircleStyle())
-                    .accessibilityLabel("Delete \(name) from today")
+                    headerTools(name)
                 }
             }
 
         }
         .animation(reduceMotion ? nil : Theme.spring, value: model.current)
+        .sensoryFeedback(.impact(weight: .medium), trigger: trashShown) { _, new in new }
+        // The trash goes away by itself: another exercise, a card opening, or a few seconds untouched.
+        .onChange(of: model.current) { _, _ in hideTrash() }
+        .onChange(of: cover?.id) { _, new in if new != nil { hideTrash() } }
+        .task(id: trashShown) {
+            guard trashShown else { return }
+            try? await Task.sleep(for: .seconds(5))
+            hideTrash()
+        }
+    }
+
+    /// Where the calculator and chart sit beside the name. Scrolled down on iPhone they ride in the top bar instead
+    /// (the same buttons glide up into it), and their room here stays, so the name never rewraps. After a hold, a red
+    /// trash stands in their place.
+    private func headerTools(_ name: String) -> some View {
+        ZStack(alignment: .trailing) {
+            HStack(spacing: 0) {
+                if !barHoldsTools {
+                    calculatorButton(inBar: false)
+                    chartButton(name, inBar: false)
+                }
+            }
+            .opacity(trashShown ? 0 : 1)
+            .scaleEffect(trashShown ? 0.6 : 1, anchor: .trailing)
+            .allowsHitTesting(!trashShown)
+            if trashShown {
+                Button { askDelete(name) } label: {
+                    Image(systemName: "trash.fill")
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 40, height: 40)
+                        .background(Color.red, in: Circle())
+                        .shadow(color: .black.opacity(0.3), radius: 6, y: 2)
+                        .frame(width: Theme.tap, height: Theme.tap)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.press)
+                .transition(Theme.transition(.scale(scale: 0.2).combined(with: .opacity)))
+                .accessibilityLabel("Delete \(name) from today")
+            }
+        }
+        .frame(width: Theme.tap * 2, height: Theme.tap, alignment: .trailing)
+    }
+
+    private func calculatorButton(inBar: Bool) -> some View {
+        Button { cover = .calculator } label: {
+            toolIcon(inBar: inBar) { CalculatorGlyph() }
+        }
+        .buttonStyle(.press)
+        .matchedGeometryEffect(id: "calculator", in: toolSpace)
+        .accessibilityLabel("1RM calculator")
+        .accessibilityHint("Opens the calculator with the weight and reps on the tiles")
+    }
+
+    private func chartButton(_ name: String, inBar: Bool) -> some View {
+        Button { route.progressExercise = name } label: {
+            toolIcon(inBar: inBar) {
+                Image(systemName: "chart.xyaxis.line").font(.system(size: 15, weight: .semibold))
+            }
+        }
+        .buttonStyle(.press)
+        .matchedGeometryEffect(id: "chart", in: toolSpace)
+        .accessibilityLabel("Progress for \(name)")
+    }
+
+    /// Beside the name each icon has a thin ring; in the bar the two share one glass, so they have none.
+    private func toolIcon(inBar: Bool, @ViewBuilder _ icon: () -> some View) -> some View {
+        icon()
+            .foregroundStyle(Theme.text)
+            .frame(width: 40, height: 40)
+            .overlay {
+                if !inBar { Circle().strokeBorder(Theme.text.opacity(0.35), lineWidth: 1) }
+            }
+            .frame(width: inBar ? 40 : Theme.tap, height: Theme.tap)
+            .contentShape(Circle())
+    }
+
+    /// iPhone, scrolled down, on a lifting exercise: the calculator and chart are in the top bar.
+    private var barHoldsTools: Bool {
+        usesMorphBar && barCompact && model.current.map { cardioSpec($0) == nil } == true
+    }
+
+    private func hideTrash() {
+        guard trashShown else { return }
+        withAnimation(reduceMotion ? nil : Theme.snappy) { trashShown = false }
+    }
+
+    /// "Delete Bench?" in the app's own card; yes deletes with Undo for a few seconds.
+    private func askDelete(_ name: String) {
+        hideTrash()
+        cover = .deleteExercise(ExerciseRef(name: name, sets: model.currentSets.count))
+    }
+
+    /// "Bench deleted" with Undo, along the bottom for a few seconds after a delete.
+    @ViewBuilder private var deleteUndo: some View {
+        if let deleted = deletedExercise {
+            HStack(spacing: 12) {
+                Label {
+                    Text("\(deleted.name) deleted")
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                } icon: {
+                    Image(systemName: "trash")
+                }
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Theme.text)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Button("Undo") {
+                    withAnimation(reduceMotion ? nil : Theme.spring) {
+                        model.undoDeleteExercise(deleted)
+                        deletedExercise = nil
+                    }
+                }
+                .buttonStyle(.glassCapsule)
+                .accessibilityLabel("Undo delete \(deleted.name)")
+            }
+            .padding(.leading, 18)
+            .padding(.trailing, 8)
+            .padding(.vertical, 8)
+            .frame(minHeight: 56)
+            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+            .padding(.horizontal, screen.margin)
+            .padding(.bottom, 8)
+            .transition(Theme.transition(.move(edge: .bottom).combined(with: .opacity)))
+            .task(id: deleted.id) {
+                try? await Task.sleep(for: .seconds(6))
+                if deletedExercise?.id == deleted.id { deletedExercise = nil }
+            }
+        }
     }
 
     /// How far right of the exercise name a sideways swipe still changes exercise instead of tabs.
@@ -1380,6 +1517,8 @@ struct WorkoutView: View {
                     scrollPosition.scrollTo(edge: .top)
                 }
             }
+            // Over the note and Add exercise below it, so a card dragged past the end stays on top of them.
+            .zIndex(1)
         }
     }
 

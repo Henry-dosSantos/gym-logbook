@@ -1785,6 +1785,8 @@ struct WorkoutList: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var frames: [String: CGRect] = [:]
     @State private var lifted: String?
+    /// The card just let go: it stays drawn over the others while it settles into its place.
+    @State private var settling: String?
     @State private var consumedPress = false
     @State private var destination = 0
     @State private var translation: CGFloat = 0
@@ -1887,14 +1889,28 @@ struct WorkoutList: View {
                                         changed: { moveReorder(key, keys, to: $0.y, scroll) },
                                         ended: { endReorder(key, steps, groups, cancelled: $0) }))
                     .offset(y: offset(key, keys))
-                    .zIndex(lifted == key ? 1 : 0)
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("workoutRows")) } action: {
                         frames[key] = $0
                     }
+                    // Lifted, the card rises a little with a shadow, so it reads as on top of the others (after the
+                    // frame is read, so the lift never changes where the others make room).
+                    .scaleEffect(lifted == key ? 1.03 : 1)
+                    .shadow(color: .black.opacity(lifted == key ? 0.35 : 0), radius: 14, y: 6)
                     .id(key)
+                    // Outermost, so nothing after it can drop the card back under its neighbors.
+                    .zIndex(lifted == key ? 2 : settling == key ? 1 : 0)
                 }
             }
             .coordinateSpace(name: "workoutRows")
+            // Lift and let go glide (let go in place, the card eases back instead of jumping).
+            .animation(reduceMotion ? nil : Theme.snappy, value: lifted)
+            // Let go, the card stays over the others while it slides into place (landing higher puts it earlier
+            // in the order, under the cards after it).
+            .onChange(of: lifted) { old, new in
+                guard let old, new == nil else { return }
+                settling = old
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { if settling == old { settling = nil } }
+            }
             .animation(reduceMotion ? nil : Theme.snappy, value: keys)
             .animation(reduceMotion ? nil : Theme.snappy, value: groups)
             .animation(reduceMotion ? nil : Theme.snappy, value: joinTarget)
