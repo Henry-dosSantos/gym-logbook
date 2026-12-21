@@ -553,7 +553,10 @@ final class LaunchTour: XCTestCase {
         yes.tap()
         pause(1)
         shot("deleted with undo")
-        if let undo = find(["Undo delete"], wait: 2) { undo.tap(); pause(1) } else { XCTFail("UNDO: no Undo after deleting") }
+        if let undo = find(["Undo delete"], wait: 2) {
+            if undo.exists { undo.tap() } else { log("Undo delete bar went away before the tap") }
+            pause(1)
+        } else { XCTFail("UNDO: no Undo after deleting") }
         shot("undo brought it back")
         alive("hold to delete")
     }

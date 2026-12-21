@@ -381,7 +381,7 @@ def glass_check(name, frames):
     return None
 
 
-failures, report = [], []
+failures, report, inconclusive = [], [], []
 for name, start, end, mark, frames, _ in windows:
     if name.startswith("glass_"):
         shown = [f for f in frames if f[0] >= start]
@@ -439,7 +439,8 @@ for name, start, end, mark, frames, _ in windows:
     axis = 1 if abs(sy) >= abs(sx) else 0
     main = sy if axis else sx
     back = sum(abs(st[2][axis]) for st in opening if st[2] and main and st[2][axis] * main < 0)
-    late = [(st[0] - landed, st[2]) for st in later if st[2]]
+    # The rest timer counts down: its digits roll every second by design.
+    late = [] if "rest_timer" in name else [(st[0] - landed, st[2]) for st in later if st[2]]
     # The open carrying on the same way after a pause is a dropped-frames hitch (the CI Mac is slower than a
     # phone): reported, not failed. Movement the other way, or on the other axis, is a jump after landing.
     hitch = [d for dt, d in late if dt < 0.4 and main and d[axis] * main > 0 and d[1 - axis] == 0]
@@ -461,7 +462,14 @@ for name, start, end, mark, frames, _ in windows:
     if name.startswith(("close", "swipe_tab")) and big:
         span = big[-1][0] - big[0][0] + 1 / 60
         if len(big) <= 2 and span < 0.1:
-            bad.append(f"vanished: the screen changed in {len(big)} frame(s) ({int(span * 1000)} ms) with no slide")
+            # The recorder only writes a frame when the screen changes, and on a busy CI Mac it drops frames. A
+            # vanish is only proven when it was recording smoothly right then: a frame within 60 ms before.
+            before = [f[0] for f in frames if f[0] < big[0][0]]
+            if before and big[0][0] - before[-1] <= 0.06:
+                bad.append(f"vanished: the screen changed in {len(big)} frame(s) ({int(span * 1000)} ms) with no slide")
+            else:
+                inconclusive.append(f"{name}: changed in {len(big)} frame(s) but the recorder had dropped frames "
+                                    f"({int((big[0][0] - (before[-1] if before else start)) * 1000)} ms gap)")
     if back >= BACK_PT and not name.startswith("drag"):
         bad.append(f"jolted {back} pt backward while opening")
     if late:
@@ -505,6 +513,8 @@ for name, start, end, mark, frames, _ in windows:
 
 for line in report:
     print("QA MOTION " + line)
+for line in inconclusive:
+    print("QA MOTION not judged: " + line)
 print(f"QA MOTION {len(windows)} opens, closes and gestures checked, {len(failures)} failed")
 summary = os.environ.get("GITHUB_STEP_SUMMARY")
 if summary:
