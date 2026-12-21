@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// The app's own card over a dimmed screen: a full-screen cover with a clear background and a card at the
 /// bottom, the same idea as the plan card. Not a system sheet.
@@ -114,6 +115,9 @@ struct CardStage<Card: View>: View {
         .onChange(of: closing, initial: true) { _, now in
             guard now != leaving else { return }
             if now {
+                // Put the keypad away as the slide starts, so it slides down with the card. Left up, it stayed until
+                // the cover came down and then vanished in one frame.
+                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
                 withAnimation(reduceMotion ? .easeOut(duration: 0.15) : CardMotion.close) {
                     leaving = true
                 } completion: {
@@ -252,7 +256,8 @@ private struct CardCoverModifier<Item, Card: View>: ViewModifier {
     let id: AnyHashable?
     let tall: (Item) -> Bool
     var backdropOpacity = 0.72
-    var swipeAnywhere = true
+    /// False for a card that scrolls: only its top edge drags it away.
+    var swipeAnywhere: (Item) -> Bool = { _ in true }
     var dragToClose = true
     /// Clears the owner's state.
     let clear: () -> Void
@@ -272,7 +277,7 @@ private struct CardCoverModifier<Item, Card: View>: ViewModifier {
             .fullScreenCover(isPresented: Binding(get: { presented }, set: { if !$0 { close() } })) {
                 if let value = item ?? shown {
                     CardStage(tall: tall(value), backdropOpacity: backdropOpacity, closing: closing,
-                              swipeAnywhere: swipeAnywhere, dragToClose: dragToClose, onDismiss: close,
+                              swipeAnywhere: swipeAnywhere(value), dragToClose: dragToClose, onDismiss: close,
                               onClosed: finishClosing) {
                         card(value)
                             .id(shownID)
@@ -333,10 +338,12 @@ private struct CardCoverModifier<Item, Card: View>: ViewModifier {
 extension View {
     /// Presents `card` in the app's own bottom card.
     func cardCover<Card: View>(isPresented: Binding<Bool>, tall: Bool = false, backdropOpacity: Double = 0.72,
+                               swipeAnywhere: Bool = true,
                                @ViewBuilder card: @escaping () -> Card) -> some View {
         modifier(CardCoverModifier<Bool, Card>(item: isPresented.wrappedValue ? true : nil,
                                                id: isPresented.wrappedValue ? AnyHashable(true) : nil,
                                                tall: { _ in tall }, backdropOpacity: backdropOpacity,
+                                               swipeAnywhere: { _ in swipeAnywhere },
                                                clear: { isPresented.wrappedValue = false }, card: { _ in card() }))
     }
 
@@ -346,15 +353,16 @@ extension View {
                                                    dragToClose: Bool = true,
                                                    @ViewBuilder card: @escaping (Item) -> Card) -> some View {
         modifier(CardCoverModifier<Item, Card>(item: item.wrappedValue, id: item.wrappedValue.map { AnyHashable($0.id) },
-                                               tall: { _ in tall }, swipeAnywhere: swipeAnywhere, dragToClose: dragToClose,
+                                               tall: { _ in tall }, swipeAnywhere: { _ in swipeAnywhere }, dragToClose: dragToClose,
                                                clear: { item.wrappedValue = nil }, card: card))
     }
 
     /// As above, for an owner whose cards differ in height.
     func cardCover<Item: Identifiable, Card: View>(item: Binding<Item?>, tall: @escaping (Item) -> Bool,
+                                                   swipeAnywhere: @escaping (Item) -> Bool = { _ in true },
                                                    @ViewBuilder card: @escaping (Item) -> Card) -> some View {
         modifier(CardCoverModifier<Item, Card>(item: item.wrappedValue, id: item.wrappedValue.map { AnyHashable($0.id) },
-                                               tall: tall, clear: { item.wrappedValue = nil }, card: card))
+                                               tall: tall, swipeAnywhere: swipeAnywhere, clear: { item.wrappedValue = nil }, card: card))
     }
 
     /// The opaque surface every short card sits on: the background colour, a hairline so its edge reads against

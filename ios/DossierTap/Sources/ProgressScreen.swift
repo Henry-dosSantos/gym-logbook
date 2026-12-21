@@ -345,7 +345,7 @@ struct ProgressScreen: View {
                 resetGroup = nil
             }, cancel: { resetGroup = nil })
         }
-        .cardCover(isPresented: $calculator) {
+        .cardCover(isPresented: $calculator, swipeAnywhere: false) {
             OneRMCalculator().environmentObject(model)
         }
         .cardCover(item: $combine, tall: true) { target in

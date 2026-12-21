@@ -479,7 +479,21 @@ final class LaunchTour: XCTestCase {
         if open("log set 2", ["Log set"], required: false), !tabBarReady { closeCard("weight before log") }
         if open("rest timer card", ["Rest timer"], required: false) { closeCard("rest timer card") }
         if open("workout options card", ["Workout options"]) { closeCard("workout options card") }
-        if open("1RM calculator card", ["1RM calculator"], required: false) { closeCard("1RM calculator card") }
+        if open("1RM calculator card", ["1RM calculator"], required: false) {
+            shot("1RM calculator")
+            // The rep table scrolls up from under the guide, inside the card.
+            let title = app.staticTexts["Weight for each rep count"]
+            if title.exists {
+                let from = title.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -260)))
+                pause(0.8)
+                alive("1RM rep table")
+                shot("1RM rep table")
+            } else {
+                log("no 1RM rep table title")
+            }
+            closeCard("1RM calculator card")
+        }
         if open("note card", ["Add note", "Edit note"], required: false) { closeCard("note card") }
         recover("workout")
         workoutGestures()
