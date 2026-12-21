@@ -1892,12 +1892,13 @@ struct WorkoutList: View {
                                         began: { beginReorder(key, keys, at: $0.y) },
                                         changed: { moveReorder(key, keys, to: $0.y, scroll) },
                                         ended: { endReorder(key, steps, groups, cancelled: $0) }))
-                    // Measured before the offset: where the card sits in the list, which the drag maths work from.
+                    .offset(y: offset(key, keys))
+                    .zIndex(lifted == key ? 1 : 0)
+                    // Read after the offset, as the reorder maths were tuned with (reading it before made a drop
+                    // land cards further down than the finger in the CI tour).
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("workoutRows")) } action: {
                         frames[key] = $0
                     }
-                    .offset(y: offset(key, keys))
-                    .zIndex(lifted == key ? 1 : 0)
                     .id(key)
                 }
             }
