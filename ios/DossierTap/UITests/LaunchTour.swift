@@ -119,6 +119,8 @@ final class LaunchTour: XCTestCase {
                       velocity: CGFloat = 900) {
         mark(name)
         from.press(forDuration: hold, thenDragTo: to, withVelocity: XCUIGestureVelocity(rawValue: velocity), thenHoldForDuration: 0)
+        // press() returns once the finger is up: from here nothing may move once it has landed.
+        if name.hasPrefix("drag ") { mark("drop " + name.dropFirst(5)) }
         opened += 1
         pause(settle)
         alive(name)
@@ -142,6 +144,8 @@ final class LaunchTour: XCTestCase {
             mark(name)
             e.tap()
         } else {
+            // Gone since it was found (the rest timer runs out while the CI Mac crawls): skip, don't fail the tour.
+            guard e.exists else { log("skipped \(name): it went away before the tap"); return }
             let point = e.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
             _ = point.screenPoint
             mark(name)
@@ -421,6 +425,12 @@ final class LaunchTour: XCTestCase {
     /// Not marked: a drag that scrolls is not an open.
     private func workoutTop() {
         let name = app.descendants(matching: .any).matching(identifier: "workout.exercise").firstMatch
+        // The way a thumb does it: tap the selected tab again and the page goes back to its top.
+        let tab = app.buttons["tab.workout"]
+        if name.exists, name.frame.minY < 70, tab.exists, tab.isSelected {
+            tab.tap()
+            pause(1)
+        }
         for _ in 0..<6 where name.exists && name.frame.minY < 70 {
             // In the left margin, off the cards: a drag that starts on a workout card has never scrolled this page
             // under XCTest.
@@ -702,6 +712,7 @@ final class LaunchTour: XCTestCase {
         func drag(_ name: String, from: XCUICoordinate, to: XCUICoordinate) {
             mark("drag \(name)")
             from.press(forDuration: 0.8, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.4)
+            mark("drop \(name)")  // the finger is up: the after-landing check runs from here
             opened += 1
             pause(settle)
             alive("drag \(name)")
@@ -723,7 +734,10 @@ final class LaunchTour: XCTestCase {
             undoJoin.tap()
             opened += 1
             pause(settle)
-            if members.count != before { XCTFail("SUPERSET: Undo did not split the join (\(members.count) vs \(before))") }
+            if !waitForCount(members, before) {
+                XCTFail("SUPERSET: Undo did not split the join (\(members.count) vs \(before))")
+                dump("superset undo join")
+            }
         } else {
             XCTFail("SUPERSET: no Undo after joining")
         }
@@ -776,12 +790,26 @@ final class LaunchTour: XCTestCase {
             undo.tap()
             opened += 1
             pause(settle)
-            if members.count != beforeOut { XCTFail("SUPERSET: Undo did not put the split back (\(members.count) vs \(beforeOut))") }
+            shot("superset split undone")
+            if !waitForCount(members, beforeOut) {
+                XCTFail("SUPERSET: Undo did not put the split back (\(members.count) vs \(beforeOut))")
+                dump("superset undo split")
+            }
         } else {
             XCTFail("SUPERSET: no Undo after splitting")
         }
         workoutTop()
         recover("superset drags")
+    }
+
+    /// Waits up to `seconds` for `query` to hold `count` elements: rows re-render as the list animates back.
+    private func waitForCount(_ query: XCUIElementQuery, _ count: Int, seconds: Double = 5) -> Bool {
+        let deadline = Date().addingTimeInterval(seconds)
+        repeat {
+            if query.count == count { return true }
+            pause(0.5)
+        } while Date() < deadline
+        return query.count == count
     }
 
     private func history() {

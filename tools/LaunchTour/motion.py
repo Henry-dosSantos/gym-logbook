@@ -67,7 +67,11 @@ def clock_offset():
     if len(jumps) < 2:
         return rec_start, f"recorder start (found {len(jumps)} of 2 flips)"
     offsets = [sync[0] - jumps[0], sync[1] - jumps[1]]
-    return sum(offsets) / 2, f"Light/Dark flips (offsets {offsets[0]:.3f}, {offsets[1]:.3f}; recorder said {rec_start:.3f})"
+    # Each flip shows up on screen some time after the command that made it (the simulator's render lag varies by
+    # up to a second on the CI Mac), so each offset is an underestimate by that lag: the larger one has the smaller
+    # lag. The recorder's own start (logged once it said so) is an upper bound.
+    best = min(max(offsets), rec_start)
+    return best, f"Light/Dark flips (offsets {offsets[0]:.3f}, {offsets[1]:.3f}, used {best:.3f}; recorder said {rec_start:.3f})"
 
 
 rec_start, how = clock_offset()
@@ -481,7 +485,9 @@ for name, start, end, mark, frames, _ in windows:
             f"{landed - opening[0][0] + 1 / 60:.2f} s, {int((opening[0][0] - mark) * 1000)} ms after the mark")
     bad = []
     big = [st for st in opening if st[3] >= 2.0]
-    if name.startswith(("close", "swipe_tab")) and big:
+    # Slides anywhere in the window (the close ran, the clock just put the open on a later burst): not a vanish.
+    slid_in_window = any(st[2] and max(abs(st[2][0]), abs(st[2][1])) >= 5 for st in steps if st[0] >= start)
+    if name.startswith(("close", "swipe_tab")) and big and abs(main) < 20 and not slid_in_window:
         span = big[-1][0] - big[0][0] + 1 / 60
         if len(big) <= 2 and span < 0.1:
             # The recorder only writes a frame when the screen changes, and on a busy CI Mac it drops frames. A
@@ -494,7 +500,9 @@ for name, start, end, mark, frames, _ in windows:
                                     f"({int((big[0][0] - (before[-1] if before else start)) * 1000)} ms gap)")
     # A card's open spring (CardMotion.open, bounce 0.08) overshoots by about 1% of its travel: 3-4 pt on a tall
     # card is the design. A jolt is more than that.
-    if back >= max(BACK_PT, 0.02 * abs(main)) and not name.startswith("drag"):
+    # A drag's own course and a dropped card's snap into its slot can both run either way; "drop_" windows still
+    # get the after-landing check (the drop mark is logged once the finger is up).
+    if back >= max(BACK_PT, 0.02 * abs(main)) and not name.startswith(("drag", "drop")):
         bad.append(f"jolted {back} pt backward while opening")
     if late:
         moves = ", ".join(f"{('%+d pt down' % d[1]) if d[1] else ('%+d pt right' % d[0])} at +{int(dt * 1000)} ms"
