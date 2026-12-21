@@ -47,6 +47,8 @@ struct WorkoutView: View {
     @State private var placeOpen = false
     /// Scrolled down past the logging area: the top bar's items morph small and glide to the left.
     @State private var barCompact = false
+    /// The page is regular but too narrow for two columns, and not creased (see `columns`).
+    @State private var slim = false
     /// Content is under the top bar: `TopGlass` shows behind it.
     @State private var barGlass = false
     @State private var newDay = ""
@@ -99,12 +101,15 @@ struct WorkoutView: View {
     @ViewBuilder
     private var content: some View {
         Group {
-            if screen.columns {
+            if columns {
                 twoColumns
             } else {
                 oneColumn
             }
         }
+        .onGeometryChange(for: Bool.self) { page in
+            page.size.width < 640 && Fold.of(page).key == Fold.none.key
+        } action: { slim = $0 }
         .overlay(alignment: .top) { placeDrop }
         .overlay(alignment: .bottom) { deleteUndo }
         .animation(reduceMotion ? nil : Theme.spring, value: deletedExercise?.id)
@@ -602,7 +607,13 @@ struct WorkoutView: View {
     }
 
     /// One column draws its own bar; two columns (landscape, iPad, a foldable's inner screen) keep the system toolbar.
-    private var usesMorphBar: Bool { !screen.columns }
+    private var usesMorphBar: Bool { !columns }
+
+    /// Two columns on a wide or short screen, but not on a regular one too narrow for them: a foldable's open screen
+    /// turned upright is 669 pt wide less the tabs, where the right column had 250 pt and the left one was mostly
+    /// empty. There the screen is the phone's single column. Half folded it keeps its two halves either side of
+    /// the crease, whatever the width.
+    private var columns: Bool { screen.short || (screen.wide && !slim) }
 
     /// The top bar: rest timer (or today's date), the workout name with its place, Note and Finish, each in its
     /// own glass. Scrolled down, in one motion the timer drops its time (the date shrinks to the day), the name
