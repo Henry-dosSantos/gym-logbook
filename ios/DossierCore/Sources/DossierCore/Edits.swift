@@ -134,7 +134,7 @@ public func deleteExercise(_ text: String, entry entryIndex: Int, _ name: String
         let to = line.from > 0 ? line.to : min(line.to + 1, out.jsLength)
         out = splice(out, from, to, "")
     }
-    return out
+    return dropEmptyHeaders(out, entry: entryIndex)
 }
 
 /// Renames an exercise everywhere in the log: every line whose name has the same key as `from` gets `to` in its
@@ -297,8 +297,7 @@ public func makeWarmup(_ text: String, entry entryIndex: Int, _ name: String, _ 
     if let first = countingLines(day).first(where: { exerciseKey($0.name!, settings.aliases) == key }) {
         return splice(removed, first.from, first.from, newLine + "\n")
     }
-    let end = day.lines.last(where: { $0.kind != .blank }) ?? day.dateLine
-    return splice(removed, end.to, end.to, "\n" + newLine)
+    return insertLine(removed, day, name, newLine, group: [], settings.aliases)
 }
 
 /// Turns warm-up `index` of `name` in workout `entry` into a working set. Warm-ups come before working sets, so it

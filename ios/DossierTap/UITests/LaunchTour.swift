@@ -522,6 +522,7 @@ final class LaunchTour: XCTestCase {
         }
         if open("log set 2", ["Log set"], required: false), !tabBarReady { closeCard("weight before log") }
         if open("rest timer card", ["Rest timer"], required: false) { closeCard("rest timer card") }
+        superset()
         if open("workout options card", ["Workout options"]) { closeCard("workout options card") }
         if open("1RM calculator card", ["1RM calculator"], required: false) {
             shot("1RM calculator")
@@ -548,6 +549,30 @@ final class LaunchTour: XCTestCase {
             closeCard("summary")
         }
         recover("finish")
+    }
+
+    /// Today's workout starts with last time's superset: open its first exercise from the Workout list, log a set (the
+    /// page turns to the other one with no rest), then log that one (the rest starts and the page turns back).
+    private func superset() {
+        let member = app.buttons.matching(NSPredicate(format: "value == 'In a superset'"))
+        guard member.count > 0 else { log("skipped superset: none in today's list"); return }
+        let card = member.element(boundBy: 0)
+        // Out from under the floating tab bar first.
+        for _ in 0..<4 where !offscreen(card) && !(card.isHittable && clear(card)) { app.swipeUp(velocity: .slow) }
+        shot("superset list")
+        // Picking it scrolls the page back up on its own: no swipe here, it would read as motion after landing.
+        tapMarked("superset exercise", card)
+        shot("superset first")
+        if find(["Superset with"], wait: 3) == nil {
+            XCTFail("MISSING: no Superset with line on a superset exercise")
+            dump("superset first")
+        }
+        for round in 1...2 {
+            guard open("superset log \(round)", ["Log set"], required: false) else { break }
+            if !tabBarReady { closeCard("weight before superset log") }
+            shot("superset after log \(round)")
+        }
+        recover("superset")
     }
 
     private func history() {

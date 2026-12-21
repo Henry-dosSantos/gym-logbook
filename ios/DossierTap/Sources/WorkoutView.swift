@@ -584,6 +584,8 @@ struct WorkoutView: View {
     /// The first logged set of the day asks for the rest notification, not the moment the workout opens.
     private func logSet() {
         let first = model.today.setCount == 0
+        // A superset turns the page to the next exercise of the round: slide the way it goes.
+        if let forward = model.pageAfterLog() { pageForward = forward }
         withAnimation(Theme.spring) { model.logDraft() }
         if first, model.prefs.restTimer { RestNotifications.requestPermission() }
     }
@@ -760,6 +762,22 @@ struct WorkoutView: View {
                     .contentTransition(.numericText())
                     .animation(reduceMotion ? nil : Theme.snappy, value: index)
                     .accessibilityHidden(true)
+            }
+            if let name = model.current {
+                let partners = model.superset(of: name).filter { model.key($0) != model.key(name) }
+                if !partners.isEmpty {
+                    // Which exercise Log set moves on to, so the round is never a surprise.
+                    Label {
+                        Text("Superset with \(partners.formatted(.list(type: .and)))")
+                            .fixedSize(horizontal: false, vertical: true)
+                    } icon: {
+                        Image(systemName: "link")
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Theme.text)
+                    .id("superset-" + name)
+                    .transition(reduceMotion ? .opacity : .push(from: pageForward ? .trailing : .leading))
+                }
             }
         }
     }
@@ -1105,21 +1123,26 @@ struct WorkoutView: View {
         let warmups = warmupRows
         let undoable = (deletedWarmup != nil && deletedWarmup?.name == model.current)
             || (filledRamp != nil && filledRamp?.name == model.current)
-        if !sets.isEmpty || !warmups.isEmpty || undoable, let name = model.current {
+        // A superset just moved here: Undo takes back the set logged on the exercise before.
+        let backUndo = model.arrivedFrom != nil
+        if !sets.isEmpty || !warmups.isEmpty || undoable || backUndo, let name = model.current {
             let exercise = model.currentExercise
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
                     Spacer(minLength: 0)
-                    if !sets.isEmpty {
+                    if !sets.isEmpty || backUndo {
                         // A note on the exercise itself (sets get theirs from tapping the set).
-                        Button {
-                            cover = .writeNote(.exercise(name, exercise?.note))
-                        } label: {
-                            Image(systemName: exercise?.note == nil ? "square.and.pencil" : "pencil.line")
+                        if !sets.isEmpty {
+                            Button {
+                                cover = .writeNote(.exercise(name, exercise?.note))
+                            } label: {
+                                Image(systemName: exercise?.note == nil ? "square.and.pencil" : "pencil.line")
+                            }
+                            .buttonStyle(GlassCircleStyle())
+                            .accessibilityLabel(exercise?.note == nil ? "Add a note to \(name)" : "Edit the note on \(name)")
                         }
-                        .buttonStyle(GlassCircleStyle())
-                        .accessibilityLabel(exercise?.note == nil ? "Add a note to \(name)" : "Edit the note on \(name)")
                         Button {
+                            if let forward = model.undoPageForward() { pageForward = forward }
                             withAnimation(reduceMotion ? nil : Theme.spring) { model.undo() }
                         } label: {
                             Label("Undo", systemImage: "arrow.uturn.backward")

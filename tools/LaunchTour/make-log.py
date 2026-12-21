@@ -54,7 +54,9 @@ while d <= end:
             w = int(base * (1 + 0.012 * weeks ** 0.8) / 5) * 5
             if k == 0 and kind == "bar" and random.random() < 0.6:
                 lines.append(f"{ex} (warm-up)-{int(w * 0.5 / 5) * 5}-8/{int(w * 0.75 / 5) * 5}-4/")
-            if k == 2 and random.random() < 0.08:
+            # The last two exercises as a superset, as a real log writes it: often, and always in the last month
+            # (today's workout starts with them paired).
+            if k == len(SPLITS[name]) - 2 and (random.random() < 0.25 or (end - d).days < 30):
                 lines.append("Superset:")
             parts = []
             for s in range(sets):
