@@ -13,12 +13,12 @@ private let watchTopInset = (WKInterfaceDevice.current().screenBounds.height * 0
 /// The display's corner radius in points. watchOS has no call for it: these are measured from each simulator's
 /// display mask (tools/WatchQA, watchOS 27.3), by screen width. The corners are squircles, so each value is the
 /// smallest circle that stays inside the corner on every row (a few points more than where the curve meets the
-/// edge). 205 (Ultra 1 and 2) is not in the 27.3 simulator and is not measured. An unknown size gets about the
-/// same share of its width.
+/// edge). 205 (Ultra 1 and 2) is not in the 27.3 simulator: its value is the 49 mm one scaled to its width, not
+/// measured. An unknown size gets about the same share of its width.
 private let watchCorner: CGFloat = {
     let width = WKInterfaceDevice.current().screenBounds.width
-    let measured: [Int: CGFloat] = [162: 33, 176: 44, 184: 41, 187: 52, 198: 47, 205: 54, 208: 60, 211: 74]
-    return measured[Int(width.rounded())] ?? (width * 0.26).rounded()
+    let measured: [Int: CGFloat] = [162: 33, 176: 44, 184: 41, 187: 52, 198: 47, 205: 72, 208: 60, 211: 74]
+    return measured[Int(width.rounded())] ?? (width * 0.3).rounded()
 }()
 
 /// How far in from the side of the display a capsule `height` tall has to start, sitting `bottom` above the bottom
@@ -33,8 +33,11 @@ private func cornerClearance(height: CGFloat, bottom: CGFloat) -> CGFloat {
     return reach - (max(0, reach * reach - down * down)).squareRoot() + 1
 }
 
-/// Space between the screen's content and the bottom of the display on the logging screens.
-private let watchBottomGap: CGFloat = 4
+/// Space between the screen's content and the bottom of the display on the logging screens: 4 pt on the 40 mm
+/// watch, up to 11 on the 49 mm. The rounder the display's corners, the further the bottom button has to come in
+/// from the sides to clear them; sitting a little higher there, it stays nearly as wide as the rows above it
+/// (at 4 pt everywhere it was 70% of the screen's width on the 49 mm watch).
+private let watchBottomGap: CGFloat = (4 + max(0, watchCorner - 30) * 0.15).rounded()
 
 /// Every watch button dips a little while pressed, like the phone's .press style.
 private struct WatchPress: ButtonStyle {
