@@ -1839,12 +1839,13 @@ struct WorkoutList: View {
                                         changed: { moveReorder(key, keys, to: $0.y, scroll) },
                                         ended: { endReorder(key, cancelled: $0) }))
                     .offset(y: offset(key, keys))
-                    // Lifted, the card rises a little with a shadow, so it reads as on top of the others.
-                    .scaleEffect(lifted == key ? 1.03 : 1)
-                    .shadow(color: .black.opacity(lifted == key ? 0.35 : 0), radius: 14, y: 6)
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("workoutRows")) } action: {
                         frames[key] = $0
                     }
+                    // Lifted, the card rises a little with a shadow, so it reads as on top of the others (after the
+                    // frame is read, so the lift never changes where the others make room).
+                    .scaleEffect(lifted == key ? 1.03 : 1)
+                    .shadow(color: .black.opacity(lifted == key ? 0.35 : 0), radius: 14, y: 6)
                     .id(key)
                     // Outermost, so nothing after it can drop the card back under its neighbors.
                     .zIndex(lifted == key ? 2 : settling == key ? 1 : 0)
