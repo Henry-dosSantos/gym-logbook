@@ -11,7 +11,8 @@ struct BarLoader: View {
     let weight: Double?
     let weightUnit: String
     /// How much height it may take. The cards it sits in stand on the keypad, and on a short screen (an iPhone Duo
-    /// closed) the full drawing pushed the rest of the card down behind the keypad.
+    /// closed, an iPhone SE) the full drawing made the card taller than the room above the keypad: it was squeezed
+    /// while it rose, its plates jumped as it landed, and the rest of the card ended up behind the keypad.
     var fit = Fit.full
 
     enum Fit {
