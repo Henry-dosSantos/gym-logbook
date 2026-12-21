@@ -128,7 +128,15 @@ private struct BarDrawing: View {
     let colored: Bool
 
     /// The tallest plate's height; the others are a share of it.
-    @ScaledMetric(relativeTo: .body) private var tallest: CGFloat = 116
+    @ScaledMetric(relativeTo: .body) private var fullHeight: CGFloat = 116
+    /// Shorter plates on a short screen (iPhone SE): the Weight card with its plates and the keypad under it must
+    /// fit the screen. Too tall, the card was squeezed while it rose on the keypad and its plates jumped as it
+    /// landed, with its top ending under the status bar.
+    private var tallest: CGFloat {
+        let screen = (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.screen.bounds
+        return (screen.map { min($0.width, $0.height) < 400 && max($0.width, $0.height) < 700 } ?? false)
+            ? fullHeight * 0.66 : fullHeight
+    }
     private let gap: CGFloat = 2
 
     var body: some View {
