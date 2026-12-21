@@ -66,8 +66,17 @@ final class DuoQA: XCTestCase {
         return false
     }
 
+    /// What to swipe. On the open Duo XCUIApplication's frame is the screen turned on its side (669 x 951 for a 951 x 669
+    /// window), so app.swipeUp() drags sideways and nothing scrolls; the window's own frame is the right way round.
+    private var page: XCUIElement { app.windows.firstMatch }
+
+    /// One swipe down the page, then three more to its end; back to the top afterwards.
     private func scrolled(_ name: String) {
-        app.swipeUp(velocity: .slow); sleep(1); shot("\(name)-scrolled"); app.swipeDown(velocity: .fast); sleep(1)
+        page.swipeUp(velocity: .slow); sleep(1); shot("\(name)-scrolled")
+        for _ in 0..<3 { page.swipeUp(velocity: .fast) }
+        sleep(1); shot("\(name)-bottom")
+        for _ in 0..<5 { page.swipeDown(velocity: .fast) }
+        sleep(1)
     }
 
     /// QA_HINGE (degrees: 0 closed, 180 open) and QA_ORIENT (portrait, landscapeLeft, landscapeRight) set the pose
@@ -101,7 +110,7 @@ final class DuoQA: XCTestCase {
                 return !v.isEmpty
             }
             if !tiles.isEmpty { break }
-            app.swipeDown(velocity: .fast); sleep(1)
+            page.swipeDown(velocity: .fast); sleep(1)
         }
         print("QA weight tile candidates \(tiles.map { "\($0.elementType.rawValue) \($0.frame) value \($0.value ?? "")" })")
         if let t = tiles.first { t.tap(); sleep(2); return true }
@@ -182,7 +191,7 @@ final class DuoQA: XCTestCase {
         tapFirst(["Cancel"])
         for attempt in 1...2 where app.keyboards.firstMatch.exists || app.buttons["Save"].exists {
             print("QA \(name) still open after close \(attempt); alerts \(app.alerts.count), buttons \(app.buttons.allElementsBoundByIndex.filter { $0.isHittable }.map(\.label).prefix(12))")
-            if !tapFirst(["Discard", "Don't save", "Cancel"], wait: 1) { app.swipeDown(velocity: .fast); sleep(1) }
+            if !tapFirst(["Discard", "Don't save", "Cancel"], wait: 1) { page.swipeDown(velocity: .fast); sleep(1) }
         }
     }
 
@@ -201,6 +210,23 @@ final class DuoQA: XCTestCase {
     }
 
     func testPose() { pose() }
+
+    /// Which way of scrolling moves Today on this pose: prints a text's frame before and after each kind of swipe.
+    func testScroll() {
+        app.launch()
+        _ = app.buttons["tab.today"].waitForExistence(timeout: 90)
+        sleep(4)
+        let probe = app.staticTexts["This week"]
+        func y() -> String { probe.exists ? "\(probe.frame.minY)" : "gone" }
+        print("QA scroll app \(app.frame) window \(app.windows.firstMatch.frame) scrollViews \(app.scrollViews.count) start \(y())")
+        app.swipeUp(velocity: .slow); sleep(1); print("QA scroll after app.swipeUp \(y())")
+        app.swipeDown(velocity: .fast); sleep(1); print("QA scroll after app.swipeDown \(y())")
+        app.scrollViews.firstMatch.swipeUp(velocity: .slow); sleep(1); print("QA scroll after scrollView.swipeUp \(y())")
+        app.scrollViews.firstMatch.swipeDown(velocity: .fast); sleep(1); print("QA scroll after scrollView.swipeDown \(y())")
+        let w = app.windows.firstMatch
+        w.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8)).press(forDuration: 0.05, thenDragTo: w.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)))
+        sleep(1); print("QA scroll after window drag \(y())")
+    }
 
     /// What the whole tour does not reach: the Plates (bar loader) card, finishing (the completion moment and the
     /// summary) and Today afterwards. Starts the planned workout, logs two sets, then finishes.
@@ -228,11 +254,11 @@ final class DuoQA: XCTestCase {
         usleep(300_000); shot("finish-0.3s")
         usleep(700_000); shot("finish-1s")
         sleep(2); shot("summary"); frames("summary")
-        for i in 1...2 { app.swipeUp(velocity: .slow); sleep(1); shot("summary-scrolled-\(i)") }
+        for i in 1...2 { page.swipeUp(velocity: .slow); sleep(1); shot("summary-scrolled-\(i)") }
         tapFirst(["Close", "Done"])
         sleep(2)
-        tab("today"); shot("today-after"); scrolled("today-after")
-        app.swipeUp(velocity: .slow); sleep(1); app.swipeUp(velocity: .slow); sleep(1); shot("today-after-bottom")
+        tab("today"); shot("today-after"); frames("today-after"); scrolled("today-after")
+        page.swipeUp(velocity: .slow); sleep(1); page.swipeUp(velocity: .slow); sleep(1); shot("today-after-bottom")
     }
 
     func testShots() {
@@ -245,17 +271,17 @@ final class DuoQA: XCTestCase {
         let cancel = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Cancel"]
         if cancel.exists { cancel.tap(); sleep(1); print("QA dismissed a system alert") }
         print("QA windows \(app.windows.allElementsBoundByIndex.map { "\($0.frame)" })")
-        shot("today"); scrolled("today")
+        shot("today"); frames("today"); scrolled("today")
         tab("history"); shot("history"); scrolled("history")
-        if tapFirst(["Edit plan", "Plan day", "Plan"]) { shot("plan-editor"); tapFirst(["Cancel", "Done", "Close"]) }
-        tab("progress"); shot("progress"); scrolled("progress")
+        if tapFirst(["Edit plan", "Plan day", "Plan"]) { shot("plan-editor"); frames("plan-editor"); tapFirst(["Cancel", "Done", "Close"]) }
+        tab("progress"); shot("progress"); frames("progress"); scrolled("progress")
         if tapFirst(["Bench", "Squats", "RDLs"]) {
-            sleep(1); shot("chart"); scrolled("chart")
-            if tapFirst(["Set a goal"]) { shot("goal"); tapFirst(["Close", "Cancel"]) }
+            sleep(1); shot("chart"); frames("chart"); scrolled("chart")
+            if tapFirst(["Set a goal"]) { shot("goal"); frames("goal"); tapFirst(["Close", "Cancel"]) }
             tapFirst(["Close", "Back"])
         }
         tab("settings"); shot("settings")
-        for i in 1...3 { app.swipeUp(velocity: .slow); sleep(1); shot("settings-scrolled-\(i)") }
+        for i in 1...3 { page.swipeUp(velocity: .slow); sleep(1); shot("settings-scrolled-\(i)") }
         tab("today")
         if tapFirst(["Start ", "Continue workout", "New workout"]) {
             let field = app.textFields.firstMatch
@@ -273,10 +299,10 @@ final class DuoQA: XCTestCase {
             if logged { scrolled("workout-rest") }
             if tapFirst(["Plate calculator", "Bar loader", "Plates"]) { shot("bar-loader"); closeCard("bar-loader") }
             if tapFirst(["Add exercise"]) { shot("picker-add"); tapFirst(["Close", "Cancel", "Back"]) }
-            tab("today"); shot("today-during"); scrolled("today-during")
+            tab("today"); shot("today-during"); frames("today-during"); scrolled("today-during")
             tab("workout")
             if tapFirst(["Finish"]) { shot("finish"); tapFirst(["Finish workout", "Finish", "Save"]); shot("summary"); tapFirst(["Done", "Close"]) }
-            tab("today"); shot("today-after"); scrolled("today-after")
+            tab("today"); shot("today-after"); frames("today-after"); scrolled("today-after")
         }
     }
 }
