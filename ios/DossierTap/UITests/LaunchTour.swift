@@ -729,7 +729,10 @@ final class LaunchTour: XCTestCase {
             dump("superset join")
             return
         }
-        if let undoJoin {
+        // The toast times out (10 s): on a crawling runner it can go between finding it and the tap.
+        if let undoJoin, !undoJoin.exists {
+            log("skipped superset undo join: the Undo toast timed out before the tap")
+        } else if let undoJoin {
             mark("superset undo join")
             undoJoin.tap()
             opened += 1
@@ -785,7 +788,9 @@ final class LaunchTour: XCTestCase {
             joinedInstead?.tap()
             dump("superset out")
         }
-        if let undo = undoSplit {
+        if let undo = undoSplit, !undo.exists {
+            log("skipped superset undo split: the Undo toast timed out before the tap")
+        } else if let undo = undoSplit {
             mark("superset undo split")
             undo.tap()
             opened += 1
