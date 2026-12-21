@@ -759,7 +759,12 @@ final class LaunchTour: XCTestCase {
         // The Undo toast shows only after a split, and it times out: tap it first (a screenshot and a count query
         // took long enough on the CI Mac for it to be gone).
         if undoSplit == nil, members.count > beforeOut - 1 {
-            XCTFail("SUPERSET: dragging a card out did not split it (\(beforeOut) -> \(members.count))")
+            // Dropped onto the card above instead (it joined that one): say so, and undo it so the rest of the tour
+            // runs on the workout it expects.
+            let joinedInstead = find(["Undo superset made"], wait: 0.5)
+            XCTFail("SUPERSET: dragging a card out did not split it (\(beforeOut) -> \(members.count))" +
+                    (joinedInstead != nil ? "; it joined the card above instead" : ""))
+            joinedInstead?.tap()
             dump("superset out")
         }
         if let undo = undoSplit {
