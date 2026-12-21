@@ -315,39 +315,47 @@ struct HomeView: View {
     private func preparation(tight: Bool) -> some View {
         let (resting, choice, plan, week) = preparationState()
         return GeometryReader { available in
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    // A rest day's title opens the same list as a workout's, so any workout is one tap (or slide) away.
-                    header(resting ? nil : choice, tight: tight, resting: resting)
-                    trainingNote
-                    Spacer(minLength: 16)
-                    planCard(plan, upcoming: resting, tight: tight)
-                    Spacer(minLength: 16)
-                    weekStrip(week, tight: tight, today: resting ? restDayName : choice?.name)
-                    Spacer(minLength: 16)
-                    preparationTiles(plan, resting: resting)
+            // Start / Train anyway stays at the bottom however long the plan is. The page ends at the button and
+            // scrolls above it, never under it (Henry: nothing overlapping; on a short screen such as the iPhone
+            // Duo closed, the plan's last rows sat behind Start and showed again below it).
+            VStack(spacing: 0) {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        // A rest day's title opens the same list as a workout's, so any workout is one tap (or slide) away.
+                        header(resting ? nil : choice, tight: tight, resting: resting)
+                        trainingNote
+                        Spacer(minLength: 16)
+                        planCard(plan, upcoming: resting, tight: tight)
+                        Spacer(minLength: 16)
+                        weekStrip(week, tight: tight, today: resting ? restDayName : choice?.name)
+                        Spacer(minLength: 16)
+                        preparationTiles(plan, resting: resting)
+                    }
+                    .padding(.top, 8)
+                    .padding(.bottom, Self.pinnedGap)
+                    // A short day fills the page above the pinned button, so the tiles sit just over it.
+                    .frame(maxWidth: .infinity, minHeight: max(0, available.size.height - 10 - pinnedActionHeight),
+                           alignment: .topLeading)
                 }
-                .padding(.top, 8)
-                // A short day fills the page above the pinned button, so the tiles sit just over it.
-                .frame(maxWidth: .infinity, minHeight: max(0, available.size.height - 10 - pinnedActionHeight - 14),
-                       alignment: .topLeading)
-            }
-            .scrollBounceBehavior(.always)
-            // Start / Train anyway stays above the tab bar however long the plan is; the plan scrolls under it.
-            .safeAreaInset(edge: .bottom, spacing: 14) {
+                .scrollBounceBehavior(.always)
+                .returnToTop(on: .today)
+                .scrollIndicators(.hidden)
+                // Scrolling Today puts away whatever is popped out (the name list, place, effort).
+                .onScrollPhaseChange { _, phase in if phase.isScrolling { closeControls() } }
+                .fadesOutAtBottom(Self.pinnedGap)
                 preparationPrimary(plan, resting: resting, choice: choice)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { pinnedActionHeight = $0 }
             }
-            .returnToTop(on: .today)
-            .scrollIndicators(.hidden)
-            // Scrolling Today puts away whatever is popped out (the name list, place, effort).
-            .onScrollPhaseChange { _, phase in if phase.isScrolling { closeControls() } }
             .padding(.bottom, 10)
             .frame(maxWidth: 640)
             .padding(.horizontal, screen.margin)
             .frame(maxWidth: .infinity)
         }
     }
+
+    /// Clear space between the end of Today's page and the button pinned under it. A longer page dissolves across
+    /// it (`fadesOutAtBottom`) instead of being cut by a line.
+    private static let pinnedGap: CGFloat = 14
 
     @ViewBuilder private var trainingNote: some View {
         let sessions = model.prefs.training(on: model.now)
@@ -858,26 +866,30 @@ struct HomeView: View {
     /// Home while a workout is underway shows what the Workout screen doesn't: time in, sets done of the day's
     /// target, what is still to do, and the week. The set-by-set list lives on the Workout screen only.
     private func activeWorkout(tight: Bool) -> some View {
-        GeometryReader { room in
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    activeHeader(tight: tight)
-                    let left = remainingSteps
-                    scoreTiles()
-                        .padding(.top, tight ? 14 : 20)
-                    Spacer(minLength: 14)
-                    stillToDo(left)
-                    Spacer(minLength: 14)
-                    weekStrip(model.weekStrip(), tight: tight, today: model.today.day)
+        // Back to workout under the page, which scrolls above it, never under it.
+        VStack(spacing: 0) {
+            GeometryReader { room in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        activeHeader(tight: tight)
+                        let left = remainingSteps
+                        scoreTiles()
+                            .padding(.top, tight ? 14 : 20)
+                        Spacer(minLength: 14)
+                        stillToDo(left)
+                        Spacer(minLength: 14)
+                        weekStrip(model.weekStrip(), tight: tight, today: model.today.day)
+                    }
+                    .padding(.top, tight ? 4 : 10)
+                    .padding(.bottom, Self.pinnedGap)
+                    // A short day fills the page, so the week strip sits just above the button.
+                    .frame(minHeight: max(room.size.height, 1), alignment: .top)
                 }
-                .padding(.top, tight ? 4 : 10)
-                .padding(.bottom, 8)
-                // A short day fills the page, so the week strip sits just above the button.
-                .frame(minHeight: max(room.size.height, 1), alignment: .top)
+                .scrollBounceBehavior(.basedOnSize)
+                .returnToTop(on: .today)
             }
-            .scrollBounceBehavior(.basedOnSize)
-            .returnToTop(on: .today)
-            .safeAreaInset(edge: .bottom, spacing: 12) { backToWorkout(tight: tight) }
+            .fadesOutAtBottom(Self.pinnedGap)
+            backToWorkout(tight: tight)
         }
         .padding(.bottom, 10)
         .frame(maxWidth: 640)
