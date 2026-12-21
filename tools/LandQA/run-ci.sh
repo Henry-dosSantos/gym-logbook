@@ -30,7 +30,13 @@ seed() {
 
 sim() {  # name type
   local u
-  u=$(xcrun simctl create "$1" "$2" "$runtime") || return 1
+  u=$(xcrun simctl create "$1" "$2" "$runtime" 2>/tmp/landqa-create.err) || {
+    echo "QA could not create $2 on $runtime: $(cat /tmp/landqa-create.err)" >&2
+    for r in $(xcrun simctl list runtimes available | grep -oE 'com.apple.CoreSimulator.SimRuntime.iOS-[0-9]+(-[0-9]+)*'); do
+      u=$(xcrun simctl create "$1" "$2" "$r" 2>/dev/null) && { echo "QA made $2 on $r" >&2; break; }
+    done
+    [ -n "${u:-}" ] || { xcrun simctl list runtimes >&2; return 1; }
+  }
   xcrun simctl boot "$u"; xcrun simctl bootstatus "$u" -b > /dev/null 2>&1
   xcrun simctl ui "$u" appearance dark
   xcrun simctl status_bar "$u" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 > /dev/null 2>&1 || true
@@ -66,6 +72,7 @@ PY
   xcrun simctl shutdown "$phone" || true
 
   duo_type=$(xcrun simctl list devicetypes | grep -i "duo" | head -1 | sed -E 's/ \(com\.apple.*//')
+  echo "QA duo type '$duo_type'"
   if [ -n "$duo_type" ] && duo=$(sim "landqa-duo-$tag" "$duo_type"); then
     echo "QA duo type $duo_type"
     xcrun simctl help 2>&1 | grep -i -E "fold|hinge|posture" | sed 's/^/QA simctl /'
