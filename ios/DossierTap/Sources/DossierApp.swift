@@ -72,9 +72,10 @@ struct RootView: View {
                     // Up to the top of the screen, like a UIKit root, so UIKit hands the status bar's inset to the
                     // pages itself. Laid out below the status bar instead, every pushed screen jumped when its slide
                     // landed: one frame drawn 62 pt too high, then settled 10 pt lower than it slid in (build 23,
-                    // measured frame by frame). The sides too, so the tabs can use a side strip the system keeps
-                    // clear (beside the clock on an iPhone Duo, see `PhoneTabs.strip`): UIKit still insets every
-                    // page by it. Not the bottom: the tab bar keeps its place there.
+                    // measured frame by frame). The sides too: on an iPhone Duo the system keeps a strip clear
+                    // beside the clock and camera and stands the tab bar on end in it, as in Apple's own apps, but
+                    // only for a tab controller that reaches into the strip. UIKit still insets every page by it.
+                    // Not the bottom: on every other iPhone the tab bar keeps its place there.
                     .ignoresSafeArea(.container, edges: [.top, .horizontal])
             }
 
@@ -526,32 +527,21 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
     // MARK: Rail
 
     /// Regular width and height (an iPad, a foldable's open screen): the tabs go in a rail at the side, so the pages
-    /// get the whole height. So do they wherever the system already keeps a side strip clear that the rail fits in
-    /// (`strip`): the rail costs the pages nothing there. A turned iPhone keeps the bar at the bottom (Henry: the
-    /// rail covered the pages); the bar rides the rotation to the new bottom edge.
+    /// get the whole height. A turned iPhone keeps the bar at the bottom (Henry: the rail covered the pages); the
+    /// bar rides the rotation to the new bottom edge.
+    ///
+    /// The iPhone Duo closed is compact, so it keeps UIKit's own bar, which UIKit stands on end in the 84 pt strip
+    /// beside the clock and camera there (this controller reaches into that strip, see `RootView`): the same bar,
+    /// icons only, and the pages get the whole height with nothing under a bottom bar.
     private var usesRail: Bool {
-        strip != nil
-            || (traitCollection.horizontalSizeClass == .regular && traitCollection.verticalSizeClass == .regular)
+        traitCollection.horizontalSizeClass == .regular && traitCollection.verticalSizeClass == .regular
     }
 
-    private enum Side { case left, right }
-
-    /// A side margin the system keeps clear of every app that is wide enough for the rail: the 84 pt strip beside
-    /// the clock and camera on an iPhone Duo. Empty otherwise, so the tabs live there, under the clock, the way the
-    /// system's own bars do on that phone, and the pages get the whole height. Read from the window's safe area,
-    /// never from the device: a Dynamic Island's 62 pt margin on a turned iPhone is too narrow and does not count.
-    private var strip: Side? {
-        guard let insets = view.window?.safeAreaInsets else { return nil }
-        if insets.right >= TabRail.room { return .right }
-        if insets.left >= TabRail.room { return .left }
-        return nil
+    /// iPhone turned with the Dynamic Island on the left (interface landscape right): the rail takes the right side.
+    private var railOnRight: Bool {
+        traitCollection.verticalSizeClass == .compact
+            && view.window?.windowScene?.effectiveGeometry.interfaceOrientation == .landscapeRight
     }
-
-    /// The rail takes the strip's side; with no strip, the leading side.
-    private var railOnRight: Bool { strip == .right }
-    /// What `usesRail` was at the last layout, to move between bar and rail when the window's safe area changes
-    /// with no size class change (the strip appearing or going).
-    private var railed: Bool?
 
     /// The tab the rail marks: the route's, or Today when the route names a page that is gone.
     private var railTab: AppTab? {
@@ -570,19 +560,6 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         super.viewDidLayoutSubviews()
         layoutRail()
         fitPagesAboveBar()
-        // Bar or rail can also change with the window's safe area alone (see `strip`); the first pass, before the
-        // view is in a window, never sees a strip.
-        let now = usesRail
-        if railed != now {
-            let first = railed == nil
-            railed = now
-            if !first || now { show(route.tab) }
-        }
-    }
-
-    override func viewSafeAreaInsetsDidChange() {
-        super.viewSafeAreaInsetsDidChange()
-        view.setNeedsLayout()
     }
 
     /// A turned iPhone: every page ends just above the floating tab bar, so the bar never sits on a button, a tile
@@ -631,10 +608,7 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         let available = max(0, view.bounds.height - top - window.bottom - TabRail.gap)
         let height = min(rail.preferredHeight, available)
         let x = right ? view.bounds.width - side / 2 - TabRail.width / 2 : side / 2 - TabRail.width / 2
-        // In the system's strip the clock, the camera and the Dynamic Island have the top, so the rail sits at the
-        // bottom, under the thumb. Beside a page (iPad) it is centred.
-        let y = strip != nil ? top + available - height : top + (available - height) / 2
-        rail.frame = CGRect(x: x, y: y, width: TabRail.width, height: height)
+        rail.frame = CGRect(x: x, y: top + (available - height) / 2, width: TabRail.width, height: height)
         view.bringSubviewToFront(rail)
         let shown = usesRail && !typing
         rail.isUserInteractionEnabled = shown
