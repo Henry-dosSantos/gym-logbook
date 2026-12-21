@@ -1789,6 +1789,8 @@ struct WorkoutList: View {
     @State private var destination = 0
     @State private var translation: CGFloat = 0
     @State private var holdStart: CGFloat = 0
+    /// The card just let go: it stays drawn over the others while it settles into its place.
+    @State private var settling: String?
 
     var body: some View {
         let steps = model.workoutSteps
@@ -1836,16 +1838,22 @@ struct WorkoutList: View {
                                         began: { beginReorder(key, keys, at: $0.y) },
                                         changed: { moveReorder(key, keys, to: $0.y, scroll) },
                                         ended: { endReorder(key, cancelled: $0) }))
+                    // Lifted, the card rises a little with a shadow, so it reads as on top of the others.
+                    .scaleEffect(lifted == key ? 1.03 : 1)
+                    .shadow(color: .black.opacity(lifted == key ? 0.35 : 0), radius: 14, y: 6)
                     .offset(y: offset(key, keys))
-                    .zIndex(lifted == key ? 1 : 0)
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("workoutRows")) } action: {
                         frames[key] = $0
                     }
                     .id(key)
+                    // Outermost, so nothing after it can drop the card back under its neighbors.
+                    .zIndex(lifted == key ? 2 : settling == key ? 1 : 0)
                 }
             }
             .coordinateSpace(name: "workoutRows")
             .animation(reduceMotion ? nil : Theme.snappy, value: keys)
+            // Lift and let go glide (let go in place, the card eases back instead of jumping).
+            .animation(reduceMotion ? nil : Theme.snappy, value: lifted)
             .onDisappear { if lifted != nil { lifted = nil; model.endReorder() } }
         }
     }
@@ -1885,6 +1893,9 @@ struct WorkoutList: View {
     private func endReorder(_ key: String, cancelled: Bool) {
         guard lifted == key else { return }
         lifted = nil
+        // Still over the others while it slides into place (it sits later in the order once it lands higher).
+        settling = key
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { if settling == key { settling = nil } }
         // Held and let go in place: nothing changed, so no pin and no new time on the row.
         if !cancelled, model.workoutSteps.map({ model.key($0.name) }).firstIndex(of: key) != destination {
             model.moveStep(key, to: destination)

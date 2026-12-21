@@ -275,12 +275,51 @@ final class LaunchTour: XCTestCase {
         if open("1RM calculator card", ["1RM calculator"], required: false) { closeCard("1RM calculator card") }
         if open("note card", ["Add note", "Edit note"], required: false) { closeCard("note card") }
         recover("workout")
+        holdToDelete()
+        recover("hold to delete")
+        // Scrolled down, the calculator and chart pop up into the top bar; back at the top they return.
+        app.swipeUp(velocity: .slow)
+        pause(1.2)
+        shot("tools in top bar")
+        log("tools in bar: calculator \(app.buttons["1RM calculator"].exists) chart \(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Progress for'")).firstMatch.exists)")
+        alive("scroll workout")
+        for _ in 0..<2 { app.swipeDown(velocity: .fast) }
+        pause(1)
+        shot("tools back by name")
         if open("finish", ["Finish workout"]) {
             // A confirm card first, then the summary.
             if let confirm = find(["Finish"], wait: 2) { tapMarked("summary", confirm) }
             closeCard("summary")
         }
         recover("finish")
+    }
+
+    /// Hold the exercise name: the trash pops in; it asks first, deletes, and Undo brings the exercise back.
+    private func holdToDelete() {
+        let trash = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Delete ' AND label ENDSWITH ' from today'")).firstMatch
+        // The big name at the top (a header the app also marks as a button), the highest "Bench" on screen.
+        guard let name = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Bench'"))
+                .allElementsBoundByIndex.filter({ $0.isHittable && $0.frame.height > 20 })
+                .min(by: { $0.frame.minY < $1.frame.minY }) else {
+            log("skipped hold to delete: no Bench name")
+            return
+        }
+        name.press(forDuration: 0.8)
+        pause(0.6)
+        shot("trash after hold")
+        guard trash.waitForExistence(timeout: 2) else {
+            XCTFail("HOLD: no trash after holding the exercise name")
+            dump("hold to delete")
+            return
+        }
+        tapMarked("delete exercise card", trash)
+        guard let yes = find(["Yes, delete"], wait: 2) else { closeCard("delete exercise card"); return }
+        yes.tap()
+        pause(1)
+        shot("deleted with undo")
+        if let undo = find(["Undo delete"], wait: 2) { undo.tap(); pause(1) } else { XCTFail("UNDO: no Undo after deleting") }
+        shot("undo brought it back")
+        alive("hold to delete")
     }
 
     private func history() {

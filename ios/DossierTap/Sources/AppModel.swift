@@ -593,6 +593,36 @@ final class AppModel: ObservableObject {
     /// Today's entry, by its position in the log.
     private var todayIndex: Int? { todayEntry(doc, now)?.index }
 
+    /// Deletes `name` from today and keeps what Undo needs to put it back exactly (sets, notes, order, selection).
+    /// `nil` when nothing changed in the log.
+    func deleteExerciseForUndo(_ name: String) -> DeletedExercise? {
+        let before = text
+        let order = (prefs.workoutOrder, prefs.workoutOrderDate, prefs.completedKeys, prefs.pinnedKeys)
+        let wasCurrent = current.map(key) == key(name)
+        deleteExercise(name)
+        guard text != before else { return nil }
+        return DeletedExercise(name: name, before: before, after: text, order: order.0, orderDate: order.1,
+                               completed: order.2, pinned: order.3, wasCurrent: wasCurrent)
+    }
+
+    /// Puts a deleted exercise back, as long as nothing else changed the log since.
+    func undoDeleteExercise(_ deleted: DeletedExercise) {
+        guard text == deleted.after else { return }
+        apply(deleted.before)
+        setPrefs {
+            $0.workoutOrder = deleted.order
+            $0.workoutOrderDate = deleted.orderDate
+            $0.completedKeys = deleted.completed
+            $0.pinnedKeys = deleted.pinned
+        }
+        refresh()
+        if deleted.wasCurrent {
+            select(deleted.name)
+        } else if let current {
+            draft = fill(current)
+        }
+    }
+
     /// Takes `name` out of today's workout: every set and note of it. If it was on screen, the next exercise comes up.
     func deleteExercise(_ name: String) {
         guard let entry = todayIndex else { return }
@@ -2317,4 +2347,17 @@ final class AppModel: ObservableObject {
             saveError = "Could not save: \(error.localizedDescription)"
         }
     }
+}
+
+/// An exercise deleted from today, kept for a few seconds so Undo can bring it back.
+struct DeletedExercise: Identifiable, Equatable {
+    let id = UUID()
+    let name: String
+    let before: String
+    let after: String
+    let order: [String]
+    let orderDate: String
+    let completed: [String]
+    let pinned: [String]
+    let wasCurrent: Bool
 }
