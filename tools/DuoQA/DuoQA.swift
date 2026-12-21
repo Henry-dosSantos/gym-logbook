@@ -12,6 +12,8 @@ final class DuoQA: XCTestCase {
     /// Open, a Duo lights its inner display, which is not XCUIScreen.main (that stays the dark outer one): shoot the
     /// largest screen there is. Picked once per test, so per pose.
     private lazy var screen: XCUIScreen = {
+        // QA_SCREEN=main: the outer display whatever else is listed (a Duo that was never opened).
+        if ProcessInfo.processInfo.environment["QA_SCREEN"] == "main" { return XCUIScreen.main }
         let all = XCUIScreen.screens.map { s -> (XCUIScreen, CGFloat) in let z = s.screenshot().image.size; return (s, z.width * z.height) }
         print("QA screens \(all.map { "\($0.1)" })")
         return all.max { $0.1 < $1.1 }?.0 ?? XCUIScreen.main
@@ -97,22 +99,17 @@ final class DuoQA: XCTestCase {
         sleep(1)
     }
 
-    /// QA_HINGE (degrees: 0 closed, 180 open) and QA_ORIENT (portrait, landscapeLeft, landscapeRight) set the pose
-    /// through Apple's own XCUIDevice API before anything else.
+    /// QA_ORIENT (portrait, landscapeLeft, landscapeRight) turns the device before anything else. The hinge is not
+    /// set here: XCUIDevice's hinge refuses on the simulator, and Xcode 27.1 (CI) does not have it at all.
     private func pose() {
         let env = ProcessInfo.processInfo.environment
-        if let deg = env["QA_HINGE"].flatMap(Double.init) {
-            if let h = XCUIDevice.shared.hinge { h.angle = CGFloat(deg * .pi / 180); sleep(3) } else { print("QA no hinge") }
-        }
         switch env["QA_ORIENT"] {
         case "landscapeLeft": XCUIDevice.shared.orientation = .landscapeLeft; sleep(2)
         case "landscapeRight": XCUIDevice.shared.orientation = .landscapeRight; sleep(2)
         case "portrait": XCUIDevice.shared.orientation = .portrait; sleep(2)
         default: break
         }
-        // Reading the hinge angle fails the test on a simulator that cannot report it, so only when one was set.
-        let hinge = (env["QA_HINGE"] ?? "").isEmpty ? "not asked" : XCUIDevice.shared.hinge.map { "\($0.angle * 180 / .pi)" } ?? "none"
-        print("QA pose hinge \(hinge) orientation \(XCUIDevice.shared.orientation.rawValue)")
+        print("QA pose orientation \(XCUIDevice.shared.orientation.rawValue)")
     }
 
     /// The Weight tile's big number. It is adjustable (swipe up and down), so XCUITest does not list it among
