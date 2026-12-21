@@ -83,16 +83,30 @@ tour() {
   rm -rf "$qa/shots" "$qa/samples"; mkdir -p "$qa/shots" "$qa/samples"
   # While the app starts: screenshots, and what its main thread is doing (a slow launch shows up as the stack it is
   # stuck in). The simulator's apps are ordinary Mac processes, so `sample` can read them.
-  # Clock ticks for the motion check all through the tour: the status bar's time changes every 8 s at a known
-  # moment (the recorder's own timing drifts by seconds on a busy CI Mac). The app never sees it.
-  rm -f "$qa/ticks"
-  ( i=0; while true; do
-      sleep 8; i=$(( i + 1 ))
-      b=$(python3 -c 'import time; print(time.time())')
-      xcrun simctl status_bar "$udid" override --time "9:$(( 10 + i % 49 ))" > /dev/null 2>&1
-      a=$(python3 -c 'import time; print(time.time())')
-      python3 -c "print(f'{($b + $a) / 2:.3f}')" >> "$qa/ticks"
-    done ) &
+  # A clock flip for every step the tour marks: the tour appends the step to marks.txt and waits for acks.txt to
+  # catch up; the status bar time switches between 9:41 and 12:00, which motion.py finds in the recording to line
+  # each step up with its frames (the recorder's own timing drifts by seconds on a busy CI Mac). The app never sees it.
+  rm -f "$qa/marks.txt" "$qa/acks.txt"; : > "$qa/acks.txt"
+  python3 - "$udid" "$qa" <<'PY' &
+import os, subprocess, sys, time
+udid, qa = sys.argv[1], sys.argv[2]
+done = 0
+while True:
+    try:
+        with open(os.path.join(qa, "marks.txt")) as f:
+            n = sum(1 for _ in f)
+    except OSError:
+        n = 0
+    while done < n:
+        done += 1
+        b = time.time()
+        subprocess.run(["xcrun", "simctl", "status_bar", udid, "override", "--time", "12:00" if done % 2 else "9:41"],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        a = time.time()
+        with open(os.path.join(qa, "acks.txt"), "a") as f:
+            f.write(f"{(a + b) / 2:.3f}\n")
+    time.sleep(0.02)
+PY
   local ticker=$!
   ( for s in 30 50 70 90 120 150 180 210 240 270 300 330; do
       sleep $(( s - ${last:-0} )); last=$s
@@ -166,7 +180,7 @@ motion() {
   python3 -m venv "$qa/venv" > /dev/null && "$qa/venv/bin/pip" install -q numpy av > /dev/null || {
     echo "QA could not install numpy and av"; return 1; }
   "$qa/venv/bin/python" "$root/tools/LaunchTour/motion.py" "$qa/tour.mp4" "$(cat "$qa/rec-start")" "$qa/test.log" \
-    --strips "$qa/strips" --sync "$(paste -sd, "$qa/sync" 2>/dev/null)" --ticks "$qa/ticks"
+    --strips "$qa/strips" --sync "$(paste -sd, "$qa/sync" 2>/dev/null)" --ticks "$qa/acks.txt"
 }
 
 case "${1:-all}" in

@@ -13,6 +13,8 @@ final class LaunchTour: XCTestCase {
     /// Seconds left after each close: long enough to see the card slide away and the page under it stay put.
     private let closing = 1.4
     private var opened = 0
+    private var marksSent = 0
+    private let qaDir = "/tmp/launchtour"
     private var shots = 0
 
     override func setUp() {
@@ -109,6 +111,22 @@ final class LaunchTour: XCTestCase {
     /// `QA MARK <name> <unix time>`: the motion check reads the recording around it. Names starting `close` and
     /// `swipe_tab` must animate out (no one-frame vanish); `drag` follows the finger, so it may move both ways.
     private func mark(_ name: String) {
+        // The CI script flips the status bar clock for each mark (run-ci.sh, marks.txt -> acks.txt): the flip is in
+        // the recording, so the motion check finds this step's frames without trusting the recorder's clock. Waits
+        // (at most 2 s) until the flip is done, so it comes before the touch.
+        marksSent += 1
+        let line = Data("\(name)\n".utf8)
+        if let file = FileHandle(forWritingAtPath: "\(qaDir)/marks.txt") {
+            file.seekToEndOfFile(); file.write(line); try? file.close()
+        } else {
+            FileManager.default.createFile(atPath: "\(qaDir)/marks.txt", contents: line)
+        }
+        let deadline = Date().addingTimeInterval(2)
+        while Date() < deadline {
+            let acks = (try? String(contentsOfFile: "\(qaDir)/acks.txt", encoding: .utf8)) ?? ""
+            if acks.split(separator: "\n").count >= marksSent { break }
+            pause(0.02)
+        }
         log(String(format: "MARK %@ %.3f", name.replacingOccurrences(of: " ", with: "_"), Date().timeIntervalSince1970))
     }
 
@@ -383,8 +401,27 @@ final class LaunchTour: XCTestCase {
         return nil
     }
 
+    /// The workout page back at its top, where its name, numbers and buttons are (earlier steps leave it scrolled).
+    /// Not marked: a drag that scrolls is not an open.
+    private func workoutTop() {
+        let name = app.descendants(matching: .any).matching(identifier: "workout.exercise").firstMatch
+        for _ in 0..<6 where name.exists && name.frame.minY < 70 {
+            point(app.frame.width * 0.5, app.frame.height * 0.3)
+                .press(forDuration: 0.02, thenDragTo: point(app.frame.width * 0.5, app.frame.height * 0.8),
+                       withVelocity: XCUIGestureVelocity(rawValue: 2500), thenHoldForDuration: 0)
+            pause(0.8)
+        }
+    }
+
+    /// The selected tab's identifier, "tab.workout" during a workout.
+    private var selectedTab: String {
+        let tabs = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'tab.' AND selected == true"))
+        return tabs.count > 0 ? tabs.element(boundBy: 0).identifier : ""
+    }
+
     /// In a workout: hold and drag the weight number, and swipe the exercise name to the next exercise and back.
     private func workoutGestures() {
+        workoutTop()
         var tile = numberTile("Weight")
         if tile == nil {
             // Lift the page a little so the tile is clear of the tab bar.
@@ -414,12 +451,8 @@ final class LaunchTour: XCTestCase {
         }
 
         let name = app.descendants(matching: .any).matching(identifier: "workout.exercise").firstMatch
-        // Back to the top of the workout, where the name is under the finger and not under the top bar.
-        for _ in 0..<4 where name.exists && name.frame.minY < 70 {
-            point(app.frame.width * 0.5, app.frame.height * 0.3)
-                .press(forDuration: 0.02, thenDragTo: point(app.frame.width * 0.5, app.frame.height * 0.75))
-            pause(0.8)
-        }
+        workoutTop()
+        let tabBefore = selectedTab
         guard name.waitForExistence(timeout: 2), name.isHittable, name.frame.minY >= 70 else {
             broken("no exercise name to swipe", "swipe exercise"); return
         }
@@ -443,9 +476,9 @@ final class LaunchTour: XCTestCase {
         if back != first {
             broken("swiping the exercise name right did not come back to \(first) (shows \(back))", "swipe exercise back")
         }
-        if !app.buttons["tab.today"].isSelected {
-            broken("an exercise swipe changed the tab", "swipe exercise back")
-            tab("today")
+        if selectedTab != tabBefore {
+            broken("an exercise swipe changed the tab (\(tabBefore) -> \(selectedTab))", "swipe exercise back")
+            if let id = tabBefore.split(separator: ".").last { tab(String(id)) }
         }
     }
 
@@ -492,11 +525,12 @@ final class LaunchTour: XCTestCase {
     /// Hold the exercise name: the trash pops in; it asks first, deletes, and Undo brings the exercise back.
     private func holdToDelete() {
         let trash = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Delete ' AND label ENDSWITH ' from today'")).firstMatch
-        // The big name at the top (a header the app also marks as a button), the highest "Bench" on screen.
-        guard let name = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Bench'"))
-                .allElementsBoundByIndex.filter({ $0.isHittable && $0.frame.height > 20 })
-                .min(by: { $0.frame.minY < $1.frame.minY }) else {
-            log("skipped hold to delete: no Bench name")
+        // The big name at the top (a header the app also marks as a button).
+        workoutTop()
+        let name = app.descendants(matching: .any).matching(identifier: "workout.exercise").firstMatch
+        guard name.exists, name.isHittable, name.frame.minY >= 70 else {
+            XCTFail("MISSING: no exercise name to hold")
+            dump("hold to delete")
             return
         }
         name.press(forDuration: 0.8)
@@ -553,6 +587,7 @@ final class LaunchTour: XCTestCase {
         if open("log set 2", ["Log set"], required: false), !tabBarReady { closeCard("weight before log") }
         if open("rest timer card", ["Rest timer"], required: false) { closeCard("rest timer card") }
         superset()
+        workoutTop()
         supersetDrags()
         if open("workout options card", ["Workout options"]) { closeCard("workout options card") }
         if open("1RM calculator card", ["1RM calculator"], required: false) {
