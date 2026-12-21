@@ -843,22 +843,21 @@ private struct PastEdit: Identifiable {
     var id: String { "\(entry)-\(name)-\(index)" }
 }
 
-/// Where the icon-only plan button sits on an upcoming day in History, and its symbol. Previews only for now:
-/// simulator QA picks one with `-qaPlanIcon <title|date|calendar> <symbol>` (DEBUG); release builds show none
-/// until Henry picks.
+/// Where the icon-only plan button sits on an upcoming day in History, and its symbol. Henry picked the workout
+/// title row. Simulator QA can try others with `-qaPlanIcon <title|date|calendar|none> <symbol>` (DEBUG).
 struct TopPlanButton {
     enum Place: String { case title, date, calendar }
     let place: Place
     let symbol: String
 
     static let current: TopPlanButton? = {
+        let picked = TopPlanButton(place: .title, symbol: "calendar.badge.plus")
         #if DEBUG
         let args = ProcessInfo.processInfo.arguments
-        guard let i = args.firstIndex(of: "-qaPlanIcon"), args.count > i + 2,
-              let place = Place(rawValue: args[i + 1]) else { return nil }
-        return TopPlanButton(place: place, symbol: args[i + 2])
+        guard let i = args.firstIndex(of: "-qaPlanIcon"), args.count > i + 2 else { return picked }
+        return Place(rawValue: args[i + 1]).map { TopPlanButton(place: $0, symbol: args[i + 2]) }
         #else
-        return nil
+        return picked
         #endif
     }()
 }

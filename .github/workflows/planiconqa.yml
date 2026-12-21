@@ -12,3 +12,6 @@ jobs:
       - uses: actions/checkout@v4
       - run: brew install xcodegen
       - run: bash tools/PlanIconQA/run-ci.sh
+        env:
+          PLACES: title
+          SYMBOLS: calendar.badge.plus calendar.badge.clock list.bullet.clipboard pencil.and.list.clipboard
