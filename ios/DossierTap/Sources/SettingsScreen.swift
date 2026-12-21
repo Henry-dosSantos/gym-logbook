@@ -1211,7 +1211,7 @@ private struct CloudCopyList: View {
     }
 }
 
-/// A round weekday toggle: interactive glass when off, tinted solid in the text colour with a black letter when on.
+/// A round weekday toggle: plain glass when off, tinted solid in the text colour with a black letter when on.
 private struct DayToggleStyle: ButtonStyle {
     let selected: Bool
 
@@ -1224,6 +1224,7 @@ private struct DayToggleStyle: ButtonStyle {
             .frame(minWidth: 32, maxWidth: Theme.tap, minHeight: Theme.tap)
             .contentShape(Rectangle())
             .glassEffect(.choice(selected: selected), in: Circle())
+            .modifier(GlassPress(isPressed: configuration.isPressed))
     }
 }
 

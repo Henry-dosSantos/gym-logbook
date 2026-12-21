@@ -82,11 +82,46 @@ enum Theme {
 // MARK: - Glass
 
 extension Glass {
-    /// A choice in a row of choices (day capsules, chart ranges, weekdays): plain interactive glass, or tinted solid
-    /// in the text colour when it is the selected one. One definition, so every chooser looks and reacts the same.
+    /// A choice in a row of choices (day capsules, chart ranges, weekdays): plain glass, or tinted solid in the text
+    /// colour when it is the selected one. One definition, so every chooser looks and reacts the same. Not
+    /// `.interactive()`: see `GlassPress`. Its button gives under the finger with `.glassPress`.
     static func choice(selected: Bool) -> Glass {
-        selected ? .regular.tint(Theme.text).interactive() : .regular.interactive()
+        selected ? .regular.tint(Theme.text) : .regular
     }
+}
+
+/// How a glass control inside scrolling content answers a touch: it swells a little and springs back, driven by the
+/// button's press state.
+///
+/// Not `.interactive()` glass: that reacts the instant a finger lands, before the page knows the touch is a scroll.
+/// Starting a scroll on one made it bulge, stretch after the finger and melt into the glass beside it, then snap
+/// back when the page took the touch (build 24: Settings' Rest between sets and Units tiles "bounce, then glitch
+/// back" when scrolling up to the top; reproduced in the CI tour's "glass drag settings" strip). A button's press
+/// state waits while the scroll view decides and is cancelled by a scroll, so this only ever shows on a real tap.
+/// Bars and controls pinned outside scrolling content keep `.interactive()`.
+struct GlassPress: ViewModifier {
+    let isPressed: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
+            .scaleEffect(isPressed && !reduceMotion ? 1.04 : 1)
+            .brightness(isPressed ? 0.06 : 0)
+            .animation(isPressed ? .spring(duration: 0.16, bounce: 0)
+                                 : .spring(response: 0.38, dampingFraction: 0.55),
+                       value: isPressed)
+    }
+}
+
+/// For a button that draws its own glass (a choice capsule): only the press, see `GlassPress`.
+struct GlassPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.modifier(GlassPress(isPressed: configuration.isPressed))
+    }
+}
+
+extension ButtonStyle where Self == GlassPressStyle {
+    static var glassPress: GlassPressStyle { GlassPressStyle() }
 }
 
 // MARK: - Buttons
@@ -150,7 +185,7 @@ struct PrimaryButtonStyle: ButtonStyle {
     }
 }
 
-/// A secondary control: interactive glass in a squircle (steppers, wide secondary buttons).
+/// A secondary control: glass in a squircle (steppers, wide secondary buttons) that swells when pressed.
 struct GlassSquircleStyle: ButtonStyle {
     var height: CGFloat = Theme.actionHeight
     var radius: CGFloat = Theme.radiusButton
@@ -167,8 +202,9 @@ struct GlassSquircleStyle: ButtonStyle {
             .padding(.horizontal, 16)
             .frame(maxWidth: .infinity, minHeight: height)
             .contentShape(shape)
-            .glassEffect(.regular.interactive(), in: shape)
+            .glassEffect(.regular, in: shape)
             .modifier(ContrastEdge(shape: shape))
+            .modifier(GlassPress(isPressed: configuration.isPressed))
             .modifier(PressHaptic(feedback: haptic, isPressed: configuration.isPressed))
     }
 }
@@ -189,8 +225,9 @@ struct GlassCapsuleStyle: ButtonStyle {
             .padding(.horizontal, 16)
             .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: height)
             .contentShape(Capsule())
-            .glassEffect(.regular.interactive(), in: Capsule())
+            .glassEffect(.regular, in: Capsule())
             .modifier(ContrastEdge(shape: Capsule()))
+            .modifier(GlassPress(isPressed: configuration.isPressed))
             .modifier(PressHaptic(feedback: haptic, isPressed: configuration.isPressed))
     }
 }
@@ -206,8 +243,9 @@ struct GlassCircleStyle: ButtonStyle {
             .foregroundStyle(Theme.text)
             .frame(width: size, height: size)
             .contentShape(Circle())
-            .glassEffect(.regular.interactive(), in: Circle())
+            .glassEffect(.regular, in: Circle())
             .modifier(ContrastEdge(shape: Circle()))
+            .modifier(GlassPress(isPressed: configuration.isPressed))
             .modifier(PressHaptic(feedback: haptic, isPressed: configuration.isPressed))
     }
 }
@@ -233,8 +271,8 @@ struct StillButtonStyle: ButtonStyle {
 
 /// Fluid press for tappable content that is not glass (rows, cards, the big numbers): it gives under the finger
 /// and springs back past its size before settling, like Apple's own controls. It is driven by the button's press
-/// state, not a drag gesture, so it never steals a scroll from the ScrollView it sits in. Glass buttons get the
-/// stretch toward the finger natively from `.interactive()`.
+/// state, not a drag gesture, so it never steals a scroll from the ScrollView it sits in. Glass buttons swell instead
+/// (`GlassPress`).
 struct FluidButtonStyle: ButtonStyle {
     /// False where the button's action already gives its own haptic (or none is wanted): the press still gives.
     var haptic = true
