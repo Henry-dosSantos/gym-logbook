@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        device: [ipad]
+        device: [duo-closed, ipad, ipad-wide]
     steps:
       - uses: actions/checkout@v4
       - name: Install XcodeGen
@@ -32,7 +32,7 @@ jobs:
         run: |
           set -uo pipefail
           mkdir -p "$RUNNER_TEMP/qa"
-          if [ "${{ matrix.device }}" = ipad ]; then
+          if [ "${{ matrix.device }}" != duo-closed ]; then
             type=$(xcrun simctl list devicetypes | grep -E "iPad Pro 11-inch|iPad Air 11-inch" | tail -1 | grep -oE 'com\.apple\.CoreSimulator\.SimDeviceType\.[A-Za-z0-9.-]+')
             runtime=$(xcrun simctl list runtimes available -j | python3 -c "import json,sys
           t=sys.argv[1]; ok=[r['identifier'] for r in json.load(sys.stdin)['runtimes'] if r.get('platform')=='iOS' and any(d.get('identifier')==t for d in r.get('supportedDeviceTypes',[]))]
@@ -50,9 +50,10 @@ jobs:
       - name: Pictures
         run: |
           set -uo pipefail
-          # Closed Duo and iPad upright are done: only the iPad on its side is left.
-          QA_ORIENT=landscapeLeft QA_TEST=testToday bash tools/DuoQA/run.sh shots pad12-wide-today || true
-          QA_ORIENT=landscapeLeft bash tools/DuoQA/run.sh shots pad12-wide || true
+          # Does the app ever fail to come to rest on an iPad (regular width, bar held at the bottom)? The
+          # "QA idle" lines say after which step. Upright and on its side; the closed Duo is the control.
+          if [ "${{ matrix.device }}" = ipad-wide ]; then export QA_ORIENT=landscapeLeft; fi
+          bash tools/DuoQA/run.sh shots "${{ matrix.device }}13" || true
       - name: Print pictures
         if: always()
         run: |

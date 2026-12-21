@@ -82,20 +82,24 @@ shots() {
   TEST_RUNNER_QA_HINGE="${QA_HINGE:-}" TEST_RUNNER_QA_ORIENT="${QA_ORIENT:-}" TEST_RUNNER_QA_SCREEN="${QA_SCREEN:-}" \
   xcodebuild -scheme DossierTap -destination "platform=iOS Simulator,id=$u" -derivedDataPath "$qa/dd" \
     test-without-building -only-testing:"DuoQA/DuoQA/${QA_TEST:-testShots}" > "$qa/test.log" 2>&1
-  grep -E "QA |error:|passed|failed|Executed" "$qa/test.log" | cut -c1-260 | head -n 120
+  grep -E "QA " "$qa/test.log" | cut -c1-260 | head -n 120
+  grep -E "error:|passed|failed|Executed" "$qa/test.log" | cut -c1-400 | head -n 30
   # Every 60 s wait in which the app never came to rest ("animations complete" never arrived), with the step
   # that led to it.
   python3 - "$qa/test.log" <<'PY'
 import re, sys
-step, hits = "", []
+step, hits, steps, lead = "", [], [], []
 for line in open(sys.argv[1], errors="replace"):
     m = re.match(r"\s+t =\s+([0-9.]+)s (\s*)(.*)", line)
     if not m: continue
     if "animations complete notification not received" in m.group(3):
+        if not hits: lead = steps[-12:]
         hits.append((m.group(1), step))
     elif len(m.group(2)) == 0:
         step = "%ss %s" % (m.group(1), m.group(3).strip()[:120])
-print("QA idle: %d waits that never came to rest" % len(hits))
+        steps.append(step)
+print("QA idle: %d waits that never came to rest, %d steps" % (len(hits), len(steps)))
+for before in lead: print("QA idle lead-up: %s" % before)
 for at, before in hits[:25]: print("QA idle at %ss after: %s" % (at, before))
 PY
 }
