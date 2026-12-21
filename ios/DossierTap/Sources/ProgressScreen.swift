@@ -310,7 +310,9 @@ struct ProgressScreen: View {
                 PageBar(title: "Progress", compact: compact,
                         openSearch: all.isEmpty ? nil : Optional(openSearch),
                         searching: !query.trimmingCharacters(in: .whitespaces).isEmpty || hasFilters) {
-                    if !all.isEmpty {
+                    // Beside the chart (iPad, a foldable open) the chart's own lb/kg switch sets the same thing, and the
+                    // list's column is too narrow for the title and a second switch: the title was cut to "Pro…".
+                    if !all.isEmpty, !splits {
                         ProgressUnitSwitch(unit: model.progressListUnit) { model.setProgressUnit($0) }
                     }
                     Button { calculator = true } label: {
@@ -409,7 +411,8 @@ struct ProgressScreen: View {
         return row {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").foregroundStyle(Theme.mid)
-                TextField("Search exercises", text: $query)
+                // The narrow column beside the chart has room for "Search" only; the full prompt was cut with "…".
+                TextField("Search exercises", text: $query, prompt: Text(splits ? "Search" : "Search exercises"))
                     .autocorrectionDisabled()
                     .textInputAutocapitalization(.never)
                     .focused($searching)

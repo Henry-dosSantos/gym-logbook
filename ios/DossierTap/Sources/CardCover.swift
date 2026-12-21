@@ -47,6 +47,17 @@ struct CardStage<Card: View>: View {
     /// the bottom edge, where they sit on the keypad. Same views either way, so opening or closing a foldable with a
     /// card up keeps what is typed in it.
     private var floats: Bool { tall && hSize == .regular && vSize == .regular }
+    /// The card's full width (see `maxWidth` below).
+    private static var cardWidth: CGFloat { 640 }
+
+    /// A foldable's open screen keeps a strip for the clock on one side only, so the middle of the safe area is not
+    /// the middle of the screen, and a card sat off centre over the keypad (which is as wide as the screen). Where
+    /// the card still gets its full width, this is the padding that puts it in the middle of the screen.
+    private func lean(_ geo: GeometryProxy) -> (leading: CGFloat, trailing: CGFloat) {
+        let gap = geo.safeAreaInsets.trailing - geo.safeAreaInsets.leading
+        guard abs(gap) > 0.5, geo.size.width - abs(gap) >= Self.cardWidth else { return (0, 0) }
+        return (max(0, gap), max(0, -gap))
+    }
 
     var body: some View {
         GeometryReader { geo in
@@ -100,7 +111,7 @@ struct CardStage<Card: View>: View {
                             .shadow(color: .black.opacity(0.35), radius: 30, y: 12)
                     }
                 }
-                .frame(maxWidth: 640,
+                .frame(maxWidth: Self.cardWidth,
                        maxHeight: tall ? (floats ? min(geo.size.height - 64, 900) : geo.size.height - topGap) : nil,
                        alignment: .bottom)
                 // A short card carries the grabber on itself, in its top padding.
@@ -116,6 +127,8 @@ struct CardStage<Card: View>: View {
                 .opacity(shown || !reduceMotion ? 1 : 0)
                 .opacity(rides && !fadedIn ? 0 : 1)
                 .offset(y: shown ? pull + released : (reduceMotion ? 0 : geo.size.height + 60))
+                .padding(.leading, lean(geo).leading)
+                .padding(.trailing, lean(geo).trailing)
                 .frame(maxWidth: .infinity, alignment: .bottom)
             }
         }
