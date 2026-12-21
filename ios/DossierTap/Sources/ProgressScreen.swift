@@ -1868,6 +1868,7 @@ struct ExerciseDetail: View {
                 }
                 .buttonStyle(.fluid)
                 .accessibilityHint("Opens this workout in History")
+                .accessibilityIdentifier("progress.session")
                 .id(session.entryIndex)
             }
         }

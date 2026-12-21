@@ -265,7 +265,15 @@ final class LaunchTour: XCTestCase {
         tab("progress")
         if open("exercise chart", ["Bench", "Squats", "RDLs"], scroll: true) {
             if open("goal card", ["Set a goal", "Edit the goal"], scroll: true, required: false) { closeCard("goal card") }
-            closeCard("exercise chart")
+            // A session card slides to History on that day with the workout showing.
+            if open("session in History", ["progress.session"], scroll: true, required: false) {
+                if findScrolling(["Edit workout"]) == nil {
+                    XCTFail("MISSING: a Progress session card did not open its workout in History")
+                    dump("session in History")
+                }
+            } else {
+                closeCard("exercise chart")
+            }
         }
         recover("progress")
     }
