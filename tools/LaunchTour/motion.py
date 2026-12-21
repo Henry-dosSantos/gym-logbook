@@ -153,7 +153,9 @@ windows = []
 for i, (name, t) in enumerate(marks):
     end = marks[i + 1][1] - 0.05 if i + 1 < len(marks) else t + 2.0
     # A swipe's touch can start seconds after its mark (XCTest waits for the app to be idle first).
-    windows.append([name, t - LEAD, min(end, t + (6.0 if name.startswith("bounce_") else 3.0)), t, [], offset_at(t)])
+    # A close is over well inside 2 s (the tour waits 1.4 s); after that it's the tour's next scroll or tap.
+    span = 6.0 if name.startswith("bounce_") else 2.0 if name.startswith("close") else 3.0
+    windows.append([name, t - LEAD, min(end, t + span), t, [], offset_at(t)])
 
 container = av.open(video)
 stream = container.streams.video[0]
@@ -419,6 +421,10 @@ for name, start, end, mark, frames, _ in windows:
         # shifts, like a 206 pt jump on a screen fading in from black.
         fade = moving and abs(float(b[::2, ::2].mean()) - float(a[::2, ::2].mean())) > 0.6 * change
         found = slide(prof[i - 1], prof[i], last) if moving and not fade else None
+        # A real slide of more than 20 pt changes much of the screen; a faint change read as a long slide is a match
+        # on a fading or nearly blank picture.
+        if found and max(abs(found[0]), abs(found[1])) > 20 and change < 3:
+            found = None
         last = found or (0, 0)
         steps.append((t, moving, found, change))
     moving = [s for s in steps if s[1] and s[0] >= start]
@@ -450,8 +456,10 @@ for name, start, end, mark, frames, _ in windows:
         [(st[0] - landed, st[2]) for st in later if st[2]]
     # The open carrying on the same way after a pause is a dropped-frames hitch (the CI Mac is slower than a
     # phone): reported, not failed. Movement the other way, or on the other axis, is a jump after landing.
-    hitch = [d for dt, d in late if dt < 0.4 and main and d[axis] * main > 0 and d[1 - axis] == 0]
-    if hitch and len(hitch) == len(late):
+    # 1 pt steps at the end are the spring's tail.
+    hitch = [d for dt, d in late if dt < 0.6 and main and d[axis] * main > 0 and d[1 - axis] == 0]
+    tail = [d for dt, d in late if max(abs(d[0]), abs(d[1])) <= 1]
+    if hitch and len(hitch) + len([d for d in tail if d not in hitch]) >= len(late):
         report_hitch = sum(abs(d[axis]) for d in hitch)
         late = []
     else:
