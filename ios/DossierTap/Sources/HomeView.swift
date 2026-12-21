@@ -1806,8 +1806,10 @@ struct WorkoutList: View {
                 ForEach(steps, id: \.name) { step in
                     let key = model.key(step.name)
                     let group = groups.first { $0.contains(key) }
-                    // Pulled out while lifted: it already looks like a single exercise.
-                    let joined = group != nil && !(lifted == key && leaves(key, keys, groups))
+                    let joined = group != nil
+                    // Pulled out while lifted: it already looks like a single exercise. Only drawn so: the layout
+                    // keeps its room, or every card would move under the finger and the drop would land elsewhere.
+                    let pulled = joined && lifted == key && leaves(key, keys, groups)
                     let lift = model.today.exercises.first { $0.key == key }
                     let logged = lift?.sets ?? []
                     let planned = plan.first { model.key($0.name) == key }?.sets ?? []
@@ -1858,6 +1860,7 @@ struct WorkoutList: View {
                     }
                     // A superset: its exercises sit in from the edge, joined by a bar down the left, with the word
                     // above the first. The bar runs through the gap to the next one, so the pair reads as one.
+                    .offset(x: pulled ? -14 : 0)
                     .padding(.leading, joined ? 14 : 0)
                     .overlay(alignment: .topLeading) {
                         if joined, let group {
@@ -1866,6 +1869,7 @@ struct WorkoutList: View {
                                 .fill(Theme.text)
                                 .frame(width: 4)
                                 .padding(.bottom, last ? 0 : -10)
+                                .opacity(pulled ? 0 : 1)
                                 .transition(.opacity)
                                 .accessibilityHidden(true)
                         }
@@ -1878,6 +1882,7 @@ struct WorkoutList: View {
                                 .tracking(0.6)
                                 .foregroundStyle(Theme.text)
                                 .frame(height: 20)
+                                .opacity(pulled ? 0 : 1)
                                 .transition(.opacity)
                                 .accessibilityHidden(true)
                         }
@@ -1888,10 +1893,11 @@ struct WorkoutList: View {
                                         began: { beginReorder(key, keys, at: $0.y) },
                                         changed: { moveReorder(key, keys, to: $0.y, scroll) },
                                         ended: { endReorder(key, steps, groups, cancelled: $0) }))
-                    .offset(y: offset(key, keys))
+                    // Measured before the offset: where the card sits in the list, which the drag maths work from.
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("workoutRows")) } action: {
                         frames[key] = $0
                     }
+                    .offset(y: offset(key, keys))
                     // Lifted, the card rises a little with a shadow, so it reads as on top of the others (after the
                     // frame is read, so the lift never changes where the others make room).
                     .scaleEffect(lifted == key ? 1.03 : 1)
