@@ -357,19 +357,27 @@ final class LaunchTour: XCTestCase {
         // The first card of a superset dragged up a short way, into the gap above the plain card just above it: it
         // lands away from its partner and comes out. Short, so the list does not scroll under the finger.
         func rowsNow() -> [XCUIElement] { (0..<rows.count).map { rows.element(boundBy: $0) } }
+        // Any superset card with a plain card right above it, on screen or not.
         func memberAndAbove() -> (XCUIElement, XCUIElement)? {
-            guard let member = rowsNow().first(where: { $0.value as? String == "In a superset" && visible($0) }) else { return nil }
-            let above = rowsNow().filter { $0.frame.maxY < member.frame.minY }.max { $0.frame.maxY < $1.frame.maxY }
-            guard let above, above.value as? String != "In a superset" else { return nil }
-            return (member, above)
+            let all = rowsNow()
+            for member in all where member.value as? String == "In a superset" {
+                let above = all.filter { $0.frame.maxY < member.frame.minY }.max { $0.frame.maxY < $1.frame.maxY }
+                if let above, above.value as? String != "In a superset" { return (member, above) }
+            }
+            return nil
         }
+        // Scroll until both are on screen with room above: up when the card is low, down when the plain one is high.
         var out = memberAndAbove()
-        for _ in 0..<3 where out == nil || out!.1.frame.minY < 160 {
-            app.swipeDown(velocity: .slow)
+        for _ in 0..<6 {
+            guard let found = out else { break }
+            let (member, above) = found
+            if member.frame.maxY > bottom { app.swipeUp(velocity: .slow) }
+            else if above.frame.minY < 160 { app.swipeDown(velocity: .slow) }
+            else { break }
             pause(0.6)
             out = memberAndAbove()
         }
-        guard let out, out.1.frame.minY >= 120 else {
+        guard let out, out.1.frame.minY >= 120, out.0.frame.maxY <= bottom else {
             log("skipped superset drag out: no plain card on screen above a superset card")
             dump("superset drag out")
             return
