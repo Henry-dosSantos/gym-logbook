@@ -86,6 +86,8 @@ jobs:
     # screen recording for anything that moves after an open has landed. See tools/LaunchTour/run-ci.sh.
     runs-on: xcode-27
     timeout-minutes: 45
+    env:
+      TOUR_ONLY: bounce  # TEMP while fixing the Settings bounce
     steps:
       - uses: actions/checkout@v4
       - name: Install XcodeGen

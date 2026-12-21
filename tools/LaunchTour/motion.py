@@ -149,8 +149,88 @@ def slide(a, b):
     return tuple(out) if out != [0, 0] else None
 
 
+def strip_png(name, imgs, cols=8):
+    """Prints frames as one grid PNG into the log (top 60% of the screen, half size)."""
+    if not imgs:
+        return
+    cells = [im[: int(im.shape[0] * 0.6):2, ::2] for im in imgs]
+    h, w = cells[0].shape
+    rows = []
+    for r in range(0, len(cells), cols):
+        row = cells[r:r + cols]
+        row += [np.zeros((h, w), np.uint8)] * (cols - len(row))
+        rows.append(np.concatenate([np.pad(c, ((0, 2), (0, 2)), constant_values=255) for c in row], axis=1))
+    print(f"QA STRIP {name} BEGIN")
+    print(base64.b64encode(png(np.concatenate(rows, axis=0))).decode())
+    print(f"QA STRIP {name} END")
+
+
+def check_bounce(name, start, end, mark, frames):
+    """A swipe past the top edge: the page may slide (scroll, overshoot, spring back) as one piece, then must stay
+    put. Fails on a slide of 2 pt or more once it has been still for 120 ms, and on parts of the page sliding
+    differently from the rest (a row lagging behind and catching up). Prints every frame's movement per quarter of
+    the screen's width, and the frames themselves, so a failure can be read from the job log."""
+    frames = [f for f in frames if f[0] >= start - 0.2]
+    if len(frames) < 2:
+        return f"{name}: no frames recorded", None
+    trace, steps = [], []
+    for i in range(1, len(frames)):
+        t = frames[i][0]
+        a, b = frames[i - 1][1], frames[i][1]
+        change = float(np.abs(a[::2, ::2].astype(np.int16) - b[::2, ::2].astype(np.int16)).mean())
+        per = []
+        if change >= MOVE:
+            ra, _ = profiles(a)
+            rb, _ = profiles(b)
+            for k in range(4):
+                found = best_shift(ra[k:k + 1], rb[k:k + 1], 220)
+                ok = found and found[0] != 0 and found[1] < 0.5 * found[2] and found[2] - found[1] > 0.8
+                per.append(found[0] if ok else (0 if found else None))
+        steps.append((t, change, per))
+        if change >= MOVE:
+            trace.append(f"{int((t - mark) * 1000):+5d} ms  change {change:5.1f}  " +
+                         " ".join("  ." if p is None else f"{p:+3d}" for p in per))
+        elif trace and trace[-1] != "  still":
+            trace.append("  still")
+    moving = [st for st in steps if st[1] >= MOVE and st[0] >= start]
+    bad = []
+    if moving:
+        # Still for STILL seconds after the first movement: from then on nothing may slide.
+        settled = None
+        for j in range(1, len(moving)):
+            if moving[j][0] - moving[j - 1][0] >= STILL and moving[j - 1][0] > moving[0][0]:
+                settled = moving[j - 1][0]
+                break
+        late = [st for st in moving if settled and st[0] > settled and any(p and abs(p) >= LATE_PT for p in st[2])]
+        if late:
+            bad.append("moved after the bounce settled: " + ", ".join(
+                f"{[p for p in st[2]]} at +{int((st[0] - settled) * 1000)} ms" for st in late[:6]))
+        # Parts disagreeing: two quarters both sliding, in different amounts (beyond a 2 pt rounding slack).
+        split = [st for st in moving
+                 if len([p for p in st[2] if p]) >= 2 and max(p for p in st[2] if p) - min(p for p in st[2] if p) > 2]
+        if split:
+            bad.append("parts of the page slid apart: " + ", ".join(
+                f"{st[2]} at {int((st[0] - mark) * 1000):+d} ms" for st in split[:6]))
+    print(f"QA BOUNCE {name} trace (ms from the mark, change, slide in pt for each quarter of the width, + = down)")
+    for line in trace:
+        print(f"QA BOUNCE   {line}")
+    if moving:
+        film = [img for t, img in frames if moving[0][0] - 0.05 <= t <= moving[-1][0] + 0.3]
+        strip_png(name, film[::max(1, len(film) // 32)][:32])
+    desc = f"{name}: {len(moving)} moving frames"
+    return desc, ("; ".join(bad) if bad else None)
+
+
 failures, report = [], []
 for name, start, end, mark, frames in windows:
+    if name.startswith("bounce_"):
+        desc, bad = check_bounce(name, start, end, mark, frames)
+        if bad:
+            failures.append(f"{name}: {bad}")
+            report.append(f"FAIL {desc} | {bad}")
+        else:
+            report.append(f"ok   {desc}")
+        continue
     frames = [f for f in frames if f[0] >= start - 0.2]
     if len(frames) < 2:
         report.append(f"{name}: no frames recorded")
