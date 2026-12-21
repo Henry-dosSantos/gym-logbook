@@ -143,6 +143,8 @@ struct ProgressScreen: View {
     @State private var dropFrame: CGRect = .zero
     @State private var combine: CombineTarget?
     @State private var calculator = false
+    /// The class list opened from a class chip in Filters (every Solid Core class, say).
+    @State private var classGroup: ClassGroup?
     /// The pinned tile being dragged to a new place among the pins.
     @State private var draggingPin: String?
     @FocusState private var searching: Bool
@@ -246,6 +248,8 @@ struct ProgressScreen: View {
                 LazyVStack(alignment: .leading, spacing: 9) {
                     if !all.isEmpty { filterArea }
                     if all.isEmpty {
+                        // Classes only, no lifts yet: the class lists are still a tap away.
+                        ClassChips(groups: model.classGroups) { classGroup = $0 }
                         emptyProgress
                     } else if items.isEmpty {
                         Text("No exercises match")
@@ -319,6 +323,9 @@ struct ProgressScreen: View {
                 }
             }
         }
+        .cardCover(item: $classGroup, tall: true) { group in
+            ClassListCard(group: group)
+        }
         .coordinateSpace(name: "progress")
         .overlay(alignment: .topLeading) { dragChip }
         .padding(.horizontal, screen.margin)
@@ -359,9 +366,12 @@ struct ProgressScreen: View {
     /// scroll away under the bar with it.
     @ViewBuilder private var filterArea: some View {
         if filtersOpen {
-            FilterChips(all: model.progressExercises, layout: layout, selection: $filters)
-                .padding(.bottom, 5)
-                .transition(Theme.transition(.move(edge: .top).combined(with: .opacity)))
+            VStack(alignment: .leading, spacing: 8) {
+                FilterChips(all: model.progressExercises, layout: layout, selection: $filters)
+                ClassChips(groups: model.classGroups) { classGroup = $0 }
+            }
+            .padding(.bottom, 5)
+            .transition(Theme.transition(.move(edge: .top).combined(with: .opacity)))
         } else if hasFilters {
             HStack {
                 Text(filterSummary)

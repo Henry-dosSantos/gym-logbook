@@ -16,6 +16,27 @@ final class CardioTests: XCTestCase {
         XCTAssertTrue(second.hasSuffix(later))
     }
 
+    func testClassLogsAsItsOwnWorkout() {
+        let cls = CardioEntry(activity: .solidCore, place: .indoor, minutes: 50, classType: "Full body 50", startTime: "18:00")
+        let fresh = logClass("", cls, day: "[solidcore]", now)
+        let one = parseDoc(fresh).entries
+        XCTAssertEqual(one.count, 1)
+        XCTAssertEqual(one[0].dayRaw, "[solidcore]")
+        XCTAssertEqual(cardioEntries(one[0]), [cls])
+        // After lifting today it is the next session, not a line in the lifting day.
+        let after = parseDoc(logClass(startDay("", "Push", now) + "Bench-135-5/\n", cls, day: "Solid Core", now)).entries
+        XCTAssertEqual(after.count, 2)
+        XCTAssertEqual(after[1].session, 2)
+        XCTAssertEqual(after[1].dayRaw, "Solid Core")
+        XCTAssertEqual(cardioEntries(after[1]).first?.startTime, "18:00")
+        XCTAssertEqual(cardioEntries(after[1]), [cls])
+        XCTAssertTrue(cardioEntries(after[0]).isEmpty)
+        // A started, empty class day takes the line.
+        let started = parseDoc(logClass(startDay("", "Solid Core", now), cls, day: "Solid Core", now)).entries
+        XCTAssertEqual(started.count, 1)
+        XCTAssertEqual(cardioEntries(started[0]), [cls])
+    }
+
     func testWalkAfterLiftingIsReversible() {
         let lift = "12/15/26\nPush\nBench-405-5/405-4/\n"
         let walk = CardioEntry(activity: .walk, place: .indoor, minutes: 20)
@@ -129,11 +150,11 @@ final class CardioTests: XCTestCase {
         XCTAssertEqual(CardioEntry.read(pilates.logText), pilates)
         XCTAssertEqual(pilates.name, "Pilates")
         XCTAssertEqual(pilates.summary, "Reformer Flow · Level 1.5 · 50 min")
-        let core = CardioEntry(activity: .solidCore, place: .indoor, minutes: 30, classType: "Power30: Core + Lower")
-        XCTAssertEqual(core.summary, "Power30: Core + Lower · 30 min")
+        let core = CardioEntry(activity: .solidCore, place: .indoor, minutes: 30, classType: "Core + lower 30")
+        XCTAssertEqual(core.summary, "Core + lower 30 · 30 min")
         // Logged from Home with nothing started, the workout is named after the class.
         let text = logCardio("", core, now)
-        XCTAssertEqual(parseDoc(text).entries.first?.dayRaw, "Solid Core")
+        XCTAssertEqual(parseDoc(text).entries.first?.dayRaw, "Core class")
         XCTAssertEqual(cardioEntries(parseDoc(text).entries[0]), [core])
         XCTAssertEqual(CardioEntry(activity: .pilates, place: .indoor, minutes: 50, level: "All levels").summary,
                        "All levels · 50 min")
@@ -142,6 +163,8 @@ final class CardioTests: XCTestCase {
     func testClassNamesAndCatalog() {
         XCTAssertEqual(classActivity("Solid Core"), .solidCore)
         XCTAssertEqual(classActivity("[solidcore]"), .solidCore)
+        XCTAssertEqual(classActivity("Core class"), .solidCore)
+        XCTAssertNil(classActivity("Core"))
         XCTAssertEqual(classActivity("Pilates day"), .pilates)
         XCTAssertNil(classActivity("Push"))
         XCTAssertTrue(isActivityDay("Pilates"))
@@ -149,9 +172,12 @@ final class CardioTests: XCTestCase {
         XCTAssertFalse(isCardioDay("Pilates"))
         XCTAssertEqual(cardioSpec("pilates")?.activity, .pilates)
         XCTAssertFalse(cardioCatalog.contains("Pilates"))
-        XCTAssertFalse(cardioCatalog.contains { $0.contains("Solid Core") })
+        XCTAssertFalse(cardioCatalog.contains { $0.contains("Core class") })
         XCTAssertEqual(cardioCatalog.count, 14)
-        XCTAssertEqual(solidCoreClasses.first { $0.name.hasPrefix("Power30") }?.minutes, 30)
+        XCTAssertEqual(solidCoreClasses.filter { $0.minutes == 30 }.count, 3)
+        XCTAssertEqual(solidCoreClasses.count, 11)
+        // No studio brand names ship in the lists.
+        XCTAssertFalse((solidCoreClasses + pilatesClasses).contains { $0.name.range(of: #"[A-Za-z]\d"#, options: .regularExpression) != nil || $0.name.contains(":") })
         XCTAssertEqual(studioClasses(.walk), [])
     }
 

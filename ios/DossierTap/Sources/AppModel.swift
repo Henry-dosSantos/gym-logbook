@@ -260,6 +260,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var settings: Settings { didSet { progressCache = nil; historyCache = nil; chartCache.removeAll(); entryCache = nil } }
     @Published private(set) var prefs: Prefs
     @Published private(set) var saveError: String?
+    /// The class whose card is open on Today (Start on "Solid Core", "Pilates"). Set by `begin`.
+    @Published var classToLog: String?
     /// Set when the log file is there but did not load. While it is set nothing is written to the log, so the
     /// file can never be saved over; the app shows LogProblemView until it loads or the user sets it aside.
     @Published private(set) var logProblem: LogFile.Problem?
@@ -652,7 +654,9 @@ final class AppModel: ObservableObject {
     var workoutNames: [String] {
         var names = choices.map(\.name).filter { !isRestDay($0) }
         for extra in ["Cardio", CardioActivity.solidCore.title, CardioActivity.pilates.title]
-        where !names.contains(where: { normalizeDay($0).key == normalizeDay(extra).key }) {
+        where !names.contains(where: {
+            normalizeDay($0).key == normalizeDay(extra).key || (classActivity(extra) != nil && classActivity($0) == classActivity(extra))
+        }) {
             names.append(extra)
         }
         return names
@@ -1487,6 +1491,45 @@ final class AppModel: ObservableObject {
             atHome = true
             if standalone { setPrefs { $0.finished = today.date } }
         }
+        saveTask?.cancel()
+        saveNow()
+    }
+
+    // MARK: Studio classes
+
+    /// Starts `name` the way its kind needs. A class (core class, Pilates) with no exercises planned is a preset:
+    /// it is logged after it happens, on its class card, so it opens that card instead of a workout. Anything else
+    /// is a normal workout. Every Start path goes through here, so a class typed into New workout or picked from a
+    /// suggestion never becomes a lifting day with sets.
+    func begin(_ name: String, newSession: Bool = false) {
+        if classActivity(name) != nil, !hasPlannedExercises(name) {
+            AppRoute.shared.tab = .today
+            classToLog = name
+        } else if newSession {
+            startSession(name)
+        } else {
+            start(name)
+        }
+    }
+
+    private func hasPlannedExercises(_ name: String) -> Bool {
+        let wanted = normalizeDay(name).key
+        return choices.first { $0.key == wanted }.map { !plan(for: $0).isEmpty } ?? false
+    }
+
+    /// Writes a class that already happened as a workout of its own, named as the user calls it ("Solid Core"),
+    /// and shows it as finished: no logging screen.
+    func logClass(_ entry: CardioEntry, name: String) {
+        // Mid-workout it joins that workout, like any other bout, so the open session is not cut off.
+        if sessionActive { logCardio(entry); return }
+        let revised = DossierCore.logClass(text, entry, day: name, now)
+        guard revised != text else {
+            saveError = "Couldn’t log this class. Please try again."
+            return
+        }
+        apply(revised, save: false)
+        atHome = true
+        setPrefs { $0.finished = today.date }
         saveTask?.cancel()
         saveNow()
     }

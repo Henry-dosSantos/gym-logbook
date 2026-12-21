@@ -562,12 +562,12 @@ struct WorkoutView: View {
             PromptCard(title: "Add another workout today", message: "A separate workout, same day.",
                        placeholder: "Abs, Arms, Cardio\u{2026}", text: $sessionName, actionTitle: "Start",
                        suggestions: model.workoutNames, onPick: { day in
-                withAnimation(Theme.spring) { model.startSession(day) }
+                withAnimation(Theme.spring) { model.begin(day, newSession: true) }
                 sessionName = ""
                 cover = nil
             }, action: {
                 let day = sessionName.trimmingCharacters(in: .whitespaces)
-                if !day.isEmpty { withAnimation(Theme.spring) { model.startSession(day) } }
+                if !day.isEmpty { withAnimation(Theme.spring) { model.begin(day, newSession: true) } }
                 sessionName = ""
                 cover = nil
             }, cancel: { sessionName = ""; cover = nil })

@@ -18,7 +18,6 @@ struct HomeView: View {
     @State private var showCardio = false
     @State private var showCooldown = false
     /// A class workout being logged from Home ("Solid Core", "Pilates"): its type, time and level card.
-    @State private var showClass: String?
     /// The Today control whose choices are popped out (the workout name, the place or the effort). One at a time.
     @State private var openControl: HomeControl?
     @State private var remembered = PreparationMemory()
@@ -115,12 +114,9 @@ struct HomeView: View {
         .cardCover(isPresented: $showCooldown, tall: true) {
             CooldownCard().environmentObject(model)
         }
-        .cardCover(isPresented: Binding(get: { showClass != nil }, set: { if !$0 { showClass = nil } }), tall: true) {
-            CardioForm(name: showClass ?? CardioActivity.pilates.title, standalone: true) {
-                model.logCardio($0)
-                showClass = nil
-            }
-            .environmentObject(model)
+        .cardCover(isPresented: Binding(get: { model.classToLog != nil }, set: { if !$0 { model.classToLog = nil } }),
+                   tall: true) {
+            ClassLogCard(name: model.classToLog ?? CardioActivity.pilates.title).environmentObject(model)
         }
         .planEditor($planTarget)
         .toolbar(model.inWorkout ? .hidden : .visible, for: .tabBar)
@@ -140,12 +136,12 @@ struct HomeView: View {
             PromptCard(title: "New workout", message: "This workout will be logged on \(newSessionDate).",
                        placeholder: "Abs, Arms, Cardio\u{2026}", text: $sessionName, actionTitle: "Start",
                        suggestions: model.workoutNames, onPick: { day in
-                withAnimation(Theme.spring) { model.startSession(day) }
+                withAnimation(Theme.spring) { model.begin(day, newSession: true) }
                 sessionName = ""
                 namingSession = false
             }, action: {
                 let day = sessionName.trimmingCharacters(in: .whitespaces)
-                if !day.isEmpty { withAnimation(Theme.spring) { model.startSession(day) } }
+                if !day.isEmpty { withAnimation(Theme.spring) { model.begin(day, newSession: true) } }
                 sessionName = ""
                 namingSession = false
             }, cancel: { sessionName = ""; namingSession = false })
@@ -166,12 +162,12 @@ struct HomeView: View {
             PromptCard(title: "New day", message: "Upper, Arms, Full body\u{2026}", placeholder: "Name",
                        text: $newDay, actionTitle: "Start", suggestions: model.workoutNames, onPick: { day in
                 trainAnyway = false
-                withAnimation(Theme.spring) { model.start(day) }
+                withAnimation(Theme.spring) { model.begin(day) }
                 newDay = ""
                 naming = false
             }, action: {
                 let day = newDay.trimmingCharacters(in: .whitespaces)
-                if !day.isEmpty { trainAnyway = false; withAnimation(Theme.spring) { model.start(day) } }
+                if !day.isEmpty { trainAnyway = false; withAnimation(Theme.spring) { model.begin(day) } }
                 newDay = ""
                 naming = false
             }, cancel: { newDay = ""; naming = false })
@@ -718,7 +714,7 @@ struct HomeView: View {
             .accessibilityHint(editable ? "Edit plan" : "")
             .padding(.bottom, 12)
             if exercises.isEmpty && !plan.isRest {
-                Text(isClassDay(plan.dayName) ? "Choose the class and its length when you go."
+                Text(isClassDay(plan.dayName) ? "Log it when class ends: which one, when, how long."
                      : isCardioDay(plan.dayName) ? "Choose the activity and duration when you train." : "Add exercises in Edit plan.")
                     .font(.subheadline).padding(.bottom, 10)
             }
@@ -806,12 +802,15 @@ struct HomeView: View {
     }
 
     private func startButton(_ choice: DayChoice?) -> some View {
-        Button(choice.map { "Start \($0.name)" } ?? "New workout", systemImage: "play.fill") {
+        // A class is logged once it is over, so its button logs rather than starts.
+        let logsClass = choice.map { classActivity($0.name) != nil && model.plan(for: $0).isEmpty } ?? false
+        return Button(choice.map { logsClass ? "Log \($0.name)" : "Start \($0.name)" } ?? "New workout",
+                      systemImage: logsClass ? "checkmark" : "play.fill") {
             openControl = nil
             guard let choice else { naming = true; return }
             trainAnyway = false
-            if let activity = classActivity(choice.name), model.plan(for: choice).isEmpty {
-                showClass = activity.title
+            if classActivity(choice.name) != nil, model.plan(for: choice).isEmpty {
+                model.classToLog = choice.name
             } else if isCardioDay(choice.name), model.plan(for: choice).isEmpty {
                 showCardio = true
             } else {

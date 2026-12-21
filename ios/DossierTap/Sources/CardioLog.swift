@@ -7,6 +7,10 @@ import SwiftUI
 /// are left off the log until they are changed.
 struct CardioForm: View {
     let name: String
+    /// The card's title when it differs from the activity: a class shows the user's own name ("Solid Core").
+    let title: String?
+    /// A class logged right after it happened: shows its start time, and Cooldown beside Log class.
+    let onCooldown: ((CardioEntry) -> Void)?
     /// On its own card: the exercise name as the title, and a Close button.
     var standalone: Bool
     let logged: Bool
@@ -38,15 +42,24 @@ struct CardioForm: View {
     @AppStorage private var lastClassType: String
     @AppStorage private var lastLevel: String
 
+    /// When the class began, in minutes after midnight (5-minute steps).
+    @State private var startClock: Double
+    @State private var types: [StudioClass]
+    @State private var addingType = false
+    @State private var renaming: StudioClass?
+    @State private var typedName = ""
+
     enum Field: String, Identifiable, CaseIterable {
-        case minutes, incline, speed, distance, pace, resistance, cadence
+        case start, minutes, incline, speed, distance, pace, resistance, cadence
         var id: String { rawValue }
     }
 
-    init(name: String, standalone: Bool, logged: Bool = false, startMinutes: Double? = nil,
-         onLog: @escaping (CardioEntry) -> Void) {
+    init(name: String, title: String? = nil, standalone: Bool, logged: Bool = false, startMinutes: Double? = nil,
+         onCooldown: ((CardioEntry) -> Void)? = nil, onLog: @escaping (CardioEntry) -> Void) {
         let spec = cardioSpec(name) ?? (.walk, .indoor)
         self.name = cardioName(spec.activity, spec.place)
+        self.title = title
+        self.onCooldown = onCooldown
         self.standalone = standalone
         self.logged = logged
         self.onLog = onLog
@@ -65,13 +78,15 @@ struct CardioForm: View {
         _lastClassType = AppStorage(wrappedValue: "", typeKey)
         _lastLevel = AppStorage(wrappedValue: "", levelKey)
         // The last class of this kind, else the one most people take.
-        let classes = studioClasses(spec.activity)
+        let classes = ClassTypes.list(spec.activity)
+        _types = State(initialValue: classes)
         let saved = UserDefaults.standard.string(forKey: typeKey) ?? ""
         let picked = classes.first { $0.name == saved }
-            ?? classes.first { $0.name.hasPrefix("Signature50") } ?? classes.first
+            ?? classes.first { $0.name.hasPrefix("Full body") } ?? classes.first
         _classType = State(initialValue: picked?.name ?? "")
         if let picked, spec.activity.isClass { _minutes = State(initialValue: picked.minutes) }
         if let startMinutes { _minutes = State(initialValue: startMinutes) }
+        _startClock = State(initialValue: CardioForm.startGuess(minutes: _minutes.wrappedValue))
         let savedLevel = UserDefaults.standard.string(forKey: levelKey) ?? ""
         _level = State(initialValue: pilatesLevels.contains(savedLevel) ? savedLevel : pilatesLevels[0])
     }
@@ -86,7 +101,7 @@ struct CardioForm: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.group) {
             if standalone {
-                Text(name)
+                Text(title ?? name)
                     .font(.title2.bold())
                     .fontDesign(.rounded)
                     .accessibilityAddTraits(.isHeader)
@@ -108,15 +123,26 @@ struct CardioForm: View {
                 if activity.isClass { classPickers }
                 ForEach(shown) { field in tile(field) }
             }
-            Button(logged ? "Log another" : "Log") {
-                if activity.isClass {
-                    lastClassType = classType
-                    if activity == .pilates { lastLevel = level }
+            HStack(spacing: 10) {
+                if let onCooldown {
+                    Button {
+                        rememberClass()
+                        onCooldown(entry)
+                    } label: {
+                        Label("Cooldown", systemImage: "figure.cooldown").padding(.horizontal, 4)
+                    }
+                    .buttonStyle(GlassSquircleStyle(height: Theme.actionHeight, radius: Theme.radiusButton))
+                    .fixedSize(horizontal: true, vertical: false)
+                    .accessibilityHint("Logs the class, then opens a cooldown")
+                    .disabled(minutes < 1)
                 }
-                onLog(entry)
-            }
+                Button(logged ? "Log another" : activity.isClass ? "Log class" : "Log") {
+                    rememberClass()
+                    onLog(entry)
+                }
                 .buttonStyle(.primary)
                 .disabled(minutes < 1)
+            }
             if standalone {
                 Button("Close") { dismiss() }
                     .buttonStyle(GlassCapsuleStyle(fullWidth: true))
@@ -144,12 +170,61 @@ struct CardioForm: View {
 
     // MARK: Classes
 
+    private func rememberClass() {
+        guard activity.isClass else { return }
+        lastClassType = classType
+        if activity == .pilates { lastLevel = level }
+    }
+
+    /// A class logged right after it ended: it began its length ago, on a 5-minute mark.
+    static func startGuess(minutes: Double, now: Date = Date()) -> Double {
+        let c = Calendar.current.dateComponents([.hour, .minute], from: now)
+        let clock = Double((c.hour ?? 0) * 60 + (c.minute ?? 0)) - minutes
+        let day = 24.0 * 60
+        return ((clock.truncatingRemainder(dividingBy: day) + day).truncatingRemainder(dividingBy: day) / 5).rounded(.down) * 5
+    }
+
+    /// "6:05 PM" for minutes after midnight.
+    static func clockText(_ clock: Double) -> String {
+        let total = Int(clock)
+        let date = Calendar.current.date(bySettingHour: total / 60, minute: total % 60, second: 0, of: Date()) ?? Date()
+        return date.formatted(date: .omitted, time: .shortened)
+    }
+
+    /// "18:05", as the class line stores it.
+    static func clockLog(_ clock: Double) -> String {
+        let total = Int(clock)
+        return String(format: "%02d:%02d", total / 60, total % 60)
+    }
+
     /// The class's type as a grid of tiles (format above its focus), then the level for Pilates.
     @ViewBuilder private var classPickers: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Class").font(.footnote.weight(.bold)).textCase(.uppercase).foregroundStyle(Theme.mid)
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
-                ForEach(studioClasses(activity), id: \.name) { item in classTile(item) }
+                ForEach(types, id: \.name) { item in classTile(item) }
+                addTypeTile
+            }
+            .animation(reduceMotion ? nil : Theme.snappy, value: types)
+            .cardCover(isPresented: $addingType) {
+                PromptCard(title: "Add class", message: "Type it the way your studio names it.",
+                           placeholder: "Class name", text: $typedName, actionTitle: "Add", action: {
+                    let new = ClassTypes.add(typedName, minutes: minutes, to: activity)
+                    if let new { types = ClassTypes.list(activity); pickType(new) }
+                    typedName = ""
+                    addingType = false
+                }, cancel: { typedName = ""; addingType = false })
+            }
+            .cardCover(item: $renaming) { item in
+                PromptCard(title: "Rename class", message: "\(item.name) · \(jsNumber(item.minutes)) min",
+                           placeholder: "Class name", text: $typedName, actionTitle: "Rename", action: {
+                    if let new = ClassTypes.rename(item, to: typedName, in: activity) {
+                        types = ClassTypes.list(activity)
+                        if classType == item.name { classType = new.name }
+                    }
+                    typedName = ""
+                    renaming = nil
+                }, cancel: { typedName = ""; renaming = nil })
             }
         }
         if activity == .pilates {
@@ -164,17 +239,13 @@ struct CardioForm: View {
     private func classTile(_ item: StudioClass) -> some View {
         let on = item.name == classType
         let parts = item.name.components(separatedBy: ": ")
+        let shown = ClassTypes.display(item)
         return Button {
-            withAnimation(reduceMotion ? nil : Theme.snappy) {
-                classType = item.name
-                minutes = item.minutes
-            }
+            pickType(item)
         } label: {
             VStack(alignment: .leading, spacing: 1) {
-                Text(parts[0]).font(.subheadline.weight(.bold)).fontDesign(.rounded)
-                if parts.count > 1 {
-                    Text(parts[1]).font(.caption.weight(.medium)).opacity(0.78)
-                }
+                Text(parts.count > 1 ? parts[0] : shown.name).font(.subheadline.weight(.bold)).fontDesign(.rounded)
+                Text(parts.count > 1 ? parts[1] : shown.length).font(.caption.weight(.medium))
             }
             .lineLimit(2)
             .minimumScaleFactor(0.85)
@@ -186,8 +257,38 @@ struct CardioForm: View {
             .contentShape(Theme.squircleSmall)
         }
         .buttonStyle(.fluid)
+        .simultaneousGesture(LongPressGesture(minimumDuration: 0.45).onEnded { _ in
+            typedName = item.name
+            renaming = item
+        })
+        .sensoryFeedback(.impact(weight: .medium), trigger: renaming?.name)
         .accessibilityLabel(item.name)
         .accessibilityAddTraits(on ? .isSelected : [])
+        .accessibilityAction(named: "Rename") { typedName = item.name; renaming = item }
+    }
+
+    private func pickType(_ item: StudioClass) {
+        withAnimation(reduceMotion ? nil : Theme.snappy) {
+            classType = item.name
+            minutes = item.minutes
+            if !touched.contains(.start) { startClock = CardioForm.startGuess(minutes: item.minutes) }
+        }
+    }
+
+    /// Add a class type in the studio's own words; it is kept for next time.
+    private var addTypeTile: some View {
+        Button {
+            typedName = ""
+            addingType = true
+        } label: {
+            Label("Add class", systemImage: "plus")
+                .font(.subheadline.weight(.bold))
+                .foregroundStyle(Theme.text)
+                .frame(maxWidth: .infinity, minHeight: 56)
+                .overlay(Theme.squircleSmall.strokeBorder(Theme.mid, style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+                .contentShape(Theme.squircleSmall)
+        }
+        .buttonStyle(.fluid)
     }
 
     private var shown: [Field] {
@@ -203,7 +304,7 @@ struct CardioForm: View {
         case .other:
             return [.distance, .minutes]
         case .solidCore, .pilates:
-            return [.minutes]
+            return onCooldown != nil ? [.start, .minutes] : [.minutes]
         }
     }
 
@@ -271,6 +372,7 @@ struct CardioForm: View {
 
     private func label(_ field: Field) -> String {
         switch field {
+        case .start: return "Started"
         case .minutes: return "Minutes"
         case .incline: return "Incline %"
         case .speed: return paceMode ? model.paceUnit : model.speedUnit
@@ -284,6 +386,7 @@ struct CardioForm: View {
     /// The slider's whole range is the field's whole range, so the thumb always matches the number.
     private func range(_ field: Field) -> (bounds: ClosedRange<Double>, step: Double) {
         switch field {
+        case .start: return (0...1435, 5)
         case .minutes: return (1...180, 1)
         case .incline: return (0...20, 0.5)
         case .speed:
@@ -298,6 +401,7 @@ struct CardioForm: View {
 
     private func value(_ field: Field) -> Double {
         switch field {
+        case .start: return startClock
         case .minutes: return minutes
         case .incline: return incline
         case .speed: return paceMode ? paceValue : speedValue
@@ -314,6 +418,7 @@ struct CardioForm: View {
         let clean = (v * 10).rounded() / 10
         touched.insert(field)
         switch field {
+        case .start: startClock = v.rounded()
         case .minutes: minutes = clean
         case .incline: incline = clean
         case .speed: if paceMode { pace = v.rounded() } else { speed = clean }
@@ -335,6 +440,7 @@ struct CardioForm: View {
         case .speed: return paceMode ? CardioEntry.paceText(Int(paceValue)) : jsNumber(speedValue)
         case .pace: return CardioEntry.paceText(Int(rowPace))
         case .resistance, .cadence: return "\(Int(value(field)))"
+        case .start: return CardioForm.clockText(startClock)
         default: return jsNumber(value(field))
         }
     }
@@ -357,7 +463,8 @@ struct CardioForm: View {
             classType: activity.isClass && !classType.isEmpty ? classType : nil,
             level: activity == .pilates ? level : nil,
             avgHeartRate: nil,
-            maxHeartRate: nil
+            maxHeartRate: nil,
+            startTime: activity.isClass && shown.contains(.start) ? CardioForm.clockLog(startClock) : nil
         )
     }
 
@@ -564,5 +671,96 @@ struct CardioCard: View {
                 }
             }
         }
+    }
+}
+
+/// Each class activity's type list: the built-in one, plus types the user added or renamed to their studio's own
+/// words. Kept on this device (UserDefaults), like the last type picked. A rename changes the list only; classes
+/// already logged keep the name they were logged with.
+enum ClassTypes {
+    private struct Stored: Codable { var name: String; var minutes: Double }
+
+    private static func key(_ activity: CardioActivity) -> String { "class.\(activity.rawValue).types" }
+
+    static func list(_ activity: CardioActivity) -> [StudioClass] {
+        guard let data = UserDefaults.standard.data(forKey: key(activity)),
+              let stored = try? JSONDecoder().decode([Stored].self, from: data), !stored.isEmpty else {
+            return studioClasses(activity)
+        }
+        return stored.map { StudioClass($0.name, $0.minutes) }
+    }
+
+    private static func save(_ list: [StudioClass], _ activity: CardioActivity) {
+        let stored = list.map { Stored(name: $0.name, minutes: $0.minutes) }
+        if let data = try? JSONEncoder().encode(stored) { UserDefaults.standard.set(data, forKey: key(activity)) }
+    }
+
+    private static func clean(_ name: String) -> String? {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : String(trimmed.prefix(60))
+    }
+
+    /// Adds a type at the end (its length starts at the minutes on screen). An existing name is picked, not doubled.
+    static func add(_ name: String, minutes: Double, to activity: CardioActivity) -> StudioClass? {
+        guard let name = clean(name) else { return nil }
+        var all = list(activity)
+        if let same = all.first(where: { normName($0.name) == normName(name) }) { return same }
+        let new = StudioClass(name, max(minutes, 1))
+        all.append(new)
+        save(all, activity)
+        return new
+    }
+
+    /// Renames a type in place, keeping its length and spot in the list.
+    static func rename(_ item: StudioClass, to name: String, in activity: CardioActivity) -> StudioClass? {
+        guard let name = clean(name) else { return nil }
+        var all = list(activity)
+        guard let index = all.firstIndex(of: item),
+              !all.contains(where: { $0 != item && normName($0.name) == normName(name) }) else { return nil }
+        all[index] = StudioClass(name, item.minutes)
+        save(all, activity)
+        return all[index]
+    }
+
+    /// "Full body 50" shows as "Full body" over "50 min". A name without the length shows its length under it.
+    static func display(_ item: StudioClass) -> (name: String, length: String) {
+        let length = "\(jsNumber(item.minutes)) min"
+        let suffix = " \(jsNumber(item.minutes))"
+        if item.name.hasSuffix(suffix), item.name.count > suffix.count {
+            return (String(item.name.dropLast(suffix.count)), length)
+        }
+        return (item.name, length)
+    }
+}
+
+/// Start on a class (Today): the class already happened, so this card logs it in one go (which class, when it
+/// started, how long) and lands on the finished workout. Cooldown logs it too, then turns into the cooldown card.
+struct ClassLogCard: View {
+    /// Kept from the first render: the owner clears its name as the card slides away.
+    @State private var name: String
+    @State private var cooling = false
+    @EnvironmentObject private var model: AppModel
+    @CloseCard private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    init(name: String) { _name = State(initialValue: name) }
+
+    var body: some View {
+        ZStack {
+            if cooling {
+                CooldownCard()
+                    .transition(Theme.transition(.move(edge: .trailing).combined(with: .opacity)))
+            } else {
+                CardioForm(name: name, title: name, standalone: true, onCooldown: { entry in
+                    model.logClass(entry, name: name)
+                    withAnimation(reduceMotion ? nil : Theme.snappy) { cooling = true }
+                }) { entry in
+                    model.logClass(entry, name: name)
+                    dismiss()
+                }
+                .transition(Theme.transition(.move(edge: .leading).combined(with: .opacity)))
+            }
+        }
+        .background(Theme.background)
     }
 }
