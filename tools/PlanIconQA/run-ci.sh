@@ -58,24 +58,21 @@ app=$(find dd/Build/Products -maxdepth 2 -name "Dossier.app" -path "*iphonesimul
 xcrun simctl install "$udid" "$app"
 xcrun simctl status_bar "$udid" override --time 9:41 || true
 xcrun simctl ui "$udid" appearance "${APPEARANCE:-dark}" || true
-shoot() { # label args
+shoot() { # label args tap
   xcrun simctl terminate "$udid" "$bundle" 2>/dev/null || true
   data=$(xcrun simctl get_app_container "$udid" "$bundle" data)
   mkdir -p "$data/Documents" "$data/Library/Application Support/Dossier"
   rm -f "$data/Library/Application Support/Dossier/order.json" "$data/Library/Application Support/Dossier/plans.json"
   printf '%s' "$log" > "$data/Documents/Dossier log.txt"
   echo '{"onboarded":true,"setupDone":true,"tutorialSeen":true,"beginnerTipsSeen":true}' > "$data/Library/Application Support/Dossier/prefs.json"
-  TEST_RUNNER_QA_ARGS="$2" TEST_RUNNER_QA_NAME="$1" xcodebuild -scheme DossierTap \
+  TEST_RUNNER_QA_ARGS="$2" TEST_RUNNER_QA_NAME="$1" TEST_RUNNER_QA_TAP="${3:-}" xcodebuild -scheme DossierTap \
     -destination "platform=iOS Simulator,id=$udid" -derivedDataPath dd test-without-building \
     -only-testing:PlanIconQA/PlanIconQA/testShot 2>&1 | grep -E "QA |error|passed|failed" | head -20 || true
-  f="/tmp/planiconqa-$1.png"
-  [ -f "$f" ] || { echo "QA no screenshot for $1"; return 0; }
-  sips -s format jpeg -s formatOptions 60 -Z 1100 "$f" --out "shot-$1.jpg" >/dev/null
-  echo "=====BEGIN $1====="; base64 -i "shot-$1.jpg" | tr -d '\n'; echo; echo "=====END====="
-}
-for place in ${PLACES:-title date calendar}; do
-  for sym in ${SYMBOLS:-square.and.pencil pencil slider.horizontal.3 calendar.badge.plus}; do
-    shoot "$place-$sym" "-qaPlanIcon $place $sym"
+  for f in /tmp/planiconqa-$1*.png; do
+    [ -f "$f" ] || { echo "QA no screenshot for $1"; continue; }
+    n=$(basename "$f" .png); n=${n#planiconqa-}
+    sips -s format jpeg -s formatOptions 60 -Z 1100 "$f" --out "shot-$n.jpg" >/dev/null
+    echo "=====BEGIN $n====="; base64 -i "shot-$n.jpg" | tr -d '\n'; echo; echo "=====END====="
   done
-done
-shoot "none" "-qaPlanIcon none none"
+}
+shoot "history" "-qaPlanIcon" "Plan day"

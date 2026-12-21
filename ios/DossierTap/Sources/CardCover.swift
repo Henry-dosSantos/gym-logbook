@@ -16,6 +16,9 @@ struct CardStage<Card: View>: View {
     /// False for a screen with unsaved edits (Edit workout, a plan): only its own buttons close it, so a drag or a
     /// stray tap can't skip its Discard changes? question. The grabber is hidden.
     var dragToClose = true
+    /// A tall card that stops short of the top of the screen by this much, so the page shows dimmed above it: a
+    /// very large card rather than a whole screen (the plan editor).
+    var topGap: CGFloat = 0
     let onDismiss: () -> Void
     /// The slide away has finished: the owner can take the cover down.
     var onClosed: () -> Void = {}
@@ -30,6 +33,8 @@ struct CardStage<Card: View>: View {
     @State private var leaving = false
     /// Where a drag let go of the card when that drag closes it: the slide away starts from there.
     @State private var released: CGFloat = 0
+    /// The card's say on a drag or a tap outside closing it (`cardCloseGuard`): a card with unsaved edits asks first.
+    @State private var closeGuard = CardCloseGuard()
     @GestureState(resetTransaction: Transaction(animation: .smooth(duration: 0.24))) private var pull: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.horizontalSizeClass) private var hSize
@@ -47,7 +52,7 @@ struct CardStage<Card: View>: View {
             ZStack(alignment: floats ? .center : .bottom) {
                 Color.black.opacity(shown ? backdropOpacity * (1 - min(0.7, pull / max(geo.size.height, 1))) : 0)
                     .ignoresSafeArea()
-                    .onTapGesture { if dragToClose { onDismiss() } }
+                    .onTapGesture { if dragToClose, closeGuard.allows() { onDismiss() } }
                     .accessibilityLabel("Close")
                     .accessibilityAddTraits(.isButton)
                 VStack(spacing: 0) {
@@ -74,6 +79,7 @@ struct CardStage<Card: View>: View {
                         }
                         // Close and Done buttons inside the card slide it away too (see `CloseCard`).
                         .environment(\.cardClose, CardCloseAction(run: onDismiss))
+                        .environment(\.cardCloseGuard, closeGuard)
                 }
                 // Floating on an iPad, the card needs the hairline the short cards have and a shadow, or its edge is
                 // lost against the page behind.
@@ -92,7 +98,7 @@ struct CardStage<Card: View>: View {
                     }
                 }
                 .frame(maxWidth: 640,
-                       maxHeight: tall ? (floats ? min(geo.size.height - 64, 900) : geo.size.height) : nil,
+                       maxHeight: tall ? (floats ? min(geo.size.height - 64, 900) : geo.size.height - topGap) : nil,
                        alignment: .bottom)
                 // A short card carries the grabber on itself, in its top padding.
                 .overlay(alignment: .top) {
@@ -168,6 +174,8 @@ struct CardStage<Card: View>: View {
                 let distance = value.translation.height
                 let flick = distance >= 38 && value.velocity.height > 520
                 guard !closing, distance > abs(value.translation.width), distance >= 84 || flick else { return }
+                // Unsaved edits: the card springs back and asks (its Discard changes? card) instead of closing.
+                guard closeGuard.allows() else { return }
                 // The drag's own offset springs back to 0 as it ends, in its own transaction. Closing in that same
                 // pass left the close animation with nothing to move, so it finished at once and the cover went
                 // away mid-screen: the card just vanished. Hold it where the finger let go, then close on the next
@@ -177,6 +185,40 @@ struct CardStage<Card: View>: View {
                 withTransaction(still) { released = max(0, distance) }
                 DispatchQueue.main.async { onDismiss() }
             }
+    }
+}
+
+/// Set by a card that must ask before a drag or a tap outside closes it. `allows()` runs the card's check, which
+/// shows its own question and answers false when there is something to lose.
+final class CardCloseGuard {
+    var check: (() -> Bool)?
+    func allows() -> Bool { check?() ?? true }
+}
+
+private struct CardCloseGuardKey: EnvironmentKey {
+    static let defaultValue: CardCloseGuard? = nil
+}
+
+extension EnvironmentValues {
+    var cardCloseGuard: CardCloseGuard? {
+        get { self[CardCloseGuardKey.self] }
+        set { self[CardCloseGuardKey.self] = newValue }
+    }
+}
+
+private struct CardCloseGuardSetter: ViewModifier {
+    @Environment(\.cardCloseGuard) private var closeGuard
+    let check: () -> Bool
+    func body(content: Content) -> some View {
+        content.onAppear { closeGuard?.check = check }
+    }
+}
+
+extension View {
+    /// A drag down or a tap outside asks `check` first; false keeps the card up (the check shows its own question).
+    /// The card's own Close and Cancel buttons are not affected.
+    func cardCloseGuard(_ check: @escaping () -> Bool) -> some View {
+        modifier(CardCloseGuardSetter(check: check))
     }
 }
 
@@ -254,6 +296,7 @@ private struct CardCoverModifier<Item, Card: View>: ViewModifier {
     var backdropOpacity = 0.72
     var swipeAnywhere = true
     var dragToClose = true
+    var topGap: CGFloat = 0
     /// Clears the owner's state.
     let clear: () -> Void
     @ViewBuilder let card: (Item) -> Card
@@ -272,7 +315,7 @@ private struct CardCoverModifier<Item, Card: View>: ViewModifier {
             .fullScreenCover(isPresented: Binding(get: { presented }, set: { if !$0 { close() } })) {
                 if let value = item ?? shown {
                     CardStage(tall: tall(value), backdropOpacity: backdropOpacity, closing: closing,
-                              swipeAnywhere: swipeAnywhere, dragToClose: dragToClose, onDismiss: close,
+                              swipeAnywhere: swipeAnywhere, dragToClose: dragToClose, topGap: topGap, onDismiss: close,
                               onClosed: finishClosing) {
                         card(value)
                             .id(shownID)
@@ -343,10 +386,11 @@ extension View {
     /// `swipeAnywhere: false` for a card that scrolls or scrubs: only its top edge drags it away.
     /// `dragToClose: false` for a screen whose own buttons must close it (it asks before discarding edits).
     func cardCover<Item: Identifiable, Card: View>(item: Binding<Item?>, tall: Bool = false, swipeAnywhere: Bool = true,
-                                                   dragToClose: Bool = true,
+                                                   dragToClose: Bool = true, topGap: CGFloat = 0,
                                                    @ViewBuilder card: @escaping (Item) -> Card) -> some View {
         modifier(CardCoverModifier<Item, Card>(item: item.wrappedValue, id: item.wrappedValue.map { AnyHashable($0.id) },
                                                tall: { _ in tall }, swipeAnywhere: swipeAnywhere, dragToClose: dragToClose,
+                                               topGap: topGap,
                                                clear: { item.wrappedValue = nil }, card: card))
     }
 

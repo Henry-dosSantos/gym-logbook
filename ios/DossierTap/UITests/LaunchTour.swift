@@ -301,6 +301,37 @@ final class LaunchTour: XCTestCase {
             if let discard = find(["Discard"], wait: 1) { discard.tap(); pause(1) }
         }
         recover("history")
+        planCard()
+    }
+
+    /// An upcoming day: the small Plan day / Edit plan button on its title opens the plan card, and a drag down on
+    /// the card's grabber closes it (nothing edited, so no Discard changes? question).
+    private func planCard() {
+        for _ in 0..<3 { app.swipeDown(velocity: .fast) }
+        pause(0.8)
+        let upcoming = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Suggested' OR label CONTAINS[c] 'Planned'"))
+        guard upcoming.count > 0 else { log("skipped plan card: no upcoming day"); return }
+        let target = upcoming.element(boundBy: 0)
+        guard target.isHittable else { log("skipped plan card: upcoming day not tappable"); return }
+        tapMarked("history upcoming day", target)
+        guard open("plan card", ["Plan day", "Edit plan"]) else { recover("plan card"); return }
+        let grabber = app.buttons["Dismiss"]
+        guard grabber.exists, grabber.isHittable else {
+            XCTFail("BROKEN: the plan card has no grabber to drag down")
+            dump("plan card")
+            recover("plan card")
+            return
+        }
+        let start = grabber.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        log(String(format: "MARK %@ %.3f", "plan_card_drag_close", Date().timeIntervalSince1970))
+        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 500)))
+        pause(1)
+        alive("drag the plan card closed")
+        if !tabBarReady {
+            XCTFail("BROKEN: a drag down on the plan card did not close it")
+            dump("plan card after drag")
+            recover("plan card")
+        }
     }
 
     private func progress() {
