@@ -725,6 +725,8 @@ struct HomeView: View {
                             if let last = latest[model.key(exercise.name)] {
                                 Text("Last best \(last)").font(.callout.weight(.medium).monospacedDigit())
                                     .foregroundStyle(Theme.mid)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.75)
                             }
                         }
                         Spacer(minLength: 8)
@@ -1067,6 +1069,13 @@ struct HomeView: View {
         .padding(.horizontal, screen.margin)
     }
 
+    /// The workout underway or just finished, as a day type (for its last session before today).
+    private var todayChoice: DayChoice? {
+        guard let name = model.today.day else { return nil }
+        let key = normalizeDay(name).key
+        return trainingChoices.first { $0.key == key }
+    }
+
     private func preparationPad(_ size: CGSize) -> some View {
         let (resting, choice, plan, week) = preparationState()
         let sets = plan.exercises.reduce(0) { $0 + $1.sets.count }
@@ -1089,7 +1098,7 @@ struct HomeView: View {
 
     private func activePad(_ size: CGSize) -> some View {
         padPage(size: size, week: model.weekStrip(), today: model.today.day,
-                names: model.workoutSteps.map(\.name), day: currentChoice) {
+                names: model.workoutSteps.map(\.name), day: todayChoice) {
             activeHeader(tight: false)
         } tiles: {
             scoreTiles(big: true)
@@ -1104,7 +1113,7 @@ struct HomeView: View {
         let byRow = model.prefs.finishedLayout == FinishedLayout.rows
         let total = byRow ? recapLineCount : model.loggedSteps.count
         let week = model.weekStrip()
-        return padPage(size: size, week: week, today: nil, names: model.workoutSteps.map(\.name), day: nil) {
+        return padPage(size: size, week: week, today: nil, names: model.workoutSteps.map(\.name), day: todayChoice) {
             Button { openCompleted() } label: {
                 workoutName(model.today.day ?? "Workout", tight: false)
             }
@@ -1270,7 +1279,7 @@ struct HomeView: View {
                                 .layoutPriority(1)
                         }
                     }
-                    .frame(minHeight: 40)
+                    .frame(minHeight: 40, maxHeight: fill ? 60 : nil)
                 }
             }
             .foregroundStyle(Theme.text)
@@ -1300,21 +1309,23 @@ struct HomeView: View {
         return Button { route.tab = .history } label: {
             padCard(now.formatted(.dateTime.month(.wide)),
                     note: stats.monthWorkouts == 1 ? "1 workout" : "\(stats.monthWorkouts) workouts", fill: fill) {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 7), spacing: 6) {
-                    ForEach(Array(cells.enumerated()), id: \.offset) { _, day in
-                        if let day {
-                            let trained = stats.monthDays.contains(day)
-                            Text("\(day)")
-                                .font(.callout.weight(.semibold).monospacedDigit())
-                                .foregroundStyle(day == today ? Theme.onText : trained ? Theme.text : Theme.mid)
-                                .frame(maxWidth: .infinity, minHeight: 36)
-                                .background {
-                                    let shape = RoundedRectangle(cornerRadius: 11, style: .continuous)
-                                    if day == today { shape.fill(Theme.text) }
-                                    else if trained { shape.fill(Theme.text.opacity(0.16)) }
-                                }
-                        } else {
-                            Color.clear.frame(minHeight: 36)
+                // Rows share the card's height (up to a point), so the month fills a tall card.
+                VStack(spacing: 6) {
+                    ForEach(Array(stride(from: 0, to: cells.count, by: 7)), id: \.self) { start in
+                        HStack(spacing: 6) {
+                            ForEach(0..<7, id: \.self) { column in
+                                let day = cells.indices.contains(start + column) ? cells[start + column] : nil
+                                let trained = day.map { stats.monthDays.contains($0) } ?? false
+                                let shape = RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                Text(day.map { "\($0)" } ?? "")
+                                    .font(.callout.weight(.semibold).monospacedDigit())
+                                    .foregroundStyle(day == today ? Theme.onText : trained ? Theme.text : Theme.mid)
+                                    .frame(maxWidth: .infinity, minHeight: 36, maxHeight: fill ? 60 : 36)
+                                    .background {
+                                        if day == today { shape.fill(Theme.text) }
+                                        else if trained { shape.fill(Theme.text.opacity(0.16)) }
+                                    }
+                            }
                         }
                     }
                 }

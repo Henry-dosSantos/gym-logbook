@@ -42,7 +42,7 @@ final class TabRail: UIView {
         static func == (a: Item, b: Item) -> Bool { a.tab == b.tab && a.title == b.title }
     }
 
-    static let width: CGFloat = 52
+    static let width: CGFloat = 56
     /// Space between the rail and the screen edge, and between the rail and the page.
     static let gap: CGFloat = 8
     /// The side margin the rail needs to itself.
@@ -185,7 +185,7 @@ final class TabRail: UIView {
         glass.frame = bounds
         glass.layer.cornerRadius = bounds.width / 2
         layer.shadowPath = UIBezierPath(roundedRect: bounds, cornerRadius: bounds.width / 2).cgPath
-        stack.frame = bounds.insetBy(dx: 5, dy: 6)
+        stack.frame = bounds.insetBy(dx: 4, dy: 6)
         if let index = items.firstIndex(where: { $0.tab == selected }), buttons.indices.contains(index) {
             stack.layoutIfNeeded()
             indicator.frame = buttons[index].frame.offsetBy(dx: stack.frame.minX, dy: stack.frame.minY)
