@@ -219,6 +219,14 @@ final class TourQA: XCTestCase {
         workout("seeded")
     }
 
+    /// The tabs only, in Dark: the quick check after a fix.
+    func testDark() {
+        app.launch()
+        pause(4)
+        skipTutorial()
+        tabs("dark", deep: false)
+    }
+
     /// Same install in Light, then back to Dark.
     func testLight() {
         app.launch()

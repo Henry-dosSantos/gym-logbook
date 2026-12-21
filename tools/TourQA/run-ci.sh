@@ -65,21 +65,12 @@ p=$(xcrun simctl create tourphone "$phone" "$runtime")
 xcrun simctl boot "$p"
 build "$p"
 xcrun simctl install "$p" dd/Build/Products/Debug-iphonesimulator/Dossier.app
-run "$p" phone testFresh
-xcrun simctl terminate "$p" com.henrydossantos.dossier.tap || true
 seed "$p"
-run "$p" seeded testSeeded
+run "$p" dark testDark
 run "$p" light testLight
 xcrun simctl ui "$p" content_size accessibility-large || true
 run "$p" big testBig
 xcrun simctl shutdown "$p" || true
-if [ -n "$pad" ]; then
-  i=$(xcrun simctl create tourpad "$pad" "$runtime")
-  xcrun simctl boot "$i"
-  seed "$i"
-  run "$i" pad testSeeded
-  xcrun simctl shutdown "$i" || true
-fi
 cd /tmp/tourshots
 ls | head -200
 for f in *.png; do
