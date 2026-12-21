@@ -19,17 +19,8 @@ enum Fold {
         return .none
     }
 
-    var verticalCrease: CGRect? {
-        if case .vertical(let crease) = self { return crease }
-        return nil
-    }
-
-    /// A value that changes when the crease appears, moves or goes, for `.animation(_:value:)`.
-    var key: String {
-        switch self {
-        case .none: return "none"
-        case .vertical(let r): return "v\(Int(r.minX))-\(Int(r.width))"
-        case .horizontal(let r): return "h\(Int(r.minY))-\(Int(r.height))"
-        }
+    var isActive: Bool {
+        if case .none = self { return false }
+        return true
     }
 }

@@ -352,10 +352,12 @@ struct ExercisePicker: View {
                         }
                     }
                 }
-                ForEach(catalog, id: \.self) { name in
-                    // Already yours: shows your spelling, logs under it.
-                    let yoursToo = mine.contains(model.key(name))
-                    row(yoursToo ? model.canonicalName(name) : name, icon: nil, owned: yoursToo)
+                exerciseGrid {
+                    ForEach(catalog, id: \.self) { name in
+                        // Already yours: shows your spelling, logs under it.
+                        let yoursToo = mine.contains(model.key(name))
+                        row(yoursToo ? model.canonicalName(name) : name, icon: nil, owned: yoursToo)
+                    }
                 }
             }
         }
@@ -366,10 +368,25 @@ struct ExercisePicker: View {
         if !names.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 Text(title).font(.headline)
-                ForEach(names, id: \.self) { name in
-                    row(name, icon: unavailable(name) ? "slash.circle" : nil, owned: owned)
+                exerciseGrid {
+                    ForEach(names, id: \.self) { name in
+                        row(name, icon: unavailable(name) ? "slash.circle" : nil, owned: owned)
+                    }
                 }
             }
+        }
+    }
+
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.horizontalSizeClass) private var hSize
+
+    /// Preserve reading order and give long names one column as text grows.
+    @ViewBuilder
+    private func exerciseGrid<Rows: View>(@ViewBuilder rows: () -> Rows) -> some View {
+        if hSize != .regular || typeSize.isAccessibilitySize {
+            VStack(spacing: 8, content: rows)
+        } else {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: Theme.group)], spacing: 8, content: rows)
         }
     }
 

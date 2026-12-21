@@ -10,6 +10,7 @@ struct SettingsScreen: View {
     @EnvironmentObject private var model: AppModel
     @CloseCard private var dismiss
     @Environment(\.horizontalSizeClass) private var hSize
+    @Environment(\.verticalSizeClass) private var vSize
     @State private var importing = false
     @State private var search = ""
     @State private var exportURL: URL?
@@ -139,52 +140,91 @@ struct SettingsScreen: View {
         .buttonStyle(.press)
     }
 
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                // Not lazy: the cards differ a lot in height, and a lazy stack re-measuring them as they come back at
-                // the top made the page jump down after a bounce.
-                VStack(alignment: .leading, spacing: Theme.section) {
-                    // Typing in the search lists the matching cards themselves; otherwise the quick controls and the
-                    // short grouped list.
-                    if isTab, !search.trimmingCharacters(in: .whitespaces).isEmpty {
-                        settingsIndex
-                    } else {
-                        settingsHome
-                    }
+    private var searching: Bool { isTab && !search.trimmingCharacters(in: .whitespaces).isEmpty }
+
+    private func settingsBar(compact: Bool) -> some View {
+        PageBar(title: "Settings", compact: compact,
+                openSearch: openSearch,
+                searching: !search.trimmingCharacters(in: .whitespaces).isEmpty) {
+            if !isTab {
+                Button { dismiss() } label: {
+                    Image(systemName: "xmark")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(Theme.text)
+                        .frame(width: 52, height: 52)
+                        .contentShape(Circle())
                 }
-                .frame(maxWidth: columnWidth)
-                .padding(.horizontal, margin)
-                .padding(.bottom, Theme.group)
-                .frame(maxWidth: .infinity)
+                .buttonStyle(.press)
+                .glassEffect(.regular.interactive(), in: Circle())
+                .accessibilityLabel("Close")
             }
-            .returnToTop(on: .settings)
-            .scrollDismissesKeyboard(.interactively)
-            // The app's own bar: the title gets a glass border and the search folds into a magnifying glass on
-            // scroll, everything gliding left. The title keeps its size.
-            .pageBar { compact in
-                PageBar(title: "Settings", compact: compact,
-                        openSearch: openSearch,
-                        searching: !search.trimmingCharacters(in: .whitespaces).isEmpty) {
-                    if !isTab {
-                        Button { dismiss() } label: {
-                            Image(systemName: "xmark")
-                                .font(.body.weight(.semibold))
-                                .foregroundStyle(Theme.text)
-                                .frame(width: 52, height: 52)
-                                .contentShape(Circle())
-                        }
-                        .buttonStyle(.press)
-                        .glassEffect(.regular.interactive(), in: Circle())
-                        .accessibilityLabel("Close")
-                    }
-                } search: {
-                    if isTab { searchField }
+        } search: {
+            if isTab { searchField }
+        }
+    }
+
+    private var compactSettings: some View {
+        ScrollView {
+            // Not lazy: the cards differ a lot in height, and a lazy stack re-measuring them as they come back at
+            // the top made the page jump down after a bounce.
+            VStack(alignment: .leading, spacing: Theme.section) {
+                // Typing in the search lists the matching cards themselves; otherwise the quick controls and the
+                // short grouped list.
+                if searching {
+                    settingsIndex
+                } else {
+                    AnyView(quickSection)
+                    settingsGroups
                 }
+            }
+            .frame(maxWidth: columnWidth)
+            .padding(.horizontal, margin)
+            .padding(.bottom, Theme.group)
+            .frame(maxWidth: .infinity)
+        }
+        .returnToTop(on: .settings)
+        .scrollDismissesKeyboard(.interactively)
+        // The app's own bar: the title gets a glass border and the search folds into a magnifying glass on
+        // scroll, everything gliding left. The title keeps its size.
+        .pageBar { compact in
+            settingsBar(compact: compact)
                 .frame(maxWidth: columnWidth)
                 .padding(.horizontal, margin)
                 .padding(.top, Theme.group)
                 .frame(maxWidth: .infinity)
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            GeometryReader { page in
+                let screen = ScreenSize(horizontal: hSize, vertical: vSize)
+                if isTab && screen.pairs(in: page) && !typeSize.isAccessibilitySize {
+                    PairedPanes {
+                        VStack(spacing: 14) {
+                            PageBar(title: "Settings", compact: false)
+                            ScrollView { AnyView(quickSection) }
+                                .returnToTop(on: .settings)
+                        }
+                        .paneInset()
+                    } secondary: {
+                        VStack(spacing: 14) {
+                            searchField.frame(minHeight: 52)
+                            ScrollView {
+                                VStack(alignment: .leading, spacing: Theme.section) {
+                                    if searching { settingsIndex } else { settingsGroups }
+                                }
+                                .padding(.bottom, Theme.group)
+                            }
+                            .returnToTop(on: .settings)
+                            .scrollDismissesKeyboard(.interactively)
+                        }
+                        .paneInset()
+                    }
+                    .padding(.horizontal, 10)
+                } else {
+                    compactSettings
+                }
             }
             .background(Theme.background)
             .tint(Theme.text)
@@ -227,8 +267,7 @@ struct SettingsScreen: View {
 extension SettingsScreen {
     /// The Settings page itself: what gets changed often sits on top and changes in place; everything else is one
     /// row per subject, showing its current value, opening its own page.
-    @ViewBuilder fileprivate var settingsHome: some View {
-        AnyView(quickSection)   // erased to keep this type shallow; see destination(_:_:_:scrollBar:details:)
+    @ViewBuilder private var settingsGroups: some View {
         SettingsGroup(title: "Training") {
             destination("Schedule", "calendar", scheduleValue) { splitCard; scheduleCard; sportCard }
             rowDivider()

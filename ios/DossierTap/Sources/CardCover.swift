@@ -47,20 +47,40 @@ struct CardStage<Card: View>: View {
     /// the bottom edge, where they sit on the keypad. Same views either way, so opening or closing a foldable with a
     /// card up keeps what is typed in it.
     private var floats: Bool { tall && hSize == .regular && vSize == .regular }
-    /// The card's full width (see `maxWidth` below).
-    private static var cardWidth: CGFloat { 640 }
-
-    /// A foldable's open screen keeps a strip for the clock on one side only, so the middle of the safe area is not
-    /// the middle of the screen, and a card sat off centre over the keypad (which is as wide as the screen). Where
-    /// the card still gets its full width, this is the padding that puts it in the middle of the screen.
-    private func lean(_ geo: GeometryProxy) -> (leading: CGFloat, trailing: CGFloat) {
-        let gap = geo.safeAreaInsets.trailing - geo.safeAreaInsets.leading
-        guard abs(gap) > 0.5, geo.size.width - abs(gap) >= Self.cardWidth else { return (0, 0) }
-        return (max(0, gap), max(0, -gap))
+    /// A form uses the width of its content. On an active fold keep a single
+    /// task on one usable surface, including when the keyboard is present.
+    private func cardInsets(_ geo: GeometryProxy) -> EdgeInsets {
+        let size = geo.size
+        var insets = EdgeInsets()
+        switch Fold.of(geo) {
+        case .vertical(let fold) where max(fold.minX, size.width - fold.maxX) >= 340:
+            if fold.minX >= size.width - fold.maxX {
+                insets.trailing = max(0, size.width - fold.minX)
+            } else {
+                insets.leading = max(0, fold.maxX)
+            }
+        case .horizontal(let fold) where fold.minY >= 330:
+            if size.height - fold.maxY >= 360 {
+                insets.top = max(0, fold.maxY)
+            } else {
+                insets.bottom = max(0, size.height - fold.minY)
+            }
+        default:
+            let gap = geo.safeAreaInsets.trailing - geo.safeAreaInsets.leading
+            if size.width - abs(gap) >= 640 {
+                insets.leading = max(0, gap)
+                insets.trailing = max(0, -gap)
+            }
+        }
+        return insets
     }
 
     var body: some View {
         GeometryReader { geo in
+            let insets = cardInsets(geo)
+            let height = geo.size.height - insets.top - insets.bottom
+            let width = geo.size.width - insets.leading - insets.trailing
+            let short = height < 700
             ZStack(alignment: floats ? .center : .bottom) {
                 Color.black.opacity(shown ? backdropOpacity * (1 - min(0.7, pull / max(geo.size.height, 1))) : 0)
                     .ignoresSafeArea()
@@ -71,7 +91,7 @@ struct CardStage<Card: View>: View {
                     if tall {
                         grabber
                             .opacity(dragToClose ? 1 : 0)
-                            .frame(maxWidth: .infinity, minHeight: 42)
+                            .frame(maxWidth: .infinity, minHeight: floats && short ? 26 : 42)
                             .background {
                                 UnevenRoundedRectangle(topLeadingRadius: Theme.radiusLarge, topTrailingRadius: Theme.radiusLarge)
                                     .fill(Theme.background)
@@ -111,8 +131,8 @@ struct CardStage<Card: View>: View {
                             .shadow(color: .black.opacity(0.35), radius: 30, y: 12)
                     }
                 }
-                .frame(maxWidth: Self.cardWidth,
-                       maxHeight: tall ? (floats ? min(geo.size.height - 64, 900) : geo.size.height - topGap) : nil,
+                .frame(maxWidth: floats ? min(780, max(0, width - 24)) : 640,
+                       maxHeight: tall ? max(0, floats ? min(height - (short ? 24 : 64), 900) : height - topGap) : nil,
                        alignment: .bottom)
                 // A short card carries the grabber on itself, in its top padding.
                 .overlay(alignment: .top) {
@@ -127,9 +147,8 @@ struct CardStage<Card: View>: View {
                 .opacity(shown || !reduceMotion ? 1 : 0)
                 .opacity(rides && !fadedIn ? 0 : 1)
                 .offset(y: shown ? pull + released : (reduceMotion ? 0 : geo.size.height + 60))
-                .padding(.leading, lean(geo).leading)
-                .padding(.trailing, lean(geo).trailing)
                 .frame(maxWidth: .infinity, alignment: .bottom)
+                .padding(insets)
             }
         }
         .presentationBackground(.clear)

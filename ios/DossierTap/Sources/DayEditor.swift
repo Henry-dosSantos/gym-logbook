@@ -77,6 +77,7 @@ struct DayEditor: View {
     @State private var dayName = ""
     @State private var exercises: [DraftExercise] = []
     @State private var picking = false
+    @State private var widePlan = false
     @State private var editingSet: EditorSet?
     @State private var loaded = false
     @State private var rangeEdit: RangeEdit?
@@ -385,34 +386,43 @@ struct DayEditor: View {
         return false
     }
 
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     private var planList: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                VStack(spacing: 10) {
+                // Keep the reorderable rows in one coordinate space. On a wide
+                // card the plan name and search sit beside the editable sets.
+                let layout = widePlan ? AnyLayout(HStackLayout(alignment: .top, spacing: 16))
+                                      : AnyLayout(VStackLayout(spacing: 10))
+                layout {
                     planHeader
                         .padding(.horizontal, Theme.margin - 16)
                         .padding(.top, 8)
                         .padding(.bottom, 4)
-                    if !resting {
-                        let ids = exercises.map(\.id)
-                        ForEach(exercises) { exercise in
-                            // Swipe left to remove; the row keeps its own buttons and fields.
-                            SwipeToDelete(id: exercise.id, open: $swipeOpen, deleteLabel: "Remove exercise",
-                                          onTap: nil, onDelete: { remove(exercise.id) }) {
-                                planRow(exercise, ids)
+                        .frame(maxWidth: widePlan ? 245 : .infinity, alignment: .leading)
+                    VStack(spacing: 10) {
+                        if !resting {
+                            let ids = exercises.map(\.id)
+                            ForEach(exercises) { exercise in
+                                // Swipe left to remove; the row keeps its own buttons and fields.
+                                SwipeToDelete(id: exercise.id, open: $swipeOpen, deleteLabel: "Remove exercise",
+                                              onTap: nil, onDelete: { remove(exercise.id) }) {
+                                    planRow(exercise, ids)
+                                }
+                                .holdForTrash(id: exercise.id, shown: $trashShown, label: "Delete \(properName(exercise.name))",
+                                              allowed: lifted == nil) {
+                                    trashAsk = exercise
+                                }
+                                .offset(y: dragOffset(exercise.id, ids))
+                                .zIndex(lifted == exercise.id ? 1 : 0)
+                                .scaleEffect(lifted == exercise.id ? 1.02 : 1)
+                                .shadow(color: .black.opacity(lifted == exercise.id ? 0.25 : 0), radius: 12, y: 4)
+                                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("planRows")) } action: {
+                                    rowFrames[exercise.id] = $0
+                                }
+                                .id(exercise.id)
                             }
-                            .holdForTrash(id: exercise.id, shown: $trashShown, label: "Delete \(properName(exercise.name))",
-                                          allowed: lifted == nil) {
-                                trashAsk = exercise
-                            }
-                            .offset(y: dragOffset(exercise.id, ids))
-                            .zIndex(lifted == exercise.id ? 1 : 0)
-                            .scaleEffect(lifted == exercise.id ? 1.02 : 1)
-                            .shadow(color: .black.opacity(lifted == exercise.id ? 0.25 : 0), radius: 12, y: 4)
-                            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("planRows")) } action: {
-                                rowFrames[exercise.id] = $0
-                            }
-                            .id(exercise.id)
                         }
                     }
                 }
@@ -440,6 +450,9 @@ struct DayEditor: View {
             }
             .onAppear { scrollProxy = proxy }
         }
+        .onGeometryChange(for: Bool.self) { geo in
+            geo.size.width >= 650 && !typeSize.isAccessibilitySize && !resting && !exercises.isEmpty
+        } action: { widePlan = $0 }
         .sensoryFeedback(.impact(weight: .medium), trigger: lifted) { _, new in new != nil }
         .sensoryFeedback(.selection, trigger: dropIndex)
     }

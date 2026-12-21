@@ -11,7 +11,7 @@ struct TutorialView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var margin: CGFloat { hSize == .regular ? 32 : 20 }
-    private var columnWidth: CGFloat { hSize == .regular ? 560 : .infinity }
+    private var columnWidth: CGFloat { hSize == .regular ? 720 : .infinity }
     private var last: Bool { page == Self.pages.count - 1 }
     private var motion: Animation? { reduceMotion ? nil : Theme.spring }
 
@@ -115,32 +115,32 @@ struct TutorialView: View {
 private struct TutorialPageView: View {
     let page: TutorialView.Page
 
-    var body: some View {
-        // At the largest text sizes the page is taller than the screen: it scrolls instead of running under the dots.
-        ViewThatFits(in: .vertical) {
-            content
-            ScrollView { content.padding(.vertical, Theme.group) }
-                .scrollIndicators(.hidden)
-        }
-    }
+    @Environment(\.dynamicTypeSize) private var typeSize
 
-    private var content: some View {
-        VStack(alignment: .leading, spacing: Theme.section) {
-            Spacer(minLength: 0)
-            TutorialMockView(mock: page.mock)
-                .frame(maxWidth: .infinity)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 8) {
-                Text(page.title)
-                    .font(.largeTitle.bold())
-                    .fontDesign(.rounded)
+    var body: some View {
+        GeometryReader { room in
+            let pair = room.size.width >= 640 && !typeSize.isAccessibilitySize
+            let layout = pair ? AnyLayout(HStackLayout(spacing: Theme.section))
+                              : AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.section))
+            ScrollView {
+                layout {
+                    TutorialMockView(mock: page.mock)
+                        .frame(maxWidth: .infinity)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(page.title)
+                            .font(.largeTitle.bold())
+                            .fontDesign(.rounded)
+                        Text(page.body)
+                            .font(.title3.weight(.semibold))
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .fixedSize(horizontal: false, vertical: true)
-                Text(page.body)
-                    .font(.title3.weight(.semibold))
-                    .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.vertical, Theme.group)
+                .frame(minHeight: room.size.height)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            Spacer(minLength: 0)
+            .scrollBounceBehavior(.basedOnSize)
         }
     }
 }

@@ -10,9 +10,10 @@ struct BeginnerTipsView: View {
     let onDone: () -> Void
 
     @Environment(\.horizontalSizeClass) private var hSize
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private var margin: CGFloat { hSize == .regular ? 32 : 20 }
-    private var columnWidth: CGFloat { hSize == .regular ? 560 : .infinity }
+    private var columnWidth: CGFloat { hSize == .regular ? 760 : .infinity }
 
     var body: some View {
         ScrollView {
@@ -25,8 +26,13 @@ struct BeginnerTipsView: View {
                     Text("Short notes from the person who built Dossier. Turn the tips button off any time in Settings.")
                         .font(.body)
                 }
-                ForEach(beginnerTips, id: \.title) { section in
-                    TipSectionView(section: section)
+                let columns = hSize == .regular && !typeSize.isAccessibilitySize
+                    ? GridItem(.adaptive(minimum: 320), spacing: 16, alignment: .top)
+                    : GridItem(.flexible())
+                LazyVGrid(columns: [columns], spacing: 16) {
+                    ForEach(beginnerTips, id: \.title) { section in
+                        TipSectionView(section: section)
+                    }
                 }
             }
             .frame(maxWidth: columnWidth, alignment: .leading)

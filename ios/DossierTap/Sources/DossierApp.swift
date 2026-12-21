@@ -73,11 +73,9 @@ struct RootView: View {
                     // Up to the top of the screen, like a UIKit root, so UIKit hands the status bar's inset to the
                     // pages itself. Laid out below the status bar instead, every pushed screen jumped when its slide
                     // landed: one frame drawn 62 pt too high, then settled 10 pt lower than it slid in (build 23,
-                    // measured frame by frame). Top only: the tab bar keeps its place at the bottom. On an iPhone
-                    // Duo that also keeps the tabs out of the strip beside the clock and camera: a tab controller
-                    // that reaches into the strip has its bar stood on end there by the system, and Henry wants
-                    // the bar at the bottom on every iPhone, in every pose.
-                    .ignoresSafeArea(.container, edges: .top)
+                    // measured frame by frame). Include the side safe areas too. UIKit can then place the tabs
+                    // beside the camera when the window has vertical controls and inset the pages itself.
+                    .ignoresSafeArea(.container, edges: [.top, .horizontal])
             }
 
             // Finish switches tabs immediately. Cover Today while the summary comes up.
@@ -289,6 +287,29 @@ private struct ClearOfTabBar: ViewModifier {
     }
 }
 
+/// A controller entering from offscreen temporarily loses its side safe area.
+/// Hold that space during the slide so the page doesn't reflow on landing.
+private protocol SteadySides: UIViewController {
+    func holdSides()
+}
+
+private final class PageController<Content: View>: UIHostingController<Content>, SteadySides {
+    override func viewSafeAreaInsetsDidChange() {
+        super.viewSafeAreaInsetsDidChange()
+        holdSides()
+    }
+
+    func holdSides() {
+        guard isViewLoaded, let host = tabBarController as? PhoneTabs else { return }
+        let inset = host.pageSides
+        var extra = additionalSafeAreaInsets
+        let now = view.safeAreaInsets
+        extra.left = max(0, (inset.left - now.left + extra.left).rounded())
+        extra.right = max(0, (inset.right - now.right + extra.right).rounded())
+        if extra != additionalSafeAreaInsets { additionalSafeAreaInsets = extra }
+    }
+}
+
 private struct PhonePages<Today: View, Workout: View>: UIViewControllerRepresentable {
     @Environment(AppRoute.self) private var route
     @EnvironmentObject private var model: AppModel
@@ -297,7 +318,7 @@ private struct PhonePages<Today: View, Workout: View>: UIViewControllerRepresent
     @ViewBuilder let workout: () -> Workout
 
     private func host<V: View>(_ view: V, _ tab: AppTab, _ title: String, _ icon: String) -> UIViewController {
-        let page = UIHostingController(rootView: view.environmentObject(model).environment(route)
+        let page = PageController(rootView: view.environmentObject(model).environment(route)
             .tint(Theme.text).scrollIndicators(.hidden, axes: .vertical)
             // No dark band at the top of any page: bars float as glass items over the content.
             .scrollEdgeEffectHidden(true, for: .top)
@@ -413,7 +434,7 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
     private weak var tapPage: UIView?
     /// Glides the pages the rest of the way after a slide was landed early (see `carry`).
     private var catchUp: UIViewPropertyAnimator?
-    /// The window's own width class, last seen (see `keepBarAtBottom`).
+    /// The window's own width class, last seen (see `updateTabTraits`).
     private var windowWidth: UIUserInterfaceSizeClass = .unspecified
 
     func install(_ pages: [(AppTab, UIViewController)]) {
@@ -459,7 +480,7 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         // page on screen stays. When that page is the one going (Finish), the change is a cut under the summary.
         let animated = keeps && viewIfLoaded?.window != nil && !UIAccessibility.isReduceMotionEnabled
         setViewControllers(list, animated: animated)
-        keepBarAtBottom()
+        updateTabTraits()
         assert(pages.map(\.rawValue) == tabOrder(sessionActive: workoutPage != nil))
         if let selected, keeps {
             selectedViewController = selected
@@ -505,7 +526,7 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         pan.delegate = self
         view.addGestureRecognizer(pan)
         // Turning the phone or an iPad: the pages fit above the bar again. (Width changes come through
-        // `keepBarAtBottom`: this controller's own width class is held compact.)
+        // `updateTabTraits`: this controller's own width class is held compact.)
         registerForTraitChanges([UITraitHorizontalSizeClass.self, UITraitVerticalSizeClass.self]) { (self: Self, _) in
             OrientationLock.refresh(self.view.window)
             self.view.setNeedsLayout()
@@ -521,14 +542,11 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         show(route.tab)
     }
 
-    // MARK: Bar at the bottom
+    // MARK: Tab placement
 
-    /// Henry: "The tab switcher MUST always be on the bottom", the same bar as an iPhone in portrait, on every device
-    /// and in every pose (an iPhone Duo closed, open, turned and half folded; an iPad). UIKit moves a tab
-    /// controller's bar off the bottom in a regular width window, so this controller reads as compact width there
-    /// and its bar stays the phone's. Every page is told the window's real width class, so the layouts inside the
-    /// tabs are still the wide ones.
-    private func keepBarAtBottom() {
+    /// Keep the phone-style tabs on larger windows, including iPad, and let UIKit
+    /// choose the physical edge. The content always receives the window's real traits.
+    private func updateTabTraits() {
         guard isViewLoaded, let window = view.window else { return }
         let real = window.traitCollection.horizontalSizeClass
         guard real != .unspecified else { return }
@@ -550,20 +568,20 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         }
     }
 
+    fileprivate var pageSides: UIEdgeInsets {
+        viewIfLoaded?.safeAreaInsets ?? .zero
+    }
+
     override func viewIsAppearing(_ animated: Bool) {
         super.viewIsAppearing(animated)
-        keepBarAtBottom()
+        updateTabTraits()
     }
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        keepBarAtBottom()
+        updateTabTraits()
         fitPagesAboveBar()
-        // An iPhone Duo keeps a strip beside the clock and camera, and the tabs stop short of it: a page sliding in
-        // from that side starts at the strip's edge instead of crossing under the clock.
-        let window = view.window?.safeAreaInsets ?? .zero
-        let beside = window.left > 0 || window.right > 0
-        if view.clipsToBounds != beside { view.clipsToBounds = beside }
+        for page in viewControllers ?? [] { (page as? SteadySides)?.holdSides() }
     }
 
     /// A turned iPhone: every page ends just above the floating tab bar, so the bar never sits on a button, a tile
