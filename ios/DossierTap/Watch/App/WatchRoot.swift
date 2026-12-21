@@ -143,8 +143,8 @@ private struct BothScreen: View {
         GeometryReader { geo in
             // Two rows of round buttons and Log set share the whole height (the title sits beside the clock). On a 46 mm watch the
             // buttons come out about 52 pt; on 41 mm about 46, still above Apple's 44.
-            let logHeight = min(48, geo.size.height * 0.22)
-            let spacing: CGFloat = 5
+            let logHeight = max(44, min(54, geo.size.height * 0.24))
+            let spacing: CGFloat = 8
             let row = min(56, max(40, (geo.size.height - logHeight - spacing * 2) / 2))
             VStack(spacing: spacing) {
                 stepperRow(value: state.weight, unit: state.unit.isEmpty ? nil : state.unit, size: row,
@@ -208,27 +208,24 @@ private struct OneScreen: View {
 
     var body: some View {
         GeometryReader { geo in
-            let switchHeight: CGFloat = 30
-            let logHeight = min(46, geo.size.height * 0.21)
-            let spacing: CGFloat = 5
-            let buttons = max(40, min(52, geo.size.height * 0.24))
+            // Big and roomy (Henry, build 23): three rows, every control at least Apple's 44 pt, 8 pt between them.
+            // The weight and reps switch is also the read-out (the separate big number repeated it), so it gets
+            // the height that is left and its numbers grow with it.
+            let logHeight = max(44, min(54, geo.size.height * 0.26))
+            let spacing: CGFloat = 8
+            let buttons = max(44, min(56, geo.size.height * 0.28))
+            let switchHeight = max(48, geo.size.height - logHeight - buttons - spacing * 2)
             VStack(spacing: spacing) {
                 HStack(spacing: 0) {
-                    choice(weightText, on: !editingReps) { editingReps = false }
-                    choice(repsText, on: editingReps) { editingReps = true }
+                    choice(state.weight, unit: state.unit.isEmpty ? nil : state.unit, on: !editingReps,
+                           size: switchHeight) { editingReps = false }
+                    choice(state.failure ? "F" : "\(state.reps)", unit: state.failure ? "failure" : (state.reps == 1 ? "rep" : "reps"),
+                           on: editingReps, size: switchHeight) { editingReps = true }
                 }
-                .padding(2)
+                .padding(3)
                 .frame(height: switchHeight)
-                .background(Color(white: 0.12), in: Capsule())
-                Text(editingReps ? (state.failure ? "F" : "\(state.reps)") : state.weight)
-                    .font(.system(size: 52, weight: .heavy, design: .rounded))
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.5)
-                    .contentTransition(.numericText())
-                    .animation(watchMotion(.snappy(duration: 0.2)), value: editingReps ? state.reps : 0)
-                    .frame(maxHeight: .infinity)
-                    .accessibilityLabel(editingReps ? repsText : weightText)
+                .background(Color(white: 0.12), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .accessibilityElement(children: .contain)
                 HStack(spacing: 6) {
                     WideButton(symbol: "minus", height: buttons) { send(editingReps ? .repsDown : .weightDown) }
                         .accessibilityLabel(editingReps ? "Fewer reps" : "Less weight")
@@ -254,32 +251,39 @@ private struct OneScreen: View {
         .onChange(of: state.setNumber) { _, _ in editingReps = false }
     }
 
-    private var weightText: String { state.unit.isEmpty ? state.weight : "\(state.weight) \(state.unit)" }
-    private var repsText: String {
-        if state.failure { return "Failure" }
-        return state.reps == 1 ? "1 rep" : "\(state.reps) reps"
-    }
-
-    private func choice(_ label: String, on: Bool, action: @escaping () -> Void) -> some View {
+    private func choice(_ value: String, unit: String?, on: Bool, size: CGFloat,
+                        action: @escaping () -> Void) -> some View {
         Button {
             WKInterfaceDevice.current().play(.click)
             withAnimation(watchMotion(.snappy(duration: 0.2))) { action() }
         } label: {
-            Text(label)
-                .font(.footnote.weight(.bold))
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-                .foregroundStyle(on ? .white : midInk)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background {
-                    if on {
-                        Capsule().fill(Color(white: 0.3))
-                            .overlay { Capsule().strokeBorder(timerOrange, lineWidth: 1.5) }
-                    }
+            VStack(spacing: 0) {
+                Text(value)
+                    .font(.system(size: min(46, size * 0.5), weight: .heavy, design: .rounded))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
+                    .contentTransition(.numericText())
+                    .animation(watchMotion(.snappy(duration: 0.2)), value: value)
+                if let unit {
+                    Text(unit)
+                        .font(.footnote.weight(.bold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
                 }
-                .contentShape(Capsule())
+            }
+            .foregroundStyle(.white)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background {
+                if on {
+                    RoundedRectangle(cornerRadius: 19, style: .continuous).fill(Color(white: 0.3))
+                        .overlay { RoundedRectangle(cornerRadius: 19, style: .continuous).strokeBorder(timerOrange, lineWidth: 2) }
+                }
+            }
+            .contentShape(RoundedRectangle(cornerRadius: 19, style: .continuous))
         }
         .buttonStyle(WatchPress())
+        .accessibilityLabel(unit.map { "\(value) \($0)" } ?? value)
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
@@ -337,7 +341,7 @@ private struct LogButton: View {
             send(.log)
         } label: {
             Text(state.needsWeight ? "Add weight" : "Log set")
-                .font(.title3.weight(.heavy))
+                .font(.title2.weight(.heavy))
                 .fontDesign(.rounded)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
