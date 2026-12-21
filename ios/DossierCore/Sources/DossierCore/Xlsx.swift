@@ -456,10 +456,15 @@ struct ZipArchive {
 
 // MARK: - Inflate (RFC 1951)
 
-/// Raw DEFLATE data decompressed, or nil when it is malformed. `expected` only sizes the buffer.
-func inflate(_ input: [UInt8], expected: Int = 0) -> [UInt8]? {
-    var state = Inflater(input: input)
-    state.out.reserveCapacity(max(expected, input.count * 3))
+/// The most one file in a zip may decompress to. A workout log's sheet is a few MB at most; past this the file is
+/// treated as unreadable instead of filling memory (a damaged or hostile size field, or a zip bomb).
+let inflateLimit = 64 << 20
+
+/// Raw DEFLATE data decompressed, or nil when it is malformed or larger than `limit`. `expected` (the size the
+/// zip claims) only sizes the buffer, and never past `limit`.
+func inflate(_ input: [UInt8], expected: Int = 0, limit: Int = inflateLimit) -> [UInt8]? {
+    var state = Inflater(input: input, limit: limit)
+    state.out.reserveCapacity(min(max(expected, input.count * 3), limit))
     return state.run() ? state.out : nil
 }
 
@@ -493,8 +498,12 @@ private struct Inflater {
     var bitCount = 0
     var out: [UInt8] = []
     var failed = false
+    let limit: Int
 
-    init(input: [UInt8]) { self.input = input }
+    init(input: [UInt8], limit: Int) {
+        self.input = input
+        self.limit = limit
+    }
 
     private static let lengthBase = [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99,
                                      115, 131, 163, 195, 227, 258]
@@ -553,7 +562,7 @@ private struct Inflater {
                 let nlen = Int(input[position + 2]) | Int(input[position + 3]) << 8
                 guard len == (~nlen & 0xFFFF) else { return false }
                 position += 4
-                guard position + len <= input.count else { return false }
+                guard position + len <= input.count, out.count + len <= limit else { return false }
                 out.append(contentsOf: input[position..<(position + len)])
                 position += len
             case 1:
@@ -610,6 +619,7 @@ private struct Inflater {
         while true {
             guard let symbol = decode(lit) else { return false }
             if symbol < 256 {
+                guard out.count < limit else { return false }
                 out.append(UInt8(symbol))
             } else if symbol == 256 {
                 return true
@@ -619,7 +629,7 @@ private struct Inflater {
                 let length = Self.lengthBase[s] + bits(Self.lengthExtra[s])
                 guard let d = decode(dist), d < 30 else { return false }
                 let distance = Self.distanceBase[d] + bits(Self.distanceExtra[d])
-                if failed || distance > out.count { return false }
+                if failed || distance > out.count || out.count + length > limit { return false }
                 let from = out.count - distance
                 for k in 0..<length { out.append(out[from + k]) }
             }
