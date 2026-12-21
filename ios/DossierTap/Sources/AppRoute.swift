@@ -104,7 +104,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     /// Portrait and landscape, except while setup or the tutorial holds portrait (`OrientationLock`).
     func application(_ application: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?)
         -> UIInterfaceOrientationMask {
-        OrientationLock.mask
+        OrientationLock.mask(for: window)
     }
 }
 

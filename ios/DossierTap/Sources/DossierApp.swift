@@ -507,6 +507,7 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         view.addSubview(rail)
         // Turning the phone, opening a foldable, resizing an iPad window: bar or rail, and where the rail goes.
         registerForTraitChanges([UITraitHorizontalSizeClass.self, UITraitVerticalSizeClass.self]) { (self: Self, _) in
+            OrientationLock.refresh(self.view.window)
             self.view.setNeedsLayout()
             self.show(self.route.tab)
         }
