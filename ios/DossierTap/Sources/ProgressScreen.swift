@@ -1147,8 +1147,10 @@ private struct FilterChips: View {
 /// "↑ 18 lb since Sep", "↓ 5 lb since Sep", "Holding steady", or nil without a change.
 private func changeText(_ change: Double?, _ tail: String, units: String) -> String? {
     guard let change else { return nil }
-    if abs(change) < 1 { return "Holding steady" }
-    return "\(change > 0 ? "↑" : "↓") \(jsNumber(abs(change).rounded())) \(units) \(tail)"
+    // Up to two decimals, like every weight shown (10 lb is 4.54 kg, not 5).
+    let shown = (abs(change) * 100).rounded() / 100
+    if shown == 0 { return "Holding steady" }
+    return "\(change > 0 ? "↑" : "↓") \(jsNumber(shown)) \(units) \(tail)"
 }
 
 struct Sparkline: View {
