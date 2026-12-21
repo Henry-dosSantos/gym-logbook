@@ -24,6 +24,9 @@ final class DuoQA: XCTestCase {
         try? screen.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: path))
         let bar = app.buttons["tab.today"]
         print("QA shot \(path) app \(Int(app.frame.width))x\(Int(app.frame.height)) tab.today \(bar.exists ? "\(bar.frame)" : "none")")
+        // Where the tab bar is: the system bar's frame, and any tab button not inside it (a rail or a top bar).
+        let tabs = app.tabBars
+        print("QA tabbar \(name) count \(tabs.count) \(tabs.count > 0 ? "\(tabs.firstMatch.frame)" : "none") window \(page.frame)")
     }
 
     /// Taps a tab and waits until its button reports selected; retries the tap once. A tap that lands while the
