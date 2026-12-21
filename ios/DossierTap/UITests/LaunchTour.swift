@@ -638,8 +638,9 @@ final class LaunchTour: XCTestCase {
         let (a, b) = pair
         let before = members.count
         shot("superset drag before")
+        // A finger drag ("drag_" marks: the motion check lets a dragged card move both ways).
         func drag(_ name: String, from: XCUICoordinate, to: XCUICoordinate) {
-            log(String(format: "MARK %@ %.3f", name, Date().timeIntervalSince1970))
+            mark("drag \(name)")
             from.press(forDuration: 0.8, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.4)
             opened += 1
             pause(settle)
