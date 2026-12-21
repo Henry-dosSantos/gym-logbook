@@ -1332,7 +1332,7 @@ struct HomeView: View {
                             ForEach(0..<7, id: \.self) { column in
                                 let day = cells.indices.contains(start + column) ? cells[start + column] : nil
                                 let trained = day.map { stats.monthDays.contains($0) } ?? false
-                                let shape = RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                let shape = RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous)
                                 Text(day.map { "\($0)" } ?? "")
                                     .font(.callout.weight(.semibold).monospacedDigit())
                                     .foregroundStyle(day == today ? Theme.onText : trained ? Theme.text : Theme.mid)

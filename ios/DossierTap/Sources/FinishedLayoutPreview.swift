@@ -21,7 +21,7 @@ struct FinishedLayoutPreview: View {
         .foregroundStyle(Theme.text)
         .padding(10)
         .frame(maxWidth: .infinity, minHeight: 132, alignment: .topLeading)
-        .background(Theme.background, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background(Theme.background, in: RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous))
         .accessibilityHidden(true)
     }
 
