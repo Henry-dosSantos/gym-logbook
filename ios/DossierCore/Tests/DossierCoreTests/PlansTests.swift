@@ -223,15 +223,15 @@ final class RecentProgressTests: XCTestCase {
 final class RefreshedPlanTests: XCTestCase {
     private let now = local(2026, 12, 14, 9)
     private let before = """
-    12/1/26
+    12/12/26
     Push
     Bench-225-5/225-5/
     Dips-12/10/
     """
     private let after = """
-    12/1/26
+    12/12/26
     Push
-    Bench-225-8/225-8/
+    Bench-275-5/275-5/
     Dips-12/10/
     """
     private let day = DayDate(year: 2026, month: 12, day: 16)
@@ -259,7 +259,7 @@ final class RefreshedPlanTests: XCTestCase {
         let plan = suggestedWorkout(parseDoc(before), s, dayName: "Push", on: day, now)
         XCTAssertNil(refreshedPlan(plan, before: parseDoc(before), after: parseDoc(before), s, now))
         let edited = """
-        12/1/26
+        12/12/26
         Push
         Bench-225-5/225-5/
         Dips-12/10/
