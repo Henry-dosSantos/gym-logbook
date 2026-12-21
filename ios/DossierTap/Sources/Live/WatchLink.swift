@@ -125,7 +125,8 @@ extension AppModel {
             exercise: current,
             setNumber: currentSets.count + 1,
             targetSets: target,
-            weight: Format.weight(shown.weight),
+            // No weight yet on a lift that needs one: a dash, like the phone's tile (never "BW").
+            weight: needsWeight ? "\u{2013}" : Format.weight(shown.weight),
             unit: unit,
             reps: draft.reps,
             failure: draft.failure,
