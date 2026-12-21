@@ -30,6 +30,12 @@ def weight_text(w, kind):
         return f"{w}s"
     return str(w)
 
+# Classes draw from their own generator, so the rest of the log stays the same as before they had types.
+classes = random.Random(11)
+CLASS_TYPES = [("I 50 · Intro", 50), ("S 50 · Full body", 50), ("F 50 · Core + obliques + upper", 50),
+               ("F 50 · Core + obliques + lower", 50), ("F 50 · Core + lower + upper", 50), ("P 30 · Core + lower", 30),
+               ("P 30 · Core + upper", 30), ("A 65 · Full body", 65)]
+
 lines, d, i = [], start, 0
 while d <= end:
     weeks = (d - start).days / 7.0
@@ -38,7 +44,12 @@ while d <= end:
         lines.append(f"{d.month}/{d.day}/{d.year % 100}")
         if roll < 0.15:
             lines.append("Solid Core")
-            lines.append("{cardio}" + json.dumps({"activity": "solidCore", "place": "indoor", "minutes": 50}, sort_keys=True, separators=(",", ":")))
+            kind, length = classes.choice(CLASS_TYPES)
+            hour = classes.choice([7, 9, 12, 17, 18])
+            lines.append("{cardio}" + json.dumps({"activity": "solidCore", "classType": kind, "place": "indoor",
+                                                  "minutes": length + classes.choice([-2, 0, 0, 1]),
+                                                  "startTime": f"{hour:02d}:{classes.choice([0, 15, 30]):02d}"},
+                                                 sort_keys=True, separators=(",", ":"), ensure_ascii=False))
         else:
             lines.append("Cardio")
             lines.append("{cardio}" + json.dumps({"activity": "walk", "incline": 6, "minutes": 25, "place": "indoor",
@@ -73,5 +84,5 @@ while d <= end:
         lines.append("")
     d += datetime.timedelta(days=1)
 
-open(out, "w").write("\n".join(lines) + "\n")
+open(out, "w", encoding="utf-8").write("\n".join(lines) + "\n")
 print(f"QA seed log: {len(lines)} lines, {sum(1 for l in lines if '/' in l and l[:1].isdigit())} workouts, {start} to {end}")
