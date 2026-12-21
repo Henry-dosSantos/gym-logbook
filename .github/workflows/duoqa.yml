@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        device: [duo-closed, ipad]
+        device: [ipad]
     steps:
       - uses: actions/checkout@v4
       - name: Install XcodeGen
@@ -50,13 +50,9 @@ jobs:
       - name: Pictures
         run: |
           set -uo pipefail
-          p=${{ matrix.device == 'ipad' && 'pad12' || 'closed12' }}
-          bash tools/DuoQA/run.sh shots "$p" || true
-          QA_TEST=testToday bash tools/DuoQA/run.sh shots "$p-today" || true
-          QA_TEST=testFinish bash tools/DuoQA/run.sh shots "$p-finish" || true
-          if [ "${{ matrix.device }}" = ipad ]; then
-            QA_ORIENT=landscapeLeft bash tools/DuoQA/run.sh shots pad12-wide || true
-          fi
+          # Closed Duo and iPad upright are done: only the iPad on its side is left.
+          QA_ORIENT=landscapeLeft QA_TEST=testToday bash tools/DuoQA/run.sh shots pad12-wide-today || true
+          QA_ORIENT=landscapeLeft bash tools/DuoQA/run.sh shots pad12-wide || true
       - name: Print pictures
         if: always()
         run: |
