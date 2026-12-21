@@ -349,4 +349,83 @@ final class DuoQA: XCTestCase {
             tab("today"); shot("today-after"); frames("today-after"); scrolled("today-after")
         }
     }
+    // MARK: - Idle bisect
+
+    /// Times one cheap action (a tap on the tab that is already selected). XCUITest waits for the app to go idle
+    /// before it sends any event, so a long time here means the app reports an animation that never ends.
+    private var current = "today"
+    @discardableResult
+    private func idle(_ group: String) -> Double {
+        let t0 = Date()
+        let b = app.buttons["tab.\(current)"]
+        if b.exists { b.tap() } else { _ = app.windows.firstMatch.exists }
+        let dt = Date().timeIntervalSince(t0)
+        print("QA idle \(group) \(String(format: "%.1f", dt))")
+        return dt
+    }
+
+    private func selectedTab() -> String {
+        for id in ["today", "workout", "history", "progress", "settings"] where app.buttons["tab.\(id)"].exists {
+            if app.buttons["tab.\(id)"].isSelected { return id }
+        }
+        return "none"
+    }
+
+    /// A real tab swipe in window coordinates: press at (700, 300), drag slowly to (200, 300), release; then back.
+    private func swipeTabs(_ group: String) {
+        let w = app.windows.firstMatch
+        let o = w.coordinate(withNormalizedOffset: .zero)
+        print("QA swipe \(group) before \(selectedTab()) window \(w.frame)")
+        o.withOffset(CGVector(dx: 700, dy: 300)).press(forDuration: 0.1, thenDragTo: o.withOffset(CGVector(dx: 200, dy: 300)),
+                                                       withVelocity: .slow, thenHoldForDuration: 0.1)
+        sleep(1); shot("swipe-\(group)-left"); print("QA swipe \(group) left -> \(selectedTab())")
+        current = selectedTab() == "none" ? current : selectedTab()
+        idle("swipe-\(group)-left")
+        o.withOffset(CGVector(dx: 200, dy: 300)).press(forDuration: 0.1, thenDragTo: o.withOffset(CGVector(dx: 700, dy: 300)),
+                                                       withVelocity: .slow, thenHoldForDuration: 0.1)
+        sleep(1); shot("swipe-\(group)-right"); print("QA swipe \(group) right -> \(selectedTab())")
+        current = selectedTab() == "none" ? current : selectedTab()
+        idle("swipe-\(group)-right")
+    }
+
+    private func go(_ id: String) { tab(id); current = id }
+
+    /// The tour's steps in groups, timing an idle probe after each; stops at the first group over 30 s.
+    /// QA_IDLE=swipe: only the tab swipe, from a fresh launch.
+    func testIdle() {
+        continueAfterFailure = true
+        pose()
+        app.launch()
+        _ = app.buttons["tab.today"].waitForExistence(timeout: 90)
+        sleep(2)
+        if ProcessInfo.processInfo.environment["QA_IDLE"] == "swipe" { idle("launch"); swipeTabs("fresh"); return }
+        var restStart = Date()
+        let groups: [(String, () -> Void)] = [
+            ("a-today-scroll", { self.go("today"); self.page.swipeUp(velocity: .slow); self.page.swipeDown(velocity: .fast) }),
+            ("b-history-plan", { self.go("history"); self.page.swipeUp(velocity: .slow); self.page.swipeDown(velocity: .fast)
+                if self.tapFirst(["Edit plan", "Plan day", "Plan"]) { self.tapFirst(["Cancel", "Done", "Close"]) } }),
+            ("c-progress-list", { self.go("progress"); self.page.swipeUp(velocity: .slow); self.page.swipeDown(velocity: .fast) }),
+            ("d1-chart-open", { _ = self.tapFirst(["Bench", "Squats", "RDLs"]) }),
+            ("d2-chart-scrub", { self.page.swipeUp(velocity: .slow); self.page.swipeDown(velocity: .fast) }),
+            ("d3-goal", { if self.tapFirst(["Set a goal"]) { self.tapFirst(["Close", "Cancel"]) } }),
+            ("e-settings", { self.go("settings"); for _ in 0..<3 { self.page.swipeUp(velocity: .slow) }; self.page.swipeDown(velocity: .fast) }),
+            ("swipe-tabs", { self.go("today"); self.swipeTabs("before-f") }),
+            ("f-start-log", { self.go("today")
+                if self.tapFirst(["Start ", "Continue workout", "New workout"]) { self.current = "workout"
+                    self.tapFirst(["Log set"]); restStart = Date() } }),
+            ("g-rest-scroll", { self.page.swipeUp(velocity: .slow); self.page.swipeDown(velocity: .fast); self.page.swipeDown(velocity: .fast) }),
+            ("h-weight-card", { if self.tapWeightTile() { self.keypad(); self.closeCard("weight-card") } }),
+            ("i-set-card", { if self.tapFirst(["Set 1,"]) { self.keypad(); self.closeCard("set-card") } }),
+            ("j-rest-ends", { let left = 100 - Date().timeIntervalSince(restStart); if left > 0 { sleep(UInt32(left)) } }),
+            ("k-plates", { if self.tapFirst(["Plate calculator", "Bar loader", "Plates"]) { self.closeCard("bar-loader") } }),
+        ]
+        idle("start")
+        for (name, step) in groups {
+            let t0 = Date(); step()
+            print("QA group \(name) took \(String(format: "%.1f", Date().timeIntervalSince(t0)))")
+            if idle(name) > 30 { shot("stalled-\(name)"); print("QA STALL after \(name)"); return }
+        }
+        print("QA no stall")
+    }
 }
+
