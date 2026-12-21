@@ -804,6 +804,9 @@ struct WorkoutView: View {
                         .accessibilityAddTraits([.isHeader, .isButton])
                         .accessibilityHint("Tap to change exercise or swipe for the next or previous exercise")
                         .accessibilityIdentifier("workout.exercise")
+                        // Where it is in today's workout ("2 of 5"), read with the swipe up/down hint.
+                        .accessibilityValue(model.workoutSteps.count > 1 ? model.workoutIndex
+                            .map { "\($0 + 1) of \(model.workoutSteps.count)" } ?? "" : "")
                         .accessibilityAdjustableAction { direction in
                             switch direction {
                             case .increment: turnPage(forward: true)

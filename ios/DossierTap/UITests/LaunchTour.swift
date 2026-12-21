@@ -181,15 +181,26 @@ final class LaunchTour: XCTestCase {
         }
         let grabber = app.buttons["Dismiss"]
         if grabber.exists && grabber.isHittable {
-            let start = grabber.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            let start = grabStart(grabber)
             mark("close drag \(name)")
-            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 600)))
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: reach(grabber, 600))))
             pause(closing); alive("close \(name)"); return
         }
         mark("close tap above \(name)")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.07)).tap()
         pause(closing)
         alive("close \(name)")
+    }
+
+    /// A point on the grabber's band a little below the grabber itself: a tall card's grabber sits right under the
+    /// status bar, and a drag from there pulls down Notification Center in the simulator.
+    private func grabStart(_ grabber: XCUIElement) -> XCUICoordinate {
+        point(grabber.frame.midX, max(grabber.frame.midY, 34) + 10)
+    }
+
+    /// How far down a drag from the grabber can go without leaving the screen (a touch that leaves is cancelled).
+    private func reach(_ grabber: XCUIElement, _ want: CGFloat) -> CGFloat {
+        min(want, app.frame.height - 30 - (max(grabber.frame.midY, 34) + 10))
     }
 
     /// Back from a pushed page: the bar's back button, else an edge swipe.
@@ -296,14 +307,14 @@ final class LaunchTour: XCTestCase {
     private func cardGrabberDrags(_ name: String) {
         let grabber = app.buttons["Dismiss"]
         guard grabber.exists, grabber.isHittable else { closeCard(name); return }
-        let start = grabber.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let start = grabStart(grabber)
         drag("drag \(name) a little", from: start, to: start.withOffset(CGVector(dx: 0, dy: 50)), velocity: 300)
         if tabBarReady || !grabber.exists {
             broken("a 50 pt drag on the \(name)'s grabber closed it (it should spring back)", "drag \(name) a little")
             return
         }
         mark("close drag \(name)")
-        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 420)),
+        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: reach(grabber, 420))),
                     withVelocity: XCUIGestureVelocity(rawValue: 1200), thenHoldForDuration: 0)
         pause(closing)
         alive("close drag \(name)")
@@ -351,10 +362,19 @@ final class LaunchTour: XCTestCase {
         }
 
         let name = app.descendants(matching: .any).matching(identifier: "workout.exercise").firstMatch
-        guard name.waitForExistence(timeout: 2), name.isHittable else {
+        // Back to the top of the workout, where the name is under the finger and not under the top bar.
+        for _ in 0..<4 where name.exists && name.frame.minY < 70 {
+            point(app.frame.width * 0.5, app.frame.height * 0.3)
+                .press(forDuration: 0.02, thenDragTo: point(app.frame.width * 0.5, app.frame.height * 0.75))
+            pause(0.8)
+        }
+        guard name.waitForExistence(timeout: 2), name.isHittable, name.frame.minY >= 70 else {
             broken("no exercise name to swipe", "swipe exercise"); return
         }
         let first = name.label
+        let position = name.value as? String ?? ""
+        log("exercise name: \(first), \(position.isEmpty ? "the only exercise" : position)")
+        guard !position.isEmpty else { return }  // one exercise: nothing to swipe to
         let f = name.frame
         let y = f.midY
         drag("swipe exercise next", from: point(f.minX + min(f.width * 0.8, 160), y), to: point(f.minX - 10, y),

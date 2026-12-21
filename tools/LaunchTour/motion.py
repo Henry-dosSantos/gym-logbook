@@ -37,6 +37,13 @@ strips_dir = sys.argv[sys.argv.index("--strips") + 1] if "--strips" in sys.argv 
 sync = []
 if "--sync" in sys.argv:
     sync = [float(x) for x in sys.argv[sys.argv.index("--sync") + 1].split(",") if x.strip()]
+ticks = []
+if "--ticks" in sys.argv:
+    try:
+        ticks = [float(x) for x in open(sys.argv[sys.argv.index("--ticks") + 1]) if x.strip()]
+    except OSError:
+        pass
+BAR = 22          # pt at the top: the status bar, where the clock ticks; left out of the motion check
 
 
 def clock_offset():
@@ -78,27 +85,81 @@ if not marks:
     print("QA MOTION no marks in the test log: the tour did not get far enough to check motion")
     sys.exit(1)
 
-windows = []
-for i, (name, t) in enumerate(marks):
-    end = marks[i + 1][1] - 0.05 if i + 1 < len(marks) else t + 2.0
-    windows.append([name, t - LEAD, min(end, t + 3.0), t, []])
-
 container = av.open(video)
 stream = container.streams.video[0]
 W, H = screen if screen else (stream.codec_context.width // 2, stream.codec_context.height // 2)
+container.close()
+
+
+def tick_offsets():
+    """(unix time, offset) pairs from the status bar clock ticks: each tick is matched to the frame nearest its
+    expected place in which the clock (and little else) changed. The offset between ticks is interpolated."""
+    anchors = [(sync[0] if sync else rec_start, rec_start)]
+    if not ticks:
+        return anchors
+    c = av.open(video)
+    changes, prev = [], None
+    for fr in c.decode(c.streams.video[0]):
+        if fr.time is None:
+            continue
+        img = fr.to_ndarray(format="gray", width=W // 2, height=H // 2)
+        clock = img[: BAR // 2 - 2, W // 2 * 3 // 10: W // 2 * 7 // 10].astype(np.int16)
+        rest = img[BAR // 2:: 4, :: 4].astype(np.int16)
+        if prev is not None:
+            dc = float(np.abs(clock - prev[0]).mean())
+            dr = float(np.abs(rest - prev[1]).mean())
+            if dc > 4 and dc > 4 * dr:
+                changes.append(fr.time)
+        prev = (clock, rest)
+    c.close()
+    off = rec_start
+    for t in ticks:
+        expect = t - off
+        near = [v for v in changes if abs(v - expect) < 3.0]
+        if near:
+            v = min(near, key=lambda v: abs(v - expect))
+            off = t - v
+            anchors.append((t, off))
+    print("QA MOTION tick offsets: " + " ".join(f"{a[1] - anchors[0][1]:+.2f}" for a in anchors[1:]))
+    print(f"QA MOTION clock ticks: {len(anchors) - 1} of {len(ticks)} found; offset drift "
+          f"{max(a[1] for a in anchors) - min(a[1] for a in anchors):.2f} s over the tour")
+    return anchors
+
+
+anchors = tick_offsets()
+
+
+def offset_at(t):
+    before = [a for a in anchors if a[0] <= t]
+    after = [a for a in anchors if a[0] > t]
+    if not before:
+        return anchors[0][1]
+    if not after:
+        return before[-1][1]
+    (t0, o0), (t1, o1) = before[-1], after[0]
+    return o0 + (o1 - o0) * (t - t0) / (t1 - t0)
+
+
+windows = []
+for i, (name, t) in enumerate(marks):
+    end = marks[i + 1][1] - 0.05 if i + 1 < len(marks) else t + 2.0
+    windows.append([name, t - LEAD, min(end, t + 3.0), t, [], offset_at(t)])
+
+container = av.open(video)
+stream = container.streams.video[0]
 wi = 0
 for frame in container.decode(stream):
     if frame.time is None:
         continue
-    t = rec_start + frame.time
-    while wi < len(windows) and t > windows[wi][2]:
+    while wi < len(windows) and frame.time + windows[wi][5] > windows[wi][2]:
         wi += 1
     if wi >= len(windows):
         break
     # A frame can belong to the window it falls in, and the frame just before a window is its starting picture.
     for w in windows[wi:wi + 2]:
+        t = frame.time + w[5]
         if w[1] - 0.2 <= t <= w[2]:
-            w[4].append((t, frame.to_ndarray(format="gray", width=W, height=H)))
+            w[4].append((t, frame.to_ndarray(format="gray", width=W, height=H)[BAR:]))
 container.close()
 
 
@@ -154,7 +215,7 @@ def slide(a, b):
 
 
 failures, report = [], []
-for name, start, end, mark, frames in windows:
+for name, start, end, mark, frames, _ in windows:
     frames = [f for f in frames if f[0] >= start - 0.2]
     if len(frames) < 2:
         report.append(f"{name}: no frames recorded")

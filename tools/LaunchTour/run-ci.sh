@@ -83,6 +83,17 @@ tour() {
   rm -rf "$qa/shots" "$qa/samples"; mkdir -p "$qa/shots" "$qa/samples"
   # While the app starts: screenshots, and what its main thread is doing (a slow launch shows up as the stack it is
   # stuck in). The simulator's apps are ordinary Mac processes, so `sample` can read them.
+  # Clock ticks for the motion check all through the tour: the status bar's time changes every 8 s at a known
+  # moment (the recorder's own timing drifts by seconds on a busy CI Mac). The app never sees it.
+  rm -f "$qa/ticks"
+  ( i=0; while true; do
+      sleep 8; i=$(( i + 1 ))
+      b=$(python3 -c 'import time; print(time.time())')
+      xcrun simctl status_bar "$udid" override --time "9:$(( 10 + i % 49 ))" > /dev/null 2>&1
+      a=$(python3 -c 'import time; print(time.time())')
+      python3 -c "print(f'{($b + $a) / 2:.3f}')" >> "$qa/ticks"
+    done ) &
+  local ticker=$!
   ( for s in 30 50 70 90 120 150; do
       sleep $(( s - ${last:-0} )); last=$s
       xcrun simctl io "$udid" screenshot "$qa/shots/00-launch-${s}s.png" > /dev/null 2>&1
@@ -95,6 +106,7 @@ tour() {
     -derivedDataPath "$qa/dd" test-without-building -only-testing:LaunchTour/LaunchTour/testTour \
     > "$qa/test.log" 2>&1 || status=1
   kill $watcher 2>/dev/null
+  kill $ticker 2>/dev/null
   kill -INT $rec 2>/dev/null; wait $rec 2>/dev/null || true
   # The tour's own lines (with what was on screen when a step failed), and XCTest's waits that took long: a
   # screen that never stops animating makes every step wait for an idle that never comes.
@@ -152,7 +164,7 @@ motion() {
   python3 -m venv "$qa/venv" > /dev/null && "$qa/venv/bin/pip" install -q numpy av > /dev/null || {
     echo "QA could not install numpy and av"; return 1; }
   "$qa/venv/bin/python" "$root/tools/LaunchTour/motion.py" "$qa/tour.mp4" "$(cat "$qa/rec-start")" "$qa/test.log" \
-    --strips "$qa/strips" --sync "$(paste -sd, "$qa/sync" 2>/dev/null)"
+    --strips "$qa/strips" --sync "$(paste -sd, "$qa/sync" 2>/dev/null)" --ticks "$qa/ticks"
 }
 
 case "${1:-all}" in
