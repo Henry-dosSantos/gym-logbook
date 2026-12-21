@@ -11,6 +11,7 @@ final class LaunchTour: XCTestCase {
     /// Seconds left still after each open, for the motion check to see the screen settle.
     private let settle = 2.6
     private var opened = 0
+    private var shots = 0
 
     override func setUp() {
         continueAfterFailure = true
@@ -41,13 +42,30 @@ final class LaunchTour: XCTestCase {
         repeat {
             for label in labels {
                 let b = button(label)
-                if b.exists && b.isHittable { return b }
+                if b.exists && b.isHittable && clear(b) { return b }
                 let t = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH[c] %@", label)).firstMatch
-                if t.exists && t.isHittable { return t }
+                if t.exists && t.isHittable && clear(t) { return t }
             }
             if Date() > deadline { return nil }
             pause(0.25)
         } while true
+    }
+
+    /// On screen and not under the floating tab bar (a touch there lands on a tab) or the status bar.
+    private func clear(_ e: XCUIElement) -> Bool {
+        let f = e.frame, h = app.frame.height
+        let bar = app.buttons["tab.today"]
+        let bottom = bar.exists ? bar.frame.minY - 8 : h * 0.86
+        let mid = f.midY
+        return mid > 40 && mid < bottom && f.minY < h
+    }
+
+    /// Saves a screenshot; the CI script prints it into the job log.
+    private func shot(_ name: String) {
+        let path = "/tmp/launchtour/shots/\(String(format: "%02d", shots))-\(name.replacingOccurrences(of: " ", with: "-")).png"
+        shots += 1
+        try? FileManager.default.createDirectory(atPath: "/tmp/launchtour/shots", withIntermediateDirectories: true)
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: path))
     }
 
     /// Scrolls the page up (at most `swipes` times) until one of `labels` can be tapped.
@@ -91,13 +109,14 @@ final class LaunchTour: XCTestCase {
     }
 
     private func dump(_ title: String) {
+        shot(title)
         log("DUMP \(title)")
         var count = 0
         for line in app.debugDescription.split(separator: "\n")
         where line.contains("Button") || line.contains("StaticText") || line.contains("TextField") {
             log("  " + String(line.trimmingCharacters(in: .whitespaces).prefix(170)))
             count += 1
-            if count > 90 { break }
+            if count > 140 { break }
         }
     }
 
@@ -228,6 +247,7 @@ final class LaunchTour: XCTestCase {
             closeCard("picker")
         }
         alive("workout")
+        shot("workout")
         if open("weight card", ["Weight"]) { closeCard("weight card") }
         if open("reps card", ["Reps"]) { closeCard("reps card") }
         if open("plates card", ["Plates"], required: false) { closeCard("plates card") }
@@ -251,6 +271,10 @@ final class LaunchTour: XCTestCase {
 
     private func history() {
         tab("history")
+        shot("history")
+        // History opens on today's details: the calendar is above.
+        for _ in 0..<3 { app.swipeDown(velocity: .fast) }
+        pause(0.8)
         // A logged day: "December 19, Push". Not a planned or suggested one ("December 22, Planned, Push").
         let day = app.buttons.matching(NSPredicate(format: "(label CONTAINS[c] %@ OR label CONTAINS[c] %@ OR label CONTAINS[c] %@) AND NOT (label CONTAINS[c] 'Planned') AND NOT (label CONTAINS[c] 'Suggested')",
                                                    ", Push", ", Pull", ", Legs"))
@@ -269,6 +293,16 @@ final class LaunchTour: XCTestCase {
         tab("progress")
         if open("exercise chart", ["Bench", "Squats", "RDLs"], scroll: true) {
             if open("goal card", ["Set a goal", "Edit the goal"], scroll: true, required: false) { closeCard("goal card") }
+            // A session card under the chart jumps to that workout in History.
+            if open("session to history", ["progress.session"], scroll: true) {
+                let history = app.buttons["tab.history"]
+                if !(history.exists && history.isSelected) {
+                    XCTFail("BROKEN: a Progress session card did not open History")
+                    dump("session to history")
+                }
+                recover("session to history")
+                return
+            }
             closeCard("exercise chart")
         }
         recover("progress")

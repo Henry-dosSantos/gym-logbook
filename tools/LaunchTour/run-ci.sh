@@ -67,14 +67,39 @@ tour() {
   # The recording's first frame: when simctl says it has started.
   for _ in $(seq 1 500); do grep -q "Recording started" "$qa/rec.err" 2>/dev/null && break; sleep 0.02; done
   python3 -c 'import time; print(f"{time.time():.3f}")' > "$qa/rec-start"
+  rm -rf "$qa/shots" "$qa/samples"; mkdir -p "$qa/shots" "$qa/samples"
+  # While the app starts: screenshots, and what its main thread is doing (a slow launch shows up as the stack it is
+  # stuck in). The simulator's apps are ordinary Mac processes, so `sample` can read them.
+  ( for s in 20 45 90 150; do
+      sleep $(( s - ${last:-0} )); last=$s
+      xcrun simctl io "$udid" screenshot "$qa/shots/00-launch-${s}s.png" > /dev/null 2>&1
+      pid=$(pgrep -f "Release-iphonesimulator/Dossier.app/Dossier" | head -1)
+      [ -n "$pid" ] && sample "$pid" 2 -mayDie -file "$qa/samples/launch-${s}s.txt" > /dev/null 2>&1
+    done ) &
+  local watcher=$!
   xcodebuild -scheme DossierTap -configuration Release -destination "platform=iOS Simulator,id=$udid" \
     -derivedDataPath "$qa/dd" test-without-building -only-testing:LaunchTour/LaunchTour/testTour \
     > "$qa/test.log" 2>&1 || status=1
+  kill $watcher 2>/dev/null
   kill -INT $rec 2>/dev/null; wait $rec 2>/dev/null || true
   # The tour's own lines (with what was on screen when a step failed), and XCTest's waits that took long: a
   # screen that never stops animating makes every step wait for an idle that never comes.
   grep -E "QA |error:|: error|Test Case|failed|passed|Executed|XCTAssert|CRASH|MISSING|animations|Timed out|to idle|Launch com|Terminate" \
     "$qa/test.log" | cut -c1-240 | head -n 1500
+  # The main thread while launching: its heaviest frames.
+  for f in "$qa"/samples/*.txt; do
+    [ -f "$f" ] || continue
+    echo "QA SAMPLE $(basename "$f")"
+    awk '/^Call graph:/{on=1} on && /Thread_[0-9]+.*(main-thread|DispatchQueue_1)/{m=1} on && m{print; n++} n>70{exit}' "$f" \
+      | cut -c1-200 | sed 's/^/QA   /'
+  done
+  # Screenshots, small, as base64 between markers (the job log is the only thing readable from outside).
+  for f in "$qa"/shots/*.png; do
+    [ -f "$f" ] || continue
+    j="${f%.png}.jpg"
+    sips -Z 640 -s format jpeg -s formatOptions 35 "$f" --out "$j" > /dev/null 2>&1 || continue
+    echo "QA IMG $(basename "$j") BEGIN"; base64 -i "$j" | tr -d '\n'; echo; echo "QA IMG $(basename "$j") END"
+  done
   # Crash reports from this run, with the crashed thread's top frames.
   local found=0
   for f in $(find "$HOME/Library/Logs/DiagnosticReports" -name "Dossier*" -newer "$qa/tour-start" 2>/dev/null); do
