@@ -102,6 +102,8 @@ tour() {
       [ -n "$pid" ] && sample "$pid" 2 -mayDie -file "$qa/samples/launch-${s}s.txt" > /dev/null 2>&1
     done ) &
   local watcher=$!
+  # TOUR_ONLY=bounce runs just the top-bounce checks (a quick loop while fixing one); empty runs everything.
+  TEST_RUNNER_TOUR_ONLY="${TOUR_ONLY:-}" \
   xcodebuild -scheme DossierTap -configuration Release -destination "platform=iOS Simulator,id=$udid" \
     -derivedDataPath "$qa/dd" test-without-building -only-testing:LaunchTour/LaunchTour/testTour \
     > "$qa/test.log" 2>&1 || status=1

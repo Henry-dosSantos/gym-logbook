@@ -252,6 +252,11 @@ final class LaunchTour: XCTestCase {
         alive("launch")
         if let skip = find(["Skip"], wait: 1) { skip.tap(); pause(1) }
 
+        topBounces()
+        if ProcessInfo.processInfo.environment["TOUR_ONLY"] == "bounce" {
+            log("opened \(opened) screens and cards")
+            return
+        }
         tabs()
         settings()
         homeCards()
@@ -284,6 +289,45 @@ final class LaunchTour: XCTestCase {
                 back(page)
             }
             recover("Settings \(page)")
+        }
+        tab("today")
+    }
+
+    /// Back to the top of each tab page past its edge, the way a thumb does it: a fling up from further down that
+    /// overshoots and springs back, and a pull down while already at the top. Nothing may move once the page has
+    /// sprung back (build 24: Settings' Rest between sets and Units tiles jumped after the bounce). The motion check
+    /// reads marks named "bounce ..." with its own rules (motion.py).
+    private func topBounces() {
+        for id in ["settings", "history", "progress"] {
+            let t = app.buttons["tab.\(id)"]
+            guard t.waitForExistence(timeout: 4) else { XCTFail("MISSING: tab \(id)"); return }
+            t.tap(); pause(1.2)
+            if id == "history" { for _ in 0..<3 { app.swipeDown(velocity: .fast) }; pause(1) }
+            let middle = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            // A fling up to the top from a little way down.
+            middle.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)),
+                         withVelocity: .slow, thenHoldForDuration: 0.1)
+            pause(1.2)
+            mark("bounce fling \(id)")
+            let low = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
+            low.press(forDuration: 0.02, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8)),
+                      withVelocity: .fast, thenHoldForDuration: 0)
+            pause(4)
+            alive("bounce fling \(id)")
+            // From a screen or more down, flung hard: the page arrives at the top fast and overshoots further.
+            app.swipeUp(velocity: .slow); app.swipeUp(velocity: .slow)
+            pause(1.2)
+            mark("bounce far \(id)")
+            app.swipeDown(velocity: XCUIGestureVelocity(4000))
+            pause(4)
+            alive("bounce far \(id)")
+            // At the top already: pull down past the edge, hold, let go.
+            mark("bounce pull \(id)")
+            let top = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4))
+            top.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7)),
+                      withVelocity: .default, thenHoldForDuration: 0.3)
+            pause(4)
+            alive("bounce pull \(id)")
         }
         tab("today")
     }
