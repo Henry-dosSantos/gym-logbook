@@ -291,14 +291,23 @@ private struct SetTitle: View {
 
     var body: some View {
         // Beside the clock: two short lines, so the time keeps its place (a wide title makes watchOS hide it).
-        // A long exercise name is cut, never the set count.
+        // Never "...": a long exercise name shrinks to fit its line instead (Henry's no-dots rule); the top bar
+        // has room for one line of name.
         VStack(alignment: .leading, spacing: 0) {
             if reachable {
-                Text(state.exercise)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
+                // The top bar cuts text off rather than honouring minimumScaleFactor, so step the size down
+                // until the whole name fits.
+                ViewThatFits(in: .horizontal) {
+                    ForEach([12.0, 11, 10, 9, 8, 7], id: \.self) { size in
+                        Text(state.exercise)
+                            .font(.system(size: size, weight: .semibold))
+                            .lineLimit(1)
+                            .fixedSize()
+                    }
+                }
                 Text(set)
                     .lineLimit(1)
+                    .fixedSize()
             } else {
                 Text("Open Dossier")
                 Text("on iPhone")
@@ -306,8 +315,8 @@ private struct SetTitle: View {
         }
         .font(.caption2.weight(.semibold))
         .foregroundStyle(reachable ? .white : timerOrange)
-        .minimumScaleFactor(0.8)
-        .frame(maxWidth: 110, alignment: .leading)
+        // Up to the clock: the screen less the time and the bar's edges (about 110 pt on 46 mm; wider and watchOS hides the time).
+        .frame(maxWidth: WKInterfaceDevice.current().screenBounds.width - 98, alignment: .leading)
         .accessibilityElement(children: .combine)
     }
 
