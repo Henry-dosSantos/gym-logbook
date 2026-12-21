@@ -248,6 +248,7 @@ final class LaunchTour: XCTestCase {
         }
         log(String(format: "launched in %.1f s", Date().timeIntervalSince(launched)))
         log("SCREEN \(Int(app.frame.width))x\(Int(app.frame.height))")
+        shot("launched")
         pause(2.5)
         alive("launch")
         if let skip = find(["Skip"], wait: 1) { skip.tap(); pause(1) }
