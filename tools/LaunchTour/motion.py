@@ -115,7 +115,7 @@ def profiles(img):
     return rows, cols
 
 
-def best_shift(a, b, limit):
+def best_shift(a, b, limit, hint=0):
     """How far b's content sits from a's along the profile axis: b[y] ~ a[y - s], judged only where the profile
     changed (the still parts around a moving card would otherwise always vote for no shift).
     Returns (s, err(s), err(0)), or None when too little changed to say."""
@@ -134,16 +134,23 @@ def best_shift(a, b, limit):
     if 0 not in errs:
         return None
     s = min(errs, key=lambda k: (errs[k], abs(k)))
+    # Repeating content (a list of like rows, a keypad) matches nearly as well one row off. Among shifts that match
+    # about as well as the best, take the one nearest the previous frame's slide: a card keeps its course, so a
+    # near-tie is not read as a jump back by one row. A clearly better match still wins.
+    if hint:
+        near = [k for k in errs if errs[k] <= errs[s] * 1.15 + 0.05 and k != 0]
+        if near:
+            s = min(near, key=lambda k: (abs(k - hint), errs[k]))
     return s, errs[s], errs[0]
 
 
-def slide(a, b):
-    """(dx, dy) when the change from a to b is a clear slide, else None."""
+def slide(a, b, hint=(0, 0)):
+    """(dx, dy) when the change from a to b is a clear slide, else None. `hint` is the previous pair's slide."""
     ra, ca = a
     rb, cb = b
     out = [0, 0]
     for axis, (pa, pb, limit) in ((1, (ra, rb, 220)), (0, (ca, cb, 160))):
-        found = best_shift(pa, pb, limit)
+        found = best_shift(pa, pb, limit, hint[axis])
         if found and found[0] != 0 and found[1] < 0.5 * found[2] and found[2] - found[1] > 0.8:
             out[axis] = found[0]
     return tuple(out) if out != [0, 0] else None
@@ -157,12 +164,15 @@ for name, start, end, mark, frames in windows:
         continue
     prof = [profiles(img) for _, img in frames]
     steps = []  # (t, moving, slide)
+    last = (0, 0)
     for i in range(1, len(frames)):
         t = frames[i][0]
         a, b = frames[i - 1][1], frames[i][1]
         change = float(np.abs(a[::2, ::2].astype(np.int16) - b[::2, ::2].astype(np.int16)).mean())
         moving = change >= MOVE
-        steps.append((t, moving, slide(prof[i - 1], prof[i]) if moving else None, change))
+        found = slide(prof[i - 1], prof[i], last) if moving else None
+        last = found or (0, 0)
+        steps.append((t, moving, found, change))
     moving = [s for s in steps if s[1] and s[0] >= start]
     if not moving:
         report.append(f"{name}: nothing moved (did the tap open anything?)")
