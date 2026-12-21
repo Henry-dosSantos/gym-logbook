@@ -87,7 +87,7 @@ tour() {
   # catch up; the status bar time switches between 9:41 and 12:00, which motion.py finds in the recording to line
   # each step up with its frames (the recorder's own timing drifts by seconds on a busy CI Mac). The app never sees it.
   rm -f "$qa/marks.txt" "$qa/acks.txt"; : > "$qa/acks.txt"
-  python3 - "$udid" "$qa" <<'PY' &
+  python3 - "$udid" "$qa" > "$qa/marker.log" 2>&1 <<'PY' &
 import os, subprocess, sys, time
 udid, qa = sys.argv[1], sys.argv[2]
 done = 0
@@ -100,8 +100,10 @@ while True:
     while done < n:
         done += 1
         b = time.time()
-        subprocess.run(["xcrun", "simctl", "status_bar", udid, "override", "--time", "12:00" if done % 2 else "9:41"],
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        r = subprocess.run(["xcrun", "simctl", "status_bar", udid, "override", "--time", "12:00" if done % 2 else "9:41"],
+                           capture_output=True, text=True)
+        if r.returncode:
+            print(f"mark {done}: simctl {r.returncode} {r.stderr.strip()[:200]}", flush=True)
         a = time.time()
         with open(os.path.join(qa, "acks.txt"), "a") as f:
             f.write(f"{(a + b) / 2:.3f}\n")
@@ -123,6 +125,8 @@ PY
     > "$qa/test.log" 2>&1 || status=1
   kill $watcher 2>/dev/null
   kill $ticker 2>/dev/null
+  echo "QA marks $(wc -l < "$qa/marks.txt" 2>/dev/null || echo 0), clock flips $(wc -l < "$qa/acks.txt" 2>/dev/null || echo 0)"
+  head -n 20 "$qa/marker.log" 2>/dev/null | sed 's/^/QA marker: /'
   kill -INT $rec 2>/dev/null; wait $rec 2>/dev/null || true
   # The tour's own lines (with what was on screen when a step failed), and XCTest's waits that took long: a
   # screen that never stops animating makes every step wait for an idle that never comes.

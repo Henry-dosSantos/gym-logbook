@@ -124,11 +124,13 @@ final class LaunchTour: XCTestCase {
             FileManager.default.createFile(atPath: "\(qaDir)/marks.txt", contents: line)
         }
         let deadline = Date().addingTimeInterval(2)
-        while Date() < deadline {
+        var flipped = false
+        while !flipped && Date() < deadline {
             let acks = (try? String(contentsOfFile: "\(qaDir)/acks.txt", encoding: .utf8)) ?? ""
-            if acks.split(separator: "\n").count >= marksSent { break }
-            pause(0.02)
+            flipped = acks.split(separator: "\n").count >= marksSent
+            if !flipped { pause(0.02) }
         }
+        if !flipped { log("no clock flip for mark \(marksSent) (\(name))") }
         log(String(format: "MARK %@ %.3f", name.replacingOccurrences(of: " ", with: "_"), Date().timeIntervalSince1970))
     }
 
