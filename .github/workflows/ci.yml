@@ -86,8 +86,6 @@ jobs:
     # screen recording for anything that moves after an open has landed. See tools/LaunchTour/run-ci.sh.
     runs-on: xcode-27
     timeout-minutes: 45
-    env:
-      QA_DIR: ${{ runner.temp }}/launchtour
     steps:
       - uses: actions/checkout@v4
       - name: Install XcodeGen
@@ -107,8 +105,8 @@ jobs:
         with:
           name: launch-tour
           path: |
-            ${{ runner.temp }}/launchtour/tour.mp4
-            ${{ runner.temp }}/launchtour/test.log
-            ${{ runner.temp }}/launchtour/strips
+            /tmp/launchtour/tour.mp4
+            /tmp/launchtour/test.log
+            /tmp/launchtour/strips
           if-no-files-found: ignore
           retention-days: 14
