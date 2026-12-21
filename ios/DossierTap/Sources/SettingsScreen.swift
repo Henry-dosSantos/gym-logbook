@@ -699,23 +699,11 @@ extension SettingsScreen {
                     HStack {
                         Text(weekdays[i]).font(.body.weight(.semibold))
                         Spacer(minLength: 8)
-                        Menu {
-                            ForEach(scheduleDayOptions(including: schedule.weekly[i]), id: \.self) { name in
-                                Button(name) {
-                                    var next = schedule
-                                    next.weekly[i] = name
-                                    model.setSchedule(next)
-                                }
-                            }
-                        } label: {
-                            HStack(spacing: 4) {
-                                Text(schedule.weekly[i])
-                                Image(systemName: "chevron.up.chevron.down").font(.caption.weight(.bold))
-                            }
-                            .font(.body.weight(.semibold))
-                            .foregroundStyle(Theme.text)
-                            .frame(minHeight: Theme.tap)
-                            .contentShape(Rectangle())
+                        WeekdayDayPicker(weekday: weekdays[i], current: schedule.weekly[i],
+                                         options: scheduleDayOptions(including: schedule.weekly[i])) { name in
+                            var next = model.schedule
+                            next.weekly[i] = name
+                            withAnimation(Theme.snappy) { model.setSchedule(next) }
                         }
                     }
                 }
@@ -727,6 +715,38 @@ extension SettingsScreen {
         var next = model.schedule
         next.restEvery = min(7, max(1, n))
         withAnimation(Theme.quick) { model.setSchedule(next) }
+    }
+
+    /// A weekday's day type in Schedule: tapping it opens the app's own options card (was a system menu).
+    fileprivate struct WeekdayDayPicker: View {
+        let weekday: String
+        let current: String
+        let options: [String]
+        let pick: (String) -> Void
+        @State private var open = false
+
+        var body: some View {
+            Button { open = true } label: {
+                HStack(spacing: 4) {
+                    Text(current).contentTransition(.opacity)
+                    Image(systemName: "chevron.up.chevron.down").font(.caption.weight(.bold))
+                }
+                .font(.body.weight(.semibold))
+                .foregroundStyle(Theme.text)
+                .frame(minHeight: Theme.tap)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.press)
+            .accessibilityLabel("\(weekday): \(current)")
+            .cardCover(isPresented: $open) {
+                OptionsCard(title: weekday, options: options.map { name in
+                    OptionsCard.Option(title: name, selected: name == current) {
+                        pick(name)
+                        open = false
+                    }
+                }, cancel: { open = false })
+            }
+        }
     }
 
     /// The day types a weekday can be set to: the ones in use, Push, Pull and Legs, then Rest.
@@ -1354,7 +1374,6 @@ struct WarmupDuration: View {
             step(15)
         }
         .background(Color.warmWell, in: RoundedRectangle(cornerRadius: 18))
-        .contextMenu { Button("Off") { editing = nil; invalid.wrappedValue = false; seconds = 0 } }
     }
 
     private func change(by amount: Int) {

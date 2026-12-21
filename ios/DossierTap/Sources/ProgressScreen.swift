@@ -134,6 +134,8 @@ struct ProgressScreen: View {
     @State private var expanded: String?
     /// The row whose actions (Combine, Pin, Groups) are open under it.
     @State private var menuKey: String?
+    /// The muscle group whose actions are open under its header (opened by holding the header).
+    @State private var groupMenu: String?
     @State private var hold: RowHold?
     /// The pin button at the top right, in the "progress" space: where a dragged exercise is dropped.
     @State private var pinFrame: CGRect = .zero
@@ -345,10 +347,9 @@ struct ProgressScreen: View {
             GroupSheet(name: target.name)
                 .environmentObject(model)
         }
-        .sheet(item: $panel) { route in
+        .cardCover(item: $panel, tall: true, swipeAnywhere: false) { route in
             ProgressOrganizer(route: route, all: all)
                 .environmentObject(model)
-                .outsideCard()
         }
     }
 
@@ -590,15 +591,13 @@ struct ProgressScreen: View {
                         .onDrop(of: [.text], delegate: PinReorder(target: item.key, dragging: $draggingPin) { from, to in
                             withAnimation(motion) { model.organizeProgress { $0.movePin(from, to: to) } }
                         })
-                        .contextMenu {
-                            Button("Unpin", systemImage: "pin.slash") {
-                                withAnimation(motion) { model.organizeProgress { $0.togglePin(item.key) } }
-                            }
-                            Button("Combine", systemImage: "arrow.triangle.merge") {
-                                combine = CombineTarget(name: item.name)
-                            }
-                            Button("Muscle groups", systemImage: "folder") { panel = .edit(item) }
+                        // A hold here lifts the pin to reorder it (no system menu). Unpin, Combine and Groups are on
+                        // the exercise's row below (its dots or a hold); VoiceOver gets them here too.
+                        .accessibilityAction(named: "Unpin") {
+                            withAnimation(motion) { model.organizeProgress { $0.togglePin(item.key) } }
                         }
+                        .accessibilityAction(named: "Combine") { combine = CombineTarget(name: item.name) }
+                        .accessibilityAction(named: "Muscle groups") { panel = .edit(item) }
                     }
                 }
             }
@@ -620,8 +619,12 @@ struct ProgressScreen: View {
         let open = (expanded ?? first) == group.id
         return VStack(spacing: 0) {
             Button {
+                guard !HoldGate.justHeld else { return }
                 // One smooth, unbouncy glide: quick, but the rows unroll instead of popping in.
-                withAnimation(reduceMotion ? nil : Theme.move) { expanded = open ? "" : group.id }
+                withAnimation(reduceMotion ? nil : Theme.move) {
+                    expanded = open ? "" : group.id
+                    groupMenu = nil
+                }
             } label: {
                 HStack {
                     Text(group.id).font(.body.weight(.semibold))
@@ -636,15 +639,19 @@ struct ProgressScreen: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.press)
-            .contextMenu {
-                Button("Add exercises", systemImage: "plus") { panel = .group(group.id) }
-                Button("Edit pins", systemImage: "pin") { panel = .pins }
-                Divider()
-                Button("Reset all groups", systemImage: "arrow.counterclockwise", role: .destructive) { resetGroup = "all groups" }
-                Button("Reset \(group.id)", systemImage: "arrow.uturn.backward", role: .destructive) { resetGroup = group.id }
+            // Hold still: the group's actions open under its header, like an exercise row's (no system menu).
+            .holdForOptions {
+                withAnimation(motion) { groupMenu = groupMenu == group.id ? nil : group.id }
             }
             .accessibilityLabel(group.id)
             .accessibilityValue("\(group.items.count), \(open ? "expanded" : "collapsed")")
+            .accessibilityAction(named: "Add exercises") { panel = .group(group.id) }
+            .accessibilityAction(named: "Edit pins") { panel = .pins }
+            .accessibilityAction(named: "Reset \(group.id)") { resetGroup = group.id }
+            if groupMenu == group.id {
+                groupActions(group.id)
+                    .transition(.opacity)
+            }
             if open {
                 // Not lazy here: a lazy stack inside the opening tile builds its rows mid-animation, which is
                 // what made the drop-downs stutter.
@@ -707,6 +714,34 @@ struct ProgressScreen: View {
                 .background(open || hold?.item.key == item.key ? Theme.text.opacity(0.08) : .clear)
                 .opacity(hold?.item.key == item.key && hold?.dragging == true ? 0.45 : 1)
             }
+    }
+
+    /// What holding a group's header opens under it.
+    private func groupActions(_ group: String) -> some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 8) {
+                Button("Add exercises", systemImage: "plus") {
+                    withAnimation(motion) { groupMenu = nil }
+                    panel = .group(group)
+                }
+                Button("Edit pins", systemImage: "pin") {
+                    withAnimation(motion) { groupMenu = nil }
+                    panel = .pins
+                }
+                Button("Reset \(group)", systemImage: "arrow.uturn.backward") {
+                    withAnimation(motion) { groupMenu = nil }
+                    resetGroup = group
+                }
+                Button("Reset all groups", systemImage: "arrow.counterclockwise") {
+                    withAnimation(motion) { groupMenu = nil }
+                    resetGroup = "all groups"
+                }
+            }
+            .buttonStyle(GlassCapsuleStyle(height: 40))
+            .padding(.horizontal, 12)
+        }
+        .scrollIndicators(.hidden)
+        .padding(.bottom, 12)
     }
 
     /// What a hold (or the dots) opens, right under the row: no sheet, no trip to the bottom of the exercise.
@@ -773,117 +808,229 @@ struct ProgressScreen: View {
     }
 }
 
+/// Pin exercises, add exercises to a muscle group, or set one exercise's groups: the app's own tall card with its
+/// own search field and tiles (was a system sheet with a stock List and `.searchable`).
 private struct ProgressOrganizer: View {
     let route: ProgressPanel
     let all: [ExerciseProgress]
     @EnvironmentObject private var model: AppModel
     @CloseCard private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var query = ""
     @State private var draft: Set<String> = []
 
     private var layout: ProgressOrganization { model.prefs.organization }
+    private var motion: Animation? { reduceMotion ? nil : Theme.snappy }
+
+    private var title: String {
+        switch route {
+        case .pins: return "Pin exercises"
+        case .group(let name): return "Add to \(name)"
+        case .edit(let item): return item.name
+        }
+    }
+
+    private var matching: [ExerciseProgress] {
+        all.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }
+    }
 
     var body: some View {
-        NavigationStack {
-            Group {
-                switch route {
-                case .pins: pins
-                case .group(let name): addExercises(to: name)
-                case .edit(let item): edit(item)
-                }
-            }
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Close", systemImage: "xmark") { dismiss() }
-                }
-            }
-        }
-        .presentationBackground(Theme.background)
-    }
-
-    private var pins: some View {
-        List(all.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }, id: \.key) { item in
-            let pinned = layout.pins.contains(item.key)
-            Button {
-                model.organizeProgress { $0.togglePin(item.key) }
-            } label: {
-                HStack {
-                    Text(item.name)
-                    Spacer()
-                    Image(systemName: pinned ? "pin.fill" : "plus")
-                }.frame(minHeight: Theme.tap).contentShape(Rectangle())
-            }
-            .accessibilityLabel("\(pinned ? "Unpin" : "Pin") \(item.name)")
-            .accessibilityAddTraits(pinned ? .isSelected : [])
-        }
-        .pageTitle("Pin exercises")
-        .searchable(text: $query, prompt: "Search exercises")
-        .sensoryFeedback(.selection, trigger: layout.pins)
-    }
-
-    private func addExercises(to group: String) -> some View {
-        List(all.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }, id: \.key) { item in
-            let included = layout.groups(for: item).contains(group)
-            Button {
-                if draft.contains(item.key) { draft.remove(item.key) } else { draft.insert(item.key) }
-            } label: {
-                HStack {
-                    Text(item.name)
-                    Spacer()
-                    Image(systemName: included || draft.contains(item.key) ? "checkmark" : "plus")
-                }
-                .frame(minHeight: Theme.tap).contentShape(Rectangle())
-            }
-            .disabled(included)
-        }
-        .searchable(text: $query, prompt: "Search exercises")
-        .pageTitle("Add to \(group)")
-        .safeAreaInset(edge: .bottom) {
-            Button("Add exercises", systemImage: "plus") {
-                model.organizeProgress { layout in
-                    for item in all where draft.contains(item.key) {
-                        let groups = layout.groups(for: item).union([group])
-                        layout.assign(groups, to: item)
+        VStack(spacing: 0) {
+            header
+            ScrollView {
+                VStack(alignment: .leading, spacing: Theme.section) {
+                    switch route {
+                    case .pins: pins
+                    case .group(let name): addExercises(to: name)
+                    case .edit(let item): edit(item)
                     }
                 }
-                dismiss()
-            }.buttonStyle(.primary).disabled(draft.isEmpty).padding()
+                .padding(.horizontal, Theme.margin)
+                .padding(.bottom, 100)
+            }
+            .scrollDismissesKeyboard(.immediately)
         }
+        .safeAreaInset(edge: .bottom) { bottomButton }
+        .background(Theme.background)
+        .onAppear { if case .edit(let item) = route { draft = layout.groups(for: item) } }
     }
 
-    private func edit(_ item: ExerciseProgress) -> some View {
-        let pinned = layout.pins.contains(item.key)
-        return List {
-            Button(pinned ? "Unpin exercise" : "Pin above groups", systemImage: pinned ? "pin.slash" : "pin") {
-                model.organizeProgress { $0.togglePin(item.key) }
-            }
-            Section("Muscle groups") {
-                ForEach(ProgressOrganization.groups, id: \.self) { group in
-                    Button {
-                        if draft.contains(group) { draft.remove(group) } else { draft.insert(group) }
-                    } label: {
-                        HStack {
-                            Text(group)
-                            Spacer()
-                            if draft.contains(group) { Image(systemName: "checkmark") }
-                        }.frame(minHeight: Theme.tap).contentShape(Rectangle())
-                    }
-                    .accessibilityAddTraits(draft.contains(group) ? .isSelected : [])
-                }
-            }
-            Button("Reset exercise", systemImage: "arrow.counterclockwise") {
-                draft = [ProgressOrganization.original(item)]
+    private var header: some View {
+        ZStack {
+            Text(title)
+                .font(.headline)
+                .fontDesign(.rounded)
+                .lineLimit(2)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 88)
+                .accessibilityAddTraits(.isHeader)
+            HStack {
+                Button("Close") { dismiss() }
+                    .buttonStyle(.glassCapsule)
+                Spacer()
             }
         }
-        .onAppear { draft = layout.groups(for: item) }
-        .pageTitle(item.name)
-        .safeAreaInset(edge: .bottom) {
+        .padding(.horizontal, Theme.margin)
+        .padding(.top, 16)
+        .padding(.bottom, 12)
+    }
+
+    @ViewBuilder private var bottomButton: some View {
+        switch route {
+        case .pins:
+            EmptyView()
+        case .group(let group):
+            if !draft.isEmpty {
+                Button(draft.count == 1 ? "Add 1 exercise" : "Add \(draft.count) exercises", systemImage: "plus") {
+                    model.organizeProgress { layout in
+                        for item in all where draft.contains(item.key) {
+                            let groups = layout.groups(for: item).union([group])
+                            layout.assign(groups, to: item)
+                        }
+                    }
+                    Haptics.success()
+                    dismiss()
+                }
+                .contentTransition(.numericText())
+                .buttonStyle(.primary)
+                .padding(.horizontal, Theme.margin)
+                .padding(.bottom, 8)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        case .edit(let item):
             Button("Done", systemImage: "checkmark") {
                 model.organizeProgress { $0.assign(draft, to: item) }
                 dismiss()
-            }.buttonStyle(.primary).disabled(draft.isEmpty).padding()
+            }
+            .buttonStyle(.primary)
+            .disabled(draft.isEmpty)
+            .padding(.horizontal, Theme.margin)
+            .padding(.bottom, 8)
         }
+    }
+
+    private var searchField: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "magnifyingglass").font(.body.weight(.semibold))
+            TextField("Search exercises", text: $query)
+                .font(.body.weight(.semibold))
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.never)
+            if !query.isEmpty {
+                Button { query = "" } label: { Image(systemName: "xmark.circle.fill") }
+                    .buttonStyle(.press)
+                    .accessibilityLabel("Clear search")
+            }
+        }
+        .padding(.horizontal, 16)
+        .frame(minHeight: Theme.tap)
+        .glassEffect(.regular, in: Capsule())
+    }
+
+    /// One tile of rows, divided like GroupSheet's list.
+    private func tile<Row: View>(_ items: [ExerciseProgress], @ViewBuilder row: @escaping (ExerciseProgress) -> Row) -> some View {
+        Group {
+            if items.isEmpty {
+                Text("No exercises match")
+                    .font(.body.weight(.semibold))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(20)
+                    .background(Theme.tile, in: Theme.squircle)
+            } else {
+                LazyVStack(spacing: 0) {
+                    ForEach(Array(items.enumerated()), id: \.element.key) { i, item in
+                        if i > 0 { Divider().padding(.leading, 18) }
+                        row(item)
+                    }
+                }
+                .background(Theme.tile, in: Theme.squircle)
+            }
+        }
+    }
+
+    private func rowLabel(_ text: String, symbol: String?) -> some View {
+        HStack(spacing: 12) {
+            Text(text).font(.body.weight(.semibold)).lineLimit(2)
+            Spacer(minLength: 8)
+            if let symbol {
+                Image(systemName: symbol)
+                    .font(.title3)
+                    .contentTransition(.symbolEffect(.replace))
+            }
+        }
+        .foregroundStyle(Theme.text)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, minHeight: Theme.tap)
+        .contentShape(Rectangle())
+    }
+
+    @ViewBuilder private var pins: some View {
+        searchField
+        tile(matching) { item in
+            let pinned = layout.pins.contains(item.key)
+            Button {
+                withAnimation(motion) { model.organizeProgress { $0.togglePin(item.key) } }
+            } label: {
+                rowLabel(item.name, symbol: pinned ? "pin.fill" : "plus.circle")
+            }
+            .buttonStyle(.fluid)
+            .accessibilityLabel("\(pinned ? "Unpin" : "Pin") \(item.name)")
+            .accessibilityAddTraits(pinned ? .isSelected : [])
+        }
+        .sensoryFeedback(.selection, trigger: layout.pins)
+    }
+
+    @ViewBuilder private func addExercises(to group: String) -> some View {
+        searchField
+        tile(matching) { item in
+            let included = layout.groups(for: item).contains(group)
+            let on = included || draft.contains(item.key)
+            Button {
+                withAnimation(motion) {
+                    if draft.contains(item.key) { draft.remove(item.key) } else { draft.insert(item.key) }
+                }
+            } label: {
+                rowLabel(item.name, symbol: on ? "checkmark.circle.fill" : "circle")
+            }
+            .buttonStyle(.fluid)
+            .disabled(included)
+            .opacity(included ? 0.5 : 1)
+            .accessibilityAddTraits(on ? .isSelected : [])
+        }
+        .sensoryFeedback(.selection, trigger: draft)
+    }
+
+    @ViewBuilder private func edit(_ item: ExerciseProgress) -> some View {
+        let pinned = layout.pins.contains(item.key)
+        Button(pinned ? "Unpin exercise" : "Pin above groups", systemImage: pinned ? "pin.slash" : "pin") {
+            withAnimation(motion) { model.organizeProgress { $0.togglePin(item.key) } }
+        }
+        .buttonStyle(GlassCapsuleStyle(fullWidth: true))
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Muscle groups").font(.title3.bold()).padding(.leading, 4)
+            VStack(spacing: 0) {
+                ForEach(Array(ProgressOrganization.groups.enumerated()), id: \.element) { i, group in
+                    if i > 0 { Divider().padding(.leading, 18) }
+                    let on = draft.contains(group)
+                    Button {
+                        withAnimation(motion) {
+                            if on { draft.remove(group) } else { draft.insert(group) }
+                        }
+                    } label: {
+                        rowLabel(group, symbol: on ? "checkmark.circle.fill" : "circle")
+                    }
+                    .buttonStyle(.fluid)
+                    .accessibilityAddTraits(on ? .isSelected : [])
+                }
+            }
+            .background(Theme.tile, in: Theme.squircle)
+            .sensoryFeedback(.selection, trigger: draft)
+        }
+        Button("Reset exercise", systemImage: "arrow.counterclockwise") {
+            withAnimation(motion) { draft = [ProgressOrganization.original(item)] }
+        }
+        .buttonStyle(GlassCapsuleStyle(fullWidth: true))
     }
 }
 

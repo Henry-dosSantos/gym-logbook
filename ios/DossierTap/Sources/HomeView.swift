@@ -94,8 +94,8 @@ struct HomeView: View {
         .animation(Theme.spring, value: showsActiveWorkout)
         .background(Theme.background)
         .toolbar(.hidden, for: .navigationBar)
-        .sheet(isPresented: $trainAnyway) {
-            trainToday.cardCover(isPresented: $naming) { namePrompt }.outsideCard()
+        .cardCover(isPresented: $trainAnyway, tall: true) {
+            trainToday.cardCover(isPresented: $naming) { namePrompt }
         }
         .cardCover(isPresented: $showCardio, tall: true) {
             CardioCard {
@@ -817,8 +817,6 @@ struct HomeView: View {
         }
         .padding(screen.margin)
         .frame(maxWidth: 640)
-        .presentationDetents([.large])
-        .presentationBackground(Theme.background)
     }
 
     private func weekStrip(_ days: [WeekDay], tight: Bool, today: String?) -> some View {

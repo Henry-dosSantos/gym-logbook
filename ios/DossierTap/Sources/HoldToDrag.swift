@@ -114,3 +114,30 @@ struct HoldToDrag<Space: CoordinateSpaceProtocol>: UIGestureRecognizerRepresenta
         }
     }
 }
+
+extension View {
+    /// Hold still to open this view's options in the app's own card (in place of a system context menu). The
+    /// touch is cancelled for the view underneath, so letting go doesn't also tap it.
+    func holdForOptions(_ open: @escaping () -> Void) -> some View {
+        gesture(HoldToDrag(minimumDuration: 0.4, coordinateSpace: .local,
+                           began: { _ in HoldGate.began(); Haptics.lightTap(); open() },
+                           changed: { _ in }, ended: { _ in HoldGate.ended() }))
+    }
+}
+
+/// A SwiftUI button under a hold still gets its tap when the finger lifts (the UIKit hold doesn't stop it), so a
+/// tap action that a hold can sit on checks `justHeld` first and does nothing for that lift.
+@MainActor
+enum HoldGate {
+    private static var holding = false
+    private static var lastEnded = Date.distantPast
+
+    static var justHeld: Bool { holding || Date().timeIntervalSince(lastEnded) < 0.4 }
+
+    static func began() { holding = true }
+
+    static func ended() {
+        holding = false
+        lastEnded = Date()
+    }
+}

@@ -271,13 +271,25 @@ private struct CooldownRoutine: View {
                     .font(.headline)
                     .contentTransition(.opacity)
             }
-            Text(timeText(left))
-                .font(Theme.number(72))
-                .monospacedDigit()
-                .contentTransition(.numericText(countsDown: true))
-                .animation(reduceMotion ? nil : Theme.snappy, value: left)
-            ProgressView(value: Double(move.total - left), total: Double(max(move.total, 1)))
-                .tint(Theme.accent)
+            // The rest timer's ring around the countdown, filling as the move runs (not a stock progress bar).
+            ZStack {
+                Circle().stroke(Theme.tile, lineWidth: 12)
+                Circle()
+                    .trim(from: 0, to: Double(move.total - left) / Double(max(move.total, 1)))
+                    .stroke(Theme.timer, style: StrokeStyle(lineWidth: 12, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                    .animation(reduceMotion ? nil : .linear(duration: 1), value: left)
+                    .id(index)
+                Text(timeText(left))
+                    .font(Theme.number(64))
+                    .monospacedDigit()
+                    .minimumScaleFactor(0.6)
+                    .lineLimit(1)
+                    .padding(.horizontal, 28)
+                    .contentTransition(.numericText(countsDown: true))
+                    .animation(reduceMotion ? nil : Theme.snappy, value: left)
+            }
+            .frame(width: 230, height: 230)
             if index + 1 < moves.count {
                 Text("Next: \(moves[index + 1].name)")
                     .font(.subheadline.weight(.semibold))
