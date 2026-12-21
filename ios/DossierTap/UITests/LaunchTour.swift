@@ -248,6 +248,7 @@ final class LaunchTour: XCTestCase {
         }
         log(String(format: "launched in %.1f s", Date().timeIntervalSince(launched)))
         log("SCREEN \(Int(app.frame.width))x\(Int(app.frame.height))")
+        shot("launched")
         pause(2.5)
         alive("launch")
         if let skip = find(["Skip"], wait: 1) { skip.tap(); pause(1) }
@@ -552,6 +553,7 @@ final class LaunchTour: XCTestCase {
         if open("log set 2", ["Log set"], required: false), !tabBarReady { closeCard("weight before log") }
         if open("rest timer card", ["Rest timer"], required: false) { closeCard("rest timer card") }
         superset()
+        supersetDrags()
         if open("workout options card", ["Workout options"]) { closeCard("workout options card") }
         if open("1RM calculator card", ["1RM calculator"], required: false) {
             shot("1RM calculator")
@@ -615,6 +617,80 @@ final class LaunchTour: XCTestCase {
         recover("superset")
     }
 
+    /// Drag one Workout list card onto another (they join), Undo; then drag a superset card away from its partner
+    /// (it comes out), Undo. Each drop is marked for the motion check.
+    private func supersetDrags() {
+        let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'workoutRow.'"))
+        let members = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'workoutRow.' AND value == 'In a superset'"))
+        let bottom = app.frame.height - 130  // above the floating tab bar
+        func visible(_ e: XCUIElement) -> Bool { e.exists && e.frame.minY > 90 && e.frame.maxY < bottom }
+        func plainPair() -> (XCUIElement, XCUIElement)? {
+            let all = (0..<rows.count).map { rows.element(boundBy: $0) }.filter { $0.value as? String != "In a superset" }
+            for (a, b) in zip(all, all.dropFirst()) where visible(a) && visible(b) { return (a, b) }
+            return nil
+        }
+        var pair = plainPair()
+        for _ in 0..<6 where pair == nil {
+            app.swipeUp(velocity: .slow)
+            pause(0.6)
+            pair = plainPair()
+        }
+        guard let pair else { log("skipped superset drags: no two plain cards on screen"); dump("superset drags"); return }
+        let (a, b) = pair
+        let before = members.count
+        shot("superset drag before")
+        // A finger drag ("drag_" marks: the motion check lets a dragged card move both ways).
+        func drag(_ name: String, from: XCUICoordinate, to: XCUICoordinate) {
+            mark("drag \(name)")
+            from.press(forDuration: 0.8, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.4)
+            opened += 1
+            pause(settle)
+            alive("drag \(name)")
+        }
+        // Onto the middle of the next card: they join.
+        drag("superset_join", from: a.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)),
+             to: b.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)))
+        shot("superset joined")
+        if members.count < before + 2 {
+            XCTFail("SUPERSET: drop onto a card did not join (\(before) -> \(members.count) in a superset)")
+            dump("superset join")
+            return
+        }
+        if let undo = find(["Undo superset made"], wait: 2) {
+            undo.tap()
+            pause(settle)
+            if members.count != before { XCTFail("SUPERSET: Undo did not split the join (\(members.count) vs \(before))") }
+        } else {
+            XCTFail("SUPERSET: no Undo after joining")
+        }
+        // A superset card dragged away from its partner, above the top card: it comes out.
+        let member = (0..<members.count).map { members.element(boundBy: $0) }.first(where: visible)
+        // The first card on screen outside any superset, so landing above it lands next to no partner.
+        let top = (0..<rows.count).map { rows.element(boundBy: $0) }
+            .first { visible($0) && $0.value as? String != "In a superset" }
+        guard let member, let top, member.frame.minY > top.frame.maxY else {
+            log("skipped superset drag out: no superset card below another on screen")
+            return
+        }
+        let beforeOut = members.count
+        drag("superset_out", from: member.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)),
+             to: top.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: -0.15)))
+        shot("superset split")
+        if members.count > beforeOut - 1 {
+            XCTFail("SUPERSET: dragging a card out did not split it (\(beforeOut) -> \(members.count))")
+            dump("superset out")
+        }
+        if let undo = find(["Undo superset split"], wait: 2) {
+            undo.tap()
+            pause(settle)
+            if members.count != beforeOut { XCTFail("SUPERSET: Undo did not put the split back (\(members.count) vs \(beforeOut))") }
+        } else {
+            XCTFail("SUPERSET: no Undo after splitting")
+        }
+        for _ in 0..<4 { app.swipeDown(velocity: .fast) }
+        recover("superset drags")
+    }
+
     private func history() {
         tab("history")
         shot("history")
@@ -656,7 +732,8 @@ final class LaunchTour: XCTestCase {
             return
         }
         let start = grabber.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        log(String(format: "MARK %@ %.3f", "plan_card_drag_close", Date().timeIntervalSince1970))
+        // Not marked for the motion check: it checks that an open lands still, and a drag close is the finger
+        // holding the card part way down and then the slide away carrying on from there.
         start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 500)))
         pause(1)
         alive("drag the plan card closed")

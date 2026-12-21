@@ -56,6 +56,7 @@ struct RootView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(AppRoute.self) private var route
     @State private var showIntro = true
+    @Environment(\.colorScheme) private var colorScheme
     @State private var showSummary = false
     @State private var celebrateSummary = true
     @State private var shakeDraft: ShakeDraft?
@@ -77,6 +78,11 @@ struct RootView: View {
                     // only for a tab controller that reaches into the strip. UIKit still insets every page by it.
                     // Not the bottom: on every other iPhone the tab bar keeps its place there.
                     .ignoresSafeArea(.container, edges: [.top, .horizontal])
+            }
+
+            // Finish switches tabs immediately. Cover Today while the summary comes up.
+            if showSummary && celebrateSummary {
+                Theme.background.ignoresSafeArea()
             }
 
             if showIntro {
@@ -106,7 +112,7 @@ struct RootView: View {
         ), tall: true) {
             BeginnerTipsView(doneTitle: "Start lifting", onDone: { model.finishBeginnerIntro() })
         }
-        .cardCover(isPresented: $showSummary, tall: true, backdropOpacity: 1) {
+        .cardCover(isPresented: $showSummary, tall: true, backdropOpacity: colorScheme == .dark ? 1 : 0.12) {
             SummarySheet(celebrate: celebrateSummary)
                 .environmentObject(model)
         }

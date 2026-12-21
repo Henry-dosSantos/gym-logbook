@@ -1,66 +1,72 @@
-import DossierCore
 import SwiftUI
 
-/// The Dossier launch intro over black, then a fade. The motion comes from DossierCore's `introAt` (the approved
-/// numbers in design/dossier-mark); this view only draws it. Under Reduce Motion the finished mark shows for
-/// 0.4 s and goes, as on the web.
+/// The screen underneath is live throughout. Let SwiftUI remove the cover when the fade
+/// actually finishes, including when the system shortens or skips the animation.
 struct IntroView: View {
     let onFinish: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var clock = IntroClock()
-    @State private var opacity = 1.0
-
-    private static let size: CGFloat = 160
-    private static let fade = 0.24
-    private static let still = 0.4
+    @Environment(\.scenePhase) private var phase
+    @State private var playing = false
 
     var body: some View {
-        TimelineView(.animation(paused: opacity < 1)) { context in
-            let t = reduceMotion ? Double.infinity : clock.elapsed(at: context.date)
-            DossierMarkFrame(frame: introAt(t))
-                .frame(width: Self.size, height: Self.size)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Theme.background)
-        .opacity(opacity)
-        .accessibilityHidden(true)
-        .task {
-            if reduceMotion {
-                try? await Task.sleep(for: .seconds(Self.still))
-                finish()
-                return
-            }
-            // introAt reports done (landed within a quarter pixel) at 0.78 s after the first frame drawn.
-            while !introAt(clock.elapsed(at: Date())).done {
-                try? await Task.sleep(for: .milliseconds(16))
-            }
-            withAnimation(Theme.ease(Self.fade)) { opacity = 0 }
-            try? await Task.sleep(for: .seconds(Self.fade))
-            finish()
-        }
-    }
+        ZStack {
+            // Match LaunchBackground while the window switches to the saved app appearance.
+            Color.black.opacity(playing ? 0 : 1)
 
-    private func finish() {
-        onFinish()
-        LaunchGate.open()
+            DossierPlate(size: 192, drawn: reduceMotion || playing)
+                .foregroundStyle(.white)
+                .scaleEffect(reduceMotion || playing ? 1 : 0.86, anchor: DossierPlate.hub)
+                .animation(.spring(duration: 0.42, bounce: 0.18), value: playing)
+                // Clear the mark just ahead of the backdrop so it never obscures the first screen.
+                .opacity(playing ? 0 : 1)
+                .animation(.easeInOut(duration: 0.14).delay(reduceMotion ? 0.06 : 0.41), value: playing)
+        }
+        .ignoresSafeArea()
+        .accessibilityHidden(true)
+        .task(id: phase) {
+            // Let the initial tab layout finish before starting the sweep on a cold launch.
+            guard phase == .active, !playing else { return }
+            await Task.yield()
+            guard !Task.isCancelled else { return }
+            let reveal = Animation.easeInOut(duration: 0.18).delay(reduceMotion ? 0.08 : 0.46)
+            withAnimation(reveal, completionCriteria: .removed) {
+                playing = true
+            } completion: {
+                onFinish()
+                LaunchGate.open()
+            }
+        }
     }
 }
 
-/// The intro's clock starts at the first frame actually drawn, not when the view was made. Building the app under
-/// the intro (Home, the tab pages) can take a few hundred ms before that first frame; timing from the view's
-/// creation used to skip most of the glide, then restart it when `.task` reset the start.
-/// A class so reading it in the timeline neither invalidates the view nor needs a state write during body.
-final class IntroClock {
-    private var start: Date?
+/// The three solid bands of design/app-icon/AppIcon-4B.svg in its 1024-unit coordinate space.
+/// Flat stroke ends leave a straight spine. The two 16-unit gaps and the 44-unit bore are clear.
+struct DossierPlate: View {
+    let size: CGFloat
+    var drawn = true
+    static let hub = UnitPoint(x: 352.0 / 1024, y: 0.5)
 
-    func elapsed(at date: Date) -> Double {
-        guard let start else {
-            // Whichever asks first (the timeline's first frame, or `.task` right after it) starts the clock.
-            start = date
-            return 0
+    var body: some View {
+        ZStack {
+            band(44...110, delay: 0)
+            band(126...254, delay: 0.04, reverse: true)
+            band(270...340, delay: 0.08)
         }
-        return date.timeIntervalSince(start)
+        .frame(width: size, height: size)
+    }
+
+    private func band(_ radii: ClosedRange<CGFloat>, delay: Double, reverse: Bool = false) -> some View {
+        let unit = size / 1024
+        let radius = (radii.lowerBound + radii.upperBound) / 2
+        let start = Angle.degrees(reverse ? 90 : -90)
+        return Path { path in
+            path.addArc(center: CGPoint(x: size * Self.hub.x, y: size * Self.hub.y),
+                        radius: radius * unit, startAngle: start, endAngle: -start, clockwise: reverse)
+        }
+        .trim(from: 0, to: drawn ? 1 : 0)
+        .stroke(lineWidth: (radii.upperBound - radii.lowerBound) * unit)
+        .animation(.timingCurve(0.26, 0, 0.16, 1, duration: 0.30).delay(delay), value: drawn)
     }
 }
 
@@ -81,31 +87,5 @@ enum LaunchGate {
         let queued = waiting
         waiting = []
         queued.forEach { $0() }
-    }
-}
-
-/// One frame of the intro: the D clipped above and below its middle, each half shifted sideways.
-struct DossierMarkFrame: View {
-    let frame: IntroFrame
-
-    /// The D in its 100-unit box: a bar from x 25 to 37.5 and the right half of a disc centred at (37.5, 50).
-    /// Built from shapes rather than the SVG arc so the result does not depend on arc direction conventions.
-    static let mark: Path = {
-        let bar = Path(CGRect(x: 25, y: 12.5, width: 12.5, height: 75))
-        let disc = Path(ellipseIn: CGRect(x: 0, y: 12.5, width: 75, height: 75))
-            .intersection(Path(CGRect(x: 37.5, y: 0, width: 62.5, height: 100)))
-        return bar.union(disc)
-    }()
-
-    static let top = mark.intersection(Path(CGRect(x: -100, y: 0, width: 300, height: 50)))
-    static let bottom = mark.intersection(Path(CGRect(x: -100, y: 50, width: 300, height: 50)))
-
-    var body: some View {
-        Canvas { context, size in
-            context.scaleBy(x: size.width / 100, y: size.height / 100)
-            let ink = GraphicsContext.Shading.color(Theme.text.opacity(frame.opacity))
-            context.fill(Self.top.offsetBy(dx: frame.topX, dy: 0), with: ink)
-            context.fill(Self.bottom.offsetBy(dx: frame.bottomX, dy: 0), with: ink)
-        }
     }
 }

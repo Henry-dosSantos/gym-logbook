@@ -1841,6 +1841,7 @@ struct WorkoutList: View {
                         .buttonStyle(StillButtonStyle())
                         .accessibilityAddTraits(selected ? .isSelected : [])
                         .accessibilityValue(group != nil ? "In a superset" : "")
+                        .accessibilityIdentifier("workoutRow." + key)
                         .accessibilityAction(named: "Move up") {
                             if let i = keys.firstIndex(of: key), i > 0 { model.moveStep(key, to: i - 1) }
                         }
