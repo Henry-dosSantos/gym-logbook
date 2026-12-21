@@ -10,7 +10,8 @@
 #   bash tools/DuoQA/run.sh pose             sets QA_HINGE (degrees) / QA_ORIENT through XCUIDevice, nothing else
 #
 # The pose (closed, open, turned) is whatever the simulator is in: set it in Device Hub first. Work files go to
-# $QA_DIR (default /tmp/duoqa), pictures to $QA_DIR/shots. Not run by CI.
+# $QA_DIR (default /tmp/duoqa), pictures to $QA_DIR/shots. QA_UDID=<udid> picks another simulator (e.g. a second
+# Duo left closed). Not run by CI.
 set -uo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 qa="${QA_DIR:-/tmp/duoqa}"
@@ -19,6 +20,7 @@ export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/Developer/tools/xcodegen/bin
 mkdir -p "$qa/shots"
 
 duo() {
+  if [ -n "${QA_UDID:-}" ]; then echo "$QA_UDID"; return 0; fi
   if [ -s "$qa/udid" ] && xcrun simctl list devices | grep -q "$(cat "$qa/udid")"; then cat "$qa/udid"; return 0; fi
   local runtime type u
   type=$(xcrun simctl list devicetypes | grep -i "duo" | head -1 | grep -oE 'com\.apple\.CoreSimulator\.SimDeviceType\.[A-Za-z0-9.-]+')
