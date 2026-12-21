@@ -636,7 +636,10 @@ final class LaunchTour: XCTestCase {
         shot("tools in top bar")
         log("tools in bar: calculator \(app.buttons["1RM calculator"].exists) chart \(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Progress for'")).firstMatch.exists)")
         alive("scroll workout")
-        for _ in 0..<2 { app.swipeDown(velocity: .fast) }
+        // Back to the top with the drag that is known to scroll this page: the app's own swipe never moved it (the
+        // two pictures here were always the same), and Finish was then looked for over the sets scrolled under the
+        // bar, where it is found or not by how far the page went.
+        workoutTop()
         pause(1)
         shot("tools back by name")
         if open("finish", ["Finish workout"]) {
