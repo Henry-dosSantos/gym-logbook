@@ -323,7 +323,8 @@ final class LaunchTour: XCTestCase {
             return
         }
         let start = grabber.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        log(String(format: "MARK %@ %.3f", "plan_card_drag_close", Date().timeIntervalSince1970))
+        // Not marked for the motion check: it checks that an open lands still, and a drag close is the finger
+        // holding the card part way down and then the slide away carrying on from there.
         start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 500)))
         pause(1)
         alive("drag the plan card closed")
