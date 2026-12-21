@@ -5,6 +5,7 @@
 #   bash tools/DuoQA/run.sh shots <prefix>   seeds the made-up log, runs the UI test, saves <prefix>-NN-name.png
 #   bash tools/DuoQA/run.sh links <prefix>   every tab by dossier:// link, captured with simctl (each display)
 #   bash tools/DuoQA/run.sh swipe <prefix>   a slow Today-to-History drag, shot by simctl while it moves
+#                                            (QA_TEST=testSwipeBack: History to Today; testTabTaps: tab bar taps)
 #   bash tools/DuoQA/run.sh pose             sets QA_HINGE (degrees) / QA_ORIENT through XCUIDevice, nothing else
 #
 # The pose (closed, open, turned) is whatever the simulator is in: set it in Device Hub first. Work files go to
@@ -103,7 +104,7 @@ swipe() {
   boot "$u"; seed "$u"
   cd "$root/ios/DossierTap"
   TEST_RUNNER_QA_PREFIX="${1:-duo}" xcodebuild -scheme DossierTap -destination "platform=iOS Simulator,id=$u" \
-    -derivedDataPath "$qa/dd" test-without-building -only-testing:DuoQA/DuoQA/testSwipe > "$qa/swipe.log" 2>&1 &
+    -derivedDataPath "$qa/dd" test-without-building -only-testing:DuoQA/DuoQA/${QA_TEST:-testSwipe} > "$qa/swipe.log" 2>&1 &
   local job=$! d displays
   # A Duo has two displays and simctl will not choose: the lit one is given by QA_DISPLAY (1 is the outer screen,
   # the closed pose), else every display simctl names.
@@ -113,7 +114,7 @@ swipe() {
     for d in ${displays:-1}; do
       xcrun simctl io "$u" screenshot --display="$d" "$qa/shots/${1:-duo}-swipe-$(printf %03d $i)-d$d.png" > /dev/null 2>&1
     done
-    echo "QA frame $i $(python3 -c 'import time;print(time.time())')"; i=$((i+1)); sleep 0.5
+    echo "QA frame $i $(python3 -c 'import time;print(time.time())')"; i=$((i+1)); sleep ${QA_GAP:-0.5}
   done
   grep -E "QA |error:|passed|failed" "$qa/swipe.log" | cut -c1-260
 }
