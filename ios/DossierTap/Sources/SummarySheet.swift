@@ -208,8 +208,8 @@ private struct SummaryContent: View {
     @Environment(\.colorScheme) private var scheme
 
     private var ready: Bool { !animate || started }
-    /// A darker green keeps reward text readable on white.
-    private var reward: Color { scheme == .dark ? Theme.reward : Color(red: 0, green: 0.41, blue: 0.16) }
+    /// The app's orange accent; a deeper orange keeps best-set text readable on white.
+    private var reward: Color { scheme == .dark ? Theme.accent : Color(red: 0.78, green: 0.33, blue: 0) }
     private var largeText: Bool { typeSize >= .xxLarge }
     private var split: Bool { size.width >= 540 && !largeText }
 
@@ -400,7 +400,7 @@ private struct SummaryContent: View {
         .padding(.horizontal, 16)
         .padding(.vertical, density.dense ? 8 : 14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.reward.opacity(0.12), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .background(Theme.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         .modifier(Arrival(ready: ready, delay: 0.30))
     }
 
@@ -548,7 +548,7 @@ private struct FinishBadge: View {
                 // A brief burst at the edge of the plate as the check lands.
                 ForEach(0..<10, id: \.self) { index in
                     Capsule()
-                        .fill(Theme.reward)
+                        .fill(Theme.accent)
                         .frame(width: 2.5, height: 9)
                         .scaleEffect(y: ready ? 0.1 : 1)
                         .offset(y: ready ? -68 : -43)
@@ -562,13 +562,13 @@ private struct FinishBadge: View {
             ForEach(0..<2, id: \.self) { side in
                 Circle()
                     .trim(from: 0, to: ready ? 0.5 : 0)
-                    .stroke(Theme.reward, style: StrokeStyle(lineWidth: 5, lineCap: .round))
+                    .stroke(Theme.accent, style: StrokeStyle(lineWidth: 5, lineCap: .round))
                     .rotationEffect(.degrees(side == 0 ? -90 : 90))
                     .padding(4)
                     .animation(.timingCurve(0.30, 0, 0.16, 1, duration: 0.34).delay(0.12), value: ready)
             }
             Circle()
-                .fill(Theme.reward)
+                .fill(Theme.accent)
                 .scaleEffect(ready ? 0.78 : 0.01)
                 .animation(.spring(duration: 0.36, bounce: 0.28).delay(0.24), value: ready)
             Checkmark()
