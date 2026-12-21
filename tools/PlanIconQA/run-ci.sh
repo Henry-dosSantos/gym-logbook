@@ -8,7 +8,10 @@ cp -R "$root/tools/PlanIconQA" ./PlanIconQA
 python3 - <<'PY'
 s = open("project.yml").read()
 s = s.replace("\nschemes:\n", "\n  PlanIconQA:\n    type: bundle.ui-testing\n    platform: iOS\n    sources: [PlanIconQA/PlanIconQA.swift]\n    dependencies:\n      - target: DossierTap\n    settings:\n      GENERATE_INFOPLIST_FILE: YES\nschemes:\n", 1)
-s = s.replace("        DossierTap: all\n", "        DossierTap: all\n    test:\n      targets: [PlanIconQA]\n", 1)
+if "      targets: [LaunchTour]\n" in s:
+    s = s.replace("      targets: [LaunchTour]\n", "      targets: [LaunchTour, PlanIconQA]\n", 1)
+else:
+    s = s.replace("        DossierTap: all\n", "        DossierTap: all\n    test:\n      targets: [PlanIconQA]\n", 1)
 open("project.yml", "w").write(s)
 PY
 xcodegen generate
