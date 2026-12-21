@@ -96,6 +96,11 @@ targets:
         INFOPLIST_KEY_NSHealthUpdateUsageDescription: "Dossier saves each workout you finish to Health, with its start and end time."
         # No NSHealthShareUsageDescription: 1.0 reads nothing from Health (the heart rate read code was removed for 1.0).
         GENERATE_INFOPLIST_FILE: YES
+        # Empty everywhere except CI's launch tour, which passes QA_STACK_FLAGS=-Wl,-stack_size,0x100000: the
+        # simulator then gets the iPhone's 1 MB main-thread stack instead of the Mac's 8 MB, so a view type too deep
+        # for a real phone (build 23's launch crash) crashes in CI too. Set here, not on the xcodebuild line, because
+        # only an app can take -stack_size (the test bundle would fail to link).
+        OTHER_LDFLAGS: "$(inherited) $(QA_STACK_FLAGS)"
   DossierTapLive:
     type: app-extension
     platform: iOS
@@ -146,8 +151,23 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         GENERATE_INFOPLIST_FILE: YES
         SKIP_INSTALL: YES
+  LaunchTour:
+    # CI's launch tour (tools/LaunchTour/run-ci.sh): opens every tab, Settings page and main card with a large log,
+    # fails on a crash. Not part of the app.
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies:
+      - target: DossierTap
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.henrydossantos.dossier.tap.launchtour
+        TARGETED_DEVICE_FAMILY: "1,2"
 schemes:
   DossierTap:
     build:
       targets:
         DossierTap: all
+    test:
+      targets: [LaunchTour]

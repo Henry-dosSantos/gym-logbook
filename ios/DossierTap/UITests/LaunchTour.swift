@@ -1,0 +1,272 @@
+import XCTest
+
+/// The CI launch tour (tools/LaunchTour/run-ci.sh): a large seeded log, then every tab, every Settings page and the
+/// main cards, on the smallest iPhone, in a Release build linked with the iPhone's 1 MB main-thread stack.
+///
+/// Fails on a crash, a hang, or a step whose button is gone. Before each open it prints
+/// `QA MARK <name> <unix time>`; the screen recording around each mark is checked afterwards by
+/// tools/LaunchTour/motion.py for anything that moves after the open has landed.
+final class LaunchTour: XCTestCase {
+    private let app = XCUIApplication()
+    /// Seconds left still after each open, for the motion check to see the screen settle.
+    private let settle = 1.8
+    private var opened = 0
+
+    override func setUp() {
+        continueAfterFailure = true
+    }
+
+    // MARK: Helpers
+
+    private func pause(_ s: Double) { Thread.sleep(forTimeInterval: s) }
+
+    private func log(_ text: String) { print("QA \(text)") }
+
+    /// Stops the tour if the app is gone: everything after a crash would only add noise.
+    private func alive(_ step: String) {
+        if app.state != .runningForeground {
+            XCTFail("CRASH: the app stopped (state \(app.state.rawValue)) during \(step)")
+            log("CRASH during \(step)")
+            continueAfterFailure = false
+            XCTFail("tour stopped")
+        }
+    }
+
+    private func button(_ label: String) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] %@ OR identifier == %@", label, label)).firstMatch
+    }
+
+    private func find(_ labels: [String], wait: Double) -> XCUIElement? {
+        let deadline = Date().addingTimeInterval(wait)
+        repeat {
+            for label in labels {
+                let b = button(label)
+                if b.exists && b.isHittable { return b }
+                let t = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH[c] %@", label)).firstMatch
+                if t.exists && t.isHittable { return t }
+            }
+            if Date() > deadline { return nil }
+            pause(0.25)
+        } while true
+    }
+
+    /// Scrolls the page up (at most `swipes` times) until one of `labels` can be tapped.
+    private func findScrolling(_ labels: [String], swipes: Int = 6) -> XCUIElement? {
+        if let e = find(labels, wait: 1.5) { return e }
+        for _ in 0..<swipes {
+            app.swipeUp(velocity: .slow)
+            if let e = find(labels, wait: 0.5) { return e }
+        }
+        for _ in 0..<swipes { app.swipeDown(velocity: .fast) }
+        return find(labels, wait: 0.5)
+    }
+
+    /// Taps the first of `labels` found as a step that opens something, marked for the motion check. A missing
+    /// button fails the tour (the screen changed and this check needs updating) and prints what is on screen.
+    @discardableResult
+    private func open(_ name: String, _ labels: [String], scroll: Bool = false, required: Bool = true) -> Bool {
+        guard let e = scroll ? findScrolling(labels) : find(labels, wait: 4) else {
+            if required {
+                XCTFail("MISSING: no \(labels) to open \(name)")
+                dump(name)
+            } else {
+                log("skipped \(name): no \(labels)")
+            }
+            return false
+        }
+        tapMarked(name, e)
+        return true
+    }
+
+    private func tapMarked(_ name: String, _ e: XCUIElement) {
+        // The mark goes out just before the touch; the recording is read from a little before it.
+        log(String(format: "MARK %@ %.3f", name.replacingOccurrences(of: " ", with: "_"), Date().timeIntervalSince1970))
+        e.tap()
+        opened += 1
+        pause(settle)
+        alive("open \(name)")
+    }
+
+    private func dump(_ title: String) {
+        log("DUMP \(title)")
+        var count = 0
+        for line in app.debugDescription.split(separator: "\n")
+        where line.contains("Button") || line.contains("StaticText") || line.contains("TextField") {
+            log("  " + String(line.trimmingCharacters(in: .whitespaces).prefix(170)))
+            count += 1
+            if count > 90 { break }
+        }
+    }
+
+    private var tabBarReady: Bool {
+        let t = app.buttons["tab.today"]
+        return t.exists && t.isHittable
+    }
+
+    /// Closes whatever card is up: its own Close or Cancel, else a drag down on the grabber, else a tap above it.
+    private func closeCard(_ name: String) {
+        for label in ["Close", "Cancel", "Done", "Not now", "Keep rest day"] {
+            let b = app.buttons.matching(NSPredicate(format: "label ==[c] %@", label))
+            for i in 0..<min(b.count, 4) {
+                let e = b.element(boundBy: i)
+                // The dimmed backdrop is also "Close", and covers the whole screen: its middle is the card.
+                if e.exists, e.isHittable, e.frame.height < app.frame.height * 0.8 {
+                    e.tap(); pause(0.9); alive("close \(name)"); return
+                }
+            }
+        }
+        let grabber = app.buttons["Dismiss"]
+        if grabber.exists && grabber.isHittable {
+            let start = grabber.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 600)))
+            pause(0.9); alive("close \(name)"); return
+        }
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.07)).tap()
+        pause(0.9)
+        alive("close \(name)")
+    }
+
+    /// Back from a pushed page: the bar's back button, else an edge swipe.
+    private func back(_ name: String) {
+        let bar = app.navigationBars.buttons.firstMatch
+        if bar.exists && bar.isHittable && bar.frame.minX < 80 {
+            bar.tap()
+        } else {
+            let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5))
+            edge.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)))
+        }
+        pause(0.9)
+        alive("back from \(name)")
+    }
+
+    /// Back to a page with the tab bar, whatever was left open.
+    private func recover(_ where_: String) {
+        for _ in 0..<4 where !tabBarReady {
+            log("recovering after \(where_)")
+            closeCard(where_)
+            if !tabBarReady { back(where_) }
+        }
+    }
+
+    private func tab(_ id: String) {
+        let t = app.buttons["tab.\(id)"]
+        guard t.waitForExistence(timeout: 4) else { XCTFail("MISSING: tab \(id)"); dump("tab \(id)"); return }
+        tapMarked("tab \(id)", t)
+    }
+
+    // MARK: The tour
+
+    func testTour() {
+        let launched = Date()
+        app.launch()
+        // The launch intro plays first; the tab bar means the app is up.
+        guard app.buttons["tab.today"].waitForExistence(timeout: 30) else {
+            alive("launch")
+            XCTFail("LAUNCH: no tab bar 30 s after launch")
+            dump("launch")
+            return
+        }
+        log(String(format: "launched in %.1f s", Date().timeIntervalSince(launched)))
+        log("SCREEN \(Int(app.frame.width))x\(Int(app.frame.height))")
+        pause(2.5)
+        alive("launch")
+        if let skip = find(["Skip"], wait: 1) { skip.tap(); pause(1) }
+
+        tabs()
+        settings()
+        homeCards()
+        workout()
+        history()
+        progress()
+        tab("today")
+        log("opened \(opened) screens and cards")
+    }
+
+    private func tabs() {
+        for id in ["history", "progress", "settings", "today"] { tab(id) }
+    }
+
+    private func settings() {
+        tab("settings")
+        let pages = ["Schedule", "Progression", "Rep ranges", "Rest timer", "Units", "Workout colors", "Finished workout",
+                     "Live Activity", "Apple Watch", "Apple Health", "Your log", "Backups", "Help and tips", "Feedback"]
+        for page in pages {
+            if open("Settings \(page)", [page], scroll: true) {
+                app.swipeUp(velocity: .fast)  // the whole page draws, bottom included
+                alive("scroll Settings \(page)")
+                back(page)
+            }
+            recover("Settings \(page)")
+        }
+        tab("today")
+    }
+
+    private func homeCards() {
+        if open("cardio card", ["Log cardio"], scroll: true) { closeCard("cardio card") }
+        recover("cardio card")
+    }
+
+    private func workout() {
+        if open("train anyway card", ["Train anyway"], required: false) {
+            // Its Start button starts today's planned workout.
+        }
+        let started = open("start workout", ["Start ", "Continue workout", "New workout"], scroll: true)
+        guard started else { return }
+        // A name card asks first when nothing is planned.
+        if let field = app.textFields.firstMatch as XCUIElement?, field.waitForExistence(timeout: 1.5) {
+            field.tap(); field.typeText("Push")
+            if let go = find(["Start"], wait: 2) { tapMarked("start named workout", go) }
+        }
+        if let choose = find(["Choose exercise"], wait: 2) {
+            tapMarked("picker", choose)
+            if let bench = find(["Bench"], wait: 3) { bench.tap(); pause(1.2) } else { closeCard("picker") }
+        } else if open("picker", ["Add exercise"], scroll: true, required: false) {
+            closeCard("picker")
+        }
+        alive("workout")
+        if open("weight card", ["Weight"]) { closeCard("weight card") }
+        if open("reps card", ["Reps"]) { closeCard("reps card") }
+        if open("plates card", ["Plates"], required: false) { closeCard("plates card") }
+        if open("log set", ["Log set"]) {
+            // Log set with no weight yet opens the weight card first.
+            if !tabBarReady { closeCard("weight before log") }
+        }
+        if open("log set 2", ["Log set"], required: false), !tabBarReady { closeCard("weight before log") }
+        if open("rest timer card", ["Rest timer"], required: false) { closeCard("rest timer card") }
+        if open("workout options card", ["Workout options"]) { closeCard("workout options card") }
+        if open("1RM calculator card", ["1RM calculator"], required: false) { closeCard("1RM calculator card") }
+        if open("note card", ["Add note", "Edit note"], required: false) { closeCard("note card") }
+        recover("workout")
+        if open("finish", ["Finish workout"]) {
+            // A confirm card first, then the summary.
+            if let confirm = find(["Finish"], wait: 2) { tapMarked("summary", confirm) }
+            closeCard("summary")
+        }
+        recover("finish")
+    }
+
+    private func history() {
+        tab("history")
+        // A logged day: "December 19, Push". Not a planned or suggested one ("December 22, Planned, Push").
+        let day = app.buttons.matching(NSPredicate(format: "(label CONTAINS[c] %@ OR label CONTAINS[c] %@ OR label CONTAINS[c] %@) AND NOT (label CONTAINS[c] 'Planned') AND NOT (label CONTAINS[c] 'Suggested')",
+                                                   ", Push", ", Pull", ", Legs"))
+        guard day.count > 0 else { XCTFail("MISSING: no logged day in History"); dump("history"); return }
+        let target = day.element(boundBy: day.count - 1)
+        guard target.isHittable else { XCTFail("MISSING: logged day not tappable"); dump("history"); return }
+        tapMarked("history day", target)
+        if open("edit workout", ["Edit workout"], scroll: true) {
+            closeCard("edit workout")
+            if let discard = find(["Discard"], wait: 1) { discard.tap(); pause(1) }
+        }
+        recover("history")
+    }
+
+    private func progress() {
+        tab("progress")
+        if open("exercise chart", ["Bench", "Squats", "RDLs"], scroll: true) {
+            if open("goal card", ["Set a goal", "Edit the goal"], scroll: true, required: false) { closeCard("goal card") }
+            closeCard("exercise chart")
+        }
+        recover("progress")
+    }
+}
