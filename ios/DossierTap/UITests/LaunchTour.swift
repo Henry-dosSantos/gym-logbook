@@ -63,11 +63,13 @@ final class LaunchTour: XCTestCase {
         return mid > 40 && mid < bottom && f.minY < h
     }
 
-    /// Wholly above or below the screen, inside a scrolling page: XCTest's own tap scrolls it into view first (an
-    /// accessibility scroll, no drag, so a chart under the finger is never scrubbed).
+    /// Its middle is above or below the screen, inside a scrolling page: XCTest's own tap scrolls it into view first
+    /// (an accessibility scroll, no drag, so a chart under the finger is never scrubbed). The middle, not the whole
+    /// of it: a tall card whose top edge shows under the tab bar (the first session card under a chart that fits
+    /// the screen) is as far out of reach as one wholly below, and a swipe over the chart never brings it up.
     private func offscreen(_ e: XCUIElement) -> Bool {
         let f = e.frame
-        return f.height > 0 && (f.maxY <= 0 || f.minY >= app.frame.height)
+        return f.height > 0 && (f.midY <= 0 || f.midY >= app.frame.height)
     }
 
     /// Saves a screenshot; the CI script prints it into the job log.
