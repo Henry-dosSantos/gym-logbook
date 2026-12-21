@@ -11,10 +11,13 @@ private let midInk = Color.white.opacity(0.72)
 private let watchTopInset = (WKInterfaceDevice.current().screenBounds.height * 0.155).rounded()
 
 /// The display's corner radius in points. watchOS has no call for it: these are measured from each simulator's
-/// display mask (tools/WatchQA), by screen width. An unknown size gets about the same share of its width.
+/// display mask (tools/WatchQA, watchOS 27.3), by screen width. The corners are squircles, so each value is the
+/// smallest circle that stays inside the corner on every row (a few points more than where the curve meets the
+/// edge). 205 (Ultra 1 and 2) is not in the 27.3 simulator and is not measured. An unknown size gets about the
+/// same share of its width.
 private let watchCorner: CGFloat = {
     let width = WKInterfaceDevice.current().screenBounds.width
-    let measured: [Int: CGFloat] = [162: 28, 176: 36, 184: 34, 187: 49, 198: 41, 205: 54, 208: 54]
+    let measured: [Int: CGFloat] = [162: 33, 176: 44, 184: 41, 187: 52, 198: 47, 205: 54, 208: 60, 211: 74]
     return measured[Int(width.rounded())] ?? (width * 0.26).rounded()
 }()
 
