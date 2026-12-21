@@ -162,7 +162,7 @@ struct WorkoutView: View {
                 .accessibilityLabel("Finish workout")
             }
         }
-        .cardCover(item: $cover, tall: { $0.tall }) { item in
+        .cardCover(item: $cover, tall: { $0.tall }, swipeAnywhere: { $0.id != "calculator" }) { item in
             coverBody(item)
         }
         .sensoryFeedback(trigger: model.today.setCount) { old, new in
