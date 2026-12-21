@@ -119,3 +119,52 @@ struct SharedRow: Layout {
         }
     }
 }
+
+/// Two columns of cards on a page that scrolls: the first card starts the left column and the second the right one;
+/// the rest, in order, go to whichever side makes the two columns end closest. Every card keeps its own height.
+struct CardColumns: Layout {
+    var spacing: CGFloat = 16
+
+    private func frames(_ subviews: Subviews, width: CGFloat) -> (frames: [CGRect], height: CGFloat) {
+        let column = max(0, (width - spacing) / 2)
+        let heights = subviews.map { $0.sizeThatFits(ProposedViewSize(width: column, height: nil)).height }
+        // Which of the free cards (from the third on) go right, as bits: every split is tried (a page has four at
+        // most), and the most even one wins; of equals, the one with more on the left.
+        let free = min(max(0, heights.count - 2), 10)
+        func ends(_ split: Int) -> (left: CGFloat, right: CGFloat) {
+            var left: CGFloat = 0, right: CGFloat = 0
+            for (index, height) in heights.enumerated() {
+                let onRight = index == 1 || (index >= 2 && index - 2 < free && split & (1 << (index - 2)) != 0)
+                if onRight { right += height + spacing } else { left += height + spacing }
+            }
+            return (left, right)
+        }
+        var best = 0
+        var gap = CGFloat.infinity
+        for split in 0..<(1 << free) {
+            let (left, right) = ends(split)
+            if abs(left - right) < gap - 0.5 { gap = abs(left - right); best = split }
+        }
+        var left: CGFloat = 0, right: CGFloat = 0
+        var result: [CGRect] = []
+        for (index, height) in heights.enumerated() {
+            let onRight = index == 1 || (index >= 2 && index - 2 < free && best & (1 << (index - 2)) != 0)
+            result.append(CGRect(x: onRight ? column + spacing : 0, y: onRight ? right : left, width: column, height: height))
+            if onRight { right += height + spacing } else { left += height + spacing }
+        }
+        return (result, max(0, max(left, right) - spacing))
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        // Asked for its ideal size (no width given): a page's worth.
+        let width = proposal.width.flatMap { $0.isFinite ? $0 : nil } ?? 700
+        return CGSize(width: width, height: frames(subviews, width: width).height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (view, frame) in zip(subviews, frames(subviews, width: bounds.width).frames) {
+            view.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
+                       proposal: ProposedViewSize(width: frame.width, height: frame.height))
+        }
+    }
+}
