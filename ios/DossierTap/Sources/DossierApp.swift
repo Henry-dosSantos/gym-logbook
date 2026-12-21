@@ -56,6 +56,7 @@ struct RootView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(AppRoute.self) private var route
     @State private var showIntro = true
+    @Environment(\.colorScheme) private var colorScheme
     @State private var showSummary = false
     @State private var celebrateSummary = true
     @State private var shakeDraft: ShakeDraft?
@@ -74,6 +75,11 @@ struct RootView: View {
                     // landed: one frame drawn 62 pt too high, then settled 10 pt lower than it slid in (build 23,
                     // measured frame by frame). Top only: the tab bar keeps its place at the bottom.
                     .ignoresSafeArea(.container, edges: .top)
+            }
+
+            // Finish switches tabs immediately. Cover Today while the summary comes up.
+            if showSummary && celebrateSummary {
+                Theme.background.ignoresSafeArea()
             }
 
             if showIntro {
@@ -103,7 +109,7 @@ struct RootView: View {
         ), tall: true) {
             BeginnerTipsView(doneTitle: "Start lifting", onDone: { model.finishBeginnerIntro() })
         }
-        .cardCover(isPresented: $showSummary, tall: true, backdropOpacity: 1) {
+        .cardCover(isPresented: $showSummary, tall: true, backdropOpacity: colorScheme == .dark ? 1 : 0.12) {
             SummarySheet(celebrate: celebrateSummary)
                 .environmentObject(model)
         }

@@ -150,10 +150,10 @@ haptic at zero, and a local notification so it buzzes with the screen off (permi
 no `.secondary`, no dimmed labels, no captions or Form footers. The only message under the effort picker is the
 reason the app chose a mode for you.
 
-**Finish.** The summary is a short reward, about 1.2 seconds: a green ring draws, fills and pops, a white check
-draws itself, then the title and counts roll in and each new best appears in turn. Reduce Motion shows the final
-state with a plain fade. The green (`Theme.reward`) is the one deliberate exception to black and white; it appears
-only here and on the small check on Home's finished card.
+**Finish.** Two green half circles close around a checkmark as the workout name and totals appear.
+The animation settles in under a second. Reduce Motion and reopening a summary show the finished state.
+The totals count exercises and working sets, plus cardio time where applicable. Each lift has aligned set
+columns with its own weight units and reps. Extra sets and accessibility sizes use full set descriptions.
 
 **Progress** (its own tab): every exercise with a trend line; tap for a chart, the goal card (the only way to set
 or edit a goal) and every session as a lazy list of set tables, newest first.
@@ -221,8 +221,8 @@ Black and white only, Dark Mode only (like Apple's Fitness app). SF Pro Rounded 
   short is two columns, exercise, last time and the large tiles on the left, sets, note, an Up next card (tap to switch; starting weights, then "N more") filling the rest, the Tough day banner
   and the Log set / Next buttons at the bottom of the right. **Progress**: wide is a `NavigationSplitView` (exercises
   in the sidebar, the first selected), with a chart 40% of the height, the goal and full exercise history side by side under it.
-  Compact width pushes the detail. **Finish** is centred in its height (wide: check and counts left, bests and goals right, Close
-  across the bottom). The timer ring is 60% of the smaller side. Settings, picker, goal and note are form sheets on
+  Compact width pushes the detail. **Finish** fits the workout to one screen when possible and scrolls
+  longer sessions. Wide layouts put totals and rewards on the left and exercises on the right. Close stays at the bottom. The timer ring is 60% of the smaller side. Settings, picker, goal and note are form sheets on
   iPad (`presentationSizing(.form)`), sheets with detents on iPhone.
 - One spring for every change, numbers roll (`numericText`), haptics on every set, step and selection.
 
@@ -237,7 +237,7 @@ Black and white only, Dark Mode only (like Apple's Fitness app). SF Pro Rounded 
 | Effort picker, day capsules, exercise switch, draft changes | Selection tick                                  |
 | A set logged                                       | Success, after the press impact                          |
 | "Tough day?" banner                                | Light impact as it springs in                            |
-| Finish reward                                      | Three rising soft taps, success on the check, a tap per new best (`Haptics.swift`) |
+| Finish reward                                      | Success when the checkmark lands (`Haptics.swift`) |
 
 ## Files
 
@@ -292,11 +292,11 @@ The remaining cost is the parser; a log tap is about 2.5 frames, the rest of a t
   Saving remembers the duration in Settings. The master timer switch controls both kinds of rest.
   Warm-ups stay visible, with tap-to-delete in the logger. They never count as working sets.
 - **Dates.** New entries are written with the year (`12/2/26`). Older year-less entries still work: their year is inferred from the written years around them and from today. A second workout on the same date is a new entry whose date line ends in `#2` (`11/21/26 #2`), then `#3`. The first session that day has no suffix, so an old log is never rewritten. History lists each session. Streaks and the week dots count the day once. Import keeps a session when that date and session number are not already there.
-- **Finish.** The summary leads with one line (`workoutInsight`): the most salient of a PR (Epley), a stall, a missed planned exercise, a volume change of about 10% or more, a long or short gap, fatigue on the main lift, a weekly milestone, or a first time doing that day. With no earlier workouts it says what was logged and nothing more. The new-best list under it is unchanged.
+- **Finish.** A personal best highlights the matching set. When there are no awards and space permits, the summary includes a workout insight.
 - **Units.** Explicit exercise choices in Plan or logging take priority over the optional Powerlifter kg
   defaults for barbell compounds, then the general lb or kg setting. All conversions use the original log unit. With kg and no custom setting, the step and the progression increment are 2.5.
-- **Accessibility.** Each set row reads as one sentence ("Set 1, 290 lb for 4 reps, best set"); the weight and reps tiles are adjustable (swipe up or down); the steppers say "Increase weight" and so on; the finish summary, the finished card and the goal card each read as one element.
-- **Goals on the finish screen.** A goal reached in today's workout shows as "Goal reached" after the new bests, with the green check and a success haptic, once.
+- **Accessibility.** Each set row reads as one sentence ("Set 1, 290 lb for 4 reps, best set"); the weight and reps tiles are adjustable (swipe up or down); the steppers say "Increase weight" and so on; the summary reads each lift with its warm-ups, working sets and personal best. The finished card and the goal card each read as one element.
+- **Goals on the finish screen.** Goals are celebrated once. When a personal best matches a goal, both share one row.
 
 ## Backup
 

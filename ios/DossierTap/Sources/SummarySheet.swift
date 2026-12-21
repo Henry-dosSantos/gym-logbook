@@ -1,126 +1,56 @@
 import DossierCore
 import SwiftUI
 
-/// After Finish: a ring that draws itself, a green check that pops in, then the day's numbers, any new bests and
-/// any goal the workout reached. The whole thing is one `phase` stepped from `.task`, about half a second, every
-/// element on its own spring.
 struct SummarySheet: View {
     let celebrate: Bool
     @EnvironmentObject private var model: AppModel
     @CloseCard private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    /// 0 empty, 1 ring draws, 2 disc fills and check draws, 3 title and numbers, 4 + i: row i, the new bests first
-    /// and then the goals reached.
-    @State private var phase = 0
-    @State private var remove: FinishedExercise?
-    /// The goals this workout reached, worked out once when the sheet opens (marking them celebrated would
-    /// otherwise empty the list while it is on screen).
-    @State private var reached: [ReachedGoal] = []
-    @State private var cooldown = false
-    @ScaledMetric(relativeTo: .body) private var disc: CGFloat = 24
-    /// The name column of a long workout's rows.
-    @ScaledMetric(relativeTo: .subheadline) private var nameColumn: CGFloat = 116
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.horizontalSizeClass) private var hSize
-    @Environment(\.verticalSizeClass) private var vSize
-
-    private var screen: ScreenSize { ScreenSize(horizontal: hSize, vertical: vSize) }
-
-    private var cardioMinutes: Double {
-        guard let entry = model.currentEntry else { return 0 }
-        return model.cardio(on: entry).reduce(0) { $0 + $1.minutes }
-    }
-
-    private var bests: [Best] { newBests(model.doc, model.settings, model.now) }
-
-    /// With Reduce Motion everything is a short fade instead of a draw, spring or slide.
-    private func motion(_ animation: Animation) -> Animation {
-        reduceMotion ? Theme.fade : animation
-    }
-
-    /// How tightly the summary is packed. The sheet tries each in turn and keeps the first that fits the screen
-    /// without scrolling, so a finished workout is one clean screenshot: every exercise and every weight in view.
-    /// Only a workout too long even for `.tightest` scrolls.
-    fileprivate enum Density {
-        /// Big check, big title, the two counts as large numbers, highlights as cards.
-        case roomy
-        /// Check beside the title, highlights as cards.
-        case regular
-        /// Small check, smaller type, highlights as one line each.
-        case tight
-        /// As tight, with warm-ups counted on the name line instead of shown as pills.
-        case tightest
-        /// Name on the left, sets beside it: one line for most exercises, for long workouts.
-        case inline
-        /// As inline, in the smallest type that still reads well in a screenshot.
-        case inlineSmall
-
-        var badge: CGFloat { switch self { case .roomy: 96; case .regular: 56; case .tight, .tightest: 40; case .inline, .inlineSmall: 34 } }
-        var title: Font { switch self { case .roomy: .largeTitle.bold(); case .regular: .title.bold(); case .tight, .tightest: .title2.bold(); case .inline, .inlineSmall: .title3.bold() } }
-        var name: Font {
-            switch self {
-            case .roomy: .title3.weight(.semibold)
-            case .regular: .body.weight(.semibold)
-            case .tight, .tightest, .inline: .subheadline.weight(.semibold)
-            case .inlineSmall: .footnote.weight(.semibold)
-            }
-        }
-        var meta: Font { switch self { case .roomy: .subheadline; case .regular: .footnote; case .tight, .tightest, .inline, .inlineSmall: .caption } }
-        var pill: Font { switch self { case .roomy: .body; case .regular: .subheadline; case .tight, .tightest, .inline: .footnote; case .inlineSmall: .caption } }
-        var pillPadH: CGFloat { switch self { case .roomy: 12; case .regular: 10; case .tight, .tightest: 8; case .inline: 7; case .inlineSmall: 5 } }
-        var pillPadV: CGFloat { switch self { case .roomy: 7; case .regular: 5; case .tight, .tightest, .inline: 3; case .inlineSmall: 2 } }
-        var pillGap: CGFloat { switch self { case .roomy: 8; case .regular: 6; case .tight, .tightest: 5; case .inline, .inlineSmall: 4 } }
-        /// Space above and below each exercise inside the list.
-        var rowPad: CGFloat { switch self { case .roomy: 12; case .regular: 9; case .tight: 6; case .tightest: 5; case .inline: 5; case .inlineSmall: 4 } }
-        var gap: CGFloat { switch self { case .roomy: 20; case .regular: 14; case .tight, .tightest: 10; case .inline, .inlineSmall: 8 } }
-        var cards: Bool { self == .roomy || self == .regular }
-        var showWarmups: Bool { self == .roomy || self == .regular || self == .tight }
-        var inlineRows: Bool { self == .inline || self == .inlineSmall }
-    }
+    @State private var remove: FinishedExercise?
+    @State private var cooldown = false
+    @State private var recap: Recap?
+    @State private var started = false
 
     var body: some View {
-        let bests = bests
-        VStack(spacing: 12) {
-            Group {
-                if screen.columns {
-                    HStack(alignment: .top, spacing: 32) {
-                        ScrollView {
-                            VStack(alignment: .leading, spacing: 16) {
-                                header(.regular)
-                                highlights(bests, .regular)
-                            }
+        VStack(spacing: 14) {
+            GeometryReader { geo in
+                if let recap {
+                    SummaryContent(recap: recap, size: geo.size, animate: celebrate && !reduceMotion,
+                                   started: started) { exercise in
+                        if let entry = model.currentEntry {
+                            remove = FinishedExercise(entry: entry, name: exercise)
                         }
-                        .scrollBounceBehavior(.basedOnSize)
-                        .frame(maxWidth: 360)
-                        fitted { density in exerciseList(density, bests: bests) }
                     }
-                } else {
-                    fitted { density in
-                        VStack(alignment: .leading, spacing: density.gap) {
-                            header(density)
-                            highlights(bests, density)
-                            exerciseList(density, bests: bests)
-                        }
+                    .task {
+                        guard celebrate, !started else { return }
+                        Haptics.prepare()
+                        // Let the card start rising before the two arcs draw.
+                        if !reduceMotion { try? await Task.sleep(for: .milliseconds(70)) }
+                        guard !Task.isCancelled else { return }
+                        started = true
+                        if !reduceMotion { try? await Task.sleep(for: .milliseconds(460)) }
+                        if !Task.isCancelled { Haptics.success() }
                     }
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            // Keep the rows on the moving sheet while their individual springs run.
+            .geometryGroup()
 
-            HStack(spacing: 10) {
-                // Settings > Finished workout > Cooldown button.
+            let layout = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
+            layout {
                 if model.prefs.cooldownButton {
                     Button("Cooldown", systemImage: "figure.cooldown") { cooldown = true }
-                        .buttonStyle(GlassCapsuleStyle(height: 52, fullWidth: true))
-                        .opacity(phase >= 3 ? 1 : 0)
-                        .animation(motion(Theme.spring), value: phase)
+                        .buttonStyle(GlassCapsuleStyle(height: 56, fullWidth: true))
                 }
                 Button("Close") { dismiss() }
-                    .buttonStyle(PrimaryButtonStyle(height: 52, radius: 26))
+                    .buttonStyle(PrimaryButtonStyle(height: 56, radius: 28))
             }
         }
-        .padding(.horizontal, screen.margin)
-        .padding(.top, 8)
-        .padding(.bottom, 8)
+        .padding(.horizontal, hSize == .regular ? 28 : 20)
+        .padding(.vertical, 8)
         .background(Theme.background, in: Theme.squircleLarge)
         .cardCover(item: $remove) { ref in
             ConfirmCard(title: "Delete \(ref.name)?", message: "Remove its sets, warm-ups and notes from this workout?",
@@ -128,439 +58,527 @@ struct SummarySheet: View {
                 remove = nil
                 guard model.currentEntry == ref.entry else { return }
                 model.deleteExercise(ref.name)
-                reached.removeAll { $0.key == model.key(ref.name) }
             }, cancel: { remove = nil })
         }
         .cardCover(isPresented: $cooldown, tall: true) {
             CooldownCard().environmentObject(model)
         }
-        .task { await play() }
-    }
-
-    /// The first density whose content fits the height without scrolling; past the tightest, it scrolls.
-    private func fitted<Content: View>(@ViewBuilder _ content: @escaping (Density) -> Content) -> some View {
-        ViewThatFits(in: .vertical) {
-            content(.roomy)
-            content(.regular)
-            content(.tight)
-            content(.tightest)
-            content(.inline)
-            content(.inlineSmall)
-            ScrollView {
-                content(.inlineSmall)
+        .onChange(of: model.text, initial: true) { _, _ in
+            // Scan history once per edit. Keep this presentation's goals after marking them celebrated.
+            let store = GoalStore.shared
+            var skipped = celebrate ? Set(store.celebrated.filter { $0.value }.keys) : []
+            if let recap { skipped.subtract(recap.goals.map(\.key)) }
+            let goals = goalsReachedToday(model.doc, model.settings, store.goals, model.now, skipping: skipped)
+            recap = Recap(model: model, goals: goals)
+            if celebrate {
+                for goal in goals where store.celebrated[goal.key] != true { store.markCelebrated(goal.key) }
             }
-            .scrollBounceBehavior(.basedOnSize)
+        }
+    }
+}
+
+// MARK: - Display values
+
+private struct Recap {
+    struct Metric {
+        let value: Double
+        let label: String
+    }
+
+    struct Lift {
+        let name: String
+        let unit: String
+        let sets: [SetInput]
+        let warmups: [SetInput]
+        let bestIndex: Int?
+
+        var spoken: String {
+            ([name] + warmups.map { "Warm-up " + Format.set($0, units: unit) }
+             + sets.enumerated().map { index, set in
+                 "Set \(index + 1), " + Format.set(set, units: unit) + (index == bestIndex ? ", personal best" : "")
+             }).joined(separator: ", ")
         }
     }
 
-    /// "Dec 20 · 6 exercises · 21 sets · 25 min cardio", and "· lb" when the rows leave the unit out.
-    private func factsLine(_ density: Density) -> String {
-        var parts: [String] = []
-        if let entry = todayEntry(model.doc, model.now) { parts.append(Format.date("\(entry.month)/\(entry.day)")) }
-        let n = model.today.exercises.count
-        if model.today.setCount > 0 {
-            parts.append(n == 1 ? "1 exercise" : "\(n) exercises")
-            parts.append(Format.setCount(model.today.setCount))
-        }
-        if cardioMinutes > 0 { parts.append("\(jsNumber(cardioMinutes)) min cardio") }
-        if density.inlineRows {
-            let units = Set(model.loggedSteps.compactMap(\.lift).map { model.unit($0.name) })
-            if units.count == 1, let unit = units.first { parts.append(unit) }
-        }
-        return parts.joined(separator: " · ")
+    struct Step: Identifiable {
+        let id: String
+        let lift: Lift?
+        let bouts: [CardioEntry]
     }
 
-    /// The check, the workout's name, the date and the counts.
-    @ViewBuilder
-    private func header(_ density: Density) -> some View {
-        Group {
-            if density == .roomy {
-                VStack(spacing: 14) {
-                    badge(density.badge)
-                    title(density)
-                    HStack(spacing: 32) {
-                        if model.today.setCount > 0 || cardioMinutes == 0 {
-                            Stat(value: "\(phase >= 3 ? model.today.exercises.count : 0)", label: "Exercises",
-                                 number: Double(phase >= 3 ? model.today.exercises.count : 0))
-                        }
-                        if model.today.setCount > 0 {
-                            Stat(value: "\(phase >= 3 ? model.today.setCount : 0)", label: "Sets",
-                                 number: Double(phase >= 3 ? model.today.setCount : 0))
-                        }
-                        if cardioMinutes > 0 {
-                            let minutes = phase >= 3 ? cardioMinutes : 0
-                            Stat(value: jsNumber(minutes), label: "Cardio min", number: minutes)
-                        }
-                    }
-                    .opacity(phase >= 3 ? 1 : 0)
-                    .offset(y: phase >= 3 || reduceMotion ? 0 : 14)
-                    .animation(motion(Theme.spring), value: phase)
-                    if let entry = todayEntry(model.doc, model.now) {
-                        Text(Format.date("\(entry.month)/\(entry.day)"))
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(Theme.mid)
-                            .opacity(phase >= 3 ? 1 : 0)
-                            .animation(motion(Theme.spring), value: phase)
-                    }
-                }
-                .frame(maxWidth: .infinity)
+    struct Award {
+        var title: String
+        let name: String
+        let value: String
+        let icon: String
+    }
+
+    let title: String
+    let date: String
+    let note: String?
+    let insight: String?
+    let goals: [ReachedGoal]
+    let awards: [Award]
+    let steps: [Step]
+    let metrics: [Metric]
+    let columns: Int
+
+    @MainActor
+    init(model: AppModel, goals: [ReachedGoal]) {
+        self.goals = goals
+        let today = model.today
+        title = today.day ?? "Workout"
+        date = Format.spokenDate(Format.date(today.date))
+        note = model.note
+        let bests = newBests(model.doc, model.settings, model.now)
+        let entry = model.currentEntry
+        let steps = model.loggedSteps.map { step in
+            let lift = step.lift.map { exercise in
+                let scale = model.scale(for: exercise.name)
+                let warmups = entry.map { model.warmups(entry: $0, exercise.name) } ?? []
+                let best = bests.first { model.key($0.name) == exercise.key }
+                return Lift(name: exercise.name, unit: model.unit(exercise.name),
+                            sets: exercise.sets.map(scale.set), warmups: warmups.map(scale.set),
+                            bestIndex: best.flatMap { exercise.sets.firstIndex(of: $0.set) })
+            }
+            return Step(id: step.id, lift: lift, bouts: step.bouts)
+        }
+        self.steps = steps
+        let lifts = steps.compactMap(\.lift)
+        columns = min(4, lifts.map { $0.sets.count }.max() ?? 0)
+
+        var highlights = bests.map { best in
+            let set = model.scale(for: best.name).set(best.set)
+            return Award(title: "Personal best", name: best.name,
+                         value: Format.set(set, units: model.unit(best.name)), icon: "trophy.fill")
+        }
+        for item in goals {
+            let set = SetInput(weight: .number(item.goal.weight), reps: item.goal.reps)
+            let value = Format.set(model.scale(for: item.name).set(set), units: model.unit(item.name))
+            if let index = highlights.firstIndex(where: { model.key($0.name) == item.key && $0.value == value }) {
+                highlights[index].title = "New best & goal met"
             } else {
-                HStack(spacing: 14) {
-                    badge(density.badge)
-                    VStack(alignment: .leading, spacing: 2) {
-                        title(density)
-                        Text(factsLine(density))
-                            .font(density == .regular ? .subheadline.weight(.semibold) : .footnote.weight(.semibold))
-                            .foregroundStyle(Theme.mid)
-                            .monospacedDigit()
-                            .fixedSize(horizontal: false, vertical: true)
-                            .opacity(phase >= 3 ? 1 : 0)
-                            .animation(motion(Theme.spring), value: phase)
-                    }
-                    Spacer(minLength: 0)
+                highlights.append(Award(title: "Goal reached", name: item.name, value: value, icon: "target"))
+            }
+        }
+        awards = highlights
+
+        let sets = lifts.reduce(0) { $0 + $1.sets.count }
+        let bouts = steps.flatMap(\.bouts)
+        let minutes = bouts.reduce(0) { $0 + $1.minutes }
+        let warmups = lifts.reduce(0) { $0 + $1.warmups.count }
+        var totals: [Metric] = []
+        if sets > 0 {
+            let exercises = lifts.filter { !$0.sets.isEmpty }.count
+            totals.append(Metric(value: Double(exercises), label: exercises == 1 ? "Exercise" : "Exercises"))
+            totals.append(Metric(value: Double(sets), label: sets == 1 ? "Set" : "Sets"))
+        } else if warmups > 0 {
+            totals.append(Metric(value: Double(warmups), label: warmups == 1 ? "Warm-up set" : "Warm-up sets"))
+        }
+        if minutes > 0 {
+            totals.append(Metric(value: minutes, label: sets > 0 ? "Cardio min" : (minutes == 1 ? "Minute" : "Minutes")))
+            if sets == 0 && bouts.count > 1 {
+                totals.append(Metric(value: Double(bouts.count), label: "Activities"))
+            }
+            if sets == 0, bouts.count == 1, let bout = bouts.first {
+                if let distance = bout.distance {
+                    totals.append(Metric(value: distance, label: bout.distanceUnit == "km" ? "Kilometers" : "Miles"))
+                } else if let speed = bout.speed {
+                    totals.append(Metric(value: speed, label: bout.speedUnit ?? "mph"))
                 }
             }
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(summaryLabel(bests))
+        metrics = totals
+
+        // The generic "Push logged" line repeats the title and exercise count.
+        let line = awards.isEmpty && sets > 0 ? model.insightHeadline : ""
+        insight = line.isEmpty || line.hasPrefix("\(title) logged.") ? nil : line
+    }
+}
+
+// MARK: - Layout
+
+private struct SummaryContent: View {
+    let recap: Recap
+    let size: CGSize
+    let animate: Bool
+    let started: Bool
+    let onDelete: (String) -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.colorScheme) private var scheme
+
+    private var ready: Bool { !animate || started }
+    /// A darker green keeps reward text readable on white.
+    private var reward: Color { scheme == .dark ? Theme.reward : Color(red: 0, green: 0.41, blue: 0.16) }
+    private var largeText: Bool { typeSize >= .xxLarge }
+    private var split: Bool { size.width >= 540 && !largeText }
+
+    private enum Density {
+        case spacious, standard, compact, tight
+        var dense: Bool { self == .compact || self == .tight }
+        var spacing: CGFloat {
+            switch self { case .spacious: 24; case .standard: 16; case .compact: 12; case .tight: 8 }
+        }
+        var rowPadding: CGFloat {
+            switch self { case .spacious: 15; case .standard: 10; case .compact: 6; case .tight: 2 }
+        }
+        var inset: CGFloat { dense ? 12 : 16 }
+        var name: Font { dense ? .footnote.weight(.semibold) : .subheadline.weight(.semibold) }
+        var weight: Font { dense ? .footnote.bold() : .subheadline.bold() }
+        var detail: Font { dense ? .caption2 : .caption }
     }
 
-    private func title(_ density: Density) -> some View {
-        Text(model.today.day ?? "Workout")
-            .font(density.title)
-            .fontDesign(.rounded)
-            .multilineTextAlignment(density == .roomy ? .center : .leading)
-            .fixedSize(horizontal: false, vertical: true)
-            .opacity(phase >= 3 ? 1 : 0)
-            .offset(y: phase >= 3 || reduceMotion ? 0 : 14)
-            .animation(motion(Theme.spring), value: phase)
-    }
-
-    /// New bests, goals reached, the day's insight and note. Cards when there is room; one line each when not.
-    @ViewBuilder
-    private func highlights(_ bests: [Best], _ density: Density) -> some View {
-        if density.cards {
-            details(bests)
-            // The day's line ("Push logged. 5 exercises.") only when there is room; the header says the same.
-            if density == .roomy && bests.isEmpty && model.today.setCount > 0 && !model.insightHeadline.isEmpty {
-                Text(model.insightHeadline)
-                    .font(density == .roomy ? .body : .subheadline)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .opacity(phase >= 3 ? 1 : 0)
-                    .animation(motion(Theme.spring), value: phase)
+    var body: some View {
+        if split {
+            let left = floor(size.width * 0.38)
+            HStack(alignment: .top, spacing: 20) {
+                ScrollView {
+                    overview(.standard, stacked: true)
+                }
+                .frame(width: left)
+                .scrollBounceBehavior(.basedOnSize)
+                fitted(width: size.width - left - 20)
             }
         } else {
-            if !bests.isEmpty {
-                compactLine("arrow.up", Theme.accent,
-                            (bests.count == 1 ? "New best: " : "New bests: ") + bests.map(\.name).joined(separator: ", "))
-            }
-            if !reached.isEmpty {
-                compactLine("checkmark.circle.fill", Theme.success,
-                            "Goal reached: " + reached.map { "\($0.name) \(goalText($0))" }.joined(separator: ", "))
-            }
-        }
-        if let note = model.note {
-            Text(note)
-                .font(density.cards ? .body : .footnote)
-                .fixedSize(horizontal: false, vertical: true)
-                .opacity(phase >= 3 ? 1 : 0)
-                .animation(motion(Theme.spring), value: phase)
+            fitted(width: size.width)
         }
     }
 
-    private func compactLine(_ symbol: String, _ color: Color, _ text: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Image(systemName: symbol).fontWeight(.bold).foregroundStyle(color)
-            Text(text).fixedSize(horizontal: false, vertical: true)
+    @ViewBuilder
+    private func fitted(width: CGFloat) -> some View {
+        if largeText {
+            scrolling(.standard, width: width)
+        } else {
+            // Measure final-size content even while numbers roll in. Keep a full workout in
+            // one screenshot when possible, with a readable scrolling fallback.
+            ViewThatFits(in: .vertical) {
+                page(.spacious, width: width)
+                page(.standard, width: width)
+                page(.compact, width: width)
+                page(.tight, width: width)
+                scrolling(.standard, width: width)
+            }
+            .frame(maxHeight: .infinity, alignment: split ? .top : .center)
         }
-        .font(.footnote.weight(.semibold))
-        .opacity(phase >= 4 ? 1 : 0)
-        .animation(motion(Theme.spring), value: phase)
     }
 
-    /// Every exercise in the order it was done, in one tile: the name, then each set as a pill. A new best's set is
-    /// the accent pill with an arrow.
-    private func exerciseList(_ density: Density, bests: [Best]) -> some View {
-        let entry = todayEntry(model.doc, model.now)
-        let steps = model.loggedSteps
-        return VStack(alignment: .leading, spacing: 0) {
-            ForEach(Array(steps.enumerated()), id: \.element.id) { index, step in
-                if index > 0 { Divider() }
-                VStack(alignment: .leading, spacing: 0) {
-                    if let exercise = step.lift {
-                        exerciseRow(exercise, warmups: entry.map { warmups($0, exercise.name, model.settings) } ?? [],
-                                    best: bests.first { model.key($0.name) == exercise.key }?.set, density)
-                    }
-                    ForEach(Array(step.bouts.enumerated()), id: \.offset) { _, bout in
-                        let layout = density.inlineRows
-                            ? AnyLayout(HStackLayout(alignment: .top, spacing: 10))
-                            : AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
-                        layout {
-                            Text(bout.name).font(density.name)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .frame(width: density.inlineRows ? nameColumn * (density == .inlineSmall ? 0.86 : 1) : nil,
-                                       alignment: .leading)
-                            Text(bout.summary).font(density.pill.monospacedDigit())
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.vertical, density.rowPad)
-                    }
-                }
-            }
+    private func scrolling(_ density: Density, width: CGFloat) -> some View {
+        ScrollView {
+            page(density, width: width)
         }
-        .padding(.horizontal, density == .roomy ? 18 : 14)
-        .padding(.vertical, density.rowPad / 2)
-        .background(Theme.tile, in: Theme.squircle)
-        .opacity(phase >= 3 ? 1 : 0)
-        .accessibilityHidden(phase < 3)
-        .animation(motion(Theme.spring), value: phase)
+        .scrollBounceBehavior(.basedOnSize)
     }
 
-    private func exerciseRow(_ exercise: TodayExercise, warmups: [SetInput], best: SetInput?, _ density: Density) -> some View {
-        let scale = model.scale(for: exercise.name)
-        let unit = model.unit(exercise.name)
-        let weighed = (warmups + exercise.sets).contains { if case .number = $0.weight { return true } else { return false } }
-        let bestIndex = best.flatMap { b in exercise.sets.firstIndex(of: b) }
-        var meta = exercise.sets.isEmpty ? "Warm-up" : Format.setCount(exercise.sets.count)
-        if !density.showWarmups && !warmups.isEmpty && !exercise.sets.isEmpty {
-            meta += warmups.count == 1 ? " + 1 warm-up" : " + \(warmups.count) warm-ups"
-        }
-        if weighed { meta += " · \(unit)" }
-        let pills = PillFlow(spacing: density.pillGap) {
-            if density.showWarmups || exercise.sets.isEmpty {
-                ForEach(Array(warmups.enumerated()), id: \.offset) { _, set in
-                    pill("W " + Format.short(scale.set(set)), style: .warmup, density)
-                }
+    private func page(_ density: Density, width: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: density.spacing) {
+            if !split {
+                overview(density, stacked: density == .spacious && recap.steps.count <= 3)
             }
-            ForEach(Array(exercise.sets.enumerated()), id: \.offset) { index, set in
-                pill((index == bestIndex ? "\u{2191} " : "") + Format.short(scale.set(set)),
-                     style: index == bestIndex ? .best : .set, density)
-            }
+            if !recap.steps.isEmpty { breakdown(density, width: width) }
         }
-        return Group {
-            if density.inlineRows {
-                // Long workouts: the name in a column on the left, the sets beside it.
-                HStack(alignment: .top, spacing: 10) {
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(exercise.name)
-                            .font(density.name)
-                            .fixedSize(horizontal: false, vertical: true)
-                        if !warmups.isEmpty && !exercise.sets.isEmpty {
-                            Text(verbatim: warmups.count == 1 ? "+ 1 warm-up" : "+ \(warmups.count) warm-ups")
-                                .font(density.meta)
-                                .foregroundStyle(Theme.mid)
-                        }
-                    }
-                    .padding(.top, density.pillPadV)
-                    .frame(width: nameColumn * (density == .inlineSmall ? 0.86 : 1), alignment: .leading)
-                    pills
-                }
-            } else {
-                VStack(alignment: .leading, spacing: density.pillGap + 2) {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(exercise.name)
-                            .font(density.name)
-                            .fixedSize(horizontal: false, vertical: true)
-                        Spacer(minLength: 0)
-                        Text(verbatim: meta)
-                            .font(density.meta)
-                            .foregroundStyle(Theme.mid)
-                            .fixedSize()
-                    }
-                    pills
-                }
+        .frame(width: width, alignment: .leading)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func overview(_ density: Density, stacked: Bool) -> some View {
+        VStack(alignment: .leading, spacing: density.spacing) {
+            header(density, stacked: stacked)
+            if !recap.metrics.isEmpty && density != .tight {
+                metrics(density)
+            }
+            if !recap.awards.isEmpty {
+                awards(density)
+            }
+            if let insight = recap.insight, density == .spacious {
+                Text(insight).font(.subheadline.weight(.medium))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .modifier(Arrival(ready: ready, delay: 0.31))
+            }
+            if let note = recap.note {
+                Label(note, systemImage: "note.text")
+                    .font(density.dense ? .footnote : .body)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .modifier(Arrival(ready: ready, delay: 0.32))
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.vertical, density.rowPad)
-        .background(Theme.tile)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(([exercise.name] + warmups.map { "Warm-up " + Format.set(scale.set($0), units: unit) }
-                             + exercise.sets.map { Format.set(scale.set($0), units: unit) }).joined(separator: ", "))
-        .modifier(SummarySwipeDelete {
-            if let entry = model.currentEntry { remove = FinishedExercise(entry: entry, name: exercise.name) }
-        })
     }
 
-    private enum PillStyle { case warmup, set, best }
-
-    private func pill(_ text: String, style: PillStyle, _ density: Density) -> some View {
-        Text(verbatim: text)
-            .font(density.pill.weight(style == .best ? .bold : .medium).monospacedDigit())
-            .foregroundStyle(style == .warmup ? Theme.mid : style == .best ? Theme.accent : Theme.text)
-            .lineLimit(1)
-            .fixedSize()
-            .padding(.horizontal, density.pillPadH)
-            .padding(.vertical, density.pillPadV)
-            .background(style == .best ? Theme.accent.opacity(0.16) : Theme.text.opacity(0.1), in: Capsule())
-    }
-
-    /// Highlights above the workout breakdown.
-    @ViewBuilder
-    private func details(_ bests: [Best]) -> some View {
-        if !bests.isEmpty {
-            VStack(alignment: .leading, spacing: 10) {
-                Text(bests.count == 1 ? "New best" : "New bests")
-                    .font(.headline)
-                ForEach(Array(bests.enumerated()), id: \.element.name) { i, best in
-                    bestRow(best)
-                        .opacity(phase >= 4 + i ? 1 : 0)
-                        .offset(y: phase >= 4 + i || reduceMotion ? 0 : 10)
-                        .animation(motion(Theme.spring), value: phase)
+    private func header(_ density: Density, stacked: Bool) -> some View {
+        let size: CGFloat = if stacked { split ? 92 : 136 }
+            else if density.dense { 62 }
+            else { density == .spacious ? 106 : 90 }
+        let badge = FinishBadge(ready: ready, animate: animate)
+            .scaleEffect(size / 100)
+            .frame(width: size, height: size)
+            .accessibilityHidden(true)
+        let layout = stacked ? AnyLayout(VStackLayout(spacing: 18)) : AnyLayout(HStackLayout(spacing: 10))
+        return layout {
+            if stacked { badge }
+            VStack(alignment: stacked ? .center : .leading, spacing: density.dense ? 2 : 4) {
+                Text(recap.steps.isEmpty ? "No exercises logged" : "Workout complete")
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(reward)
+                Text(recap.title)
+                    .font(density.dense ? .title.bold() : .largeTitle.bold())
+                    .fontDesign(.rounded)
+                    .fixedSize(horizontal: false, vertical: true)
+                if density == .tight {
+                    let counts = recap.metrics.map { "\(jsNumber($0.value)) \($0.label.lowercased())" }
+                    Text(([recap.date] + counts).joined(separator: " · ")).font(.caption.weight(.medium))
+                } else {
+                    Text(recap.date)
+                        .font(density.dense ? .caption.weight(.medium) : .subheadline.weight(.medium))
                 }
             }
-            .padding(14)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.tile, in: Theme.squircle)
-            .opacity(phase >= 4 ? 1 : 0)
-            .animation(motion(Theme.spring), value: phase)
+            .multilineTextAlignment(stacked ? .center : .leading)
+            .frame(maxWidth: .infinity, alignment: stacked ? .center : .leading)
+            .modifier(Arrival(ready: ready, delay: 0.10))
+            if !stacked { badge }
         }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+    }
 
-        if !reached.isEmpty {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("Goal reached")
-                    .font(.headline)
-                ForEach(Array(reached.enumerated()), id: \.element.key) { i, goal in
-                    goalRow(goal)
-                        .opacity(phase >= 4 + bests.count + i ? 1 : 0)
-                        .offset(y: phase >= 4 + bests.count + i || reduceMotion ? 0 : 10)
-                        .animation(motion(Theme.spring), value: phase)
+    private func metrics(_ density: Density) -> some View {
+        let vertical = typeSize.isAccessibilitySize
+        let layout = vertical ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 0))
+        return layout {
+            ForEach(Array(recap.metrics.enumerated()), id: \.element.label) { index, item in
+                if index > 0 && !vertical {
+                    Divider().frame(height: density.dense ? 30 : 42)
+                }
+                let labels = vertical ? AnyLayout(HStackLayout()) : AnyLayout(VStackLayout(spacing: 1))
+                labels {
+                    let value = jsNumber(item.value)
+                    Text(value)
+                        .hidden()
+                        .overlay {
+                            Text(ready ? value : "0")
+                                .contentTransition(.numericText(value: ready ? item.value : 0))
+                        }
+                        .font(density.dense ? .title2.bold() : .largeTitle.bold())
+                        .fontDesign(.rounded)
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.65)
+                    Text(item.label)
+                        .font(density.dense ? .caption.weight(.medium) : .subheadline.weight(.medium))
+                }
+                .frame(maxWidth: .infinity, alignment: vertical ? .leading : .center)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(jsNumber(item.value)) \(item.label)")
+                .modifier(Arrival(ready: ready, delay: 0.19 + Double(index) * 0.04))
+            }
+        }
+    }
+
+    private func awards(_ density: Density) -> some View {
+        VStack(alignment: .leading, spacing: density.dense ? 6 : 10) {
+            ForEach(Array(recap.awards.enumerated()), id: \.offset) { _, award in
+                HStack(spacing: 12) {
+                    Image(systemName: award.icon)
+                        .font(density.dense ? .body.bold() : .title2.bold())
+                        .foregroundStyle(reward)
+                        .accessibilityHidden(true)
+                    let layout = largeText || split
+                        ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                        : AnyLayout(HStackLayout(spacing: 8))
+                    layout {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(award.title).font(.caption.bold()).foregroundStyle(reward)
+                            Text(award.name).font(density.name)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        Text(award.value).font(density.name.monospacedDigit())
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, density.dense ? 8 : 14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.reward.opacity(0.12), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .modifier(Arrival(ready: ready, delay: 0.30))
+    }
+
+    // MARK: Set table
+
+    private func breakdown(_ density: Density, width: CGFloat) -> some View {
+        let available = width - 2 * density.inset
+        let columns = recap.columns
+        let cell = floor(available * 0.65 / CGFloat(max(columns, 1)))
+        let table = !largeText && columns > 0 && cell >= 45
+        return VStack(alignment: .leading, spacing: 0) {
+            if table {
+                HStack(spacing: 0) {
+                    Text("Exercise").frame(maxWidth: .infinity, alignment: .leading)
+                    ForEach(1...columns, id: \.self) { index in
+                        Text("Set \(index)").frame(width: cell)
+                    }
+                }
+                .font(.caption.weight(.semibold))
+                .padding(.vertical, density.dense ? 7 : 12)
+                .accessibilityHidden(true)
+                Divider()
+            }
+            ForEach(Array(recap.steps.enumerated()), id: \.element.id) { index, step in
+                if index > 0 { Divider() }
+                VStack(alignment: .leading, spacing: 0) {
+                    if let lift = step.lift {
+                        liftRow(lift, density, cell: cell, table: table)
+                            .padding(.vertical, density.rowPadding)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Theme.tile)
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel(lift.spoken)
+                            .modifier(SummarySwipeDelete { onDelete(lift.name) })
+                    }
+                    ForEach(Array(step.bouts.enumerated()), id: \.offset) { _, bout in
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(bout.name).font(.headline)
+                            Text(bout.summary).font(.subheadline.monospacedDigit())
+                        }
+                        .padding(.vertical, density.rowPadding)
+                        .accessibilityElement(children: .combine)
+                    }
+                }
+                .modifier(Arrival(ready: ready, delay: 0.32 + Double(min(index, 6)) * 0.026))
+            }
+        }
+        .padding(.horizontal, density.inset)
+        .padding(.vertical, density.dense ? 3 : 6)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.tile, in: Theme.squircle)
+        .opacity(ready ? 1 : 0)
+        .animation(.easeOut(duration: 0.23).delay(0.24), value: ready)
+    }
+
+    private func liftRow(_ lift: Recap.Lift, _ density: Density, cell: CGFloat, table: Bool) -> some View {
+        let paired = lift.sets.contains(where: \.pair)
+        let grid = table && !lift.sets.isEmpty && (!paired || lift.sets.allSatisfy(\.pair))
+        let shown = grid ? min(lift.sets.count, recap.columns) : 0
+        return VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 0) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(lift.name).font(density.name).fixedSize(horizontal: false, vertical: true)
+                    if paired && grid {
+                        Text("Per hand").font(density.detail)
+                    }
+                    if density.dense && !lift.warmups.isEmpty && !lift.sets.isEmpty {
+                        Text(lift.warmups.count == 1 ? "1 warm-up" : "\(lift.warmups.count) warm-ups")
+                            .font(density.detail)
+                    }
+                }
+                .padding(.trailing, 4)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if grid {
+                    ForEach(0..<recap.columns, id: \.self) { index in
+                        if index < shown {
+                            setCell(lift.sets[index], unit: lift.unit, best: index == lift.bestIndex, density)
+                                .frame(width: cell)
+                        } else {
+                            Color.clear.frame(width: cell, height: 1)
+                        }
+                    }
                 }
             }
-            .padding(20)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.tile, in: Theme.squircle)
-            .opacity(phase >= 4 + bests.count ? 1 : 0)
-            .animation(motion(Theme.spring), value: phase)
+            // Never shorten a fifth set, a mixed dumbbell/barbell exercise, or large accessibility text.
+            ForEach(shown..<lift.sets.count, id: \.self) { index in
+                Text("Set \(index + 1) · \(Format.set(lift.sets[index], units: lift.unit))")
+                    .font(.subheadline.monospacedDigit())
+                    .foregroundStyle(index == lift.bestIndex ? reward : Theme.text)
+            }
+            if (!density.dense || lift.sets.isEmpty) && !lift.warmups.isEmpty {
+                let values = lift.warmups.map { Format.set($0, units: lift.unit) }.joined(separator: " · ")
+                Text("Warm-up · \(values)").font(.footnote.monospacedDigit())
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 
-    /// "Workout done. Push, 5 exercises. Note: ... New best: Bench, 290 lb for 4 reps. Goal reached: ..."
-    private func summaryLabel(_ bests: [Best]) -> String {
-        let n = model.today.exercises.count
-        let exerciseText = n == 1 ? "1 exercise" : "\(n) exercises"
-        var parts = ["Workout done", model.today.day ?? "Workout"]
-        if model.today.setCount > 0 {
-            parts += [exerciseText]
+    private func setCell(_ set: SetInput, unit: String, best: Bool, _ density: Density) -> some View {
+        VStack(spacing: 1) {
+            switch set.weight {
+            case let .number(value):
+                Text("\(jsNumber(value))\u{2009}\(Text(unit).font(density.detail.weight(.semibold)))")
+                    .font(density.weight)
+            case .max:
+                Text("Max").font(density.weight)
+            case nil:
+                Text("BW").font(density.weight)
+            }
+            Text(set.failure ? "Failure" : set.repsPhrase).font(density.detail.weight(.medium))
         }
-        if cardioMinutes > 0 { parts.append("\(jsNumber(cardioMinutes)) minutes of cardio") }
-        if !bests.isEmpty {
-            let word = bests.count == 1 ? "New best" : "New bests"
-            parts.append(word + ": " + bests.map { "\($0.name), \(Format.set(model.scale(for: $0.name).set($0.set), units: model.unit($0.name)))" }.joined(separator: "; "))
-        }
-        if !reached.isEmpty {
-            parts.append("Goal reached: " + reached.map { "\($0.name), \(goalText($0))" }.joined(separator: "; "))
-        }
-        return parts.joined(separator: ". ")
+        .fontDesign(.rounded)
+        .monospacedDigit()
+        .multilineTextAlignment(.center)
+        .padding(.horizontal, 2)
+        .lineLimit(1)
+        .minimumScaleFactor(0.68)
+        .foregroundStyle(best ? reward : Theme.text)
     }
+}
 
-    /// "315 lb for 3 reps".
-    private func goalText(_ item: ReachedGoal) -> String {
-        Format.set(SetInput(weight: .number(model.scale(for: item.name).shown(item.goal.weight)), reps: item.goal.reps), units: model.unit(item.name))
+// MARK: - Motion
+
+private struct Arrival: ViewModifier {
+    let ready: Bool
+    let delay: Double
+
+    func body(content: Content) -> some View {
+        content
+            .offset(y: ready ? 0 : 10)
+            .opacity(ready ? 1 : 0)
+            .animation(.spring(duration: 0.34, bounce: 0.09).delay(delay), value: ready)
     }
+}
 
-    // MARK: Pieces
+/// Two halves of the plate close around the check. The outer pulse leaves no moving
+/// parts behind, so the settled card is the same on replay and with Reduce Motion.
+private struct FinishBadge: View {
+    let ready: Bool
+    let animate: Bool
 
-    /// The green ring, the disc that fills it and the white check, drawn at 120 pt and scaled to `size`.
-    private func badge(_ size: CGFloat) -> some View {
+    var body: some View {
         ZStack {
-            Circle()
-                .fill(Theme.success)
-                .padding(4)
-                .scaleEffect(phase >= 2 || reduceMotion ? 1 : 0.85)
-                .opacity(phase >= 2 ? 1 : 0)
-                .animation(motion(.spring(duration: 0.35, bounce: 0.4)), value: phase)
-
-            Circle()
-                .trim(from: 0, to: phase >= 1 ? 1 : 0)
-                .stroke(Theme.success, style: StrokeStyle(lineWidth: 8, lineCap: .round))
-                .rotationEffect(.degrees(-90))
-                .padding(4)
-                .animation(motion(.easeInOut(duration: 0.26)), value: phase)
-
-            Checkmark()
-                .trim(from: 0, to: phase >= 2 ? 1 : 0)
-                .stroke(Color.white, style: StrokeStyle(lineWidth: 9, lineCap: .round, lineJoin: .round))
-                .frame(width: 50, height: 38)
-                .animation(motion(.easeOut(duration: 0.18)), value: phase)
-        }
-        .frame(width: 120, height: 120)
-        .scaleEffect(size / 120)
-        .frame(width: size, height: size)
-        .accessibilityElement()
-        .accessibilityLabel("Workout done")
-    }
-
-    private func bestRow(_ best: Best) -> some View {
-        HStack {
-            Image(systemName: "arrow.up")
-                .fontWeight(.bold)
-                .foregroundStyle(Theme.text)
-            Text(best.name).font(.body.weight(.semibold))
-            Spacer(minLength: 8)
-            Text(Format.set(model.scale(for: best.name).set(best.set), units: model.unit(best.name)))
-                .font(.body.monospacedDigit())
-                .foregroundStyle(Theme.accent)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-        }
-    }
-
-    /// A green filled check disc and "Bench: 315 lb for 3 reps".
-    private func goalRow(_ goal: ReachedGoal) -> some View {
-        HStack(spacing: 10) {
-            Circle()
-                .fill(Theme.success)
-                .frame(width: disc, height: disc)
-                .overlay {
-                    Image(systemName: "checkmark")
-                        .font(.footnote.weight(.heavy))
-                        .foregroundStyle(.white)
+            if animate {
+                // A brief burst at the edge of the plate as the check lands.
+                ForEach(0..<10, id: \.self) { index in
+                    Capsule()
+                        .fill(Theme.reward)
+                        .frame(width: 2.5, height: 9)
+                        .scaleEffect(y: ready ? 0.1 : 1)
+                        .offset(y: ready ? -68 : -43)
+                        .opacity(ready ? 0 : 1)
+                        .animation(.easeOut(duration: 0.36).delay(0.42), value: ready)
+                        .opacity(ready ? 1 : 0)
+                        .animation(.easeOut(duration: 0.07).delay(0.37), value: ready)
+                        .rotationEffect(.degrees(Double(index) * 36))
                 }
-            Text("\(goal.name): \(goalText(goal))")
-                .font(.body.weight(.semibold))
+            }
+            ForEach(0..<2, id: \.self) { side in
+                Circle()
+                    .trim(from: 0, to: ready ? 0.5 : 0)
+                    .stroke(Theme.reward, style: StrokeStyle(lineWidth: 5, lineCap: .round))
+                    .rotationEffect(.degrees(side == 0 ? -90 : 90))
+                    .padding(4)
+                    .animation(.timingCurve(0.30, 0, 0.16, 1, duration: 0.34).delay(0.12), value: ready)
+            }
+            Circle()
+                .fill(Theme.reward)
+                .scaleEffect(ready ? 0.78 : 0.01)
+                .animation(.spring(duration: 0.36, bounce: 0.28).delay(0.24), value: ready)
+            Checkmark()
+                .trim(from: 0, to: ready ? 1 : 0)
+                .stroke(.black, style: StrokeStyle(lineWidth: 8, lineCap: .round, lineJoin: .round))
+                .frame(width: 36, height: 26)
+                .animation(.timingCurve(0.40, 0, 0.16, 1, duration: 0.19).delay(0.33), value: ready)
         }
-    }
-
-    // MARK: Choreography
-
-    private func pause(_ milliseconds: Int) async {
-        try? await Task.sleep(for: .milliseconds(milliseconds))
-    }
-
-    /// Steps `phase` and fires the haptics in time with it: three rising taps while the ring draws, success as the
-    /// check lands, a light tap per new best and a success per goal reached.
-    @MainActor
-    private func play() async {
-        let store = GoalStore.shared
-        if !celebrate {
-            reached = goalsReachedToday(model.doc, model.settings, store.goals, model.now)
-            phase = 4 + bests.count + reached.count
-            return
-        }
-        Haptics.prepare()
-        // Worked out and marked once: a goal is celebrated here or on its Progress page, never twice.
-        reached = goalsReachedToday(model.doc, model.settings, store.goals, model.now,
-                                    skipping: Set(store.celebrated.filter { $0.value }.keys))
-        for goal in reached { store.markCelebrated(goal.key) }
-        let count = bests.count + reached.count
-        phase = reduceMotion ? 4 + count : 1
-        Haptics.success()
-        guard !reduceMotion else { return }
-        await pause(200)
-        guard !Task.isCancelled else { return }
-        phase = 2
-        await pause(120)
-        guard !Task.isCancelled else { return }
-        phase = 3
-        await pause(60)
-        for i in 0..<count {
-            guard !Task.isCancelled else { return }
-            phase = 4 + i
-            await pause(35)
-        }
-        phase = 4 + count
+        .frame(width: 100, height: 100)
+        .allowsHitTesting(false)
     }
 }
 
