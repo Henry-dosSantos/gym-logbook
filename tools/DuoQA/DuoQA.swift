@@ -9,11 +9,19 @@ final class DuoQA: XCTestCase {
     private var prefix: String { ProcessInfo.processInfo.environment["QA_PREFIX"] ?? "duo" }
     private var dir: String { ProcessInfo.processInfo.environment["QA_SHOTS"] ?? "/tmp/duoqa/shots" }
 
+    /// Open, a Duo lights its inner display, which is not XCUIScreen.main (that stays the dark outer one): shoot the
+    /// largest screen there is. Picked once per test, so per pose.
+    private lazy var screen: XCUIScreen = {
+        let all = XCUIScreen.screens.map { s -> (XCUIScreen, CGFloat) in let z = s.screenshot().image.size; return (s, z.width * z.height) }
+        print("QA screens \(all.map { "\($0.1)" })")
+        return all.max { $0.1 < $1.1 }?.0 ?? XCUIScreen.main
+    }()
+
     private func shot(_ name: String) {
         try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
         let path = "\(dir)/\(prefix)-\(String(format: "%02d", n))-\(name).png"
         n += 1
-        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: path))
+        try? screen.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: path))
         let bar = app.buttons["tab.today"]
         print("QA shot \(path) app \(Int(app.frame.width))x\(Int(app.frame.height)) tab.today \(bar.exists ? "\(bar.frame)" : "none")")
     }
@@ -263,7 +271,7 @@ final class DuoQA: XCTestCase {
             if tapWeightTile() { keypad(); shot("weight-card"); frames("weight-card"); closeCard("weight-card") }
             if tapFirst(["Set 1,"]) { keypad(); shot("set-card"); frames("set-card"); closeCard("set-card") }
             if logged { scrolled("workout-rest") }
-            if tapFirst(["Plate calculator", "Bar loader", "Plates"]) { shot("bar-loader"); tapFirst(["Close", "Done"]) }
+            if tapFirst(["Plate calculator", "Bar loader", "Plates"]) { shot("bar-loader"); closeCard("bar-loader") }
             if tapFirst(["Add exercise"]) { shot("picker-add"); tapFirst(["Close", "Cancel", "Back"]) }
             tab("today"); shot("today-during"); scrolled("today-during")
             tab("workout")
