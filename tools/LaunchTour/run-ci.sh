@@ -84,7 +84,7 @@ tour() {
   # While the app starts: screenshots, and what its main thread is doing (a slow launch shows up as the stack it is
   # stuck in). The simulator's apps are ordinary Mac processes, so `sample` can read them.
   # A clock flip for every step the tour marks: the tour appends the step to marks.txt and waits for acks.txt to
-  # catch up; the status bar time switches between 9:41 and 12:00, which motion.py finds in the recording to line
+  # catch up; the status bar time switches between 9:41 and 8:08, which motion.py finds in the recording to line
   # each step up with its frames (the recorder's own timing drifts by seconds on a busy CI Mac). The app never sees it.
   rm -f "$qa/marks.txt" "$qa/acks.txt"; : > "$qa/acks.txt"
   python3 - "$udid" "$qa" > "$qa/marker.log" 2>&1 <<'PY' &
@@ -100,7 +100,7 @@ while True:
     while done < n:
         done += 1
         b = time.time()
-        r = subprocess.run(["xcrun", "simctl", "status_bar", udid, "override", "--time", "12:00" if done % 2 else "9:41"],
+        r = subprocess.run(["xcrun", "simctl", "status_bar", udid, "override", "--time", "8:08" if done % 2 else "9:41"],
                            capture_output=True, text=True)
         if r.returncode:
             print(f"mark {done}: simctl {r.returncode} {r.stderr.strip()[:200]}", flush=True)

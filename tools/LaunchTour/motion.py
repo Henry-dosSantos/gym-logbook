@@ -73,11 +73,14 @@ def clock_offset():
 rec_start, how = clock_offset()
 print(f"QA MOTION clock from {how}")
 
-marks, screen = [], None
+marks, screen, slow = [], None, set()
 for line in open(test_log, errors="replace"):
     m = re.search(r"QA MARK (\S+) ([0-9.]+)", line)
     if m:
         marks.append((m.group(1), float(m.group(2))))
+    m = re.search(r"QA no clock flip for mark (\d+)", line)
+    if m:
+        slow.add(int(m.group(1)))
     m = re.search(r"QA SCREEN (\d+)x(\d+)", line)
     if m:
         screen = (int(m.group(1)), int(m.group(2)))
@@ -91,11 +94,13 @@ W, H = screen if screen else (stream.codec_context.width // 2, stream.codec_cont
 container.close()
 
 
-def tick_offsets():
-    """(unix time, offset) pairs from the status bar clock ticks: each tick is matched to the frame nearest its
-    expected place in which the clock (and little else) changed. The offset between ticks is interpolated."""
+def flip_offsets():
+    """(unix time, offset) anchors from the status bar clock flips: the tour flips the clock before each marked
+    step and logs the mark once the flip is done (it skips the wait, and says so, if the flip is slow). So the frame
+    where the clock changed is just before the mark's logged time. Each flip is matched to the clock change nearest
+    where it is expected; the offset between anchors is interpolated."""
     anchors = [(sync[0] if sync else rec_start, rec_start)]
-    if not ticks:
+    if not marks:
         return anchors
     c = av.open(video)
     changes, prev = [], None
@@ -112,21 +117,25 @@ def tick_offsets():
                 changes.append(fr.time)
         prev = (clock, rest)
     c.close()
-    off = rec_start
-    for t in ticks:
+    off, used, found = rec_start, set(), 0
+    for i, (name, t) in enumerate(marks, 1):
         expect = t - off
-        near = [v for v in changes if abs(v - expect) < 3.0]
-        if near:
-            v = min(near, key=lambda v: abs(v - expect))
-            off = t - v
-            anchors.append((t, off))
-    print("QA MOTION tick offsets: " + " ".join(f"{a[1] - anchors[0][1]:+.2f}" for a in anchors[1:]))
-    print(f"QA MOTION clock ticks: {len(anchors) - 1} of {len(ticks)} found; offset drift "
-          f"{max(a[1] for a in anchors) - min(a[1] for a in anchors):.2f} s over the tour")
+        near = [v for v in changes if v not in used and abs(v - expect) < 3.0]
+        if not near:
+            continue
+        v = min(near, key=lambda v: abs(v - expect))
+        used.add(v)
+        if i in slow:
+            continue  # its flip came after the touch: not an anchor
+        off = t - v
+        anchors.append((t, off))
+        found += 1
+    print(f"QA MOTION clock flips: {found} of {len(marks)} marks anchored ({len(changes)} clock changes seen); "
+          f"offset range {max(a[1] for a in anchors) - min(a[1] for a in anchors):.2f} s over the tour")
     return anchors
 
 
-anchors = tick_offsets()
+anchors = flip_offsets()
 
 
 def offset_at(t):

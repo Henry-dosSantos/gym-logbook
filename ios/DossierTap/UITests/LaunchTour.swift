@@ -113,7 +113,7 @@ final class LaunchTour: XCTestCase {
     private func mark(_ name: String) {
         // The CI script flips the status bar clock for each mark (run-ci.sh, marks.txt -> acks.txt): the flip is in
         // the recording, so the motion check finds this step's frames without trusting the recorder's clock. Waits
-        // (at most 2 s) until the flip is done, so it comes before the touch.
+        // (at most 1 s) until the flip is done, so it comes before the touch.
         marksSent += 1
         let line = Data("\(name)\n".utf8)
         if let file = FileHandle(forWritingAtPath: "\(qaDir)/marks.txt") {
@@ -121,7 +121,7 @@ final class LaunchTour: XCTestCase {
         } else {
             FileManager.default.createFile(atPath: "\(qaDir)/marks.txt", contents: line)
         }
-        let deadline = Date().addingTimeInterval(2)
+        let deadline = Date().addingTimeInterval(1)
         var flipped = false
         while !flipped && Date() < deadline {
             let acks = (try? String(contentsOfFile: "\(qaDir)/acks.txt", encoding: .utf8)) ?? ""
@@ -810,7 +810,7 @@ final class LaunchTour: XCTestCase {
         }
         let point = e.coordinate(withNormalizedOffset: CGVector(dx: kg ? 0.75 : 0.25, dy: 0.5))
         _ = point.screenPoint
-        log(String(format: "MARK %@ %.3f", name.replacingOccurrences(of: " ", with: "_"), Date().timeIntervalSince1970))
+        mark(name)
         point.tap()
         opened += 1
         pause(settle)
