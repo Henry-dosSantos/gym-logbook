@@ -650,6 +650,8 @@ struct WorkoutView: View {
                 if barCompact { Spacer(minLength: 0) }
             }
         }
+        // Date, name, place and two buttons share one row: larger than this the date ran off the screen's edge.
+        .dynamicTypeSize(...DynamicTypeSize.large)
         .padding(.horizontal, screen.margin)
         .padding(.vertical, 6)
         // A rest that runs out ends on its own, with no tap to animate it: the timer morphs back into the date.
@@ -716,12 +718,12 @@ struct WorkoutView: View {
     private var barTitle: some View {
         HStack(spacing: 6) {
             Button { cover = .options } label: {
-                // Narrower while the calculator and chart ride in the bar: a long name wraps, never "...".
+                // A long name wraps, never "...".
                 Text(titleText)
                     .font(barHoldsTools ? .subheadline.weight(.semibold) : .headline)
                     .foregroundStyle(Theme.text)
-                    .lineLimit(barHoldsTools ? 2 : 1)
-                    .minimumScaleFactor(barHoldsTools ? 0.75 : 0.8)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.75)
             }
             .buttonStyle(.press)
             .accessibilityLabel("Workout options")

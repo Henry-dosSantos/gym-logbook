@@ -67,6 +67,8 @@ struct PageBar<Buttons: View, Search: View>: View {
                     }
                 }
             }
+            // The title and up to four buttons share one row: at the largest text sizes the title was cut to "Prog...".
+            .dynamicTypeSize(...DynamicTypeSize.xLarge)
             // Kept in the layout while compact (faded and folded toward the glass), so the bar's height never changes
             // and the content under it never jumps. Touches there go through to the list.
             search()
