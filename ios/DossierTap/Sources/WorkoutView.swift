@@ -737,11 +737,6 @@ struct WorkoutView: View {
                     .foregroundStyle(Theme.text)
                     .lineLimit(barHoldsTools ? 2 : 1)
                     .minimumScaleFactor(barHoldsTools ? 0.75 : 0.8)
-                    // The bar's whole height takes the tap, and compact the whole pill: only the letters did.
-                    .padding(.leading, barCompact ? 14 : 0)
-                    .padding(.trailing, barHoldsTools ? 14 : 0)
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
             }
             .buttonStyle(FluidButtonStyle(haptic: false, word: true))
             .accessibilityLabel("Workout options")
@@ -751,6 +746,8 @@ struct WorkoutView: View {
                 placeMenu.transition(Theme.transition(.scale(scale: 0.5).combined(with: .opacity)))
             }
         }
+        .padding(.leading, barCompact ? 14 : 0)
+        .padding(.trailing, barHoldsTools ? 14 : 0)
         .frame(minHeight: 44)
         .glassEffect(barCompact ? .regular.interactive() : .identity, in: Capsule())
     }

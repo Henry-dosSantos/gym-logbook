@@ -1912,7 +1912,9 @@ struct ExerciseDetail: View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title).font(.subheadline.weight(.semibold))
             Text(value).font(.title2.bold()).fontDesign(.rounded).monospacedDigit()
+                .contentTransition(.numericText())
             Text(date).font(.footnote)
+                .contentTransition(.opacity)
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
