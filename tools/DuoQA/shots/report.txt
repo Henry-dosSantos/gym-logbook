@@ -25,3 +25,13 @@ Commit: bff0cf9 with origin/claude/project-thread-1ilz7b (fff7f65) merged locall
    testTabSwipes PASS 56 s: today > workout > history > progress > settings > progress > history > workout > today; 0 idle waits
    No folding, no idle waits: the waits in step 2 came only after a reopening.
    Looks wrong: only the dim calculator icon on Progress, already fixed in the newer commit.
+
+NEW BUILD from here on: d617c77 with origin/claude/project-thread-1ilz7b (cf5eadc) merged locally, never pushed. Build: PASS
+
+4. flat2 (open flat, testProgressList): test PASS 37 s, 0 idle waits; one of the two things to look at FAILS
+   Title: PASS. Screen recorded during the scroll, a frame every 0.07 s (scroll-frames.jpg): "Progress" slides out whole,
+     never with dots.
+   Calculator icon: FAIL. The keys and the display are still dim inside a white outline, at rest and scrolled.
+     The installed app is this build (same checksum) and the source has the fix (Theme.text named on each shape).
+     Possible reason, not tested: Theme.text is Color.primary, which the surroundings can still dim; a fixed colour
+     may be needed.
