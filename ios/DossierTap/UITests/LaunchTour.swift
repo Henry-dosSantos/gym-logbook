@@ -62,7 +62,8 @@ final class LaunchTour: XCTestCase {
     func clear(_ e: XCUIElement) -> Bool {
         let f = e.frame, h = app.frame.height
         let bar = app.buttons["tab.today"], up = bar.exists
-        let bottom = up ? bar.frame.minY - 8 : h * 0.86
+        // No tabs (setup): a button at the foot of the screen is free.
+        let bottom = up ? bar.frame.minY - 8 : h - 8
         let mid = f.midY
         guard mid > 40, f.minY < h else { return false }
         // Under a card the tabs can't be touched: a button at the card's foot is free.
