@@ -116,6 +116,12 @@ final class LookQA: XCTestCase {
         if !app.buttons["tab.today"].isHittable {
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.05)).tap(); usleep(1_300_000)
         }
+        // A tall card has no button and reaches the status bar: drag it shut by its top.
+        if !app.buttons["tab.today"].isHittable {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9)))
+            usleep(1_300_000)
+        }
     }
 
     private func back() {
