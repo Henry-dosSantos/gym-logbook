@@ -27,12 +27,18 @@ final class LiveWorkoutController {
     /// Called by the intents: do the change on the model and refresh the activity at once, before anything else, so
     /// a tap on the lock screen shows up as fast as the system allows. The log is written after the update, and only
     /// for changes that touch it (reps and the rest timer live in memory, not in the log).
-    static func run(saves: Bool = true, _ action: @MainActor (AppModel) -> Void) async {
+    @discardableResult
+    static func run<T: Sendable>(saves: Bool = true, _ action: @MainActor (AppModel) -> T) async -> T {
         let model = AppModel.shared
         await shared.attach(model)
-        action(model)
+        model.wakeIfDayChanged()
+        let result = action(model)
         await shared.sync()
-        if saves { model.saveNow() }
+        guard saves else { return result }
+        model.saveNow()
+        // In the background iOS can stop the app before the widgets' own one second wait is over.
+        if UIApplication.shared.applicationState != .active { WidgetPublisher.shared.publish(model) }
+        return result
     }
 
     /// Idempotent: starts watching `model` (and adopts an activity left from an earlier launch).

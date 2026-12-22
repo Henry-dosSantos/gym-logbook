@@ -791,7 +791,12 @@ final class AppModel: ObservableObject {
     /// When Start was tapped for a session not yet saved; written to prefs with its first change.
     private var stagedStart: Date?
     private var sessionID: String {
-        "\(todayDate.logText)#\(todayEntry(doc, now)?.session ?? 1)"
+        let entry = todayEntry(doc, now)
+        var day = todayDate
+        // Past midnight a session goes on under the day it started (until 4 AM), so its id keeps that day too. With
+        // the new date its start time was lost: no Health workout on Finish, no Time, and the order reset.
+        if let entry, (entry.month, entry.day) != (day.month, day.day) { day = day.adding(days: -1) }
+        return "\(day.logText)#\(entry?.session ?? 1)"
     }
 
     private var hasSessionOrder: Bool {
