@@ -61,11 +61,16 @@ struct BarLoader: View {
                 Spacer(minLength: 8)
                 UnitSwitch(unit: Binding(get: { plateUnit }, set: { unit = $0 }))
             }
-            // The open Duo's card is wide: the sum goes beside the plates, which keeps the card above the keypad.
+            // The open Duo's card is wide: the sum goes beside the plates, which keeps the card above the keypad. Under
+            // the plates in a card on one half of the phone, and for a bar too long to show whole beside it.
             if hSize == .regular && !typeSize.isAccessibilitySize {
-                HStack(spacing: 20) {
-                    drawing
-                    words.frame(width: 230, alignment: .leading)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 20) {
+                        drawing
+                        words.frame(width: 230, alignment: .leading)
+                    }
+                    .frame(minWidth: 520)
+                    VStack(alignment: .leading, spacing: 10) { drawing; words }
                 }
             } else {
                 drawing

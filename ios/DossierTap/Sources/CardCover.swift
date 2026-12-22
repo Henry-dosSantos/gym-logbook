@@ -27,6 +27,8 @@ struct CardStage<Card: View>: View {
     @State private var visible = false
     /// The card opens the keypad as it appears (`ridesKeyboard()`): it rises on the keypad instead of sliding.
     @State private var rides = false
+    /// The card lays itself out around a book fold (`spansFold()`), so it gets both halves.
+    @State private var spans = false
     @State private var fadedIn = false
     /// The slide away, run here inside the cover. Animated from the owner's side (`closing` changing in its
     /// transaction), nothing moved: the change didn't carry an animation into the cover, and the owner's completion
@@ -53,7 +55,7 @@ struct CardStage<Card: View>: View {
         let size = geo.size
         var insets = EdgeInsets()
         switch Fold.of(geo) {
-        case .vertical(let fold) where max(fold.minX, size.width - fold.maxX) >= 340:
+        case .vertical(let fold) where !spans && max(fold.minX, size.width - fold.maxX) >= 340:
             if fold.minX >= size.width - fold.maxX {
                 insets.trailing = max(0, size.width - fold.minX)
             } else {
@@ -170,6 +172,7 @@ struct CardStage<Card: View>: View {
             }
         }
         .onPreferenceChange(CardRidesKeyboard.self) { rides = $0 }
+        .onPreferenceChange(CardSpansFold.self) { spans = $0 }
         .onAppear {
             // One turn of the run loop first, so the card's `ridesKeyboard()` has been read. The card is still off
             // screen until then.
@@ -320,7 +323,16 @@ struct CardRidesKeyboard: PreferenceKey {
     static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
 }
 
+/// Set by a card with two columns that keep clear of a book fold by themselves: see `CardStage`.
+struct CardSpansFold: PreferenceKey {
+    static let defaultValue = false
+    static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
+}
+
 extension View {
+    /// This card uses both halves of a half-open Duo, with its own gap on the crease, instead of one half.
+    func spansFold(_ on: Bool = true) -> some View { preference(key: CardSpansFold.self, value: on) }
+
     /// This card focuses a text field as it opens, so it rises with the keypad instead of sliding up behind it.
     func ridesKeyboard() -> some View { preference(key: CardRidesKeyboard.self, value: true) }
 }

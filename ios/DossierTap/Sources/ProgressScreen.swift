@@ -153,6 +153,8 @@ struct ProgressScreen: View {
     /// List and chart side by side (iPad, a foldable open). Never on a turned iPhone, even a large one: there the
     /// chart gets the whole page (`ExerciseDetail`'s side layout).
     @State private var roomForSidebar = false
+    /// Where a book fold's crease runs down the page.
+    @State private var crease: CGFloat?
     /// The exercise whose chart shows beside the list until one is picked (the list marks it).
     @State private var firstKey: String?
     private var splits: Bool { screen.wide && !screen.short && roomForSidebar && !model.progressExercises.isEmpty }
@@ -183,7 +185,8 @@ struct ProgressScreen: View {
             if splits {
                 NavigationSplitView {
                     library(all, items: items)
-                        .navigationSplitViewColumnWidth(min: 326, ideal: 354, max: 430)
+                        // Half open as a book, the list ends and the chart starts at the crease.
+                        .navigationSplitViewColumnWidth(min: crease ?? 326, ideal: crease ?? 354, max: crease ?? 430)
                 } detail: {
                     if let key = selection ?? firstShown(all, items) { detail(key, all) }
                 }
@@ -202,6 +205,7 @@ struct ProgressScreen: View {
         .onGeometryChange(for: Bool.self) { geo in
             geo.size.width >= 740 && !typeSize.isAccessibilitySize
         } action: { roomForSidebar = $0 }
+        .onGeometryChange(for: CGFloat?.self) { Fold.of($0).crease?.midX } action: { crease = $0 }
         .onChange(of: splits ? firstShown(all, items) : nil, initial: true) { _, key in firstKey = key }
     }
 

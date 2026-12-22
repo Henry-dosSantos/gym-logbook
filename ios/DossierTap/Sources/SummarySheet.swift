@@ -17,7 +17,7 @@ struct SummarySheet: View {
         VStack(spacing: 14) {
             GeometryReader { geo in
                 if let recap {
-                    SummaryContent(recap: recap, size: geo.size, animate: celebrate && !reduceMotion,
+                    SummaryContent(recap: recap, size: geo.size, crease: Fold.of(geo).crease, animate: celebrate && !reduceMotion,
                                    started: started) { exercise in
                         if let entry = model.currentEntry {
                             remove = FinishedExercise(entry: entry, name: exercise)
@@ -52,6 +52,8 @@ struct SummarySheet: View {
         .padding(.horizontal, hSize == .regular ? 28 : 20)
         .padding(.vertical, 8)
         .background(Theme.background, in: Theme.squircleLarge)
+        // Large text is one column, which has to stay on one half.
+        .spansFold(typeSize < .xxLarge)
         .cardCover(item: $remove) { ref in
             ConfirmCard(title: "Delete \(ref.name)?", message: "Remove its sets, warm-ups and notes from this workout?",
                         confirmTitle: "Delete", confirm: {
@@ -201,6 +203,8 @@ private struct Recap {
 private struct SummaryContent: View {
     let recap: Recap
     let size: CGSize
+    /// Half open as a book: the gap between the two columns sits on it.
+    let crease: CGRect?
     let animate: Bool
     let started: Bool
     let onDelete: (String) -> Void
@@ -230,15 +234,16 @@ private struct SummaryContent: View {
 
     var body: some View {
         if split {
-            let left = floor(size.width * 0.38)
-            HStack(alignment: .top, spacing: 20) {
+            let left = crease.map { floor($0.minX) } ?? floor(size.width * 0.38)
+            let gap = crease.map { ceil($0.width) } ?? 20
+            HStack(alignment: .top, spacing: gap) {
                 ScrollView {
                     overview(.standard, stacked: true)
                         .frame(minHeight: size.height)
                 }
                 .frame(width: left)
                 .scrollBounceBehavior(.basedOnSize)
-                fitted(width: size.width - left - 20)
+                fitted(width: size.width - left - gap)
             }
         } else {
             fitted(width: size.width)
@@ -267,6 +272,7 @@ private struct SummaryContent: View {
         ScrollView {
             page(density, width: width)
         }
+        .softEdges()
         .scrollBounceBehavior(.basedOnSize)
     }
 

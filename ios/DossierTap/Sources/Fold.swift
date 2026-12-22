@@ -25,6 +25,12 @@ enum Fold {
         return nil
     }
 
+    /// Half open as a book: the crease's frame.
+    var crease: CGRect? {
+        if case .vertical(let crease) = self { return crease }
+        return nil
+    }
+
     var isActive: Bool {
         if case .none = self { return false }
         return true

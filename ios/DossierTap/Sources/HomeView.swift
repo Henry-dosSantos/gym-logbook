@@ -1219,15 +1219,20 @@ struct HomeView: View {
                                 .lineLimit(2).multilineTextAlignment(.leading)
                             if let text = latestText(item) {
                                 Text(text).font(.callout.weight(.medium).monospacedDigit()).foregroundStyle(Theme.mid)
+                                    .multilineTextAlignment(.leading)
                             }
                         }
+                        // Wraps in the narrower half of a folded Duo; never cut with "…".
+                        .fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 8)
                         Sparkline(values: item.spark.map { Double?($0) })
                             .frame(width: 96, height: 40)
+                            // At least a 64 pt row, and never less than its text.
+                            .padding(.vertical, 4)
                     }
                     .foregroundStyle(Theme.text)
                     .padding(.vertical, 8)
-                    .frame(maxWidth: .infinity, minHeight: 64, maxHeight: fill ? 96 : nil)
+                    .frame(maxWidth: .infinity, maxHeight: fill ? 96 : nil)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.fluid)

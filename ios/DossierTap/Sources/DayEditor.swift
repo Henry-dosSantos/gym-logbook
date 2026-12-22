@@ -387,6 +387,7 @@ struct DayEditor: View {
     }
 
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.horizontalSizeClass) private var hSize
 
     private var planList: some View {
         ScrollViewReader { proxy in
@@ -429,7 +430,7 @@ struct DayEditor: View {
                 // A tap anywhere else puts a held row's trash away.
                 .simultaneousGesture(TapGesture().onEnded { hideTrash() }, isEnabled: trashShown != nil)
             }
-            .softEdges(widePlan)
+            .softEdges(hSize == .regular)
             .onScrollPhaseChange { _, phase in if phase != .idle { hideTrash() } }
             .onChange(of: lifted) { _, now in if now != nil { hideTrash() } }
             .cardCover(item: $trashAsk) { row in
