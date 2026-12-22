@@ -18,3 +18,10 @@ Commit: bff0cf9 with origin/claude/project-thread-1ilz7b (fff7f65) merged locall
      6 waits of 60 s, two after each tab tap (history, progress, settings). None in the changes before it. Not a hang:
      the app sat at 0.4% CPU, main thread idle. Cause not known.
      QA idle at 143.05s after: Tap "tab.history" / 287.54s "tab.progress" / 433.64s "tab.settings"
+
+3. flat (open flat, build bff0cf9 + fff7f65): PASS, all three
+   testFullWorkout PASS 123 s: QA full workout 13 sets, 3 exercises; 0 idle waits
+   testProgressList PASS 35 s; 0 idle waits
+   testTabSwipes PASS 56 s: today > workout > history > progress > settings > progress > history > workout > today; 0 idle waits
+   No folding, no idle waits: the waits in step 2 came only after a reopening.
+   Looks wrong: only the dim calculator icon on Progress, already fixed in the newer commit.
