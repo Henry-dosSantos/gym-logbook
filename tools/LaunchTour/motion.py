@@ -251,10 +251,14 @@ def slide(a, b, hint=(0, 0)):
 def dimmed_at_once(frames, start):
     """A page going dark (or light) in a single frame: the average brightness drops or rises by a
     third or more between two frames and is then steady in a frame recorded right after (within 50 ms), so the
-    recorder was running and no fade was under way. Returns the time, or None. Every dimming should fade."""
+    recorder was running and no fade was under way. Returns the time, or None. Every dimming should fade.
+    The top fifth must jump too: a white button sliding off the bottom of a dark screen is no dimming."""
     level = [(t, float(img[::4, ::4].mean())) for t, img in frames]
-    for (t0, a), (t1, b), (t2, c) in zip(level, level[1:], level[2:]):
+    top = [float(img[:img.shape[0] // 5:4, ::4].mean()) for _, img in frames]
+    for i, ((t0, a), (t1, b), (t2, c)) in enumerate(zip(level, level[1:], level[2:])):
         jump = abs(b - a)
+        if abs(top[i + 1] - top[i]) < max(2, 0.15 * max(top[i], top[i + 1])):
+            continue
         if t1 >= start and jump > 4 and jump > 0.33 * max(a, b) and t2 - t1 < 0.05 and abs(c - b) < 0.12 * jump:
             return t1
     return None
