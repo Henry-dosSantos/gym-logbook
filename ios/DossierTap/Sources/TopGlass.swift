@@ -36,9 +36,15 @@ struct TopGlass: View {
         GeometryReader { proxy in
             let above = max(0, proxy.frame(in: .global).minY)
             let height = above + cover + fade
-            glass(bar: max(0, above - buttonsAbove) / height, buttons: (above + cover) / height)
-                .frame(width: proxy.size.width, height: height)
-                .offset(y: -above)
+            // A closed iPhone Duo has its clock at the side and nothing above the buttons: the page color then holds
+            // most of the way down them, or the blur shows as a gray block at the edge of the screen.
+            let status = above - buttonsAbove
+            let bar = status > 0 ? status : (cover + buttonsAbove) * 0.6
+            // Under the clock at the side as well: ending where the page does, it drew an upright line there.
+            let sides = proxy.safeAreaInsets
+            glass(bar: bar / height, buttons: (above + cover) / height)
+                .frame(width: proxy.size.width + sides.leading + sides.trailing, height: height)
+                .offset(x: -sides.leading, y: -above)
         }
         .frame(height: 0, alignment: .top)
         .opacity(amount)

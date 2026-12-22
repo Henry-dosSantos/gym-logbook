@@ -63,6 +63,8 @@ struct RootView: View {
     @State private var showSummary = false
     @State private var celebrateSummary = true
     @State private var shakeDraft: ShakeDraft?
+    /// A closed iPhone Duo: the tabs stand beside the page, so nothing floats over its bottom edge.
+    @State private var tabsBeside = false
 
     var body: some View {
         ZStack {
@@ -78,7 +80,9 @@ struct RootView: View {
                     // landed: one frame drawn 62 pt too high, then settled 10 pt lower than it slid in (build 23,
                     // measured frame by frame). Include the side safe areas too. UIKit can then place the tabs
                     // beside the camera when the window has vertical controls and inset the pages itself.
-                    .ignoresSafeArea(.container, edges: [.top, .horizontal])
+                    // With no tab bar under them, the pages run to the bottom of the screen too: cut at the home
+                    // indicator's strip, a list ended in a line through a row above an empty black band.
+                    .ignoresSafeArea(.container, edges: tabsBeside ? .all : [.top, .horizontal])
             }
 
             // Finish switches tabs immediately. Cover Today while the summary comes up.
@@ -92,6 +96,10 @@ struct RootView: View {
                     .allowsHitTesting(false)
             }
         }
+        // Only the narrow outer screen: open, the two halves of a page fade out at their own bottom edges.
+        .onGeometryChange(for: Bool.self) {
+            $0.safeAreaInsets.leading + $0.safeAreaInsets.trailing > 0 && $0.size.width < 500
+        } action: { tabsBeside = $0 }
         .animation(Theme.spring, value: model.showWelcome)
         // The chart of the exercise on screen, over the whole app like every other card.
         .cardCover(item: Binding(get: { route.progressExercise.map(ProgressCardTarget.init) },
@@ -306,6 +314,8 @@ private struct SoftPageEnd: ViewModifier {
                 LinearGradient(colors: [Theme.background.opacity(0), Theme.background], startPoint: .top, endPoint: .bottom)
                     .frame(width: proxy.size.width, height: height)
                     .offset(y: proxy.safeAreaInsets.bottom - height)
+                    // An open Duo's tabs stand at the side: its page ends just under the buttons, which stay clear.
+                    .opacity(proxy.safeAreaInsets.bottom > 0 ? 1 : 0)
             }
             .frame(height: 0)
             .allowsHitTesting(false)

@@ -141,6 +141,7 @@ struct WorkoutView: View {
                                 .foregroundStyle(Theme.text)
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.8)
+                                .wordReach()
                         }
                         .accessibilityLabel("Workout options")
                         .accessibilityHint("Opens the list of changes for this workout")
@@ -739,7 +740,7 @@ struct WorkoutView: View {
                     .lineLimit(2)
                     .minimumScaleFactor(0.75)
             }
-            .buttonStyle(.press)
+            .buttonStyle(FluidButtonStyle(haptic: false, word: true))
             .accessibilityLabel("Workout options")
             .accessibilityHint("Opens the list of changes for this workout")
             // The place icon steps aside for the calculator and chart; back at the top it returns.
