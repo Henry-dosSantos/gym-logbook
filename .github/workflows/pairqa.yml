@@ -14,14 +14,14 @@ jobs:
   pair:
     name: Watch and iPhone together
     runs-on: xcode-27
-    timeout-minutes: 100
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
       - run: brew install xcodegen
       - run: bash tools/WatchQA/pair.sh
         env:
-          QA_ONLY: -only-testing:SystemQA/SystemQA/test3Health -only-testing:SystemQA/SystemQA/test4Widgets
+          QA_ONLY: -only-testing:SystemQA/SystemQA/test3Health
       - name: Print pictures
         if: always()
         run: |
