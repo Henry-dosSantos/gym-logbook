@@ -42,3 +42,11 @@ NEW BUILD from here on: d617c77 with origin/claude/project-thread-1ilz7b (cf5ead
    Note: the on-screen keypad was switched off in the simulator until after picture 23, so weight-card (23) and the
      weight card in step 1 are without it; bar-loader (27) is the same Weight card with it, and fits.
    No picture of the exercise picker (picker-add): the test did not find "Add exercise" on its way.
+
+6. table (hinge 110, upright, build d617c77 + cf5eadc, testShots): PASS 501 s, 0 idle waits, 35 pictures, all looked at
+   Set card (23) with the keypad: Failure / Warm-up / Delete set fully above the keypad, with room to spare.
+   The Workout page is complete.
+   Not checked: on Today during a workout (27-29) "Still to do" is cut after Bench at the fold; the test's swipes do
+     not move that upper half, so these pictures do not show that the rest can be reached. Same for Settings (13-16,
+     "Exercise order").
+   Tiny: under the Weight card (22, 26) a sliver of "Set 2 - to beat" / "Range" shows at the card's lower edge.
