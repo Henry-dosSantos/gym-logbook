@@ -27,7 +27,7 @@ struct CardStage<Card: View>: View {
     @State private var visible = false
     /// The card opens the keypad as it appears (`ridesKeyboard()`): it rises on the keypad instead of sliding.
     @State private var rides = false
-    /// The card lays itself out around a book fold (`spansFold()`), so it gets both halves.
+    /// The card lays itself out around the crease (`spansFold()`), so it gets both halves.
     @State private var spans = false
     @State private var fadedIn = false
     /// The slide away, run here inside the cover. Animated from the owner's side (`closing` changing in its
@@ -61,7 +61,7 @@ struct CardStage<Card: View>: View {
             } else {
                 insets.leading = max(0, fold.maxX)
             }
-        case .horizontal(let fold) where fold.minY >= 330:
+        case .horizontal(let fold) where !spans && fold.minY >= 330:
             if size.height - fold.maxY >= 360 {
                 insets.top = max(0, fold.maxY)
             } else {
@@ -323,7 +323,7 @@ struct CardRidesKeyboard: PreferenceKey {
     static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
 }
 
-/// Set by a card with two columns that keep clear of a book fold by themselves: see `CardStage`.
+/// Set by a card that keeps clear of a half-open Duo's crease by itself: see `CardStage`.
 struct CardSpansFold: PreferenceKey {
     static let defaultValue = false
     static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }

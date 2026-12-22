@@ -449,7 +449,7 @@ struct DayEditor: View {
             .onAppear { scrollProxy = proxy }
         }
         .onGeometryChange(for: Bool.self) { geo in
-            geo.size.width >= 650 && !typeSize.isAccessibilitySize && !resting && !exercises.isEmpty
+            geo.size.width >= 600 && !typeSize.isAccessibilitySize && !resting && !exercises.isEmpty
         } action: { widePlan = $0 }
         .sensoryFeedback(.impact(weight: .medium), trigger: lifted) { _, new in new != nil }
         .sensoryFeedback(.selection, trigger: dropIndex)

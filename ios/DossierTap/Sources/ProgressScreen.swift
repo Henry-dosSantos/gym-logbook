@@ -1928,11 +1928,13 @@ struct ExerciseDetail: View {
             // A tap slides to History on that session's day with the whole workout showing.
             Button { openWorkout(entry: session.entryIndex) } label: {
                 VStack(alignment: .leading, spacing: 8) {
-                    if session.sets.isEmpty { Text(session.dayLabel).font(.headline) }
-                    WarmupLines(name: key, sets: session.warmups, progress: true)
-                    if !session.sets.isEmpty {
+                    let warmups = WarmupLines(name: key, sets: session.warmups, progress: true)
+                    if session.sets.isEmpty {
+                        Text(session.dayLabel).font(.headline)
+                        warmups
+                    } else {
                         SetTable(title: session.dayLabel,
-                                 detail: SetTable.detail(day: session.day, tags: session.tags),
+                                 detail: SetTable.detail(day: session.day, tags: session.tags), warmups: warmups,
                                  sets: session.sets.map(model.progressScale(for: key).set), units: units,
                                  rpes: model.prefs.rpeOn ? model.rpes(entry: session.entryIndex, key) : [],
                                  showsOneRM: model.prefs.oneRMOn)

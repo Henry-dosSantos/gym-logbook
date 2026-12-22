@@ -315,21 +315,23 @@ struct WorkoutView: View {
     }
 
     private func sessionPane(stacked: Bool) -> some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Theme.group) {
-                // In a tabletop pose the numbers face the user and the buttons
-                // sit on the lower surface, just beyond the fold.
-                if stacked && model.current.flatMap(cardioSpec) == nil { bottomArea }
-                todaysSets
-                doneToday
-                noteCard
-                if !emptyWorkout { addExercise }
-                if !model.upNextPlan.isEmpty { upNextCard }
+        VStack(spacing: Theme.group) {
+            // In a tabletop pose the numbers face the user and the buttons sit on the lower surface, just beyond the
+            // fold. Above the list, not in it: Log set never scrolls away.
+            if stacked && model.current.flatMap(cardioSpec) == nil { bottomArea }
+            ScrollView {
+                VStack(alignment: .leading, spacing: Theme.group) {
+                    todaysSets
+                    doneToday
+                    noteCard
+                    if !emptyWorkout { addExercise }
+                    if !model.upNextPlan.isEmpty { upNextCard }
+                }
             }
+            .softEdges()
+            .scrollBounceBehavior(.basedOnSize)
+            .returnToTop(on: .workout)
         }
-        .softEdges()
-        .scrollBounceBehavior(.basedOnSize)
-        .returnToTop(on: .workout)
     }
 
     /// Half open as a book: where the crease starts, and the middle of the page.
