@@ -72,9 +72,28 @@ extension LaunchTour {
 
     func field(_ label: String) -> XCUIElement? {
         // The page behind a card can have a field of the same name.
-        let all = app.textFields.matching(NSPredicate(format: "label BEGINSWITH[c] %@", label))
-        guard all.firstMatch.waitForExistence(timeout: 2) else { return nil }
-        return (0..<min(all.count, 6)).map { all.element(boundBy: $0) }.first { $0.isHittable }
+        let all = app.textFields.matching(NSPredicate(format: "label BEGINSWITH[c] %@ OR placeholderValue BEGINSWITH[c] %@",
+                                                      label, label))
+        if all.firstMatch.waitForExistence(timeout: 2),
+           let f = (0..<min(all.count, 6)).map({ all.element(boundBy: $0) }).first(where: { $0.isHittable }) { return f }
+        log("NOT FOUND the field \(label)")
+        dump("field \(label)")
+        return nil
+    }
+
+    /// Pulls the page, slowly and in the left margin, until all of `e` stands between the top bar and the tab bar.
+    func reveal(_ name: String, _ e: XCUIElement) {
+        let y = app.frame.height * 0.5
+        for _ in 0..<10 {
+            let f = e.frame
+            if f.minY > 90, f.maxY < app.frame.height - 130 { return }
+            let want = f.minY - 130, half = (want < 0 ? -1 : 1) * min(120, max(20, abs(want) / 2))
+            mark("scroll to \(name)")
+            point(6, y + half).press(forDuration: 0.02, thenDragTo: point(6, y - half),
+                                     withVelocity: XCUIGestureVelocity(rawValue: 250), thenHoldForDuration: 0.6)
+            pause(0.8)
+        }
+        log("NOT IN VIEW \(name) \(e.frame)")
     }
 
     /// Sideways over an element, slowly enough to be a drag.
@@ -227,7 +246,10 @@ extension LaunchTour {
         guard step("start workout", ["Start ", "Continue workout"], scroll: true) else { return }
         workoutTop()
         for i in 1...2 { if step("morph log set \(i)", ["Log set"]), !tabBarReady { closeCard("weight before log") } }
-        if step("exercise note card", ["Add a note to", "Edit the note on"]) {
+        // The row of the exercise with sets: only a row with sets swipes aside, over the others a swipe turns the page.
+        let logged = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'workoutRow.' AND selected == true"))
+            .firstMatch.identifier
+        if step("exercise note card", ["Add a note to", "Edit the note on"], scroll: true) {
             app.typeText("Pause at the bottom")
             step("close note saved", ["Done"])
             shot("exercise note")
@@ -259,11 +281,14 @@ extension LaunchTour {
         }
         // A row of the workout's list, swiped to its buttons and back.
         let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'workoutRow.'"))
-        if let row = (0..<rows.count).map({ rows.element(boundBy: $0) }).first(where: { $0.exists && $0.isHittable && clear($0) }) {
+        let row = app.buttons[logged]
+        if !logged.isEmpty, row.exists {
+            reveal("the logged row", row)
             sideways("workout row open", row, by: -170)
             shot("workout row open")
-            sideways("workout row shut", row, by: 190, from: 0.2)
-        }
+            if row.exists { sideways("workout row shut", row, by: 190, from: 0.2) }
+            else { log("NOT FOUND the logged row after its swipe"); dump("workout row") }
+        } else { log("NOT FOUND a logged row"); dump("workout rows") }
         recover("workout rows")
         let shown = (0..<rows.count).map { rows.element(boundBy: $0) }
         if let (a, b) = zip(shown, shown.dropFirst()).first(where: { a, b in
