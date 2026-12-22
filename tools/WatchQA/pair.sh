@@ -4,7 +4,7 @@
 #
 #   bash tools/WatchQA/pair.sh
 #
-# Made-up log, 25 second rests. Prints QA PASS / QA FAIL lines; pictures go to $QA_DIR/shots (default /tmp/pairqa).
+# Made-up log, short rests. Prints QA PASS / QA FAIL lines; pictures go to $QA_DIR/shots (default /tmp/pairqa).
 set -uo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 qa="${QA_DIR:-/tmp/pairqa}"
@@ -104,9 +104,11 @@ PY
     if [ $at -ge $next ]; then
       next=$((next + 40)); pid=$(pgrep -f "iphonesimulator.*Dossier.app/Dossier|Bundle/Application/.*/Dossier.app/Dossier" | head -1)
       echo "QA $1: black after $at s, pid ${pid:-none}, light ${light:-?}"
-      [ -n "$pid" ] && sample "$pid" 2 -mayDie -file "$qa/sample.txt" > /dev/null 2>&1 &&
-        awk '/^Call graph:/{on=1} on && /DispatchQueue_1:|main-thread/{m=1} on && m{print; n++} n>90{exit}' "$qa/sample.txt" \
-          | cut -c1-200 | sed 's/^/QA   /'
+      uptime | sed 's/^/QA   /'
+      if [ -n "$pid" ]; then
+        sample "$pid" 1 -mayDie -file "$qa/sample.txt" 2>&1 | tail -2 | sed 's/^/QA   sample: /'
+        grep -n -m1 -A90 "main-thread" "$qa/sample.txt" | cut -c1-200 | sed 's/^/QA   /'
+      fi
     fi
     if [ $at -gt 160 ]; then echo "QA FAIL phone: $1 still black after $at s"; return; fi
   done
@@ -152,11 +154,14 @@ if [ -n "${wrt:-}" ]; then
   seed
   # A workout under way: today's entry with its first set logged (a dossier:// link would stop at "Open in Dossier?").
   printf '%s\nPull\nWeighted Chin Ups-345-6/\n' "$(date +%-m/%-d/%y)" >> "$data/Documents/Dossier log.txt"
+  # Rests longer than a slow simulator takes to answer a tap.
+  sed -i '' 's/"restSeconds":25/"restSeconds":75/' "$data/Library/Application Support/Dossier/prefs.json"
   touch "$qa/since"
   cold "cold-start-mid-workout"
   cold "second-start-mid-workout"
   crashes
-  for t in testFlow testClosed; do
+  # testClosed three times: one early run left a crash report there.
+  for t in testFlow testClosed testClosed testClosed; do
     if [ $t = testClosed ]; then sleep 2; xcrun simctl terminate "$phone" "$bundle"; sleep 2; fi
     echo "QA == $t"
     xcodebuild -scheme WatchTaps -destination "platform=watchOS Simulator,id=$watch" -derivedDataPath "$qa/ddw" \

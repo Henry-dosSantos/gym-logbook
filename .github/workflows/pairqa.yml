@@ -19,17 +19,9 @@ jobs:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
       - run: brew install xcodegen
-      # First the version of run 3 (black for minutes, one crash), then this one, in the same build folder.
-      - run: |
-          git checkout -q 7fac8cf583a3a8e3ccea9e8f0ae9ee9dd2e0c3fe -- ios/DossierTap/Sources ios/DossierCore
-          echo "QA ######## before"; QA_ONLY=none bash tools/WatchQA/pair.sh
-          mkdir -p /tmp/before; mv /tmp/pairqa/shots/*.png /tmp/before/ || true
-          git checkout -q HEAD -- ios/DossierTap/Sources ios/DossierCore
-      - run: |
-          echo "QA ######## after"; bash tools/WatchQA/pair.sh
-          for f in /tmp/before/*.png; do mv "$f" "/tmp/pairqa/shots/before-$(basename "$f")"; done
+      - run: bash tools/WatchQA/pair.sh
         env:
-          QA_ONLY: -only-testing:SystemQA/SystemQA/test3Health
+          QA_ONLY: -only-testing:SystemQA/SystemQA/test3Health -only-testing:SystemQA/SystemQA/test4Widgets
       - name: Print pictures
         if: always()
         run: |

@@ -26,8 +26,10 @@ struct IntroView: View {
         .accessibilityHidden(true)
         .task(id: phase) {
             // Let the initial tab layout finish before starting the sweep on a cold launch.
-            guard phase == .active, !playing else { return }
-            await Task.yield()
+            guard phase != .background, !playing else { return }
+            // Something of iOS's over the app from the start (a question, a call) keeps it inactive: the first
+            // screen still comes up behind it instead of staying black until that is answered.
+            if phase == .active { await Task.yield() } else { try? await Task.sleep(for: .seconds(1)) }
             guard !Task.isCancelled else { return }
             let reveal = Animation.easeInOut(duration: 0.18).delay(reduceMotion ? 0.08 : 0.46)
             withAnimation(reveal, completionCriteria: .removed) {

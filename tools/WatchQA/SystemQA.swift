@@ -109,9 +109,19 @@ final class SystemQA: XCTestCase {
         sleep(3); shot("health-on")
         open("start")
         check(on("workout"), "back to the workout from Settings")
+        // Nothing logged is no workout: Finish would only leave it.
+        let log = app.buttons["Log set"]
+        guard log.waitForExistence(timeout: 10) else { check(false, "Log set is there"); return }
+        log.tap()
+        let allow = home.buttons["Allow"]
+        if allow.waitForExistence(timeout: 8) { allow.tap() }
+        sleep(3)
         let finish = app.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] 'Finish'")).firstMatch
         guard finish.waitForExistence(timeout: 5) else { check(false, "Finish is there"); return }
-        finish.tap(); sleep(5); shot("finished")
+        finish.tap(); sleep(3); shot("finish-asked")
+        // Sets left to do: a card asks first.
+        let sure = app.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] 'Finish'")).allElementsBoundByIndex.last { $0.isHittable }
+        sure?.tap(); sleep(5); shot("finished")
         let close = app.buttons.matching(NSPredicate(format: "label == 'Close'")).allElementsBoundByIndex
             .filter { $0.isHittable && $0.frame.width < 300 }.first
         close?.tap(); sleep(2)
