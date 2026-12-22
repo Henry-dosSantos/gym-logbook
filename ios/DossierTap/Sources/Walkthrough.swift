@@ -386,21 +386,27 @@ struct CoachStep: Identifiable, Equatable {
 
     /// Back to the user's own app, exactly as it was.
     func end() {
-        // A card on its way in or out is left to finish.
-        guard isRunning, !ending, card == nil || cardUp else { return }
+        guard isRunning, !ending else { return }
+        // A card on its way in or out is left to get there first.
+        guard card == nil || cardUp else { after(0.4) { self.end() }; return }
         ending = true
         phase = .idle
         own?.finishTutorial()
         if card != nil {
-            lower { self.close() }
+            lower { self.leaveSample() }
         } else {
             fade()
             after(0.22) {
                 self.clear()
-                self.goBack()
-                self.after(0.6) { self.close() }
+                self.leaveSample()
             }
         }
+    }
+
+    private func leaveSample() {
+        guard sample != nil else { close(); return }
+        goBack()
+        after(0.6) { self.close() }
     }
 
     /// The app shows the user's own log again.
