@@ -488,6 +488,15 @@ final class AppModel: ObservableObject {
         effortReason = starting.reason
         logProblem = logFile?.problem
         watchStores()
+        // Once per install, and only when the log and the settings were both really read.
+        if logProblem == nil, !locked.contains("settings"), !UserDefaults.standard.bool(forKey: "benchRangeKept") {
+            let kept = keepingOldBenchRange(settings, doc)
+            if kept != settings {
+                self.settings = kept
+                persist("settings", kept)
+            }
+            UserDefaults.standard.set(true, forKey: "benchRangeKept")
+        }
         refresh()
         if today.started {
             // Seed an upgraded session without interpreting historical sets as new completions.
@@ -2169,7 +2178,7 @@ final class AppModel: ObservableObject {
         } else if let day = today.day, let key = normalizeDay(day).key,
                   let summary = lastSessionSummary(doc, settings, dayKey: key, now) {
             template = summary.items.map(\.name)
-        } else if let starter = starterNames(today.day) {
+        } else if let starter = starterNames(today.day, during: true) {
             template = starter
         } else {
             template = []

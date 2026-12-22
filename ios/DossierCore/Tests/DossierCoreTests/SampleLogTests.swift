@@ -15,7 +15,7 @@ final class SampleLogTests: XCTestCase {
                 XCTAssertEqual(doc.entries.last?.dayRaw, "Legs")
                 XCTAssertEqual(dayChoices(doc, split: SplitPreset.pushPullLegs.days).first?.name, SampleLog.nextDay)
                 XCTAssertEqual(dayChoices(doc).first?.name, SampleLog.nextDay)
-                XCTAssertEqual(usualExercises(doc, defaultSettings, now, dayKey: "push").first, SampleLog.featured)
+                XCTAssertEqual(usualExercises(doc, SampleLog.settings, now, dayKey: "push").first, SampleLog.featured)
             }
         }
     }
@@ -27,7 +27,7 @@ final class SampleLogTests: XCTestCase {
             for classes in [[], [CardioActivity.solidCore, .pilates]] {
                 let doc = parseDoc(SampleLog.text(now, classes: classes))
                 let today = DayDate(now)
-                let days = scheduleSuggestions(inferSchedule(doc, defaultSettings, now), doc, defaultSettings, now,
+                let days = scheduleSuggestions(inferSchedule(doc, SampleLog.settings, now), doc, SampleLog.settings, now,
                                                split: SplitPreset.pushPullLegs.days, through: today)
                 XCTAssertEqual(days[today], SampleLog.nextDay, "\(now)")
             }
@@ -55,13 +55,13 @@ final class SampleLogTests: XCTestCase {
         let now = mornings[0]
         for (units, first, last, next) in [("lb", 145.0, 185.0, 185.0), ("kg", 65.0, 85.0, 85.0)] {
             let doc = parseDoc(SampleLog.text(now, units: units))
-            let points = progressPoints(doc, defaultSettings, exerciseKey(SampleLog.featured, defaultSettings.aliases), now)
+            let points = progressPoints(doc, SampleLog.settings, exerciseKey(SampleLog.featured, SampleLog.settings.aliases), now)
             XCTAssertGreaterThan(points.count, 25)
             let sets = doc.entries.flatMap(countingLines).filter { $0.name == SampleLog.featured }.compactMap { $0.sets?.first }
                 .compactMap(SetInput.init)
             XCTAssertEqual(sets.first?.weight, .number(first))
             XCTAssertEqual(sets.last?.weight, .number(last))
-            let plan = try XCTUnwrap(predictedSets(doc, defaultSettings, SampleLog.featured, now, units: units))
+            let plan = try XCTUnwrap(predictedSets(doc, SampleLog.settings, SampleLog.featured, now, units: units))
             XCTAssertEqual(plan.count, 4)
             XCTAssertEqual(plan.first?.weight, .number(next))
             XCTAssertEqual(plan.first?.reps, 4)

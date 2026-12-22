@@ -8,6 +8,9 @@ public enum SampleLog {
     public static let days = 182
     /// The exercise the walkthrough logs, opens the chart of and pins: the first one of the next workout.
     public static let featured = "Bench"
+
+    /// The app's defaults, with Bench worked at the low reps the history below climbs in.
+    public static let settings = settingRepRange(defaultSettings, featured, 1...4)
     /// The workout that is next on the day it is made for.
     public static let nextDay = "Push"
 

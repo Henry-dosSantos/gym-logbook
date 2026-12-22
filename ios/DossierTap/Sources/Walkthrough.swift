@@ -306,7 +306,7 @@ struct CoachStep: Identifiable, Equatable {
         guard let own else { return }
         let kinds = CardioActivity.allCases.filter { classes.contains($0) }
         let text = SampleLog.text(Date(), units: own.prefs.units, classes: kinds)
-        let sample = AppModel(sample: text, prefs: Self.prefs(like: own.prefs), settings: defaultSettings)
+        let sample = AppModel(sample: text, prefs: Self.prefs(like: own.prefs), settings: SampleLog.settings)
         sample.selectDay(normalizeDay(SampleLog.nextDay).key)
         sample.restOverride = false
         steps = Self.steps(sample, classes: kinds)
