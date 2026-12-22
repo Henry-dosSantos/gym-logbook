@@ -495,6 +495,7 @@ struct ImportFlow: View {
         // Solid behind the buttons, so a long review list never shows through or under them.
         .frame(maxWidth: .infinity)
         .background(Theme.background.ignoresSafeArea(edges: .bottom))
+        .fadesListAbove()
     }
 
     /// Where Back goes from the preview: the AI step, or the first step (out of the flow when it skipped that).
