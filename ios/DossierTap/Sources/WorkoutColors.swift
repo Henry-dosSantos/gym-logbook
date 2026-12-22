@@ -172,6 +172,7 @@ struct WorkoutColorPicker: View {
                     Text(name).foregroundStyle(Theme.text)
                     Spacer(minLength: 8)
                     Text(isOpen ? "Done" : "Change").font(.subheadline).foregroundStyle(Theme.text)
+                        .contentTransition(.opacity)
                 }
                 .frame(minHeight: Theme.tap)
                 .contentShape(Rectangle())

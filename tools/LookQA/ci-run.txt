@@ -1,0 +1,2 @@
+# run 2: after the fixes
+LOOK_RUNS="se:se-long:light:large:testWorkout,testSetup:long-film se:se-ax3:dark:accessibility-extra-large:testPages,testWorkout,testSetup:short max:max-ax5:light:accessibility-extra-extra-extra-large:testPages,testWorkout:short-long se:se-light:light:large:testPages:short max:max-dark:dark:large:testWorkout:long"

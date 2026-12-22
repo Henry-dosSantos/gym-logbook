@@ -469,6 +469,7 @@ struct OneRMCalculator: View {
         .padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .trailing)
         .background(Theme.tile, in: Theme.squircleSmall)
+        .modifier(TypingRing(on: field == focus))
         .contentShape(Theme.squircleSmall)
         .onTapGesture { field = focus }
     }

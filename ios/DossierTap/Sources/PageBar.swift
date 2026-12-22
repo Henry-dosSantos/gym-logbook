@@ -67,6 +67,8 @@ struct PageBar<Buttons: View, Search: View>: View {
                     }
                 }
             }
+            // The title and up to four buttons share one row: at the largest text sizes the title was cut to "Prog...".
+            .dynamicTypeSize(...DynamicTypeSize.xLarge)
             // Kept in the layout while compact (faded and folded toward the glass), so the bar's height never changes
             // and the content under it never jumps. Touches there go through to the list.
             search()
@@ -96,6 +98,10 @@ private let pageBarThreshold: CGFloat = 12
 /// Floats `bar` over the top of a ScrollView: the content starts under it and scrolls beneath it, blurred in a
 /// gradient by `TopGlass` (no system scroll-edge fade). `bar` is told whether the page is scrolled down.
 private struct PageBarScroll<Bar: View>: ViewModifier {
+    /// How far the page's edges are from the list's, where the list itself is narrower than the page.
+    let margin: CGFloat
+    /// See `TopGlass.blurs`.
+    let half: Bool
     let bar: (Bool) -> Bar
     @State private var compact = false
     @State private var scrolled: CGFloat = 0
@@ -122,7 +128,9 @@ private struct PageBarScroll<Bar: View>: ViewModifier {
             .overlay(alignment: .top) {
                 // Under the bar: fades in over the first stretch of scrolling, as content reaches the status bar.
                 // Covers the row of buttons (the title is gone by then); the search left in the layout is not covered.
-                TopGlass(amount: Double(min(1, scrolled / 24)), cover: 44)
+                // Out to the page's edges: as wide as a narrower list only, it stood there as a block.
+                TopGlass(amount: Double(min(1, scrolled / 24)), cover: 44, blurs: !half)
+                    .padding(.horizontal, -margin)
             }
             .overlay(alignment: .top) {
                 bar(compact)
@@ -143,13 +151,39 @@ extension EnvironmentValues {
 
 extension View {
     /// On a tab page's ScrollView: floats the page's `PageBar` over the content (see `PageBar`).
-    func pageBar<Bar: View>(@ViewBuilder _ bar: @escaping (_ compact: Bool) -> Bar) -> some View {
-        modifier(PageBarScroll(bar: bar))
+    /// `margin`: the padding around the ScrollView, if it has any. `half`: one half of an open page.
+    func pageBar<Bar: View>(margin: CGFloat = 0, half: Bool = false,
+                            @ViewBuilder _ bar: @escaping (_ compact: Bool) -> Bar) -> some View {
+        modifier(PageBarScroll(margin: margin, half: half, bar: bar))
     }
 
-    /// A pushed page or sheet: the title in a glass border of its own, and no dark fade behind the top bar.
-    func pageTitle(_ title: String) -> some View {
-        navigationTitle(title)
+    /// A pushed page or sheet: the title in a glass border of its own, and no dark fade behind the top bar. What
+    /// scrolls up under the bar blurs and fades like on the tab pages (`TopGlass`). `blurs`: false when only part of
+    /// the page scrolls, so the still part is left alone. `half`: one half of an open page.
+    func pageTitle(_ title: String, blurs: Bool = true, half: Bool = false) -> some View {
+        modifier(PageTitle(title: title, blurs: blurs, half: half))
+    }
+}
+
+private struct PageTitle: ViewModifier {
+    let title: String
+    let blurs: Bool
+    let half: Bool
+    /// How much of the blur shows, in steps, so a scroll redraws it a few times and no more.
+    @State private var amount = 0.0
+    @Environment(\.cardTall) private var cardTall
+
+    func body(content: Content) -> some View {
+        content
+            .onScrollGeometryChange(for: Double.self) {
+                (min(1, max(0, Double($0.contentOffset.y + $0.contentInsets.top) / 24)) * 12).rounded() / 12
+            } action: { _, now in
+                amount = now
+            }
+            .overlay(alignment: .top) {
+                TopGlass(amount: blurs ? amount : 0, cover: 0, buttonsAbove: 54, blurs: !half && !cardTall, inCard: cardTall)
+            }
+            .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .scrollEdgeEffectHidden(true, for: .top)
             .toolbar {

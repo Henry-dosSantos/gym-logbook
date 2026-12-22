@@ -1,0 +1,24 @@
+# TEMPORARY, never merged: rest notifications and cold launch (tools/RestQA). Runs only when tools/RestQA/ci-run.txt
+# changes.
+name: Rest and launch check (temporary)
+
+on:
+  push:
+    branches: [claude/project-thread-5fddfm]
+    paths: [tools/RestQA/ci-run.txt]
+
+concurrency:
+  group: restqa-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  rest:
+    runs-on: xcode-27
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen
+      - run: bash tools/RestQA/run-ci.sh

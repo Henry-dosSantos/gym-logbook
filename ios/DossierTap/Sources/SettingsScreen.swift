@@ -71,8 +71,10 @@ struct SettingsScreen: View {
                 .onSubmit { searchFocused = false }
             if !search.isEmpty {
                 Button("Clear", systemImage: "xmark.circle.fill") { search = "" }.labelStyle(.iconOnly)
+                    .transition(Theme.transition(.scale.combined(with: .opacity)))
             }
         }
+        .animation(Theme.quick, value: search.isEmpty)
         .padding(.horizontal, 16).frame(minHeight: 48).background(Theme.tile, in: Capsule())
     }
 
@@ -371,6 +373,7 @@ extension SettingsScreen {
             }
             .animation(Theme.quick, value: seconds)
             .opacity(model.prefs.restTimer ? 1 : 0.45)
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         }
         let unitsTile = QuickTile(title: "Units") {
             ChoiceBar(options: [("lb", "lb"), ("kg", "kg")],
@@ -1031,6 +1034,8 @@ extension SettingsScreen {
                                 .contentTransition(.symbolEffect(.replace))
                                 .accessibilityHidden(true)
                         }
+                        // A one-line field: at the largest text sizes the phrase was cut with dots.
+                        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
                         .padding(.horizontal, 14)
                         .frame(minHeight: Theme.tap)
                         .background(Theme.text.opacity(0.06), in: RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous))
@@ -1206,6 +1211,7 @@ extension SettingsScreen {
             }
         }
         .animation(Theme.snappy, value: health.status)
+        .animation(Theme.snappy, value: healthOn)
         .animation(Theme.snappy, value: health.lastError)
         .onAppear { health.refreshStatus() }
     }
@@ -1439,6 +1445,9 @@ struct WarmupDuration: View {
             .keyboardType(.numbersAndPunctuation)
             .multilineTextAlignment(.center)
             .font(.headline.monospacedDigit()).fontDesign(.rounded)
+            .modifier(RollingDigits(text: editing ?? (seconds == 0 ? "Off" : RestFormat.clock(seconds)),
+                                    font: .headline.monospacedDigit(), alignment: .center))
+            .fontDesign(.rounded)
             .frame(width: 66, height: 44)
             .focused($focused)
             .onSubmit { focused = false }

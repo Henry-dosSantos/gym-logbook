@@ -299,7 +299,7 @@ struct ExercisePicker: View {
                     .textCase(.uppercase)
                 Text(name)
                     .font(.title3.weight(.semibold))
-                    .lineLimit(2)
+                    .lineLimit(4).minimumScaleFactor(0.8)
             }
             Spacer(minLength: 8)
             Button {
@@ -411,7 +411,7 @@ struct ExercisePicker: View {
                 }
                 Text("\(prefix)\(Text(name).fontWeight(.semibold))")
                     .font(.body)
-                    .lineLimit(2)
+                    .lineLimit(4).minimumScaleFactor(0.8)
                     .multilineTextAlignment(.leading)
                 Spacer(minLength: 8)
                 if onPick == nil, let current = model.current, model.key(current) == model.key(name) {

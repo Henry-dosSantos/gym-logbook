@@ -141,7 +141,7 @@ struct RestTimerSheet: View {
                 if let next = model.restNextText {
                     Text(next)
                         .font(.headline)
-                        .lineLimit(2)
+                        .lineLimit(3).minimumScaleFactor(0.7)
                         .multilineTextAlignment(.center)
                 }
 

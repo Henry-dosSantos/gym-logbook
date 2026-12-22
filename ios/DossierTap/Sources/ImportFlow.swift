@@ -175,6 +175,7 @@ struct ImportFlow: View {
                 Text(s.workouts == 1 ? "1 workout" : "\(s.workouts) workouts")
                     .font(.largeTitle.bold())
                     .fontDesign(.rounded)
+                    .contentTransition(.numericText())
                 VStack(alignment: .leading, spacing: 8) {
                     if let first = s.first, let last = s.last {
                         Text("\(Self.day(first)) \u{2013} \(Self.day(last))")
@@ -192,7 +193,7 @@ struct ImportFlow: View {
                     if !s.top.isEmpty {
                         Text("Most logged: " + s.top.joined(separator: ", "))
                             .font(.subheadline.weight(.semibold))
-                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 .padding(20)
@@ -410,6 +411,7 @@ struct ImportFlow: View {
                 .font(.subheadline.bold())
                 .monospacedDigit()
                 .foregroundStyle(Theme.onText)
+                .dynamicTypeSize(...DynamicTypeSize.xLarge)
                 .frame(width: 24, height: 24)
                 .background(Theme.text, in: Circle())
             Text(text)
@@ -494,6 +496,7 @@ struct ImportFlow: View {
         // Solid behind the buttons, so a long review list never shows through or under them.
         .frame(maxWidth: .infinity)
         .background(Theme.background.ignoresSafeArea(edges: .bottom))
+        .fadesListAbove()
     }
 
     /// Where Back goes from the preview: the AI step, or the first step (out of the flow when it skipped that).

@@ -10,6 +10,8 @@ struct PeriodSlider: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @GestureState private var tracking = false
+    /// When this drag took the thumb.
+    @State private var grabbed = Date.distantPast
 
     private let thumb: CGFloat = 18
     private let inset: CGFloat = 16
@@ -63,7 +65,13 @@ struct PeriodSlider: View {
                 DragGesture(minimumDistance: 0)
                     .updating($tracking) { _, active, _ in active = true }
                     .onChanged { value in
-                        if abs(value.translation.width) > 1 {
+                        guard abs(value.translation.width) > 1 else { return }
+                        if dragPosition == nil { grabbed = value.time }
+                        // A finger can land anywhere on the slider: the thumb (and the chart) glides to it, closer
+                        // and closer behind, then stays under it. It used to jump there in one frame.
+                        let left = 1 - value.time.timeIntervalSince(grabbed) / 0.3
+                        withAnimation(left > 0 && !reduceMotion
+                                      ? .interactiveSpring(response: 0.01 + 0.16 * left, dampingFraction: 1) : nil) {
                             dragPosition = min(1, max(0, (value.location.x - inset) / width))
                         }
                     }

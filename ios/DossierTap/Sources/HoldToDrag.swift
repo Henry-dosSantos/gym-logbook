@@ -145,6 +145,23 @@ struct HoldToDrag<Space: CoordinateSpaceProtocol>: UIGestureRecognizerRepresenta
     }
 }
 
+/// A reorder ends in two steps. First the row glides to the place it lands in and the others close up around it
+/// (`glide`, by `pull`), then the new order is saved with every row already there, drawn with no animation. Saved
+/// straight away, the row's pull went to nothing in one frame while its place moved over many: it jumped back to where
+/// the drag began and slid down from there.
+enum ReorderDrop {
+    /// It ends on time: a spring is still a point or two away when it says it is done.
+    static var glide: Animation? { Theme.reduceMotion ? nil : Theme.ease(0.3) }
+
+    /// How far a row moves to go from one place to another: past every row in between.
+    static func pull(from: Int, to place: Int, heights: [CGFloat], spacing: CGFloat) -> CGFloat {
+        let passed = place > from ? heights[min(from + 1, heights.count)..<min(place + 1, heights.count)]
+                                  : heights[max(0, min(place, from))..<from]
+        let distance = passed.reduce(0) { $0 + $1 + spacing }
+        return place > from ? distance : -distance
+    }
+}
+
 extension View {
     /// Hold still to open this view's options in the app's own card (in place of a system context menu). The
     /// touch is cancelled for the view underneath, so letting go doesn't also tap it.

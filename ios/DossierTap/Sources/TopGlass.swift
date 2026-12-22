@@ -21,6 +21,16 @@ struct TopGlass: View {
     var cover: CGFloat
     /// Below that, how far the last of the blur runs out.
     var fade: CGFloat = 28
+    /// Placed under a navigation bar instead of under the status bar: how much of the room above it is that bar's
+    /// row of buttons.
+    var buttonsAbove: CGFloat = 0
+    /// False on one half of an open iPhone Duo's page and in a tall card: the page color alone, a little denser. Two
+    /// blurs side by side showed an upright seam where the halves meet, and in a card the blur, which is lighter than a
+    /// black page, stood as a gray band under the grabber; the page color runs into itself.
+    var blurs = true
+    /// On a page in a tall card, which is cut where the card's grabber ends: the fade starts there. Measured from the
+    /// top of the screen it began half way through, as a line across the rows.
+    var inCard = false
 
     /// Where each blur layer ends, as a share of the whole height. The first reaches the bottom; together they make
     /// the blur strongest under the status bar and lightest just under the buttons.
@@ -31,11 +41,19 @@ struct TopGlass: View {
         // at the screen's top edge, under the status bar. (`ignoresSafeArea` does nothing inside a scroll view's
         // overlay on a hosted tab page.)
         GeometryReader { proxy in
-            let above = max(0, proxy.frame(in: .global).minY)
-            let height = above + cover + fade
-            glass(bar: above / height, buttons: (above + cover) / height)
-                .frame(width: proxy.size.width, height: height)
-                .offset(y: -above)
+            let above = inCard ? proxy.safeAreaInsets.top : max(0, proxy.frame(in: .global).minY)
+            // A card on a closed iPhone Duo gives its title's row to the list once that scrolls: nothing above then.
+            let buttons = max(above + cover, inCard ? fade : 0)
+            let height = buttons + fade
+            // A closed iPhone Duo has its clock at the side and nothing above the buttons: the page color then holds
+            // most of the way down them, or the blur shows as a gray block at the edge of the screen.
+            let status = above - buttonsAbove
+            let bar = status > 15 ? status : buttons * 0.6
+            // Under the clock at the side as well: ending where the page does, it drew an upright line there.
+            let sides = proxy.safeAreaInsets
+            glass(bar: bar / height, buttons: buttons / height)
+                .frame(width: proxy.size.width + sides.leading + sides.trailing, height: height)
+                .offset(x: -sides.leading, y: -above)
         }
         .frame(height: 0, alignment: .top)
         .opacity(amount)
@@ -46,16 +64,18 @@ struct TopGlass: View {
     /// `bar` and `buttons` are where the status bar and the row of buttons end, as shares of the height.
     private func glass(bar: CGFloat, buttons: CGFloat) -> some View {
         ZStack(alignment: .top) {
-            ForEach(Self.reaches, id: \.self) { reach in
-                ClearBlur(solidTo: reach * 0.4, reach: reach)
+            if blurs {
+                ForEach(Self.reaches, id: \.self) { reach in
+                    ClearBlur(solidTo: reach * 0.4, reach: reach)
+                }
             }
             // The page color over the blur, so the status bar stays readable: content under the clock is mostly
             // faded out, under the buttons about half, and it is back to full strength just below them.
             LinearGradient(
-                stops: [.init(color: Theme.background.opacity(0.82), location: 0),
-                        .init(color: Theme.background.opacity(0.62), location: bar),
-                        .init(color: Theme.background.opacity(0.35), location: (bar + buttons) / 2),
-                        .init(color: Theme.background.opacity(0.12), location: buttons),
+                stops: [.init(color: Theme.background.opacity(blurs ? 0.82 : 1), location: 0),
+                        .init(color: Theme.background.opacity(blurs ? 0.62 : 0.9), location: bar),
+                        .init(color: Theme.background.opacity(blurs ? 0.35 : 0.65), location: (bar + buttons) / 2),
+                        .init(color: Theme.background.opacity(blurs ? 0.12 : 0.3), location: buttons),
                         .init(color: Theme.background.opacity(0), location: 1)],
                 startPoint: .top, endPoint: .bottom)
         }
@@ -79,7 +99,8 @@ private struct ClearBlur: UIViewRepresentable {
         var stops: (CGFloat, CGFloat) = (0, 1) { didSet { setNeedsLayout() } }
 
         init() {
-            super.init(effect: UIBlurEffect(style: .systemUltraThinMaterial))
+            // Not one of the system materials: they lift dark colors, so a black page showed a gray band at the top.
+            super.init(effect: UIBlurEffect(style: .regular))
             isUserInteractionEnabled = false
             fadeMask.colors = [UIColor.black.cgColor, UIColor.black.cgColor, UIColor.clear.cgColor]
             layer.mask = fadeMask

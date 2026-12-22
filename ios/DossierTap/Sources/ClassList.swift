@@ -46,13 +46,10 @@ struct ClassChips: View {
                 HStack(spacing: 8) {
                     ForEach(groups) { group in
                         Button { open(group) } label: {
-                            HStack(spacing: 5) {
-                                Text(group.title)
-                                Image(systemName: "chevron.right").font(.caption.bold())
-                            }
-                            .font(.subheadline.weight(.semibold))
-                            .padding(.horizontal, 14).frame(minHeight: Theme.tap)
-                            .modifier(ChipStyle(active: false))
+                            Text(group.title)
+                                .font(.subheadline.weight(.semibold))
+                                .padding(.horizontal, 14).frame(minHeight: Theme.tap)
+                                .modifier(ChipStyle(active: false))
                         }
                         .buttonStyle(.fluid)
                         .accessibilityLabel("\(group.title), \(group.items.count) classes")

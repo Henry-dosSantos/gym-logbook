@@ -42,6 +42,13 @@ extension View {
         }
     }
 
+    /// On a solid bar of buttons pinned under a scrolling list (`safeAreaInset`): the list dissolves just above the bar
+    /// instead of being cut by a line through a row. The list ends with 24 pt or more of clear space, so its last row
+    /// is never faded.
+    func fadesListAbove(_ on: Bool = true) -> some View {
+        overlay(alignment: .top) { EdgeFade(edge: .bottom).offset(y: -EdgeFade.height).opacity(on ? 1 : 0) }
+    }
+
     /// A list that scrolls beside something still, or above a button: what runs past its top or bottom edge dissolves
     /// into the page instead of being cut by a line through a row. An edge fades only while there is more behind it,
     /// so nothing is faded at rest. Drawn over the list (not a mask), so the glass buttons in it are left as they are.
@@ -89,12 +96,13 @@ private struct SoftEdges: ViewModifier {
 }
 
 private struct EdgeFade: View {
+    static let height: CGFloat = 26
     let edge: UnitPoint
 
     var body: some View {
         LinearGradient(colors: [Theme.background, Theme.background.opacity(0)], startPoint: edge,
                        endPoint: edge == .top ? .bottom : .top)
-            .frame(height: 26)
+            .frame(height: Self.height)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
     }
