@@ -22,7 +22,9 @@ struct ImportFlow: View {
     private struct CSVInfo: Equatable {
         let source: String
         let skipped: Int
+        let noReps: Int
         let units: String
+        let unitKnown: Bool
 
         var line: String {
             switch source {
@@ -186,6 +188,13 @@ struct ImportFlow: View {
                                  : "\(csv.skipped) rows left out: their dates couldn't be read.")
                                 .font(.subheadline.weight(.semibold))
                         }
+                        if csv.noReps > 0 {
+                            Text(csv.noReps == 1
+                                 ? "1 row left out: it has no reps (a plank or a run, for example)."
+                                 : "\(csv.noReps) rows left out: they have no reps (planks and runs, for example).")
+                                .font(.subheadline.weight(.semibold))
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
                 }
                 Text(s.workouts == 1 ? "1 workout" : "\(s.workouts) workouts")
@@ -217,7 +226,7 @@ struct ImportFlow: View {
                 .background(Theme.tile, in: Theme.squircle)
 
                 if fixes.isEmpty {
-                    Label("Everything was read.", systemImage: "checkmark")
+                    Label((csv?.skipped ?? 0) + (csv?.noReps ?? 0) > 0 ? "Everything else was read." : "Everything was read.", systemImage: "checkmark")
                         .font(.subheadline.weight(.semibold))
                 } else {
                     reviewList(fixes)
@@ -541,7 +550,8 @@ struct ImportFlow: View {
             withAnimation(Theme.spring) {
                 stage = csv.workouts == 0
                     ? .empty
-                    : .preview(csv.log, summary, CSVInfo(source: csv.source, skipped: csv.skippedRows, units: csv.units),
+                    : .preview(csv.log, summary, CSVInfo(source: csv.source, skipped: csv.skippedRows, noReps: csv.noRepsRows,
+                                                            units: csv.units, unitKnown: csv.unitKnown),
                                importReview(csv.log))
             }
             return
@@ -562,7 +572,8 @@ struct ImportFlow: View {
             let empty = model.text.isEmpty
             try model.importLog(text, merge: mergeOnImport, original: edits.isEmpty ? nil : original)
             if empty, case let .preview(_, _, csv, _) = stage {
-                if let csv { model.useImportedUnit(csv.units) } else { unitUnknown = true }
+                if let csv { model.useImportedUnit(csv.units) }
+                unitUnknown = csv?.unitKnown != true
             }
         } catch {
             importFailed = true

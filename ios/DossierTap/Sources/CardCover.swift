@@ -49,6 +49,10 @@ struct CardStage<Card: View>: View {
     @GestureState private var dragging = false
     /// The drag that just ended closes the card.
     @State private var letGo = false
+    /// How fast the finger was going then, points a second.
+    @State private var speed: CGFloat = 0
+    /// The whole screen's height, a keypad included.
+    @State private var screenHeight: CGFloat = 700
     /// How far above the bottom of the screen the card stands: on the keypad, on the crease of a half-open Duo, or on
     /// the home indicator's strip.
     @State private var stands: CGFloat = 0
@@ -197,20 +201,29 @@ struct CardStage<Card: View>: View {
         .onGeometryChange(for: CGFloat.self) { geo in
             geo.safeAreaInsets.bottom + cardInsets(geo).bottom
         } action: { stands = $0 }
+        .onGeometryChange(for: CGFloat.self) { geo in
+            geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom
+        } action: { screenHeight = $0 }
         .onChange(of: closing, initial: true) { _, now in
             if now {
                 guard held == nil else { return }
                 held = stands
-                // On the next turn: put away from inside this update, the keypad moved without its animation. What the
-                // button changed on the page behind is drawn first: a saved set in a long log held up the slide's own
-                // first frame, and the keypad left alone while the card stood still, then vanished.
+                // On the next turn: put away from inside this update, the keypad moved without its animation.
                 DispatchQueue.main.async {
-                    CATransaction.flush()
-                    leave()
+                    // Reopened in between.
+                    guard held != nil, !leaving else { return }
+                    // Put the keypad away as the slide starts, so it slides down with the card. Left up, it stayed
+                    // until the cover came down and then vanished in one frame.
+                    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                    // That, and what the button changed on the page behind (a saved set in a long log), can hold up
+                    // the next frame. A slide started before it ran on unseen meanwhile: the card was gone when the
+                    // frame came.
+                    CalmFrame.run { leave() }
                 }
             } else if held != nil {
                 // Reopened while sliding away: back where it belongs.
                 letGo = false
+                speed = 0
                 withAnimation(reduceMotion ? .easeOut(duration: 0.15) : CardMotion.open) {
                     leaving = false
                     held = nil
@@ -231,7 +244,9 @@ struct CardStage<Card: View>: View {
             // screen until then.
             DispatchQueue.main.async {
                 guard rides, !reduceMotion else {
-                    open(reduceMotion ? .easeOut(duration: 0.15) : CardMotion.open)
+                    // What the card builds as it appears is drawn first, off screen. A whole page (the finish summary)
+                    // stopped the slide half way while it was laid out.
+                    CalmFrame.run { open(reduceMotion ? .easeOut(duration: 0.15) : CardMotion.open) }
                     return
                 }
                 // The keypad says when it starts (below). None comes with a hardware keyboard: the card opens alone.
@@ -250,10 +265,9 @@ struct CardStage<Card: View>: View {
         // Reopened in between.
         guard held != nil, !leaving else { return }
         onLeaving()
-        // Put the keypad away as the slide starts, so it slides down with the card. Left up, it stayed until the cover
-        // came down and then vanished in one frame.
-        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-        withAnimation(reduceMotion ? .easeOut(duration: 0.15) : CardMotion.close) {
+        withAnimation(reduceMotion ? .easeOut(duration: 0.15)
+                                   : letGo ? CardMotion.letGo(at: speed, over: screenHeight + 60 - pull)
+                                   : CardMotion.close) {
             leaving = true
         } completion: {
             if leaving { onClosed() }
@@ -280,10 +294,10 @@ struct CardStage<Card: View>: View {
             .updating($dragging) { _, on, _ in on = true }
             .onChanged { value in
                 guard !letGo else { return }
-                // The slide away, or back, goes on at the finger's speed.
-                var tracked = Transaction()
-                tracked.tracksVelocity = true
-                withTransaction(tracked) { pull = grip.follow(value) }
+                // In a transaction of its own. In the gesture's, the system tracks the card's speed from one touch to
+                // the next and hands it to the animation after it: two touches in one frame made it ten times the
+                // finger's, and a flicked card was off the screen in one frame.
+                withTransaction(Transaction()) { pull = grip.follow(value) }
             }
             .onEnded { value in
                 guard !letGo else { return }
@@ -292,6 +306,7 @@ struct CardStage<Card: View>: View {
                 // Unsaved edits: the card springs back and asks (its Discard changes? card) instead of closing.
                 guard !closing, grip.holds, travel >= 84 || flick, closeGuard.allows() else { return springBack() }
                 letGo = true
+                speed = value.velocity.height
                 onDismiss()
             }
     }
@@ -299,6 +314,29 @@ struct CardStage<Card: View>: View {
     private func springBack() {
         guard pull > 0 else { return }
         withAnimation(.smooth(duration: 0.24)) { pull = 0 }
+    }
+}
+
+/// Runs something on the first frame that comes on time, so an animation doesn't start under work that holds up the
+/// frames after it. One or two frames on a phone with nothing to do; after a few late ones it goes ahead anyway.
+private final class CalmFrame: NSObject {
+    private let then: () -> Void
+    private var last = CACurrentMediaTime()
+    private var late = 0
+
+    static func run(_ then: @escaping () -> Void) {
+        // The display link keeps its target until it is stopped.
+        CADisplayLink(target: CalmFrame(then), selector: #selector(frame)).add(to: .main, forMode: .common)
+    }
+
+    private init(_ then: @escaping () -> Void) { self.then = then }
+
+    @objc private func frame(_ link: CADisplayLink) {
+        let now = CACurrentMediaTime()
+        defer { last = now }
+        if now - last > 0.028, late < 5 { late += 1; return }
+        link.invalidate()
+        then()
     }
 }
 
@@ -449,6 +487,15 @@ enum CardMotion {
     /// The keypad's own curve.
     static let keypad = Animation.smooth(duration: 0.34)
     static let close = Animation.smooth(duration: 0.26)
+
+    /// `close` for a card let go at `speed` with `distance` still to go: it goes on at the finger's speed and gathers
+    /// pace. A curve, because a spring takes over whatever speed the system has tracked.
+    static func letGo(at speed: CGFloat, over distance: CGFloat) -> Animation {
+        let duration = 0.26
+        // The curve's slope at its start, where 1 is the whole distance in the whole time.
+        let slope = min(1, max(0, speed) * duration / max(distance, 200))
+        return .timingCurve(0.3, 0.3 * slope, 0.4, 1, duration: duration)
+    }
 }
 
 /// Presents a card and owns its closing. The cover itself appears and disappears without the system's

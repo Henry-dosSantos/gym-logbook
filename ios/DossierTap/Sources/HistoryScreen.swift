@@ -37,7 +37,7 @@ struct HistoryScreen: View {
     @Environment(\.horizontalSizeClass) private var hSize
     @Environment(\.verticalSizeClass) private var vSize
 
-    private let calendar = Calendar.current
+    private let calendar = Calendar.log
     /// The ring keeps its speed when the finger changes direction (a spring retargets, a curve restarts).
     static let ring = Animation.interactiveSpring(response: 0.3, dampingFraction: 0.84)
     static let scrub = Animation.smooth(duration: 0.24)

@@ -541,6 +541,10 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         // page on screen stays. When that page is the one going (Finish, Discard), Today slides in over a picture of it.
         let animated = keeps && viewIfLoaded?.window != nil && !UIAccessibility.isReduceMotionEnabled
         var leaving: (picture: UIView, frame: CGRect)?
+        var staging: UIView?
+        if active, keeps, route.tab == .workout, let workoutPage, viewIfLoaded?.window != nil {
+            staging = stage(workoutPage)
+        }
         if !keeps, let old = selected?.viewIfLoaded, old.window != nil {
             landTapSlide()
             if let picture = old.snapshotView(afterScreenUpdates: false) {
@@ -576,6 +580,7 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
                 guard let self else { return }
                 self.barChanging = false
                 self.show(self.route.tab)
+                staging?.removeFromSuperview()
             }
         }
         if active, viewIfLoaded?.window != nil {
@@ -587,6 +592,23 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
                 self.preparePages([.history, .progress])
             }
         }
+    }
+
+    /// Builds and lays out the new Workout page behind the page on screen, before the bar changes. Built as its slide
+    /// began, it held that up: the bar opened a gap for the fifth item, then everything stood still, then the page came.
+    /// It stays there until the slide takes it.
+    private func stage(_ page: UIViewController) -> UIView {
+        let staging = UIView(frame: view.bounds)
+        staging.isUserInteractionEnabled = false
+        staging.accessibilityElementsHidden = true
+        view.insertSubview(staging, at: 0)
+        // The class `updateTabTraits` gives every page once it is in the list.
+        if traitOverrides.contains(UITraitHorizontalSizeClass.self) { page.traitOverrides.horizontalSizeClass = .regular }
+        page.loadViewIfNeeded()
+        page.view.frame = staging.bounds
+        staging.addSubview(page.view)
+        page.view.layoutIfNeeded()
+        return staging
     }
 
     override func viewDidLoad() {
