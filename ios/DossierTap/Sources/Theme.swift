@@ -280,10 +280,13 @@ struct StillButtonStyle: ButtonStyle {
 struct FluidButtonStyle: ButtonStyle {
     /// False where the button's action already gives its own haptic (or none is wanted): the press still gives.
     var haptic = true
+    /// True for a bare word in a bar: see `wordReach`.
+    var word = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
+            .wordReach(word)
             .scaleEffect(configuration.isPressed && !reduceMotion ? 0.965 : 1)
             .animation(configuration.isPressed ? .spring(duration: 0.18, bounce: 0)
                                                : .spring(response: 0.38, dampingFraction: 0.5),
@@ -297,6 +300,21 @@ extension ButtonStyle where Self == FluidButtonStyle {
     /// The fluid press without a haptic: used in place of `.plain`, so every text, row and icon button visibly
     /// gives under the finger.
     static var press: FluidButtonStyle { FluidButtonStyle(haptic: false) }
+}
+
+extension View {
+    /// A button that is only a word in a bar ("Pull") answers a full 44-point touch around it, not just its letters.
+    /// It takes no more room across: the reach goes over the gaps beside it.
+    @ViewBuilder func wordReach(_ on: Bool = true) -> some View {
+        if on {
+            frame(minHeight: Theme.tap)
+                .padding(.horizontal, 12)
+                .contentShape(Rectangle())
+                .padding(.horizontal, -12)
+        } else {
+            self
+        }
+    }
 }
 
 extension Place {
