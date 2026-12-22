@@ -119,6 +119,8 @@ tour() {
   # still says yesterday, but a set dated today is always today's.
   if [ -z "${TOUR_ONLY:-}" ]; then
     xcrun simctl terminate "$udid" "$bundle" 2>/dev/null || true
+    # Asked again: Xcode can install the app anew for the first test, which moves its data folder.
+    data=$(xcrun simctl get_app_container "$udid" "$bundle" data)
     rm -f "$data/Library/Application Support/Dossier/"*.json
     python3 "$root/tools/LaunchTour/make-log.py" "$data/Documents/Dossier log.txt"
     printf '%s\nPull\nWeighted Chin Ups-345-6/\n' "$(date +%-m/%-d/%y)" >> "$data/Documents/Dossier log.txt"
