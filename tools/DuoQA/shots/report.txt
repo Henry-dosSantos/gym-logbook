@@ -272,3 +272,13 @@ Power and load (EST)
         cannot be scrolled further. The old build's picture did not reach the end, so old or new is not known.
      In Light, History was too short to scroll (workout running), so its fade was not seen there; Settings was seen
         in the middle only, Progress and Workout at the end, the chart in the middle.
+
+   G2. closed, Dark, next to 00cc0b0 (g2-old-new.jpg), measured in the pictures. ONE DIFFERENCE:
+     The tabs moved down 34 pt on every page: 4 tabs ran from y 408 to 620 pt, now 442 to 654; 5 tabs from 374, now 408.
+       They end 24 pt above the screen's edge now, and are fully visible and tappable. Side effect of pages running to
+       the bottom. If they must stay where they were, this fails; it looks fine to me.
+     Start, Back to workout, Continue workout and the row under it, Log set (before and after a set): same to the pixel.
+     Start and Back to workout are not darkened at the lower edge: same brightness down to the last row as before.
+     Plan editor: the same (0.02% of pixels differ, the clock area and the title's glass). In both builds its list is
+       cut in a hard line at the top of Save plan, through row 4. Today fades its rows above Start, this one does not.
+   Power 02:00:  80%; AC attached; not charging present: true, load { 14.79 91.66 139.56 }
