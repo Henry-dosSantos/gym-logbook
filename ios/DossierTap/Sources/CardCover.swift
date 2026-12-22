@@ -25,11 +25,11 @@ struct CardStage<Card: View>: View {
     var onClosed: () -> Void = {}
     @ViewBuilder var card: () -> Card
     @State private var visible = false
-    /// The card opens the keypad as it appears (`ridesKeyboard()`): it rises on the keypad instead of sliding.
+    /// The card opens the keypad as it appears (`ridesKeyboard()`): the two rise together.
     @State private var rides = false
+    @State private var cardHeight: CGFloat = 0
     /// The card lays itself out around the crease (`spansFold()`), so it gets both halves.
     @State private var spans = false
-    @State private var fadedIn = false
     /// The slide away, run here inside the cover. Animated from the owner's side (`closing` changing in its
     /// transaction), nothing moved: the change didn't carry an animation into the cover, and the owner's completion
     /// fired at once with nothing animating, so the cover came down in one frame and the card just vanished.
@@ -46,6 +46,13 @@ struct CardStage<Card: View>: View {
     @Environment(\.verticalSizeClass) private var vSize
 
     private var shown: Bool { visible && !leaving }
+
+    /// How far below its place the card waits off screen. One that rises with the keypad waits just under the edge:
+    /// from any further down it ran late and came out over the keypad only once the keypad had landed.
+    private func hiddenOffset(_ geo: GeometryProxy, _ insets: EdgeInsets) -> CGFloat {
+        guard rides, !leaving, cardHeight > 0 else { return geo.size.height + 60 }
+        return cardHeight + insets.bottom + 60
+    }
     /// iPad or a foldable's open screen (regular both ways): a tall card floats in the middle with all four corners
     /// rounded, like Apple's sheets there, instead of running the full height of a big screen. Short cards stay on
     /// the bottom edge, where they sit on the keypad. Same views either way, so opening or closing a foldable with a
@@ -151,8 +158,8 @@ struct CardStage<Card: View>: View {
                 }
                 .simultaneousGesture(dismissDrag, isEnabled: !tall && swipeAnywhere && dragToClose)
                 .opacity(shown || !reduceMotion ? 1 : 0)
-                .opacity(rides && !fadedIn ? 0 : 1)
-                .offset(y: shown ? pull + released : (reduceMotion ? 0 : geo.size.height + 60))
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { cardHeight = $0 }
+                .offset(y: shown ? pull + released : (reduceMotion ? 0 : hiddenOffset(geo, insets)))
                 .frame(maxWidth: .infinity, alignment: .bottom)
                 .padding(insets)
             }
@@ -181,21 +188,25 @@ struct CardStage<Card: View>: View {
             // One turn of the run loop first, so the card's `ridesKeyboard()` has been read. The card is still off
             // screen until then.
             DispatchQueue.main.async {
-                if rides && !reduceMotion {
-                    // The keypad is a window above the app: a card sliding up on its own runs behind it and comes
-                    // out over the keypad's top edge only after the keypad has landed, which reads as the card
-                    // jumping into place. Instead the card starts on the keypad's top edge and the keypad carries it
-                    // up (the keyboard safe area follows the keypad's own curve), fading in on the way.
-                    var still = Transaction()
-                    still.disablesAnimations = true
-                    withTransaction(still) { visible = true }
-                    withAnimation(.easeOut(duration: 0.16)) { fadedIn = true }
-                } else {
-                    fadedIn = true
-                    withAnimation(reduceMotion ? .easeOut(duration: 0.15) : CardMotion.open) { visible = true }
+                guard rides, !reduceMotion else {
+                    open(reduceMotion ? .easeOut(duration: 0.15) : CardMotion.open)
+                    return
                 }
+                // The keypad says when it starts (below). None comes with a hardware keyboard: the card opens alone.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { open(CardMotion.open) }
             }
         }
+        // Started before the keypad was ready, the screen dimmed, stood still while the keypad loaded, and the card
+        // came after it. Started with it, the keypad, the card on it and the dimming move as one.
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { note in
+            let end = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect ?? .zero
+            if !reduceMotion, end.height > 0 { open(CardMotion.keypad) }
+        }
+    }
+
+    private func open(_ animation: Animation) {
+        guard !visible else { return }
+        withAnimation(animation) { visible = true }
     }
 
     private var grabber: some View {
@@ -360,12 +371,14 @@ extension View {
     /// This card uses both halves of a half-open Duo, with its own gap on the crease, instead of one half.
     func spansFold(_ on: Bool = true) -> some View { preference(key: CardSpansFold.self, value: on) }
 
-    /// This card focuses a text field as it opens, so it rises with the keypad instead of sliding up behind it.
+    /// This card focuses a text field as it opens, so it waits for the keypad and rises with it.
     func ridesKeyboard() -> some View { preference(key: CardRidesKeyboard.self, value: true) }
 }
 
 enum CardMotion {
     static let open = Animation.spring(duration: 0.38, bounce: 0.08)
+    /// The keypad's own curve.
+    static let keypad = Animation.smooth(duration: 0.34)
     static let close = Animation.smooth(duration: 0.26)
 }
 

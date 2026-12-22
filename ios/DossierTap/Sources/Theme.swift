@@ -334,10 +334,7 @@ extension Place {
 /// while the new look is applied underneath, then fades out. Touches pass through it.
 enum AppearanceFade {
     @MainActor static func run(duration: TimeInterval = 0.35, _ change: () -> Void) {
-        let window = UIApplication.shared.connectedScenes
-            .compactMap { ($0 as? UIWindowScene)?.keyWindow }
-            .first
-        guard let window, let picture = window.snapshotView(afterScreenUpdates: false) else {
+        guard let window = ScreenPicture.window, let picture = ScreenPicture.take() else {
             change()
             return
         }
@@ -349,5 +346,21 @@ enum AppearanceFade {
         } completion: { _ in
             picture.removeFromSuperview()
         }
+    }
+}
+
+/// The screen as it was at one moment, to keep in view while something changes underneath.
+struct ScreenPicture: UIViewRepresentable {
+    let picture: UIView
+
+    @MainActor static var window: UIWindow? {
+        UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
+    }
+    @MainActor static func take() -> UIView? { window?.snapshotView(afterScreenUpdates: false) }
+
+    func makeUIView(context: Context) -> UIView { picture }
+    func updateUIView(_ view: UIView, context: Context) {}
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UIView, context: Context) -> CGSize? {
+        proposal.replacingUnspecifiedDimensions(by: uiView.bounds.size)
     }
 }

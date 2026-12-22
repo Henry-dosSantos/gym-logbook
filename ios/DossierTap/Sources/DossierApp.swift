@@ -67,6 +67,8 @@ struct RootView: View {
     @Environment(\.colorScheme) private var colorScheme
     @State private var showSummary = false
     @State private var celebrateSummary = true
+    /// The workout as it looked when Finish was tapped.
+    @State private var finishedScreen: UIView?
     @State private var shakeDraft: ShakeDraft?
 
     var body: some View {
@@ -84,11 +86,18 @@ struct RootView: View {
                     // measured frame by frame). Include the side safe areas too. UIKit can then place the tabs
                     // beside the camera when the window has vertical controls and inset the pages itself.
                     .ignoresSafeArea(.container, edges: [.top, .horizontal])
+                    // The pages make their own room for the keypad. Making it here too shortened the whole tab
+                    // controller in one frame: the tab bar jumped to mid-screen behind every card with a number pad.
+                    .ignoresSafeArea(.keyboard)
             }
 
-            // Finish switches tabs immediately. Cover Today while the summary comes up.
-            if showSummary && celebrateSummary {
-                Theme.background.ignoresSafeArea()
+            // Finish switches tabs at once: the workout stays in view until the summary has slid over it.
+            if let finishedScreen {
+                ScreenPicture(picture: finishedScreen)
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                    .transition(.opacity)
             }
 
             if showIntro {
@@ -122,6 +131,8 @@ struct RootView: View {
             SummarySheet(celebrate: celebrateSummary)
                 .environmentObject(model)
         }
+        // Closed straight away: Today shows behind it, never the workout again.
+        .onChange(of: showSummary) { _, up in if !up { finishedScreen = nil } }
         .overlay(alignment: .top) {
             if let error = model.saveError ?? model.storageNote {
                 Text(error)
@@ -202,10 +213,12 @@ struct RootView: View {
     private func finishWorkout() {
         // Settings > Finished workout > Summary after Finish. Off: Finish lands straight on Today.
         guard model.prefs.showSummary else { return }
-        // The workout fades out under the summary; without this its screen went in one frame.
-        AppearanceFade.run(duration: 0.25) {
-            celebrateSummary = true
-            showSummary = true
+        finishedScreen = ScreenPicture.take()
+        celebrateSummary = true
+        showSummary = true
+        // The summary covers it by then, and closing the summary shows Today.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) {
+            withAnimation(Theme.fade) { finishedScreen = nil }
         }
     }
 
