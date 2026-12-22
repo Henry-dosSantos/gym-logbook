@@ -81,10 +81,14 @@ public enum PresetProgram {
 
 /// The preset's exercises for `dayKey` while that day type has never been logged with an exercise. Once it has,
 /// the log is the plan (the same exercises, with real weights), so this returns nil. `split` defaults to the
-/// brand new lifter preset.
-public func starterExercises(_ doc: Doc, dayKey: String?, split: SplitPreset = .beginner) -> [String]? {
+/// brand new lifter preset. `ignoring` is the entry of the workout under way: its own first set must not end the
+/// plan it is following.
+public func starterExercises(_ doc: Doc, dayKey: String?, split: SplitPreset = .beginner,
+                             ignoring entry: Int? = nil) -> [String]? {
     guard let dayKey, let names = PresetProgram.exercises(split, for: dayKey) else { return nil }
-    let done = doc.entries.contains { $0.dayKey == dayKey && !countingLines($0).isEmpty }
+    let done = doc.entries.enumerated().contains {
+        $0.offset != entry && $0.element.dayKey == dayKey && !countingLines($0.element).isEmpty
+    }
     return done ? nil : names
 }
 
