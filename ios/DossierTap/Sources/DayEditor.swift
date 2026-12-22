@@ -115,6 +115,10 @@ struct DayEditor: View {
     @State private var dropIndex = 0
     @State private var dragStart: CGFloat = 0
     @State private var dragTranslation: CGFloat = 0
+    /// Saves the new order, once the row let go has glided to its place (`ReorderDrop`).
+    @State private var drop: (() -> Void)?
+    /// Counts saved drops: each one is drawn with no animation.
+    @State private var landed = 0
     @State private var rowFrames: [UUID: CGRect] = [:]
     @State private var scrollProxy: ScrollViewProxy?
     /// The plan row whose Remove is showing (one at a time).
@@ -438,16 +442,18 @@ struct DayEditor: View {
                                     trashAsk = exercise
                                 }
                                 .offset(y: dragOffset(exercise.id, ids))
-                                .zIndex(lifted == exercise.id ? 1 : 0)
-                                .scaleEffect(lifted == exercise.id ? 1.02 : 1)
-                                .shadow(color: .black.opacity(lifted == exercise.id ? 0.25 : 0), radius: 12, y: 4)
+                                .scaleEffect(lifted == exercise.id && drop == nil ? 1.02 : 1)
+                                .shadow(color: .black.opacity(lifted == exercise.id && drop == nil ? 0.25 : 0), radius: 12, y: 4)
                                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("planRows")) } action: {
                                     rowFrames[exercise.id] = $0
                                 }
                                 .id(exercise.id)
+                                // Outermost, or the row goes under the ones it passes.
+                                .zIndex(lifted == exercise.id ? 1 : 0)
                             }
                         }
                     }
+                    .transaction(value: landed) { $0.animation = nil }
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, Theme.section)
@@ -505,7 +511,7 @@ struct DayEditor: View {
     }
 
     private func moveDrag(_ id: UUID, _ ids: [UUID], to y: CGFloat) {
-        guard lifted == id, let from = ids.firstIndex(of: id), let frame = rowFrames[id] else { return }
+        guard lifted == id, drop == nil, let from = ids.firstIndex(of: id), let frame = rowFrames[id] else { return }
         dragTranslation = y - dragStart
         let mids = ids.map { Double(rowFrames[$0]?.midY ?? .infinity) }
         guard mids.allSatisfy(\.isFinite) else { return }
@@ -519,15 +525,29 @@ struct DayEditor: View {
     }
 
     private func endDrag(_ id: UUID, _ ids: [UUID], cancelled: Bool) {
-        guard lifted == id, let from = ids.firstIndex(of: id) else { return }
-        withAnimation(reduceMotion ? nil : Theme.snappy) {
-            if !cancelled && dropIndex != from {
-                let row = exercises.remove(at: from)
-                exercises.insert(row, at: min(dropIndex, exercises.count))
+        guard lifted == id, drop == nil, let from = ids.firstIndex(of: id) else { return }
+        let place = cancelled ? from : dropIndex
+        withAnimation(ReorderDrop.glide) {
+            drop = {
+                if place != from, let i = exercises.firstIndex(where: { $0.id == id }) {
+                    let row = exercises.remove(at: i)
+                    exercises.insert(row, at: min(place, exercises.count))
+                }
+                lifted = nil
+                dragTranslation = 0
+                landed += 1
             }
-            lifted = nil
-            dragTranslation = 0
+            dropIndex = place
+            dragTranslation = ReorderDrop.pull(from: from, to: place, heights: ids.map { rowFrames[$0]?.height ?? 0 }, spacing: 10)
+        } completion: {
+            saveDrop()
         }
+    }
+
+    private func saveDrop() {
+        guard let save = drop else { return }
+        save()
+        drop = nil
     }
 
     private var planHeader: some View {
@@ -1097,6 +1117,7 @@ struct DayEditor: View {
     }
 
     private func save() {
+        saveDrop()
         let kept = exercises.filter { !$0.sets.isEmpty }.map { PlannedExercise(name: $0.name, sets: $0.sets) }
         let name = dayName.trimmingCharacters(in: .whitespacesAndNewlines)
         switch target.mode {

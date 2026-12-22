@@ -277,7 +277,9 @@ private struct ReservedDrag: UIViewRepresentable {
 extension View {
     func reservesHorizontalDrag() -> some View { background { ReservedDrag() } }
     /// Keeps leftward drags from the tab pager; a drag to the right still changes tabs.
-    func reservesLeftwardDrag() -> some View { background { ReservedDrag(leftwardOnly: true) } }
+    func reservesLeftwardDrag(_ on: Bool = true) -> some View {
+        background { if on { ReservedDrag(leftwardOnly: true) } }
+    }
 }
 
 /// Re-renders its page when the session starts or ends, without rebuilding the hosting controller.

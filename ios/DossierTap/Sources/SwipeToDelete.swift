@@ -51,6 +51,7 @@ final class RowSwipePan: UIPanGestureRecognizer {
 }
 
 struct RowSwipe: UIGestureRecognizerRepresentable {
+    var enabled = true
     var allowsRightward: Bool
     let changed: (CGFloat) -> Void
     /// Translation and velocity at release, or nil when the system cancelled the swipe.
@@ -69,12 +70,14 @@ struct RowSwipe: UIGestureRecognizerRepresentable {
     func makeUIGestureRecognizer(context: Context) -> RowSwipePan {
         let pan = RowSwipePan()
         pan.maximumNumberOfTouches = 1
+        pan.isEnabled = enabled
         pan.allowsRightward = allowsRightward
         pan.delegate = context.coordinator
         return pan
     }
 
     func updateUIGestureRecognizer(_ pan: RowSwipePan, context: Context) {
+        pan.isEnabled = enabled
         pan.allowsRightward = allowsRightward
     }
 

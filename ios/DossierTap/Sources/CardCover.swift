@@ -159,7 +159,9 @@ struct CardStage<Card: View>: View {
                 .simultaneousGesture(dismissDrag, isEnabled: !tall && swipeAnywhere && dragToClose)
                 .opacity(shown || !reduceMotion ? 1 : 0)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { cardHeight = $0 }
-                .offset(y: shown ? pull + released : (reduceMotion ? 0 : hiddenOffset(geo, insets)))
+                // Never the two added up: for a moment after the finger lifts both hold the full pull, and the card
+                // jumped twice as far down, then came back up on its way out.
+                .offset(y: shown ? max(pull, released) : (reduceMotion ? 0 : hiddenOffset(geo, insets)))
                 .frame(maxWidth: .infinity, alignment: .bottom)
                 .padding(insets)
             }

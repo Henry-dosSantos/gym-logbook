@@ -6,6 +6,9 @@ import SwiftUI
 struct NoteDeleteSwipe<Content: View>: View {
     let noteLabel: String
     let deleteLabel: String
+    /// False for a row with nothing logged yet: no swipe, but the same view, so the first set changes the row in place
+    /// instead of cross-fading it with another.
+    var enabled = true
     let onNote: () -> Void
     let onDelete: () -> Void
     @ViewBuilder let content: () -> Content
@@ -27,11 +30,15 @@ struct NoteDeleteSwipe<Content: View>: View {
             content().offset(x: offset)
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = max(1, $0) }
-        .gesture(RowSwipe(allowsRightward: false, changed: track, ended: release))
-        .reservesLeftwardDrag()
+        .gesture(RowSwipe(enabled: enabled, allowsRightward: false, changed: track, ended: release))
+        .reservesLeftwardDrag(enabled)
         .sensoryFeedback(trigger: stage) { old, new in feedback(from: old, to: new) }
-        .accessibilityAction(named: noteLabel) { onNote() }
-        .accessibilityAction(named: deleteLabel) { onDelete() }
+        .accessibilityActions {
+            if enabled {
+                Button(noteLabel) { onNote() }
+                Button(deleteLabel) { onDelete() }
+            }
+        }
     }
 
     /// What a release would do, behind the row: a note, then a red delete.

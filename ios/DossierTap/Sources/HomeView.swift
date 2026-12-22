@@ -1734,8 +1734,14 @@ struct WorkoutList: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var frames: [String: CGRect] = [:]
     @State private var lifted: String?
-    /// The card just let go: it stays drawn over the others while it settles into its place.
-    @State private var settling: String?
+    /// Saves the drop, once the card let go has glided to the place it lands in.
+    @State private var drop: (() -> Void)?
+    /// Counts saved drops: see `endReorder`.
+    @State private var landed = 0
+    /// The supersets as drawn during a drag and until the drop is saved, so the rows keep their size for it.
+    @State private var drawnGroups: [[String]]?
+    /// The exercise that just left its superset, until the rest of the superset lets go of it too.
+    @State private var pulledOut: String?
     @State private var consumedPress = false
     @State private var destination = 0
     @State private var translation: CGFloat = 0
@@ -1755,11 +1761,12 @@ struct WorkoutList: View {
             VStack(spacing: 10) {
                 ForEach(steps, id: \.name) { step in
                     let key = model.key(step.name)
-                    let group = groups.first { $0.contains(key) }
+                    let group = (drawnGroups ?? groups).first { $0.contains(key) }
                     let joined = group != nil
+                    let raised = lifted == key && drop == nil
                     // Pulled out while lifted: it already looks like a single exercise. Only drawn so: the layout
                     // keeps its room, or every card would move under the finger and the drop would land elsewhere.
-                    let pulled = joined && lifted == key && leaves(key, keys, groups)
+                    let pulled = joined && (pulledOut == key || (lifted == key && leaves(key, keys, groups)))
                     let lift = model.today.exercises.first { $0.key == key }
                     let logged = lift?.sets ?? []
                     let planned = plan.first { model.key($0.name) == key }?.sets ?? []
@@ -1799,9 +1806,9 @@ struct WorkoutList: View {
                         }
                     Group {
                         // Swipe left: a short swipe writes a note, a long one deletes (no "..." button).
-                        if let onNote, let onDelete, !logged.isEmpty {
+                        if let onNote, let onDelete {
                             NoteDeleteSwipe(noteLabel: lift?.note == nil ? "Add note" : "Edit note",
-                                            deleteLabel: "Delete \(step.name)",
+                                            deleteLabel: "Delete \(step.name)", enabled: !logged.isEmpty,
                                             onNote: { onNote(step.name, lift?.note) },
                                             onDelete: { onDelete(step.name, logged.count) }) { card }
                         } else {
@@ -1851,30 +1858,26 @@ struct WorkoutList: View {
                     }
                     // Lifted, the card rises a little with a shadow, so it reads as on top of the others (after the
                     // frame is read, so the lift never changes where the others make room).
-                    .scaleEffect(lifted == key ? 1.03 : 1)
-                    .shadow(color: .black.opacity(lifted == key ? 0.35 : 0), radius: 14, y: 6)
+                    .scaleEffect(raised ? 1.03 : 1)
+                    .shadow(color: .black.opacity(raised ? 0.35 : 0), radius: 14, y: 6)
                     .id(key)
                     // Outermost, so nothing after it can drop the card back under its neighbors.
-                    .zIndex(lifted == key ? 2 : settling == key ? 1 : 0)
+                    .zIndex(lifted == key ? 2 : 0)
                 }
             }
             .coordinateSpace(name: "workoutRows")
+            // A saved drop draws every card where it already is.
+            .transaction(value: landed) { $0.animation = nil }
             // Lift and let go glide (let go in place, the card eases back instead of jumping).
             .animation(reduceMotion ? nil : Theme.snappy, value: lifted)
-            // Let go, the card stays over the others while it slides into place (landing higher puts it earlier
-            // in the order, under the cards after it).
-            .onChange(of: lifted) { old, new in
-                guard let old, new == nil else { return }
-                settling = old
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { if settling == old { settling = nil } }
-            }
             // No bounce: a dropped card glides into place and stays (a spring's overshoot read as moving after landing).
             .animation(settle, value: keys)
             .animation(settle, value: groups)
-            .animation(settle, value: joinTarget)
-            .animation(settle, value: lifted.map { leaves($0, keys, groups) })
             .sensoryFeedback(.selection, trigger: joinTarget) { _, new in new != nil }
-            .onDisappear { if lifted != nil { lifted = nil; joinTarget = nil; model.endReorder() } }
+            .onDisappear {
+                saveDrop()
+                if lifted != nil { lifted = nil; joinTarget = nil; drawnGroups = nil; model.endReorder() }
+            }
             supersetUndo
           }
         }
@@ -1954,10 +1957,12 @@ struct WorkoutList: View {
         destination = from
         holdStart = y
         translation = 0
+        drawnGroups = model.supersets.map { $0.map(model.key) }
+        pulledOut = nil
     }
 
     private func moveReorder(_ key: String, _ keys: [String], to y: CGFloat, _ scroll: ScrollViewProxy) {
-        guard lifted == key, let from = keys.firstIndex(of: key), let frame = frames[key] else { return }
+        guard lifted == key, drop == nil, let from = keys.firstIndex(of: key), let frame = frames[key] else { return }
         translation = y - holdStart
         // Over the middle of another card: it outlines, and the others hold still until the card moves on.
         let groups = model.supersets.map { $0.map(model.key) }
@@ -1978,10 +1983,12 @@ struct WorkoutList: View {
         }
     }
 
+    /// The finger is up: see `ReorderDrop`.
     private func endReorder(_ key: String, _ steps: [WorkoutStep], _ groups: [[String]], cancelled: Bool) {
-        guard lifted == key else { return }
+        guard lifted == key, drop == nil else { return }
         let keys = steps.map { model.key($0.name) }
-        let name = steps.first { model.key($0.name) == key }?.name ?? key
+        guard let from = keys.firstIndex(of: key) else { return }
+        let name = steps[from].name
         let target = joinTarget.flatMap { t in steps.first { model.key($0.name) == t }?.name }
         let leaving = leaves(key, keys, groups)
         // Dropped between two exercises of another superset: it joins that one.
@@ -1992,22 +1999,59 @@ struct WorkoutList: View {
                   !group.contains(key) else { return nil }
             return steps.first { model.key($0.name) == order[i - 1] }?.name
         }
-        withAnimation(settle) {
-            lifted = nil
-            joinTarget = nil
-            if cancelled {
-            } else if let onto = target ?? between {
-                model.joinSuperset(name, onto: onto)
-            } else if leaving {
-                model.leaveSuperset(name, to: destination)
-            } else if keys.firstIndex(of: key) != destination {
-                // Held and let go in place: nothing changed, so no pin and no new time on the row.
-                model.moveStep(key, to: destination)
+        let onto = cancelled ? nil : target ?? between
+        let place = cancelled ? from : onto.map { joinPlace(key, onto: model.key($0), keys, groups) } ?? destination
+        let save: () -> Void = {
+            pulledOut = leaves(key, keys, groups) ? key : nil
+            withAnimation(settle) {
+                lifted = nil
+                translation = 0
+                if cancelled {
+                } else if let onto {
+                    model.joinSuperset(name, onto: onto)
+                } else if leaving {
+                    model.leaveSuperset(name, to: place)
+                } else if place != from {
+                    // Held and let go in place: nothing changed, so no pin and no new time on the row.
+                    model.moveStep(key, to: place)
+                }
+                var glided = keys
+                glided.remove(at: from)
+                glided.insert(key, at: min(place, glided.count))
+                if model.workoutSteps.map({ model.key($0.name) }) == glided { landed += 1 }
+            }
+            model.endReorder()
+            // Then a superset made or split draws its bar, its title and its indent.
+            DispatchQueue.main.async {
+                withAnimation(settle) {
+                    drawnGroups = nil
+                    pulledOut = nil
+                }
             }
         }
-        model.endReorder()
+        withAnimation(ReorderDrop.glide) {
+            drop = save
+            joinTarget = nil
+            destination = place
+            translation = ReorderDrop.pull(from: from, to: place, heights: keys.map { frames[$0]?.height ?? 0 }, spacing: 10)
+        } completion: {
+            saveDrop()
+        }
         // The row's button sees the same release; keep it from selecting after a reorder.
         DispatchQueue.main.async { consumedPress = false }
+    }
+
+    private func saveDrop() {
+        guard let save = drop else { return }
+        save()
+        drop = nil
+    }
+
+    /// Where `key` goes in the order when it joins `target`: right after the last exercise of that superset.
+    private func joinPlace(_ key: String, onto target: String, _ keys: [String], _ groups: [[String]]) -> Int {
+        let rest = keys.filter { $0 != key }
+        let group = groups.first { $0.contains(target) } ?? [target]
+        return (group.compactMap { rest.firstIndex(of: $0) }.max() ?? rest.count - 1) + 1
     }
 
     private func row(_ name: String, selected: Bool, logged: [SetInput], planned: [SetInput],
@@ -2044,7 +2088,7 @@ struct WorkoutList: View {
                         Text("\(Format.setCount(count)) of \(sets[0].countText) reps" +
                              (Format.weight(model.scale(for: name).set(sets[0]), units: model.unit(name)).map { " at \($0)" } ?? ""))
                     } else {
-                        Text(prefix)
+                        Text(prefix).contentTransition(.numericText())
                         ForEach(sets.indices, id: \.self) { i in
                             // Indented under the count, so the sets read as belonging to it.
                             Text(Format.set(model.scale(for: name).set(sets[i]), units: model.unit(name)))

@@ -54,6 +54,16 @@ extension LaunchTour {
         drag("drag \(name)", from: start, to: start.withOffset(CGVector(dx: dx, dy: 0)), velocity: velocity)
     }
 
+    /// Holds a row, carries it past the next one below and lets go: it must glide into place from where it is let go.
+    func reorder(_ name: String, _ from: XCUICoordinate, past to: XCUICoordinate) {
+        mark("drag \(name)")
+        from.press(forDuration: 0.8, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.4)
+        mark("drop \(name)")
+        pause(settle)
+        alive(name)
+        shot(name)
+    }
+
     func top(_ swipes: Int = 3) {
         for _ in 0..<swipes { app.swipeDown(velocity: .fast) }
         pause(1)
@@ -214,6 +224,15 @@ extension LaunchTour {
             sideways("workout row shut", row, by: 190, from: 0.2)
         }
         recover("workout rows")
+        let shown = (0..<rows.count).map { rows.element(boundBy: $0) }
+        if let (a, b) = zip(shown, shown.dropFirst()).first(where: { a, b in
+            a.value as? String != "In a superset" && b.value as? String != "In a superset"
+                && a.isHittable && clear(b) && b.frame.maxY < app.frame.height - 120 && a.frame.minY > 90
+        }) {
+            reorder("workout row past the next", a.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)),
+                    past: b.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))
+        } else { log("NOT FOUND two plain rows to reorder"); dump("reorder") }
+        supersetDrags()
         workoutTop()
     }
 
@@ -332,6 +351,11 @@ extension LaunchTour {
         }
         guard step("plan card opens", ["Plan day", "Edit plan"]) else { return }
         shot("plan card")
+        let handles = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Move '"))
+        if handles.count > 2, handles.element(boundBy: 2).isHittable {
+            reorder("plan row past the next", handles.element(boundBy: 1).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)),
+                    past: handles.element(boundBy: 2).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))
+        } else { log("NOT FOUND plan rows to reorder") }
         let row = app.buttons.matching(NSPredicate(format: "value == 'Collapsed'")).firstMatch
         if row.exists, row.isHittable {
             tapMarked("morph plan row opens", row)
