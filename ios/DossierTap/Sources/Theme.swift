@@ -69,6 +69,14 @@ enum Theme {
         reduceMotion ? .opacity : transition
     }
 
+    /// What unfolds under a row's title: it fades in just below it as the row makes room, and is gone before the row
+    /// has closed over it.
+    static var unfold: AnyTransition {
+        reduceMotion ? .opacity
+            : .asymmetric(insertion: .opacity.combined(with: .offset(y: -10)),
+                          removal: .opacity.animation(.easeOut(duration: 0.12)))
+    }
+
     /// iOS's spring-like curve, cubic-bezier(0.32, 0.72, 0, 1), for the intro fade.
     static func ease(_ duration: Double) -> Animation { .timingCurve(0.32, 0.72, 0, 1, duration: duration) }
 
@@ -115,6 +123,13 @@ extension View {
     /// This view is page number `page`: a new number, set with an animation, turns to it.
     func turnsPage(_ page: Int, _ way: PageWay) -> some View {
         id(page).transition(Theme.transition(AnyTransition(PageTurn(way: way))))
+    }
+
+    /// A card in a list that opens and closes: what unfolds is cut off at its edge and travels with it. When one card
+    /// opened as another closed above it, the new rows stood in their final place at once and the card's own title
+    /// slid through them.
+    func unfolds(in shape: RoundedRectangle) -> some View {
+        clipShape(shape).geometryGroup()
     }
 
     /// Around the pages: cuts them off at its own edges, `margin` further out at the sides.

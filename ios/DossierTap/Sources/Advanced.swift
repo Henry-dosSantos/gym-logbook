@@ -163,11 +163,12 @@ struct RepRangeList: View {
                         if isOpen {
                             RepRangeSteppers(name: name)
                                 .padding(.bottom, 8)
-                                .transition(Theme.transition(.opacity.combined(with: .move(edge: .top))))
+                                .transition(Theme.unfold)
                         }
                     }
                     .padding(.horizontal, 16)
                     .background(Theme.tile, in: Theme.squircleSmall)
+                    .unfolds(in: Theme.squircleSmall)
                 }
             }
             if names.isEmpty {

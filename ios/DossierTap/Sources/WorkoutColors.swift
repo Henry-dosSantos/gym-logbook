@@ -197,8 +197,10 @@ struct WorkoutColorPicker: View {
                         .accessibilityAddTraits(picked ? .isSelected : [])
                     }
                 }
-                .transition(Theme.transition(.opacity.combined(with: .move(edge: .top))))
+                .transition(Theme.unfold)
             }
         }
+        // The colors travel with their workout when another one's close above it.
+        .geometryGroup()
     }
 }

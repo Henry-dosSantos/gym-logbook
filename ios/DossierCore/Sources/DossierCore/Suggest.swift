@@ -288,7 +288,7 @@ private func nameGhost(_ doc: Doc, _ cur: Entry, _ line: Line, _ settings: Setti
 
 /// What to suggest with the cursor at UTF-16 offset `pos`. `today` is read in `calendar` (local time by default).
 public func suggest(_ doc: Doc, _ pos: Int, _ settings: Settings, _ today: Date,
-                    calendar: Calendar = .current) -> Suggestion {
+                    calendar: Calendar = .log) -> Suggestion {
     let line = lineAt(doc, pos)
     let cur = entryOf(doc, line)
     let strip = stripFor(doc, cur, line, settings)
