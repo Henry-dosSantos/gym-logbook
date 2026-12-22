@@ -74,7 +74,9 @@ struct ChoiceBar<Value: Hashable>: View {
                             .fontDesign(.rounded)
                             .foregroundStyle(on ? Theme.onText : Theme.text)
                             .lineLimit(1)
-                            .minimumScaleFactor(0.8)
+                            // "Apartment" beside two others on a small iPhone, at the largest standard text size.
+                            .minimumScaleFactor(0.6)
+                            .padding(.horizontal, 4)
                             .frame(maxWidth: .infinity, minHeight: Theme.tap)
                             .contentShape(Capsule())
                             // The lighter tinted glass for the selected choice; a solid fill under plain glass read

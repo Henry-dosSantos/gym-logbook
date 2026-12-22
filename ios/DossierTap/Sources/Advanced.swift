@@ -327,7 +327,7 @@ struct OneRMCalculator: View {
                 Label(formulaTitle, systemImage: "arrow.triangle.2.circlepath")
                     .font(.subheadline.weight(.semibold))
                     .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                    .minimumScaleFactor(0.55)
                     .padding(.horizontal, 14)
                     .frame(minHeight: Theme.tap)
                     .background(Theme.tile, in: Capsule())
