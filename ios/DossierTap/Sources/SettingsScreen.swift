@@ -657,7 +657,7 @@ extension SettingsScreen {
             Toggle("Cooldown button", isOn: Binding(get: { model.prefs.cooldownButton },
                                                     set: { on in withAnimation(Theme.snappy) { model.setCooldownButton(on) } }))
                 .toggleStyle(.dossier)
-            Text("A small button after Finish for light cardio, stretching, bands or foam rolling.")
+            Text("A button after a workout or class for light cardio, stretching, bands or foam rolling.")
                 .font(.subheadline)
                 .fixedSize(horizontal: false, vertical: true)
         }
