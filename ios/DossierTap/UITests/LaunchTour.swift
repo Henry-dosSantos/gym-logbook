@@ -677,6 +677,7 @@ final class LaunchTour: XCTestCase {
         shot("tools in top bar")
         log("tools in bar: calculator \(app.buttons["1RM calculator"].exists) chart \(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Progress for'")).firstMatch.exists)")
         alive("scroll workout")
+        topRowAtEnd()
         // Back to the top with the drag that is known to scroll this page: the app's own swipe never moved it (the
         // two pictures here were always the same), and Finish was then looked for over the sets scrolled under the
         // bar, where it is found or not by how far the page went.
@@ -713,6 +714,35 @@ final class LaunchTour: XCTestCase {
             shot("superset after log \(round)")
         }
         recover("superset")
+    }
+
+    /// The top row with the list scrolled to its end and a card under it: its buttons must answer a real touch, not
+    /// the card. Touched by place: XCTest itself finds only the card there, so `find` and `isHittable` say nothing.
+    private func topRowAtEnd() {
+        for _ in 0..<4 { app.swipeUp(velocity: .fast) }
+        pause(1.2)
+        shot("top row at the end")
+        for (name, labels) in [("workout options", ["Workout options"]), ("1RM calculator", ["1RM calculator"]),
+                               ("note", ["Add note", "Edit note"])] {
+            guard let f = labels.map({ button($0) }).first(where: { $0.exists })?.frame, f.minY < 90 else {
+                broken("no \(name) in the scrolled top row", "top row"); continue
+            }
+            log(String(format: "top row %@ %.0f %.0f %.0f %.0f", name, f.minX, f.minY, f.width, f.height))
+            // 16 points above the middle: a short name's letters are not that tall, its touch area must be.
+            let touch = point(f.midX, f.midY - 16)
+            mark("row \(name)")
+            touch.tap()
+            opened += 1
+            pause(settle)
+            alive("row \(name)")
+            if tabBarReady {
+                broken("a touch on \(name) in the scrolled top row did not open it", "top row")
+            } else {
+                shot("row \(name)")
+                closeCard("row \(name)")
+            }
+        }
+        recover("top row")
     }
 
     /// Drag one Workout list card onto another (they join), Undo; then drag a superset card away from its partner
