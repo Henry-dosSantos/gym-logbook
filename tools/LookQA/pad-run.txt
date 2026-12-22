@@ -1,4 +1,4 @@
-# 1: every screen, both ways up, Dark and Light, long names
+# 1 (again, no Mac was free): every screen, both ways up, Dark and Light, long names
 LOOK_SKIP_OPENING=1
 LOOK_PIXELS=1300
 LOOK_SMALL="iPad mini (A17 Pro)"
