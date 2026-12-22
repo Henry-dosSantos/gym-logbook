@@ -45,7 +45,6 @@ public func workoutInsight(_ doc: Doc, _ settings: Settings, _ now: Date, planne
     if let missed = missedLine(current, planned, settings) { candidates.append(missed) }
     if let gap = gapLine(currentDate, comparable, dates, label, calendar) { candidates.append(gap) }
     if let drop = dropLine(current, settings) { candidates.append(drop) }
-    if current.session == 1, let week = weekLine(doc, currentDate, dates, settings, calendar) { candidates.append(week) }
     if comparable.isEmpty {
         candidates.append(Scored(score: 20, rank: 8, headline: summaryLine(label, exercises: exercises.count, first: true)))
     }
@@ -208,13 +207,8 @@ private func gapLine(_ currentDate: Date, _ comparable: [Entry], _ dates: [Date]
     guard let last = comparable.last, dates.indices.contains(last.index) else { return nil }
     let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: dates[last.index]),
                                        to: calendar.startOfDay(for: currentDate)).day ?? 0
-    if days >= 14 {
-        return Scored(score: 45, rank: 4, headline: "\(days) days since your last \(label). Ease the first sets in.")
-    }
-    if (3...6).contains(days) {
-        return Scored(score: 24, rank: 7, headline: "\(days) days since your last \(label). You're recovered.")
-    }
-    return nil
+    guard days >= 14 else { return nil }
+    return Scored(score: 45, rank: 4, headline: "\(days) days since your last \(label). Ease the first sets in.")
 }
 
 private func dropLine(_ current: Entry, _ settings: Settings) -> Scored? {
@@ -225,17 +219,4 @@ private func dropLine(_ current: Entry, _ settings: Settings) -> Scored? {
     guard let first = reps.first, let last = reps.last, first - last >= 3 else { return nil }
     let name = main.value[0].name
     return Scored(score: 40, rank: 5, headline: "\(name) fell from \(first) to \(last) reps across the sets.")
-}
-
-private func weekLine(_ doc: Doc, _ currentDate: Date, _ dates: [Date], _ settings: Settings,
-                      _ calendar: Calendar) -> Scored? {
-    guard let start = calendar.date(byAdding: .day, value: -6, to: calendar.startOfDay(for: currentDate)) else { return nil }
-    var days = Set<Date>()
-    for (entry, date) in zip(doc.entries, dates) where !exercisesOf(entry, settings).isEmpty {
-        let day = calendar.startOfDay(for: date)
-        if day >= start && day <= calendar.startOfDay(for: currentDate) { days.insert(day) }
-    }
-    guard days.count == 3 || days.count == 4 else { return nil }
-    let word = days.count == 1 ? "workout" : "workouts"
-    return Scored(score: 35, rank: 6, headline: "\(days.count) \(word) this week.")
 }
