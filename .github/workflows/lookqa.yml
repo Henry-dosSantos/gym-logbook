@@ -17,7 +17,7 @@ permissions:
 jobs:
   pictures:
     runs-on: xcode-27
-    timeout-minutes: 120
+    timeout-minutes: 170
     steps:
       - uses: actions/checkout@v4
       - run: brew install xcodegen
