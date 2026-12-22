@@ -24,11 +24,12 @@ struct TopGlass: View {
     /// Placed under a navigation bar instead of under the status bar: how much of the room above it is that bar's
     /// row of buttons.
     var buttonsAbove: CGFloat = 0
-    /// False on one half of an open iPhone Duo's page: the page color alone, a little denser. Two blurs side by side
-    /// showed an upright seam where the halves meet; the page color runs into itself.
+    /// False on one half of an open iPhone Duo's page and in a tall card: the page color alone, a little denser. Two
+    /// blurs side by side showed an upright seam where the halves meet, and in a card the blur, which is lighter than a
+    /// black page, stood as a gray band under the grabber; the page color runs into itself.
     var blurs = true
-    /// On a page in a tall card, which is cut where the card's grabber ends: the blur starts there, under solid page
-    /// color. Measured from the top of the screen it began half way through, as a line across the rows.
+    /// On a page in a tall card, which is cut where the card's grabber ends: the fade starts there. Measured from the
+    /// top of the screen it began half way through, as a line across the rows.
     var inCard = false
 
     /// Where each blur layer ends, as a share of the whole height. The first reaches the bottom; together they make
@@ -71,7 +72,7 @@ struct TopGlass: View {
             // The page color over the blur, so the status bar stays readable: content under the clock is mostly
             // faded out, under the buttons about half, and it is back to full strength just below them.
             LinearGradient(
-                stops: [.init(color: Theme.background.opacity(blurs && !inCard ? 0.82 : 1), location: 0),
+                stops: [.init(color: Theme.background.opacity(blurs ? 0.82 : 1), location: 0),
                         .init(color: Theme.background.opacity(blurs ? 0.62 : 0.9), location: bar),
                         .init(color: Theme.background.opacity(blurs ? 0.35 : 0.65), location: (bar + buttons) / 2),
                         .init(color: Theme.background.opacity(blurs ? 0.12 : 0.3), location: buttons),

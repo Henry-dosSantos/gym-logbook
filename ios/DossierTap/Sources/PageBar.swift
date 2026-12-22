@@ -181,7 +181,7 @@ private struct PageTitle: ViewModifier {
                 amount = now
             }
             .overlay(alignment: .top) {
-                TopGlass(amount: blurs ? amount : 0, cover: 0, buttonsAbove: 54, blurs: !half, inCard: cardTall)
+                TopGlass(amount: blurs ? amount : 0, cover: 0, buttonsAbove: 54, blurs: !half && !cardTall, inCard: cardTall)
             }
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)

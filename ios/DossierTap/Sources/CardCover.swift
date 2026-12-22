@@ -152,8 +152,9 @@ struct CardStage<Card: View>: View {
                             .shadow(color: .black.opacity(0.35), radius: 30, y: 12)
                     }
                 }
+                // On an open iPhone Duo down to just under the page's own buttons, or their lower edge shows as a line.
                 .frame(maxWidth: floats ? min(780, max(0, width - 24)) : 640,
-                       maxHeight: tall ? max(0, floats ? min(height - (short ? 24 : 64), 900) : height - topGap) : nil,
+                       maxHeight: tall ? max(0, floats ? min(height - (short ? 16 : 64), 900) : height - topGap) : nil,
                        alignment: .bottom)
                 // A short card carries the grabber on itself, in its top padding.
                 .overlay(alignment: .top) {
