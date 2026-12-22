@@ -306,6 +306,8 @@ struct SettingsCard<Content: View>: View {
             }
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
+            // Rows on their way out are cut off at the closing card's edge: they faded over the text below it.
+            .clipped()
             .background(Theme.tile, in: Theme.squircle)
             if let explain {
                 Text(explain)

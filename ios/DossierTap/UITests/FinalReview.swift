@@ -12,7 +12,7 @@ extension LaunchTour {
         if part.isEmpty || part == "history" { finalHistory() }
         if part.isEmpty || part == "progress" { finalPlan(); finalProgress() }
         if part.isEmpty || part == "settings" { finalSettings(); finalInterruptions() }
-        if part.isEmpty || part == "extras" { finalLists(); finalCardio(); finalNoSummary() }
+        if part.isEmpty || part == "extras" { finalLists(); finalGroups(); finalCardio(); finalNoSummary() }
     }
 
     // MARK: Helpers
@@ -54,6 +54,16 @@ extension LaunchTour {
             pause(1.1)
         }
         alive(name)
+    }
+
+    /// The first few of a query's elements that a finger can reach.
+    func reachable(_ query: XCUIElementQuery) -> [XCUIElement] {
+        var found: [XCUIElement] = []
+        for i in 0..<min(query.count, 12) {
+            let e = query.element(boundBy: i)
+            if e.isHittable, clear(e) { found.append(e) }
+        }
+        return found
     }
 
     func field(_ label: String) -> XCUIElement? {
@@ -517,11 +527,22 @@ extension LaunchTour {
             back("Schedule")
         }
         recover("schedule page")
+        if step("Settings Rep ranges", ["Rep ranges"], scroll: true) {
+            let ranges = app.buttons.matching(NSPredicate(format: "label CONTAINS ' reps'"))
+            if let first = reachable(ranges).first {
+                tapMarked("morph rep range opens", first)
+                shot("rep range open")
+                if reachable(ranges).count > 1 { tapMarked("morph rep range swapped", reachable(ranges)[1]) }
+            } else { log("NOT FOUND rep ranges"); dump("rep ranges") }
+            back("Rep ranges")
+        }
+        recover("rep ranges page")
         if step("Settings Workout colors", ["Workout colors"], scroll: true) {
             step("morph colors", ["Color"])
             step("morph palette", ["Neon", "Soft"])
             step("morph color row", ["Push", "Legs"])
             shot("color row")
+            step("morph color row swapped", ["Pull", "Legs", "Cardio"])
             step("morph colors plain", ["Plain"])
             back("Workout colors")
         }
@@ -576,6 +597,12 @@ extension LaunchTour {
         }
         tapMarked("morph row actions open", first)
         shot("row actions")
+        // One row's actions open as another's close above it.
+        if let next = reachable(dots).first(where: { $0.label != name }) {
+            tapMarked("morph row actions swapped", next)
+            shot("row actions swapped")
+            again("morph row actions swapped back")
+        }
         again("morph row actions closed")
         again("morph row actions open again")
         if step("combine card", ["Combine"]) {
@@ -595,6 +622,20 @@ extension LaunchTour {
             shot("group toggled")
             closeCard("groups card")
             recover("groups card")
+        }
+    }
+
+    /// One muscle group opens as another closes: one below the open one, then one above it.
+    func finalGroups() {
+        tab("progress")
+        top()
+        let closed = app.buttons.matching(NSPredicate(format: "value ENDSWITH 'collapsed' AND NOT (label BEGINSWITH 'Actions for ')"))
+        guard reachable(closed).count > 1 else { log("NOT FOUND muscle groups"); dump("muscle groups"); return }
+        tapMarked("morph muscle group below", reachable(closed)[1])
+        shot("muscle group below")
+        if let above = reachable(closed).first {
+            tapMarked("morph muscle group above", above)
+            shot("muscle group above")
         }
     }
 
