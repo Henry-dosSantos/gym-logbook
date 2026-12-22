@@ -391,16 +391,12 @@ struct DayEditor: View {
     private var planList: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                // Keep the reorderable rows in one coordinate space. On a wide
-                // card the plan name and search sit beside the editable sets.
-                let layout = widePlan ? AnyLayout(HStackLayout(alignment: .top, spacing: 16))
-                                      : AnyLayout(VStackLayout(spacing: 10))
-                layout {
+                // Keep the reorderable rows in one coordinate space.
+                VStack(spacing: 10) {
                     planHeader
                         .padding(.horizontal, Theme.margin - 16)
                         .padding(.top, 8)
                         .padding(.bottom, 4)
-                        .frame(maxWidth: widePlan ? 245 : .infinity, alignment: .leading)
                     VStack(spacing: 10) {
                         if !resting {
                             let ids = exercises.map(\.id)
@@ -506,6 +502,32 @@ struct DayEditor: View {
     }
 
     private var planHeader: some View {
+        // On a wide card the search is beside the name, in the room a phone doesn't have.
+        let layout = widePlan ? AnyLayout(HStackLayout(alignment: .bottom, spacing: 24))
+                              : AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+        return layout {
+            planTitle
+            if !resting {
+                Button { picking = true } label: {
+                    HStack {
+                        Image(systemName: "magnifyingglass")
+                        Text("Search exercises")
+                        Spacer()
+                        Image(systemName: "plus").fontWeight(.semibold)
+                    }
+                    .padding(.horizontal, 16)
+                    .frame(minHeight: 50)
+                    .background(Theme.tile, in: Capsule())
+                }
+                .buttonStyle(.press)
+                .accessibilityLabel("Search exercises")
+                .padding(.top, 4)
+                .frame(maxWidth: widePlan ? 320 : .infinity)
+            }
+        }
+    }
+
+    private var planTitle: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(target.date.date().formatted(.dateTime.weekday(.wide).month(.abbreviated).day()))
                 .font(.subheadline.weight(.semibold))
@@ -538,20 +560,6 @@ struct DayEditor: View {
                 if isActivityDay(dayName), exercises.isEmpty {
                     Text(isClassDay(dayName) ? "Log it when class ends: which one, when, how long." : "Choose the activity and duration when you train.").font(.subheadline)
                 } else if let basis = basisText { Text(basis).font(.subheadline) }
-                Button { picking = true } label: {
-                    HStack {
-                        Image(systemName: "magnifyingglass")
-                        Text("Search exercises")
-                        Spacer()
-                        Image(systemName: "plus").fontWeight(.semibold)
-                    }
-                    .padding(.horizontal, 16)
-                    .frame(minHeight: 50)
-                    .background(Theme.tile, in: Capsule())
-                }
-                .buttonStyle(.press)
-                .accessibilityLabel("Search exercises")
-                .padding(.top, 4)
             }
         }
     }

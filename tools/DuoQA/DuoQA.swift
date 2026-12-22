@@ -464,7 +464,9 @@ extension DuoQA {
         sleep(2)
         XCTAssertTrue(tapFirst(["Start ", "Continue workout", "Back to workout"]))
         var sets = 0, exercises = 1
-        while sets < 60 {
+        // The last exercise keeps offering Log set, so stop at the day's planned sets (13 in the made-up log's Push).
+        let planned = Int(ProcessInfo.processInfo.environment["QA_SETS"] ?? "") ?? 13
+        while sets < planned {
             let next = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Next: '")).firstMatch
             let log = app.buttons["Log set"].firstMatch
             if next.exists, next.isHittable {

@@ -188,6 +188,10 @@ struct ProgressScreen: View {
                     if let key = selection ?? firstShown(all, items) { detail(key, all) }
                 }
                 .navigationSplitViewStyle(.balanced)
+                // Ends where the other wide pages do. Touching the bottom safe area, it ran on under it and the list
+                // was cut by a line through a row.
+                .padding(.bottom, 10)
+                .background(Theme.background)
             } else {
                 NavigationStack(path: chartPath) {
                     library(all, items: items)
@@ -820,7 +824,8 @@ struct ProgressScreen: View {
             points: model.chart(for: key).points,
             recent: model.chart(for: key).history,
             reps: model.chart(for: key).reps,
-            firstDate: model.chart(for: key).firstDate
+            firstDate: model.chart(for: key).firstDate,
+            beside: splits
         ).id(key)
     }
 
@@ -1243,6 +1248,8 @@ struct ExerciseDetail: View {
     var showsCombine = true
     /// False lays everything out at its own height with no scroll view, for a card that is as tall as its contents.
     var scrolls = true
+    /// Beside the list: the page ends in the open, not under a tab bar, so its lower edge dissolves.
+    var beside = false
 
     @EnvironmentObject private var model: AppModel
     @ObservedObject private var goals = GoalStore.shared
@@ -1276,7 +1283,7 @@ struct ExerciseDetail: View {
     private static let topID = "exercise-top"
 
     init(key: String, name: String, points: [ProgressPoint], recent: [RecentSession], reps: [RepsPoint] = [],
-         firstDate: Date?, showsCombine: Bool = true, scrolls: Bool = true) {
+         firstDate: Date?, showsCombine: Bool = true, scrolls: Bool = true, beside: Bool = false) {
         self.key = key
         self.name = name
         self.basePoints = points
@@ -1285,6 +1292,7 @@ struct ExerciseDetail: View {
         self.firstDate = firstDate
         self.showsCombine = showsCombine
         self.scrolls = scrolls
+        self.beside = beside
         let now = Date()
         let start = periodStart(.threeMonths, now: now, first: firstDate)
         let offered = availablePeriods(now: now, first: firstDate ?? points.first?.date).contains(.threeMonths)
@@ -1597,6 +1605,7 @@ struct ExerciseDetail: View {
                             Color.clear.frame(height: 0).id(Self.topID)
                             sections(available: geo.size.height, width: geo.size.width)
                         }
+                            .softEdges(beside, top: false)
                             // The app hides scroll bars; this list can run to hundreds of sessions, so its bar shows
                             // (hold it to drag through the list fast).
                             .scrollIndicators(.visible, axes: .vertical)
