@@ -306,6 +306,9 @@ final class LaunchTour: XCTestCase {
                         open("morph remove training", ["Remove activity"], scroll: true, required: false)
                     }
                 }
+                if page == "Workout colors" {
+                    if open("morph palette in", ["Color"]) { open("morph palette out", ["Plain"]) }
+                }
                 mark("scroll Settings \(page)")  // ends the open's window: the fling is the test's, not the app's
                 app.swipeUp(velocity: .fast)  // the whole page draws, bottom included
                 pause(1.5)  // the scroll coasts to a stop before going back (it would read as part of the close)
