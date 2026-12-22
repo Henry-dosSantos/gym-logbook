@@ -6,8 +6,7 @@ for the earlier typed-text app and does not describe this one. Lengths are check
 Decided (Henry, 2026-12-18, updated 2026-12-21): 1.0 runs on iPhone only, iPhone Duo included, with landscape only on the Duo's open screen; iPad comes in a later version (Henry, 2026-12-21), iCloud sync is off (the iCloud
 backup added 2026-12-20 only copies the log up; it never merges two phones), and the spoken rest cue
 plays only while the app is open. Heart rate is left out of 1.0 (Henry, 2026-12-20). Store name "Dossier: Gym Log", Home
-Screen name "Dossier", and 4.99 USD once with no subscription (Henry, 2026-12-22). **Not decided yet:** whether to skip
-the EU stores at first.
+Screen name "Dossier", and 4.99 USD once with no subscription, not sold in the EU at first (Henry, 2026-12-22).
 
 ## App information
 
@@ -22,6 +21,7 @@ the EU stores at first.
 | Age rating | Expected 9+. "Health or Wellness Topics": Yes, because the app suggests exercises, weights and beginner tips (Apple's definition lists exercise recommendations, and puts the topic at 9+). "Medical or Treatment Information": None. Everything else: No or None | |
 | Regulated medical device | No. Required of new Health & Fitness apps in the US, UK and EU since March 2026 (General > App Compliance) | |
 | Price | 4.99 USD once, no in-app purchases (Henry, 2026-12-22) | |
+| Countries | All except the 27 in the EU, where a trader's address, phone and email are shown publicly. Add them later with a P.O. box and a second phone number (Henry, 2026-12-22) | |
 
 ## URLs
 
@@ -148,7 +148,7 @@ chatbot; the app does not send anything to one.
       The bundle id cannot change after the first upload. Test one iCloud restore in TestFlight. If iCloud is left out of 1.0, take the iCloud lines out of the description and `privacy.html`.
 - [ ] Both URLs above open and show the current pages.
 - [ ] App Privacy: "Data Not Collected". Age rating and regulated medical device answered as in the table above.
-- [ ] Screenshots: iPhone 6.9" set; Apple Watch set if the build includes the watch app. Made-up log only.
+- [ ] Screenshots: both iPhone sizes and the Apple Watch set, as above. Made-up log only.
 - [ ] Store name "Dossier: Gym Log" accepted when the record is created; the Home Screen stays "Dossier".
 - [ ] Release build tested on a real iPhone: fresh install, Health denied, notifications denied, airplane mode, no watch.
 - [ ] Opened once on an iPad: iPhone-only apps still run there, and App Review may use one.
