@@ -1754,10 +1754,11 @@ struct WorkoutList: View {
     @State private var drop: (() -> Void)?
     /// Counts saved drops: see `endReorder`.
     @State private var landed = 0
-    /// The supersets as drawn during a drag and until the drop is saved, so the rows keep their size for it.
+    /// The supersets as drawn during a drag, so the rows keep their size for it; once the card is let go, as the drop
+    /// leaves them.
     @State private var drawnGroups: [[String]]?
-    /// The exercise that just left its superset, until the rest of the superset lets go of it too.
-    @State private var pulledOut: String?
+    /// The rows' heights once the card let go has landed: a superset made or split opens or closes its title meanwhile.
+    @State private var landedHeights: [String: CGFloat]?
     @State private var consumedPress = false
     @State private var destination = 0
     @State private var translation: CGFloat = 0
@@ -1782,7 +1783,7 @@ struct WorkoutList: View {
                     let raised = lifted == key && drop == nil
                     // Pulled out while lifted: it already looks like a single exercise. Only drawn so: the layout
                     // keeps its room, or every card would move under the finger and the drop would land elsewhere.
-                    let pulled = joined && (pulledOut == key || (lifted == key && leaves(key, keys, groups)))
+                    let pulled = joined && lifted == key && leaves(key, keys, drawnGroups ?? groups)
                     let lift = model.today.exercises.first { $0.key == key }
                     let logged = lift?.sets ?? []
                     let planned = plan.first { model.key($0.name) == key }?.sets ?? []
@@ -1847,7 +1848,7 @@ struct WorkoutList: View {
                                 .accessibilityHidden(true)
                         }
                     }
-                    .padding(.top, joined && group?.first == key ? 26 : 0)
+                    .padding(.top, joined && group?.first == key ? Self.titleRoom : 0)
                     .overlay(alignment: .topLeading) {
                         if joined, group?.first == key {
                             Text("SUPERSET")
@@ -1958,7 +1959,7 @@ struct WorkoutList: View {
 
     private func offset(_ key: String, _ keys: [String]) -> CGFloat {
         guard let lifted, let from = keys.firstIndex(of: lifted), let i = keys.firstIndex(of: key),
-              let height = frames[lifted]?.height else { return 0 }
+              let height = landedHeights?[lifted] ?? frames[lifted]?.height else { return 0 }
         if lifted == key { return translation }
         if i > from && i <= destination { return -height - 10 }
         if i < from && i >= destination { return height + 10 }
@@ -1974,7 +1975,7 @@ struct WorkoutList: View {
         holdStart = y
         translation = 0
         drawnGroups = model.supersets.map { $0.map(model.key) }
-        pulledOut = nil
+        landedHeights = nil
     }
 
     private func moveReorder(_ key: String, _ keys: [String], to y: CGFloat, _ scroll: ScrollViewProxy) {
@@ -2017,8 +2018,15 @@ struct WorkoutList: View {
         }
         let onto = cancelled ? nil : target ?? between
         let place = cancelled ? from : onto.map { joinPlace(key, onto: model.key($0), keys, groups) } ?? destination
+        var glided = keys.filter { $0 != key }
+        glided.insert(key, at: min(place, glided.count))
+        // A superset made or split opens or closes its title, its bar and its indent as the card glides. Drawn once the
+        // drop was saved, they moved the cards a second time after the drop had landed.
+        let after = cancelled ? groups : supersets(groups, moving: key, onto: onto.map(model.key), leaving: leaving, order: glided)
+        let heights = Dictionary(keys.map { k in
+            (k, (frames[k]?.height ?? 0) + room(above: k, after) - room(above: k, groups))
+        }, uniquingKeysWith: { a, _ in a })
         let save: () -> Void = {
-            pulledOut = leaves(key, keys, groups) ? key : nil
             withAnimation(settle) {
                 lifted = nil
                 translation = 0
@@ -2031,17 +2039,16 @@ struct WorkoutList: View {
                     // Held and let go in place: nothing changed, so no pin and no new time on the row.
                     model.moveStep(key, to: place)
                 }
-                var glided = keys
-                glided.remove(at: from)
-                glided.insert(key, at: min(place, glided.count))
-                if model.workoutSteps.map({ model.key($0.name) }) == glided { landed += 1 }
+                // Everything is where the glide left it, unless a name wrapped onto another line in the narrower card.
+                let steady = keys.allSatisfy { abs((frames[$0]?.height ?? 0) - (heights[$0] ?? 0)) < 1 }
+                if steady, model.workoutSteps.map({ model.key($0.name) }) == glided { landed += 1 }
             }
             model.endReorder()
-            // Then a superset made or split draws its bar, its title and its indent.
+            // From here the log's own supersets are drawn: the same ones.
             DispatchQueue.main.async {
                 withAnimation(settle) {
                     drawnGroups = nil
-                    pulledOut = nil
+                    landedHeights = nil
                 }
             }
         }
@@ -2049,7 +2056,9 @@ struct WorkoutList: View {
             drop = save
             joinTarget = nil
             destination = place
-            translation = ReorderDrop.pull(from: from, to: place, heights: keys.map { frames[$0]?.height ?? 0 }, spacing: 10)
+            drawnGroups = after
+            landedHeights = heights
+            translation = ReorderDrop.pull(from: from, to: place, heights: keys.map { heights[$0] ?? 0 }, spacing: 10)
         } completion: {
             saveDrop()
         }
@@ -2061,6 +2070,24 @@ struct WorkoutList: View {
         guard let save = drop else { return }
         save()
         drop = nil
+    }
+
+    /// The room a superset's title takes above its first card.
+    private static let titleRoom: CGFloat = 26
+
+    private func room(above key: String, _ groups: [[String]]) -> CGFloat {
+        groups.contains { $0.first == key } ? Self.titleRoom : 0
+    }
+
+    /// The supersets once `key` has joined `onto`'s, left its own, or only moved: each in the workout's order.
+    private func supersets(_ groups: [[String]], moving key: String, onto: String?, leaving: Bool,
+                           order: [String]) -> [[String]] {
+        var out = groups
+        if onto != nil || leaving { out = out.map { $0.filter { $0 != key } }.filter { $0.count > 1 } }
+        if let onto {
+            if let i = out.firstIndex(where: { $0.contains(onto) }) { out[i].append(key) } else { out.append([onto, key]) }
+        }
+        return out.map { group in order.filter(group.contains) }
     }
 
     /// Where `key` goes in the order when it joins `target`: right after the last exercise of that superset.
