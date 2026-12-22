@@ -253,3 +253,22 @@ Power and load (EST)
 18. build 86dcc11 (claude/project-thread-j3t7tl), batch G
    Compiles: PASS (49 s, nice 10, 3 jobs, incremental).
    testTabSwipes in my QA copy now swipes at 58% of the page height instead of 12% (off the exercise name). Not pushed.
+
+   G1. closed, Dark and Light, scrolled (pictures codex6-closed/g1-*). NOT PASSED, two faults left:
+     1. PROGRESS, Dark and Light: the fade is still a block with a hard upright edge, now on BOTH sides. It runs from
+        x 20 to 362 pt, exactly the list's width (Dark: 0 beside it, 20 to 25 inside, of 255). Read in the code, not
+        measured: ProgressScreen puts .padding(.horizontal, screen.margin) OUTSIDE .pageBar, while History pads inside
+        it. So TopGlass gets a narrower page that no longer touches the screen's sides, and proxy.safeAreaInsets
+        leading and trailing should be 0 there; the picture fits that (the fade is exactly the padded width).
+     2. EXERCISE CHART, Dark and Light: a hard level line right across the screen, 32 pt from the top, under the clock
+        strip too. Dark: brightness jumps from 12 to 27 within 4 px at x 7 pt, from 16 to 39 over a card. New with this
+        build: pageTitle got its TopGlass (buttonsAbove: 54) here; 00cc0b0 had no fade on this page.
+     History, Settings, Workout: PASS on the upright line, the fade reaches under the clock. It is darker, but not gone:
+        in Dark a soft gray band is left, brightest 40 pt down (28 now, 35 before, on a page of 0). Whether that is
+        still too much is a matter of taste. In Light it looks right.
+     Bottom: PASS. Rows fade over the last 28 pt (Settings: 29 down to 3), no hard cut. Settings, Progress, Workout and
+        History end with the last row fully clear.
+     Chart, at its very end: the round "up" button covers the end of "Combine other exercises into this", and the page
+        cannot be scrolled further. The old build's picture did not reach the end, so old or new is not known.
+     In Light, History was too short to scroll (workout running), so its fade was not seen there; Settings was seen
+        in the middle only, Progress and Workout at the end, the chart in the middle.
