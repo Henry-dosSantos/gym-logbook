@@ -153,6 +153,8 @@ struct ProgressScreen: View {
     /// List and chart side by side (iPad, a foldable open). Never on a turned iPhone, even a large one: there the
     /// chart gets the whole page (`ExerciseDetail`'s side layout).
     @State private var roomForSidebar = false
+    /// The exercise whose chart shows beside the list until one is picked (the list marks it).
+    @State private var firstKey: String?
     private var splits: Bool { screen.wide && !screen.short && roomForSidebar && !model.progressExercises.isEmpty }
 
     /// The pushed chart and the selected row represent the same navigation state.
@@ -196,6 +198,7 @@ struct ProgressScreen: View {
         .onGeometryChange(for: Bool.self) { geo in
             geo.size.width >= 740 && !typeSize.isAccessibilitySize
         } action: { roomForSidebar = $0 }
+        .onChange(of: items.first?.key, initial: true) { _, key in firstKey = key }
     }
 
     /// The exercises left by the search and the chips. A search matches every word typed, anywhere in the name
@@ -638,7 +641,13 @@ struct ProgressScreen: View {
         if splits {
             Button { selection = item.key } label: { content() }
                 .buttonStyle(.fluid)
-                .background(selection == item.key ? Theme.text.opacity(0.1) : .clear, in: Theme.squircleSmall)
+                // Over the row, not behind it: a pinned tile has its own opaque fill.
+                .overlay {
+                    if (selection ?? firstKey) == item.key {
+                        Theme.squircleSmall.fill(Theme.text.opacity(0.1)).allowsHitTesting(false)
+                    }
+                }
+                .accessibilityAddTraits((selection ?? firstKey) == item.key ? .isSelected : [])
         } else {
             NavigationLink(value: item.key) { content() }.buttonStyle(.fluid)
         }

@@ -19,6 +19,12 @@ enum Fold {
         return .none
     }
 
+    /// Stood on a table: the height above the crease.
+    var above: CGFloat? {
+        if case .horizontal(let crease) = self { return crease.minY }
+        return nil
+    }
+
     var isActive: Bool {
         if case .none = self { return false }
         return true

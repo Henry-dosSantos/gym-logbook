@@ -118,7 +118,7 @@ struct HistoryScreen: View {
                     ScrollView {
                         VStack(alignment: .leading, spacing: Theme.group) {
                             PageBar(title: "History", compact: false)
-                            monthCard(days, byDate: byDate, today: today, available: page.size.height)
+                            monthCard(days, byDate: byDate, today: today, available: Fold.of(page).above ?? page.size.height)
                         }
                     }
                     .scrollBounceBehavior(.basedOnSize)
@@ -474,7 +474,7 @@ struct HistoryScreen: View {
         // are free, else before the first day. A full grid (or the week view) gets it on a line under the days.
         let rows = (cells.count + 6) / 7
         // Keep six-week months on screen with room for both headers.
-        let dayHeight = screen.wide ? min(74, max(54, (available - 210) / CGFloat(rows))) : Theme.tap
+        let dayHeight = !screen.wide ? Theme.tap : available > 0 ? min(74, max(Theme.tap, (available - 210) / CGFloat(rows))) : 54
         let away = !onToday(today)
         // At accessibility text sizes the capsule is wider than two cells and would cover a date: it gets its own line.
         let spot: Alignment? = typeSize.isAccessibilitySize ? nil
