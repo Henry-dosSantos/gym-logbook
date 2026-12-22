@@ -582,7 +582,6 @@ struct HistoryScreen: View {
             .overlay(alignment: .bottomTrailing) { todayInGrid(away && spot == .bottomTrailing, dayHeight) }
             .overlay(alignment: .topLeading) { todayInGrid(away && spot == .topLeading, dayHeight) }
             .reservesHorizontalDrag()
-            .coachMark(.days)
             if away, spot == nil {
                 HStack {
                     Spacer()
@@ -592,6 +591,7 @@ struct HistoryScreen: View {
                 .transition(.opacity)
             }
         }
+        .coachMark(.days)
     }
 
     /// Mostly vertical and fast.

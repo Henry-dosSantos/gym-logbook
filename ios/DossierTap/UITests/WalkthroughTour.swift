@@ -324,7 +324,10 @@ final class WalkthroughTour: XCTestCase {
 
     /// The pinned tile, with a quick tap; a longer one only to tell a dead tile from one that wants a slower finger.
     private func tapTile(_ step: String?) {
-        let tile = button("Bench")
+        // The list has a row for the same exercise, as wide as the screen.
+        let named = app.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] 'Bench'"))
+        let tile = (0..<min(named.count, 6)).map { named.element(boundBy: $0) }
+            .first { $0.exists && $0.frame.width < app.frame.width * 0.6 } ?? named.firstMatch
         log("pinned tile at \(tile.exists ? "\(tile.frame)" : "nowhere")")
         tap(tile)
         pause(1.5)

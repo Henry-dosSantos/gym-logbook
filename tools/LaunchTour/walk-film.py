@@ -11,7 +11,7 @@ from PIL import Image, ImageDraw
 video, start, log, want = sys.argv[1], float(sys.argv[2]), sys.argv[3], sys.argv[4]
 marks = [(m.group(1), float(m.group(2)) - start) for l in open(log, errors="replace")
          if (m := re.search(r"QA MARK (\S+) ([0-9.]+)", l))]
-windows = [(n, t - 0.6, min(t + 5.0, marks[i + 1][1] - 0.2 if i + 1 < len(marks) else t + 5.0), t)
+windows = [(n, t - 0.6, min(t + 9.0, marks[i + 1][1] - 0.2 if i + 1 < len(marks) else t + 9.0), t)
            for i, (n, t) in enumerate(marks) if re.search(want, n)]
 kept = {i: [] for i in range(len(windows))}
 last = {}
@@ -42,9 +42,12 @@ for i, (name, a, b, t) in enumerate(windows):
     if not frames:
         print(f"QA FILM {name}: no frames"); continue
     print(f"QA FILM {name}: " + " ".join(f"{int(x[0] * 1000)}:{x[1]:.1f}" for x in frames[1:])[:1500])
-    most, cols = 40, 10
+    most, cols = 60, 12
     if len(frames) > most:
-        # The frames that change the most are the ones to see: every one of the first second, then evenly.
+        # The pulsing dot changes a little all the time. The frames that change more are the ones to see.
+        big = [f for f in frames if f[1] > 0.45]
+        frames = big if len(big) >= 12 else frames
+    if len(frames) > most:
         frames = [frames[round(k * (len(frames) - 1) / (most - 1))] for k in range(most)]
     h, w = frames[0][2].shape[:2]
     sheet = Image.new("RGB", (cols * (w + 4), -(-len(frames) // cols) * (h + 14)), (255, 0, 255))

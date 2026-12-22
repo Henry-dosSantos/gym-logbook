@@ -377,7 +377,7 @@ struct CoachStep: Identifiable, Equatable {
     private func fade() {
         guard let overlay, !faded else { return }
         faded = true
-        UIView.animate(withDuration: 0.2, delay: 0, options: [.curveEaseOut, .beginFromCurrentState]) { overlay.alpha = 0 }
+        UIView.animate(withDuration: 0.14, delay: 0, options: [.curveEaseOut, .beginFromCurrentState]) { overlay.alpha = 0 }
     }
 
     /// Faded out: the last step goes, unseen.
