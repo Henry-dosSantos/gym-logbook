@@ -5,3 +5,4 @@
 5: day names inside the ring, quicker fade, the pinned tile tapped; dark again (no Mac was free in 4)
 6: one Mac for both iPhones (no Mac was free for 5)
 7: largest text laid out again, the period step without the readout
+8: merged into build 26 (ab8cd1a); second class card, Settings row at the largest text

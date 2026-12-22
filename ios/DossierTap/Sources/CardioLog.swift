@@ -735,6 +735,12 @@ enum ClassTypes {
     }
 }
 
+/// One opening of the class card. Each is its own, so a card opened right after another never shows the one before it.
+struct ClassToLog: Identifiable {
+    let id = UUID()
+    let name: String
+}
+
 /// Start on a class (Today): the class already happened, so this card logs it in one go (which class, when it
 /// started, how long) and lands on the finished workout. Cooldown logs it too, then turns into the cooldown card.
 struct ClassLogCard: View {

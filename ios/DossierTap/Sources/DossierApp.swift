@@ -206,6 +206,7 @@ struct RootView: View {
         .onAppear {
             // Anything reported while the stores loaded, before this view could listen.
             if !model.isSample { model.showStorageProblems() }
+            WindowControls.clear()
             ShakeCapture.install()
             ShakeCapture.enabled = model.prefs.shakeToReport
         }
@@ -217,6 +218,7 @@ struct RootView: View {
             ShakeReportSheet(draft: draft)
                 .environmentObject(model)
         }
+        .modifier(AgeCheck(ready: !showIntro && !model.isSample))
         .qaCooldownHook()
         #if DEBUG
         // Simulator QA (tools/SummaryQA): opens the finish summary for today's logged workout, already settled.

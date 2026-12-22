@@ -579,6 +579,9 @@ struct CoachStep: Identifiable, Equatable {
         glide(elapsed)
     }
 
+    /// One of the app's own cards is over the page, or still sliding away.
+    private var coverUp: Bool { main?.rootViewController?.presentedViewController != nil }
+
     private func measure() {
         guard let window else { return }
         if window.bounds.size != size { size = window.bounds.size }
@@ -964,7 +967,9 @@ struct CoachStep: Identifiable, Equatable {
                                              model.route.tab = .today
                                              try? await Task.sleep(for: .milliseconds(450))
                                          }
-                                         if model.classToLog == nil { model.classToLog = kind.title }
+                                         // The first class's card has to be gone before the second one's comes up.
+                                         for _ in 0..<30 where shared.coverUp { try? await Task.sleep(for: .milliseconds(50)) }
+                                         if model.classToLog == nil { model.classToLog = ClassToLog(name: kind.title) }
                                      }
                                  },
                                  done: { $0.classToLog == nil && $0.history.count > $1.history },

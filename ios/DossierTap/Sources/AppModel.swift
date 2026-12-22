@@ -292,7 +292,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var prefs: Prefs
     @Published private(set) var saveError: String?
     /// The class whose card is open on Today (Start on "Solid Core", "Pilates"). Set by `begin`.
-    @Published var classToLog: String?
+    @Published var classToLog: ClassToLog?
     /// Set when the log file is there but did not load. While it is set nothing is written to the log, so the
     /// file can never be saved over; the app shows LogProblemView until it loads or the user sets it aside.
     @Published private(set) var logProblem: LogFile.Problem?
@@ -1789,7 +1789,7 @@ final class AppModel: ObservableObject {
         let name = dayName(typed)
         if classActivity(name) != nil, !hasPlannedExercises(name) {
             route.tab = .today
-            classToLog = name
+            classToLog = ClassToLog(name: name)
         } else if newSession {
             startSession(name)
         } else {
