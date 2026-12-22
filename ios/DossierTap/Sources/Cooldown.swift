@@ -284,13 +284,17 @@ private struct CooldownRoutine: View {
                 Text(timeText(left))
                     .font(Theme.number(64))
                     .monospacedDigit()
-                    .minimumScaleFactor(0.6)
+                    .minimumScaleFactor(0.4)
                     .lineLimit(1)
                     .padding(.horizontal, 28)
                     .contentTransition(.numericText(countsDown: true))
                     .animation(reduceMotion ? nil : Theme.snappy, value: left)
             }
-            .frame(width: 230, height: 230)
+            // Smaller where there is no room: on an iPhone SE a move's name on two lines made the page taller than the
+            // card, and its grabber went up under the status bar, out of reach.
+            .aspectRatio(1, contentMode: .fit)
+            .frame(minWidth: 110, maxWidth: 230, minHeight: 110, maxHeight: 230)
+            .layoutPriority(-1)
             if index + 1 < moves.count {
                 Text("Next: \(moves[index + 1].name)")
                     .font(.subheadline.weight(.semibold))
@@ -299,6 +303,7 @@ private struct CooldownRoutine: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.top, 24)
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .accessibilityElement(children: .combine)
     }
 

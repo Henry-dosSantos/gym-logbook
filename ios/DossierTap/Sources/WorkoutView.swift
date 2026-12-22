@@ -2205,7 +2205,7 @@ private struct MaxCapsuleStyle: ButtonStyle {
             .font(.subheadline.weight(.semibold))
             .fontDesign(.rounded)
             .lineLimit(1)
-            .minimumScaleFactor(0.85)
+            .minimumScaleFactor(0.65)
             .padding(.horizontal, 14)
             .frame(minHeight: Theme.tap)
             .contentShape(Capsule())
@@ -2308,6 +2308,9 @@ struct SetEditSheet: View {
                     pills(deleteWord: true)
                     pills(deleteWord: false)
                 }
+                // One row above the keypad: larger, Failure and Warm-up ended in dots on a small iPhone, or came out
+                // smaller than Max beside them.
+                .dynamicTypeSize(...DynamicTypeSize.large)
             }
         }
         .cardCover(isPresented: $confirmingDelete) {
