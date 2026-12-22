@@ -184,7 +184,7 @@ final class LookQA: XCTestCase {
         shot("workout-nudged")
         scrolled("workout")
         tab("workout")
-        if tap(["Warm-up"]) { shot("warmup-mode"); tap(["Warm-up", "Working"]) }
+        if tap(["Warm-up"]) { shot("warmup-mode"); reach(["Done warming up"], swipes: 2); tab("workout") }
         if tap(["Plates"]) { shot("weight-card"); close() }
         if tap(["Fill warm-up ramp"]) { shot("ramp") }
         if tap(["Log set"]) { shot("logged") }
