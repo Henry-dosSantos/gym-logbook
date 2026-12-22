@@ -595,4 +595,32 @@ extension DuoQA {
         for _ in 0..<4 { swipe(0.2, 0.7); path.append(at()) }
         print("QA swipes \(path.joined(separator: " > "))")
     }
+
+    /// Progress beside its chart: the list alone, at rest, moving and at its end, with where its rows really are.
+    func testProgressList() {
+        continueAfterFailure = true
+        app.launch()
+        XCTAssertTrue(app.buttons["tab.progress"].waitForExistence(timeout: 90))
+        sleep(3)
+        tab("progress")
+        sleep(2)
+        func note(_ name: String) {
+            shot("list-\(name)")
+            print("QA list \(name) window \(app.windows.firstMatch.frame)")
+            for i in 0..<min(4, app.scrollViews.count) { print("QA list \(name) scroll view \(i) \(app.scrollViews.element(boundBy: i).frame)") }
+            for group in ["Chest", "Back", "Shoulders", "Arms", "Legs", "Core", "Other"] {
+                let row = app.staticTexts[group].firstMatch
+                if row.exists { print("QA list \(name) \(group) \(row.frame)") }
+            }
+        }
+        func up() {
+            let a = page.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.75))
+            a.press(forDuration: 0.02, thenDragTo: page.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.35)),
+                    withVelocity: .slow, thenHoldForDuration: 0.2)
+            sleep(1)
+        }
+        note("rest")
+        up(); note("up")
+        up(); up(); note("end")
+    }
 }
