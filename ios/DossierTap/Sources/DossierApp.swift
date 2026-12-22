@@ -1128,7 +1128,7 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
 
 /// Closes a pushed page that was swiped most of the way. iOS goes by how the finger slows down before it lifts: let go
 /// three quarters across but slowing, the page slid back open.
-private final class SwipeBack: NSObject {
+@MainActor private final class SwipeBack: NSObject {
     private weak var menu: UINavigationController?
 
     func follow(_ menu: UINavigationController) {

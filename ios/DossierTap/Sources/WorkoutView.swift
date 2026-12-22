@@ -546,7 +546,7 @@ struct WorkoutView: View {
             WorkoutOptionsSheet(cover: $cover, newDay: $newDay, sessionName: $sessionName)
                 .environmentObject(model)
         case .picker:
-            ExercisePicker(willPick: { pickedBehindCard = $0 != model.current }).environmentObject(model)
+            ExercisePicker(willPick: { pickedBehindCard = !columns && $0 != model.current }).environmentObject(model)
         case .edit(let edit):
             SetEditSheet(index: edit.index, original: model.displaySet(edit.set), allowsBodyweight: model.bodyweightOK, displayUnit: model.liftUnit,
                          allowsMax: model.current.map(offersMax) ?? true,
