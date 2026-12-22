@@ -92,7 +92,8 @@ extension LaunchTour {
         let grabber = (0..<up).map { grabbers.element(boundBy: $0) }.last { $0.isHittable } ?? app.buttons["Dismiss"].firstMatch
         guard up > 0 else { broken("no grabber on the \(name)", name); closeCard(name); return }
         let start = grabStart(grabber)
-        markDragShut(name, grabber)
+        // Over another card the motion check would follow the one behind, which looks the same under its grabber.
+        if up > 1 { mark("close drag \(name)") } else { markDragShut(name, grabber) }
         start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: reach(grabber, 420))),
                     withVelocity: XCUIGestureVelocity(rawValue: 1200), thenHoldForDuration: 0)
         pause(closing)
@@ -472,18 +473,18 @@ extension LaunchTour {
     func settingsMoves() {
         tab("settings")
         for _ in 0..<2 { app.swipeDown(velocity: .fast) }
-        // A swipe right anywhere on a pushed page goes back, and stays in Settings.
-        if open("Settings Schedule", ["Schedule"], scroll: true) {
-            let y = app.frame.height * 0.5, w = app.frame.width
-            mark("close swipe Schedule")
-            let pushed = texts("How your days repeat")
-            for _ in 0..<2 where pushed.exists {
-                point(w * 0.15, y).press(forDuration: 0.03, thenDragTo: point(w * 0.97, y), withVelocity: XCUIGestureVelocity(rawValue: 900), thenHoldForDuration: 0)
-                pause(closing)
-            }
-            if pushed.exists { broken("two swipes right on Schedule did not close it", "close swipe Schedule") }
-            if selectedTab != "tab.settings" { broken("a swipe right on Schedule changed the tab", "close swipe Schedule") }
-            shot("after the swipe back")
+        // A swipe right anywhere on a pushed page goes back, and stays in Settings. Once slid back open (December 22):
+        // tried slow and fast.
+        for (i, speed) in [300, 900, 900, 1500].enumerated() {
+            guard open("Settings Schedule", ["Schedule"], scroll: true) else { break }
+            let y = app.frame.height * 0.5, w = app.frame.width, step = "close swipe Schedule \(i) at \(speed)"
+            mark(step)
+            point(w * 0.15, y).press(forDuration: 0.03, thenDragTo: point(w * 0.97, y), withVelocity: XCUIGestureVelocity(rawValue: CGFloat(speed)), thenHoldForDuration: 0)
+            pause(closing)
+            let stayed = texts("How your days repeat").exists
+            log("\(step): \(stayed ? "slid back open" : "closed")")
+            if stayed { broken("a swipe right on Schedule did not close it", step); back("Schedule") }
+            if selectedTab != "tab.settings" { broken("a swipe right on Schedule changed the tab", step); tab("settings") }
         }
         recover("Schedule")
         tab("settings")
