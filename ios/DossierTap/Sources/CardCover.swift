@@ -96,7 +96,10 @@ struct CardStage<Card: View>: View {
             let width = geo.size.width - insets.leading - insets.trailing
             let short = height < 700
             ZStack(alignment: floats ? .center : .bottom) {
-                Color.black.opacity(shown ? (backdropOpacity ?? (scheme == .dark ? 0.72 : 0.4)) * (1 - min(0.7, pull / max(geo.size.height, 1))) : 0)
+                // Lightens with the card, by the same distance as the card's offset below: read from `pull` alone, the page
+                // dimmed again for a moment as the finger lifted.
+                Color.black.opacity(shown ? (backdropOpacity ?? (scheme == .dark ? 0.72 : 0.4))
+                                        * (1 - min(0.7, max(pull, released) / max(geo.size.height, 1))) : 0)
                     .ignoresSafeArea()
                     .onTapGesture { if dragToClose, closeGuard.allows() { onDismiss() } }
                     .accessibilityLabel("Close")
