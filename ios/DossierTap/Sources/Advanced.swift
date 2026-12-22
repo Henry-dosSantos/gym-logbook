@@ -155,6 +155,8 @@ struct RepRangeList: View {
                                     .monospacedDigit()
                                     .contentTransition(.numericText())
                             }
+                            // Air above and below a name of three lines.
+                            .padding(.vertical, 8)
                             .frame(minHeight: 52)
                             .contentShape(Rectangle())
                         }

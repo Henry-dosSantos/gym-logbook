@@ -399,11 +399,32 @@ enum AppearanceFade {
         }
         picture.isUserInteractionEnabled = false
         window.addSubview(picture)
+        let old = look(of: window)
         change()
-        UIView.animate(withDuration: duration, delay: 0, options: [.curveEaseInOut, .allowUserInteraction]) {
-            picture.alpha = 0
-        } completion: { _ in
-            picture.removeFromSuperview()
+        afterLook(old, in: window) {
+            UIView.animate(withDuration: duration, delay: 0, options: [.curveEaseInOut, .allowUserInteraction]) {
+                picture.alpha = 0
+            } completion: { _ in
+                picture.removeFromSuperview()
+            }
+        }
+    }
+
+    @MainActor private static func look(of window: UIWindow) -> UIUserInterfaceStyle {
+        (window.rootViewController?.view ?? window).traitCollection.userInterfaceStyle
+    }
+
+    /// SwiftUI hands the new look to the window a moment after the change, and drawing the whole app again takes
+    /// longer still. Fading at once, the old picture was gone before the new look arrived, which then cut in. Waits
+    /// for it, 0.2 s at most (Dark to Auto may change nothing).
+    @MainActor private static func afterLook(_ old: UIUserInterfaceStyle, in window: UIWindow, tries: Int = 12,
+                                             _ fade: @escaping @MainActor () -> Void) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.016) {
+            if tries > 1 && look(of: window) == old {
+                afterLook(old, in: window, tries: tries - 1, fade)
+            } else {
+                DispatchQueue.main.async { fade() }
+            }
         }
     }
 }
