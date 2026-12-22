@@ -435,3 +435,10 @@ Power and load (EST)
        its Search key, slides its keyboard properly, so this is the app, not iOS.
      Muscle groups in Progress fold out and in well; the closing card is empty for about 6 frames.
    Power 06:05: 80%, on the charger, held; load 3 to 20; no heat warning.
+
+   9242ef7: compiles PASS, nothing filmed. ea26e32: compiles PASS (Debug, simulator), CLOSED, Dark (codex9-closed/n1f-*).
+     Start (second of two read): hole in the tab bar at 27.338 s, page moves from 27.424 s, 86 ms. Continue (first of two read):
+     hole at 4.449 s, page moves from 4.636 s, 187 ms (was 296 and 360). Shorter, but the bar still moves first. No crash.
+     NOT READ: first Start, second Continue, sample of the first Finish (/tmp/duoqa-5465/finishB.txt on the Mac).
+     NOT DONE: cause of the pad vanishing open flat; Edit workout's set card; muscle groups closed; numbers 3 to 7.
+   Stopped 06:19: usage limit reached. 80%, on the charger. Simulator shut down.
