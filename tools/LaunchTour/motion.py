@@ -20,6 +20,7 @@ a slide of that many points. The open has landed at its first stillness of 120 m
 - FAIL "cut" (names starting `morph`: something appears, goes or moves in place): the whole change took one or two
   frames inside 100 ms.
 - FAIL "came back up" (names starting `close_drag`): a card dragged shut moved up again before it was gone.
+- FAIL "dimmed again" (same steps): the page behind that card went lighter, then darker again.
 - FAIL "cut ... brightness": the page went dark (behind a card) or light in a single frame instead of fading.
 - Steps named `drag...` follow a finger that may go both ways, so the backward rule is skipped for them.
 
@@ -480,6 +481,23 @@ def card_check(name, frames):
     return None
 
 
+def dimming_check(name, frames):
+    """The page behind a card dragged shut only gets lighter: measured above the card, where nothing else moves."""
+    if name not in rects or len(frames) < 3:
+        return None
+    above = int(rects[name][1]) - 24
+    if above < 16:
+        return None
+    level = [(t, float(img[:above, ::2].mean())) for t, img in frames]
+    room = max(v for _, v in level) - level[0][1]
+    highest = level[0][1]
+    for t, v in level[1:]:
+        if highest - v > max(3, 0.03 * room):
+            return f"the page behind dimmed again as the card left (at +{int((t - frames[0][0]) * 1000)} ms)"
+        highest = max(highest, v)
+    return None
+
+
 def film(name, start, mark, frames, cols=12, most=24):
     """The changed frames of a step as one JPEG in the log, each with its time from the mark in ms."""
     import io
@@ -622,7 +640,7 @@ for name, start, end, mark, frames, _ in windows:
     desc = (f"opened {abs(main)} pt {word[axis][0] if main > 0 else word[axis][1]} in "
             f"{landed - opening[0][0] + 1 / 60:.2f} s, {int((opening[0][0] - mark) * 1000)} ms after the mark")
     bad = []
-    if name.startswith("close_drag") and (went_back := card_check(name, frames)):
+    if name.startswith("close_drag") and (went_back := card_check(name, frames) or dimming_check(name, frames)):
         bad.append(went_back)
     big = [st for st in opening if st[3] >= 2.0]
     # Slides anywhere in the window (the close ran, the clock just put the open on a later burst): not a vanish.
