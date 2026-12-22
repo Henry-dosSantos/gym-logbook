@@ -180,7 +180,7 @@ struct RepRangeList: View {
 // MARK: - 1RM calculator
 
 /// The 1RM calculator's button face: a small calculator, a screen over a three by three grid of keys. Drawn here
-/// because SF Symbols has no calculator. Takes the foreground style around it.
+/// because SF Symbols has no calculator.
 struct CalculatorGlyph: View {
     var height: CGFloat = 19
 
