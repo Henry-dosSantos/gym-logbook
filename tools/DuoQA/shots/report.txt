@@ -406,3 +406,32 @@ Power and load (EST)
      First Weight opening after a start, sampled: mostly iOS building the number pad (32 to 36 ms), WorkoutView 12 ms.
      Not filmed on this build: Save in Edit workout's set card; everything open flat.
    Power 05:28: 80%, on the charger, held; load 4; no heat warning.
+
+   fc9c621 (compiles PASS), CLOSED Duo, Dark: Weight dragged slowly: good (93, 103, 122, 146, 167, 185).
+     FAULT, 3 of 3 flicks: the card still leaves too fast. 8.106 to 8.121 s: about 145 pt in one frame. 12.524 to 12.559 s and
+     3.756 to 3.826 s: card gone, page 85 to 200 and 224, number pad not moved yet (codex9-closed/n1c-flick-fault.jpg).
+   Power 05:36: 80%, on the charger; no heat warning.
+
+   3a4252c: compiles PASS, nothing filmed.
+   017900c (compiles PASS), CLOSED Duo, Dark, every frame read (codex9-closed/n1d-*).
+     Good: 60 pt pull let go quickly, back without a dip; one short fast flick (96, 111, 130, 150, 169); chart opening from the
+       workout, even; summary closed with Close.
+     FAULT, 3 of 4 closings by hand: nothing new is drawn for 50 to 110 ms after the finger lifts, then the card is gone in one
+       frame, the pad only starting (6.081 to 6.146, 14.883 to 14.896, slow drag 19.766 to 19.961 s).
+     FAULT, Finish with 3 sets, load 5: same stall as on bfe50cf: 4.958 to 5.044 s nothing new, then about 110 pt in one frame.
+     Finish again after Continue workout with no new set: goes to Today with a side slide, no summary (1 of 1).
+     Continue workout: the tabs make room at 11.703 s, the page starts to slide at 11.999 s, about 0.3 s later (1 of 1).
+
+   11b69b6 (compiles PASS), Dark, every frame read.
+   CLOSED (codex9-closed/n1e-*): FIXED, 6 of 6: Weight flicked three times, dragged slowly, Done, X: in view until it slides
+     below the pad, brightness even (90, 101, 115, 134, 153, 172, 190). Card stands still about 100 to 135 ms after the finger
+     lifts (worked out, plus or minus 20 ms).
+     Chart opens and closes evenly. Second Finish after a start: perfect. FAULT, first Finish after a start: nothing new for
+       75 ms (11.423 to 11.498 s), then 85 pt in one frame.
+     FAULT, 2 of 2: Continue workout: hole in the tab bar, then 296 and 360 ms nothing, then the page slides in.
+   OPEN FLAT (codex9-open/n1-*): Weight with Done, X, dragged; Reps, set, note.
+     Good, 6 of 6: the page behind stays still, the card slides evenly. Openings good.
+     FAULT, 6 of 6: number pad and keyboard vanish in one frame, before the card moves. The Search field in Progress, closed with
+       its Search key, slides its keyboard properly, so this is the app, not iOS.
+     Muscle groups in Progress fold out and in well; the closing card is empty for about 6 frames.
+   Power 06:05: 80%, on the charger, held; load 3 to 20; no heat warning.
