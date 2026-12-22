@@ -1,2 +1,2 @@
 # Which Mac jobs to run: phone, watch, compat, archive. Changing this file starts them.
-jobs=["compat","watch","phone"]
+jobs=["watch"]

@@ -71,8 +71,8 @@ docs, support = os.path.join(root, "Documents"), os.path.join(root, "Library/App
 os.makedirs(docs, exist_ok=True); os.makedirs(support, exist_ok=True)
 open(os.path.join(docs, "Dossier log.txt"), "w", encoding="utf-8").write("\n".join(lines) + "\n")
 # Swift's JSONEncoder writes a date as seconds since 2001.
-by = time.time() - 978307200 + 60 * 86400
-json.dump({"goals": {"bench press": {"weight": 225, "reps": 5, "date": by, "mode": "actual"}}, "celebrated": {}},
+by = time.time() - 978307200 + 150 * 86400
+json.dump({"goals": {"bench press": {"weight": 215, "reps": 5, "date": by, "mode": "actual"}}, "celebrated": {}},
           open(os.path.join(support, "goals.json"), "w"))
 json.dump({"onboarded": True, "setupDone": True, "tutorialSeen": True, "beginnerTipsSeen": True, "seenDayHint": True,
            "restSeconds": 150}, open(os.path.join(support, "prefs.json"), "w"))

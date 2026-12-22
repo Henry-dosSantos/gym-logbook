@@ -159,6 +159,8 @@ PY
     test-without-building > "$qa/watch.log" 2>&1
   grep -E "QA |error:|Executed" "$qa/watch.log" | cut -c1-600 | head -40
   grep -q "QA " "$qa/watch.log" || tail -30 "$qa/watch.log"
+  uptime | sed 's/^/QA load /'
+  tail -4 "$(xcrun simctl get_app_container "$phone" "$bundle" data)/Documents/Dossier log.txt" | sed 's/^/QA log| /'
   crashes; print full
 }
 

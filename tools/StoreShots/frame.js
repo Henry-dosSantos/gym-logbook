@@ -9,7 +9,7 @@ const pages = [
   ['workout', 'Log a set<br>in one tap'],
   ['today', 'Today’s workout,<br>already planned'],
   ['lockscreen', 'Your rest, on<br>the Lock Screen'],
-  ['chart', 'See every lift<br>go up'],
+  ['chart-all', 'See every lift<br>go up'],
   ['summary', 'Finish, and see<br>what you beat'],
   ['history-day', 'Every workout,<br>one tap away'],
   ['plates', 'Know which<br>plates to load'],
