@@ -1759,6 +1759,8 @@ struct WorkoutList: View {
     @State private var drawnGroups: [[String]]?
     /// The rows' heights once the card let go has landed: a superset made or split opens or closes its title meanwhile.
     @State private var landedHeights: [String: CGFloat]?
+    /// The time a drop puts on the card let go, shown as it glides instead of popping in once it is saved.
+    @State private var stamp: (key: String, at: Date)?
     @State private var consumedPress = false
     @State private var destination = 0
     @State private var translation: CGFloat = 0
@@ -1792,7 +1794,7 @@ struct WorkoutList: View {
                     let card = Button {
                         if !consumedPress { choose(step.name) }
                     } label: {
-                        row(step.name, selected: selected, logged: logged, planned: planned, cardio: cardio)
+                        row(step.name, selected: selected, joined: joined, logged: logged, planned: planned, cardio: cardio)
                             .overlay {
                                 if joinTarget == key {
                                     Theme.squircleSmall
@@ -1893,7 +1895,7 @@ struct WorkoutList: View {
             .sensoryFeedback(.selection, trigger: joinTarget) { _, new in new != nil }
             .onDisappear {
                 saveDrop()
-                if lifted != nil { lifted = nil; joinTarget = nil; drawnGroups = nil; model.endReorder() }
+                if lifted != nil { lifted = nil; joinTarget = nil; drawnGroups = nil; stamp = nil; model.endReorder() }
             }
             supersetUndo
           }
@@ -2049,6 +2051,7 @@ struct WorkoutList: View {
                 withAnimation(settle) {
                     drawnGroups = nil
                     landedHeights = nil
+                    stamp = nil
                 }
             }
         }
@@ -2058,6 +2061,7 @@ struct WorkoutList: View {
             destination = place
             drawnGroups = after
             landedHeights = heights
+            if model.today.started, !cancelled, onto != nil || leaving || place != from { stamp = (key, model.now) }
             translation = ReorderDrop.pull(from: from, to: place, heights: keys.map { heights[$0] ?? 0 }, spacing: 10)
         } completion: {
             saveDrop()
@@ -2097,23 +2101,28 @@ struct WorkoutList: View {
         return (group.compactMap { rest.firstIndex(of: $0) }.max() ?? rest.count - 1) + 1
     }
 
-    private func row(_ name: String, selected: Bool, logged: [SetInput], planned: [SetInput],
+    private func row(_ name: String, selected: Bool, joined: Bool, logged: [SetInput], planned: [SetInput],
                      cardio: [CardioEntry]) -> some View {
         let count = model.targetCount(name)
+        // When it was last logged or changed, so a pinned (dragged) exercise is easy to tell apart.
+        let changed = stamp.flatMap { $0.key == model.key(name) ? $0.at : nil } ?? model.lastActivity(name)
+        // It runs on after the name, so its coming never sends the name's words to another line.
+        let title: Text = changed.map { (at: Date) -> Text in
+            let time: Text = Text(at, format: .dateTime.hour().minute())
+                .font(.caption.weight(.medium))
+                .foregroundStyle(Theme.mid)
+                .accessibilityLabel("Last changed \(at.formatted(date: .omitted, time: .shortened))")
+            return Text("\(Text(name))\u{2002}\(time)")
+        } ?? Text(name)
         let sets = logged.isEmpty ? planned : logged
         let done = !cardio.isEmpty || (!logged.isEmpty && logged.count >= count)
         return HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 5) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(name).font(.headline)
-                    // When it was last logged or changed, so a pinned (dragged) exercise is easy to tell apart.
-                    if let at = model.lastActivity(name) {
-                        Text(at, format: .dateTime.hour().minute())
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(Theme.mid)
-                            .accessibilityLabel("Last changed \(at.formatted(date: .omitted, time: .shortened))")
-                    }
-                    Spacer(minLength: 2)
+                    title.font(.headline).contentTransition(.opacity)
+                    // A card in a superset is 14 pt narrower. The name keeps the same room in and out of one: broken
+                    // into other lines on the way, its words ran over each other.
+                    Spacer(minLength: joined ? 2 : 16)
                     if selected {
                         Text("Now").font(.subheadline.bold())
                     } else if done {
