@@ -349,7 +349,7 @@ struct ProgressScreen: View {
             .scrollIndicators(.hidden)
             .softBottom(splits, ended: listEnds)
             .overlay(alignment: .top) { dropBox }
-            .pageBar(margin: listMargin) { compact in
+            .pageBar(margin: listMargin, half: splits) { compact in
                 PageBar(title: "Progress", compact: compact,
                         openSearch: all.isEmpty ? nil : Optional(openSearch),
                         searching: !query.trimmingCharacters(in: .whitespaces).isEmpty || hasFilters) {
@@ -1672,7 +1672,7 @@ struct ExerciseDetail: View {
             }
         }
         .background(Theme.background)
-        .pageTitle(name, blurs: !sideBySide)
+        .pageTitle(name, blurs: !sideBySide, half: beside)
         // The list hides its bar and this page shows one. Said outright, the push brings the bar in with the
         // page; left automatic, it appeared after the slide and shoved the chart down (the "opens, then jumps").
         .toolbarVisibility(.visible, for: .navigationBar)
