@@ -514,6 +514,7 @@ final class LaunchTour: XCTestCase {
         // The way a thumb does it: tap the selected tab again and the page goes back to its top.
         let tab = app.buttons["tab.workout"]
         if name.exists, name.frame.minY < 70, tab.exists, tab.isSelected {
+            mark("scroll to the workout's top")
             tab.tap()
             pause(1)
         }

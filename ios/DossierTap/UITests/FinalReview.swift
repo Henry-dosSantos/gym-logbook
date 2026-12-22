@@ -779,7 +779,9 @@ extension LaunchTour {
         // Picked without a search: the Now card stands over the list and must keep still as the picker closes.
         workoutTop()
         if step("exercise picker again", ["Add exercise"], scroll: true) {
-            step("close picker by a pick", ["Chest Supported Underhand", "Underhand Rows", "Bench"])
+            let rows = app.buttons.matching(NSPredicate(format: "NOT (identifier BEGINSWITH 'workoutRow.') AND (label BEGINSWITH 'Chest Supported' OR label BEGINSWITH 'Hammer Curls' OR label BEGINSWITH 'Single Arm' OR label BEGINSWITH 'Face Pulls' OR label BEGINSWITH 'Weighted Chin Ups')"))
+            if let row = reachable(rows).first { tapMarked("close picker by a pick", row) }
+            else { log("NOT FOUND a name in the picker"); dump("picker again") }
             recover("picker again")
             shot("picked without a search")
         }

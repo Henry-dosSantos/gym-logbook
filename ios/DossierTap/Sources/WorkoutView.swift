@@ -46,7 +46,11 @@ struct WorkoutView: View {
     /// The place choices dropped down under the top bar from the icon beside the workout name.
     @State private var placeOpen = false
     /// Scrolled down past the logging area: the top bar's items morph small and glide to the left.
-    @State private var barCompact = false
+    @State private var scrolledDown = false
+    /// The exercise the page was scrolled down on. Another one takes the page to its top, so the bar opens up with the
+    /// change itself: a moment later, buttons new to the bar flew out of it across the new name.
+    @State private var scrolledOn: String?
+    private var barCompact: Bool { scrolledDown && scrolledOn == model.current }
     /// The top bar's width: a small iPhone (375 pt) has room for a shorter workout name than the others.
     @State private var barWidth: CGFloat = ScreenPicture.window?.bounds.width ?? 0
     /// The page is regular but too narrow for two columns, and not creased (see `columns`).
@@ -249,7 +253,13 @@ struct WorkoutView: View {
         }
         .animation(reduceMotion ? nil : Theme.spring, value: model.current == nil)
         .scrollPosition($scrollPosition)
-        .onScrollPhaseChange { _, phase in if phase != .idle { hideTrash() } }
+        .onScrollPhaseChange { _, phase in
+            if phase != .idle { hideTrash() }
+            // The way to the top was stopped by a finger: the bar is compact for this exercise too.
+            if phase == .idle, scrolledDown, scrolledOn != model.current {
+                withAnimation(reduceMotion ? nil : Theme.move) { scrolledOn = model.current }
+            }
+        }
         // No system fade at the top edge: `TopGlass` does it, behind the bar's glass items.
         .scrollEdgeEffectHidden(true, for: .top)
         // Content under the top bar: the glass fades in behind it (a bool, so scrolling doesn't redraw this screen).
@@ -259,8 +269,11 @@ struct WorkoutView: View {
         }
         // Past the logging area, the top bar goes compact; back at the top it returns.
         .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 64 } action: { _, down in
-            guard down != barCompact else { return }
-            withAnimation(reduceMotion ? nil : Theme.move) { barCompact = down }
+            guard down != scrolledDown else { return }
+            withAnimation(reduceMotion ? nil : Theme.move) {
+                scrolledDown = down
+                scrolledOn = model.current
+            }
         }
         .onChange(of: model.current) { _, _ in
             withAnimation(reduceMotion ? nil : Theme.snappy) { scrollPosition.scrollTo(edge: .top) }
@@ -636,7 +649,7 @@ struct WorkoutView: View {
                 if barHoldsTools, let name = model.current {
                     // Popped out of the header: the calculator and chart, together in one glass.
                     HStack(spacing: 0) {
-                        calculatorButton(inBar: true)
+                        calculatorButton(name, inBar: true)
                         chartButton(name, inBar: true)
                     }
                     .padding(.horizontal, 2)
@@ -951,7 +964,7 @@ struct WorkoutView: View {
         ZStack(alignment: .trailing) {
             HStack(spacing: 0) {
                 if !barHoldsTools {
-                    calculatorButton(inBar: false)
+                    calculatorButton(name, inBar: false)
                     chartButton(name, inBar: false)
                 }
             }
@@ -977,12 +990,13 @@ struct WorkoutView: View {
         .frame(width: Theme.tap * 2, height: Theme.tap, alignment: .trailing)
     }
 
-    private func calculatorButton(inBar: Bool) -> some View {
+    /// These two glide between the header and the bar, each exercise's own only: with another exercise they fade.
+    private func calculatorButton(_ name: String, inBar: Bool) -> some View {
         Button { cover = .calculator } label: {
             toolIcon(inBar: inBar) { CalculatorGlyph() }
         }
         .buttonStyle(.press)
-        .matchedGeometryEffect(id: "calculator", in: toolSpace)
+        .matchedGeometryEffect(id: "calculator " + name, in: toolSpace)
         .accessibilityLabel("1RM calculator")
         .accessibilityHint("Opens the calculator with the weight and reps on the tiles")
     }
@@ -994,7 +1008,7 @@ struct WorkoutView: View {
             }
         }
         .buttonStyle(.press)
-        .matchedGeometryEffect(id: "chart", in: toolSpace)
+        .matchedGeometryEffect(id: "chart " + name, in: toolSpace)
         .accessibilityLabel("Progress for \(name)")
     }
 
