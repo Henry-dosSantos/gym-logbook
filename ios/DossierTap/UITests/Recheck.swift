@@ -11,6 +11,9 @@ extension LaunchTour {
             open("start workout", ["Start ", "Continue workout"], scroll: true)
             workoutTop()
             open("log set", ["Log set"])
+            // The first set asks for notifications, over the page.
+            let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow"]
+            if allow.waitForExistence(timeout: 5) { allow.tap(); pause(1) }
             workoutTop()
             besideTheName()
         } else {
@@ -91,9 +94,13 @@ extension LaunchTour {
         let up = grabbers.count
         let grabber = (0..<up).map { grabbers.element(boundBy: $0) }.last { $0.isHittable } ?? app.buttons["Dismiss"].firstMatch
         guard up > 0 else { broken("no grabber on the \(name)", name); closeCard(name); return }
+        // Taller than the screen, a card pushes its grabber up under the clock, where no finger gets it (the cooldown
+        // on an iPhone SE, December 22).
+        if grabber.frame.midY < 20 { broken("the \(name)'s grabber is under the status bar (\(grabber.frame))", name) }
         let start = grabStart(grabber)
-        // Over another card the motion check would follow the one behind, which looks the same under its grabber.
-        if up > 1 { mark("close drag \(name)") } else { markDragShut(name, grabber) }
+        // Over another card the motion check would follow the one behind, which looks the same under its grabber,
+        // and a card behind the keypad is lost to it.
+        if up > 1 || app.keyboards.count > 0 { mark("close drag \(name)") } else { markDragShut(name, grabber) }
         start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: reach(grabber, 420))),
                     withVelocity: XCUIGestureVelocity(rawValue: 1200), thenHoldForDuration: 0)
         pause(closing)

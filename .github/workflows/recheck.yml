@@ -20,7 +20,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { look: dark, device: "iPhone SE (3rd generation)", before: "", part: "" }
+          - { look: dark, device: "iPhone SE (3rd generation)", before: "", part: "later" }
     name: Recheck (${{ matrix.look }}, ${{ matrix.device }})
     runs-on: xcode-27
     timeout-minutes: 80

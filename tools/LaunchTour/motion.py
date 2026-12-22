@@ -261,6 +261,8 @@ def dimmed_at_once(frames, start):
         jump = abs(b - a)
         if abs(top[i + 1] - top[i]) < max(2, 0.15 * max(top[i], top[i + 1])):
             continue
+        if i and abs(a - level[i - 1][1]) > 0.12 * jump:
+            continue  # already on its way: a fade seen through a dropped frame
         if t1 >= start and jump > 4 and jump > 0.33 * max(a, b) and t2 - t1 < 0.05 and abs(c - b) < 0.12 * jump:
             return t1
     return None
