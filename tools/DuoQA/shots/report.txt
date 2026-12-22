@@ -282,3 +282,12 @@ Power and load (EST)
      Plan editor: the same (0.02% of pixels differ, the clock area and the title's glass). In both builds its list is
        cut in a hard line at the top of Save plan, through row 4. Today fades its rows above Start, this one does not.
    Power 02:00:  80%; AC attached; not charging present: true, load { 14.79 91.66 139.56 }
+
+   G4. folds, Dark, one set logged (g4-history.jpg, g4-workout.jpg). PASS, settled pictures only, movement not recorded.
+     Workout: closed, open flat, upright, closed. History: closed, upright, flat, closed, flat, upright, closed.
+     Pages lay out right, tabs there every time, the set is kept. Closed again looks the same to the pixel as before the
+       folds, on both pages; History flat and upright are also the same to the pixel each time.
+   F. open flat, Dark (f-old-new.jpg). PASS. "Push" in the system bar looks and stands the same as in 00cc0b0; on the whole
+     page only the date/timer and a clock time differ (0.5% of pixels). A tap on it opens the options card.
+     Compared with 00cc0b0 only in Dark.
+   Power 02:02:  80%; AC attached; not charging present: true, load { 9.92 62.19 120.90 }
