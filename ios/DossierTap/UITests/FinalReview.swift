@@ -2,7 +2,7 @@ import XCTest
 
 /// The movements no other film covers (typing on the number pad, warm-ups, rest buttons, month changes, plan editing,
 /// goals, import, cards interrupted while they move). Run alone with TOUR_ONLY=final and TOUR_PART=workout, rows,
-/// history, progress, settings or extras; every step is marked, so the frames can be printed and read (TOUR_FILM). A control that is not found is
+/// history, progress, settings, extras or finish; every step is marked, so the frames can be printed and read (TOUR_FILM). A control that is not found is
 /// logged with what is on screen, and the rest still runs.
 extension LaunchTour {
     func finalReview() {
@@ -12,7 +12,8 @@ extension LaunchTour {
         if part.isEmpty || part == "history" { finalHistory() }
         if part.isEmpty || part == "progress" { finalPlan(); finalProgress() }
         if part.isEmpty || part == "settings" { finalSettings(); finalInterruptions() }
-        if part.isEmpty || part == "extras" { finalLists(); finalGroups(); finalCardio(); finalNoSummary() }
+        if part.isEmpty || part == "extras" { finalLists(); finalGroups() }
+        if part.isEmpty || part == "extras" || part == "finish" { finalCardio(); finalNoSummary() }
     }
 
     // MARK: Helpers
@@ -43,7 +44,10 @@ extension LaunchTour {
     func keys(_ name: String, _ text: String) {
         for (i, c) in text.enumerated() {
             let label = c == "<" ? "Delete" : String(c)
-            let k = app.keyboards.keys[label].firstMatch
+            // The first letter of a name: the keyboard shows capitals.
+            let capital = app.keyboards.keys[label.uppercased()].firstMatch
+            var k = app.keyboards.keys[label].firstMatch
+            if label.count == 1, !k.waitForExistence(timeout: 1), capital.exists { k = capital }
             guard k.waitForExistence(timeout: 3), k.isHittable else {
                 log("NOT FOUND key \(label) for \(name)"); dump("keypad \(name)"); return
             }
@@ -67,14 +71,69 @@ extension LaunchTour {
     }
 
     func field(_ label: String) -> XCUIElement? {
-        let f = app.textFields.matching(NSPredicate(format: "label BEGINSWITH[c] %@", label)).firstMatch
-        return f.waitForExistence(timeout: 2) && f.isHittable ? f : nil
+        // The page behind a card can have a field of the same name.
+        let all = app.textFields.matching(NSPredicate(format: "label BEGINSWITH[c] %@ OR placeholderValue BEGINSWITH[c] %@",
+                                                      label, label))
+        if all.firstMatch.waitForExistence(timeout: 2),
+           let f = (0..<min(all.count, 6)).map({ all.element(boundBy: $0) }).first(where: { $0.isHittable }) { return f }
+        log("NOT FOUND the field \(label)")
+        dump("field \(label)")
+        return nil
+    }
+
+    /// iOS asks about notifications at the first rest. Left standing, its question covers the next steps.
+    func allowNotifications() {
+        let ask = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow"]
+        if ask.waitForExistence(timeout: 4) { ask.tap(); pause(1) }
+    }
+
+    /// Pulls the page, slowly and in the left margin, until all of `e` stands between the top bar and the tab bar.
+    func reveal(_ name: String, _ e: XCUIElement) {
+        let y = app.frame.height * 0.5
+        for _ in 0..<10 {
+            let f = e.frame
+            if f.minY > 90, f.maxY < app.frame.height - 130 { return }
+            let want = f.minY - 130, half = (want < 0 ? -1 : 1) * min(120, max(20, abs(want) / 2))
+            mark("scroll to \(name)")
+            point(6, y + half).press(forDuration: 0.02, thenDragTo: point(6, y - half),
+                                     withVelocity: XCUIGestureVelocity(rawValue: 250), thenHoldForDuration: 0.6)
+            pause(0.8)
+        }
+        log("NOT IN VIEW \(name) \(e.frame)")
     }
 
     /// Sideways over an element, slowly enough to be a drag.
     func sideways(_ name: String, _ e: XCUIElement, by dx: CGFloat, from x: CGFloat = 0.7, velocity: CGFloat = 500) {
         let start = e.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.5))
         drag("drag \(name)", from: start, to: start.withOffset(CGVector(dx: dx, dy: 0)), velocity: velocity)
+    }
+
+    /// Pulls the page, slowly and in the left margin, until `e` begins just under the top bar.
+    func raise(_ name: String, _ e: XCUIElement) {
+        let y = app.frame.height * 0.5
+        for _ in 0..<8 {
+            let want = e.frame.minY - 112
+            if abs(want) < 20 { return }
+            // The page glides on a little after the finger, and takes less than 40 points for a tap.
+            let half = (want < 0 ? -1 : 1) * min(110, max(21, abs(want) * 0.4))
+            mark("scroll to \(name)")
+            point(6, y + half).press(forDuration: 0.02, thenDragTo: point(6, y - half),
+                                     withVelocity: XCUIGestureVelocity(rawValue: 200), thenHoldForDuration: 0.6)
+            pause(0.8)
+        }
+    }
+
+    /// Holds a row, carries it to a height of the screen and keeps it there: at the page's edge the page must scroll
+    /// under it while the row stays with the finger.
+    func carry(_ name: String, _ e: XCUIElement, downTo y: CGFloat) {
+        let grip = e.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let x = grip.screenPoint.x
+        mark("drag \(name)")
+        grip.press(forDuration: 0.6, thenDragTo: point(x, y), withVelocity: .slow, thenHoldForDuration: 1.5)
+        mark("drop \(name)")
+        pause(settle)
+        alive(name)
+        shot(name)
     }
 
     /// Holds a row, carries it past the next one below and lets go: it must glide into place from where it is let go.
@@ -156,7 +215,7 @@ extension LaunchTour {
             step("morph warm-up logged", ["Log warm-up", "Log set"])
             step("morph warm-up logged 2", ["Log warm-up", "Log set"])
             shot("warm-ups logged")
-            step("morph warm-up off", ["Done warming up"])
+            step("morph warm-up off", ["Done warming up"], scroll: true)
             let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Warm-up, '")).firstMatch
             if row.exists, row.isHittable {
                 sideways("warm-up row", row, by: -150)
@@ -221,7 +280,11 @@ extension LaunchTour {
         guard step("start workout", ["Start ", "Continue workout"], scroll: true) else { return }
         workoutTop()
         for i in 1...2 { if step("morph log set \(i)", ["Log set"]), !tabBarReady { closeCard("weight before log") } }
-        if step("exercise note card", ["Add a note to", "Edit the note on"]) {
+        allowNotifications()
+        // The row of the exercise with sets: only a row with sets swipes aside, over the others a swipe turns the page.
+        let logged = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'workoutRow.' AND selected == true"))
+            .firstMatch.identifier
+        if step("exercise note card", ["Add a note to", "Edit the note on"], scroll: true) {
             app.typeText("Pause at the bottom")
             step("close note saved", ["Done"])
             shot("exercise note")
@@ -253,19 +316,36 @@ extension LaunchTour {
         }
         // A row of the workout's list, swiped to its buttons and back.
         let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'workoutRow.'"))
-        if let row = (0..<rows.count).map({ rows.element(boundBy: $0) }).first(where: { $0.exists && $0.isHittable && clear($0) }) {
-            sideways("workout row open", row, by: -170)
-            shot("workout row open")
-            sideways("workout row shut", row, by: 190, from: 0.2)
-        }
+        let row = app.buttons[logged]
+        if !logged.isEmpty, row.exists {
+            reveal("the logged row", row)
+            // Let go before the first stop it slides back; past it a note opens; most of the way asks to delete.
+            sideways("workout row let back", row, by: -50, velocity: 200)
+            shot("workout row let back")
+            sideways("workout row note", row, by: -170)
+            shot("workout row note")
+            recover("workout row note")
+            reveal("the logged row again", row)
+            sideways("workout row far", row, by: -max(240, row.frame.width * 0.7), from: 0.95)
+            shot("workout row far")
+            if let no = exact("Cancel", wait: 1) { mark("close row delete question"); no.tap(); pause(closing) }
+        } else { log("NOT FOUND a logged row"); dump("workout rows") }
         recover("workout rows")
         let shown = (0..<rows.count).map { rows.element(boundBy: $0) }
+        // On a small screen two tall rows fit only with the first one near the top.
+        if let first = zip(shown, shown.dropFirst()).first(where: { $0.value as? String != "In a superset" && $1.value as? String != "In a superset" })?.0 {
+            raise("rows to reorder", first)
+        }
         if let (a, b) = zip(shown, shown.dropFirst()).first(where: { a, b in
             a.value as? String != "In a superset" && b.value as? String != "In a superset"
                 && a.isHittable && clear(b) && b.frame.maxY < app.frame.height - 120 && a.frame.minY > 90
         }) {
             reorder("workout row past the next", a.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)),
                     past: b.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))
+            let bar = app.buttons["tab.today"].frame
+            if let c = shown.first(where: { $0.exists && $0.isHittable && $0.frame.minY > 90 && clear($0) }), bar.minY > 0 {
+                carry("workout row to the edge", c, downTo: bar.minY - 12)
+            }
         } else { log("NOT FOUND two plain rows to reorder"); dump("reorder") }
         supersetDrags()
         workoutTop()
@@ -302,7 +382,8 @@ extension LaunchTour {
                     step("close minutes card", ["Save"])
                     shot("minutes on the form")
                 }
-                step("morph cardio saved", ["Log ", "Save"])
+                if let logIt = exact("Log") { tapMarked("morph cardio saved", logIt) }
+                else { log("NOT FOUND Log for today's cardio"); dump("cardio on today") }
                 shot("cardio on today")
             }
             recover("cardio")
@@ -392,11 +473,15 @@ extension LaunchTour {
     func finalPlan() {
         tab("history")
         top()
-        backToToday()
         let upcoming = app.buttons.matching(NSPredicate(format: "(label CONTAINS[c] 'suggested' OR label CONTAINS[c] 'planned') AND NOT (label CONTAINS ', Today')"))
         guard upcoming.count > 0, upcoming.element(boundBy: 0).isHittable else { log("NOT FOUND an upcoming day"); return }
         tapMarked("morph upcoming day", upcoming.element(boundBy: 0))
         shot("upcoming day")
+        // The calendar's Today button is there once another day is picked: back, and to that day again.
+        backToToday()
+        if upcoming.count > 0, upcoming.element(boundBy: 0).isHittable {
+            tapMarked("morph upcoming day again", upcoming.element(boundBy: 0))
+        }
         // Another workout for the day: its rows change.
         let names = app.buttons.matching(NSPredicate(format: "label == 'Push' OR label == 'Pull' OR label == 'Legs'"))
         if names.count > 0, names.element(boundBy: 0).isHittable {
@@ -409,8 +494,15 @@ extension LaunchTour {
         }
         guard step("plan card opens", ["Plan day", "Edit plan"]) else { return }
         shot("plan card")
+        // The first exercise opens with the card and fills a small screen: closed, the next ones are in reach.
+        let first = app.buttons.matching(NSPredicate(format: "value == 'Expanded'")).firstMatch
+        if first.exists, first.isHittable { tapMarked("morph plan row closes", first); shot("plan rows") }
         let handles = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Move '"))
         if handles.count > 2, handles.element(boundBy: 2).isHittable {
+            // Down to the edge and held there: the page scrolls under the row, which stays with the finger.
+            let foot = app.buttons["Save changes"].exists ? app.buttons["Save changes"].frame.minY : app.frame.height - 60
+            carry("plan row to the edge", handles.element(boundBy: 0), downTo: foot - 12)
+            reveal("the first plan row", handles.element(boundBy: 0))
             reorder("plan row past the next", handles.element(boundBy: 1).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)),
                     past: handles.element(boundBy: 2).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))
         } else { log("NOT FOUND plan rows to reorder") }
@@ -423,7 +515,12 @@ extension LaunchTour {
                 tapMarked("morph plan cell", w)
                 keys("plan weight", "165")
                 shot("plan weight typed")
-                if step("morph plan next", ["Next"]) { keys("plan reps", "9") }
+                // By its whole name: "Next month" stands on the calendar behind the card.
+                if let next = exact("Next") {
+                    tapMarked("morph plan next", next)
+                    keys("plan reps", "9")
+                    shot("plan reps typed")
+                } else { log("NOT FOUND Next over the keypad"); dump("plan next") }
                 step("morph plan done typing", ["Done"])
             } else { log("NOT FOUND plan cell"); dump("plan cell") }
             step("morph plan set added", ["Add set"])
@@ -455,8 +552,27 @@ extension LaunchTour {
             top(1)
             step("morph filters closed", ["Done"])
         }
-        if step("pins card", ["Pin exercises"]) { step("morph pinned", ["Pin "]); closeCard("pins card") }
-        guard step("exercise chart", ["Bench", "Squats", "RDLs"], scroll: true) else { return }
+        if step("pins card", ["Pin exercises"]) {
+            step("morph pinned", ["Pin "])
+            step("morph pinned another", ["Pin "])
+            shot("two pinned")
+            step("morph unpinned", ["Unpin "])
+            closeCard("pins card")
+            shot("pinned")
+        }
+        // An exercise held and carried up: its name rides over the finger into the box that opens.
+        let dots = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Actions for '"))
+        if let row = reachable(dots).last {
+            let y = row.frame.midY
+            mark("drag exercise to the pins")
+            point(app.frame.width * 0.35, y).press(forDuration: 0.8, thenDragTo: point(app.frame.width * 0.45, 190),
+                                                   withVelocity: .slow, thenHoldForDuration: 0.6)
+            mark("drop exercise to the pins")
+            pause(settle)
+            alive("exercise to the pins")
+            shot("pinned by hand")
+        } else { log("NOT FOUND a row to carry to the pins") }
+        guard step("exercise chart", ["Chest Supported Underhand", "Bench", "Squats", "RDLs"], scroll: true) else { return }
         shot("chart")
         // The period thumb glides to a finger that lands away from it.
         let period = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Period'")).firstMatch
@@ -477,6 +593,14 @@ extension LaunchTour {
             step("morph goal actual", ["Actual lift"])
             step("close goal saved", ["Save"])
             shot("goal on chart")
+            // More reps than any set has: the chart says so instead of standing empty.
+            if step("goal card for reps", ["Goal:", "Edit the goal"]) {
+                if let more = exact("More reps") { for _ in 0..<14 { more.tap() }; pause(0.6) }
+                step("close goal of many reps", ["Save"])
+                recover("goal of many reps")
+                shot("goal no set reaches")
+                if find(["No sets of"], wait: 1) == nil { log("NOT FOUND No sets of N reps yet"); dump("goal no set reaches") }
+            }
             if step("goal card again", ["Goal:", "Edit the goal"]) {
                 step("morph goal remove armed", ["Remove goal"], scroll: true)
                 step("close goal removed", ["Tap again to remove"])
@@ -607,6 +731,7 @@ extension LaunchTour {
         again("morph row actions open again")
         if step("combine card", ["Combine"]) {
             shot("combine card")
+            step("morph ungrouped", ["Ungroup"])
             let rows = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'curl' OR label CONTAINS[c] 'press' OR label CONTAINS[c] 'row'"))
             if let r = (0..<min(rows.count, 20)).map({ rows.element(boundBy: $0) }).last(where: { $0.isHittable }) {
                 tapMarked("morph combine picked", r)
@@ -644,9 +769,12 @@ extension LaunchTour {
         guard step("start workout", ["Start ", "Continue workout"], scroll: true) else { return }
         workoutTop()
         if step("exercise picker", ["Add exercise"], scroll: true) {
-            if let f = field("Search") { f.tap(); pause(1); app.typeText("treadmill") }
-            pause(0.6)
-            step("cardio added", ["Treadmill", "Add treadmill", "Add Treadmill"])
+            // Cardio is in the catalog. The keys are waited for: the first keyboard comes seconds late.
+            step("morph cardio catalog", ["Catalog"])
+            if let f = field("Search") { f.tap(); pause(1.2); keys("cardio search", "walk") }
+            let walk = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Indoor Walk'")).firstMatch
+            if walk.waitForExistence(timeout: 2) { tapMarked("cardio added", walk) }
+            else { log("NOT FOUND Indoor Walk"); dump("cardio search") }
             recover("picker")
         }
         workoutTop()
@@ -658,11 +786,24 @@ extension LaunchTour {
             keys("minutes", "25")
             step("close minutes card", ["Save", "Done"])
         }
-        if step("morph workout cardio logged", ["Log "]) {
+        // Its whole name: "Log set" is there when the cardio was not added.
+        let logButton = app.buttons.matching(NSPredicate(format: "label ==[c] 'Log'")).firstMatch
+        if logButton.exists { reveal("the cardio's Log button", logButton) }
+        if let logIt = exact("Log") {
+            tapMarked("morph workout cardio logged", logIt)
             shot("workout cardio logged")
-            step("morph workout cardio undone", ["Undo last cardio", "Undo"])
-        }
+            step("morph workout cardio undone", ["Undo last cardio", "Undo"], scroll: true)
+        } else { log("NOT FOUND Log for the cardio"); dump("cardio log") }
         shot("workout cardio undone")
+        // Picked without a search: the Now card stands over the list and must keep still as the picker closes.
+        workoutTop()
+        if step("exercise picker again", ["Add exercise"], scroll: true) {
+            let rows = app.buttons.matching(NSPredicate(format: "NOT (identifier BEGINSWITH 'workoutRow.') AND (label BEGINSWITH 'Chest Supported' OR label BEGINSWITH 'Hammer Curls' OR label BEGINSWITH 'Single Arm' OR label BEGINSWITH 'Face Pulls' OR label BEGINSWITH 'Weighted Chin Ups')"))
+            if let row = reachable(rows).first { tapMarked("close picker by a pick", row) }
+            else { log("NOT FOUND a name in the picker"); dump("picker again") }
+            recover("picker again")
+            shot("picked without a search")
+        }
     }
 
     /// Settings > Finished workout > Summary after Finish off: Finish goes straight to Today.
@@ -680,7 +821,9 @@ extension LaunchTour {
             back("Finished workout")
         }
         recover("finished workout page")
-        tab("workout")
+        // A workout with nothing logged ended when its tab was left, so there may be none to go back to.
+        tab("today")
+        guard step("start workout again", ["Start ", "Continue workout", "Back to workout"], scroll: true) else { return }
         workoutTop()
         // Back to an exercise with sets, then one set, so there is something to finish.
         let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'workoutRow.'"))
@@ -689,9 +832,10 @@ extension LaunchTour {
         }
         workoutTop()
         if step("morph log set", ["Log set"]), !tabBarReady { closeCard("weight before log") }
+        allowNotifications()
         workoutTop()
-        if step("finish question", ["Finish workout"]), let yes = find(["Finish"], wait: 2) {
-            tapMarked("finish without summary", yes)
+        if step("finish without summary", ["Finish workout"]), let yes = exact("Finish", wait: 1) {
+            tapMarked("finish without summary answered", yes)
         }
         pause(1)
         shot("finished without summary")

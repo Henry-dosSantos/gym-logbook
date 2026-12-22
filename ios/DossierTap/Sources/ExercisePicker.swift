@@ -23,12 +23,23 @@ struct ExercisePicker: View {
     @State private var optionsFor: String?
     /// A rename whose new name is another exercise: confirm before the two become one.
     @State private var merging: Merge?
+    /// An exercise was picked and the card is closing: it goes down as it was. Now, the checkmark and Up next changed
+    /// to the pick under the finger, and names wrapped anew and rows moved as the card left.
+    @State private var atClose: Shown?
     @FocusState private var searching: Bool
 
     private struct Merge {
         let from: String
         let into: String
     }
+
+    private struct Shown {
+        let now: String?
+        let next: [String]
+    }
+
+    private var now: String? { atClose == nil ? model.current : atClose?.now }
+    private var next: [String] { atClose?.next ?? model.next }
 
     private enum Tab { case yours, catalog }
 
@@ -40,7 +51,7 @@ struct ExercisePicker: View {
         matches(name) && (!query.isEmpty || !model.hidden.contains(model.key(name)))
     }
 
-    private var suggested: [String] { model.next.filter(listed) }
+    private var suggested: [String] { next.filter(listed) }
 
     /// Away from the gym: exercises done at this place before, minus what is already under Up next.
     private var atApartment: [String] {
@@ -110,7 +121,7 @@ struct ExercisePicker: View {
             header
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: Theme.section) {
-                    if onPick == nil, let current = model.current, query.isEmpty {
+                    if onPick == nil, let current = now, query.isEmpty {
                         currentCard(current)
                     }
                     if let didYouMean {
@@ -417,7 +428,7 @@ struct ExercisePicker: View {
                     .lineLimit(4).minimumScaleFactor(0.8)
                     .multilineTextAlignment(.leading)
                 Spacer(minLength: 8)
-                if onPick == nil, let current = model.current, model.key(current) == model.key(name) {
+                if onPick == nil, let current = now, model.key(current) == model.key(name) {
                     Image(systemName: "checkmark").fontWeight(.semibold)
                 }
             }
@@ -472,6 +483,7 @@ struct ExercisePicker: View {
             onPick(pick)
             if dismissesOnPick { dismiss() }
         } else {
+            atClose = Shown(now: model.current, next: model.next)
             withAnimation(Theme.spring) { model.select(pick) }
             dismiss()
         }

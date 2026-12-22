@@ -264,8 +264,12 @@ final class LaunchTour: XCTestCase {
     }
 
     func tab(_ id: String) {
-        let t = app.buttons["tab.\(id)"]
-        guard t.waitForExistence(timeout: 4) else { XCTFail("MISSING: tab \(id)"); dump("tab \(id)"); return }
+        var t = app.buttons["tab.\(id)"]
+        // The Workout tab, added when a workout starts, sometimes has its name only.
+        if !t.waitForExistence(timeout: 4) {
+            t = app.buttons.matching(NSPredicate(format: "label ==[c] %@", id)).firstMatch
+        }
+        guard t.exists else { XCTFail("MISSING: tab \(id)"); dump("tab \(id)"); return }
         tapMarked("tab \(id)", t)
     }
 
@@ -510,6 +514,7 @@ final class LaunchTour: XCTestCase {
         // The way a thumb does it: tap the selected tab again and the page goes back to its top.
         let tab = app.buttons["tab.workout"]
         if name.exists, name.frame.minY < 70, tab.exists, tab.isSelected {
+            mark("scroll to the workout's top")
             tab.tap()
             pause(1)
         }

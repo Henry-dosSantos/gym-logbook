@@ -46,11 +46,20 @@ struct WorkoutView: View {
     /// The place choices dropped down under the top bar from the icon beside the workout name.
     @State private var placeOpen = false
     /// Scrolled down past the logging area: the top bar's items morph small and glide to the left.
-    @State private var barCompact = false
+    @State private var scrolledDown = false
+    /// The exercise the page was scrolled down on. Another one takes the page to its top, so the bar opens up with the
+    /// change itself: a moment later, buttons new to the bar flew out of it across the new name.
+    @State private var scrolledOn: String?
+    private var barCompact: Bool { scrolledDown && scrolledOn == model.current }
+    /// Counts the ways back to the top. The calculator and chart glide up into the bar; on the way back both pairs crossed,
+    /// so there the bar's fade out where they are and the header's fade in with it.
+    @State private var toolTrip = 0
     /// The top bar's width: a small iPhone (375 pt) has room for a shorter workout name than the others.
     @State private var barWidth: CGFloat = ScreenPicture.window?.bounds.width ?? 0
     /// The page is regular but too narrow for two columns, and not creased (see `columns`).
     @State private var slim = false
+    /// A short phone (iPhone SE): a cardio's tiles are lower, so Log stands above the tab bar.
+    @State private var lowPage = false
     @State private var bookFold: BookFold?
     @State private var titleWidth: CGFloat = 0
     /// Content is under the top bar: `TopGlass` shows behind it.
@@ -113,11 +122,14 @@ struct WorkoutView: View {
         .onGeometryChange(for: Bool.self) { page in
             !screen.pairs(in: page)
         } action: { slim = $0 }
+        .onGeometryChange(for: Bool.self) { page in
+            page.size.height + page.safeAreaInsets.top + page.safeAreaInsets.bottom < 700
+        } action: { lowPage = $0 }
         .onGeometryChange(for: BookFold?.self) { page in
             Fold.of(page).crease.map { BookFold(crease: $0.minX, center: page.size.width / 2) }
         } action: { bookFold = $0 }
         .overlay(alignment: .top) { placeDrop }
-        .overlay(alignment: .bottom) { deleteUndo }
+        .overlay(alignment: .bottom) { undoBar }
         .animation(reduceMotion ? nil : Theme.spring, value: shownDelete?.id)
         // iPhone: the app's own top bar, so its items can morph and glide as the screen scrolls (see `morphBar`).
         // No band behind it: the glass items float over the content, and once content scrolls under them,
@@ -244,7 +256,13 @@ struct WorkoutView: View {
         }
         .animation(reduceMotion ? nil : Theme.spring, value: model.current == nil)
         .scrollPosition($scrollPosition)
-        .onScrollPhaseChange { _, phase in if phase != .idle { hideTrash() } }
+        .onScrollPhaseChange { _, phase in
+            if phase != .idle { hideTrash() }
+            // The way to the top was stopped by a finger: the bar is compact for this exercise too.
+            if phase == .idle, scrolledDown, scrolledOn != model.current {
+                withAnimation(reduceMotion ? nil : Theme.move) { scrolledOn = model.current }
+            }
+        }
         // No system fade at the top edge: `TopGlass` does it, behind the bar's glass items.
         .scrollEdgeEffectHidden(true, for: .top)
         // Content under the top bar: the glass fades in behind it (a bool, so scrolling doesn't redraw this screen).
@@ -254,8 +272,12 @@ struct WorkoutView: View {
         }
         // Past the logging area, the top bar goes compact; back at the top it returns.
         .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 64 } action: { _, down in
-            guard down != barCompact else { return }
-            withAnimation(reduceMotion ? nil : Theme.move) { barCompact = down }
+            guard down != scrolledDown else { return }
+            withAnimation(reduceMotion ? nil : Theme.move) {
+                scrolledDown = down
+                scrolledOn = model.current
+                if !down { toolTrip += 1 }
+            }
         }
         .onChange(of: model.current) { _, _ in
             withAnimation(reduceMotion ? nil : Theme.snappy) { scrollPosition.scrollTo(edge: .top) }
@@ -631,7 +653,7 @@ struct WorkoutView: View {
                 if barHoldsTools, let name = model.current {
                     // Popped out of the header: the calculator and chart, together in one glass.
                     HStack(spacing: 0) {
-                        calculatorButton(inBar: true)
+                        calculatorButton(name, inBar: true)
                         chartButton(name, inBar: true)
                     }
                     .padding(.horizontal, 2)
@@ -805,7 +827,7 @@ struct WorkoutView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .transition(.opacity)
             }
-            CardioForm(name: name, standalone: false, logged: !logged.isEmpty) { entry in
+            CardioForm(name: name, standalone: false, logged: !logged.isEmpty, tight: lowPage) { entry in
                 withAnimation(Theme.spring) { model.logCardio(entry) }
             }
         }
@@ -946,7 +968,7 @@ struct WorkoutView: View {
         ZStack(alignment: .trailing) {
             HStack(spacing: 0) {
                 if !barHoldsTools {
-                    calculatorButton(inBar: false)
+                    calculatorButton(name, inBar: false)
                     chartButton(name, inBar: false)
                 }
             }
@@ -972,12 +994,13 @@ struct WorkoutView: View {
         .frame(width: Theme.tap * 2, height: Theme.tap, alignment: .trailing)
     }
 
-    private func calculatorButton(inBar: Bool) -> some View {
+    /// These two glide between the header and the bar, each exercise's own only: with another exercise they fade.
+    private func calculatorButton(_ name: String, inBar: Bool) -> some View {
         Button { cover = .calculator } label: {
             toolIcon(inBar: inBar) { CalculatorGlyph() }
         }
         .buttonStyle(.press)
-        .matchedGeometryEffect(id: "calculator", in: toolSpace)
+        .matchedGeometryEffect(id: "calculator \(toolTrip) \(name)", in: toolSpace)
         .accessibilityLabel("1RM calculator")
         .accessibilityHint("Opens the calculator with the weight and reps on the tiles")
     }
@@ -989,7 +1012,7 @@ struct WorkoutView: View {
             }
         }
         .buttonStyle(.press)
-        .matchedGeometryEffect(id: "chart", in: toolSpace)
+        .matchedGeometryEffect(id: "chart \(toolTrip) \(name)", in: toolSpace)
         .accessibilityLabel("Progress for \(name)")
     }
 
@@ -1024,44 +1047,60 @@ struct WorkoutView: View {
     /// The exercise just deleted, while its Undo would still put it back: any other change to the log ends it.
     private var shownDelete: DeletedExercise? { deletedExercise.flatMap { model.canUndoDelete($0) ? $0 : nil } }
 
-    /// "Bench deleted" with Undo, along the bottom for a few seconds after a delete.
-    @ViewBuilder private var deleteUndo: some View {
-        if let deleted = shownDelete {
-            HStack(spacing: 12) {
-                Label {
-                    Text("\(deleted.name) deleted")
-                        .lineLimit(4).minimumScaleFactor(0.8)
-                        .fixedSize(horizontal: false, vertical: true)
-                        // Another one deleted before this is gone: its name fades in.
-                        .contentTransition(.opacity)
-                } icon: {
-                    Image(systemName: "trash")
-                }
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Theme.text)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                Button("Undo") {
+    /// "Bench deleted" or "Superset made" with Undo, along the bottom for a few seconds. Under the list, a superset's
+    /// Undo came in behind the tab bar.
+    private var undoBar: some View {
+        ZStack(alignment: .bottom) {
+            if let deleted = shownDelete {
+                undoRow("\(deleted.name) deleted", icon: "trash", label: "Undo delete \(deleted.name)") {
                     withAnimation(reduceMotion ? nil : Theme.spring) {
                         model.undoDeleteExercise(deleted)
                         deletedExercise = nil
                     }
                 }
-                .buttonStyle(.glassCapsule)
-                .accessibilityLabel("Undo delete \(deleted.name)")
-            }
-            .padding(.leading, 18)
-            .padding(.trailing, 8)
-            .padding(.vertical, 8)
-            .frame(minHeight: 56)
-            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
-            .padding(.horizontal, screen.margin)
-            .padding(.bottom, 8)
-            .transition(Theme.transition(.move(edge: .bottom).combined(with: .opacity)))
-            .task(id: deleted.id) {
-                try? await Task.sleep(for: .seconds(6))
-                if deletedExercise?.id == deleted.id { deletedExercise = nil }
+                .task(id: deleted.id) {
+                    try? await Task.sleep(for: .seconds(6))
+                    if deletedExercise?.id == deleted.id { deletedExercise = nil }
+                }
+            } else if let change = model.supersetUndo {
+                undoRow(change.title, icon: "link", label: "Undo \(change.title.lowercased())") {
+                    withAnimation(reduceMotion ? nil : Theme.snappy) { model.undoSuperset() }
+                }
+                .task(id: change.id) {
+                    try? await Task.sleep(for: .seconds(10))
+                    model.clearSupersetUndo(change.id)
+                }
             }
         }
+        .animation(reduceMotion ? nil : Theme.spring, value: model.supersetUndo?.id)
+    }
+
+    private func undoRow(_ text: String, icon: String, label: String, undo: @escaping () -> Void) -> some View {
+        HStack(spacing: 12) {
+            Label {
+                Text(text)
+                    .lineLimit(4).minimumScaleFactor(0.8)
+                    .fixedSize(horizontal: false, vertical: true)
+                    // Another one before this is gone: its words fade in.
+                    .contentTransition(.opacity)
+            } icon: {
+                Image(systemName: icon)
+            }
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(Theme.text)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Button("Undo", action: undo)
+                .buttonStyle(.glassCapsule)
+                .accessibilityLabel(label)
+        }
+        .padding(.leading, 18)
+        .padding(.trailing, 8)
+        .padding(.vertical, 8)
+        .frame(minHeight: 56)
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .padding(.horizontal, screen.margin)
+        .padding(.bottom, 8)
+        .transition(Theme.transition(.move(edge: .bottom).combined(with: .opacity)))
     }
 
     /// How far right of the exercise name a sideways swipe still changes exercise instead of tabs.
@@ -1832,6 +1871,8 @@ struct ValueTile: View {
                         .contentTransition(.numericText(value: numeric))
                         .lineLimit(1)
                         .minimumScaleFactor(0.4)
+                        // 64.41 kg ran up against the tile's edge.
+                        .padding(.horizontal, 12)
                         .frame(width: geo.size.width, height: geo.size.height)
                         .contentShape(Rectangle())
                 }

@@ -82,6 +82,13 @@ struct CardStage<Card: View>: View {
     /// the bottom edge, where they sit on the keypad. Same views either way, so opening or closing a foldable with a
     /// card up keeps what is typed in it.
     private var floats: Bool { tall && hSize == .regular && vSize == .regular }
+    /// What the keypad under a tall card gave back as the card began to leave. The card runs on down through it and only
+    /// its contents keep their place: left as room under the card, it was a hole as high as the keypad, with the page
+    /// moving in it and the card cut off straight above.
+    private func strip(_ geo: GeometryProxy, _ insets: EdgeInsets) -> CGFloat {
+        guard tall, !floats, insets.bottom == 0, let held else { return 0 }
+        return max(0, held - geo.safeAreaInsets.bottom)
+    }
     /// A form uses the width of its content. On an active fold keep a single
     /// task on one usable surface, including when the keyboard is present.
     private func cardInsets(_ geo: GeometryProxy) -> EdgeInsets {
@@ -107,7 +114,10 @@ struct CardStage<Card: View>: View {
                 insets.trailing = max(0, -gap)
             }
         }
-        if let held { insets.bottom = max(insets.bottom, held - geo.safeAreaInsets.bottom) }
+        // A tall card down to the bottom of the screen: `strip`.
+        if let held, !tall || floats || insets.bottom > 0 {
+            insets.bottom = max(insets.bottom, held - geo.safeAreaInsets.bottom)
+        }
         return insets
     }
 
@@ -173,6 +183,7 @@ struct CardStage<Card: View>: View {
                             .shadow(color: .black.opacity(0.35), radius: 30, y: 12)
                     }
                 }
+                .safeAreaPadding(.bottom, strip(geo, insets))
                 // On an open iPhone Duo down to just under the page's own buttons, or their lower edge shows as a line.
                 .frame(maxWidth: floats ? min(780, max(0, width - 24)) : 640,
                        maxHeight: tall ? max(0, floats ? min(height - (short ? 16 : 64), 900) : height - topGap) : nil,

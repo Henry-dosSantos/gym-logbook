@@ -21,6 +21,8 @@ RULES = [
      {"ShakeReport.swift": 1}),  # the mail composer
     ("nothing is cut off with \"...\": let text wrap, or shrink it with minimumScaleFactor",
      r"\.truncationMode", {}),
+    ("an exercise name does not fit a short card's title line beside its button: put it in the card, on lines of its own",
+     r"SheetCard\(title: (properName\(|[\w.]*[nN]ame\b)", {}),
     ("no disclosure arrows on things that open", r'"chevron\.(right|forward)"',
      {"HistoryScreen.swift": 1, "GoalSheet.swift": 1}),  # next month
 ]
