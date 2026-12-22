@@ -217,6 +217,7 @@ struct RootView: View {
     private var phoneWorkout: some View {
         NavigationStack {
             WorkoutView(onFinish: finishWorkout)
+                .readsSideBars()
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 .background(Theme.background)
         }
@@ -555,7 +556,10 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
     }
 
     @objc private func keyboard(_ note: Notification) {
-        typing = note.name == UIResponder.keyboardWillShowNotification
+        // Turning or folding an iPhone Duo also says "will show", for a keyboard of no height with nobody typing, and
+        // no "will hide" follows: the tabs went away and page swipes with them. Only a keyboard on screen counts.
+        let end = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect ?? .zero
+        typing = note.name == UIResponder.keyboardWillShowNotification && end.height > 0
         show(route.tab)
     }
 

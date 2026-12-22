@@ -42,3 +42,29 @@ enum Fold: Equatable {
         return true
     }
 }
+
+extension EnvironmentValues {
+    /// The system stands its bars on the side of the screen here: a closed iPhone Duo, or an open one held sideways.
+    /// Set by `readsSideBars()`; false on every other device.
+    @Entry var barsOnSide = false
+}
+
+extension View {
+    /// Gives the views inside `barsOnSide`.
+    @ViewBuilder func readsSideBars() -> some View {
+        if #available(iOS 27.1, *) {
+            modifier(SideBars())
+        } else {
+            self
+        }
+    }
+}
+
+@available(iOS 27.1, *)
+private struct SideBars: ViewModifier {
+    @Environment(\.toolbarVerticalEdge) private var edge
+
+    func body(content: Content) -> some View {
+        content.environment(\.barsOnSide, edge != nil)
+    }
+}

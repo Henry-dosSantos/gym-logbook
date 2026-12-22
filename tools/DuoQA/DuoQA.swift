@@ -521,6 +521,7 @@ extension DuoQA {
     /// it writes `ready-N` in the pictures folder and waits up to two minutes for `go-N`, which whoever sets the pose
     /// creates once it is set. Every screen is shot after each change, with the numbers that must survive it.
     /// QA_FOLDS is how many changes there will be with the workout showing, and then with the Weight card up.
+    /// Close the phone from upright at least once: that is where the tabs went missing (a false "keyboard will show").
     func testFoldLive() {
         continueAfterFailure = true
         let folds = Int(ProcessInfo.processInfo.environment["QA_FOLDS"] ?? "") ?? 5
@@ -540,6 +541,7 @@ extension DuoQA {
             shotAll("fold-\(i)")
             let log = app.buttons["Log set"].firstMatch
             XCTAssertTrue(log.exists && log.isHittable, "The workout page is empty after change \(i)")
+            XCTAssertTrue(app.buttons["tab.today"].isHittable, "The tabs are gone after change \(i)")
         }
         guard tapWeightTile() else { return }
         keypad(); app.typeText("123"); sleep(1)
@@ -574,6 +576,7 @@ extension DuoQA {
                 guard changed(i) else { return }
                 print("QA fold \(i) \(name) window \(page.frame) \(mark.exists && mark.isHittable ? "there" : "EMPTY")")
                 XCTAssertTrue(mark.exists && mark.isHittable, "\(name) is empty after change \(i)")
+                XCTAssertTrue(app.buttons["tab.\(name)"].isHittable, "The tabs are gone after change \(i)")
                 shotAll("fold-\(name)-\(i)")
             }
         }

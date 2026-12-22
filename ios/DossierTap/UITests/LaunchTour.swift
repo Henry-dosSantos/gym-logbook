@@ -741,18 +741,36 @@ final class LaunchTour: XCTestCase {
         let members = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'workoutRow.' AND value == 'In a superset'"))
         let bottom = app.frame.height - 130  // above the floating tab bar
         func visible(_ e: XCUIElement) -> Bool { e.exists && e.frame.minY > 90 && e.frame.maxY < bottom }
+        // However this ends, the steps after it start from the top: with the list scrolled under the top row, XCTest
+        // finds the card there and none of the row's buttons.
+        defer {
+            workoutTop()
+            recover("superset drags")
+        }
+        /// Pulls the page by about `distance` points (up when above 0), slowly and in the left margin: the app's own
+        /// swipe covers most of a small screen and stepped right over the one place where two tall cards fit.
+        func pull(_ distance: CGFloat) {
+            // At least 40 points, or the page takes it for a tap; at most a third of a small screen at a time.
+            let half = (distance < 0 ? -1 : 1) * min(120, max(20, abs(distance) / 2)), y = app.frame.height * 0.5
+            point(6, y + half).press(forDuration: 0.02, thenDragTo: point(6, y - half),
+                                     withVelocity: XCUIGestureVelocity(rawValue: 500), thenHoldForDuration: 0.3)
+            pause(0.6)
+        }
+        // The first two plain cards in a row that fit the screen together, wherever the page is now.
         func plainPair() -> (XCUIElement, XCUIElement)? {
-            let all = (0..<rows.count).map { rows.element(boundBy: $0) }.filter { $0.value as? String != "In a superset" }
-            for (a, b) in zip(all, all.dropFirst()) where visible(a) && visible(b) { return (a, b) }
+            let all = (0..<rows.count).map { rows.element(boundBy: $0) }
+            for (a, b) in zip(all, all.dropFirst())
+            where a.value as? String != "In a superset" && b.value as? String != "In a superset"
+                && b.frame.maxY - a.frame.minY < bottom - 100 { return (a, b) }
             return nil
         }
-        var pair = plainPair()
-        for _ in 0..<6 where pair == nil {
-            app.swipeUp(velocity: .slow)
-            pause(0.6)
-            pair = plainPair()
+        guard let pair = plainPair() else {
+            log("skipped superset drags: no two plain cards that fit the screen"); dump("superset drags"); return
         }
-        guard let pair else { log("skipped superset drags: no two plain cards on screen"); dump("superset drags"); return }
+        for _ in 0..<12 where !(visible(pair.0) && visible(pair.1)) { pull(pair.0.frame.minY - 110) }
+        guard visible(pair.0), visible(pair.1) else {
+            broken("the page did not scroll to two plain cards", "superset drags"); return
+        }
         let (a, b) = pair
         let before = members.count
         shot("superset drag before")
@@ -803,13 +821,12 @@ final class LaunchTour: XCTestCase {
         }
         // Scroll until both are on screen with room above: up when the card is low, down when the plain one is high.
         var out = memberAndAbove()
-        for _ in 0..<6 {
+        for _ in 0..<12 {
             guard let found = out else { break }
             let (member, above) = found
-            if member.frame.maxY > bottom { app.swipeUp(velocity: .slow) }
-            else if above.frame.minY < 160 { app.swipeDown(velocity: .slow) }
+            if member.frame.maxY > bottom { pull(member.frame.maxY - bottom + 20) }
+            else if above.frame.minY < 160 { pull(above.frame.minY - 180) }
             else { break }
-            pause(0.6)
             out = memberAndAbove()
         }
         guard let out, out.1.frame.minY >= 120, out.0.frame.maxY <= bottom else {
@@ -846,8 +863,6 @@ final class LaunchTour: XCTestCase {
         } else {
             XCTFail("SUPERSET: no Undo after splitting")
         }
-        workoutTop()
-        recover("superset drags")
     }
 
     /// Waits up to `seconds` for `query` to hold `count` elements: rows re-render as the list animates back.
