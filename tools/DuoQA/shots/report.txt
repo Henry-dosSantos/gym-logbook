@@ -115,3 +115,64 @@ Clean-up: both simulators shut down. The caffeinate (PID 30897) is the earlier s
      Tree: the tab bar's container is there, its five buttons are not, and an extra empty full-screen layer is last.
      Pictures: side-fold3/4, side-notabs-new-*, side-notabs-old-*. Not tried: other tabs, no workout running.
    Launch with the made-up log (debug build): black for about 4 s before the mark, once 7 s. Not compared with before.
+
+14. tabs (487e86d plus temporary logging in PhoneTabs, never committed; closed Duo start, fresh made-up log each run)
+   CAUSE CONFIRMED. While the tabs are gone, `typing` is TRUE and `hidden` is TRUE, in every run.
+   As the phone changes pose, iOS posts UIKeyboardWillShow with nobody typing: end frame HEIGHT 0, local true,
+   responder none. The last one has no WillHide after it, so `typing` stays true. That hides the bar (show(_:)) and
+   blocks the page swipe (the guard on `typing`).
+
+   Run   Page, workout            closed   open flat   upright   closed again
+   D1    Workout, running         there    there       there     GONE
+   D2    Workout, running         there    -           there     GONE     (opened straight to upright)
+   D3a   Today, none running      there    there       there     GONE     (twice)
+   D3b   Today, running, 1 set    there    there       there     GONE
+   D4    not needed: no card or keyboard had been used in any run.
+   After D1: swipe to Today does nothing, tap where Today should be does nothing (no state change logged for either).
+     Opened again, upright: a WillHide comes, tabs BACK. Then turned to landscape: a WillShow comes, tabs GONE on the
+     open screen too. So section 11 is wrong that opening flat always brings them back; opening upright did, once.
+   On closing there are two WillShow: one for a passing 678 x 466 window, then a WillHide, then one for 466 x 678.
+   Bar while gone: frame (397, 0, 69, 644), alpha 0, isHidden true, in the window, buttons still inside it.
+   The extra empty full-screen layer is UITextEffectsWindow (466 x 678, level 10), the system's keyboard window.
+   Not recorded: what a real keyboard's end frame looks like here, for comparison.
+
+   D1, closing (complete lines):
+     00:05:11.751 keyboard UIKeyboardWillHideNotification end (-5.684341886080802e-14, 951.0, 669.0, 0.0) local Optional(true) responder none
+     00:05:12.049 state typing false hidden false transition false settling false barChanging false slide false coordinator false width 2 override true view (669.0, 917.0) bar (0.0, 834.0, 669.0, 83.0) alpha 1.0 barHidden false barWindow true mode 0 presented false
+     00:05:16.254 keyboard UIKeyboardWillShowNotification end (0.0, 466.0, 678.0, 0.0) local Optional(true) responder none
+     00:05:16.347 state typing true hidden true transition false settling false barChanging false slide false coordinator false width 1 override false view (678.0, 432.0) bar (609.0, 0.0, 69.0, 432.0) alpha 1.0 barHidden true barWindow true mode 0 presented false
+     00:05:16.419 keyboard UIKeyboardWillHideNotification end (0.0, 466.0, 678.0, 0.0) local Optional(true) responder none
+     00:05:16.707 keyboard UIKeyboardWillShowNotification end (0.0, 678.0, 466.0, 0.0) local Optional(true) responder none
+     00:05:16.752 state typing true hidden true transition false settling false barChanging false slide false coordinator false width 1 override false view (466.0, 644.0) bar (397.0, 0.0, 69.0, 644.0) alpha 0.0 barHidden true barWindow true mode 0 presented false
+   D1, opened upright again, then turned to landscape:
+     00:05:43.910 state typing true hidden true transition false settling false barChanging false slide false coordinator false width 1 override false view (466.0, 644.0) bar (0.0, 561.0, 466.0, 83.0) alpha 1.0 barHidden true barWindow true mode 0 presented false
+     00:05:44.045 state typing true hidden true transition false settling false barChanging false slide false coordinator false width 2 override true view (669.0, 917.0) bar (0.0, 834.0, 669.0, 83.0) alpha 1.0 barHidden true barWindow true mode 0 presented false
+     00:05:44.137 keyboard UIKeyboardWillHideNotification end (0.0, 951.0, 669.0, 0.0) local Optional(true) responder none
+     00:05:44.202 state typing false hidden false transition false settling false barChanging false slide false coordinator false width 2 override true view (669.0, 917.0) bar (0.0, 834.0, 669.0, 83.0) alpha 1.0 barHidden false barWindow true mode 0 presented false
+     00:05:49.256 keyboard UIKeyboardWillShowNotification end (0.0, 669.0, 951.0, 0.0) local Optional(true) responder none
+     00:05:49.290 state typing true hidden true transition false settling false barChanging false slide false coordinator false width 2 override true view (951.0, 635.0) bar (882.0, 0.0, 69.0, 635.0) alpha 0.0 barHidden true barWindow true mode 0 presented false
+   D2, opening upright, then closing:
+     00:06:23.055 state typing false hidden false transition false settling false barChanging false slide false coordinator false width 2 override true view (669.0, 917.0) bar (0.0, 834.0, 669.0, 83.0) alpha 1.0 barHidden false barWindow true mode 0 presented false
+     00:06:23.137 keyboard UIKeyboardWillHideNotification end (0.0, 951.0, 669.0, 0.0) local Optional(true) responder none
+     00:06:28.655 keyboard UIKeyboardWillShowNotification end (0.0, 466.0, 678.0, 0.0) local Optional(true) responder none
+     00:06:28.761 state typing true hidden true transition false settling false barChanging false slide false coordinator false width 1 override false view (678.0, 432.0) bar (609.0, 0.0, 69.0, 432.0) alpha 1.0 barHidden true barWindow true mode 0 presented false
+     00:06:28.817 keyboard UIKeyboardWillHideNotification end (0.0, 466.0, 678.0, 0.0) local Optional(true) responder none
+     00:06:29.098 keyboard UIKeyboardWillShowNotification end (0.0, 678.0, 466.0, 0.0) local Optional(true) responder none
+     00:06:29.145 state typing true hidden true transition false settling false barChanging false slide false coordinator false width 1 override false view (466.0, 644.0) bar (397.0, 0.0, 69.0, 644.0) alpha 0.0 barHidden true barWindow true mode 0 presented false
+   D3a, turning upright, then closing:
+     00:07:08.622 keyboard UIKeyboardWillHideNotification end (0.0, 951.0, 669.0, 0.0) local Optional(true) responder none
+     00:07:08.733 state typing false hidden false transition false settling false barChanging false slide false coordinator false width 2 override true view (669.0, 917.0) bar (0.0, 834.0, 669.0, 83.0) alpha 1.0 barHidden false barWindow true mode 0 presented false
+     00:07:13.127 keyboard UIKeyboardWillShowNotification end (0.0, 466.0, 678.0, 0.0) local Optional(true) responder none
+     00:07:13.216 state typing true hidden true transition false settling false barChanging false slide false coordinator false width 1 override false view (678.0, 432.0) bar (609.0, 0.0, 69.0, 432.0) alpha 1.0 barHidden true barWindow true mode 0 presented false
+     00:07:13.264 keyboard UIKeyboardWillHideNotification end (0.0, 466.0, 678.0, 0.0) local Optional(true) responder none
+     00:07:13.461 keyboard UIKeyboardWillShowNotification end (0.0, 678.0, 466.0, 0.0) local Optional(true) responder none
+     00:07:13.498 state typing true hidden true transition false settling false barChanging false slide false coordinator false width 1 override false view (466.0, 644.0) bar (397.0, 0.0, 69.0, 644.0) alpha 0.0 barHidden true barWindow true mode 0 presented false
+   D3b, turning upright, then closing:
+     00:09:03.782 keyboard UIKeyboardWillHideNotification end (-5.684341886080802e-14, 951.0, 669.0, 0.0) local Optional(true) responder none
+     00:09:03.817 state typing false hidden false transition false settling false barChanging false slide false coordinator false width 2 override true view (669.0, 917.0) bar (600.0, 0.0, 69.0, 917.0) alpha 1.0 barHidden false barWindow true mode 0 presented false
+     00:09:04.089 state typing false hidden false transition false settling false barChanging false slide false coordinator false width 2 override true view (669.0, 917.0) bar (0.0, 834.0, 669.0, 83.0) alpha 1.0 barHidden false barWindow true mode 0 presented false
+     00:09:08.602 keyboard UIKeyboardWillShowNotification end (0.0, 466.0, 678.0, 0.0) local Optional(true) responder none
+     00:09:08.741 state typing true hidden true transition false settling false barChanging false slide false coordinator false width 1 override false view (678.0, 432.0) bar (609.0, 0.0, 69.0, 432.0) alpha 1.0 barHidden true barWindow true mode 0 presented false
+     00:09:08.844 keyboard UIKeyboardWillHideNotification end (0.0, 466.0, 678.0, 0.0) local Optional(true) responder none
+     00:09:09.141 keyboard UIKeyboardWillShowNotification end (0.0, 678.0, 466.0, 0.0) local Optional(true) responder none
+     00:09:09.202 state typing true hidden true transition false settling false barChanging false slide false coordinator false width 1 override false view (466.0, 644.0) bar (397.0, 0.0, 69.0, 644.0) alpha 0.0 barHidden true barWindow true mode 0 presented false
