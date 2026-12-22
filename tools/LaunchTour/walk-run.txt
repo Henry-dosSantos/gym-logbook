@@ -1,1 +1,2 @@
 1: first compile and first run
+2: fixes from run 1, two iPhones, setup, largest text

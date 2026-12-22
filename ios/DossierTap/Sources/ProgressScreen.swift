@@ -649,7 +649,6 @@ struct ProgressScreen: View {
                             .background(isShown(item) ? Theme.text.opacity(0.1) : .clear, in: Theme.squircleSmall)
                             .background(Theme.tile, in: Theme.squircleSmall)
                         }
-                        .coachMark(item.key == layout.pins.first ? .lift : nil)
                         // Hold and drag a pin over another: they swap places live, and the order is kept.
                         .onDrag {
                             draggingPin = item.key
@@ -665,6 +664,7 @@ struct ProgressScreen: View {
                         }
                         .accessibilityAction(named: "Combine") { combine = CombineTarget(name: item.name) }
                         .accessibilityAction(named: "Muscle groups") { panel = .edit(item) }
+                        .coachMark(item.key == layout.pins.first ? .lift : nil)
                     }
                 }
             }
@@ -2196,15 +2196,22 @@ private struct TrendExplorer: View {
                     if let held { open?(held.date) }
                 } label: {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(readout)
-                            .font(Theme.number(regular ? 40 : 30)).monospacedDigit()
-                            .contentTransition(.numericText())
-                            .foregroundStyle(held == nil && !onGoal ? Theme.text : Theme.accent)
-                            .lineLimit(1).minimumScaleFactor(0.46)
-                        Text(readoutSubtitle)
-                            .font(regular ? .headline : .subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
-                            .contentTransition(.opacity)
-                            .foregroundStyle(Theme.text)
+                        // Both keep their line's height when they shrink beside a button, or the chart under them moves.
+                        ZStack(alignment: .leading) {
+                            Text("0").font(Theme.number(regular ? 40 : 30)).hidden()
+                            Text(readout)
+                                .font(Theme.number(regular ? 40 : 30)).monospacedDigit()
+                                .contentTransition(.numericText())
+                                .foregroundStyle(held == nil && !onGoal ? Theme.text : Theme.accent)
+                                .lineLimit(1).minimumScaleFactor(0.46)
+                        }
+                        ZStack(alignment: .leading) {
+                            Text("0").font(regular ? .headline : .subheadline.weight(.semibold)).hidden()
+                            Text(readoutSubtitle)
+                                .font(regular ? .headline : .subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
+                                .contentTransition(.opacity)
+                                .foregroundStyle(Theme.text)
+                        }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
@@ -2228,8 +2235,10 @@ private struct TrendExplorer: View {
                     .buttonStyle(GlassCircleStyle())
                     .accessibilityLabel(layout == .full ? "Close full screen" : "Full screen")
                 }
-                VStack(alignment: .trailing, spacing: 8) {
-                    if held != nil {
+                // One button at a time, so the row is never taller than the readout and the chart under it stays put.
+                // Zoomed in on days gone by, the way back is out first, then to today.
+                ZStack(alignment: .trailing) {
+                    if held != nil, zoom == nil {
                         Button("Today") { withAnimation(Theme.snappy) { pinned = nil } }
                             .buttonStyle(GlassCapsuleStyle(height: Theme.tap))
                             .transition(Theme.transition(.opacity.combined(with: .scale(scale: 0.8))))
@@ -2343,7 +2352,9 @@ private struct TrendExplorer: View {
             zoomOut()
             Walkthrough.shared.note(.changedPeriod)
         }
-        .onChange(of: position != nil) { _, sliding in if sliding { zoomOut() } }
+        .onChange(of: position != nil) { _, sliding in
+            if sliding { zoomOut() } else { Walkthrough.shared.note(.changedPeriod) }
+        }
         .onChange(of: first) { _, date in scale = PeriodScale(now: now, first: date) }
         .onChange(of: DayDate(now)) { _, _ in scale = PeriodScale(now: now, first: first) }
     }

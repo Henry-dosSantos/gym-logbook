@@ -173,6 +173,10 @@ struct CoachStep: Identifiable, Equatable {
     /// The made-up history the app shows instead of the user's own. Nil outside the walkthrough and on its first card.
     private(set) var sample: AppModel?
     private(set) var card: Card?
+    /// It is up, not waiting below the screen's edge. It is there a moment before and after, so it slides as one piece.
+    private(set) var cardUp = false
+    /// The app behind is dimmed for a card: from the first one until none follows.
+    private(set) var cardDim = false
     /// The step being explained, and where its control is. The bubble is up while this is set.
     private(set) var step: CoachStep?
     private(set) var focus = CGRect.zero
@@ -180,6 +184,8 @@ struct CoachStep: Identifiable, Equatable {
     private(set) var touch = CGRect.zero
     /// Next is offered (always for a step that only shows something; after a while for one that waits).
     private(set) var offersNext = false
+    /// The user's own finger is at it: the dot that shows the gesture stays out of the way.
+    private(set) var handsOn = false
     /// The class kinds picked on the first card.
     var classes: Set<CardioActivity> = []
     /// The highlight as drawn, stepped once a frame.
@@ -196,6 +202,10 @@ struct CoachStep: Identifiable, Equatable {
     @ObservationIgnored private var own: AppModel?
     @ObservationIgnored private weak var main: UIWindow?
     @ObservationIgnored private var window: CoachWindow?
+    /// Everything the walkthrough draws.
+    @ObservationIgnored private weak var overlay: UIView?
+    /// The overlay is faded out, or on its way there.
+    @ObservationIgnored private var faded = false
     @ObservationIgnored private var link: CADisplayLink?
     @ObservationIgnored private var steps: [Entry] = []
     @ObservationIgnored private var index = 0
@@ -218,6 +228,9 @@ struct CoachStep: Identifiable, Equatable {
     @ObservationIgnored private var lastSeen: (frame: CGRect, since: CFTimeInterval)?
     @ObservationIgnored private var lostSince: CFTimeInterval?
     @ObservationIgnored private var strayedSince: CFTimeInterval?
+    /// The control's new place, and since when it has been still there.
+    @ObservationIgnored private var settling: (frame: CGRect, since: CFTimeInterval)?
+    @ObservationIgnored private var touchedAt: CFTimeInterval = 0
     @ObservationIgnored private var scrolled = false
     @ObservationIgnored private weak var tabBar: UITabBar?
 
@@ -254,6 +267,8 @@ struct CoachStep: Identifiable, Equatable {
         window.rootViewController = host
         window.isHidden = false
         self.window = window
+        overlay = host.view
+        faded = false
         measure()
         jump(to: opened, radius: 60, dim: 0)
 
@@ -262,13 +277,17 @@ struct CoachStep: Identifiable, Equatable {
         link.add(to: .main, forMode: .common)
         self.link = link
 
-        // One pass first, so the card has a place to slide in from.
-        DispatchQueue.main.async { withAnimation(Theme.motion(CardMotion.open)) { self.card = .welcome } }
+        raise(.welcome)
     }
 
-    /// Start on the first card: the app goes over to the sample under a picture of itself.
+    /// Start on the first card: once it is out of the way, the app goes over to the sample under a picture of itself.
     func start() {
-        guard isRunning, !ending, sample == nil, let own else { return }
+        guard isRunning, !ending, sample == nil, cardUp else { return }
+        lower { self.goOver() }
+    }
+
+    private func goOver() {
+        guard let own else { return }
         let kinds = CardioActivity.allCases.filter { classes.contains($0) }
         let text = SampleLog.text(Date(), units: own.prefs.units, classes: kinds)
         let sample = AppModel(sample: text, prefs: Self.prefs(like: own.prefs), settings: defaultSettings)
@@ -277,17 +296,83 @@ struct CoachStep: Identifiable, Equatable {
         steps = Self.steps(sample, classes: kinds)
         index = 0
         swap(to: sample)
-        withAnimation(Theme.motion(CardMotion.close)) { card = nil }
         enter()
     }
 
-    /// Next on a card.
+    /// Next on a card. The last one comes up over the user's own app, so closing it only has to slide it away.
     func closeCard() {
-        guard !ending, card != nil else { return }
-        if card == .done { end(completed: true); return }
-        withAnimation(Theme.motion(CardMotion.close)) { card = nil }
-        index += 1
-        enter()
+        guard !ending, cardUp else { return }
+        if card == .done { end(); return }
+        lower(for: .done) {
+            // All of it seen: closing the app on the last card doesn't bring it back.
+            self.own?.finishTutorial()
+            self.goBack(to: .today)
+            self.after(0.5) {
+                self.index += 1
+                self.enter()
+            }
+        }
+    }
+
+    /// Slides a card up from the bottom edge.
+    private func raise(_ next: Card) {
+        unfade()
+        card = next
+        cardUp = false
+    }
+
+    /// The card is laid out below the edge.
+    func cardReady() {
+        DispatchQueue.main.async {
+            guard self.card != nil, !self.cardUp, !self.ending else { return }
+            withAnimation(Theme.motion(CardMotion.open)) {
+                self.cardUp = true
+                self.cardDim = true
+            }
+        }
+    }
+
+    /// Slides the card away, and only then goes on: the app's own work would hold the slide up. `next` keeps the
+    /// dimming for the card that follows.
+    private func lower(for next: Card? = nil, then: @escaping @MainActor () -> Void) {
+        withAnimation(Theme.motion(CardMotion.close)) {
+            cardUp = false
+            cardDim = next != nil
+        }
+        after(0.32) {
+            self.card = nil
+            then()
+        }
+    }
+
+    private func after(_ seconds: Double, _ run: @escaping @MainActor () -> Void) {
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(seconds))
+            if self.isRunning { run() }
+        }
+    }
+
+    /// Fades out everything the walkthrough draws. Not by SwiftUI: the app is often busy opening its next screen right
+    /// then, and the bubble hung over that until it was done.
+    private func fade() {
+        guard let overlay, !faded else { return }
+        faded = true
+        UIView.animate(withDuration: 0.2, delay: 0, options: [.curveEaseOut, .beginFromCurrentState]) { overlay.alpha = 0 }
+    }
+
+    /// Faded out: the last step goes, unseen.
+    private func clear() {
+        guard faded else { return }
+        step = nil
+        offersNext = false
+        jump(to: opened, radius: 60, dim: 0)
+    }
+
+    private func unfade() {
+        guard faded, let overlay else { return }
+        faded = false
+        overlay.layer.removeAllAnimations()
+        overlay.alpha = 1
     }
 
     /// Next on a step: done for the user where there was something to do.
@@ -299,28 +384,33 @@ struct CoachStep: Identifiable, Equatable {
         leave()
     }
 
-    /// Back to the user's own app, exactly as it was. `completed`: the last card's button, which lands on Today.
-    func end(completed: Bool = false) {
-        guard isRunning, !ending else { return }
+    /// Back to the user's own app, exactly as it was.
+    func end() {
+        // A card on its way in or out is left to finish.
+        guard isRunning, !ending, card == nil || cardUp else { return }
         ending = true
         phase = .idle
         own?.finishTutorial()
-        withAnimation(Theme.motion(CardMotion.close)) {
-            card = nil
-            step = nil
+        if card != nil {
+            lower { self.close() }
+        } else {
+            fade()
+            after(0.22) {
+                self.clear()
+                self.goBack()
+                self.after(0.6) { self.close() }
+            }
         }
-        open()
-        if sample != nil {
-            sample?.skipRest()
-            if completed { own?.route.tab = .today }
-            // The clock may have passed midnight in here.
-            own?.wakeIfDayChanged()
-            swap(to: nil)
-        }
-        Task {
-            try? await Task.sleep(for: .milliseconds(700))
-            close()
-        }
+    }
+
+    /// The app shows the user's own log again.
+    private func goBack(to tab: AppTab? = nil) {
+        guard let sample else { return }
+        sample.skipRest()
+        if let tab { own?.route.tab = tab }
+        // The clock may have passed midnight in here.
+        own?.wakeIfDayChanged()
+        swap(to: nil)
     }
 
     private func close() {
@@ -328,6 +418,11 @@ struct CoachStep: Identifiable, Equatable {
         link = nil
         window?.isHidden = true
         window = nil
+        step = nil
+        card = nil
+        cardUp = false
+        cardDim = false
+        handsOn = false
         own = nil
         steps = []
         ending = false
@@ -341,7 +436,9 @@ struct CoachStep: Identifiable, Equatable {
 
     /// Touches reach the app only on the highlighted control, and only when the step asks for something.
     func lets(_ point: CGPoint) -> Bool {
-        phase == .showing && step?.waits == true && card == nil && !ending && pointing && touch.contains(point)
+        guard phase == .showing, step?.waits == true, card == nil, !ending, pointing, touch.contains(point) else { return false }
+        touchedAt = now
+        return true
     }
 
     /// Shows `model` (nil: the user's own) under a picture of the screen, which fades once the new one is laid out.
@@ -401,18 +498,21 @@ struct CoachStep: Identifiable, Equatable {
 
     /// Goes to the entry at `index`: its card, or looks for its control.
     private func enter() {
-        guard steps.indices.contains(index) else { end(completed: true); return }
+        guard steps.indices.contains(index) else { end(); return }
+        clear()
         signals = []
         lastSeen = nil
         lostSince = nil
         strayedSince = nil
+        settling = nil
+        touchedAt = 0
         scrolled = false
         offersNext = false
         since = now
         switch steps[index] {
         case .card(let next):
             phase = .idle
-            withAnimation(Theme.motion(CardMotion.open)) { card = next }
+            raise(next)
         case .step(let next):
             phase = .seeking
             if let sample { next.prepare?(sample) }
@@ -425,11 +525,11 @@ struct CoachStep: Identifiable, Equatable {
         since = now
         var glides = false
         if steps.indices.contains(index + 1), case .step(let next) = steps[index + 1] { glides = next.glides }
+        guard glides, done.pause <= 0.5 else { fade(); return }
         withAnimation(Theme.motion(.easeOut(duration: 0.18))) {
             step = nil
             offersNext = false
         }
-        if !glides || done.pause > 0.5 { open() }
     }
 
     private func tick(_ frame: CADisplayLink) {
@@ -484,6 +584,7 @@ struct CoachStep: Identifiable, Equatable {
         phase = .showing
         since = now
         signals = []
+        unfade()
         before = Before(weight: sample.draft.weight, sets: sample.today.setCount, exercise: sample.current,
                         history: sample.history.count)
         pointing = found != nil
@@ -517,8 +618,18 @@ struct CoachStep: Identifiable, Equatable {
             aim(found)
             let reached = reach(current)
             if reached != touch { touch = reached }
-            // The bubble moves only when the control really has, not with every pixel of a press.
-            if !Self.near(focus, goal, 14) { withAnimation(Theme.spring) { focus = goal } }
+            // The bubble moves only when the control really has, and once it is still: not with a press, nor out and
+            // back with a chart that makes room for a moment.
+            if Self.near(focus, goal, 14) {
+                settling = nil
+            } else if let there = settling, Self.near(there.frame, goal, 1) {
+                if now - there.since > 0.3 {
+                    settling = nil
+                    withAnimation(Theme.spring) { focus = goal }
+                }
+            } else {
+                settling = (goal, now)
+            }
         } else if pointing {
             // Gone (a swipe back out of the chart): point at it again once it is back, or at the way there.
             if let lost = lostSince {
@@ -527,6 +638,8 @@ struct CoachStep: Identifiable, Equatable {
                 lostSince = now
             }
         }
+        let busy = touchedAt > 0 && now - touchedAt < 5
+        if busy != handsOn { withAnimation(Theme.motion(.easeOut(duration: 0.15))) { handsOn = busy } }
         if !offersNext, now - since > 8, current.perform != nil {
             withAnimation(Theme.spring) { offersNext = true }
         }
@@ -541,15 +654,15 @@ struct CoachStep: Identifiable, Equatable {
     /// The control on screen went away before the step was done: back to the step that opens it, when its own control
     /// is showing, else wait for this one again.
     private func retrace(_ current: CoachStep) {
-        withAnimation(Theme.motion(.easeOut(duration: 0.18))) { step = nil }
-        open()
         if let earlier = steps[..<index].lastIndex(where: { entry in
             if case .step(let s) = entry, s.id == "lift" { return locate(s.target) != nil }
             return false
         }), current.tab == .progress {
             index = earlier
         }
-        enter()
+        phase = .idle
+        fade()
+        after(0.25) { if !self.ending { self.enter() } }
     }
 
     /// VoiceOver, or anything else that isn't a touch, can still change tabs: come back.
@@ -793,8 +906,8 @@ struct CoachStep: Identifiable, Equatable {
                       gesture: .pinch, tab: .progress, glides: true, pause: 0.45,
                       done: { _, _ in shared.signals.contains(.zoomedChart) },
                       perform: { _ in }),
-            CoachStep(id: "period", target: .marks([.readout, .plot, .period]), touches: .period, title: "Go further back",
-                      text: "Slide or tap to see anything from the last month to your whole log.",
+            CoachStep(id: "period", target: .marks([.readout, .plot, .period]), touches: .period, title: "Slide to go further back",
+                      text: "See one week, or your whole log.",
                       gesture: .slide, tab: .progress, glides: true, pause: 0.45,
                       done: { _, _ in shared.signals.contains(.changedPeriod) },
                       perform: { _ in }),
@@ -808,11 +921,16 @@ struct CoachStep: Identifiable, Equatable {
                                  text: "Pick it as the workout on Today to get this card, with the class and how long it was. Tap Log class.",
                                  tab: .today, pause: 0.6,
                                  prepare: { model in
-                                     model.route.progressExercise = nil
-                                     model.route.tab = .today
+                                     // One thing at a time: out of the chart, over to Today, then the card.
                                      Task { @MainActor in
-                                         // Once Today has slid in.
-                                         try? await Task.sleep(for: .milliseconds(450))
+                                         if model.route.progressExercise != nil {
+                                             model.route.progressExercise = nil
+                                             try? await Task.sleep(for: .milliseconds(420))
+                                         }
+                                         if model.route.tab != .today {
+                                             model.route.tab = .today
+                                             try? await Task.sleep(for: .milliseconds(450))
+                                         }
                                          if model.classToLog == nil { model.classToLog = kind.title }
                                      }
                                  },
@@ -885,6 +1003,6 @@ private final class CoachWindow: UIWindow {
 
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         if Walkthrough.shared.lets(point) { return nil }
-        return super.hitTest(point, with: event) ?? rootViewController?.view
+        return super.hitTest(point, with: event) ?? self
     }
 }

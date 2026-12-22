@@ -1,7 +1,8 @@
 import XCTest
 
 /// The guided walkthrough (Sources/Walkthrough.swift), run by `tools/LaunchTour/run-ci.sh walk` on a large seeded log
-/// that has never seen it. In order: closed partway, skipped partway, every step done by hand, every step with Next.
+/// that has never seen it. In order: closed partway, skipped partway, every step done by hand, every step with Next, and
+/// from setup on a phone with nothing on it.
 ///
 /// Around each it reads every file the app keeps (the log, its backups, settings, plans, goals, the widgets' copy) and
 /// fails if the made-up history changed one byte of them. Each step is a `QA MARK walk_...`, so the recording can be
@@ -86,10 +87,10 @@ final class WalkthroughTour: XCTestCase {
         doStep("history") { self.tap(self.app.buttons["tab.history"]) }
         doStep("days") { self.tap(self.loggedDay()) }
         doStep("progress") { self.tap(self.app.buttons["tab.progress"]) }
-        doStep("lift") { self.tap(self.button("Bench")) }
+        doStep("lift") { self.tapTile("lift") }
         doStep("slide") { self.drag(self.chart, from: 0.8, by: -160, velocity: 260) }
         doStep("zoom") { self.pinch(self.chart) }
-        doStep("period") { self.drag(self.any("Period"), from: 0.3, by: 140, velocity: 300) }
+        doStep("period") { self.drag(self.any("Period"), from: 0.4, by: 165, velocity: 300) }
         look("goal")
         doStep("class.solidCore") { self.tap(self.button("Log class")) }
         doStep("class.pilates") { self.tap(self.button("Log class")) }
@@ -106,6 +107,11 @@ final class WalkthroughTour: XCTestCase {
         gone()
         XCTAssertTrue(app.buttons["tab.today"].isSelected, "the walkthrough did not end on Today")
         same(before, "the whole walkthrough")
+        // The user's own pinned tile answers the same tap.
+        tap(app.buttons["tab.progress"])
+        pause(1.5)
+        tapTile(nil)
+        XCTAssertTrue(chart.waitForExistence(timeout: 5), "a pinned tile did not open its chart")
         app.terminate()
     }
 
@@ -126,6 +132,8 @@ final class WalkthroughTour: XCTestCase {
             }
             let id = stepShown() ?? "?"
             seen.append(id)
+            shot("next \(id)")
+            bubble(id)
             mark("next \(id)")
             tap(next)
             // The next step's title takes its place.
@@ -141,6 +149,39 @@ final class WalkthroughTour: XCTestCase {
         pause(2.2)
         gone()
         same(before, "the walkthrough with Next alone")
+        app.terminate()
+    }
+
+    /// A new phone: setup tapped through with Continue, its last page starts the walkthrough, over an empty app.
+    func test5FromSetup() {
+        app.terminate()
+        guard let home = home() else { return fail("found none of the app's files") }
+        let fm = FileManager.default
+        for folder in ["Documents", "Library/Application Support/Dossier"] {
+            let at = home.appendingPathComponent(folder)
+            for item in (try? fm.contentsOfDirectory(at: at, includingPropertiesForKeys: nil)) ?? [] { try? fm.removeItem(at: item) }
+        }
+        app.launch()
+        let go = app.buttons["Continue"]
+        guard go.waitForExistence(timeout: 30) else { return fail("no setup on a new phone") }
+        pause(2)
+        for _ in 0..<10 where go.exists { tap(go); pause(0.9) }
+        shot("setup last page")
+        mark("walk from setup")
+        tap(app.buttons["Start"])
+        guard card("coach.start") else { return fail("setup did not start the walkthrough") }
+        shot("welcome on a new phone")
+        let before = files(home)
+        begin()
+        doStep("start") { self.tap(self.button("Start Push")) }
+        doStep("plus") { self.tap(self.button("Increase weight")) }
+        guard at("log") else { return }
+        mark("skip on a new phone")
+        tap(app.buttons["coach.skip"])
+        pause(2)
+        shot("new phone after skip")
+        XCTAssertFalse(app.buttons["tab.workout"].exists, "the sample's workout is still going after Skip")
+        same(before, "Skip on a new phone", home)
         app.terminate()
     }
 
@@ -279,6 +320,19 @@ final class WalkthroughTour: XCTestCase {
         return days.firstMatch
     }
 
+    /// The pinned tile, with a quick tap; a longer one only to tell a dead tile from one that wants a slower finger.
+    private func tapTile(_ step: String?) {
+        let tile = button("Bench")
+        log("pinned tile at \(tile.exists ? "\(tile.frame)" : "nowhere")")
+        tap(tile)
+        pause(1.5)
+        guard step.map({ title($0).exists }) ?? !chart.exists, tile.exists else { return }
+        log("a quick tap did not open the pinned tile")
+        tile.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.12)
+        pause(1.5)
+        log("a 0.12 s press \(step.map({ title($0).exists }) ?? !chart.exists ? "did not either" : "did")")
+    }
+
     /// Touches go in by place: the highlighted control sits under the walkthrough's window, which XCTest takes for
     /// something in the way.
     private func tap(_ e: XCUIElement) {
@@ -300,15 +354,20 @@ final class WalkthroughTour: XCTestCase {
 
     // MARK: Files
 
+    /// The app's own folder: the one the log was put in.
+    private func home() -> URL? {
+        let fm = FileManager.default
+        let apps = URL(fileURLWithPath: NSHomeDirectory()).resolvingSymlinksInPath().deletingLastPathComponent()
+        return (try? fm.contentsOfDirectory(at: apps, includingPropertiesForKeys: nil))?
+            .first { fm.fileExists(atPath: $0.appendingPathComponent("Documents/Dossier log.txt").path) }
+    }
+
     /// Every file the app keeps, and the copy it hands its widgets. The simulator's apps share one folder on the Mac, so
     /// the test can read them straight from the disk.
-    private func files() -> [String: Data] {
+    private func files(_ known: URL? = nil) -> [String: Data] {
+        guard let home = known ?? home() else { return [:] }
         let fm = FileManager.default
-        let mine = URL(fileURLWithPath: NSHomeDirectory()).resolvingSymlinksInPath()
-        let apps = mine.deletingLastPathComponent()
-        guard let all = try? fm.contentsOfDirectory(at: apps, includingPropertiesForKeys: nil),
-              let home = all.first(where: { fm.fileExists(atPath: $0.appendingPathComponent("Documents/Dossier log.txt").path) })
-        else { return [:] }
+        let apps = home.deletingLastPathComponent()
         var out: [String: Data] = [:]
         func add(_ folder: URL, _ name: String) {
             guard let walk = fm.enumerator(at: folder, includingPropertiesForKeys: [.isRegularFileKey]) else { return }
@@ -328,23 +387,32 @@ final class WalkthroughTour: XCTestCase {
         return out
     }
 
-    /// Byte for byte what it was, except the one note that the walkthrough has been seen.
-    private func same(_ before: [String: Data], _ after: String) {
+    /// Byte for byte what it was. Two files may be written again with the same in them: the settings, which gain the note
+    /// that the walkthrough has been seen, and the widgets' copy, which says when it was made.
+    private func same(_ before: [String: Data], _ after: String, _ home: URL? = nil) {
         // The widgets' copy is written a second behind the app.
         pause(1.5)
-        let now = files()
-        XCTAssertNotNil(now["Documents/Dossier log.txt"], "the log is gone after \(after)")
+        let now = files(home)
+        if home == nil { XCTAssertNotNil(now["Documents/Dossier log.txt"], "the log is gone after \(after)") }
         for name in Set(before.keys).union(now.keys).sorted() where before[name] != now[name] {
-            if name.hasSuffix("prefs.json"), settings(before[name]) == settings(now[name]) { continue }
+            if name.hasSuffix("prefs.json"), let was = entries(before[name]), let new = entries(now[name]) {
+                // The app writes every setting; the seeded file names a few. None that was there may differ.
+                let changed = was.keys.filter { $0 != "tutorialSeen" && was[$0] as? NSObject != new[$0] as? NSObject }
+                if !changed.isEmpty { XCTFail("\(after) changed the settings \(changed.sorted())") }
+                continue
+            }
+            if name.hasPrefix("widgets/"), var was = entries(before[name]), var new = entries(now[name]) {
+                was["updated"] = nil
+                new["updated"] = nil
+                if was as NSDictionary == new as NSDictionary { continue }
+            }
             XCTFail("\(after) changed \(name): \(before[name]?.count ?? -1) bytes, now \(now[name]?.count ?? -1)")
         }
         log("files after \(after): \(now.count) checked, log \(now["Documents/Dossier log.txt"]?.count ?? 0) bytes")
     }
 
-    private func settings(_ data: Data?) -> NSDictionary? {
-        guard let data, var all = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
-        all["tutorialSeen"] = nil
-        return all as NSDictionary
+    private func entries(_ data: Data?) -> [String: Any]? {
+        data.flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] }
     }
 
     // MARK: Reporting

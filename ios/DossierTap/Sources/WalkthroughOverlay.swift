@@ -18,13 +18,16 @@ struct CoachOverlay: View {
                 }
                 .id(step.id)
                 .transition(Theme.transition(.opacity.combined(with: .scale(scale: 0.94))))
+                // Set out loud: on its way out a view without one drops under the dimming.
+                .zIndex(1)
             }
-            Color.black.opacity(tour.card == nil ? 0 : 0.6)
+            Color.black.opacity(tour.cardDim ? 0.6 : 0)
                 .allowsHitTesting(false)
+                .zIndex(2)
             if let card = tour.card {
-                CoachCard(card: card, bottom: tour.insets.bottom)
+                CoachCard(card: card, insets: tour.insets, height: tour.size.height)
                     .id(card)
-                    .transition(Theme.transition(.move(edge: .bottom)))
+                    .zIndex(3)
             }
         }
         .ignoresSafeArea()
@@ -41,19 +44,23 @@ private struct CoachSpotlight: View {
     var body: some View {
         let hole = tour.hole
         let shape = RoundedRectangle(cornerRadius: tour.holeRadius, style: .continuous)
-        ZStack(alignment: .topLeading) {
-            DimmedAround(hole: hole, radius: tour.holeRadius)
-                .fill(.black.opacity(scheme == .dark ? 0.68 : 0.5), style: FillStyle(eoFill: true))
-            shape
-                .strokeBorder(Theme.accent, lineWidth: 3)
-                .frame(width: max(0, hole.width), height: max(0, hole.height))
-                .offset(x: hole.minX, y: hole.minY)
-            if let step = tour.step, step.waits, tour.touch.width > 1 {
-                GestureDot(gesture: step.gesture, area: tour.touch)
-                    .id(step.id)
-                    .transition(.opacity)
+        // The dimming alone gives the size, the screen's. The ring opens up past the screen's edges, and counted in it
+        // made everything drawn here wider than the screen.
+        DimmedAround(hole: hole, radius: tour.holeRadius)
+            .fill(.black.opacity(scheme == .dark ? 0.68 : 0.5), style: FillStyle(eoFill: true))
+            .overlay(alignment: .topLeading) {
+                shape
+                    .strokeBorder(Theme.accent, lineWidth: 3)
+                    .frame(width: max(0, hole.width), height: max(0, hole.height))
+                    .offset(x: hole.minX, y: hole.minY)
             }
-        }
+            .overlay(alignment: .topLeading) {
+                if let step = tour.step, step.waits, !tour.handsOn, tour.touch.width > 1 {
+                    GestureDot(gesture: step.gesture, area: tour.touch)
+                        .id(step.id)
+                        .transition(.opacity)
+                }
+            }
         .opacity(tour.dim)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
@@ -128,7 +135,7 @@ private struct GestureDot: View {
         switch gesture {
         case .tap:
             // Off the label: toward the trailing end of a wide button, the lower corner of a small one.
-            let point = CGPoint(x: area.width > 120 ? area.maxX - 40 : area.midX + 9, y: area.width > 120 ? area.midY : area.midY + 11)
+            let point = CGPoint(x: area.width > 120 ? area.maxX - min(40, area.width * 0.16) : area.midX + 9, y: area.width > 120 ? area.midY : area.midY + 11)
             let press = Self.ease(t, 0.18, 0.34) - Self.ease(t, 0.42, 0.56)
             return [Spot(point: point, scale: 1.15 - 0.35 * press, opacity: Self.shown(t, 0, 0.14, 0.62, 0.78))]
         case .swipe:
@@ -179,7 +186,7 @@ private struct CoachPlacement: Layout {
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         guard let bubble = subviews.first else { return }
-        let top = insets.top + 8
+        let top = insets.top + 4
         let bottom = bounds.height - max(insets.bottom, 8) - 8
         let width = min(bounds.width - 2 * Self.edge, 400)
         let fitting = bubble.sizeThatFits(ProposedViewSize(width: width, height: nil))
@@ -281,8 +288,11 @@ private struct CoachProgress: View {
 /// The first card, the Apple Watch card and the last one: the app's own short card, on the bottom edge.
 private struct CoachCard: View {
     let card: Walkthrough.Card
-    let bottom: CGFloat
+    let insets: UIEdgeInsets
+    /// The screen's.
+    let height: CGFloat
     private var tour: Walkthrough { .shared }
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(spacing: 0) {
@@ -293,9 +303,14 @@ private struct CoachCard: View {
             }
             .frame(maxWidth: 520)
             .cardSurface()
-            .padding(.bottom, bottom)
+            .padding(.bottom, insets.bottom)
         }
-        .padding(.top, 60)
+        .padding(.top, insets.top + 40)
+        // One piece, words and buttons included, sliding by its own offset like the app's cards.
+        .geometryGroup()
+        .offset(y: tour.cardUp || reduceMotion ? 0 : height)
+        .opacity(tour.cardUp || !reduceMotion ? 1 : 0)
+        .onAppear { tour.cardReady() }
     }
 
     @ViewBuilder private var content: some View {

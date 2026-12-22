@@ -177,14 +177,14 @@ walk() {
   udid=$(cat "$qa/udid"); app=$(cat "$qa/app")
   xcrun simctl boot "$udid" 2>/dev/null || true
   xcrun simctl bootstatus "$udid" -b > /dev/null 2>&1 || true
-  xcrun simctl ui "$udid" appearance dark || true
+  xcrun simctl ui "$udid" appearance "${TOUR_LOOK:-dark}" || true
   xcrun simctl status_bar "$udid" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 || true
   xcrun simctl terminate "$udid" "$bundle" 2>/dev/null
   xcrun simctl install "$udid" "$app"
   data=$(xcrun simctl get_app_container "$udid" "$bundle" data)
   mkdir -p "$data/Documents" "$data/Library/Application Support/Dossier"
   python3 "$root/tools/LaunchTour/make-log.py" "$data/Documents/Dossier log.txt"
-  echo "{\"onboarded\":true,\"setupDone\":true,\"beginnerTipsSeen\":true,\"appearance\":\"${TOUR_LOOK:-dark}\"}" \
+  echo "{\"onboarded\":true,\"setupDone\":true,\"beginnerTipsSeen\":true,\"appearance\":\"${TOUR_LOOK:-dark}\",\"organization\":{\"pins\":[\"bench\"],\"overrides\":{}}}" \
     > "$data/Library/Application Support/Dossier/prefs.json"
   date +%s > "$qa/walk-start"
   rm -rf "$qa/shots" "$qa/walk.mp4" "$qa/walk.err"; mkdir -p "$qa/shots"

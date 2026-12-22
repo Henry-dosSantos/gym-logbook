@@ -15,17 +15,33 @@ permissions:
 
 jobs:
   walk:
-    name: Walkthrough (dark, smallest iPhone)
+    name: Walkthrough (${{ matrix.look }}, ${{ matrix.device }})
     runs-on: xcode-27
-    timeout-minutes: 60
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { look: dark, device: "iPhone SE (3rd generation)", only: "" }
+          - { look: light, device: "iPhone 18 Pro Max", only: test3EveryStep }
+    env:
+      TOUR_LOOK: ${{ matrix.look }}
+      TOUR_DEVICE: ${{ matrix.device }}
     steps:
       - uses: actions/checkout@v4
       - run: brew install xcodegen
       - id: build
         run: bash tools/LaunchTour/run-ci.sh build
-      - run: bash tools/LaunchTour/run-ci.sh walk
+      - run: WALK_ONLY=${{ matrix.only }} bash tools/LaunchTour/run-ci.sh walk
       - name: Frames of each step
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           python3 -m venv /tmp/venv && /tmp/venv/bin/pip install -q numpy av pillow
           /tmp/venv/bin/python tools/LaunchTour/walk-film.py /tmp/launchtour/walk.mp4 "$(cat /tmp/launchtour/walk-rec-start)" /tmp/launchtour/walk.log '^(walk|skip|class)_?'
+      - name: Largest text and Reduce Motion
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && matrix.only == '' }}
+        run: |
+          udid=$(cat /tmp/launchtour/udid)
+          xcrun simctl ui "$udid" content_size accessibility-extra-extra-extra-large
+          xcrun simctl spawn "$udid" defaults write com.apple.Accessibility ReduceMotionEnabled -bool true
+          WALK_ONLY=test4NextOnly bash tools/LaunchTour/run-ci.sh walk
