@@ -86,10 +86,17 @@ struct ImportFlow: View {
         .background(Theme.background)
         .safeAreaInset(edge: .bottom) { actions }
         .animation(Theme.spring, value: stage)
+        .animation(Theme.spring, value: aiText.isEmpty)
+        .animation(Theme.quick, value: editingLine == nil)
         .onAppear {
             guard stage == .source else { return }
             switch start {
-            case .ai: mergeOnImport = true; stage = .ask
+            case .ai:
+                mergeOnImport = true
+                // The card opens on this step; it isn't a step taken, so it doesn't fade in over the first page.
+                var still = Transaction()
+                still.disablesAnimations = true
+                withTransaction(still) { stage = .ask }
             case .file: choosing = true
             case .choose: break
             }
@@ -320,7 +327,9 @@ struct ImportFlow: View {
             value = value.filter { !$0.isNewline }
         }
         drafts[fix.line] = value
-        if value == fix.original { approved.remove(fix.line) } else { approved.insert(fix.line) }
+        withAnimation(Theme.quick) {
+            if value == fix.original { approved.remove(fix.line) } else { approved.insert(fix.line) }
+        }
         recheck(fix, value)
         refreshSummary()
     }
@@ -330,7 +339,8 @@ struct ImportFlow: View {
         guard let text = importText else { return }
         var others = approvedEdits
         others[fix.line] = nil
-        checks[fix.line] = reviewProblems(applyLineEdits(text, others), line: fix.line, replacement: line)
+        let problems = reviewProblems(applyLineEdits(text, others), line: fix.line, replacement: line)
+        withAnimation(Theme.quick) { checks[fix.line] = problems }
     }
 
     /// The lines the user approved, with their new text.
@@ -343,7 +353,8 @@ struct ImportFlow: View {
     private func refreshSummary() {
         guard let text = importText else { return }
         let edits = approvedEdits
-        fixedSummary = edits.isEmpty ? nil : summarize(applyLineEdits(text, edits), Date())
+        let summary = edits.isEmpty ? nil : summarize(applyLineEdits(text, edits), Date())
+        withAnimation(Theme.quick) { fixedSummary = summary }
     }
 
     private func resetReview() {

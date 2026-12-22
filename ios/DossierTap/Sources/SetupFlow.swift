@@ -202,7 +202,7 @@ struct SetupFlow: View {
                     SetupOption("system", "Match my \(Device.name)", symbol: "circle.lefthalf.filled"),
                 ], suggested: "dark", selection: Binding(get: { appearance }, set: { new in
                     appearance = new
-                    model.setAppearance(new)
+                    AppearanceFade.run { model.setAppearance(new) }
                 }))
                 Text("Home's week")
                     .font(.headline)

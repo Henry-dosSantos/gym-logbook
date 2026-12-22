@@ -17,6 +17,8 @@ a slide of that many points. The open has landed at its first stillness of 120 m
 
 - FAIL "vanished" (closes, names starting `close`, and tab swipes, `swipe_tab`): the screen changed in one or two
   frames inside 100 ms, so the card or page disappeared or jumped instead of sliding.
+- FAIL "cut" (names starting `morph`: something appears, goes or moves in place): the whole change took one or two
+  frames inside 100 ms.
 - Steps named `drag...` follow a finger that may go both ways, so the backward rule is skipped for them.
 
 Changes that are not slides (a number rolling, a fade, a cursor) are listed but never fail.
@@ -498,11 +500,19 @@ for name, start, end, mark, frames, _ in windows:
             else:
                 inconclusive.append(f"{name}: changed in {len(big)} frame(s) but the recorder had dropped frames "
                                     f"({int((big[0][0] - (before[-1] if before else start)) * 1000)} ms gap)")
+    # In place, a change has no travel of its own: a row gone in one frame reads as a one-frame slide of the rows
+    # under it. So only the number of frames counts.
+    if name.startswith("morph") and big and len(opening) <= 2 and opening[-1][0] - opening[0][0] + 1 / 60 < 0.1:
+        before = [f[0] for f in frames if f[0] < opening[0][0]]
+        if before and opening[0][0] - before[-1] <= 0.06:
+            bad.append(f"cut: the screen changed in {len(opening)} frame(s) with no animation")
+        else:
+            inconclusive.append(f"{name}: changed in {len(opening)} frame(s) but the recorder had dropped frames")
     # A card's open spring (CardMotion.open, bounce 0.08) overshoots by about 1% of its travel: 3-4 pt on a tall
     # card is the design. A jolt is more than that.
     # A drag's own course and a dropped card's snap into its slot can both run either way; "drop_" windows still
     # get the after-landing check (the drop mark is logged once the finger is up).
-    if back >= max(BACK_PT, 0.02 * abs(main)) and not name.startswith(("drag", "drop")):
+    if back >= max(BACK_PT, 0.02 * abs(main)) and not name.startswith(("drag", "drop", "morph")):
         bad.append(f"jolted {back} pt backward while opening")
     if late:
         moves = ", ".join(f"{('%+d pt down' % d[1]) if d[1] else ('%+d pt right' % d[0])} at +{int(dt * 1000)} ms"

@@ -77,7 +77,9 @@ struct WorkoutEditor: View {
                         }
                         .transition(Theme.transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .top))))
                     }
-                    ForEach(Array(bouts.enumerated()), id: \.offset) { index, bout in
+                    ForEach(numbered(bouts, by: { "\($0)" })) { row in
+                        let index = row.index
+                        let bout = row.value
                         SwipeToDelete(id: "bout-\(index)", open: $swipeOpen, deleteLabel: "Remove \(bout.name)",
                                       onTap: nil, onDelete: {
                             armed = nil

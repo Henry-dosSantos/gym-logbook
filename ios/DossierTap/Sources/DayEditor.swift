@@ -332,7 +332,9 @@ struct DayEditor: View {
                 if resting && (!exercises.isEmpty || !bouts.isEmpty) {
                     Text("Remove the entries below to save a rest day.")
                 }
-                ForEach(Array(bouts.enumerated()), id: \.offset) { index, bout in
+                ForEach(numbered(bouts, by: { "\($0)" })) { item in
+                    let index = item.index
+                    let bout = item.value
                     HStack {
                         VStack(alignment: .leading) {
                             Text(bout.name).font(.headline)
@@ -484,8 +486,10 @@ struct DayEditor: View {
         guard mids.allSatisfy(\.isFinite) else { return }
         let next = reorderDestination(mids: mids, from: from, current: dropIndex, center: Double(frame.midY + dragTranslation))
         if next != dropIndex {
-            withAnimation(reduceMotion ? nil : Theme.snappy) { dropIndex = next }
-            scrollProxy?.scrollTo(ids[next])
+            withAnimation(reduceMotion ? nil : Theme.snappy) {
+                dropIndex = next
+                scrollProxy?.scrollTo(ids[next])
+            }
         }
     }
 
@@ -715,7 +719,7 @@ struct DayEditor: View {
         if resting || isRestDay(name) || exercises.isEmpty || drafts[normalizeDay(name).key ?? name.lowercased()] != nil {
             pickDay(name)
         } else {
-            dayName = name
+            withAnimation(Theme.spring) { dayName = name }
         }
         choosingDay = false
     }
@@ -842,7 +846,7 @@ struct DayEditor: View {
                 Text("Set").frame(width: 38)
                 Button {
                     focused = nil // Valid edits already updated the stored value. Drop incomplete buffers.
-                    units[model.key(row.name)] = unit(row.name) == "lb" ? "kg" : "lb"
+                    withAnimation(Theme.quick) { units[model.key(row.name)] = unit(row.name) == "lb" ? "kg" : "lb" }
                 } label: {
                     Label(unit(row.name) + (paired ? " each" : ""), systemImage: "arrow.left.arrow.right")
                         .frame(maxWidth: .infinity, minHeight: Theme.tap)
@@ -1023,7 +1027,11 @@ struct DayEditor: View {
     private func update(_ edit: EditorSet, _ set: SetInput?) {
         guard let i = exercises.firstIndex(where: { $0.id == edit.exerciseID }),
               exercises[i].sets.indices.contains(edit.index) else { return }
-        if let set { exercises[i].sets[edit.index] = set } else { exercises[i].sets.remove(at: edit.index) }
+        if let set {
+            exercises[i].sets[edit.index] = set
+        } else {
+            withAnimation(Theme.spring) { _ = exercises[i].sets.remove(at: edit.index) }
+        }
     }
 
     private func hideTrash() {
@@ -1070,7 +1078,7 @@ struct DayEditor: View {
                 try model.savePlan(plan)
                 model.saveUnits(units.filter { pair in plan.exercises.contains { model.key($0.name) == pair.key } })
             } catch {
-                saveFailed = true
+                withAnimation(Theme.spring) { saveFailed = true }
                 AccessibilityNotification.Announcement("Couldn’t save the plan. Your edits are still here.").post()
                 return
             }
@@ -1083,7 +1091,7 @@ struct DayEditor: View {
             if resting {
                 do {
                     try model.savePlan(PlannedWorkout(date: target.date, dayName: restDayName, exercises: []))
-                } catch { saveFailed = true; return }
+                } catch { withAnimation(Theme.spring) { saveFailed = true }; return }
             } else {
                 model.logPastWorkout(on: target.date, dayName: name, kept, cardio: bouts)
             }

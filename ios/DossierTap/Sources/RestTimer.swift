@@ -33,26 +33,56 @@ struct RestRing: View {
     let size: CGFloat
     let lineWidth: CGFloat
     var track: Color = Theme.tile
+    /// How far the ring was from its new place when the rest last changed (\u{2212}15, +15, Skip), and when that was.
+    @State private var glide: (gap: Double, start: Date)?
 
-    var body: some View {
-        if reduceMotion {
-            TimelineView(.periodic(from: .now, by: 1)) { context in ring(at: context.date) }
-        } else {
-            TimelineView(.animation) { context in ring(at: context.date) }
+    private struct Rest: Equatable {
+        let end: Date?
+        let total: TimeInterval
+
+        func fraction(at date: Date) -> Double {
+            guard let end, total > 0 else { return 0 }
+            return max(0, min(1, end.timeIntervalSince(date) / total))
         }
     }
 
-    private func ring(at date: Date) -> some View {
-        var fraction = 0.0
-        if let end = model.restEnds, model.restTotal > 0 {
-            fraction = max(0, min(1, end.timeIntervalSince(date) / model.restTotal))
+    private var rest: Rest { Rest(end: model.restEnds, total: model.restTotal) }
+    private static let glideTime = 0.35
+
+    var body: some View {
+        Group {
+            if reduceMotion {
+                TimelineView(.periodic(from: .now, by: 1)) { context in ring(at: context.date) }
+            } else {
+                TimelineView(.animation) { context in ring(at: context.date) }
+            }
         }
+        // The ring is placed by the clock on every frame, so a changed rest used to put it somewhere else in one
+        // frame. It runs from where it was to where it belongs instead.
+        .onChange(of: rest) { old, new in
+            guard !reduceMotion, old.end != nil else { return }
+            let now = Date()
+            glide = (old.fraction(at: now) + gap(at: now) - new.fraction(at: now), now)
+        }
+    }
+
+    /// What is left of the last glide: all of it at the start, eased out to none.
+    private func gap(at date: Date) -> Double {
+        guard let glide else { return 0 }
+        let left = 1 - min(1, max(0, date.timeIntervalSince(glide.start) / Self.glideTime))
+        return glide.gap * left * left * left
+    }
+
+    private func ring(at date: Date) -> some View {
+        let fraction = max(0, min(1, rest.fraction(at: date) + gap(at: date)))
         return ZStack {
             Circle().stroke(track, lineWidth: lineWidth)
             Circle()
                 .trim(from: 0, to: fraction)
                 .stroke(Theme.timer, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
                 .rotationEffect(.degrees(-90))
+                // Moved by the clock alone; a tap's own animation on top would make it lag behind.
+                .animation(nil, value: fraction)
         }
         .frame(width: size, height: size)
     }
@@ -125,7 +155,7 @@ struct RestTimerSheet: View {
                                 Text("\u{2212}15")
                             }
                             .buttonStyle(GlassCapsuleStyle(fullWidth: true))
-                            .holdToRepeat { model.addRest(-15) }
+                            .holdToRepeat { withAnimation(Theme.spring) { model.addRest(-15) } }
                             .accessibilityLabel("15 seconds less")
 
                             Button {
@@ -134,11 +164,11 @@ struct RestTimerSheet: View {
                                 Text("+15")
                             }
                             .buttonStyle(GlassCapsuleStyle(fullWidth: true))
-                            .holdToRepeat { model.addRest(15) }
+                            .holdToRepeat { withAnimation(Theme.spring) { model.addRest(15) } }
                             .accessibilityLabel("15 seconds more")
                         }
                         Button("Skip rest") {
-                            model.skipRest()
+                            withAnimation(Theme.spring) { model.skipRest() }
                             dismiss()
                         }
                         .buttonStyle(GlassCapsuleStyle(fullWidth: true))

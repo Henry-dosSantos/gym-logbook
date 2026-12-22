@@ -174,6 +174,7 @@ struct RepRangeList: View {
                 Text(search.isEmpty ? "Log an exercise and it shows up here." : "No matching exercises")
             }
         }
+        .animation(reduceMotion ? nil : Theme.snappy, value: search)
     }
 }
 
@@ -296,6 +297,8 @@ struct OneRMCalculator: View {
                         disclaimer
                     }
                 }
+                .animation(reduceMotion ? nil : Theme.quick, value: typedReps)
+                .animation(reduceMotion ? nil : Theme.snappy, value: result == nil)
             }
             .scrollIndicators(.visible)
             .scrollIndicatorsFlash(onAppear: true)

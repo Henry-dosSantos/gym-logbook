@@ -67,8 +67,10 @@ struct WatchRoot: View {
         ZStack {
             if !state.active {
                 IdleScreen(reachable: link.reachable)
+                    .transition(.opacity)
             } else if state.cardio {
                 MessageScreen(title: state.exercise, message: "Log cardio on your iPhone.")
+                    .transition(.opacity)
             } else if state.resting, let end = state.restEnd {
                 RestScreen(state: state, end: end, send: link.send)
                     .transition(.opacity)
@@ -76,8 +78,10 @@ struct WatchRoot: View {
                 Group {
                     if state.layout == WatchLayout.both {
                         BothScreen(state: state, reachable: link.reachable, send: link.send)
+                            .transition(.opacity)
                     } else {
                         OneScreen(state: state, reachable: link.reachable, send: link.send)
+                            .transition(.opacity)
                     }
                 }
                 // Use the whole screen: the navigation container's top band is taller than the set count beside the
@@ -95,6 +99,9 @@ struct WatchRoot: View {
             }
         }
         }
+        .animation(watchMotion(.snappy(duration: 0.25)), value: state.active)
+        .animation(watchMotion(.snappy(duration: 0.25)), value: state.cardio)
+        .animation(watchMotion(.snappy(duration: 0.25)), value: state.layout)
         .animation(watchMotion(.snappy(duration: 0.25)), value: state.resting)
         .animation(watchMotion(.snappy(duration: 0.25)), value: restOver)
         // Labels follow the wearer's text size; the fixed-height rows still fit up to this size.
@@ -146,6 +153,8 @@ private struct RestScreen: View {
                             .font(.system(size: diameter * 0.32, weight: .heavy, design: .rounded))
                             .monospacedDigit()
                             .foregroundStyle(.white)
+                            .contentTransition(.numericText(countsDown: true))
+                            .animation(watchMotion(.snappy(duration: 0.2)), value: clock(left))
                             .minimumScaleFactor(0.5)
                             .lineLimit(1)
                             // The chord of the ring at the digits' height, less the stroke and a little air.
@@ -312,7 +321,9 @@ private struct OneScreen: View {
             for _ in 0..<abs(steps) { send(steps > 0 ? up : down) }
         }
         // A new set starts on the weight again.
-        .onChange(of: state.setNumber) { _, _ in editingReps = false }
+        .onChange(of: state.setNumber) { _, _ in
+            withAnimation(watchMotion(.snappy(duration: 0.2))) { editingReps = false }
+        }
     }
 
     private func choice(_ value: String, unit: String?, on: Bool, size: CGFloat,
@@ -369,6 +380,10 @@ private struct ExerciseName: View {
                     .fixedSize()
             }
         }
+        // The next exercise's name fades in over the last one.
+        .id(name)
+        .transition(.opacity)
+        .animation(watchMotion(.snappy(duration: 0.25)), value: name)
         .foregroundStyle(.white)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 4)
@@ -386,7 +401,7 @@ private struct SetTitle: View {
         // under the bar (`ExerciseName`).
         Group {
             if reachable {
-                Text(set)
+                Text(set).contentTransition(.numericText())
             } else {
                 Text("No iPhone")
             }
@@ -400,6 +415,8 @@ private struct SetTitle: View {
         .frame(maxWidth: WKInterfaceDevice.current().screenBounds.width - 98, alignment: .leading)
         // Level with the time: the bar centres its items a little below the clock.
         .offset(y: -9)
+        .animation(watchMotion(.snappy(duration: 0.25)), value: set)
+        .animation(watchMotion(.snappy(duration: 0.25)), value: reachable)
         .accessibilityElement(children: .combine)
     }
 
@@ -438,6 +455,8 @@ private struct LogButton: View {
                 .frame(height: height)
                 .background(state.needsWeight ? buttonGray : .white, in: Capsule())
                 .contentShape(Capsule())
+                .contentTransition(.opacity)
+                .animation(watchMotion(.snappy(duration: 0.25)), value: state.needsWeight)
         }
         .buttonStyle(WatchPress())
         .disabled(state.needsWeight)

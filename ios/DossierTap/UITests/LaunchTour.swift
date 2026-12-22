@@ -109,7 +109,7 @@ final class LaunchTour: XCTestCase {
     }
 
     /// `QA MARK <name> <unix time>`: the motion check reads the recording around it. Names starting `close` and
-    /// `swipe_tab` must animate out (no one-frame vanish); `drag` follows the finger, so it may move both ways.
+    /// `swipe_tab` must animate out (no one-frame vanish), `morph` must change over several frames; `drag` follows the finger, so it may move both ways.
     private func mark(_ name: String) {
         log(String(format: "MARK %@ %.3f", name.replacingOccurrences(of: " ", with: "_"), Date().timeIntervalSince1970))
     }
@@ -300,6 +300,12 @@ final class LaunchTour: XCTestCase {
                      "Live Activity", "Apple Watch", "Apple Health", "Your log", "Backups", "Help and tips", "Feedback"]
         for page in pages {
             if open("Settings \(page)", [page], scroll: true) {
+                if page == "Schedule" {
+                    // A card that comes and goes on a tap: the page must make room for it, never cut.
+                    if open("morph add training", ["Add training session"], scroll: true) {
+                        open("morph remove training", ["Remove activity"], scroll: true, required: false)
+                    }
+                }
                 mark("scroll Settings \(page)")  // ends the open's window: the fling is the test's, not the app's
                 app.swipeUp(velocity: .fast)  // the whole page draws, bottom included
                 pause(1.5)  // the scroll coasts to a stop before going back (it would read as part of the close)

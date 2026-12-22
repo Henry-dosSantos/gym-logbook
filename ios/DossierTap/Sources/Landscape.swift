@@ -77,7 +77,7 @@ struct PeriodPills: View {
         HStack(spacing: 0) {
             ForEach(stops, id: \.period) { stop in
                 let on = stop.period == selected
-                Button { onPick(stop.period) } label: {
+                Button { withAnimation(reduceMotion ? nil : .smooth(duration: 0.33)) { onPick(stop.period) } } label: {
                     Text(stop.period.title)
                         .font(.footnote.weight(.bold))
                         .fontDesign(.rounded)

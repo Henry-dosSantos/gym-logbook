@@ -69,7 +69,8 @@ struct SummarySheet: View {
             var skipped = celebrate ? Set(store.celebrated.filter { $0.value }.keys) : []
             if let recap { skipped.subtract(recap.goals.map(\.key)) }
             let goals = goalsReachedToday(model.doc, model.settings, store.goals, model.now, skipping: skipped)
-            recap = Recap(model: model, goals: goals)
+            // Not on the first one: that is the card's own entrance.
+            withAnimation(recap == nil ? nil : Theme.spring) { recap = Recap(model: model, goals: goals) }
             if celebrate {
                 for goal in goals where store.celebrated[goal.key] != true { store.markCelebrated(goal.key) }
             }
@@ -596,19 +597,19 @@ private struct Checkmark: Shape {
 
 private struct SummarySwipeDelete: ViewModifier {
     let request: () -> Void
-    @GestureState private var offset: CGFloat = 0
+    /// Let go early and the row glides back instead of snapping.
+    @GestureState(resetTransaction: Transaction(animation: Theme.snappy)) private var offset: CGFloat = 0
 
     func body(content: Content) -> some View {
         content
             .offset(x: offset)
             .background(alignment: .trailing) {
-                if offset < -8 {
-                    Image(systemName: "trash.fill").font(.title2)
-                        .foregroundStyle(.white)
-                        .frame(width: 64).frame(maxHeight: .infinity)
-                        .background(.red, in: Theme.squircleSmall)
-                        .accessibilityHidden(true)
-                }
+                Image(systemName: "trash.fill").font(.title2)
+                    .foregroundStyle(.white)
+                    .frame(width: 64).frame(maxHeight: .infinity)
+                    .background(.red, in: Theme.squircleSmall)
+                    .opacity(min(1, max(0, (-offset - 8) / 24)))
+                    .accessibilityHidden(true)
             }
             .contentShape(Rectangle())
             // Clearly sideways only (four times as far across as down), so scrolling the summary never pulls a row.

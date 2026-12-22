@@ -90,7 +90,9 @@ struct HistoryScreen: View {
             SetEditSheet(index: edit.index, original: model.scale(for: edit.name).set(edit.set),
                          allowsBodyweight: bodyweightPossible(model.doc, model.settings, edit.name), displayUnit: model.unit(edit.name),
                          allowsMax: offersMax(edit.name)) { set in
-                model.editSet(entry: edit.entry, edit.name, at: edit.index, to: model.scale(for: edit.name).edit(set, original: edit.set))
+                withAnimation(Theme.spring) {
+                    model.editSet(entry: edit.entry, edit.name, at: edit.index, to: model.scale(for: edit.name).edit(set, original: edit.set))
+                }
             }
             .environmentObject(model)
         }
@@ -132,7 +134,9 @@ struct HistoryScreen: View {
                     }
                     .softEdges()
                     .scrollPosition($scrollPosition)
-                    .onChange(of: selected) { _, _ in scrollPosition.scrollTo(edge: .top) }
+                    .onChange(of: selected) { _, _ in
+                        withAnimation(reduceMotion ? nil : Theme.snappy) { scrollPosition.scrollTo(edge: .top) }
+                    }
                     .paneInset()
                 }
                 .padding(.horizontal, 10)
@@ -522,7 +526,9 @@ struct HistoryScreen: View {
                     scrubOrigin = nil
                     guard isSwipe(value.predictedEndTranslation, value.velocity) else { return }
                     // The days the finger crossed on the way do not count.
-                    if let origin, selected != origin { selected = origin }
+                    if let origin, selected != origin {
+                        withAnimation(reduceMotion ? nil : Self.scrub) { selected = origin }
+                    }
                     setWeek(value.predictedEndTranslation.height < 0)
                 })
                 .sensoryFeedback(.selection, trigger: selected)

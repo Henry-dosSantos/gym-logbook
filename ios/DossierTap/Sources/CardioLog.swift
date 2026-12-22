@@ -212,7 +212,12 @@ struct CardioForm: View {
                 PromptCard(title: "Add class", message: "Type it the way your studio names it.",
                            placeholder: "Class name", text: $typedName, actionTitle: "Add", action: {
                     let new = ClassTypes.add(typedName, minutes: minutes, to: activity)
-                    if let new { types = ClassTypes.list(activity); pickType(new) }
+                    if let new {
+                        withAnimation(reduceMotion ? nil : Theme.snappy) {
+                            types = ClassTypes.list(activity)
+                            pickType(new)
+                        }
+                    }
                     typedName = ""
                     addingType = false
                 }, cancel: { typedName = ""; addingType = false })
@@ -221,8 +226,10 @@ struct CardioForm: View {
                 PromptCard(title: "Rename class", message: "\(item.name) · \(jsNumber(item.minutes)) min",
                            placeholder: "Class name", text: $typedName, actionTitle: "Rename", action: {
                     if let new = ClassTypes.rename(item, to: typedName, in: activity) {
-                        types = ClassTypes.list(activity)
-                        if classType == item.name { classType = new.name }
+                        withAnimation(reduceMotion ? nil : Theme.snappy) {
+                            types = ClassTypes.list(activity)
+                            if classType == item.name { classType = new.name }
+                        }
                     }
                     typedName = ""
                     renaming = nil
@@ -474,9 +481,9 @@ struct CardioForm: View {
     private func typeCard(_ field: Field) -> some View {
         TypeValueCard(title: label(field), text: valueText(field)) { raw in
             if field == .minutes {
-                if let n = Double(raw), n > 0 { set(.minutes, n) }
+                if let n = Double(raw), n > 0 { withAnimation(Theme.quick) { set(.minutes, n) } }
             } else if let seconds = CardioForm.parsePace(raw, max: field == .pace ? 600 : 3600) {
-                set(field, Double(seconds))
+                withAnimation(Theme.quick) { set(field, Double(seconds)) }
             }
             typing = nil
         } cancel: { typing = nil }

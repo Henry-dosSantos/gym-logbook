@@ -108,8 +108,8 @@ struct HomeView: View {
             trainToday.cardCover(isPresented: $naming) { namePrompt }
         }
         .cardCover(isPresented: $showCardio, tall: true) {
-            CardioCard {
-                model.logCardio($0)
+            CardioCard { entry in
+                withAnimation(Theme.spring) { model.logCardio(entry) }
                 showCardio = false
             }
             .environmentObject(model)
@@ -856,7 +856,7 @@ struct HomeView: View {
         let logsClass = choice.map { classActivity($0.name) != nil && model.plan(for: $0).isEmpty } ?? false
         return Button(choice.map { logsClass ? "Log \($0.name)" : "Start \($0.name)" } ?? "New workout",
                       systemImage: logsClass ? "checkmark" : "play.fill") {
-            openControl = nil
+            closeControls()
             guard let choice else { naming = true; return }
             trainAnyway = false
             if classActivity(choice.name) != nil, model.plan(for: choice).isEmpty {
@@ -1954,8 +1954,10 @@ struct WorkoutList: View {
         guard mids.allSatisfy(\.isFinite) else { return }
         let next = reorderDestination(mids: mids, from: from, current: destination, center: Double(frame.midY + translation))
         if next != destination {
-            withAnimation(reduceMotion ? nil : Theme.snappy) { destination = next }
-            scroll.scrollTo(keys[next])
+            withAnimation(reduceMotion ? nil : Theme.snappy) {
+                destination = next
+                scroll.scrollTo(keys[next])
+            }
         }
     }
 
