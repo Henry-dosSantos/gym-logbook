@@ -296,3 +296,7 @@ Power and load (EST)
      Tab taps (Progress, Settings, Today, Workout, History) and swipes History > Progress > Settings > Progress: PASS.
      Measured in every frame against the resting picture: the page comes in sideways only, slowing evenly to 0 px, never
      up or down, and nothing moves after it lands.
+
+19. build c59728a (claude/project-thread-5fddfm)
+   Compiles: PASS (27 s, nice 10, 3 jobs, incremental, simulator off).
+   Power 02:06:  80%; AC attached; not charging present: true, load { 14.33 39.18 97.47 }, no heat warning
