@@ -503,7 +503,6 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
     private weak var tapPage: UIView?
     /// Glides the pages the rest of the way after a slide was landed early (see `carry`).
     private var catchUp: UIViewPropertyAnimator?
-    private let swipeBack = SwipeBack()
     /// The window's own width class, last seen (see `updateTabTraits`).
     private var windowWidth: UIUserInterfaceSizeClass = .unspecified
 
@@ -992,10 +991,6 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         if dx > 0, let menu = selectedViewController.flatMap({ pushedMenu(in: $0) }) {
             // iOS 26 navigation pops from anywhere in the content, following the finger: leave the touch to it.
             let contentPop: UIGestureRecognizer? = menu.interactiveContentPopGestureRecognizer
-            #if DEBUG
-            SwipeProbe.shared.watch(menu)
-            #endif
-            swipeBack.follow(menu)
             if contentPop?.isEnabled != true {
                 DispatchQueue.main.async { menu.popViewController(animated: true) }
             }
@@ -1125,81 +1120,6 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         return transition
     }
 }
-
-/// Closes a pushed page that was swiped most of the way. iOS goes by how the finger slows down before it lifts: let go
-/// three quarters across but slowing, the page slid back open.
-@MainActor private final class SwipeBack: NSObject {
-    private weak var menu: UINavigationController?
-
-    func follow(_ menu: UINavigationController) {
-        self.menu = menu
-        for swipe in [menu.interactiveContentPopGestureRecognizer, menu.interactivePopGestureRecognizer] {
-            swipe?.addTarget(self, action: #selector(moved(_:)))
-        }
-    }
-
-    @objc private func moved(_ swipe: UIGestureRecognizer) {
-        guard swipe.state == .ended, let pan = swipe as? UIPanGestureRecognizer, let menu,
-              let sliding = menu.transitionCoordinator else { return }
-        let width = menu.view.bounds.width
-        guard pan.translation(in: nil).x + pan.velocity(in: nil).x * 0.16 > width * 0.5 else { return }
-        // Once iOS has decided.
-        DispatchQueue.main.async { [weak self] in
-            guard sliding.isCancelled else { return }
-            if self?.close() == true { return }
-            sliding.animate(alongsideTransition: nil) { _ in
-                DispatchQueue.main.async { _ = self?.close() }
-            }
-        }
-    }
-
-    /// False while the page is not back in the stack yet.
-    private func close() -> Bool {
-        guard let menu, menu.viewControllers.count > 1 else { return false }
-        #if DEBUG
-        SwipeProbe.shared.note("closing it anyway")
-        #endif
-        return menu.popViewController(animated: true) != nil
-    }
-}
-
-#if DEBUG
-/// TEMPORARY: what happens in a swipe back from a Settings page that slides open again ("QA POP" in the log).
-@MainActor final class SwipeProbe: NSObject {
-    static let shared = SwipeProbe()
-    private weak var menu: UINavigationController?
-    private var following = false
-
-    func watch(_ menu: UINavigationController) {
-        self.menu = menu
-        following = false
-        note("touch: pages \(menu.viewControllers.count)")
-        for g in [menu.interactiveContentPopGestureRecognizer, menu.interactivePopGestureRecognizer] {
-            g?.addTarget(self, action: #selector(fired(_:)))
-        }
-    }
-
-    func note(_ text: String) { NSLog("QA POP %.3f %@", CACurrentMediaTime(), text) }
-
-    @objc private func fired(_ g: UIGestureRecognizer) {
-        let pan = g as? UIPanGestureRecognizer
-        let coordinator = menu?.transitionCoordinator
-        note("\(type(of: g)) state \(g.state.rawValue) x \(Int(pan?.translation(in: nil).x ?? -1)) "
-             + "speed \(Int(pan?.velocity(in: nil).x ?? -1)) pages \(menu?.viewControllers.count ?? 0) "
-             + "transition \(coordinator.map { "\($0.percentComplete)" } ?? "none")")
-        guard !following, let coordinator else { return }
-        following = true
-        coordinator.notifyWhenInteractionChanges { c in
-            MainActor.assumeIsolated { SwipeProbe.shared.note("let go: cancelled \(c.isCancelled) at \(c.percentComplete)") }
-        }
-        coordinator.animate(alongsideTransition: nil) { c in
-            MainActor.assumeIsolated {
-                SwipeProbe.shared.note("landed: cancelled \(c.isCancelled), pages \(SwipeProbe.shared.menu?.viewControllers.count ?? 0)")
-            }
-        }
-    }
-}
-#endif
 
 /// Drives `Slide`'s animator with the finger, then hands it to a spring at release.
 private final class PageInteraction: NSObject, UIViewControllerInteractiveTransitioning {

@@ -191,9 +191,6 @@ struct SettingsScreen: View {
     }
 
     var body: some View {
-        #if DEBUG
-        let _ = SwipeProbe.shared.note("Settings drawn")
-        #endif
         NavigationStack {
             GeometryReader { page in
                 let screen = ScreenSize(horizontal: hSize, vertical: vSize)
@@ -276,9 +273,6 @@ private struct SettingsPage: View {
     @AppStorage(RestSpeech.enabledKey) private var speaks = true
 
     var body: some View {
-        #if DEBUG
-        let _ = SwipeProbe.shared.note("page \(name) drawn")
-        #endif
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.section) { details() }
                 .animation(Theme.spring, value: speaks)

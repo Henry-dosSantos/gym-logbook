@@ -42,28 +42,32 @@ extension LaunchTour {
         }
     }
 
-    /// The first swipe back from a Settings page after a launch once slid open again: launched afresh each time.
+    /// iOS turns a swipe back round when the finger slows down hard before it lifts (seen on Settings > Schedule). The
+    /// same swipes in Apple's own Settings app say whether that is ours.
     func finalSwipeBack() {
+        let apple = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
         var stayed = 0
-        for (i, from) in [0.3, 0.15, 0.3, 0.15, 0.3, 0.15].enumerated() {
-            app.terminate()
-            app.launch()
-            guard app.buttons["tab.settings"].waitForExistence(timeout: 30) else { log("NOT FOUND the tabs after launch \(i)"); return }
-            pause(2.5)
-            tab("settings")
-            for (j, speed) in [900.0, 900, 1500].enumerated() {
-                guard open("Settings Schedule", ["Schedule"], scroll: true) else { return }
-                let y = app.frame.height * 0.5, w = app.frame.width, step = "close swipe back \(i) \(j)"
-                mark(step)
-                point(w * from, y).press(forDuration: 0.03, thenDragTo: point(w * 0.96, y),
-                                         withVelocity: XCUIGestureVelocity(rawValue: speed), thenHoldForDuration: 0)
-                pause(closing)
-                let still = texts("How your days repeat").exists
-                log("\(step) from \(from) at \(speed): \(still ? "SLID BACK OPEN" : "closed")")
-                if still { stayed += 1; back("Schedule") }
-            }
+        for i in 0..<12 {
+            if i % 4 == 0 { apple.terminate(); apple.launch(); pause(2.5) }
+            let row = apple.descendants(matching: .any).matching(NSPredicate(format: "label == 'General'")).firstMatch
+            for _ in 0..<4 where !(row.exists && row.isHittable) { apple.swipeUp(velocity: .slow); pause(1) }
+            guard row.exists else { log("NOT FOUND General in Apple's Settings"); return }
+            row.tap()
+            pause(1.5)
+            let about = apple.descendants(matching: .any).matching(NSPredicate(format: "label == 'About'")).firstMatch
+            guard about.exists else { log("NOT FOUND About in Apple's Settings"); return }
+            let w = apple.frame.width, y = apple.frame.height * 0.5, from = i % 2 == 0 ? 0.3 : 0.15
+            let start = apple.coordinate(withNormalizedOffset: .zero)
+            start.withOffset(CGVector(dx: w * from, dy: y))
+                .press(forDuration: 0.03, thenDragTo: start.withOffset(CGVector(dx: w * 0.96, dy: y)),
+                       withVelocity: XCUIGestureVelocity(rawValue: 900), thenHoldForDuration: 0)
+            pause(closing)
+            let still = about.exists && about.isHittable
+            log("Apple's Settings, swipe \(i) from \(from) at 900: \(still ? "SLID BACK OPEN" : "closed")")
+            if still { stayed += 1; apple.navigationBars.buttons.firstMatch.tap(); pause(1) }
         }
-        log("SWIPE BACK: \(stayed) of 18 slid back open")
+        log("APPLE'S SETTINGS: \(stayed) of 12 slid back open")
+        app.activate()
     }
 
     // MARK: Helpers
