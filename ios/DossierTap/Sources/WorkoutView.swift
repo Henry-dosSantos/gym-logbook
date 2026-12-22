@@ -117,7 +117,7 @@ struct WorkoutView: View {
             Fold.of(page).crease.map { BookFold(crease: $0.minX, center: page.size.width / 2) }
         } action: { bookFold = $0 }
         .overlay(alignment: .top) { placeDrop }
-        .overlay(alignment: .bottom) { deleteUndo }
+        .overlay(alignment: .bottom) { undoBar }
         .animation(reduceMotion ? nil : Theme.spring, value: shownDelete?.id)
         // iPhone: the app's own top bar, so its items can morph and glide as the screen scrolls (see `morphBar`).
         // No band behind it: the glass items float over the content, and once content scrolls under them,
@@ -1024,44 +1024,60 @@ struct WorkoutView: View {
     /// The exercise just deleted, while its Undo would still put it back: any other change to the log ends it.
     private var shownDelete: DeletedExercise? { deletedExercise.flatMap { model.canUndoDelete($0) ? $0 : nil } }
 
-    /// "Bench deleted" with Undo, along the bottom for a few seconds after a delete.
-    @ViewBuilder private var deleteUndo: some View {
-        if let deleted = shownDelete {
-            HStack(spacing: 12) {
-                Label {
-                    Text("\(deleted.name) deleted")
-                        .lineLimit(4).minimumScaleFactor(0.8)
-                        .fixedSize(horizontal: false, vertical: true)
-                        // Another one deleted before this is gone: its name fades in.
-                        .contentTransition(.opacity)
-                } icon: {
-                    Image(systemName: "trash")
-                }
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Theme.text)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                Button("Undo") {
+    /// "Bench deleted" or "Superset made" with Undo, along the bottom for a few seconds. Under the list, a superset's
+    /// Undo came in behind the tab bar.
+    private var undoBar: some View {
+        ZStack(alignment: .bottom) {
+            if let deleted = shownDelete {
+                undoRow("\(deleted.name) deleted", icon: "trash", label: "Undo delete \(deleted.name)") {
                     withAnimation(reduceMotion ? nil : Theme.spring) {
                         model.undoDeleteExercise(deleted)
                         deletedExercise = nil
                     }
                 }
-                .buttonStyle(.glassCapsule)
-                .accessibilityLabel("Undo delete \(deleted.name)")
-            }
-            .padding(.leading, 18)
-            .padding(.trailing, 8)
-            .padding(.vertical, 8)
-            .frame(minHeight: 56)
-            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
-            .padding(.horizontal, screen.margin)
-            .padding(.bottom, 8)
-            .transition(Theme.transition(.move(edge: .bottom).combined(with: .opacity)))
-            .task(id: deleted.id) {
-                try? await Task.sleep(for: .seconds(6))
-                if deletedExercise?.id == deleted.id { deletedExercise = nil }
+                .task(id: deleted.id) {
+                    try? await Task.sleep(for: .seconds(6))
+                    if deletedExercise?.id == deleted.id { deletedExercise = nil }
+                }
+            } else if let change = model.supersetUndo {
+                undoRow(change.title, icon: "link", label: "Undo \(change.title.lowercased())") {
+                    withAnimation(reduceMotion ? nil : Theme.snappy) { model.undoSuperset() }
+                }
+                .task(id: change.id) {
+                    try? await Task.sleep(for: .seconds(10))
+                    model.clearSupersetUndo(change.id)
+                }
             }
         }
+        .animation(reduceMotion ? nil : Theme.spring, value: model.supersetUndo?.id)
+    }
+
+    private func undoRow(_ text: String, icon: String, label: String, undo: @escaping () -> Void) -> some View {
+        HStack(spacing: 12) {
+            Label {
+                Text(text)
+                    .lineLimit(4).minimumScaleFactor(0.8)
+                    .fixedSize(horizontal: false, vertical: true)
+                    // Another one before this is gone: its words fade in.
+                    .contentTransition(.opacity)
+            } icon: {
+                Image(systemName: icon)
+            }
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(Theme.text)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Button("Undo", action: undo)
+                .buttonStyle(.glassCapsule)
+                .accessibilityLabel(label)
+        }
+        .padding(.leading, 18)
+        .padding(.trailing, 8)
+        .padding(.vertical, 8)
+        .frame(minHeight: 56)
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .padding(.horizontal, screen.margin)
+        .padding(.bottom, 8)
+        .transition(Theme.transition(.move(edge: .bottom).combined(with: .opacity)))
     }
 
     /// How far right of the exercise name a sideways swipe still changes exercise instead of tabs.

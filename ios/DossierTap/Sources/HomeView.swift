@@ -1897,39 +1897,11 @@ struct WorkoutList: View {
                 saveDrop()
                 if lifted != nil { lifted = nil; joinTarget = nil; drawnGroups = nil; stamp = nil; model.endReorder() }
             }
-            supersetUndo
           }
         }
     }
 
     private var settle: Animation? { reduceMotion ? nil : .smooth(duration: 0.28) }
-
-    /// "Superset made" or "Superset split", with Undo, for ten seconds after a change.
-    @ViewBuilder
-    private var supersetUndo: some View {
-        if let undo = model.supersetUndo {
-            HStack(spacing: 8) {
-                Label(undo.title, systemImage: "link")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Theme.text)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Button("Undo") {
-                    withAnimation(reduceMotion ? nil : Theme.snappy) { model.undoSuperset() }
-                }
-                .buttonStyle(.glassCapsule)
-                .accessibilityLabel("Undo \(undo.title.lowercased())")
-            }
-            .padding(.leading, 18)
-            .padding(.trailing, 4)
-            .padding(.top, 10)
-            .frame(minHeight: 48)
-            .transition(.opacity)
-            .task(id: undo.id) {
-                try? await Task.sleep(for: .seconds(10))
-                withAnimation(reduceMotion ? nil : Theme.snappy) { model.clearSupersetUndo(undo.id) }
-            }
-        }
-    }
 
     /// The order with `key` moved to where it would land now.
     private func landing(_ key: String, _ keys: [String]) -> [String] {
