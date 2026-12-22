@@ -112,12 +112,11 @@ struct RestTimerSheet: View {
         .animation(reduceMotion ? nil : Theme.spring, value: model.restRemaining)
         .presentationDetents([.medium])
         .presentationDragIndicator(.visible)
-        // The ring has run out: let it sit empty for a moment, then close.
-        .onChange(of: model.restFinished) { _, _ in
-            Task {
-                try? await Task.sleep(for: .milliseconds(600))
-                dismiss()
-            }
+        // The ring has run out, or the rest was skipped from the Watch: let it sit empty for a moment, then close.
+        .task(id: model.restEnds == nil) {
+            guard model.restEnds == nil else { return }
+            try? await Task.sleep(for: .milliseconds(600))
+            if !Task.isCancelled { dismiss() }
         }
     }
 

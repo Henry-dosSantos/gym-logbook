@@ -53,6 +53,48 @@ final class ImportMergeTests: XCTestCase {
         XCTAssertEqual(parseDoc(merged).entries.count, 1)
     }
 
+    /// Older history imported into a log in use goes before it: the last workout stays the last one.
+    func testMergeOfOlderHistoryKeepsTheNewestWorkoutLast() {
+        let existing = "11/20/26\nPush\nBench-225-5/\n\n11/23/26\nPull\nRow-100-8/\n"
+        let incoming = "3/1/25\nLegs\nSquat-185-5/\n\n11/21/26\nLegs\nSquat-225-5/\n"
+        let merged = mergeLogs(existing, incoming, now)
+        XCTAssertEqual(merged, "3/1/25\nLegs\nSquat-185-5/\n\n11/20/26\nPush\nBench-225-5/\n\n"
+            + "11/21/26\nLegs\nSquat-225-5/\n\n11/23/26\nPull\nRow-100-8/\n")
+        // Again: nothing is added twice.
+        XCTAssertEqual(mergeLogs(merged, incoming, now), merged)
+    }
+
+    /// Lines above the first workout stay at the top, and a second workout goes after the first of its day.
+    func testMergeKeepsWhatIsAboveTheFirstWorkoutAndSessionOrder() {
+        let existing = "My log\n\n11/20/26\nPush\nBench-225-5/\n\n11/23/26\nPull\nRow-100-8/\n"
+        let merged = mergeLogs(existing, "11/20/26 #2\nAbs\nRaise-20-10/\n\n11/1/26\nLegs\nSquat-185-5/\n", now)
+        let doc = parseDoc(merged)
+        XCTAssertTrue(merged.hasPrefix("My log\n\n11/1/26\n"))
+        XCTAssertEqual(doc.entries.map(\.dayKey), ["legs", "push", "abs", "pull"])
+        XCTAssertEqual(doc.entries.map(\.session), [1, 1, 2, 1])
+    }
+
+    /// A date without a year takes its year from the workout after it, so a merge must not change what one reads as.
+    func testMergeKeepsTheYearOfDatesWithoutOne() {
+        let existing = "3/1\nPush\nBench-205-5/\n\n10/5\nPull\nRow-90-8/\n\n2/1\nPush\nBench-215-5/\n\n11/20/26\nPull\nRow-100-8/\n"
+        let before = entryDates(parseDoc(existing), now)
+        let merged = mergeLogs(existing, "12/20/25\nLegs\nSquat-185-5/\n\n1/4/26\nLegs\nSquat-195-5/\n", now)
+        let doc = parseDoc(merged)
+        let dates = entryDates(doc, now)
+        XCTAssertEqual(doc.entries.count, 6)
+        XCTAssertEqual(dates, dates.sorted())
+        XCTAssertTrue(Set(before).isSubset(of: Set(dates)))
+        // A new session without a year is written with the one it was read as.
+        let placed = mergeLogs("11/20/26\nPull\nRow-100-8/\n", "12/5 Legs\nSquat-185-5/\n\n1/9 Push\nBench-100-5/\n", now)
+        XCTAssertTrue(placed.hasPrefix("12/5/25 Legs\nSquat-185-5/\n\n1/9/26 Push\n"), placed)
+    }
+
+    /// A chatbot that answers newest first still gives a log that runs oldest first.
+    func testMergeIntoAnEmptyLogPutsItInOrder() {
+        let merged = mergeLogs("", "11/22/26\nPull\nRow-100-8/\n\n11/21/26\nPush\nBench-225-5/\n", now)
+        XCTAssertEqual(merged, "11/21/26\nPush\nBench-225-5/\n\n11/22/26\nPull\nRow-100-8/\n")
+    }
+
     func testPromptStatesTheSchemaAndNothingElse() {
         XCTAssertTrue(aiImportPrompt.contains("11/21/26"))
         XCTAssertTrue(aiImportPrompt.contains("(warm-up)"))

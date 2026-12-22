@@ -19,7 +19,7 @@ enum AppTab: String, Hashable {
             // Leaving the Workout tab with nothing logged ends the provisional workout (its changes become today's plan).
             guard oldValue == .workout, tab != .workout else { return }
             Task { @MainActor in
-                // Straight back on it (a widget or Shortcut that opens the workout): it was not left.
+                // Straight back on it (a Start link or quick action mid-workout, see `startWorkout`): it was never left.
                 guard AppRoute.shared.tab != .workout else { return }
                 AppModel.shared.leftWorkoutTab()
             }

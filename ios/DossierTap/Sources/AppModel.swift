@@ -91,6 +91,9 @@ struct Prefs: Codable, Equatable {
     /// How day types cycle, and the user's own list for `.custom`.
     var split: SplitPreset = .auto
     var customSplit: [String] = []
+    /// The preset a custom split was made from when one of its days was renamed: its other days keep their starting
+    /// exercises. Nil for a list the user made.
+    var starterSplit: SplitPreset?
     /// Rest timer: on by default (it can be turned off in Settings or the workout's title menu).
     var restTimer = true
     var lockScreen: WorkoutVisibility = .workout
@@ -125,6 +128,10 @@ struct Prefs: Codable, Equatable {
     /// `supersetDate`; before that, today's are the ones written in the log and last time's on the same day.
     var supersets: [[String]] = []
     var supersetDate: String = ""
+    /// Exercises deleted from this session (keys): the day's plan or last session no longer brings them back. Belongs
+    /// to the session in `removedDate`.
+    var removedKeys: [String] = []
+    var removedDate: String = ""
     /// When each exercise of this session was last logged or changed (key: seconds since 1970), for the time beside
     /// its name. Belongs to the session in `activityDate`.
     var lastActivity: [String: Double] = [:]
@@ -170,6 +177,14 @@ struct Prefs: Codable, Equatable {
 
     init() {}
 
+    /// The preset again once a renamed day has its first name back.
+    mutating func restorePreset() {
+        guard let preset = starterSplit, customSplit == preset.days else { return }
+        split = preset
+        starterSplit = nil
+        customSplit = []
+    }
+
     /// Tolerant of older files: every key is optional, so a prefs file from before a key existed still loads.
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -197,6 +212,7 @@ struct Prefs: Codable, Equatable {
         showOneRM = try c.decodeIfPresent(Bool.self, forKey: .showOneRM) ?? false
         split = try c.decodeIfPresent(SplitPreset.self, forKey: .split) ?? .auto
         customSplit = try c.decodeIfPresent([String].self, forKey: .customSplit) ?? []
+        starterSplit = (try? c.decodeIfPresent(SplitPreset.self, forKey: .starterSplit)) ?? nil
         lockScreen = try c.decodeIfPresent(WorkoutVisibility.self, forKey: .lockScreen) ?? .workout
         island = try c.decodeIfPresent(WorkoutVisibility.self, forKey: .island) ?? .workout
         restTimer = try c.decodeIfPresent(Bool.self, forKey: .restTimer) ?? true
@@ -217,6 +233,8 @@ struct Prefs: Codable, Equatable {
         pinnedKeys = try c.decodeIfPresent([String].self, forKey: .pinnedKeys) ?? []
         supersets = try c.decodeIfPresent([[String]].self, forKey: .supersets) ?? []
         supersetDate = try c.decodeIfPresent(String.self, forKey: .supersetDate) ?? ""
+        removedKeys = try c.decodeIfPresent([String].self, forKey: .removedKeys) ?? []
+        removedDate = try c.decodeIfPresent(String.self, forKey: .removedDate) ?? ""
         lastActivity = try c.decodeIfPresent([String: Double].self, forKey: .lastActivity) ?? [:]
         activityDate = try c.decodeIfPresent(String.self, forKey: .activityDate) ?? ""
         sessionStart = try c.decodeIfPresent(Double.self, forKey: .sessionStart)
@@ -240,11 +258,11 @@ struct Prefs: Codable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case finished, exerciseUnits, additionalTraining, units, baseUnits, effort, lightPromptDismissed, sportName, sportDays, sportEffort, apartmentDate, apartmentUnavailable
-        case split, customSplit, lockScreen, island, restTimer, restSeconds, restNotify, onboarded, setupDone, hiddenExercises, appearance, tutorialSeen
+        case split, customSplit, starterSplit, lockScreen, island, restTimer, restSeconds, restNotify, onboarded, setupDone, hiddenExercises, appearance, tutorialSeen
         case workoutOrder, workoutOrderDate, warmupSeconds, powerlifter, automaticOrder, completedKeys, selectedLift, shakeToReport, schedule, seenDayHint, organization
         case speedUnit, weekColors, colorPalette, dayColors, finishedLayout, watchLayout, showSummary, cooldownButton, progressUnit
         case placeChoice, homeUnavailable, showRPE, showOneRM, dayMerges, hiddenDays
-        case pinnedKeys, lastActivity, activityDate, sessionStart, sessionStartDate, supersets, supersetDate
+        case pinnedKeys, lastActivity, activityDate, sessionStart, sessionStartDate, supersets, supersetDate, removedKeys, removedDate
         case beginnerTips, beginnerTipsSeen
     }
 
@@ -344,6 +362,9 @@ final class AppModel: ObservableObject {
     @Published private(set) var showLightPrompt = false
     /// The set the buttons were prefilled with, to compare with what was logged.
     private var suggested: SetInput?
+    /// What `fill` last put on the tiles: the suggestion with the exercise's own each/total. Anything else there now
+    /// was changed by hand.
+    private var filled: SetInput?
 
     private(set) var doc: Doc { didSet { progressCache = nil; historyCache = nil; chartCache.removeAll(); entryCache = nil; rampCache.removeAll() } }
 
@@ -576,7 +597,7 @@ final class AppModel: ObservableObject {
     /// Fixes set `index` of `name` in any workout (nil deletes it), from the calendar.
     func editSet(entry: Int, _ name: String, at index: Int, to set: SetInput?) {
         applyRemoval(DossierCore.editSet(text, entry: entry, name, index, set, settings))
-        if let current { draft = fill(current) }
+        refill()
     }
 
     /// First launch with nothing to show yet: the welcome screen.
@@ -600,47 +621,83 @@ final class AppModel: ObservableObject {
     private var todayIndex: Int? { todayEntry(doc, now)?.index }
 
     /// Deletes `name` from today and keeps what Undo needs to put it back exactly (sets, notes, order, selection).
-    /// `nil` when nothing changed in the log.
+    /// `nil` when there was nothing to take out.
     func deleteExerciseForUndo(_ name: String) -> DeletedExercise? {
         let before = text
         let order = (prefs.workoutOrder, prefs.workoutOrderDate, prefs.completedKeys, prefs.pinnedKeys)
+        let removed = removedToday
         let wasCurrent = current.map(key) == key(name)
         deleteExercise(name)
-        guard text != before else { return nil }
+        guard text != before || removedToday != removed else { return nil }
         return DeletedExercise(name: name, before: before, after: text, order: order.0, orderDate: order.1,
-                               completed: order.2, pinned: order.3, wasCurrent: wasCurrent)
+                               completed: order.2, pinned: order.3, removed: removed, wasCurrent: wasCurrent)
+    }
+
+    /// Undo still puts `deleted` back exactly: nothing else changed the log, and it wasn't added again.
+    func canUndoDelete(_ deleted: DeletedExercise) -> Bool {
+        text == deleted.after && (text != deleted.before || removedToday.contains(key(deleted.name)))
     }
 
     /// Puts a deleted exercise back, as long as nothing else changed the log since.
     func undoDeleteExercise(_ deleted: DeletedExercise) {
-        guard text == deleted.after else { return }
+        guard canUndoDelete(deleted) else { return }
         apply(deleted.before)
         setPrefs {
             $0.workoutOrder = deleted.order
             $0.workoutOrderDate = deleted.orderDate
             $0.completedKeys = deleted.completed
             $0.pinnedKeys = deleted.pinned
+            $0.removedKeys = deleted.removed
         }
         refresh()
-        if deleted.wasCurrent {
-            select(deleted.name)
-        } else if let current {
-            draft = fill(current)
+        if deleted.wasCurrent { select(deleted.name) } else { refill() }
+    }
+
+    /// Exercises deleted from the session underway (keys), until they are picked again.
+    private var removedToday: [String] {
+        guard today.started, prefs.removedDate == sessionID else { return [] }
+        return prefs.removedKeys.map(key)
+    }
+
+    private func setRemoved(_ name: String, _ removed: Bool) {
+        let k = key(name)
+        let date = sessionID
+        let keys = removedToday.filter { $0 != k } + (removed ? [k] : [])
+        guard keys != removedToday else { return }
+        cachedSteps = nil
+        setPrefs {
+            $0.removedKeys = keys
+            $0.removedDate = date
         }
     }
 
-    /// Takes `name` out of today's workout: every set and note of it. If it was on screen, the next exercise comes up.
+    /// Takes `name` out of today's workout: every set and note of it, and its place in the list even with nothing
+    /// logged. If it was on screen, the next exercise comes up.
     func deleteExercise(_ name: String) {
         guard let entry = todayIndex else { return }
         let gone = key(name)
+        let place = workoutIndex
         if case let .warmup(id, _) = restSource, id == gone { skipRest() }
+        // Undo must not go back to an exercise that is no longer there.
+        if arrivedFrom.map(key) == gone { arrivedFrom = nil }
+        setRemoved(name, true)
         applyRemoval(DossierCore.deleteExercise(text, entry: entry, name, settings))
         if let current, key(current) == gone {
             skipRest()
             lastSetAt = nil
             showLightPrompt = false
             self.current = nil
-            pickCurrent()
+            let steps = workoutSteps
+            if today.started, let place, !steps.isEmpty {
+                // The next one after it that still has something to do, else the first such, else its neighbor.
+                let open = steps.indices.filter { i in
+                    let name = steps[i].name
+                    return !isDone(name) && !todayCardio.contains { key($0.name) == key(name) }
+                }
+                select(steps[open.first { $0 >= place } ?? open.first ?? min(place, steps.count - 1)].name)
+            } else {
+                pickCurrent()
+            }
         }
     }
 
@@ -780,7 +837,6 @@ final class AppModel: ObservableObject {
         let doc: Doc
         let selected: String?
         let current: String?
-        let date: DayDate
         let newSession: Bool
     }
     private var opening: Opening?
@@ -790,13 +846,15 @@ final class AppModel: ObservableObject {
     private var stagedPins: [String] = []
     /// When Start was tapped for a session not yet saved; written to prefs with its first change.
     private var stagedStart: Date?
+    /// The day of the workout underway: still yesterday until 4 am when it started before midnight, so its order,
+    /// supersets, times and plan carry on past midnight.
+    var sessionDate: DayDate {
+        let today = todayDate
+        guard let entry = todayEntry(doc, now), entry.day != today.day else { return today }
+        return today.adding(days: -1)
+    }
     private var sessionID: String {
-        let entry = todayEntry(doc, now)
-        var day = todayDate
-        // Past midnight a session goes on under the day it started (until 4 AM), so its id keeps that day too. With
-        // the new date its start time was lost: no Health workout on Finish, no Time, and the order reset.
-        if let entry, (entry.month, entry.day) != (day.month, day.day) { day = day.adding(days: -1) }
-        return "\(day.logText)#\(entry?.session ?? 1)"
+        "\(sessionDate.logText)#\(todayEntry(doc, now)?.session ?? 1)"
     }
 
     private var hasSessionOrder: Bool {
@@ -810,7 +868,7 @@ final class AppModel: ObservableObject {
     private func applyRemoval(_ revised: String) {
         guard revised != text else { return }
         apply(revised)
-        guard let origin = undoOrigin, origin.original.date == todayDate, revised == origin.staged else { return }
+        guard let origin = undoOrigin, today.started, revised == origin.staged else { return }
         // Everything was undone: the workout is provisional again, keeping the order chosen while logging.
         let keptOrder = prefs.workoutOrderDate == sessionID ? prefs.workoutOrder : []
         let keptPins = prefs.pinnedKeys
@@ -840,11 +898,12 @@ final class AppModel: ObservableObject {
         if opening == nil { editedDrafts.removeAll() }
         if let original = opening, newSession && !original.newSession {
             opening = Opening(text: original.text, doc: original.doc, selected: original.selected,
-                              current: original.current, date: original.date, newSession: true)
+                              current: original.current, newSession: true)
         } else if opening == nil {
             opening = Opening(text: text, doc: doc, selected: selectedDayKey, current: current,
-                              date: todayDate, newSession: newSession)
+                              newSession: newSession)
         }
+        if newSession, !prefs.removedKeys.isEmpty { setPrefs { $0.removedKeys = [] } }
         if staged != text {
             selectedDayKey = nil
             text = staged
@@ -887,8 +946,8 @@ final class AppModel: ObservableObject {
         guard let day = today.day else { return nil }
         let steps = workoutSteps
         guard !steps.isEmpty else { return nil }
-        // An exercise was dragged: the order is a change worth keeping.
-        var changed = !stagedPins.isEmpty
+        // An exercise was dragged or deleted: a change worth keeping.
+        var changed = !stagedPins.isEmpty || !removedToday.isEmpty
         let exercises = steps.map { step -> PlannedExercise in
             let name = step.name
             if cardioSpec(name) != nil { return PlannedExercise(name: name, sets: plannedSets(name) ?? []) }
@@ -965,7 +1024,7 @@ final class AppModel: ObservableObject {
     func changeEffort(_ new: Effort) {
         changeHeader(setEffort(text, new, now))
         showLightPrompt = false
-        if let current { draft = fill(current) }
+        refill()
     }
 
     func acceptLight() { changeEffort(.light) }
@@ -981,7 +1040,7 @@ final class AppModel: ObservableObject {
     func setPlace(_ new: Place) {
         if today.started {
             changeHeader(setTags(text, DayTags(effort: todayEffort, place: new), now))
-            if let current { draft = fill(current) }
+            refill()
         } else {
             setPrefs {
                 $0.apartmentDate = new == .gym ? nil : today.date
@@ -1051,6 +1110,7 @@ final class AppModel: ObservableObject {
 
     func setSplit(_ new: SplitPreset) {
         setPrefs {
+            $0.starterSplit = nil
             // Picking the brand new lifter preset turns the lifting tips on (they can be turned off in Settings).
             if new == .beginner, $0.split != .beginner { $0.beginnerTips = true }
             $0.split = new
@@ -1075,13 +1135,19 @@ final class AppModel: ObservableObject {
     func renameDayName(_ old: String, to new: String) {
         let name = new.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty, normalizeDay(old).key != normalizeDay(name).key else { return }
-        if choices.contains(where: { $0.key == normalizeDay(name).key }) {
+        if isDayName(name) {
             _ = mergeDayName(old, into: name)
             return
         }
+        moveDayName(old, to: name)
         apply(renameDay(text, from: old, to: name).text)
-        replaceInSplit(old, with: name)
         refresh()
+    }
+
+    /// Whether a workout goes by `name` already: in the log, or one of the days offered.
+    func isDayName(_ name: String) -> Bool {
+        guard let key = normalizeDay(name).key else { return false }
+        return choices.contains { $0.key == key } || doc.entries.contains { $0.dayKey == key }
     }
 
     /// Renames one logged workout (History's Edit workout); other workouts with that name keep it.
@@ -1099,10 +1165,20 @@ final class AppModel: ObservableObject {
     @discardableResult
     func mergeDayName(_ old: String, into: String) -> DayMerge? {
         let result = mergeDays(text, from: old, into: into, now)
-        guard let merge = result.merge else { return nil }
+        guard var merge = result.merge else {
+            // Nothing logged under `old`: it is only a day of the split or a plan.
+            if let from = normalizeDay(old).key, let to = normalizeDay(into).key, from != to {
+                moveDayName(old, to: into)
+                refresh()
+            }
+            return nil
+        }
+        let before = (split: splitDays, weekly: prefs.schedule?.weekly)
+        moveDayName(old, to: into)
+        if splitDays != before.split { merge.split = before.split }
+        if prefs.schedule?.weekly != before.weekly { merge.weekly = before.weekly }
         apply(result.text)
         setPrefs { $0.dayMerges.append(merge) }
-        replaceInSplit(old, with: nil)
         refresh()
         return merge
     }
@@ -1110,7 +1186,19 @@ final class AppModel: ObservableObject {
     /// Gives the workouts a merge changed their old name back, and forgets the merge.
     func unmerge(_ merge: DayMerge) {
         apply(unmergeDays(text, merge))
-        setPrefs { $0.dayMerges.removeAll { $0.id == merge.id } }
+        setPrefs {
+            $0.dayMerges.removeAll { $0.id == merge.id }
+            // The split and the week go back too, unless they were changed since.
+            if let split = merge.split, $0.split == .custom,
+               $0.customSplit == renamedDays(split, from: merge.from, to: merge.into, once: true) {
+                $0.customSplit = split
+                $0.restorePreset()
+            }
+            if let weekly = merge.weekly,
+               $0.schedule?.weekly == renamedDays(weekly, from: merge.from, to: merge.into, once: false) {
+                $0.schedule?.weekly = weekly
+            }
+        }
         refresh()
     }
 
@@ -1123,17 +1211,41 @@ final class AppModel: ObservableObject {
         refresh()
     }
 
-    /// The custom split follows a rename (nil: the name leaves it, after a merge).
-    private func replaceInSplit(_ old: String, with new: String?) {
+    /// Everything that names a workout follows a rename or a merge: the split, the weekly schedule, its color and
+    /// the coming plans. A preset's days are fixed, so a preset with a renamed day becomes the user's own list; left
+    /// as it was, the old name came straight back as the next workout.
+    private func moveDayName(_ old: String, to new: String) {
         let key = normalizeDay(old).key
-        guard prefs.customSplit.contains(where: { normalizeDay($0).key == key }) else { return }
+        func names(_ days: [String]) -> Bool { days.contains { normalizeDay($0).key == key } }
         setPrefs {
-            if let new {
-                $0.customSplit = $0.customSplit.map { normalizeDay($0).key == key ? new : $0 }
-            } else {
-                $0.customSplit.removeAll { normalizeDay($0).key == key }
+            if names($0.split.days) {
+                $0.customSplit = renamedDays($0.split.days, from: old, to: new, once: true)
+                $0.starterSplit = $0.split
+                $0.split = .custom
+            } else if names($0.customSplit) {
+                $0.customSplit = renamedDays($0.customSplit, from: old, to: new, once: true)
+                $0.restorePreset()
+            }
+            // Workouts moved to a hidden name would leave the list with it.
+            $0.hiddenDays.removeAll { $0 == normalizeDay(new).key }
+            if let weekly = $0.schedule?.weekly, names(weekly) {
+                $0.schedule?.weekly = renamedDays(weekly, from: old, to: new, once: false)
+            }
+            if let slot = $0.dayColors.removeValue(forKey: DayColors.key(old)), $0.dayColors[DayColors.key(new)] == nil {
+                $0.dayColors[DayColors.key(new)] = slot
             }
         }
+        updatePlans { $0.dayName = names([$0.dayName]) ? new : $0.dayName }
+    }
+
+    /// Changes every saved plan that `change` changes.
+    private func updatePlans(_ change: (inout PlannedWorkout) -> Void) {
+        let changed = PlanStore.shared.plans.values.compactMap { plan -> PlannedWorkout? in
+            var next = plan
+            change(&next)
+            return next == plan ? nil : next
+        }
+        do { try PlanStore.shared.set(changed) } catch { StorageProblem.saveFailed("plans", error) }
     }
 
     func setCustomSplit(_ days: [String]) {
@@ -1299,18 +1411,18 @@ final class AppModel: ObservableObject {
 
     /// After a set changes sides: the working-set prefill is worked out again (kept aside in warm-up mode).
     private func afterSwitch(entry: Int, _ name: String) {
-        guard entry == todayIndex else {
-            if let current, !warmupMode { draft = fill(current) }
-            return
-        }
+        guard entry == todayIndex else { refill(); return }
         touch(name)
-        guard let current else { return }
-        if warmupMode {
-            if workingDraft != nil { workingDraft = fill(current) }
-        } else {
-            draft = fill(current)
-        }
+        refill()
         if currentSets.isEmpty { lastSetAt = nil }
+    }
+
+    /// Works out the next working set again after a change: on the tiles, or kept aside in warm-up mode, where the
+    /// tiles hold a warm-up.
+    private func refill() {
+        guard let current else { return }
+        let next = fill(current)
+        if warmupMode { workingDraft = next } else { draft = next }
     }
 
     /// Warm-up mode on the workout screen. Entering starts from the working set that was ready (as the old sheet did);
@@ -1395,7 +1507,8 @@ final class AppModel: ObservableObject {
         return sets.count
     }
 
-    /// Takes back the last `count` warm-ups of the exercise on screen (the Undo after a ramp fill).
+    /// Takes back the last `count` warm-ups of the exercise on screen (the Undo after a ramp fill, offered only while
+    /// the warm-ups are still the ones it left).
     func unfillRamp(_ count: Int) {
         guard let current else { return }
         var revised = text
@@ -1420,13 +1533,20 @@ final class AppModel: ObservableObject {
         guard snapshot != text else { return }
         apply(snapshot)
         refresh()
-        if let current { draft = fill(current) }
+        refill()
     }
 
     /// Removes a whole past workout, from the calendar.
     func deleteWorkout(entry: Int) {
+        let today = entry == currentEntry
         apply(DossierCore.deleteWorkout(text, entry: entry))
-        if let current { draft = fill(current) }
+        // Today's workout is gone: nothing is left to rest from.
+        if today {
+            skipRest()
+            lastSetAt = nil
+            showLightPrompt = false
+        }
+        refill()
     }
 
     func setRestSeconds(_ seconds: Int) { setPrefs { $0.restSeconds = seconds } }
@@ -1533,8 +1653,10 @@ final class AppModel: ObservableObject {
     func select(_ name: String) {
         arrivedFrom = nil
         rememberDraft()
-        current = properName(name)
         let selected = key(name)
+        // Picked again after it was deleted: it is part of the workout again.
+        if removedToday.contains(selected) { setRemoved(name, false) }
+        current = properName(name)
         if today.started, hasSessionOrder, prefs.selectedLift != selected {
             setPrefs { $0.selectedLift = selected }
         }
@@ -1552,10 +1674,10 @@ final class AppModel: ObservableObject {
     private var editedDrafts: [String: (index: Int, suggested: SetInput, draft: SetInput)] = [:]
 
     private func rememberDraft() {
-        guard let current, cardioSpec(current) == nil, let suggested else { return }
+        guard let current, cardioSpec(current) == nil, let suggested, let filled else { return }
         let working = warmupMode ? (workingDraft ?? draft) : draft
         let k = key(current)
-        if working.weight != suggested.weight || working.reps != suggested.reps {
+        if working != filled {
             editedDrafts[k] = (currentSets.count, suggested, working)
         } else {
             editedDrafts[k] = nil
@@ -1585,6 +1707,7 @@ final class AppModel: ObservableObject {
             return
         }
         apply(revised, save: false)
+        touch(entry.name)
         if stayHome {
             atHome = true
             if standalone { setPrefs { $0.finished = today.date } }
@@ -1633,6 +1756,8 @@ final class AppModel: ObservableObject {
     }
 
     func logDraft() {
+        // The Watch and the Lock Screen log what the tiles show: in warm-up mode that is a warm-up.
+        if warmupMode { logWarmupDraft(); return }
         guard let current, cardioSpec(current) == nil else { return }
         let missed = todayEffort == .full && suggested.map { missedBadly(suggested: $0, logged: draft) } == true
         let group = superset(of: current)
@@ -1703,7 +1828,13 @@ final class AppModel: ObservableObject {
     /// The supersets this session was set up with (keys): the ones joined or split here, else the ones written in
     /// today's log and, for exercises in none of those, last time's on the same day.
     private var supersetKeys: [[String]] {
-        if prefs.supersetDate == sessionID { return prefs.supersets }
+        if prefs.supersetDate == sessionID {
+            // Through `key` again, each once: two members can have become one exercise since (a rename, a group).
+            return prefs.supersets.map { group in
+                var seen = Set<String>()
+                return group.map(key).filter { seen.insert($0).inserted }
+            }
+        }
         var groups: [[String]] = []
         if let entry = todayEntry(doc, now) {
             groups = DossierCore.supersets(entry, settings.aliases).map { $0.map(key) }
@@ -1877,6 +2008,8 @@ final class AppModel: ObservableObject {
             select(from)
         }
         arrivedFrom = nil
+        // Undo takes back a working set, so the tiles go back to working sets with it.
+        setWarmupMode(false)
         guard let current, let removed = currentSets.last else { return }
         let removedRPE = currentExercise?.rpe(currentSets.count - 1)
         applyRemoval(undoSet(text, current, settings, now))
@@ -1895,7 +2028,7 @@ final class AppModel: ObservableObject {
         guard let current else { return }
         applyRemoval(DossierCore.editSet(text, current, index, set, settings, now))
         touch(current)
-        draft = fill(current)
+        refill()
         if currentSets.isEmpty { lastSetAt = nil }
     }
 
@@ -1929,7 +2062,23 @@ final class AppModel: ObservableObject {
                 if $0.selectedLift == oldKey { $0.selectedLift = newKey }
                 $0.workoutOrder = $0.workoutOrder.map { $0 == oldKey ? newKey : $0 }
                 $0.completedKeys = $0.completedKeys.map { $0 == oldKey ? newKey : $0 }
+                $0.pinnedKeys = $0.pinnedKeys.map { $0 == oldKey ? newKey : $0 }
+                $0.removedKeys = $0.removedKeys.map { $0 == oldKey ? newKey : $0 }
+                $0.supersets = $0.supersets.map { $0.map { $0 == oldKey ? newKey : $0 } }
+                if let time = $0.lastActivity.removeValue(forKey: oldKey) {
+                    $0.lastActivity[newKey] = max(time, $0.lastActivity[newKey] ?? 0)
+                }
+                $0.organization.move(from: oldKey, to: newKey)
+                if $0.hiddenExercises.contains(oldKey) { $0.hiddenExercises.removeAll { $0 == oldKey || $0 == newKey } }
             }
+            // Coming plans too, or the old name is logged again from the plan.
+            let aliases = settings.aliases
+            updatePlans { plan in
+                guard let i = plan.exercises.firstIndex(where: { exerciseKey($0.name, aliases) == oldKey }) else { return }
+                if plan.exercise(name, aliases) != nil { plan.exercises.remove(at: i) } else { plan.exercises[i].name = name }
+            }
+            stagedOrder = stagedOrder.map { $0 == oldKey ? newKey : $0 }
+            stagedPins = stagedPins.map { $0 == oldKey ? newKey : $0 }
             if prefs.apartmentUnavailable.contains(oldKey) || prefs.homeUnavailable.contains(oldKey) {
                 setPrefs { $0.moveUnavailable(oldKey, to: newKey) }
             }
@@ -1963,8 +2112,9 @@ final class AppModel: ObservableObject {
         }
         // Only the day's own exercises (plan or last session), what was logged today, and the one on screen.
         // Adding the suggestions (next) pulled in exercises from other days and made the list shift as you swiped.
-        let steps = fixedWorkoutOrder(template: template, logged: logged, upcoming: [], current: current,
-                                      aliases: settings.aliases)
+        let removed = Set(removedToday)
+        let steps = fixedWorkoutOrder(template: template.filter { !removed.contains(key($0)) }, logged: logged,
+                                      upcoming: [], current: current, aliases: settings.aliases)
         let byKey = Dictionary(uniqueKeysWithValues: steps.map { (key($0.name), $0) })
         let ordered = sessionOrder(steps, automatic: false).keys.compactMap { byKey[$0] }
         let joined = adjoinSupersets(ordered)
@@ -2422,7 +2572,8 @@ final class AppModel: ObservableObject {
     func wake() {
         // A log that was only locked (the phone had not been unlocked yet) loads now.
         if logProblem != nil { retryLog() }
-        if let opening, opening.date != todayDate { leaveWorkout() }
+        // Nothing logged and its day is over (4 am, as for a logged one): it quietly ends.
+        if opening != nil, todayEntry(doc, now) == nil { leaveWorkout() }
         onWake?()
         refresh()
         rerunStartingEffort()
@@ -2464,6 +2615,7 @@ final class AppModel: ObservableObject {
             // The each/total choice last set for this exercise.
             out.pair = saved
         }
+        filled = out
         return out
     }
 
@@ -2577,6 +2729,7 @@ final class AppModel: ObservableObject {
     private func nextUp(_ now: Date) -> [String] {
         planOrdered(upNext(doc, settings, now, current: current, dayKey: today.started ? nil : choices.first?.key,
                             place: place, unavailable: unavailable).map(properName), excluding: current)
+            .filter { !removedToday.contains(key($0)) }
     }
 
     /// After the exercise on screen changed: up next and the values for it.
@@ -2615,7 +2768,7 @@ final class AppModel: ObservableObject {
             select(pending.name)
         } else if today.started,
                   let name = planOrdered(upNext(doc, settings, now, place: place, unavailable: unavailable),
-                                         excluding: nil).first {
+                                         excluding: nil).first(where: { !removedToday.contains(key($0)) }) {
             select(name)
         } else {
             current = nil
@@ -2712,5 +2865,6 @@ struct DeletedExercise: Identifiable, Equatable {
     let orderDate: String
     let completed: [String]
     let pinned: [String]
+    let removed: [String]
     let wasCurrent: Bool
 }

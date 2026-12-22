@@ -592,33 +592,85 @@ public func importCounts(_ existing: String, _ incoming: String, _ now: Date, ca
                         sets: sets, newSessions: fresh.count)
 }
 
-/// Appends sessions from `incoming` that are not already in `existing`. A session is the date plus its number
-/// ("11/21/26" is 1, "11/21/26 #2" is 2), so a second workout on a logged day is kept and the first is not replaced.
+/// Adds the sessions of `incoming` that are not already in `existing`, each in its place by date: the log runs oldest
+/// first, and what is newest (the next workout, today's sets) is read from its end, so older history must not land
+/// after newer workouts. A session is the date plus its number ("11/21/26" is 1, "11/21/26 #2" is 2), so a second
+/// workout on a logged day is kept and the first is not replaced. What `existing` holds is not reordered.
 public func mergeLogs(_ existing: String, _ incoming: String, _ now: Date, calendar: Calendar = .current) -> String {
     let base = normalizeImportedText(existing)
-    let extraText = normalizeImportedText(incoming)
-    let extra = parseDoc(extraText)
-    var seen = sessionKeys(parseDoc(base), now, calendar: calendar)
-    let dates = entryDates(extra, now, calendar: calendar)
-    var chunks: [String] = []
-    for (entry, date) in zip(extra.entries, dates) {
+    let extra = parseDoc(normalizeImportedText(incoming))
+    let doc = parseDoc(base)
+    var seen = sessionKeys(doc, now, calendar: calendar)
+    var fresh: [(key: SessionKey, entry: Entry)] = []
+    for (entry, date) in zip(extra.entries, entryDates(extra, now, calendar: calendar)) {
         let key = SessionKey(day: calendar.startOfDay(for: date), session: entry.session)
-        guard seen.insert(key).inserted else { continue }
-        let last = entry.lines.last(where: { $0.kind != .blank }) ?? entry.dateLine
-        chunks.append(extra.text.jsSlice(entry.dateLine.from, last.to))
+        if seen.insert(key).inserted { fresh.append((key, entry)) }
     }
-    guard !chunks.isEmpty else { return base }
-    let addition = chunks.joined(separator: "\n\n")
-    if base.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-        return addition.hasSuffix("\n") ? addition : addition + "\n"
+    guard !fresh.isEmpty else { return base }
+    let sorted = fresh.enumerated().sorted {
+        $0.element.key == $1.element.key ? $0.offset < $1.offset : $0.element.key < $1.element.key
+    }.map(\.element)
+    let empty = base.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    // A date with no year reads its year from the workout after it, so a session that moves gets its year written.
+    let inOrder = empty && sorted.map(\.entry.index) == fresh.map(\.entry.index)
+    let chunks = sorted.map { item in
+        let last = item.entry.lines.last(where: { $0.kind != .blank }) ?? item.entry.dateLine
+        let text = extra.text.jsSlice(item.entry.dateLine.from, last.to)
+        return (key: item.key, text: inOrder || item.entry.year != nil ? text : withYear(text, item.key.day, calendar))
     }
-    let gap = base.hasSuffix("\n\n") ? "" : (base.hasSuffix("\n") ? "\n" : "\n\n")
-    return base + gap + addition + (addition.hasSuffix("\n") ? "" : "\n")
+    if empty { return chunks.map(\.text).joined(separator: "\n\n") + "\n" }
+
+    let merged = placing(chunks, in: doc, now, calendar: calendar)
+    guard doc.entries.contains(where: { $0.year == nil }) else { return merged }
+    // The same for the log's own dates: when a new neighbor would change the year one of them reads as, write it.
+    let expected = seen
+    if sessionKeys(parseDoc(merged), now, calendar: calendar) == expected { return merged }
+    var dated = base
+    for (entry, date) in zip(doc.entries, entryDates(doc, now, calendar: calendar)).reversed() where entry.year == nil {
+        let line = entry.dateLine
+        dated = dated.jsSlice(0, line.from) + withYear(line.text, date, calendar) + dated.jsSlice(line.to)
+    }
+    return placing(chunks, in: parseDoc(dated), now, calendar: calendar)
 }
 
-private struct SessionKey: Hashable {
+/// `chunks` (oldest first) written into the log, each before the first workout that is later than it.
+private func placing(_ chunks: [(key: SessionKey, text: String)], in doc: Doc, _ now: Date, calendar: Calendar) -> String {
+    let keys = zip(doc.entries, entryDates(doc, now, calendar: calendar)).map { entry, date in
+        SessionKey(day: calendar.startOfDay(for: date), session: entry.session)
+    }
+    var out = ""
+    var from = 0
+    var after: [String] = []
+    for chunk in chunks {
+        guard let next = keys.firstIndex(where: { chunk.key < $0 }) else {
+            after.append(chunk.text)
+            continue
+        }
+        let at = doc.entries[next].dateLine.from
+        if at > from {
+            out += doc.text.jsSlice(from, at)
+            from = at
+        }
+        out += chunk.text + "\n\n"
+    }
+    out += doc.text.jsSlice(from)
+    guard !after.isEmpty else { return out }
+    let gap = out.hasSuffix("\n\n") ? "" : (out.hasSuffix("\n") ? "\n" : "\n\n")
+    return out + gap + after.joined(separator: "\n\n") + "\n"
+}
+
+/// "12/5 Push" as "12/5/26 Push": the year written after the month and day the text starts with.
+private func withYear(_ text: String, _ date: Date, _ calendar: Calendar) -> String {
+    guard let found = text.range(of: "^\\s*[0-9]{1,2}/[0-9]{1,2}", options: .regularExpression) else { return text }
+    let year = String(format: "/%02d", calendar.component(.year, from: date) % 100)
+    return String(text[..<found.upperBound]) + year + String(text[found.upperBound...])
+}
+
+private struct SessionKey: Hashable, Comparable {
     var day: Date
     var session: Int
+
+    static func < (a: SessionKey, b: SessionKey) -> Bool { a.day == b.day ? a.session < b.session : a.day < b.day }
 }
 
 private func sessionKeys(_ doc: Doc, _ now: Date, calendar: Calendar) -> Set<SessionKey> {
