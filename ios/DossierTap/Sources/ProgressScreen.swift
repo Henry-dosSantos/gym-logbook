@@ -2184,7 +2184,8 @@ private struct TrendExplorer: View {
         let held = inspection == nil ? pinned.flatMap { date in visible.last { $0.date == date } } : nil
         let shown: ProgressPoint? = onGoal ? nil : inspection.flatMap(nearest) ?? held ?? visible.last
         let focusDate = inspection != nil || held != nil ? shown?.date : nil
-        let readout: String = onGoal ? goalText : shown.map { Format.set($0.best, units: units) } ?? "No sets in this period"
+        let readout: String = onGoal ? goalText : shown.map { Format.set($0.best, units: units) }
+            ?? unmetReps.map { "No sets of \($0) reps yet" } ?? "No sets in this period"
         let dateText = zoom != nil ? fullDate(start) : wholeLog && position == nil ? fullDate(start) : formatted(start)
         let endText = zoom != nil ? fullDate(end) : target.map(formatted) ?? "Today"
         let place: String? = inspection != nil || held != nil ? shown.flatMap { order?($0.date) } : nil
@@ -2343,6 +2344,13 @@ private struct TrendExplorer: View {
         .onChange(of: position != nil) { _, sliding in if sliding { zoomOut() } }
         .onChange(of: first) { _, date in scale = PeriodScale(now: now, first: date) }
         .onChange(of: DayDate(now)) { _, _ in scale = PeriodScale(now: now, first: first) }
+    }
+
+    /// An actual-lift goal's reps when no set in the log has that many: the line is empty in every period then, and
+    /// "Choose a longer period" would send you looking for nothing.
+    private var unmetReps: Int? {
+        guard let goal, goal.mode == .actual, series.isEmpty else { return nil }
+        return goal.reps
     }
 
     /// The readout with the finger on the goal: "225 lb × 3", and under it "Goal · by Mar 31".
@@ -2557,7 +2565,9 @@ private struct TrendExplorer: View {
     }
 
     private func subtitle(_ points: [ProgressPoint], shown: ProgressPoint?, start: String) -> String {
-        guard let shown, let first = points.first else { return "Choose a longer period" }
+        guard let shown, let first = points.first else {
+            return unmetReps.map { "Your goal counts sets of \($0) reps or more" } ?? "Choose a longer period"
+        }
         // While dragging along the line: the session's day and where it was.
         if inspection != nil { return "\(shown.dayLabel) · \(shown.place.title)" }
         if points.count == 1 { return "\(shown.dayLabel) · Log another session to see a trend" }
