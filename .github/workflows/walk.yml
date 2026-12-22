@@ -14,34 +14,43 @@ permissions:
   contents: read
 
 jobs:
+  # One Mac does it all: GitHub has too few of them for one per iPhone.
   walk:
-    name: Walkthrough (${{ matrix.look }}, ${{ matrix.device }})
+    name: Walkthrough (both iPhones)
     runs-on: xcode-27
-    timeout-minutes: 75
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { look: dark, device: "iPhone SE (3rd generation)", only: "" }
-          - { look: light, device: "iPhone 18 Pro Max", only: test3EveryStep }
-    env:
-      TOUR_LOOK: ${{ matrix.look }}
-      TOUR_DEVICE: ${{ matrix.device }}
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
       - run: brew install xcodegen
       - id: build
         run: bash tools/LaunchTour/run-ci.sh build
-      - run: WALK_ONLY=${{ matrix.only }} bash tools/LaunchTour/run-ci.sh walk
-      - name: Frames of each step
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+      - name: iPhone SE, Dark, every test
         run: |
           python3 -m venv /tmp/venv && /tmp/venv/bin/pip install -q numpy av pillow
+          echo "QA PART dark"
+          bash tools/LaunchTour/run-ci.sh walk; status=$?
           /tmp/venv/bin/python tools/LaunchTour/walk-film.py /tmp/launchtour/walk.mp4 "$(cat /tmp/launchtour/walk-rec-start)" /tmp/launchtour/walk.log '^(walk|skip|class)_?'
-      - name: Largest text and Reduce Motion
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && matrix.only == '' }}
+          exit $status
+      - name: iPhone 18 Pro Max, Light, every step
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
+          echo "QA PART light"
+          cp /tmp/launchtour/udid /tmp/launchtour/udid-se
+          xcrun simctl shutdown "$(cat /tmp/launchtour/udid)" || true
+          runtime=$(xcrun simctl list runtimes available | grep -oE 'com.apple.CoreSimulator.SimRuntime.iOS-[0-9]+(-[0-9]+)*' | tail -1)
+          xcrun simctl create walkmax "iPhone 18 Pro Max" "$runtime" > /tmp/launchtour/udid
+          TOUR_LOOK=light WALK_ONLY=test3EveryStep bash tools/LaunchTour/run-ci.sh walk; status=$?
+          /tmp/venv/bin/python tools/LaunchTour/walk-film.py /tmp/launchtour/walk.mp4 "$(cat /tmp/launchtour/walk-rec-start)" /tmp/launchtour/walk.log '^(walk|skip|class)_?'
+          xcrun simctl shutdown "$(cat /tmp/launchtour/udid)" || true
+          cp /tmp/launchtour/udid-se /tmp/launchtour/udid
+          exit $status
+      - name: iPhone SE, largest text and Reduce Motion
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          echo "QA PART large"
           udid=$(cat /tmp/launchtour/udid)
+          xcrun simctl boot "$udid" || true
+          xcrun simctl bootstatus "$udid" -b > /dev/null 2>&1 || true
           xcrun simctl ui "$udid" content_size accessibility-extra-extra-extra-large
           xcrun simctl spawn "$udid" defaults write com.apple.Accessibility ReduceMotionEnabled -bool true
           WALK_ONLY=test4NextOnly bash tools/LaunchTour/run-ci.sh walk
