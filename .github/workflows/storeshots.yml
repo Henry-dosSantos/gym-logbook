@@ -1,0 +1,45 @@
+# TEMPORARY, never merged: App Store pictures and the once-over on iOS 26 and iPad (tools/StoreShots), and a dry run of
+# the App Store archive (tools/release.sh --check). Runs only when tools/StoreShots/ci-run.txt changes.
+name: Store pictures (temporary)
+on:
+  push:
+    branches: [claude/project-thread-r6w5tf]
+    paths: [tools/StoreShots/ci-run.txt]
+concurrency:
+  group: storeshots-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      jobs: ${{ steps.p.outputs.jobs }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: p
+        run: echo "jobs=$(sed -n 's/^jobs=//p' tools/StoreShots/ci-run.txt)" >> "$GITHUB_OUTPUT"
+  go:
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        job: ${{ fromJSON(needs.plan.outputs.jobs) }}
+    name: ${{ matrix.job }}
+    runs-on: xcode-27
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen
+      - name: Morning on this Mac
+        # The pictures show the time a set was logged and the Lock Screen's clock: make it 9 AM something here.
+        run: |
+          n=$(( 10#$(date -u +%H) - 9 )); [ $n -le 12 ] || n=$(( n - 24 ))
+          [ $n -ge 0 ] && zone="Etc/GMT+$n" || zone="Etc/GMT$n"
+          sudo systemsetup -settimezone "$zone" > /dev/null 2>&1 || true
+          sudo ln -sf "/var/db/timezone/zoneinfo/$zone" /etc/localtime
+          date
+      - if: matrix.job == 'archive'
+        run: bash tools/release.sh --check
+      - if: matrix.job != 'archive'
+        run: PRINT=1 bash tools/StoreShots/run.sh ${{ matrix.job }}
