@@ -4,7 +4,27 @@ import XCTest
 final class InsightTests: XCTestCase {
     private let settings = defaultSettings
 
-    func testAPRBeatsAVolumeJump() {
+    /// Henry: no total volume. Three times the sets of last time, no best and no stall: the line is about something else.
+    func testMoreSetsAreNotReportedAsVolume() {
+        let text = """
+        10/20/26
+        Pull
+        Row-100-10/
+
+        11/3/26
+        Pull
+        Row-100-9/
+
+        11/10/26
+        Pull
+        Row-100-8/100-8/100-8/
+        """
+        let line = workoutInsight(parseDoc(text), settings, local(2026, 11, 10, 18)).headline
+        XCTAssertFalse(line.localizedCaseInsensitiveContains("volume"), line)
+        XCTAssertFalse(line.isEmpty)
+    }
+
+    func testAPRIsTheLine() {
         let text = """
         10/1/26
         Pull
@@ -23,7 +43,6 @@ final class InsightTests: XCTestCase {
         """
         let line = workoutInsight(parseDoc(text), settings, local(2026, 11, 10, 18)).headline
         XCTAssertTrue(line.contains("PR"), line)
-        XCTAssertFalse(line.contains("Volume"), line)
     }
 
     func testATopSetRepeatedThreeTimesIsAStall() {
