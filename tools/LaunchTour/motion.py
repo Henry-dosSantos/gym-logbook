@@ -161,6 +161,10 @@ for i, (name, t) in enumerate(marks):
     # A swipe's touch can start seconds after its mark (XCTest waits for the app to be idle first).
     # A close is over well inside 2 s (the tour waits 1.4 s); after that it's the tour's next scroll or tap.
     span = 6.0 if name.startswith(("bounce_", "morph")) else 2.0 if name.startswith("close") else 3.0
+    # The marks and the video can be off by up to about half a second. A morph's long window reaches the next step, so
+    # it stops short of it: the tour's next swipe, seen early, read as the page moving after it had landed.
+    if name.startswith("morph") and i + 1 < len(marks):
+        end = max(t + 1.0, end - LEAD)
     windows.append([name, t - LEAD, min(end, t + span), t, [], offset_at(t)])
 
 container = av.open(video)
@@ -237,6 +241,31 @@ def slide(a, b, hint=(0, 0)):
         if found and found[0] != 0 and found[1] < 0.5 * found[2] and found[2] - found[1] > 0.8:
             out[axis] = found[0]
     return tuple(out) if out != [0, 0] else None
+
+
+def carried_on(before, still, after):
+    """True when everything that slid up or down between `still` and `after` had been sliding the same way between
+    `before` and `still` (row profiles). Judged in 48 pt pieces of the page; a piece with no clear match has no say."""
+    def moved(y, other, limit):
+        piece = still[:, y:y + 48]
+        errs = {s: float(np.abs(other[:, y + s:y + s + 48] - piece).mean())
+                for s in range(-limit, limit + 1) if 0 <= y + s and y + s + 48 <= still.shape[1]}
+        s = min(errs, key=lambda k: (errs[k], abs(k)))
+        if s == 0:
+            return 0
+        return s if errs[s] < 0.5 * errs[0] and errs[0] - errs[s] > 0.8 else None
+    same = 0
+    for y in range(0, still.shape[1] - 48, 12):
+        later = moved(y, after, 20)
+        if not later or abs(later) < LATE_PT:
+            continue
+        earlier = moved(y, before, 60)
+        if earlier is None:
+            continue
+        if earlier * later >= 0:  # it came from the side it now moves to, or had not been moving
+            return False
+        same += 1
+    return same > 0
 
 
 def strip_png(name, imgs, cols=8):
@@ -481,6 +510,15 @@ for name, start, end, mark, frames, _ in windows:
     # phone): reported, not failed. Movement the other way, or on the other axis, is a jump after landing.
     # 1 pt steps at the end are the spring's tail.
     hitch = [d for dt, d in late if dt < 0.6 and main and d[axis] * main > 0 and d[1 - axis] == 0]
+    # A dropped card and the ones making room for it settle in opposite directions at once, and each frame reads as
+    # whichever moved most. So there every card is followed by itself.
+    if name.startswith("drop") and late and late[-1][0] < 0.6 and all(d[0] == 0 for _, d in late):
+        at = {f[0]: i for i, f in enumerate(frames)}
+        stop = at[landed]
+        # Compared with 0.15 s earlier: further back, the card was still under the finger, a card's height away.
+        begin = min(next(i for i in range(stop + 1) if frames[i][0] >= landed - 0.15), max(stop - 1, 0))
+        if carried_on(prof[begin][0], prof[stop][0], prof[at[[st[0] for st in later if st[2]][-1]]][0]):
+            hitch = [d for _, d in late]
     tail = [d for dt, d in late if max(abs(d[0]), abs(d[1])) <= 1]
     if hitch and len(hitch) + len([d for d in tail if d not in hitch]) >= len(late):
         report_hitch = sum(abs(d[axis]) for d in hitch)
