@@ -844,7 +844,9 @@ struct ProgressScreen: View {
             reps: model.chart(for: key).reps,
             firstDate: model.chart(for: key).firstDate,
             beside: splits
-        ).id(key)
+        )
+        .id(key)
+        .staysPutBehindCards()
     }
 
     private func row(_ item: ExerciseProgress) -> some View {

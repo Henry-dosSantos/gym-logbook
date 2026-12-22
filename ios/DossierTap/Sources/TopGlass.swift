@@ -99,7 +99,8 @@ private struct ClearBlur: UIViewRepresentable {
         var stops: (CGFloat, CGFloat) = (0, 1) { didSet { setNeedsLayout() } }
 
         init() {
-            super.init(effect: UIBlurEffect(style: .systemUltraThinMaterial))
+            // Not one of the system materials: they lift dark colors, so a black page showed a gray band at the top.
+            super.init(effect: UIBlurEffect(style: .regular))
             isUserInteractionEnabled = false
             fadeMask.colors = [UIColor.black.cgColor, UIColor.black.cgColor, UIColor.clear.cgColor]
             layer.mask = fadeMask

@@ -39,11 +39,20 @@ struct CardStage<Card: View>: View {
     @State private var leaving = false
     /// Where a drag let go of the card when that drag closes it: the slide away starts from there.
     @State private var released: CGFloat = 0
+    /// How far above the bottom of the screen the card stands: on the keypad, on the crease of a half-open Duo, or on
+    /// the home indicator's strip.
+    @State private var stands: CGFloat = 0
+    /// Where it stood as it began to leave, kept until it is gone: the keypad gives its room back in one frame, and
+    /// the card dropped by the keypad's height, stood there while the keypad started down, and only then slid away.
+    @State private var held: CGFloat?
     /// Where the finger was when the card began to follow it.
     @State private var grip = CardGrip()
     /// The card's say on a drag or a tap outside closing it (`cardCloseGuard`): a card with unsaved edits asks first.
     @State private var closeGuard = CardCloseGuard()
-    @GestureState(resetTransaction: Transaction(animation: .smooth(duration: 0.24))) private var pull: CGFloat = 0
+    /// Springs back two frames after the finger lifts, so a drag that closes the card has said so (`released`) before
+    /// anything moves up again.
+    @GestureState(resetTransaction: Transaction(animation: .smooth(duration: 0.24).delay(0.03)))
+    private var pull: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.horizontalSizeClass) private var hSize
     @Environment(\.verticalSizeClass) private var vSize
@@ -53,7 +62,9 @@ struct CardStage<Card: View>: View {
     /// How far below its place the card waits off screen. One that rises with the keypad waits just under the edge:
     /// from any further down it ran late and came out over the keypad only once the keypad had landed.
     private func hiddenOffset(_ geo: GeometryProxy, _ insets: EdgeInsets) -> CGFloat {
-        guard rides, !leaving, cardHeight > 0 else { return geo.size.height + 60 }
+        // The whole screen's height: it doesn't change as the keypad leaves, half way through the slide.
+        guard !leaving else { return geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom + 60 }
+        guard rides, cardHeight > 0 else { return geo.size.height + 60 }
         return cardHeight + insets.bottom + 60
     }
     /// iPad or a foldable's open screen (regular both ways): a tall card floats in the middle with all four corners
@@ -86,6 +97,7 @@ struct CardStage<Card: View>: View {
                 insets.trailing = max(0, -gap)
             }
         }
+        if let held { insets.bottom = max(insets.bottom, held - geo.safeAreaInsets.bottom) }
         return insets
     }
 
@@ -179,21 +191,22 @@ struct CardStage<Card: View>: View {
             }
         }
         .presentationBackground(.clear)
+        .onGeometryChange(for: CGFloat.self) { geo in
+            geo.safeAreaInsets.bottom + cardInsets(geo).bottom
+        } action: { stands = $0 }
         .onChange(of: closing, initial: true) { _, now in
-            guard now != leaving else { return }
             if now {
-                // Put the keypad away as the slide starts, so it slides down with the card. Left up, it stayed until
-                // the cover came down and then vanished in one frame.
-                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-                withAnimation(reduceMotion ? .easeOut(duration: 0.15) : CardMotion.close) {
-                    leaving = true
-                } completion: {
-                    if leaving { onClosed() }
-                }
-            } else {
+                guard held == nil else { return }
+                held = stands
+                // On the next turn: put away from inside this update, the keypad moved without its animation.
+                DispatchQueue.main.async { leave() }
+            } else if held != nil {
                 // Reopened while sliding away: back where it belongs.
                 released = 0
-                withAnimation(reduceMotion ? .easeOut(duration: 0.15) : CardMotion.open) { leaving = false }
+                withAnimation(reduceMotion ? .easeOut(duration: 0.15) : CardMotion.open) {
+                    leaving = false
+                    held = nil
+                }
             }
         }
         .onPreferenceChange(CardRidesKeyboard.self) { rides = $0 }
@@ -215,6 +228,19 @@ struct CardStage<Card: View>: View {
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { note in
             let end = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect ?? .zero
             if !reduceMotion, end.height > 0 { open(CardMotion.keypad) }
+        }
+    }
+
+    private func leave() {
+        // Reopened in between.
+        guard held != nil, !leaving else { return }
+        // Put the keypad away as the slide starts, so it slides down with the card. Left up, it stayed until the cover
+        // came down and then vanished in one frame.
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        withAnimation(reduceMotion ? .easeOut(duration: 0.15) : CardMotion.close) {
+            leaving = true
+        } completion: {
+            if leaving { onClosed() }
         }
     }
 
@@ -313,6 +339,12 @@ extension View {
     func cardCloseGuard(_ check: @escaping () -> Bool) -> some View {
         modifier(CardCloseGuardSetter(check: check))
     }
+}
+
+extension View {
+    /// A page with no text field of its own: a keypad is only ever a card's, over it. Making room for that one, the
+    /// page behind shrank its numbers and moved in one frame, and again as the card closed.
+    func staysPutBehindCards() -> some View { ignoresSafeArea(.keyboard, edges: .bottom) }
 }
 
 extension EnvironmentValues {

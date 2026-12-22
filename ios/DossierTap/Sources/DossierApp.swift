@@ -236,6 +236,7 @@ struct RootView: View {
     private var phoneToday: some View {
         NavigationStack {
             HomeView()
+                .staysPutBehindCards()
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 .background(Theme.background)
         }
@@ -246,6 +247,7 @@ struct RootView: View {
         NavigationStack {
             WorkoutView(onFinish: finishWorkout)
                 .readsSideBars()
+                .staysPutBehindCards()
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 .background(Theme.background)
         }

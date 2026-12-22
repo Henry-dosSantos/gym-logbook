@@ -70,8 +70,14 @@ final class RestQA: XCTestCase {
         if anyway.exists { anyway.tap(); pause(2) }
         button("Start ").tap()
         logSet()
-        XCTAssertTrue(question.waitForExistence(timeout: 20), "no question about notifications after the first set")
+        // A simulator that has just started can take a minute to bring up its notification service, and iOS shows the
+        // question only then.
+        let logged = Date()
+        let asked = question.waitForExistence(timeout: 180)
+        log(String(format: "question %@ %.1f s after the first set", asked ? "came" : "still missing", Date().timeIntervalSince(logged)))
         shot("question")
+        XCTAssertTrue(asked, "no question about notifications after the first set")
+        guard asked else { return }
         question.tap()
         pause(1)
 

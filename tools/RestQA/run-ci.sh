@@ -29,6 +29,7 @@ mkdir -p "$data/Documents" "$data/Library/Application Support/Dossier"
 python3 "$root/tools/LaunchTour/make-log.py" "$data/Documents/Dossier log.txt"
 echo '{"onboarded":true,"setupDone":true,"tutorialSeen":true,"beginnerTipsSeen":true,"restSeconds":45}' \
   > "$data/Library/Application Support/Dossier/prefs.json"
+sleep 60  # the simulator's own services start after it says it has booted
 status=0
 xcodebuild -scheme DossierTap -configuration Release -destination "platform=iOS Simulator,id=$udid" \
   -derivedDataPath "$qa/dd" test-without-building -only-testing:LaunchTour/RestQA/testRest > "$qa/test.log" 2>&1 || status=1

@@ -62,6 +62,7 @@ struct HistoryScreen: View {
         let today = model.todayDate
         return NavigationStack {
             page(days: days, byDate: byDate, today: today)
+            .staysPutBehindCards()
             .onReceive(NotificationCenter.default.publisher(for: .repeatTab)) { event in
                 if event.object as? String == AppTab.history.rawValue {
                     withAnimation(reduceMotion ? nil : .smooth(duration: 0.32)) { scrollPosition.scrollTo(edge: .top) }
