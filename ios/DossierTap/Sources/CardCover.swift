@@ -582,8 +582,8 @@ struct SheetCard<Content: View>: View {
                     .minimumScaleFactor(0.8)
                     // Centred between Cancel and the button. With no Cancel it starts at the left edge: centred, a long
                     // title ran up against Done with the whole left side empty.
-                    .padding(.leading, onCancel == nil ? 4 : Theme.tap + 64)
-                    .padding(.trailing, Theme.tap + 64)
+                    .padding(.leading, onCancel == nil ? 4 : Theme.tap + 72)
+                    .padding(.trailing, Theme.tap + 72)
                     .frame(maxWidth: .infinity, alignment: onCancel == nil ? .leading : .center)
                     .accessibilityAddTraits(.isHeader)
                 HStack {
@@ -600,7 +600,11 @@ struct SheetCard<Content: View>: View {
                     .buttonStyle(PrimaryButtonStyle(height: Theme.tap, fullWidth: false, radius: Theme.tap / 2))
                 }
             }
+            // The title and its button share a line, and the card shares the screen with a keypad: larger text
+            // covered the one and ran behind the other.
+            .dynamicTypeSize(...DynamicTypeSize.xLarge)
             content()
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         }
         .padding(.horizontal, 20)
         .padding(.top, 22)

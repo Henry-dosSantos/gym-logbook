@@ -80,8 +80,6 @@ opening() {
     xcrun simctl spawn "$se" defaults write com.apple.Accessibility ReduceMotionEnabled -int $([ $mode = reduced ] && echo 1 || echo 0)
     seed "$se" $look
     # Once to warm the caches a first install fills, then the one that counts. A CI Mac can take half a minute.
-    # The first of them is sampled: where the launch spends its time.
-    [ $mode = dark ] && { sudo sample Dossier 15 1 -wait -mayDie -file "$qa/launch.sample" > /dev/null 2>&1 & sleep 1; }
     xcrun simctl launch "$se" "$bundle" > /dev/null; sleep 40
     xcrun simctl terminate "$se" "$bundle"; sleep 3
     rm -f "$qa/open-$mode.mp4" "$qa/rec.err"
@@ -93,7 +91,6 @@ opening() {
     "$qa/venv/bin/python" "$root/tools/LookQA/opening.py" "$qa/open-$mode.mp4" "$qa/shots/open-$mode.jpg"
   done
   xcrun simctl spawn "$se" defaults write com.apple.Accessibility ReduceMotionEnabled -int 0
-  sudo grep -vE "^ *[+!:| ]*[1-9]?[0-9] " "$qa/launch.sample" | cut -c1-200 | head -n 160 | sed 's/^/QA SAMPLE /'
   # The same clock for one of Apple's own apps, to tell a slow Mac from a slow app.
   rm -f "$qa/rec.err"
   xcrun simctl io "$se" recordVideo --codec h264 --force "$qa/open-apple.mp4" 2> "$qa/rec.err" & rec=$!

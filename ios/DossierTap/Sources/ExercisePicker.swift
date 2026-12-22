@@ -292,7 +292,10 @@ struct ExercisePicker: View {
     // MARK: Sections
 
     private func currentCard(_ name: String) -> some View {
-        HStack(spacing: Theme.group) {
+        // Large text: Rename goes under the name, which was cut in the middle of a word beside it.
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.group))
+                                                  : AnyLayout(HStackLayout(spacing: Theme.group))
+        return layout {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Now")
                     .font(.footnote.weight(.bold))
@@ -301,7 +304,7 @@ struct ExercisePicker: View {
                     .font(.title3.weight(.semibold))
                     .lineLimit(4).minimumScaleFactor(0.8)
             }
-            Spacer(minLength: 8)
+            if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
             Button {
                 startRename(name)
             } label: {
