@@ -4,10 +4,20 @@ import XCTest
 /// with TOUR_ONLY=recheck. Same marks, same motion check (tools/LaunchTour/motion.py).
 extension LaunchTour {
     func recheck() {
-        if ProcessInfo.processInfo.environment["TOUR_PART"] == "glass" { glassOnly(); return }
-        homeControls()
-        emptyWorkout()
-        logging()
+        let part = ProcessInfo.processInfo.environment["TOUR_PART"] ?? ""
+        if part == "glass" { glassOnly(); return }
+        if part == "later" {
+            // From the finished workout on: one set logged is all that needs.
+            open("start workout", ["Start ", "Continue workout"], scroll: true)
+            workoutTop()
+            open("log set", ["Log set"])
+            workoutTop()
+            besideTheName()
+        } else {
+            homeControls()
+            emptyWorkout()
+            logging()
+        }
         finishedHome()
         historyMoves()
         chartMoves()
@@ -76,15 +86,18 @@ extension LaunchTour {
 
     /// Card closed by its grabber.
     func pullDown(_ name: String) {
-        let grabber = app.buttons["Dismiss"]
-        guard grabber.exists, grabber.isHittable else { broken("no grabber on the \(name)", name); closeCard(name); return }
+        // The top card's: one opened from another card leaves two.
+        let grabbers = app.buttons.matching(NSPredicate(format: "label == 'Dismiss'"))
+        let up = grabbers.count
+        let grabber = (0..<up).map { grabbers.element(boundBy: $0) }.last { $0.isHittable } ?? app.buttons["Dismiss"].firstMatch
+        guard up > 0 else { broken("no grabber on the \(name)", name); closeCard(name); return }
         let start = grabStart(grabber)
         markDragShut(name, grabber)
         start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: reach(grabber, 420))),
                     withVelocity: XCUIGestureVelocity(rawValue: 1200), thenHoldForDuration: 0)
         pause(closing)
         alive("close drag \(name)")
-        if grabber.exists { broken("dragging the \(name)'s grabber down did not close it", "close drag \(name)") }
+        if grabbers.count >= up { broken("dragging the \(name)'s grabber down did not close it", "close drag \(name)") }
     }
 
     // MARK: Today
@@ -234,7 +247,8 @@ extension LaunchTour {
         let name = app.descendants(matching: .any).matching(identifier: "workout.exercise").firstMatch
         guard name.exists, name.frame.minY >= 70, !(name.value as? String ?? "").isEmpty else { return }
         let first = label(name), f = name.frame
-        let x = min(f.maxX + 20, app.frame.width * 0.62)
+        // The name's own frame ends with that band (WorkoutView's nameSwipeReach); past it a swipe turns the tab.
+        let x = f.maxX - 8
         drag("swipe beside the name", from: point(x, f.midY), to: point(x - 170, f.midY), velocity: 1200)
         if selectedTab != "tab.workout" { broken("a swipe beside the exercise name changed the tab", "swipe beside the name"); tab("workout") }
         if label(name) == first { broken("a swipe beside the exercise name did not change the exercise", "swipe beside the name") }
@@ -285,11 +299,13 @@ extension LaunchTour {
             let guided = app.buttons.matching(NSPredicate(format: "label CONTAINS 'moves'")).firstMatch
             if guided.exists {
                 tapMarked("morph cooldown routine", guided)
-                open("morph cooldown start", ["Start"], required: false)
-                if open("morph cooldown next", ["Next move"]) {
+                // By exact name: these sit at the bottom of the card, where `open` expects the tab bar.
+                if let start = exact("Start") { tapMarked("morph cooldown start", start) }
+                if let next = exact("Next move") {
+                    tapMarked("morph cooldown next", next)
                     shot("cooldown move 2")
-                    open("morph cooldown back", ["Previous move", "Restart move"])
-                }
+                    if let back = exact("Restart move", wait: 0.3) ?? exact("Previous move", wait: 0.3) { tapMarked("morph cooldown back", back) }
+                } else { broken("the guided cooldown did not start", "cooldown") }
             } else { broken("no guided cooldown", "cooldown") }
             pullDown("cooldown card")
         } else { broken("no Cooldown on the summary", "cooldown") }
