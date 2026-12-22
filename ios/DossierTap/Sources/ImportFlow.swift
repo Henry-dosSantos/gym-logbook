@@ -61,29 +61,45 @@ struct ImportFlow: View {
     @State private var emptyReason: String?
     /// The action buttons morph between stages: Choose a file becomes Import, Back stays Back.
     @Namespace private var glass
+    @State private var way = PageWay()
     @Environment(\.horizontalSizeClass) private var hSize
 
     private var margin: CGFloat { hSize == .regular ? 32 : 20 }
     /// A focused single-task screen: on a wide window the column stays 640 pt, centred (as in Apple's setup screens).
     private var columnWidth: CGFloat { hSize == .regular ? 640 : .infinity }
 
+    /// The step's place in the flow, for the way its page turns.
+    private var place: Int {
+        switch stage {
+        case .source: 0
+        case .ask: 1
+        case .preview, .empty: 2
+        }
+    }
+
     var body: some View {
         // Centred in the height that is left above the buttons.
-        VStack(alignment: .leading, spacing: Theme.section) {
-            switch stage {
-            case .source:
-                ViewThatFits(in: .vertical) {
-                    source.fixedSize(horizontal: false, vertical: true)
-                    ScrollView { source }
+        ZStack(alignment: .leading) {
+            Group {
+                switch stage {
+                case .source:
+                    ViewThatFits(in: .vertical) {
+                        source.fixedSize(horizontal: false, vertical: true)
+                        ScrollView { source }
+                    }
+                case .ask: ask
+                case let .preview(_, summary, csv, fixes): preview(fixedSummary ?? summary, csv, fixes)
+                case .empty: empty
                 }
-            case .ask: ask
-            case let .preview(_, summary, csv, fixes): preview(fixedSummary ?? summary, csv, fixes)
-            case .empty: empty
             }
+            // Each step comes in from the side as the last one leaves: faded in place, their text was drawn over
+            // each other.
+            .turnsPage(way.turned(to: place), way)
         }
         .frame(maxWidth: columnWidth, alignment: .leading)
         .padding(.horizontal, margin)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+        .holdsPages(way)
         .background(Theme.background)
         .safeAreaInset(edge: .bottom) { actions }
         .animation(Theme.spring, value: stage)
