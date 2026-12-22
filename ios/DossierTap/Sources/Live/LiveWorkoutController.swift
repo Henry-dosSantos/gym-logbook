@@ -1,6 +1,7 @@
 import ActivityKit
 import Combine
 import Foundation
+import SwiftUI
 import UIKit
 
 /// Keeps one Live Activity in step with the model: starts it in a workout, updates it on every change, ends it on
@@ -32,7 +33,8 @@ final class LiveWorkoutController {
         let model = AppModel.shared
         await shared.attach(model)
         model.wakeIfDayChanged()
-        let result = action(model)
+        // The phone may be open on the workout: what a tap on the watch changes there moves as the phone's own taps do.
+        let result = withAnimation(Theme.spring) { action(model) }
         await shared.sync()
         guard saves else { return result }
         model.saveNow()

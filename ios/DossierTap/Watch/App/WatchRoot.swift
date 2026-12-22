@@ -131,14 +131,20 @@ private struct RestScreen: View {
     let reachable: Bool
     let send: (WatchCommand) -> Void
 
+    /// Out of reach, +30 and Skip can't get to the phone: say so, as the logging screens do.
+    private var title: String {
+        reachable ? "Rest · then \(state.warmup.map { "warm-up \($0)" } ?? "set \(state.setNumber)")" : "No iPhone"
+    }
+
     var body: some View {
         VStack(spacing: 6) {
-            // Out of reach, +30 and Skip can't get to the phone: say so, as the logging screens do.
-            Text(reachable ? "Rest · then \(state.warmup.map { "warm-up \($0)" } ?? "set \(state.setNumber)")" : "No iPhone")
+            Text(title)
+                .contentTransition(.opacity)
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(reachable ? midInk : timerOrange)
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
+                .animation(watchMotion(.snappy(duration: 0.25)), value: title)
             TimelineView(.periodic(from: .now, by: 0.5)) { context in
                 let left = max(0, end.timeIntervalSince(context.date))
                 let fraction = state.restTotal > 0 ? left / state.restTotal : 0
@@ -249,6 +255,8 @@ private struct BothScreen: View {
                     .animation(watchMotion(.snappy(duration: 0.2)), value: value)
                 if let unit {
                     Text(unit)
+                        .contentTransition(.opacity)
+                        .animation(watchMotion(.snappy(duration: 0.2)), value: unit)
                         .font(.footnote.weight(.medium))
                         .foregroundStyle(midInk)
                         .lineLimit(1)
@@ -348,6 +356,8 @@ private struct OneScreen: View {
                     .animation(watchMotion(.snappy(duration: 0.2)), value: value)
                 if let unit {
                     Text(unit)
+                        .contentTransition(.opacity)
+                        .animation(watchMotion(.snappy(duration: 0.2)), value: unit)
                         .font(.footnote.weight(.bold))
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
@@ -572,6 +582,8 @@ private struct MessageScreen: View {
                 .lineLimit(2)
                 .multilineTextAlignment(.center)
             Text(message)
+                .contentTransition(.opacity)
+                .animation(watchMotion(.snappy(duration: 0.25)), value: message)
                 .font(.body)
                 .multilineTextAlignment(.center)
                 .foregroundStyle(midInk)
