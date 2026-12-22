@@ -393,3 +393,16 @@ Power and load (EST)
      NOT DONE on cbef2e0: Weight with X; Reps, set, note; all cards open flat (number pad vanishing, page behind); top blur
        on black and in Light; editors and the 10 pt question; Edit workout; History months; numbers 3 to 7.
    Stopped here at 03:07: usage limit reached.  80%; AC attached; not charging present: true. Simulator shut down.
+
+   0363608, 703b79c: compile PASS, nothing filmed.
+   bfe50cf (compiles PASS), CLOSED Duo, Dark, made-up log, every frame read (codex9-closed/n1-*).
+     Good: Weight dragged shut slowly; pulled 60 pt and let go, it springs back; Weight with Done and with X; Reps with Done;
+       set with Save; note with Done: the card holds its place, card and pad slide down together, page and tabs stay still.
+     FAULT, 3 of 3 flicks: the card vanishes in one frame as the finger lifts (8.446 to 8.459 s, page 85 to 209).
+     Two slower flicks, about 515 pt/s, sprang back; the limit in the code is 520.
+     Finish: the workout stays in view until covered, Today never flashes. FAULT, 1 film of 1: no new frame for 81 ms in the
+       middle of the slide (5.903 to 5.984 s), then about 135 pt in one frame; the Close button pops in there. To be repeated.
+     Summary closed with Close: even, no flash.
+     First Weight opening after a start, sampled: mostly iOS building the number pad (32 to 36 ms), WorkoutView 12 ms.
+     Not filmed on this build: Save in Edit workout's set card; everything open flat.
+   Power 05:28: 80%, on the charger, held; load 4; no heat warning.
