@@ -78,6 +78,8 @@ targets:
         # com.apple.developer.icloud-services: [CloudDocuments]
         # com.apple.developer.icloud-container-identifiers: [iCloud.com.henrydossantos.dossier.tap]
         # com.apple.developer.ubiquity-container-identifiers: [iCloud.com.henrydossantos.dossier.tap]
+        # The age range question (AgeCheck), for paid teams only as well: tools/release.sh turns all four lines on.
+        # com.apple.developer.declared-age-range: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.henrydossantos.dossier.tap # placeholder; differs from ios/Dossier so both install side by side

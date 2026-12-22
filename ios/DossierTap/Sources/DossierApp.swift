@@ -198,6 +198,7 @@ struct RootView: View {
             ShakeReportSheet(draft: draft)
                 .environmentObject(model)
         }
+        .modifier(AgeCheck(ready: !showIntro))
         .qaCooldownHook()
         #if DEBUG
         // Simulator QA (tools/SummaryQA): opens the finish summary for today's logged workout, already settled.
