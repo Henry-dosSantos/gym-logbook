@@ -71,6 +71,7 @@ struct ClassChips: View {
 /// Every class of one kind: which class, the day, how long. A tap opens that workout in History.
 struct ClassListCard: View {
     let group: ClassGroup
+    @EnvironmentObject private var model: AppModel
     @CloseCard private var dismiss
 
     private var totalText: String {
@@ -108,7 +109,7 @@ struct ClassListCard: View {
         let start = item.bout.startTime.flatMap(Self.clock)
         return Button {
             dismiss()
-            AppRoute.shared.showWorkout(item.day)
+            model.route.showWorkout(item.day)
         } label: {
             HStack(alignment: .center, spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {

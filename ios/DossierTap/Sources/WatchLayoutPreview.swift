@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// A small drawing of the Apple Watch app's logging screen, for Settings and the tutorial. Black screen, gray round
+/// A small drawing of the Apple Watch app's logging screen, for Settings and the walkthrough. Black screen, gray round
 /// buttons, white Log set: orange stays an accent (the selected number in One at a time).
 struct WatchLayoutPreview: View {
     let layout: String

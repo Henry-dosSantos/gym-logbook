@@ -99,6 +99,9 @@ jobs:
       - name: Motion check (fails if an open moves after landing)
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: bash tools/LaunchTour/run-ci.sh motion
+      - name: Guided walkthrough (every step, and it never touches the user's files)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: bash tools/LaunchTour/run-ci.sh walk
       - name: Keep the recording and logs
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         uses: actions/upload-artifact@v4
@@ -107,6 +110,8 @@ jobs:
           path: |
             /tmp/launchtour/tour.mp4
             /tmp/launchtour/test.log
+            /tmp/launchtour/walk.mp4
+            /tmp/launchtour/walk.log
             /tmp/launchtour/strips
           if-no-files-found: ignore
           retention-days: 14

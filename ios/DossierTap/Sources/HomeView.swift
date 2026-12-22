@@ -6,8 +6,8 @@ import SwiftUI
 struct HomeView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dynamicTypeSize) private var typeSize
-    @ObservedObject private var plans = PlanStore.shared
-    @ObservedObject private var goals = GoalStore.shared
+    private var plans: PlanStore { model.plans }
+    private var goals: GoalStore { model.goals }
     @State private var trainAnyway = false
     @State private var overrideKey: String?
     @State private var naming = false
@@ -878,6 +878,7 @@ struct HomeView: View {
             }
         }
         .buttonStyle(PrimaryButtonStyle(height: 74, radius: 30))
+        .coachMark(.start, radius: 30)
     }
 
     /// Choosing an extra workout doesn't edit tomorrow or turn the rest day into a saved plan.

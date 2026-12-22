@@ -13,7 +13,7 @@ final class WidgetPublisher {
     private var lastWritten: WidgetSnapshot?
 
     func attach(_ model: AppModel) {
-        guard watching == nil else { return }
+        guard watching == nil, !model.isSample else { return }
         watching = model.objectWillChange
             .debounce(for: .seconds(1), scheduler: DispatchQueue.main)
             .sink { [weak self, weak model] _ in
@@ -92,7 +92,7 @@ final class WidgetPublisher {
         var schedule: [String: String] = [:]
         for offset in 0...31 {
             let date = today.adding(days: offset)
-            var name = PlanStore.shared.plan(on: date)?.dayName ?? suggestions[date]
+            var name = model.plans.plan(on: date)?.dayName ?? suggestions[date]
             if offset == 0 {
                 if let logged = model.history.last(where: { $0.date == date }) {
                     name = logged.dayName ?? "Workout"

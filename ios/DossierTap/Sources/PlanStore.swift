@@ -11,8 +11,17 @@ final class PlanStore: ObservableObject {
     @Published private(set) var plans: [DayDate: PlannedWorkout] = [:]
 
     private let store: TextStore?
+    /// The walkthrough's sample history: plans live only as long as this object, never on disk.
+    private let inMemory: Bool
+
+    /// Empty, and never saved.
+    init(inMemory: Void) {
+        store = nil
+        self.inMemory = true
+    }
 
     init() {
+        inMemory = false
         store = try? TextStore.applicationSupport()
         guard let found = store?.loadJSON("plans", as: [PlannedWorkout].self) else { return }
         if let saved = found.value {
@@ -31,12 +40,9 @@ final class PlanStore: ObservableObject {
     /// Several plans in one write (plans brought up to date after a log change).
     func set(_ changed: [PlannedWorkout]) throws {
         guard !changed.isEmpty else { return }
-        guard let store else { throw CocoaError(.fileWriteUnknown) }
         var next = plans
         for plan in changed { next[plan.date] = plan }
-        let data = try JSONEncoder().encode(next.values.sorted { $0.date < $1.date })
-        try store.saveData("plans", data)
-        plans = next
+        try save(next)
     }
 
     func remove(on day: DayDate) throws {
@@ -44,11 +50,17 @@ final class PlanStore: ObservableObject {
     }
 
     private func update(_ plan: PlannedWorkout?, on date: DayDate) throws {
-        guard let store else { throw CocoaError(.fileWriteUnknown) }
         var next = plans
         next[date] = plan
-        let data = try JSONEncoder().encode(next.values.sorted { $0.date < $1.date })
-        try store.saveData("plans", data)
+        try save(next)
+    }
+
+    private func save(_ next: [DayDate: PlannedWorkout]) throws {
+        if !inMemory {
+            guard let store else { throw CocoaError(.fileWriteUnknown) }
+            let data = try JSONEncoder().encode(next.values.sorted { $0.date < $1.date })
+            try store.saveData("plans", data)
+        }
         plans = next
     }
 }

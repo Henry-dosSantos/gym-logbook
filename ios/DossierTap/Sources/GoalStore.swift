@@ -12,13 +12,22 @@ final class GoalStore: ObservableObject {
     @Published private(set) var celebrated: [String: Bool] = [:]
 
     private let store: TextStore?
+    /// The walkthrough's sample history: goals live only as long as this object, never on disk.
+    private let inMemory: Bool
 
     private struct Saved: Codable {
         var goals: [String: Goal] = [:]
         var celebrated: [String: Bool] = [:]
     }
 
+    /// Empty, and never saved.
+    init(inMemory: Void) {
+        store = nil
+        self.inMemory = true
+    }
+
     init() {
+        inMemory = false
         store = try? TextStore.applicationSupport()
         guard let found = store?.loadJSON("goals", as: Saved.self) else { return }
         if let saved = found.value {
@@ -80,6 +89,7 @@ final class GoalStore: ObservableObject {
     }
 
     private func save() {
+        guard !inMemory else { return }
         let saved = Saved(goals: goals, celebrated: celebrated)
         do {
             guard let store else { throw CocoaError(.fileWriteUnknown) }

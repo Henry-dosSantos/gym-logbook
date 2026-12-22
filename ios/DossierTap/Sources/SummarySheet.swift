@@ -47,6 +47,7 @@ struct SummarySheet: View {
                 }
                 Button("Close") { dismiss() }
                     .buttonStyle(PrimaryButtonStyle(height: 56, radius: 28))
+                    .coachMark(.closeSummary, radius: 28)
             }
         }
         .padding(.horizontal, hSize == .regular ? 28 : 20)
@@ -67,7 +68,7 @@ struct SummarySheet: View {
         }
         .onChange(of: model.text, initial: true) { _, _ in
             // Scan history once per edit. Keep this presentation's goals after marking them celebrated.
-            let store = GoalStore.shared
+            let store = model.goals
             var skipped = celebrate ? Set(store.celebrated.filter { $0.value }.keys) : []
             if let recap { skipped.subtract(recap.goals.map(\.key)) }
             let goals = goalsReachedToday(model.doc, model.settings, store.goals, model.now, skipping: skipped)

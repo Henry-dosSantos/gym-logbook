@@ -8,7 +8,7 @@ extension AppModel {
 
     /// The plan for today, while it still fits: before starting, or once started on the planned day type.
     var todayPlan: PlannedWorkout? {
-        guard let planned = PlanStore.shared.plan(on: today.started ? sessionDate : todayDate),
+        guard let planned = plans.plan(on: today.started ? sessionDate : todayDate),
               !planned.exercises.isEmpty || isActivityDay(planned.dayName) else { return nil }
         if today.started, let day = today.day,
            normalizeDay(day).key != normalizeDay(planned.dayName).key { return nil }
@@ -66,7 +66,7 @@ extension AppModel {
     // MARK: Plans
 
     func savePlan(_ plan: PlannedWorkout) throws {
-        try PlanStore.shared.set(plan)
+        try plans.set(plan)
         if plan.date == todayDate { selectDay(nil) }
         refreshAll()
     }
@@ -80,17 +80,17 @@ extension AppModel {
     func refreshPlans(from before: Doc, efforts: [DayDate: Effort] = [:]) {
         let today = todayDate
         let started = todayState(doc, settings, now).started
-        let changed = PlanStore.shared.plans.values.compactMap { plan -> PlannedWorkout? in
+        let changed = plans.plans.values.compactMap { plan -> PlannedWorkout? in
             guard !plan.isRest, plan.date > today || (plan.date == today && !started) else { return nil }
             return refreshedPlan(plan, before: before, after: doc, settings, now, effort: dayEffort(on: plan.date),
                                  beforeEffort: efforts[plan.date], place: dayPlace(on: plan.date), units: prefs.logUnit)
         }
-        do { try PlanStore.shared.set(changed) } catch { StorageProblem.saveFailed("plans", error) }
+        do { try plans.set(changed) } catch { StorageProblem.saveFailed("plans", error) }
     }
 
     /// Each coming plan's day effort now, to hand to `refreshPlans` after a Settings change.
     func planEfforts() -> [DayDate: Effort] {
-        PlanStore.shared.plans.keys.reduce(into: [:]) { out, day in out[day] = dayEffort(on: day) }
+        plans.plans.keys.reduce(into: [:]) { out, day in out[day] = dayEffort(on: day) }
     }
 
     /// The effort a day's workout is suggested at: today's own effort (Home's choice), else the usual effort,
@@ -109,7 +109,7 @@ extension AppModel {
     func dayPlace(on day: DayDate) -> Place { day == todayDate ? place : .gym }
 
     func removePlan(on day: DayDate) throws {
-        try PlanStore.shared.remove(on: day)
+        try plans.remove(on: day)
         if day == todayDate { selectDay(nil) }
         refreshAll()
     }
@@ -124,7 +124,7 @@ extension AppModel {
             default: return prefs.split.days
             }
         }()
-        let planned = PlanStore.shared.plans.mapValues(\.dayName)
+        let planned = plans.plans.mapValues(\.dayName)
         return scheduleSuggestions(schedule, doc, settings, now, split: split, planned: planned, through: through)
     }
 
@@ -138,7 +138,7 @@ extension AppModel {
             default: return prefs.split.days
             }
         }()
-        let planned = PlanStore.shared.plans.mapValues(\.dayName)
+        let planned = plans.plans.mapValues(\.dayName)
         let days = DossierCore.weekStrip(doc, settings, schedule, now, split: split, planned: planned)
         cachedWeek = (todayDate, days)
         return days
@@ -158,7 +158,7 @@ extension AppModel {
         let logged = history.filter { $0.date == date }
         if !logged.isEmpty { return .logged(logged) }
         if date < todayDate { return .missed }
-        if let plan = PlanStore.shared.plan(on: date) {
+        if let plan = plans.plan(on: date) {
             return plan.isRest ? .rest(planned: true) : .workout(plan, planned: true)
         }
         if let suggestion = suggestedDayTypes(through: date)[date] {

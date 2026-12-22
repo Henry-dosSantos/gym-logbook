@@ -144,6 +144,7 @@ struct CardioForm: View {
                 }
                 .buttonStyle(.primary)
                 .disabled(minutes < 1)
+                .coachMark(.logClass, radius: Theme.radiusButton)
             }
             if standalone {
                 Button("Close") { dismiss() }
@@ -173,7 +174,7 @@ struct CardioForm: View {
     // MARK: Classes
 
     private func rememberClass() {
-        guard activity.isClass else { return }
+        guard activity.isClass, !model.isSample else { return }
         lastClassType = classType
         if activity == .pilates { lastLevel = level }
     }
