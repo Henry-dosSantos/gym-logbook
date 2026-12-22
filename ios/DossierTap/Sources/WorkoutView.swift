@@ -623,7 +623,8 @@ struct WorkoutView: View {
             HStack(spacing: 8) {
                 barLeading
                 if !barCompact { Spacer(minLength: 8) }
-                barTitle
+                // Before the empty space beside it, so a long name gets all the room there is.
+                barTitle.layoutPriority(1)
                 if !barCompact { Spacer(minLength: 8) }
                 if barHoldsTools, let name = model.current {
                     // Popped out of the header: the calculator and chart, together in one glass.
@@ -703,8 +704,10 @@ struct WorkoutView: View {
             .accessibilityHint("Opens the timer")
         } else {
             let date = model.sessionDate.date()
+            // A long workout name takes the weekday's room.
             (barCompact ? ordinalDay(model.sessionDate.day)
-                        : Text(date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())))
+                        : Text(date.formatted(longTitle ? Date.FormatStyle.dateTime.month(.abbreviated).day()
+                                              : Date.FormatStyle.dateTime.weekday(.abbreviated).month(.abbreviated).day())))
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(Theme.text)
                 .contentTransition(.interpolate)
@@ -716,6 +719,10 @@ struct WorkoutView: View {
                 .accessibilityLabel(date.formatted(date: .complete, time: .omitted))
         }
     }
+
+    /// A workout name that needs more room in the top bar than "Push" or "Full body" does. The closed iPhone Duo has
+    /// that room: its buttons stand at the side.
+    private var longTitle: Bool { titleText.count > 9 && !screen.wide && !buttonsOnSide }
 
     /// "20th": the day, its st/nd/rd/th raised small beside it.
     private func ordinalDay(_ day: Int) -> Text {
@@ -738,8 +745,9 @@ struct WorkoutView: View {
                 Text(titleText)
                     .font(barHoldsTools ? .subheadline.weight(.semibold) : .headline)
                     .foregroundStyle(Theme.text)
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.75)
+                    .lineLimit(titleText.count > 18 ? 3 : 2)
+                    .minimumScaleFactor(0.6)
+                    .frame(maxHeight: 44)
             }
             .buttonStyle(FluidButtonStyle(haptic: false, word: true))
             .accessibilityLabel("Workout options")
@@ -749,8 +757,8 @@ struct WorkoutView: View {
                 placeMenu.transition(Theme.transition(.scale(scale: 0.5).combined(with: .opacity)))
             }
         }
-        .padding(.leading, barCompact ? 14 : 0)
-        .padding(.trailing, barHoldsTools ? 14 : 0)
+        .padding(.leading, barCompact ? (longTitle ? 11 : 14) : 0)
+        .padding(.trailing, barHoldsTools ? (longTitle ? 11 : 14) : 0)
         .frame(minHeight: 44)
         .glassEffect(barCompact ? .regular.interactive() : .identity, in: Capsule())
     }
@@ -1623,6 +1631,7 @@ struct WorkoutView: View {
                     .buttonStyle(.press)
                     .accessibilityLabel(model.warmupEditing == nil ? "Done warming up" : "Cancel edit")
                 }
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 .animation(reduceMotion ? nil : Theme.snappy, value: model.rampToFill.isEmpty)
             } else if model.currentDone, let nextName {
                 Button {
@@ -1669,6 +1678,7 @@ struct WorkoutView: View {
                         .accessibilityLabel("Warm-up")
                         rampButton
                     }
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                     .animation(reduceMotion ? nil : Theme.snappy, value: model.rampToFill.isEmpty)
                     .transition(reduceMotion ? .opacity
                                 : .opacity.combined(with: .scale(scale: 0.92, anchor: .top)))
@@ -1806,6 +1816,7 @@ struct ValueTile: View {
             }
             .font(.footnote.weight(.bold))
             .foregroundStyle(Theme.text)
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             .frame(minHeight: Theme.tap)
             .padding(.top, 4)
 
@@ -1845,6 +1856,8 @@ struct ValueTile: View {
                     step("plus", plus)
                 }
             }
+            // The signs cannot shrink: larger, they pushed the two tiles past the screen's margins.
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             .padding([.horizontal, .bottom], 10)
         }
         .frame(maxWidth: .infinity)
@@ -1999,7 +2012,7 @@ struct WeightEntrySheet: View {
             .contentShape(Theme.squircleSmall)
             .onTapGesture { focused = true }
             if loadsPlates(model.current), !model.draft.pair {
-                BarLoader(weight: typed, weightUnit: model.liftUnit, fit: short ? .short : .full)
+                BarLoader(weight: typed, weightUnit: model.liftUnit, fit: short ? (showsMax ? .row : .short) : .full)
             }
             if showsMax {
                 MaxButton(selected: model.draft.weight == .max) {
@@ -2511,7 +2524,9 @@ private struct WorkoutOptionsSheet: View {
                 }
                 action("Settings", "gearshape") { cover = .settings }
             }
+            .dynamicTypeSize(...DynamicTypeSize.xxLarge)
         }
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .padding(.horizontal, 20)
         .padding(.top, 22)
         .padding(.bottom, 20)
@@ -2524,7 +2539,8 @@ private struct WorkoutOptionsSheet: View {
         Button(action: perform) {
             VStack(spacing: 4) {
                 Image(systemName: symbol).font(.body.weight(.semibold))
-                Text(title).font(.footnote.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
+                Text(title).font(.footnote.weight(.semibold)).lineLimit(2).multilineTextAlignment(.center)
+                    .minimumScaleFactor(0.7)
             }
         }
         .buttonStyle(GlassSquircleStyle(height: 64, radius: Theme.radiusSmall))

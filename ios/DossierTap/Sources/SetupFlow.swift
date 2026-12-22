@@ -455,10 +455,13 @@ struct SetupChoiceRow: View {
     var accessory: AnyView?
     let action: () -> Void
 
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     var body: some View {
         Button(action: action) {
             HStack(alignment: .center, spacing: 14) {
-                if let symbol {
+                // At the largest text sizes the words need the picture's room.
+                if let symbol, !typeSize.isAccessibilitySize {
                     Image(systemName: symbol)
                         .font(.title3.weight(.semibold))
                         .frame(width: 28)
@@ -548,6 +551,9 @@ private struct WeekPreview: View {
                 .frame(height: 22)
                 .overlay { Capsule().strokeBorder(style: StrokeStyle(lineWidth: 1.5, dash: [3, 2])) }
         }
+        .lineLimit(1)
+        .minimumScaleFactor(0.6)
+        .dynamicTypeSize(...DynamicTypeSize.large)
         .accessibilityHidden(true)
     }
 }
