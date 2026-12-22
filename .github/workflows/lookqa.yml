@@ -1,0 +1,26 @@
+# TEMPORARY, never merged: pictures of every screen (tools/LookQA) for the look and opening check. Runs only when
+# tools/LookQA/ci-run.txt changes.
+name: LookQA pictures (temporary)
+
+on:
+  push:
+    branches: [claude/project-thread-j3t7tl]
+    paths: [tools/LookQA/ci-run.txt]
+
+concurrency:
+  group: lookqa-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  pictures:
+    runs-on: xcode-27
+    timeout-minutes: 170
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen
+      - run: |
+          set -a; . tools/LookQA/ci-run.txt; set +a
+          bash tools/LookQA/run-ci.sh
