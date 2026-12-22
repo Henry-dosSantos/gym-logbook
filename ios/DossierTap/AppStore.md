@@ -5,22 +5,23 @@ for the earlier typed-text app and does not describe this one. Lengths are check
 
 Decided (Henry, 2026-12-18, updated 2026-12-21): 1.0 runs on iPhone only, iPhone Duo included, with landscape only on the Duo's open screen; iPad comes in a later version (Henry, 2026-12-21), iCloud sync is off (the iCloud
 backup added 2026-12-20 only copies the log up; it never merges two phones), and the spoken rest cue
-plays only while the app is open. Name: Dossier, and heart rate is left out of 1.0 (Henry, 2026-12-20). **Not decided yet:** the price. The screenshots below have
-not been taken.
+plays only while the app is open. Heart rate is left out of 1.0 (Henry, 2026-12-20). Store name "Dossier: Gym Log", Home
+Screen name "Dossier", and 4.99 USD once with no subscription, not sold in the EU at first (Henry, 2026-12-22).
 
 ## App information
 
 | Field | Value | Limit |
 | --- | --- | --- |
-| Name | Dossier (Henry, 2026-12-20; also the Home Screen name). Check it is free when creating the record | 30 |
-| Subtitle | Gym log, nothing extra | 30 (22 used) |
+| Name | Dossier: Gym Log (Henry, 2026-12-22). The Home Screen says Dossier. Apple accepts or refuses it when the record is created | 30 (16 used) |
+| Subtitle | One tap per set, nothing extra (the name already says Gym Log) | 30 (30 used) |
 | Bundle ID | `com.henrydossantos.dossier.tap` (confirm before the first upload; it cannot change after) | |
 | SKU | dossier-tap-1 | any, private |
 | Primary category | Health & Fitness | |
 | Content rights | Contains no third-party content | |
 | Age rating | Expected 9+. "Health or Wellness Topics": Yes, because the app suggests exercises, weights and beginner tips (Apple's definition lists exercise recommendations, and puts the topic at 9+). "Medical or Treatment Information": None. Everything else: No or None | |
 | Regulated medical device | No. Required of new Health & Fitness apps in the US, UK and EU since March 2026 (General > App Compliance) | |
-| Price | TBD | |
+| Price | 4.99 USD once, no in-app purchases (Henry, 2026-12-22) | |
+| Countries | All except the 27 in the EU, where a trader's address, phone and email are shown publicly. Add them later with a P.O. box and a second phone number (Henry, 2026-12-22) | |
 
 ## URLs
 
@@ -54,8 +55,7 @@ keeps your whole log as a plain text file you own.
 
 ## Description (4000)
 
-Dossier is a gym log with nothing extra. No feed, no coaching upsell, no account. Open it, tap Start workout,
-and log.
+Dossier is a gym log with nothing extra. No feed, no coaching upsell, no account. Open it, tap Start, and log.
 
 ONE TAP PER SET
 Your next set is already filled in from what you did last time. Tap Log set, or change the weight and reps
@@ -66,8 +66,8 @@ Dossier works out today's workout from your own pattern, lines up the exercises 
 raises the weight when your reps have earned it. Plan a day ahead on the calendar if you want to.
 
 REST TIMER THAT STAYS OUT OF THE WAY
-The rest starts when you log a set. See it on the Lock Screen and in the Dynamic Island, add 30 seconds from
-there, and get a buzz when it ends.
+The rest starts when you log a set. See it count down on the Lock Screen and in the Dynamic Island, and get a
+notification when it ends. Add time or skip it in the app or on your Apple Watch.
 
 WARM-UPS AND CARDIO
 Log warm-up sets apart from working sets so they never bend your numbers. Log runs, rides and rows with time,
@@ -86,8 +86,8 @@ A calendar of every workout. Open a day to see it, fix a set, or log one you mis
 
 YOUR LOG IS A TEXT FILE
 Everything you log is one plain text file in the Files app, with dated backup copies. Export it, read it, keep
-it. Import a CSV or spreadsheet export from another gym app. Turn on iCloud and it is backed up to your iCloud
-Drive every day.
+it. Import a CSV or Excel export from another gym app. With iCloud Drive on, your log is also copied to your own
+iCloud Drive, with a copy for each of the last 60 days.
 
 WORKS WITH APPLE HEALTH
 Each workout you finish can be saved to the Health app, so it shows with the rest of your workouts. Off until
@@ -100,33 +100,35 @@ No account. No analytics. Your log stays on your iPhone and in your own iCloud.
 
 workout,lifting,strength,weightlifting,training,tracker,sets,reps,1rm,progressive,overload,rest
 
-(95 characters. "gym" and "log" are in the subtitle, which Apple indexes separately.)
+(95 characters. "gym" and "log" are in the name, which Apple indexes separately.)
 
 ## What's New
 
 First release.
 
-## Screenshots to take
+## Screenshots
 
-iPhone large display, 1320 x 2868, from the simulator with a made-up log. One set is required, up to 10.
+`tools/StoreShots/run.sh` takes them from a made-up log and `tools/StoreShots/frame.js` adds the headlines. Apple's
+page (read 2026-12-22) asks for two iPhone sizes in different places: the required list names the medium Dynamic Island
+display (1206 x 2622), while its size table asks for a large one (1320 x 2868). Upload both.
 
-1. Workout: weight and reps tiles with Log set
-2. Today: the plan for the day and Start workout
-3. Rest timer on the Lock Screen (Live Activity)
-4. Progress: one exercise's chart with a goal
-5. History: the calendar with a day open
-6. Settings: the log in Files, export and import
+1. Workout: Log a set in one tap
+2. Today: Today's workout, already planned
+3. Lock Screen: Your rest, on the Lock Screen
+4. Progress: See every lift go up
+5. Summary: Finish, and see what you beat
+6. History: Every workout, one tap away
+7. Plates: Know which plates to load
 
-Apple Watch: a set of watch screenshots is also required, because the build includes a watch app.
+Apple Watch: required because the build includes a Watch app. One size for all, 416 x 496 (Series 10 to 12).
 
-No iPad set: 1.0 is iPhone only. (Apple still lets iPad owners run an iPhone app in a phone-sized window, and may
-review it that way.) iPhone Duo uses the iPhone set; if App Store Connect offers a Duo slot, add the open (inner screen) Workout and
-History.
+No iPad set: 1.0 is iPhone only. iPhone Duo pictures (1398 x 2034 outer, 2007 x 2853 inner) are optional until April
+2027.
 
 ## Notes for the reviewer
 
 Dossier needs no account. On first launch, tap Continue through the short setup (the suggested choice is
-already picked on each page), then Start workout on Home. Pick an exercise, tap Log set, and the rest timer
+already picked on each page), then the Start button on Today. Pick an exercise, tap Log set, and the rest timer
 starts. History and Progress fill in as sets are logged.
 
 Apple Health is optional and off by default: Settings > Apple Health > Save workouts to Health writes each
@@ -142,13 +144,12 @@ chatbot; the app does not send anything to one.
 
 ## Before submitting
 
-- [ ] Paid team set, bundle id final (cannot change after the first upload), iCloud entitlement lines uncommented and
-      a restore tested. If iCloud is left out of 1.0, take the iCloud lines out of the description and `privacy.html`.
+- [ ] Paid team: `bash tools/release.sh TEAMID --upload` sets it, turns iCloud backup on, checks the build and sends it.
+      The bundle id cannot change after the first upload. Test one iCloud restore in TestFlight. If iCloud is left out of 1.0, take the iCloud lines out of the description and `privacy.html`.
 - [ ] Both URLs above open and show the current pages.
 - [ ] App Privacy: "Data Not Collected". Age rating and regulated medical device answered as in the table above.
-- [ ] Screenshots: iPhone 6.9" set; Apple Watch set if the build includes the watch app. Made-up log only.
-- [ ] Store name free in App Store Connect. If plain "Dossier" is refused, use "Dossier: Gym Log" (16 characters); the
-      Home Screen stays "Dossier".
+- [ ] Screenshots: both iPhone sizes and the Apple Watch set, as above. Made-up log only.
+- [ ] Store name "Dossier: Gym Log" accepted when the record is created; the Home Screen stays "Dossier".
 - [ ] Release build tested on a real iPhone: fresh install, Health denied, notifications denied, airplane mode, no watch.
 - [ ] Opened once on an iPad: iPhone-only apps still run there, and App Review may use one.
 - [ ] If the upload is refused for a missing `NSHealthShareUsageDescription` (ITMS-90683), add the string; the app
