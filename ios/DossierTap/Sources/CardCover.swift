@@ -239,7 +239,13 @@ struct CardStage<Card: View>: View {
             // screen until then.
             DispatchQueue.main.async {
                 guard rides, !reduceMotion else {
-                    open(reduceMotion ? .easeOut(duration: 0.15) : CardMotion.open)
+                    // What the card builds as it appears is drawn first, off screen. A whole page (the finish summary)
+                    // stopped the slide half way while it was laid out.
+                    CATransaction.flush()
+                    DispatchQueue.main.async {
+                        CATransaction.flush()
+                        open(reduceMotion ? .easeOut(duration: 0.15) : CardMotion.open)
+                    }
                     return
                 }
                 // The keypad says when it starts (below). None comes with a hardware keyboard: the card opens alone.
