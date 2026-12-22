@@ -236,3 +236,15 @@ Installed app = this build, by checksum.
    Looks wrong: scrolled, the fade at the top is a grey block, lighter than the page, and it ends in a hard upright edge
      where the strip with the clock begins (fade-hard-edge.jpg; History 04, Settings 15, also the Workout page 20, 21).
      Not compared with an older build.
+
+17. build 5465fbd, letters A to F: stopped on request (Mac hot and slow), A to E move to GitHub's Macs
+   A. PASS, compiles (app, test targets), and installs on the iPhone 17 Pro simulator.
+   B. NOT DONE, no result. In two tries straight after a simulator boot, iOS refused all 21 launch requests ("did not
+      return a process handle nor launch error"). There is no crash report from Dossier; the simulator's own services
+      (chronod, dataaccessd, tccd and others) were crashing at that time, at a load of 200 to 260. So this says nothing
+      about the app, good or bad: no launch time and no sample were taken. The launch still has to be checked.
+   C, D, E. NOT DONE. F is done with section 18.
+
+Power and load (EST)
+   01:49  80%, on the charger, not charging, 0 mA in or out (held at 80%), no heat warning from macOS, load 268 with
+          simulators just shut down. caffeinate 80836 running.
