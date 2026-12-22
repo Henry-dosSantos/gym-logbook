@@ -532,6 +532,8 @@ extension DuoQA {
             let now = state()
             print("QA fold \(i) window \(page.frame) \(now == before ? "kept" : "CHANGED") \(now)")
             shotAll("fold-\(i)")
+            let log = app.buttons["Log set"].firstMatch
+            XCTAssertTrue(log.exists && log.isHittable, "The workout page is empty after change \(i)")
         }
         guard tapWeightTile() else { return }
         keypad(); app.typeText("123"); sleep(1)
@@ -542,6 +544,32 @@ extension DuoQA {
             guard changed(i) else { return }
             print("QA fold \(i) card window \(page.frame) field \(field.exists ? "\(field.value ?? "")" : "GONE") keypad \(app.keyboards.firstMatch.exists)")
             shotAll("fold-card-\(i)")
+        }
+    }
+
+    /// Opening and closing the phone with each tab showing in turn, a workout underway: ten changes (QA_FOLDS is not
+    /// used), closed and open one after the other. Fails when a page comes back empty.
+    func testFoldTabs() {
+        continueAfterFailure = true
+        app.launch()
+        XCTAssertTrue(app.buttons["tab.today"].waitForExistence(timeout: 90))
+        sleep(2)
+        XCTAssertTrue(tapFirst(["Start ", "Continue workout", "Back to workout"]))
+        XCTAssertTrue(tapFirst(["Log set"]))
+        let marks: [(tab: String, mark: XCUIElement)] = [
+            ("today", app.buttons["Back to workout"].firstMatch), ("workout", app.buttons["Log set"].firstMatch),
+            ("history", app.buttons["Previous month"].firstMatch), ("progress", app.buttons["1RM calculator"].firstMatch),
+            ("settings", app.staticTexts["Rest between sets"].firstMatch)]
+        var i = 0
+        for (name, mark) in marks {
+            tab(name); sleep(1)
+            for _ in 0..<2 {
+                i += 1
+                guard changed(i) else { return }
+                print("QA fold \(i) \(name) window \(page.frame) \(mark.exists && mark.isHittable ? "there" : "EMPTY")")
+                XCTAssertTrue(mark.exists && mark.isHittable, "\(name) is empty after change \(i)")
+                shotAll("fold-\(name)-\(i)")
+            }
         }
     }
 

@@ -34,8 +34,9 @@ Build with Xcode 27.1 or later (the Duo simulator and the hinge API need the iOS
 
 ### Where it lives (`ios/DossierTap/Sources`)
 
-- `Layout.swift`: `ScreenSize.pairs(in:)` says when a page is two halves. `PairedPanes` lays them out with the system's
-  `ArrangementView`, which moves the split onto the fold. `softEdges` dissolves a list at an edge it runs past.
+- `Layout.swift`: `ScreenSize.pairs(in:)` says when a page is two halves. `PairedPanes` lays them out, with
+  the split on the crease when half folded (the system's `ArrangementView` left the workout page empty after closing and
+  opening the phone). `softEdges` dissolves a list at an edge it runs past.
 - `Fold.swift`: the hinge (`Fold.of(geo)`, active only when half folded). `Landscape.swift`: which screens may turn.
 - `DossierApp.swift`: `PhoneTabs.updateTabTraits()` reads as compact width so UIKit chooses the phone's tab bar, and
   gives each page its real width class back. `PageController.holdSides()` keeps a page's side margins steady while it slides.

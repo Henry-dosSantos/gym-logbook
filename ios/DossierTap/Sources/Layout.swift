@@ -180,28 +180,31 @@ struct SharedRow: Layout {
 }
 
 /// Two related parts of a page. Keep navigation outside so it can adapt independently.
-/// The system uses the usable areas on either side of an active fold. In a flat window
-/// the preferred ratio leaves enough width for the secondary controls.
+/// Half open, each part has the usable area on its side of the crease: side by side as a book, one over the other
+/// stood on a table. In a flat window `share` leaves enough width for the secondary controls.
+/// The app's own layout, where the system's `ArrangementView` was used first: made while the phone was being opened
+/// (a workout started closed, or closed and opened again), that one stayed empty until the app was restarted.
 struct PairedPanes<Primary: View, Secondary: View>: View {
     var share: CGFloat = 0.5
     @ViewBuilder let primary: () -> Primary
     @ViewBuilder let secondary: () -> Secondary
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        if #available(iOS 27.1, *) {
-            ArrangementView {
-                primary().splitArrangementLayoutRatio(share)
-            } secondary: {
+        GeometryReader { geo in
+            let fold = Fold.of(geo)
+            // One layout that turns, so a pane keeps its scroll position and what is typed in it.
+            let layout = fold.above == nil ? AnyLayout(HStackLayout(spacing: fold.crease?.width ?? 0))
+                : AnyLayout(VStackLayout(spacing: fold.gap))
+            layout {
+                primary()
+                    .frame(width: fold.above == nil ? max(0, fold.crease?.minX ?? geo.size.width * share) : nil,
+                           height: fold.above.map { max(0, $0) })
                 secondary()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .arrangementViewStyle(.split)
-        } else {
-            GeometryReader { geo in
-                HStack(spacing: 0) {
-                    primary().frame(width: geo.size.width * share)
-                    secondary().frame(maxWidth: .infinity)
-                }
-            }
+            .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
+            .animation(reduceMotion ? nil : Theme.snappy, value: fold)
         }
     }
 }
