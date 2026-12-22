@@ -143,6 +143,18 @@ enum Device {
     @MainActor static var name: String { UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone" }
 }
 
+/// The close, minimize and resize buttons iPadOS draws over the top left corner of an iPhone app's window. The app
+/// has no navigation bars there for iPadOS to move aside, so every page starts lower on an iPad instead.
+enum WindowControls {
+    @MainActor static func clear() {
+        // An iPhone app's idiom is always .phone; the model still says iPad.
+        guard UIDevice.current.model.hasPrefix("iPad") else { return }
+        for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+            for window in scene.windows { window.rootViewController?.additionalSafeAreaInsets.top = 28 }
+        }
+    }
+}
+
 /// A row of buttons that fill the width. They are equal widths when every label fits that way. When one doesn't,
 /// the stretching ones share the width in proportion to what each needs, so their labels shrink by about the same
 /// amount instead of one staying full size beside a smaller one. Items that don't stretch (a round icon button)
