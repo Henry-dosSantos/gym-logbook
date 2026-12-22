@@ -331,3 +331,19 @@ Power and load (EST)
 20. build bde51ad (claude/project-thread-iaxfd2, everyone's work; 21be54b was built but not checked by itself)
    Compiles: PASS (42 s, nice 10, 3 jobs, incremental, simulator off).
    Power 02:25:  80%; AC attached; not charging present: true, load { 6.94 18.52 54.65 }, no heat warning
+
+   Number 1 (codex8-closed/n1-*, codex8-open/n1-progress.jpg). Seam PASS, fade above Save PASS with one spot, THREE FAULTS in the two editors.
+     Progress open flat, both halves scrolled, Dark and Light: no seam. Across x 350 to 363 pt it is even at six heights
+       (Dark 0, Light 254 to 255). Rows fade cleanly; what passes under Back to top cannot be read.
+     Plan editor and Edit workout, closed and open flat, Dark: Save is never dimmed, rows dissolve above it over 26 pt.
+       Closed, at the end: the last row is clear in both. Open, at the end: Edit workout clear.
+     FAULT 1, both editors, closed and open, once scrolled: a hard level line across the whole card under the grabber, where the
+       top fade starts at once instead of from nothing. Closed at 56 pt from the top: brightness 0, next step 20 to 26.
+       Open flat at 38 pt: 0, next step 13.
+     FAULT 2, plan editor open flat, scrolled: a second hard level line at 119 pt, cutting through a set row
+       (28 to 11 beside the row, 41 to 13 inside it).
+     FAULT 3, plan editor open flat, at the very end: the bottom 13 pt of the last card (Tricep Pushdowns) are still in the fade
+       (29 down to 14). There are 10 pt between the card and Save plan, the fade is 26 pt high.
+     Not in Light for the editors. Faults 1 and 2 were not compared with an older build, so they may not be new.
+     Tool note: my evenly fast swipes (500 units in 0.25 s) did not scroll the editors; a flick shaped like a thumb's did.
+   Power 02:35:  80%; AC attached; not charging present: true, load { 9.60 69.34 74.41 }, no heat warning
