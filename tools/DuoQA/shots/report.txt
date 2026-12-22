@@ -176,3 +176,29 @@ Clean-up: both simulators shut down. The caffeinate (PID 30897) is the earlier s
      00:09:08.844 keyboard UIKeyboardWillHideNotification end (0.0, 466.0, 678.0, 0.0) local Optional(true) responder none
      00:09:09.141 keyboard UIKeyboardWillShowNotification end (0.0, 678.0, 466.0, 0.0) local Optional(true) responder none
      00:09:09.202 state typing true hidden true transition false settling false barChanging false slide false coordinator false width 1 override false view (466.0, 644.0) bar (397.0, 0.0, 69.0, 644.0) alpha 0.0 barHidden true barWindow true mode 0 presented false
+
+NEW BUILD from here on: 00cc0b0, unmodified (only the DuoQA test target added, in a copy of the spec). Build: PASS.
+Installed app = this build, by checksum.
+
+15. tabs and typing (build 00cc0b0, by hand, iPhone Duo, Dark, pictures codex5-tabs15). PASS: the tabs never went missing.
+   "Tap" = another tab tapped and its page came. "Swipe" = page swipe on the closed phone. Pictures read left to right.
+   a. Folding
+     D1  Workout, 1 set logged   closed (tap), open flat, upright (tap), closed (swipe, tap): five tabs every time.
+         In the old build this last closing lost them. No tab tap was made open flat in this run; it was in D3a and D3b.
+     D2  Workout, 1 set logged   closed, straight to upright (tap), closed (swipe, tap): five tabs every time
+     D3a Today, none running     closed (tap), open flat (tap), upright (tap), closed (swipe, tap), upright, landscape (tap):
+         four tabs every time, as meant: the Workout tab is only there while a workout runs
+     D3b Today, 1 set logged     closed, open flat (tap), upright (tap), closed (swipe, tap), upright, landscape (tap):
+         five tabs every time
+     D3a was not a fresh start: it began as a workout with no set, left by a swipe to Today, which ended the workout.
+   b. Typing, on-screen keyboard: Progress and Settings search, open flat and closed. Tabs step aside, and come back when
+     the search key closes the keyboard. Page swipe after it, closed, from Progress: works. From Settings not tried.
+     Keys were tapped open flat; closed, the keyboard was opened and closed over the text already there.
+     Hardware keyboard, closed, Progress: the tabs stay while typing and after Return; a page swipe works. Not tried open.
+   c. Folding with the keyboard up, Progress search
+     Closed to open flat: the keyboard goes away by itself, the text stays, tabs there. Turning upright to landscape: same.
+       Not an error in the tabs, but typing is interrupted. Likely because the page changes between one and two columns
+       (not looked up in the code). Not compared with the older build.
+     So the later poses of that run had no keyboard, and one more was made: upright, keyboard up, closed. The keyboard
+       stays up, tabs aside; closing it brings the tabs back, and a page swipe works.
+   Only settled pictures were looked at; the movements were not recorded.
