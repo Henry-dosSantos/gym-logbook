@@ -643,16 +643,37 @@ final class LaunchTour: XCTestCase {
             dump("hold to delete")
             return
         }
-        name.press(forDuration: 0.8)
-        pause(0.6)
-        shot("trash after hold")
-        guard trash.waitForExistence(timeout: 2) else {
-            XCTFail("HOLD: no trash after holding the exercise name")
+        // The trash leaves by itself after 5 s untouched, and a crawling CI Mac can take longer than that to answer, so
+        // its place is read in one go and touched at once. If it left all the same, the name is held again.
+        var asked: XCUIElement?
+        for attempt in 1...3 where asked == nil {
+            name.press(forDuration: 0.8)
+            guard trash.waitForExistence(timeout: 2) else {
+                XCTFail("HOLD: no trash after holding the exercise name")
+                dump("hold to delete")
+                return
+            }
+            guard let place = (try? trash.snapshot())?.frame else {
+                log("the trash left before the tap (hold \(attempt))")
+                continue
+            }
+            mark("delete exercise card")
+            point(place.midX, place.midY).tap()
+            opened += 1
+            pause(settle)
+            alive("open delete exercise card")
+            asked = find(["Yes, delete"], wait: 2)
+            if asked == nil {
+                log("no delete question (hold \(attempt))")
+                closeCard("delete exercise card")
+                workoutTop()
+            }
+        }
+        guard let yes = asked else {
+            XCTFail("HOLD: the trash never asked before deleting")
             dump("hold to delete")
             return
         }
-        tapMarked("delete exercise card", trash)
-        guard let yes = find(["Yes, delete"], wait: 2) else { closeCard("delete exercise card"); return }
         yes.tap()
         pause(1)
         shot("deleted with undo")
@@ -684,6 +705,8 @@ final class LaunchTour: XCTestCase {
         }
         alive("workout")
         shot("workout")
+        // Finding Add exercise left the page scrolled to its end on a day with many planned exercises.
+        workoutTop()
         // By the tile, not the word: on a day that starts with Weighted Chin Ups, "Weight" opened the exercise list.
         for tile in ["Weight", "Reps"] {
             guard let e = numberTile(tile) else { XCTFail("MISSING: the \(tile) number"); dump("\(tile) number"); continue }
