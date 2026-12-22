@@ -23,17 +23,18 @@ struct SnapshotProvider: TimelineProvider {
     }
 
     func getSnapshot(in context: Context, completion: @escaping (SnapshotEntry) -> Void) {
-        completion(SnapshotEntry(date: .now, snapshot: WidgetSnapshot.load() ?? (context.isPreview ? .preview : nil)))
+        completion(SnapshotEntry(date: .now, snapshot: WidgetSnapshot.load()?.shown(at: .now) ?? (context.isPreview ? .preview : nil)))
     }
 
-    /// Now, then again just after midnight so the week strip and "today" move on. The app reloads the timelines
-    /// whenever the snapshot changes, so nothing else needs scheduling.
+    /// Now, then again just after midnight so the week strip and "today" move on, and when a finished workout stops
+    /// being today's. The app reloads the timelines whenever the snapshot changes, so nothing else needs scheduling.
     func getTimeline(in context: Context, completion: @escaping (Timeline<SnapshotEntry>) -> Void) {
         let snapshot = WidgetSnapshot.load()
         let calendar = Calendar.current
         let midnight = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: .now)) ?? .now
-        let entries = [SnapshotEntry(date: .now, snapshot: snapshot),
-                       SnapshotEntry(date: midnight.addingTimeInterval(60), snapshot: snapshot)]
+        var dates = [Date.now, midnight.addingTimeInterval(60)]
+        if let until = snapshot?.until, until > .now { dates.append(until.addingTimeInterval(60)) }
+        let entries = dates.sorted().map { SnapshotEntry(date: $0, snapshot: snapshot?.shown(at: $0)) }
         completion(Timeline(entries: entries, policy: .atEnd))
     }
 }
@@ -97,7 +98,7 @@ private struct NextWorkoutView: View {
             Text(inlineText(s))
         case .accessoryRectangular:
             VStack(alignment: .leading, spacing: 1) {
-                Text(headline(s)).font(.headline).widgetAccentable()
+                Text(headline(s)).font(.headline).lineLimit(1).minimumScaleFactor(0.7).widgetAccentable()
                 if let first = s.items.first {
                     Text(first.detail.map { "\(first.name) \u{00B7} \($0)" } ?? first.name)
                         .lineLimit(1)
@@ -194,8 +195,9 @@ private struct Header: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
             } else if s.phase == .next {
-                Text(s.items.count == 1 ? "1 exercise" : "\(s.items.count) exercises")
-                    .font(.system(.subheadline, design: .rounded, weight: .semibold))
+                // A class, or an empty log, has no exercises to count.
+                if !s.items.isEmpty { Text(s.items.count == 1 ? "1 exercise" : "\(s.items.count) exercises")
+                    .font(.system(.subheadline, design: .rounded, weight: .semibold)) }
             } else {
                 Text(s.phase == .inWorkout ? "In progress" : "Completed")
                     .font(.system(.subheadline, design: .rounded, weight: .semibold))

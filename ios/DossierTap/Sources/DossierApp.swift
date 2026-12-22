@@ -47,7 +47,10 @@ struct DossierApp: App {
                 model.saveNow()
                 WidgetPublisher.shared.publish(model)
             }
-            if phase == .active { model.wake() }
+            if phase == .active {
+                model.wake()
+                RestNotifications.appOpened(model)
+            }
         }
     }
 }

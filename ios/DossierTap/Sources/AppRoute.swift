@@ -65,12 +65,18 @@ enum AppTab: String, Hashable {
     /// Today, in the workout: back into it when one is going, otherwise start the day Home suggests. After Finish
     /// it only shows Today (Home has Keep going).
     func startWorkout() {
-        tab = .today
         let model = AppModel.shared
-        guard model.prefs.setupDone else { return }
-        if model.today.started {
-            if !model.workoutFinished { withAnimation(Theme.spring) { model.atHome = false } }
-        } else if let day = model.selectedChoice {
+        // The app may still hold yesterday: a widget's link can arrive before the app has picked up the new day.
+        model.wakeIfDayChanged()
+        // A workout is going: straight to it. Passing through Today counted as leaving it, which ended a workout
+        // with nothing logged yet.
+        if model.prefs.setupDone, model.sessionActive {
+            withAnimation(Theme.spring) { model.atHome = false }
+            return
+        }
+        tab = .today
+        guard model.prefs.setupDone, model.logProblem == nil else { return }
+        if !model.today.started, let day = model.selectedChoice {
             withAnimation(Theme.spring) { model.begin(day.name) }
         }
     }
