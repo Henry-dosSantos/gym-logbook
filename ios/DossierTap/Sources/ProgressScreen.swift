@@ -1550,8 +1550,8 @@ struct ExerciseDetail: View {
                         ScrollView {
                             VStack(alignment: .leading, spacing: Theme.group) {
                                 if model.prefs.oneRMOn { oneRMSummary }
-                                goalSection(fill: false)
-                                recentTile
+                                goalSection
+                                recentTile(columns: 1)
                                 if showsCombine { combineButton }
                             }
                             .padding(.top, 4)
@@ -1664,7 +1664,9 @@ struct ExerciseDetail: View {
     }
 
     private func sections(available: CGFloat, width: CGFloat = 0) -> some View {
-                VStack(alignment: .leading, spacing: screen.wide && available < 610 ? 16 : Theme.section) {
+                // Two sessions side by side where both fit (the open Duo upright).
+                let columns = width >= 620 && !typeSize.isAccessibilitySize ? 2 : 1
+                return VStack(alignment: .leading, spacing: screen.wide && available < 610 ? 16 : Theme.section) {
                     topRow
                     if !points.isEmpty {
                         TrendExplorer(name: name, units: units, series: displayedSeries, goal: displayedGoal,
@@ -1672,18 +1674,11 @@ struct ExerciseDetail: View {
                                       height: chartHeight(available), period: $period, focus: $focus,
                                       open: revealWorkout, order: orderText)
                         if model.prefs.oneRMOn { oneRMSummary }
-                        if width >= 620 && !typeSize.isAccessibilitySize {
-                            HStack(alignment: .top, spacing: Theme.section) {
-                                goalSection(fill: true)
-                                recentTile
-                            }
-                        } else {
-                            goalSection(fill: false)
-                            recentTile
-                        }
+                        goalSection
+                        recentTile(columns: columns)
                     } else {
                         if !reps.isEmpty { repsChart }
-                        recentTile
+                        recentTile(columns: columns)
                     }
                     // At the bottom: most people never need it.
                     if showsCombine { combineButton }
@@ -1764,9 +1759,9 @@ struct ExerciseDetail: View {
     // MARK: Goal
 
     @ViewBuilder
-    private func goalSection(fill: Bool) -> some View {
+    private var goalSection: some View {
         if let goal {
-            Button { showGoal = true } label: { goalCard(goal, fill: fill) }
+            Button { showGoal = true } label: { goalCard(goal) }
                 .buttonStyle(.fluid)
                 .accessibilityHint("Edit the goal")
         } else {
@@ -1775,7 +1770,7 @@ struct ExerciseDetail: View {
         }
     }
 
-    private func goalCard(_ goal: Goal, fill: Bool) -> some View {
+    private func goalCard(_ goal: Goal) -> some View {
         let status = goalStatus(goal, series, now)
         let latest = series.last.map(setLoad) ?? 0
         let since = Calendar.current.date(byAdding: .month, value: -3, to: now) ?? now
@@ -1820,7 +1815,7 @@ struct ExerciseDetail: View {
                 .font(.headline)
         }
         .padding(20)
-        .frame(maxWidth: .infinity, maxHeight: fill ? .infinity : nil, alignment: .topLeading)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
         .background(Theme.tile, in: Theme.squircle)
         .contentShape(Theme.squircle)
         // One element: "Goal: 315 lb for 3 reps by Dec 31, on the bar. Reached."
@@ -1895,48 +1890,56 @@ struct ExerciseDetail: View {
     // MARK: Recent
 
     @ViewBuilder
-    private var recentTile: some View {
+    private func recentTile(columns: Int) -> some View {
         // Worked out once, not once per card.
         let focused = focusedEntry
         let sessions = shownRecent
-        LazyVStack(alignment: .leading, spacing: Theme.group) {
-            if sessions.isEmpty, !recent.isEmpty {
-                Text("No workouts in this period")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Theme.mid)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 4)
+        if sessions.isEmpty, !recent.isEmpty {
+            Text("No workouts in this period")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Theme.mid)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 4)
+        } else if columns > 1 {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Theme.group, alignment: .top), count: columns),
+                      alignment: .leading, spacing: Theme.group) {
+                sessionCards(sessions, focused: focused)
             }
-            ForEach(sessions, id: \.entryIndex) { session in
-                // A tap slides to History on that session's day with the whole workout showing.
-                Button { openWorkout(entry: session.entryIndex) } label: {
-                    VStack(alignment: .leading, spacing: 8) {
-                        if session.sets.isEmpty { Text(session.dayLabel).font(.headline) }
-                        WarmupLines(name: key, sets: session.warmups, progress: true)
-                        if !session.sets.isEmpty {
-                            SetTable(title: session.dayLabel,
-                                     detail: SetTable.detail(day: session.day, tags: session.tags),
-                                     sets: session.sets.map(model.progressScale(for: key).set), units: units,
-                                     rpes: model.prefs.rpeOn ? model.rpes(entry: session.entryIndex, key) : [],
-                                     showsOneRM: model.prefs.oneRMOn)
-                        }
+        } else {
+            LazyVStack(alignment: .leading, spacing: Theme.group) { sessionCards(sessions, focused: focused) }
+        }
+    }
+
+    private func sessionCards(_ sessions: [RecentSession], focused: Int?) -> some View {
+        ForEach(sessions, id: \.entryIndex) { session in
+            // A tap slides to History on that session's day with the whole workout showing.
+            Button { openWorkout(entry: session.entryIndex) } label: {
+                VStack(alignment: .leading, spacing: 8) {
+                    if session.sets.isEmpty { Text(session.dayLabel).font(.headline) }
+                    WarmupLines(name: key, sets: session.warmups, progress: true)
+                    if !session.sets.isEmpty {
+                        SetTable(title: session.dayLabel,
+                                 detail: SetTable.detail(day: session.day, tags: session.tags),
+                                 sets: session.sets.map(model.progressScale(for: key).set), units: units,
+                                 rpes: model.prefs.rpeOn ? model.rpes(entry: session.entryIndex, key) : [],
+                                 showsOneRM: model.prefs.oneRMOn)
                     }
-                    .padding(20)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Theme.tile, in: Theme.squircle)
-                    // The session the chart is stopped on: outlined where it is, nothing moves.
-                    .overlay {
-                        Theme.squircle.strokeBorder(Theme.accent, lineWidth: 2.5)
-                            .opacity(focused == session.entryIndex ? 1 : 0)
-                    }
-                    .animation(reduceMotion ? nil : Theme.snappy, value: focused == session.entryIndex)
-                    .contentShape(Theme.squircle)
                 }
-                .buttonStyle(.fluid)
-                .accessibilityHint("Opens this workout in History")
-                .accessibilityIdentifier("progress.session")
-                .id(session.entryIndex)
+                .padding(20)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Theme.tile, in: Theme.squircle)
+                // The session the chart is stopped on: outlined where it is, nothing moves.
+                .overlay {
+                    Theme.squircle.strokeBorder(Theme.accent, lineWidth: 2.5)
+                        .opacity(focused == session.entryIndex ? 1 : 0)
+                }
+                .animation(reduceMotion ? nil : Theme.snappy, value: focused == session.entryIndex)
+                .contentShape(Theme.squircle)
             }
+            .buttonStyle(.fluid)
+            .accessibilityHint("Opens this workout in History")
+            .accessibilityIdentifier("progress.session")
+            .id(session.entryIndex)
         }
     }
 

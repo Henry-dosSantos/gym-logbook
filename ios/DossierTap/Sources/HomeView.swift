@@ -92,6 +92,7 @@ struct HomeView: View {
             } else {
                 Group {
                     if pad { preparationPad(stacked: stacked) }
+                    else if regular && !typeSize.isAccessibilitySize { preparationUpright }
                     else if screen.columns && !regular { preparationColumns }
                     else { preparation(tight: tight) }
                 }
@@ -312,6 +313,40 @@ struct HomeView: View {
             remembered.date = model.todayDate
         }
         return (resting, choice, plan, week)
+    }
+
+    /// The open Duo stood upright: the phone's order, with room to keep the name, the week and every button still.
+    /// Only the plan between them scrolls. Scrolled as one page, the round buttons beside the name went under the
+    /// clock and Edit plan started out hidden behind Start.
+    private var preparationUpright: some View {
+        let (resting, choice, plan, week) = preparationState()
+        return VStack(spacing: 14) {
+            VStack(alignment: .leading, spacing: 0) {
+                header(resting ? nil : choice, tight: false, resting: resting)
+                trainingNote
+            }
+            .padding(.top, 8)
+            // The name's list drops over the plan.
+            .zIndex(1)
+            GeometryReader { room in
+                ScrollView {
+                    planCard(plan, upcoming: resting, tight: false, big: true)
+                        .fixedSize(horizontal: false, vertical: true)
+                        // A short plan stands in the middle of its room.
+                        .frame(minHeight: room.size.height)
+                }
+                .softEdges()
+                .scrollBounceBehavior(.basedOnSize)
+                .returnToTop(on: .today)
+                .onScrollPhaseChange { _, phase in if phase.isScrolling { closeControls() } }
+            }
+            weekStrip(week, tight: false, today: resting ? restDayName : choice?.name, big: true)
+            preparationActions(plan, resting: resting, choice: choice)
+        }
+        .padding(.bottom, 10)
+        .frame(maxWidth: 640)
+        .padding(.horizontal, screen.margin)
+        .frame(maxWidth: .infinity)
     }
 
     private func preparation(tight: Bool) -> some View {

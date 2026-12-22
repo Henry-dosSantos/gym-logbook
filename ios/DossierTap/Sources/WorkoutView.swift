@@ -2099,6 +2099,7 @@ struct SetEditSheet: View {
     var onSwitch: (() -> Void)? = nil
     /// The fixed set, or nil to delete it.
     let onSave: (SetInput?) -> Void
+    @Environment(\.horizontalSizeClass) private var hSize
     @EnvironmentObject private var model: AppModel
     @CloseCard private var dismiss
     @Environment(\.cardShort) private var short
@@ -2135,7 +2136,9 @@ struct SetEditSheet: View {
             // pills under it have to stay above the keypad.
             if showsPlates, !original.pair, !(short && onRPE != nil) {
                 BarLoader(weight: NumberField.typedWeight(weight).flatMap { $0?.value } ?? original.weight?.value,
-                          weightUnit: displayUnit ?? model.prefs.units, fit: short ? .row : .full)
+                          weightUnit: displayUnit ?? model.prefs.units,
+                          // With the RPE row too, the open Duo's keypad leaves room for shorter plates.
+                          fit: short ? .row : hSize == .regular && onRPE != nil ? .short : .full)
             }
             if onRPE != nil {
                 RPEStrip(selection: $rpeValue)
