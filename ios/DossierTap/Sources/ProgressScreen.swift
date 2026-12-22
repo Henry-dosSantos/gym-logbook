@@ -160,6 +160,7 @@ struct ProgressScreen: View {
     /// The exercise whose chart shows beside the list until one is picked (the list marks it).
     @State private var firstKey: String?
     private var splits: Bool { screen.wide && !screen.short && roomForSidebar && !model.progressExercises.isEmpty }
+    private var listMargin: CGFloat { splits ? 20 : screen.margin }
 
     /// The pushed chart and the selected row represent the same navigation state.
     private var chartPath: Binding<[String]> {
@@ -348,7 +349,7 @@ struct ProgressScreen: View {
             .scrollIndicators(.hidden)
             .softBottom(splits, ended: listEnds)
             .overlay(alignment: .top) { dropBox }
-            .pageBar { compact in
+            .pageBar(margin: listMargin) { compact in
                 PageBar(title: "Progress", compact: compact,
                         openSearch: all.isEmpty ? nil : Optional(openSearch),
                         searching: !query.trimmingCharacters(in: .whitespaces).isEmpty || hasFilters) {
@@ -375,7 +376,7 @@ struct ProgressScreen: View {
         }
         .coordinateSpace(name: "progress")
         .overlay(alignment: .topLeading) { dragChip }
-        .padding(.horizontal, splits ? 20 : screen.margin)
+        .padding(.horizontal, listMargin)
         .padding(.top, 10)
         .background(Theme.background)
         .animation(motion, value: filters)
@@ -1717,7 +1718,8 @@ struct ExerciseDetail: View {
                     if showsCombine { combineButton }
                 }
                 .padding(.horizontal, width < 560 ? Theme.margin : screen.margin)
-                .padding(.bottom, screen.margin)
+                // Room for the Back to top button, which covered the end of Combine.
+                .padding(.bottom, scrolls ? 76 : screen.margin)
     }
 
     /// At the bottom: most people never need it. Filled and outlined so it reads as a button.

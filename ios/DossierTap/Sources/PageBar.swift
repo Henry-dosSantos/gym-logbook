@@ -98,6 +98,8 @@ private let pageBarThreshold: CGFloat = 12
 /// Floats `bar` over the top of a ScrollView: the content starts under it and scrolls beneath it, blurred in a
 /// gradient by `TopGlass` (no system scroll-edge fade). `bar` is told whether the page is scrolled down.
 private struct PageBarScroll<Bar: View>: ViewModifier {
+    /// How far the page's edges are from the list's, where the list itself is narrower than the page.
+    let margin: CGFloat
     let bar: (Bool) -> Bar
     @State private var compact = false
     @State private var scrolled: CGFloat = 0
@@ -124,7 +126,9 @@ private struct PageBarScroll<Bar: View>: ViewModifier {
             .overlay(alignment: .top) {
                 // Under the bar: fades in over the first stretch of scrolling, as content reaches the status bar.
                 // Covers the row of buttons (the title is gone by then); the search left in the layout is not covered.
+                // Out to the page's edges: as wide as a narrower list only, it stood there as a block.
                 TopGlass(amount: Double(min(1, scrolled / 24)), cover: 44)
+                    .padding(.horizontal, -margin)
             }
             .overlay(alignment: .top) {
                 bar(compact)
@@ -145,8 +149,9 @@ extension EnvironmentValues {
 
 extension View {
     /// On a tab page's ScrollView: floats the page's `PageBar` over the content (see `PageBar`).
-    func pageBar<Bar: View>(@ViewBuilder _ bar: @escaping (_ compact: Bool) -> Bar) -> some View {
-        modifier(PageBarScroll(bar: bar))
+    /// `margin`: the padding around the ScrollView, if it has any.
+    func pageBar<Bar: View>(margin: CGFloat = 0, @ViewBuilder _ bar: @escaping (_ compact: Bool) -> Bar) -> some View {
+        modifier(PageBarScroll(margin: margin, bar: bar))
     }
 
     /// A pushed page or sheet: the title in a glass border of its own, and no dark fade behind the top bar. What
