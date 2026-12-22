@@ -2267,8 +2267,9 @@ struct SetEditSheet: View {
                     pills(deleteWord: true)
                     pills(deleteWord: false)
                 }
-                // One row above the keypad: larger, Failure and Warm-up ended in dots on a small iPhone.
-                .dynamicTypeSize(...DynamicTypeSize.xLarge)
+                // One row above the keypad: larger, Failure and Warm-up ended in dots on a small iPhone, or came out
+                // smaller than Max beside them.
+                .dynamicTypeSize(...DynamicTypeSize.large)
             }
         }
         .cardCover(isPresented: $confirmingDelete) {
