@@ -500,7 +500,7 @@ struct HomeView: View {
             VStack(alignment: .leading, spacing: 0) {
                 if let merging {
                     HStack {
-                        Text("Merge \(merging.name) into\u{2026}").font(.subheadline.weight(.semibold)).lineLimit(2)
+                        Text("Merge \(merging.name) into\u{2026}").font(.subheadline.weight(.semibold)).lineLimit(2).minimumScaleFactor(0.6)
                         Spacer(minLength: 8)
                         Button("Cancel") { withAnimation(Theme.snappy) { self.merging = nil } }
                             .font(.subheadline.weight(.semibold))
@@ -711,7 +711,7 @@ struct HomeView: View {
             action()
         } label: {
             HStack(spacing: 12) {
-                Text(title).font(.body.weight(.semibold)).lineLimit(2)
+                Text(title).font(.body.weight(.semibold)).lineLimit(2).minimumScaleFactor(0.6)
                 Spacer(minLength: 8)
                 if let symbol { Image(systemName: symbol).font(.body.weight(.semibold)) }
             }
@@ -785,14 +785,14 @@ struct HomeView: View {
                     layout {
                         VStack(alignment: .leading, spacing: 3) {
                             Text(properName(exercise.name)).font(big ? .title3.weight(.semibold) : .body.weight(.medium))
-                                .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+                                .lineLimit(typeSize.isAccessibilitySize ? nil : 4).minimumScaleFactor(0.8)
                                 .multilineTextAlignment(.leading)
                             if let last = latest[model.key(exercise.name)] {
                                 // Wraps beside wide targets in a narrow column; never cut with "…".
                                 Text("Last best \(last)")
                                     .font((narrow ? Font.footnote : Font.callout).weight(.medium).monospacedDigit())
                                     .foregroundStyle(Theme.mid)
-                                    .lineLimit(3)
+                                    .lineLimit(3).minimumScaleFactor(0.8)
                                     .multilineTextAlignment(.leading)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
@@ -1230,7 +1230,7 @@ struct HomeView: View {
                     HStack(spacing: 12) {
                         VStack(alignment: .leading, spacing: 3) {
                             Text(item.name).font(.title3.weight(.semibold))
-                                .lineLimit(2).multilineTextAlignment(.leading)
+                                .lineLimit(4).minimumScaleFactor(0.8).multilineTextAlignment(.leading)
                             if let text = latestText(item) {
                                 Text(text).font(.callout.weight(.medium).monospacedDigit()).foregroundStyle(Theme.mid)
                                     .multilineTextAlignment(.leading)
@@ -1412,7 +1412,7 @@ struct HomeView: View {
                                 .accessibilityLabel("Now")
                         }
                         Text(properName(step.name)).font(.body.weight(.medium))
-                            .lineLimit(2)
+                            .lineLimit(4).minimumScaleFactor(0.8)
                             .multilineTextAlignment(.leading)
                         Spacer(minLength: 8)
                         if step.logged > 0 {

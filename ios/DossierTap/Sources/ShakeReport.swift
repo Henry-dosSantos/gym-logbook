@@ -431,7 +431,7 @@ struct FeedbackList: View {
                                     Text(report.note.isEmpty ? "No note" : report.note)
                                         .font(.subheadline)
                                         .foregroundStyle(Theme.mid)
-                                        .lineLimit(2)
+                                        .fixedSize(horizontal: false, vertical: true)
                                 }
                                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                                 .padding(16)

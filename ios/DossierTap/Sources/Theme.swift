@@ -82,6 +82,50 @@ enum Theme {
     static let tap: CGFloat = 44
 }
 
+// MARK: - Turning pages
+
+/// Which way a calendar's page last turned, and how far a page travels. A class: a page on its way out reads the
+/// direction as it leaves. Held as a value it would keep the one it came in with, and leave by the wrong side after a
+/// change of direction.
+@MainActor final class PageWay {
+    var forward = true
+    var width: CGFloat = 400
+    private var last: Int?
+
+    /// The page numbered by its place (a month's index): the direction follows from where the last one was, however
+    /// the change came about.
+    func turned(to place: Int) -> Int {
+        if let last, last != place { forward = place > last }
+        last = place
+        return place
+    }
+}
+
+/// A month in a calendar, turned like a page: the new one comes in from the side it lies on as the old one leaves by
+/// the other. Faded in place, two months' numbers were drawn over each other.
+private struct PageTurn: Transition {
+    let way: PageWay
+
+    func body(content: Content, phase: TransitionPhase) -> some View {
+        content.offset(x: phase.value * (way.forward ? -1 : 1) * way.width)
+    }
+}
+
+extension View {
+    /// This view is page number `page`: a new number, set with an animation, turns to it.
+    func turnsPage(_ page: Int, _ way: PageWay) -> some View {
+        id(page).transition(Theme.transition(AnyTransition(PageTurn(way: way))))
+    }
+
+    /// Around the pages: cuts them off at its own edges, `margin` further out at the sides.
+    func holdsPages(_ way: PageWay, margin: CGFloat = 0) -> some View {
+        padding(.horizontal, margin)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { way.width = $0 }
+            .clipped()
+            .padding(.horizontal, -margin)
+    }
+}
+
 // MARK: - Glass
 
 extension Glass {

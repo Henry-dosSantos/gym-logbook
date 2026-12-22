@@ -354,7 +354,8 @@ struct WorkoutView: View {
                     HStack(alignment: .firstTextBaseline, spacing: Theme.group) {
                         Text(item.name)
                             .font(.body.weight(.semibold))
-                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                            .lineLimit(4).minimumScaleFactor(0.8)
                         Spacer(minLength: 8)
                         if let set = item.set, let weight = Format.weight(model.scale(for: item.name).set(set), units: model.unit(item.name)) {
                             Text(weight)
@@ -853,7 +854,7 @@ struct WorkoutView: View {
                         .font(.largeTitle.bold())
                         .fontDesign(.rounded)
                         .multilineTextAlignment(.leading)
-                        .lineLimit(3)
+                        .lineLimit(3).minimumScaleFactor(0.6)
                         .fixedSize(horizontal: false, vertical: true)
                         // The name owns touches (at least 44 pt tall and 88 pt wide) plus a band just past its
                         // last letter, so a swipe that starts a little right of the name still changes exercise.
@@ -1018,7 +1019,7 @@ struct WorkoutView: View {
             HStack(spacing: 12) {
                 Label {
                     Text("\(deleted.name) deleted")
-                        .lineLimit(2)
+                        .lineLimit(4).minimumScaleFactor(0.8)
                         .fixedSize(horizontal: false, vertical: true)
                         // Another one deleted before this is gone: its name fades in.
                         .contentTransition(.opacity)
@@ -1297,7 +1298,7 @@ struct WorkoutView: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
                     // Beside the logging side it needs to say whose sets these are.
-                    if columns { Text(name).font(.headline).lineLimit(2).padding(.leading, 6) }
+                    if columns { Text(name).font(.headline).lineLimit(4).minimumScaleFactor(0.8).padding(.leading, 6) }
                     Spacer(minLength: 0)
                     if !sets.isEmpty || backUndo {
                         // A note on the exercise itself (sets get theirs from tapping the set).
@@ -2552,7 +2553,7 @@ struct WorkoutProgressCard: View {
                 Text(name)
                     .font(.title2.bold())
                     .fontDesign(.rounded)
-                    .lineLimit(2)
+                    .lineLimit(4).minimumScaleFactor(0.8)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityAddTraits(.isHeader)
                 Button { dismiss() } label: { Image(systemName: "xmark") }

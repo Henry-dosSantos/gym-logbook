@@ -11,8 +11,10 @@ struct HistoryScreen: View {
     @State private var month = 0
     @State private var selected: DayDate?
     @State private var weekOnly = false
-    /// How far new days slide in from the side as the month changes: right for a later one, left for an earlier one.
-    @State private var slide: CGFloat = 0
+    /// The month (or week) on screen as a page of the calendar: a later one comes in from the right, an earlier one
+    /// from the left.
+    @State private var page = 0
+    @State private var way = PageWay()
     /// The month title was tapped: years and months show in place of the days, to jump far back fast.
     @State private var jumping = false
     @State private var jumpYear = 0
@@ -254,8 +256,11 @@ struct HistoryScreen: View {
 
     private func goToday() {
         let today = model.todayDate
-        slideToward(today.year * 12 + today.month - 1)
+        let shown = selected ?? DayDate(year: year, month: month, day: 1)
+        let turns = weekOnly ? weekStart(shown) != weekStart(today) : today.year != year || today.month != month
+        way.forward = today > shown
         withAnimation(Theme.snappy) {
+            if turns { page += 1 }
             year = today.year
             month = today.month
             selected = today
@@ -272,8 +277,8 @@ struct HistoryScreen: View {
 
     private var monthIndex: Int { year * 12 + (month - 1) }
 
-    private func slideToward(_ index: Int) {
-        slide = index == monthIndex ? 0 : index > monthIndex ? 22 : -22
+    private func weekStart(_ day: DayDate) -> DayDate {
+        day.adding(days: -((day.weekday(calendar) - calendar.firstWeekday + 7) % 7), calendar)
     }
 
     /// From the first logged month (or this one) to two years from now.
@@ -343,8 +348,9 @@ struct HistoryScreen: View {
         }
         if weekOnly, let next = selected?.adding(days: by * 7) {
             guard canMove(by, range) else { return }
-            slide = by > 0 ? 22 : -22
+            way.forward = by > 0
             withAnimation(Theme.snappy) {
+                page += 1
                 year = next.year
                 month = next.month
                 selected = next
@@ -353,8 +359,9 @@ struct HistoryScreen: View {
         }
         let index = monthIndex + by
         guard range.contains(index) else { return }
-        slideToward(index)
+        way.forward = by > 0
         withAnimation(Theme.snappy) {
+            page += 1
             year = index / 12
             month = index % 12 + 1
             let today = model.todayDate
@@ -366,7 +373,6 @@ struct HistoryScreen: View {
     /// Swipe up on the days: just the selected week. Swipe down: the whole month.
     private func setWeek(_ week: Bool) {
         guard week != weekOnly else { return }
-        slide = 0
         withAnimation(reduceMotion ? nil : Theme.snappy) { weekOnly = week }
     }
 
@@ -514,67 +520,65 @@ struct HistoryScreen: View {
             .accessibilityHidden(true)
             GeometryReader { proxy in
                 let stride = (proxy.size.width + 4) / 7
-                let rowHeight = proxy.size.height / CGFloat((cells.count + 6) / 7)
-                LazyVGrid(columns: columns, spacing: 0) {
-                    // By day, not by place: going to one week, its days move up as the others fade, and a new month
-                    // fades in over the old one. By place, every number changed where it stood in one frame.
-                    ForEach(cells.indices.map { GridDay(index: $0, day: cells[$0]) }) { cell in
-                        Group {
-                            if let d = cell.day {
-                                cellView(d, mark: mark(d, byDate, today: today), isToday: d == today,
-                                         isSelected: d == selected, workouts: byDate[d] ?? [], dayHeight: dayHeight)
-                            } else {
-                                Color.clear.frame(height: dayHeight)
+                // The height itself is still on its way when a month has more or fewer weeks than the last.
+                let rowHeight = dayHeight
+                // The ring goes with its month. It glides only from day to day within one.
+                ZStack(alignment: .topLeading) {
+                    LazyVGrid(columns: columns, spacing: 0) {
+                        // By day, not by place: going to one week, its days move up as the others fade. By place, every
+                        // number changed where it stood in one frame.
+                        ForEach(cells.indices.map { GridDay(index: $0, day: cells[$0]) }) { cell in
+                            Group {
+                                if let d = cell.day {
+                                    cellView(d, mark: mark(d, byDate, today: today), isToday: d == today,
+                                             isSelected: d == selected, workouts: byDate[d] ?? [], dayHeight: dayHeight)
+                                } else {
+                                    Color.clear.frame(height: dayHeight)
+                                }
                             }
+                            .transition(.opacity)
                         }
-                        .transition(reduceMotion ? .opacity : .asymmetric(
-                            insertion: .opacity.combined(with: .offset(x: slide)),
-                            removal: .opacity))
+                    }
+                    .contentShape(Rectangle())
+                    .highPriorityGesture(DragGesture(minimumDistance: 7).onChanged { value in
+                        guard stride > 0, rowHeight > 0 else { return }
+                        if scrubOrigin?.start != value.startLocation { scrubOrigin = (value.startLocation, selected) }
+                        // A quick flick up or down is a swipe (week or month), not a scrub across the days.
+                        if isSwipe(value.translation, value.velocity) { return }
+                        let x = min(6, max(0, Int((value.location.x + 2) / stride)))
+                        let y = max(0, Int(value.location.y / rowHeight))
+                        let i = 7 * y + x
+                        guard cells.indices.contains(i), let date = cells[i], selected != date else { return }
+                        // The details crossfade while the ring glides, instead of snapping on every day crossed.
+                        withAnimation(reduceMotion ? nil : Self.scrub) { selected = date }
+                    }.onEnded { value in
+                        let origin = scrubOrigin?.start == value.startLocation ? scrubOrigin?.day : nil
+                        scrubOrigin = nil
+                        guard isSwipe(value.predictedEndTranslation, value.velocity) else { return }
+                        // The days the finger crossed on the way do not count.
+                        if let origin, selected != origin {
+                            withAnimation(reduceMotion ? nil : Self.scrub) { selected = origin }
+                        }
+                        setWeek(value.predictedEndTranslation.height < 0)
+                    })
+                    if let selected, let i = cells.firstIndex(of: selected) {
+                        Circle().strokeBorder(Theme.text, lineWidth: 2.5)
+                            .frame(width: min(stride - 1, min(cellSize, 36) + 7),
+                                   height: min(rowHeight, min(cellSize, 36) + 7))
+                            .position(x: (CGFloat(i % 7) + 0.5) * stride - 2,
+                                      y: (CGFloat(i / 7) + 0.5) * rowHeight)
+                            .animation(reduceMotion ? nil : Self.ring, value: i)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
                     }
                 }
-                .contentShape(Rectangle())
-                .highPriorityGesture(DragGesture(minimumDistance: 7).onChanged { value in
-                    guard stride > 0, rowHeight > 0 else { return }
-                    if scrubOrigin?.start != value.startLocation { scrubOrigin = (value.startLocation, selected) }
-                    // A quick flick up or down is a swipe (week or month), not a scrub across the days.
-                    if isSwipe(value.translation, value.velocity) { return }
-                    let x = min(6, max(0, Int((value.location.x + 2) / stride)))
-                    let y = max(0, Int(value.location.y / rowHeight))
-                    let i = 7 * y + x
-                    guard cells.indices.contains(i), let date = cells[i], selected != date else { return }
-                    // The details crossfade while the ring glides, instead of snapping on every day crossed.
-                    withAnimation(reduceMotion ? nil : Self.scrub) { selected = date }
-                }.onEnded { value in
-                    let origin = scrubOrigin?.start == value.startLocation ? scrubOrigin?.day : nil
-                    scrubOrigin = nil
-                    guard isSwipe(value.predictedEndTranslation, value.velocity) else { return }
-                    // The days the finger crossed on the way do not count.
-                    if let origin, selected != origin {
-                        withAnimation(reduceMotion ? nil : Self.scrub) { selected = origin }
-                    }
-                    setWeek(value.predictedEndTranslation.height < 0)
-                })
-                .sensoryFeedback(.selection, trigger: selected)
-                if let selected, let i = cells.firstIndex(of: selected) {
-                    Circle().strokeBorder(Theme.text, lineWidth: 2.5)
-                        .frame(width: min(stride - 1, min(cellSize, 36) + 7),
-                               height: min(rowHeight, min(cellSize, 36) + 7))
-                        .position(x: (CGFloat(i % 7) + 0.5) * stride - 2,
-                                  y: (CGFloat(i / 7) + 0.5) * rowHeight)
-                        .animation(reduceMotion ? nil : Self.ring, value: i)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                }
+                .turnsPage(page, way)
             }
             .frame(height: CGFloat(rows) * dayHeight)
-            .overlay(alignment: spot ?? .bottomTrailing) {
-                if away, spot != nil {
-                    todayButton
-                        .frame(height: dayHeight)
-                        .padding(.horizontal, 2)
-                        .transition(Theme.transition(.opacity.combined(with: .scale(scale: 0.8))))
-                }
-            }
+            .holdsPages(way, margin: 10)
+            .sensoryFeedback(.selection, trigger: selected)
+            .overlay(alignment: .bottomTrailing) { todayInGrid(away && spot == .bottomTrailing, dayHeight) }
+            .overlay(alignment: .topLeading) { todayInGrid(away && spot == .topLeading, dayHeight) }
             .reservesHorizontalDrag()
             if away, spot == nil {
                 HStack {
@@ -591,6 +595,16 @@ struct HistoryScreen: View {
     private func isSwipe(_ translation: CGSize, _ velocity: CGSize) -> Bool {
         abs(velocity.height) > 450 && abs(translation.height) > abs(translation.width) * 1.6
             && abs(velocity.height) > abs(velocity.width) * 1.6
+    }
+
+    /// Each corner has its own: moved from one to the other, it flew across the days.
+    @ViewBuilder private func todayInGrid(_ shows: Bool, _ dayHeight: CGFloat) -> some View {
+        if shows {
+            todayButton
+                .frame(height: dayHeight)
+                .padding(.horizontal, 2)
+                .transition(Theme.transition(.opacity.combined(with: .scale(scale: 0.8))))
+        }
     }
 
     private var todayButton: some View {
@@ -773,7 +787,7 @@ struct HistoryScreen: View {
                 let on = normalizeDay(name).key == normalizeDay(current).key
                 Button { switchPlan(day, to: name, from: current) } label: {
                     HStack(spacing: 8) {
-                        Text(isRestDay(name) ? "Rest" : name).font(.body.weight(.semibold)).lineLimit(2)
+                        Text(isRestDay(name) ? "Rest" : name).font(.body.weight(.semibold)).lineLimit(2).minimumScaleFactor(0.6)
                         Spacer(minLength: 8)
                         if on { Image(systemName: "checkmark").font(.subheadline.weight(.semibold)) }
                         else if isRestDay(name) { Image(systemName: "bed.double").font(.subheadline.weight(.semibold)) }

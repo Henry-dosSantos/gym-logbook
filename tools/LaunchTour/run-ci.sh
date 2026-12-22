@@ -93,6 +93,9 @@ tour() {
   # stuck in). The simulator's apps are ordinary Mac processes, so `sample` can read them.
   ( for s in 30 50 70 90 120 150 180 210 240 270 300 330; do
       sleep $(( s - ${last:-0} )); last=$s
+      # Up and running: reading its stack stops the app each time, and once left it stopped, so that the tour's next
+      # step waited five minutes for an answer.
+      [ "$(ls "$qa/shots" | grep -vc '^00-launch-')" -gt 1 ] && break
       xcrun simctl io "$udid" screenshot "$qa/shots/00-launch-${s}s.png" > /dev/null 2>&1
       pid=$(pgrep -f "Dossier.app/Dossier" | head -1)
       echo "QA at ${s}s app pid: ${pid:-none}" >> "$qa/samples/pids.txt"

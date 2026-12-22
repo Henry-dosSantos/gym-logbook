@@ -426,7 +426,7 @@ struct ProgressScreen: View {
             HStack {
                 Text(filterSummary)
                     .font(.subheadline.weight(.semibold))
-                    .lineLimit(2)
+                    .lineLimit(4).minimumScaleFactor(0.8)
                 Spacer()
                 Button("Clear filters") { withAnimation(motion) { filters = [] } }
                     .font(.subheadline.bold()).frame(minHeight: Theme.tap)
@@ -928,7 +928,7 @@ private struct ProgressOrganizer: View {
             Text(title)
                 .font(.headline)
                 .fontDesign(.rounded)
-                .lineLimit(2)
+                .lineLimit(2).minimumScaleFactor(0.7)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 88)
                 .accessibilityAddTraits(.isHeader)
@@ -1018,7 +1018,7 @@ private struct ProgressOrganizer: View {
 
     private func rowLabel(_ text: String, symbol: String?) -> some View {
         HStack(spacing: 12) {
-            Text(text).font(.body.weight(.semibold)).lineLimit(2)
+            Text(text).font(.body.weight(.semibold)).multilineTextAlignment(.leading).lineLimit(4).minimumScaleFactor(0.8)
             Spacer(minLength: 8)
             if let symbol {
                 Image(systemName: symbol)

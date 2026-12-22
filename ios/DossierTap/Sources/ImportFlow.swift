@@ -193,7 +193,7 @@ struct ImportFlow: View {
                     if !s.top.isEmpty {
                         Text("Most logged: " + s.top.joined(separator: ", "))
                             .font(.subheadline.weight(.semibold))
-                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 .padding(20)

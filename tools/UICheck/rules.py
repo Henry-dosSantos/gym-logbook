@@ -36,6 +36,11 @@ for path in sorted(root.rglob("*.swift")):
     if path.name == "FinishedLayoutPreview.swift":
         continue
     for i, l in enumerate(lines, 1):
+        # A long exercise name fills two or three lines too ("Seated Dumbbell Overhead Shoulder Pre...").
+        if re.search(r"\.lineLimit\([2-9]\)|\.lineLimit\([^)]*: [2-9]\)", l) and not re.search(
+                r"minimumScaleFactor", "\n".join(lines[max(0, i - 4):i + 4])):
+            found.append(f"{path.name}:{i}: a limit of a few lines with no way to shrink cuts a long name off with "
+                         "\"...\": add minimumScaleFactor")
         if ".lineLimit(1)" in l:
             near = "\n".join(lines[max(0, i - 6):i + 5])
             if not re.search(r"minimumScaleFactor|fixedSize|ViewThatFits", near):

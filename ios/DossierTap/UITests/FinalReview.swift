@@ -294,19 +294,35 @@ extension LaunchTour {
             step("morph month picked", ["Mar", "March"])
             shot("month picked")
         }
-        step("morph back to today", ["Today"])
+        backToToday()
         // Month to week and back, by a drag on the days.
         let logged = app.buttons.matching(NSPredicate(format: "(label CONTAINS ', Push' OR label CONTAINS ', Pull' OR label CONTAINS ', Legs') AND NOT (label CONTAINS 'Planned') AND NOT (label CONTAINS 'Suggested')"))
         if logged.count > 0 {
             let day = logged.element(boundBy: logged.count - 1)
             if day.isHittable { tapMarked("morph day picked", day) }
             let f = day.frame
-            drag("drag month to week", from: point(f.midX, f.midY), to: point(f.midX, f.midY - 150), velocity: 500)
-            shot("week")
-            step("morph next week", ["Next week"])
-            step("morph previous week", ["Previous week"])
-            drag("drag week to month", from: point(app.frame.midX, 210), to: point(app.frame.midX, 400), velocity: 500)
-            shot("month again")
+            // Slowly: the ring follows the finger from day to day.
+            drag("drag across the days", from: point(f.midX, f.midY), to: point(f.midX, f.midY - 150), velocity: 300)
+            // A flick: the month folds into the week, and out again.
+            func flick(_ name: String, up: Bool) {
+                let from = point(app.frame.midX, up ? 330 : 190), to = point(app.frame.midX, up ? 190 : 330)
+                mark("drag \(name)")
+                from.press(forDuration: 0.01, thenDragTo: to, withVelocity: XCUIGestureVelocity(rawValue: 1800), thenHoldForDuration: 0)
+                pause(settle)
+                alive(name)
+                shot(name)
+            }
+            flick("month to week", up: true)
+            if exact("Next week") != nil {
+                step("morph next week", ["Next week"])
+                step("morph previous week", ["Previous week"])
+                shot("previous week")
+            } else { log("NOT FOUND the week after a flick up") }
+            flick("week to month", up: false)
+            backToToday()
+            // A day with a workout, so there is one to edit.
+            let past = logged.firstMatch
+            if past.exists, past.isHittable { tapMarked("morph logged day", past) }
         }
         // The logged workout, edited: a set typed, one added, one exercise removed, then thrown away.
         if step("edit workout opens", ["Edit workout"], scroll: true) {
@@ -333,10 +349,17 @@ extension LaunchTour {
         recover("edit workout")
     }
 
+    /// The calendar's own Today button (the tab has the same name).
+    func backToToday() {
+        let b = app.buttons.matching(NSPredicate(format: "label == 'Today' AND NOT (identifier BEGINSWITH 'tab.')")).firstMatch
+        if b.exists, b.isHittable { tapMarked("morph back to today", b); shot("back to today") } else { log("NOT FOUND the calendar's Today") }
+    }
+
     func finalPlan() {
         tab("history")
         top()
-        let upcoming = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Suggested' OR label CONTAINS 'Planned'"))
+        backToToday()
+        let upcoming = app.buttons.matching(NSPredicate(format: "(label CONTAINS[c] 'suggested' OR label CONTAINS[c] 'planned') AND NOT (label CONTAINS ', Today')"))
         guard upcoming.count > 0, upcoming.element(boundBy: 0).isHittable else { log("NOT FOUND an upcoming day"); return }
         tapMarked("morph upcoming day", upcoming.element(boundBy: 0))
         shot("upcoming day")
@@ -392,9 +415,10 @@ extension LaunchTour {
             app.swipeDown(velocity: .fast); pause(1)
         }
         if step("morph filters open", ["Filters"]) {
-            step("morph filter on", ["Legs"])
+            step("morph filter on", ["Upper"])
             shot("filtered")
-            step("morph filter cleared", ["Clear"])
+            step("morph filter cleared", ["Clear filters", "Upper"])
+            top(1)
             step("morph filters closed", ["Done"])
         }
         if step("pins card", ["Pin exercises"]) { step("morph pinned", ["Pin "]); closeCard("pins card") }

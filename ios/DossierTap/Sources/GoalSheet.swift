@@ -319,6 +319,8 @@ struct MonthGrid: View {
     let earliest: Date
     let onPick: (Date) -> Void
 
+    @State private var way = PageWay()
+
     private var calendar: Calendar { .current }
 
     private var monthStart: Date {
@@ -358,17 +360,28 @@ struct MonthGrid: View {
                     .accessibilityLabel("Next month")
             }
             let symbols = weekdaySymbols
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 7), spacing: 6) {
-                ForEach(Array(symbols.enumerated()), id: \.offset) { _, s in
-                    Text(s).font(.caption.weight(.bold))
-                }
-                ForEach(Array(cells.enumerated()), id: \.offset) { _, day in
-                    if let day {
-                        dayCell(day)
-                    } else {
-                        Color.clear.frame(height: Theme.tap)
+            let columns = Array(repeating: GridItem(.flexible(), spacing: 4), count: 7)
+            VStack(spacing: 6) {
+                LazyVGrid(columns: columns) {
+                    ForEach(Array(symbols.enumerated()), id: \.offset) { _, s in
+                        Text(s).font(.caption.weight(.bold))
                     }
                 }
+                let rows = CGFloat((cells.count + 6) / 7)
+                ZStack(alignment: .top) {
+                    LazyVGrid(columns: columns, spacing: 6) {
+                        ForEach(Array(cells.enumerated()), id: \.offset) { _, day in
+                            if let day {
+                                dayCell(day)
+                            } else {
+                                Color.clear.frame(height: Theme.tap)
+                            }
+                        }
+                    }
+                    .turnsPage(way.turned(to: calendar.dateComponents([.month], from: .distantPast, to: monthStart).month ?? 0), way)
+                }
+                .frame(height: rows * Theme.tap + (rows - 1) * 6, alignment: .top)
+                .holdsPages(way, margin: 16)
             }
         }
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
