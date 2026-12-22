@@ -647,6 +647,9 @@ struct DayEditor: View {
         }
         .padding(.horizontal, Theme.margin)
         .background(Theme.background)
+        // On a wide screen the plan's list has soft edges of its own. With nothing pinned there is nothing to end at.
+        .fadesListAbove(!(planning && hSize == .regular)
+                        && (canSave || saveFailed || (planning && focused != nil) || (removed != nil && !resting)))
         .animation(reduceMotion ? nil : Theme.quick, value: focused == nil)
     }
 
