@@ -503,6 +503,7 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
     private weak var tapPage: UIView?
     /// Glides the pages the rest of the way after a slide was landed early (see `carry`).
     private var catchUp: UIViewPropertyAnimator?
+    private let swipeBack = SwipeBack()
     /// The window's own width class, last seen (see `updateTabTraits`).
     private var windowWidth: UIUserInterfaceSizeClass = .unspecified
 
@@ -994,6 +995,7 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
             #if DEBUG
             SwipeProbe.shared.watch(menu)
             #endif
+            swipeBack.follow(menu)
             if contentPop?.isEnabled != true {
                 DispatchQueue.main.async { menu.popViewController(animated: true) }
             }
@@ -1121,6 +1123,43 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         guard let transition, let slide = animationController as? Slide else { return nil }
         transition.slide = slide
         return transition
+    }
+}
+
+/// Closes a pushed page that was swiped most of the way. iOS goes by how the finger slows down before it lifts: let go
+/// three quarters across but slowing, the page slid back open.
+private final class SwipeBack: NSObject {
+    private weak var menu: UINavigationController?
+
+    func follow(_ menu: UINavigationController) {
+        self.menu = menu
+        for swipe in [menu.interactiveContentPopGestureRecognizer, menu.interactivePopGestureRecognizer] {
+            swipe?.addTarget(self, action: #selector(moved(_:)))
+        }
+    }
+
+    @objc private func moved(_ swipe: UIGestureRecognizer) {
+        guard swipe.state == .ended, let pan = swipe as? UIPanGestureRecognizer, let menu,
+              let sliding = menu.transitionCoordinator else { return }
+        let width = menu.view.bounds.width
+        guard pan.translation(in: nil).x + pan.velocity(in: nil).x * 0.16 > width * 0.5 else { return }
+        // Once iOS has decided.
+        DispatchQueue.main.async { [weak self] in
+            guard sliding.isCancelled else { return }
+            if self?.close() == true { return }
+            sliding.animate(alongsideTransition: nil) { _ in
+                DispatchQueue.main.async { _ = self?.close() }
+            }
+        }
+    }
+
+    /// False while the page is not back in the stack yet.
+    private func close() -> Bool {
+        guard let menu, menu.viewControllers.count > 1 else { return false }
+        #if DEBUG
+        SwipeProbe.shared.note("closing it anyway")
+        #endif
+        return menu.popViewController(animated: true) != nil
     }
 }
 
