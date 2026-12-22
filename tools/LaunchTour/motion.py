@@ -523,6 +523,9 @@ for name, start, end, mark, frames, _ in windows:
     line = f"{name}: {desc}"
     if name.startswith("morph"):
         line += f", {len(opening)} frames"
+        for st in steps:
+            if st[1]:
+                print(f"QA TRACE {name} {int((st[0] - mark) * 1000):+6d} ms  change {st[3]:5.1f}  slide {st[2]}")
     if report_hitch:
         line += f"; paused and went {report_hitch} pt further (dropped frames)"
     if other:

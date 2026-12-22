@@ -125,15 +125,7 @@ struct SettingsScreen: View {
                                             scrollBar: Bool = false,
                                             @ViewBuilder details: @escaping () -> Details) -> some View {
         NavigationLink {
-            ScrollView {
-                VStack(alignment: .leading, spacing: Theme.section) { AnyView(details()) }
-                    .frame(maxWidth: columnWidth)
-                    .padding(.horizontal, margin)
-                    .padding(.vertical, Theme.group)
-            }
-            .scrollIndicators(scrollBar ? .visible : .hidden, axes: .vertical)
-            .returnToTop(on: .settings)
-            .pageTitle(name)
+            SettingsPage(name: name, scrollBar: scrollBar, columnWidth: columnWidth, margin: margin) { AnyView(details()) }
         } label: {
             SettingsListRow(title: name, systemImage: icon, value: value)
         }
@@ -263,6 +255,32 @@ struct SettingsScreen: View {
             }
         }
         .presentationSizing(.form)
+    }
+}
+
+/// One subject's page. It watches the model itself: a pushed page redrawn only by the Settings home under it gets the
+/// new values without the tap's animation, so cards that come and go were cut in and out.
+private struct SettingsPage: View {
+    let name: String
+    let scrollBar: Bool
+    let columnWidth: CGFloat
+    let margin: CGFloat
+    let details: () -> AnyView
+    @EnvironmentObject private var model: AppModel
+    /// Kept outside the model (see `speakWhenRestEnds`): its phrase field comes and goes with it.
+    @AppStorage(RestSpeech.enabledKey) private var speaks = true
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Theme.section) { details() }
+                .animation(Theme.spring, value: speaks)
+                .frame(maxWidth: columnWidth)
+                .padding(.horizontal, margin)
+                .padding(.vertical, Theme.group)
+        }
+        .scrollIndicators(scrollBar ? .visible : .hidden, axes: .vertical)
+        .returnToTop(on: .settings)
+        .pageTitle(name)
     }
 }
 
