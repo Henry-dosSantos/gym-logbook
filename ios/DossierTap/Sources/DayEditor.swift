@@ -417,7 +417,6 @@ struct DayEditor: View {
     }
 
     @Environment(\.dynamicTypeSize) private var typeSize
-    @Environment(\.horizontalSizeClass) private var hSize
 
     private var planList: some View {
         ScrollViewReader { proxy in
@@ -462,7 +461,6 @@ struct DayEditor: View {
                 // A tap anywhere else puts a held row's trash away.
                 .simultaneousGesture(TapGesture().onEnded { hideTrash() }, isEnabled: trashShown != nil)
             }
-            .softEdges(hSize == .regular)
             .onScrollPhaseChange { _, phase in if phase != .idle { hideTrash() } }
             .onChange(of: lifted) { _, now in if now != nil { hideTrash() } }
             .cardCover(item: $trashAsk) { row in
@@ -647,9 +645,8 @@ struct DayEditor: View {
         }
         .padding(.horizontal, Theme.margin)
         .background(Theme.background)
-        // On a wide screen the plan's list has soft edges of its own. With nothing pinned there is nothing to end at.
-        .fadesListAbove(!(planning && hSize == .regular)
-                        && (canSave || saveFailed || (planning && focused != nil) || (removed != nil && !resting)))
+        // With nothing pinned there is nothing to end at.
+        .fadesListAbove(canSave || saveFailed || (planning && focused != nil) || (removed != nil && !resting))
         .animation(reduceMotion ? nil : Theme.quick, value: focused == nil)
     }
 

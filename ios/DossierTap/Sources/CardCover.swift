@@ -129,6 +129,7 @@ struct CardStage<Card: View>: View {
                         // Close and Done buttons inside the card slide it away too (see `CloseCard`).
                         .environment(\.cardClose, CardCloseAction(run: onDismiss))
                         .environment(\.cardCloseGuard, closeGuard)
+                        .environment(\.cardTall, tall)
                         // On a table only the half above the crease is the card's, and the keypad is under it.
                         .environment(\.cardShort,
                                      geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom < 720
@@ -314,6 +315,8 @@ extension EnvironmentValues {
     /// on once the keypad is up): a card that stands on the keypad takes its smaller form. The whole screen's
     /// height, so it doesn't change as the keypad comes and goes.
     @Entry var cardShort = false
+    /// Inside a tall card: a page there begins under the card's grabber, not at the top of the screen.
+    @Entry var cardTall = false
 }
 
 /// Closes the card a view sits in by sliding it away, the same as the grabber does.

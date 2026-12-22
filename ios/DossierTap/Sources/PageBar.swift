@@ -171,6 +171,7 @@ private struct PageTitle: ViewModifier {
     let half: Bool
     /// How much of the blur shows, in steps, so a scroll redraws it a few times and no more.
     @State private var amount = 0.0
+    @Environment(\.cardTall) private var cardTall
 
     func body(content: Content) -> some View {
         content
@@ -180,7 +181,7 @@ private struct PageTitle: ViewModifier {
                 amount = now
             }
             .overlay(alignment: .top) {
-                TopGlass(amount: blurs ? amount : 0, cover: 0, buttonsAbove: 54, blurs: !half)
+                TopGlass(amount: blurs ? amount : 0, cover: 0, buttonsAbove: 54, blurs: !half, inCard: cardTall)
             }
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)

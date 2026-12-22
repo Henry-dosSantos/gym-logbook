@@ -27,6 +27,9 @@ struct TopGlass: View {
     /// False on one half of an open iPhone Duo's page: the page color alone, a little denser. Two blurs side by side
     /// showed an upright seam where the halves meet; the page color runs into itself.
     var blurs = true
+    /// On a page in a tall card, which is cut where the card's grabber ends: the blur starts there, under solid page
+    /// color. Measured from the top of the screen it began half way through, as a line across the rows.
+    var inCard = false
 
     /// Where each blur layer ends, as a share of the whole height. The first reaches the bottom; together they make
     /// the blur strongest under the status bar and lightest just under the buttons.
@@ -37,15 +40,17 @@ struct TopGlass: View {
         // at the screen's top edge, under the status bar. (`ignoresSafeArea` does nothing inside a scroll view's
         // overlay on a hosted tab page.)
         GeometryReader { proxy in
-            let above = max(0, proxy.frame(in: .global).minY)
-            let height = above + cover + fade
+            let above = inCard ? proxy.safeAreaInsets.top : max(0, proxy.frame(in: .global).minY)
+            // A card on a closed iPhone Duo gives its title's row to the list once that scrolls: nothing above then.
+            let buttons = max(above + cover, inCard ? fade : 0)
+            let height = buttons + fade
             // A closed iPhone Duo has its clock at the side and nothing above the buttons: the page color then holds
             // most of the way down them, or the blur shows as a gray block at the edge of the screen.
             let status = above - buttonsAbove
-            let bar = status > 15 ? status : (above + cover) * 0.6
+            let bar = status > 15 ? status : buttons * 0.6
             // Under the clock at the side as well: ending where the page does, it drew an upright line there.
             let sides = proxy.safeAreaInsets
-            glass(bar: bar / height, buttons: (above + cover) / height)
+            glass(bar: bar / height, buttons: buttons / height)
                 .frame(width: proxy.size.width + sides.leading + sides.trailing, height: height)
                 .offset(x: -sides.leading, y: -above)
         }
@@ -66,7 +71,7 @@ struct TopGlass: View {
             // The page color over the blur, so the status bar stays readable: content under the clock is mostly
             // faded out, under the buttons about half, and it is back to full strength just below them.
             LinearGradient(
-                stops: [.init(color: Theme.background.opacity(blurs ? 0.82 : 1), location: 0),
+                stops: [.init(color: Theme.background.opacity(blurs && !inCard ? 0.82 : 1), location: 0),
                         .init(color: Theme.background.opacity(blurs ? 0.62 : 0.9), location: bar),
                         .init(color: Theme.background.opacity(blurs ? 0.35 : 0.65), location: (bar + buttons) / 2),
                         .init(color: Theme.background.opacity(blurs ? 0.12 : 0.3), location: buttons),
