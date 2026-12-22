@@ -19,6 +19,7 @@ a slide of that many points. The open has landed at its first stillness of 120 m
   frames inside 100 ms, so the card or page disappeared or jumped instead of sliding.
 - FAIL "cut" (names starting `morph`: something appears, goes or moves in place): the whole change took one or two
   frames inside 100 ms.
+- FAIL "cut ... brightness": the page went dark (behind a card) or light in a single frame instead of fading.
 - Steps named `drag...` follow a finger that may go both ways, so the backward rule is skipped for them.
 
 Changes that are not slides (a number rolling, a fade, a cursor) are listed but never fail.
@@ -242,6 +243,18 @@ def slide(a, b, hint=(0, 0)):
         if found and found[0] != 0 and found[1] < 0.5 * found[2] and found[2] - found[1] > 0.8:
             out[axis] = found[0]
     return tuple(out) if out != [0, 0] else None
+
+
+def dimmed_at_once(frames, start):
+    """A page going dark (or light) in a single frame: the average brightness drops or rises by a
+    third or more between two frames and is then steady in a frame recorded right after (within 50 ms), so the
+    recorder was running and no fade was under way. Returns the time, or None. Every dimming should fade."""
+    level = [(t, float(img[::4, ::4].mean())) for t, img in frames]
+    for (t0, a), (t1, b), (t2, c) in zip(level, level[1:], level[2:]):
+        jump = abs(b - a)
+        if t1 >= start and jump > 4 and jump > 0.33 * max(a, b) and t2 - t1 < 0.05 and abs(c - b) < 0.12 * jump:
+            return t1
+    return None
 
 
 def carried_on(before, still, after):
@@ -580,6 +593,9 @@ for name, start, end, mark, frames, _ in windows:
             else:
                 inconclusive.append(f"{name}: changed in {len(big)} frame(s) but the recorder had dropped frames "
                                     f"({int((big[0][0] - (before[-1] if before else start)) * 1000)} ms gap)")
+    dark = None if name.startswith(("tab", "swipe_tab", "drag", "drop")) else dimmed_at_once(frames, start)
+    if dark is not None:
+        bad.append(f"cut: the page changed brightness in one frame at {int((dark - mark) * 1000):+d} ms")
     # In place, a change has no travel of its own: a row gone in one frame reads as a one-frame slide of the rows
     # under it. So only the number of frames counts.
     if name.startswith("morph") and big and len(opening) <= 2 and opening[-1][0] - opening[0][0] + 1 / 60 < 0.1:

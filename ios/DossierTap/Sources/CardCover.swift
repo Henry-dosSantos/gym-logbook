@@ -85,6 +85,9 @@ struct CardStage<Card: View>: View {
             let short = height < 700
             ZStack(alignment: floats ? .center : .bottom) {
                 Color.black.opacity(shown ? backdropOpacity * (1 - min(0.7, pull / max(geo.size.height, 1))) : 0)
+                    // With the card on a keypad, not with `visible`, which is set at once there: the page behind went
+                    // dark in one frame.
+                    .opacity(rides && !fadedIn ? 0 : 1)
                     .ignoresSafeArea()
                     .onTapGesture { if dragToClose, closeGuard.allows() { onDismiss() } }
                     .accessibilityLabel("Close")
