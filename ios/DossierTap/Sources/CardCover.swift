@@ -95,11 +95,13 @@ struct CardStage<Card: View>: View {
             let height = geo.size.height - insets.top - insets.bottom
             let width = geo.size.width - insets.leading - insets.trailing
             let short = height < 700
+            let screen = geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom
             ZStack(alignment: floats ? .center : .bottom) {
                 // Lightens with the card, by the same distance as the card's offset below: read from `pull` alone, the page
-                // dimmed again for a moment as the finger lifted.
+                // dimmed again for a moment as the finger lifted. By the whole screen's height: the room above a number
+                // pad alone grows as the pad leaves, and the page dimmed again with it.
                 Color.black.opacity(shown ? (backdropOpacity ?? (scheme == .dark ? 0.72 : 0.4))
-                                        * (1 - min(0.7, max(pull, released) / max(geo.size.height, 1))) : 0)
+                                        * (1 - min(0.7, max(pull, released) / max(screen, 1))) : 0)
                     .ignoresSafeArea()
                     .onTapGesture { if dragToClose, closeGuard.allows() { onDismiss() } }
                     .accessibilityLabel("Close")
@@ -132,8 +134,7 @@ struct CardStage<Card: View>: View {
                         .environment(\.cardTall, tall)
                         // On a table only the half above the crease is the card's, and the keypad is under it.
                         .environment(\.cardShort,
-                                     geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom < 720
-                                         || (!spans && Fold.of(geo).above != nil))
+                                     screen < 720 || (!spans && Fold.of(geo).above != nil))
                 }
                 // Floating on an iPad, the card needs the hairline the short cards have and a shadow, or its edge is
                 // lost against the page behind.
@@ -166,6 +167,9 @@ struct CardStage<Card: View>: View {
                 .simultaneousGesture(dismissDrag, isEnabled: !tall && swipeAnywhere && dragToClose)
                 .opacity(shown || !reduceMotion ? 1 : 0)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { cardHeight = $0 }
+                // The card moves as one piece: a text in it with an animation of its own (the bar loader's sum) took
+                // its place on the page by that one, ahead of the card.
+                .geometryGroup()
                 // Never the two added up: for a moment after the finger lifts both hold the full pull, and the card
                 // jumped twice as far down, then came back up on its way out.
                 .offset(y: shown ? max(pull, released) : (reduceMotion ? 0 : hiddenOffset(geo, insets)))

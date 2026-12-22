@@ -89,10 +89,12 @@ struct RootView: View {
                     // beside the camera when the window has vertical controls and inset the pages itself.
                     // With no tab bar under them, the pages run to the bottom of the screen too: cut at the home
                     // indicator's strip, a list ended in a line through a row above an empty black band.
-                    .ignoresSafeArea(.container, edges: tabsBeside ? .all : [.top, .horizontal])
+                    .ignoresSafeArea(.container, edges: [.top, .horizontal])
                     // The pages make their own room for the keypad. Making it here too shortened the whole tab
                     // controller in one frame: the tab bar jumped to mid-screen behind every card with a number pad.
-                    .ignoresSafeArea(.keyboard)
+                    // Both together at the bottom: taken one by one, a keypad put the home indicator's strip back
+                    // and the tabs beside the page rose with it.
+                    .ignoresSafeArea(tabsBeside ? .all : .keyboard, edges: .bottom)
             }
 
             // Finish switches tabs at once: the workout stays in view until the summary has slid over it.
