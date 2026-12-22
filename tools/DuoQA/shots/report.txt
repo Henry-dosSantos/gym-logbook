@@ -327,3 +327,7 @@ Power and load (EST)
        A drag that is taken back, and Done: smooth.
        Read in code only: both come from the backdrop in Sources/CardCover.swift, which every iPhone uses.
    Power 02:20:  80%; AC attached; not charging present: true, load { 10.45 33.02 71.21 }, 1 = no heat warning. Simulator shut down.
+
+20. build bde51ad (claude/project-thread-iaxfd2, everyone's work; 21be54b was built but not checked by itself)
+   Compiles: PASS (42 s, nice 10, 3 jobs, incremental, simulator off).
+   Power 02:25:  80%; AC attached; not charging present: true, load { 6.94 18.52 54.65 }, no heat warning
