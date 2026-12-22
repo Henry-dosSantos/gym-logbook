@@ -35,8 +35,18 @@ final class CoachMarkView: UIView {
 
     static func find(_ mark: CoachMark) -> CoachMarkView? {
         shown.allObjects
-            .filter { $0.mark == mark && $0.window != nil && $0.bounds.width > 1 && $0.bounds.height > 1 }
+            .filter { $0.mark == mark && $0.window != nil && $0.bounds.width > 1 && $0.bounds.height > 1 && !$0.isCovered }
             .max { $0.stamp < $1.stamp }
+    }
+
+    /// On a page built ahead behind the one on screen (the new Workout page, before it slides in).
+    private var isCovered: Bool {
+        var up = superview
+        while let view = up {
+            if view.isHidden || view.accessibilityElementsHidden { return true }
+            up = view.superview
+        }
+        return false
     }
 }
 
@@ -217,6 +227,7 @@ struct CoachStep: Identifiable, Equatable {
     @ObservationIgnored private var ending = false
     /// Frames until the card laid out below the edge comes up.
     @ObservationIgnored private var rising = 0
+    @ObservationIgnored private var late = 0
 
     @ObservationIgnored private var edges = Glide()
     /// Where the highlight is headed: a control, or past the screen's edges (`open`).
@@ -324,10 +335,13 @@ struct CoachStep: Identifiable, Equatable {
         cardUp = false
         card = next
         rising = 5
+        late = 0
     }
 
-    private func rise() {
+    private func rise(_ gap: CFTimeInterval) {
         guard rising > 0 else { return }
+        // Only frames that come on time count: a slide started under work that holds frames up is seen half done.
+        if gap > 0.028, late < 8 { late += 1; return }
         rising -= 1
         // By now what was faded out is really gone.
         if rising == 2 { unfade() }
@@ -545,12 +559,13 @@ struct CoachStep: Identifiable, Equatable {
     }
 
     private func tick(_ frame: CADisplayLink) {
-        let elapsed = min(0.05, max(0.001, frame.targetTimestamp - (now == 0 ? frame.timestamp : now)))
+        let gap = frame.targetTimestamp - (now == 0 ? frame.timestamp : now)
+        let elapsed = min(0.05, max(0.001, gap))
         now = frame.targetTimestamp
         measure()
         switch phase {
         case .idle:
-            rise()
+            rise(gap)
             // Never a screen that takes no touches with nothing on it: whatever went wrong, the user gets the app back.
             if cardUp || ending { since = now } else if now - since > 6 { ending = true; card = nil; leaveSample() }
         case .seeking: seek()
