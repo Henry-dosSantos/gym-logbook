@@ -122,11 +122,13 @@ struct DayEditor: View {
     @State private var rowFrames: [UUID: CGRect] = [:]
     /// A short phone (iPhone SE): over the keypad, the big Done stood on the set being typed.
     @State private var lowPage = false
-    /// How high the keypad stands while one of this page's own numbers is typed. The page moves for it by itself: the
-    /// system's way took it to the number in one frame, also when the keypad would not have covered it.
+    /// How high the keypad stands while one of this page's own numbers is typed. The page moves for it by itself: with
+    /// room made for it by the system, or by insets of our own, the system took the list to the number in one frame, also
+    /// when the keypad would not have covered it.
     @State private var padHeight: CGFloat = 0
-    /// The room for it at the end of the list: all there before the keypad moves, so the list knows where to go.
+    /// The room for it at the end of the list: all there before the keypad moves, so the last set can come up over it.
     @State private var padRoom: CGFloat = 0
+    @State private var spots = PlanSpots()
     /// The home indicator's strip, and the height of the bar with the big button.
     @State private var strip: CGFloat = 0
     @State private var barHeight: CGFloat = 0
@@ -497,7 +499,7 @@ struct DayEditor: View {
                     .transaction(value: landed) { $0.animation = nil }
                 }
                 .padding(.horizontal, 16)
-                .padding(.bottom, Theme.section)
+                .padding(.bottom, Theme.section + covered(by: padRoom))
                 .coordinateSpace(name: "planRows")
                 .animation(reduceMotion ? nil : Theme.snappy, value: exercises.map(\.id))
                 // A tap anywhere else puts a held row's trash away.
@@ -514,8 +516,7 @@ struct DayEditor: View {
                     remove(row.id)
                 }, cancel: { trashAsk = nil })
             }
-            // The keypad's room, less what the bar under the list already takes of it.
-            .safeAreaPadding(.bottom, max(0, padRoom - strip - (lowPage ? barHeight : 0)))
+            .onScrollGeometryChange(for: ScrollGeometry.self) { $0 } action: { _, now in spots.page = now }
             .onChange(of: expanded) { _, id in
                 guard let id, lifted == nil else { return }
                 withAnimation(reduceMotion ? nil : Theme.snappy) { proxy.scrollTo(id) }
@@ -532,14 +533,8 @@ struct DayEditor: View {
             #endif
             .onChange(of: typed) { _, set in
                 guard let set else { return }
-                // On the next turn, when the room is there. Only as far as it takes to see the set, and not at all when
-                // it is in view.
-                DispatchQueue.main.async {
-                    #if DEBUG
-                    NSLog("QA PLAN %.3f scrolling to the set", CACurrentMediaTime())
-                    #endif
-                    withAnimation(reduceMotion ? nil : CardMotion.keypad) { proxy.scrollTo(set) }
-                }
+                // On the next turn, when the room is there.
+                DispatchQueue.main.async { reveal(set, proxy) }
             }
         }
         .onGeometryChange(for: Bool.self) { geo in
@@ -547,6 +542,24 @@ struct DayEditor: View {
         } action: { widePlan = $0 }
         .sensoryFeedback(.impact(weight: .medium), trigger: lifted) { _, new in new != nil }
         .sensoryFeedback(.selection, trigger: dropIndex)
+    }
+
+    /// How much of the list a keypad this high covers: the bar under the list already takes some of it.
+    private func covered(by pad: CGFloat) -> CGFloat { max(0, pad - strip - (lowPage ? barHeight : 0)) }
+
+    /// Glides the list only as far as it takes to see the set over the keypad, and not at all when it is in view.
+    private func reveal(_ set: TypedSet, _ proxy: ScrollViewProxy) {
+        guard let page = spots.page, let frame = spots.sets[set] else { return }
+        let clear = page.containerSize.height - covered(by: padRoom) - frame.height
+        let top = frame.minY - page.contentOffset.y - page.contentInsets.top
+        let place = min(max(0, top), clear)
+        #if DEBUG
+        NSLog("QA PLAN %.3f the set is at %.1f, goes to %.1f", CACurrentMediaTime(), top, place)
+        #endif
+        guard clear > 0, abs(place - top) > 1 else { return }
+        withAnimation(reduceMotion ? nil : CardMotion.keypad) {
+            proxy.scrollTo(set, anchor: UnitPoint(x: 0.5, y: place / (page.containerSize.height - frame.height)))
+        }
     }
 
     // MARK: Reorder from the handle
@@ -1036,7 +1049,13 @@ struct DayEditor: View {
                 }
                 .animation(reduceMotion ? nil : Theme.quick, value: focused)
                 // A little more than the set, so it doesn't stop right on the keypad.
-                .background { Color.clear.padding(.vertical, -10).id(TypedSet(row: row.id, index: index)) }
+                .background {
+                    let place = TypedSet(row: row.id, index: index)
+                    Color.clear
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("planRows")) } action: { spots.sets[place] = $0 }
+                        .id(place)
+                        .padding(.vertical, -10)
+                }
             }
             HStack {
                 Button("Add set", systemImage: "plus") { addSet(row.id) }
@@ -1251,6 +1270,12 @@ private struct PlanField: Hashable {
 private struct TypedSet: Hashable {
     let row: UUID
     let index: Int
+}
+
+/// Where the list and its sets are, kept outside the view's state: it changes with every frame of a scroll.
+private final class PlanSpots {
+    var page: ScrollGeometry?
+    var sets: [TypedSet: CGRect] = [:]
 }
 
 /// Keep a trailing decimal or an empty keypad buffer only while editing. Valid input updates the

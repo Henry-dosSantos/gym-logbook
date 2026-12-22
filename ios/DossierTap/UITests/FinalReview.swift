@@ -550,6 +550,13 @@ extension LaunchTour {
         shot("plan card")
         // The first exercise opens with the card and fills a small screen: closed, the next ones are in reach.
         let first = app.buttons.matching(NSPredicate(format: "value == 'Expanded'")).firstMatch
+        // Its first number, with the list at its top.
+        let top = app.textFields["Set 1 weight"].firstMatch
+        if first.exists, top.exists, top.isHittable {
+            log("the first cell at y \(Int(top.frame.minY)) to \(Int(top.frame.maxY))")
+            tapMarked("morph plan top cell", top)
+            step("morph plan top cell done", ["Done"])
+        }
         if first.exists, first.isHittable { tapMarked("morph plan row closes", first); shot("plan rows") }
         let handles = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Move '"))
         if handles.count > 2, handles.element(boundBy: 2).isHittable {
@@ -576,6 +583,16 @@ extension LaunchTour {
                     shot("plan reps typed")
                 } else { log("NOT FOUND Next over the keypad"); dump("plan next") }
                 step("morph plan done typing", ["Done"])
+                // One the keypad covers: the list must glide it up.
+                let low = (1...5).map { app.textFields["Set \($0) weight"].firstMatch }
+                    .last { $0.exists && $0.isHittable && $0.frame.maxY < app.frame.height - 75 }
+                if let low {
+                    log("the low cell at y \(Int(low.frame.minY)) to \(Int(low.frame.maxY))")
+                    tapMarked("morph plan low cell", low)
+                    log("the low cell is now at y \(Int(low.frame.minY)) to \(Int(low.frame.maxY))")
+                    shot("plan low cell")
+                    step("morph plan low cell done", ["Done"])
+                }
             } else { log("NOT FOUND plan cell"); dump("plan cell") }
             step("morph plan set added", ["Add set"])
             shot("plan set added")
