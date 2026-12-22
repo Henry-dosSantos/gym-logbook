@@ -364,12 +364,13 @@ struct HomeView: View {
                         // A rest day's title opens the same list as a workout's, so any workout is one tap (or slide) away.
                         header(resting ? nil : choice, tight: tight, resting: resting)
                         trainingNote
-                        Spacer(minLength: 16)
+                        // Right under the name; a short plan's spare room is all below it, in one place.
                         planCard(plan, upcoming: resting, tight: tight, big: regular)
+                            .padding(.top, 16)
                         Spacer(minLength: 16)
                         weekStrip(week, tight: tight, today: resting ? restDayName : choice?.name, big: regular)
-                        Spacer(minLength: 16)
                         preparationTiles(plan, resting: resting)
+                            .padding(.top, 16)
                     }
                     .padding(.top, 8)
                     .padding(.bottom, Self.pinnedGap)
@@ -927,10 +928,10 @@ struct HomeView: View {
                         let left = remainingSteps
                         scoreTiles()
                             .padding(.top, tight ? 14 : 20)
-                        Spacer(minLength: 14)
                         stillToDo(left)
+                            .padding(.top, 14)
                         Spacer(minLength: 14)
-                        weekStrip(model.weekStrip(), tight: tight, today: model.today.day)
+                        weekStrip(model.weekStrip(), tight: tight, today: activeDayToday)
                     }
                     .padding(.top, tight ? 4 : 10)
                     .padding(.bottom, Self.pinnedGap)
@@ -956,7 +957,7 @@ struct HomeView: View {
                 workoutName(model.today.day ?? "Workout", tight: tight)
                 Spacer(minLength: 0)
                 // The workout's date, top right while it is underway.
-                Text(model.todayDate.date().formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))
+                Text(model.sessionDate.date().formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Theme.mid)
                     .fixedSize()
@@ -1025,7 +1026,7 @@ struct HomeView: View {
             activeHeader(tight: true)
             scoreTiles().padding(.top, 14)
             Spacer(minLength: 14)
-            weekStrip(model.weekStrip(), tight: true, today: model.today.day)
+            weekStrip(model.weekStrip(), tight: true, today: activeDayToday)
             if fill { Spacer(minLength: 14) } else { Color.clear.frame(height: 14) }
             backToWorkout(tight: true)
         } right: {
@@ -1137,7 +1138,7 @@ struct HomeView: View {
     }
 
     private func activePad(stacked: Bool) -> some View {
-        widePage(week: model.weekStrip(), today: model.today.day, names: model.workoutSteps.map(\.name), stacked: stacked) {
+        widePage(week: model.weekStrip(), today: activeDayToday, names: model.workoutSteps.map(\.name), stacked: stacked) {
             activeHeader(tight: false)
         } main: {
             VStack(spacing: 14) {
@@ -1447,11 +1448,14 @@ struct HomeView: View {
             .fixedSize()
     }
 
+    /// The running workout's name for the week strip's today, unless it started before midnight (its own day has it).
+    private var activeDayToday: String? { model.sessionDate == model.todayDate ? model.today.day : nil }
+
     private var newSessionDate: String {
         model.now.formatted(.dateTime.month(.abbreviated).day())
     }
 
-    /// Before 4 a.m. the last session may still belong to the preceding calendar day.
+    /// The day of a workout still on this page past midnight: one underway, or finished moments ago.
     private var previousSessionDate: String? {
         let now = model.now
         guard let entry = todayEntry(model.doc, now),
@@ -1482,7 +1486,7 @@ struct HomeView: View {
                 if let date = previousSessionDate {
                     Text("Last night · \(date)").font(.subheadline.weight(.semibold))
                 }
-                Spacer(minLength: 14)
+                // Right under the name; room to spare is all below it.
                 // The first that fits: everything, then one line (or exercise) fewer at a time.
                 ViewThatFits(in: .vertical) {
                     if !byRow { finishedCard(byRow: false, shown: total, total: total, roomy: true) }
@@ -1490,6 +1494,7 @@ struct HomeView: View {
                         finishedCard(byRow: byRow, shown: shown, total: total, roomy: false)
                     }
                 }
+                .padding(.top, 14)
                 Spacer(minLength: 14)
                 weekStrip(model.weekStrip(), tight: tight, today: nil)
                 completedActions
@@ -1541,6 +1546,10 @@ struct HomeView: View {
                 }
             } else {
                 ForEach(Array(steps.prefix(shown))) { step in stepLine(step, roomy: roomy) }
+            }
+            if steps.isEmpty {
+                Divider()
+                Text("Nothing logged").font(.body).foregroundStyle(Theme.mid).frame(minHeight: 46)
             }
             if shown < total {
                 Button { openCompleted() } label: {
