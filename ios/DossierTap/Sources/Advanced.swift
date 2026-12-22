@@ -184,21 +184,24 @@ struct RepRangeList: View {
 struct CalculatorGlyph: View {
     var height: CGFloat = 19
 
+    // Colored here, not left to the surroundings: beside the chart (an open Duo) the list's column dims shapes that
+    // name no color, and the keys went dark inside a white outline.
     var body: some View {
         let line = max(1.3, height * 0.08)
         let inset = line + height * 0.1
         let gap = height * 0.07
         ZStack {
             RoundedRectangle(cornerRadius: height * 0.2, style: .continuous)
-                .strokeBorder(lineWidth: line)
+                .strokeBorder(Theme.text, lineWidth: line)
             VStack(spacing: gap * 1.5) {
                 RoundedRectangle(cornerRadius: height * 0.05, style: .continuous)
+                    .fill(Theme.text)
                     .frame(height: height * 0.18)
                 VStack(spacing: gap) {
                     ForEach(0..<3, id: \.self) { _ in
                         HStack(spacing: gap) {
                             ForEach(0..<3, id: \.self) { _ in
-                                Circle().frame(maxWidth: .infinity, maxHeight: .infinity)
+                                Circle().fill(Theme.text).frame(maxWidth: .infinity, maxHeight: .infinity)
                             }
                         }
                     }
