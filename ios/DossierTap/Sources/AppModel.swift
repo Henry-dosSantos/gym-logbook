@@ -459,7 +459,9 @@ final class AppModel: ObservableObject {
         if sessionActive { AppRoute.shared.tab = .workout }
     }
 
-    var now: Date { Date() }
+    static var qaNow: Date?
+    var now: Date { Self.qaNow ?? Date() }
+    func setRemovedForCheck(_ name: String) { setRemoved(name, true) }
 
     /// The workout screen is showing: a session is underway and the user is on it (the Workout tab on iPhone).
     var inWorkout: Bool { sessionActive && !atHome }
