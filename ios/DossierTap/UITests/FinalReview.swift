@@ -27,6 +27,14 @@ extension LaunchTour {
         return true
     }
 
+    /// The big number itself, by its tile: "Weight" alone also begins "Weighted Chin Ups".
+    @discardableResult
+    func number(_ name: String, _ label: String) -> Bool {
+        guard let e = numberTile(label) else { log("NOT FOUND the \(label) number for \(name)"); dump(name); return false }
+        tapMarked(name, e)
+        return true
+    }
+
     /// Keys pressed one at a time on the keypad, each marked, so every digit's roll is on film.
     func keys(_ name: String, _ text: String) {
         for (i, c) in text.enumerated() {
@@ -89,6 +97,8 @@ extension LaunchTour {
             }
             if step("new workout card", ["New workout"]) {
                 shot("new workout card")
+                let box = app.textFields["Name"].firstMatch
+                if box.exists, box.isHittable { tapMarked("keypad for a name", box) }
                 keys("new workout name", "ar")
                 shot("new workout typed")
                 step("close new workout card", ["Cancel"])
@@ -105,7 +115,7 @@ extension LaunchTour {
         workoutTop()
         shot("workout")
         // The number pad: the card rises with it, the whole number is picked, each digit rolls.
-        if step("weight card opens", ["Weight"]) {
+        if number("weight card opens", "Weight") {
             shot("weight card selected")
             keys("weight", "142.5")
             shot("weight card typed")
@@ -113,13 +123,13 @@ extension LaunchTour {
             step("close weight card done", ["Done"])
             shot("weight typed on the page")
         }
-        if step("reps card opens", ["Reps"]) {
+        if number("reps card opens", "Reps") {
             keys("reps", "12")
             shot("reps card typed")
             step("close reps card done", ["Done"])
         }
         // Closed without typing: nothing may change.
-        if step("weight card opens again", ["Weight"]) { step("close weight card untouched", ["Cancel"]) }
+        if number("weight card opens again", "Weight") { step("close weight card untouched", ["Cancel"]) }
         step("morph kg", ["Switch between pounds and kilograms"])
         shot("kg")
         step("morph lb", ["Switch between pounds and kilograms"])

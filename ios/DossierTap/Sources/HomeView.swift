@@ -165,7 +165,7 @@ struct HomeView: View {
     }
 
     private var namePrompt: some View {
-            PromptCard(title: "New day", message: "Upper, Arms, Full body\u{2026}", placeholder: "Name",
+            PromptCard(title: "New workout", message: "Upper, Arms, Full body\u{2026}", placeholder: "Name",
                        text: $newDay, actionTitle: "Start", suggestions: model.workoutNames, onPick: { day in
                 trainAnyway = false
                 withAnimation(Theme.spring) { model.begin(day) }
