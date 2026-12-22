@@ -111,7 +111,7 @@ struct SettingsScreen: View {
         if matches("how dossier works tutorial setup again") { tutorialRow }
         if beginner { beginnerCard }
         if matches("feedback shake reports privacy policy support help contact") { feedbackCard }
-        if !(beginner || matches("apple watch layout buttons wrist") || schedule || progression || advanced || matches("training rep ranges reps progression every exercise") || live || timer || warmups || appearance || units || ordering || log || backups || healthMatch || matches("how dossier works tutorial setup again") || matches("feedback shake reports")) {
+        if !(beginner || matches("apple watch layout buttons wrist") || schedule || progression || advanced || matches("training rep ranges reps progression every exercise") || live || timer || warmups || appearance || units || ordering || log || backups || healthMatch || matches("how dossier works tutorial setup again") || matches("feedback shake reports privacy policy support help contact")) {
             Text("No matching settings").foregroundStyle(Theme.mid)
         }
     }
@@ -125,15 +125,7 @@ struct SettingsScreen: View {
                                             scrollBar: Bool = false,
                                             @ViewBuilder details: @escaping () -> Details) -> some View {
         NavigationLink {
-            ScrollView {
-                VStack(alignment: .leading, spacing: Theme.section) { AnyView(details()) }
-                    .frame(maxWidth: columnWidth)
-                    .padding(.horizontal, margin)
-                    .padding(.vertical, Theme.group)
-            }
-            .scrollIndicators(scrollBar ? .visible : .hidden, axes: .vertical)
-            .returnToTop(on: .settings)
-            .pageTitle(name)
+            SettingsPage(name: name, scrollBar: scrollBar, columnWidth: columnWidth, margin: margin) { AnyView(details()) }
         } label: {
             SettingsListRow(title: name, systemImage: icon, value: value)
         }
@@ -177,6 +169,7 @@ struct SettingsScreen: View {
                     settingsGroups
                 }
             }
+            .animation(Theme.snappy, value: search)
             .frame(maxWidth: columnWidth)
             .padding(.horizontal, margin)
             .padding(.bottom, Theme.group)
@@ -215,6 +208,7 @@ struct SettingsScreen: View {
                                 VStack(alignment: .leading, spacing: Theme.section) {
                                     if searching { settingsIndex } else { settingsGroups }
                                 }
+                                .animation(Theme.snappy, value: search)
                                 .padding(.bottom, Theme.group)
                             }
                             .softEdges()
@@ -233,7 +227,7 @@ struct SettingsScreen: View {
             .navigationTitle("Settings")
             .toolbar(.hidden, for: .navigationBar)
             .cardCover(isPresented: $importing, tall: true) {
-                ImportFlow(onCancel: { importing = false }, onImported: { importing = false })
+                ImportFlow(onCancel: { importing = false }, onImported: { _ in importing = false })
                     .environmentObject(model)
             }
             .cardCover(isPresented: $tutorial, tall: true) {
@@ -261,6 +255,32 @@ struct SettingsScreen: View {
             }
         }
         .presentationSizing(.form)
+    }
+}
+
+/// One subject's page. It watches the model itself: a pushed page redrawn only by the Settings home under it gets the
+/// new values without the tap's animation, so cards that come and go were cut in and out.
+private struct SettingsPage: View {
+    let name: String
+    let scrollBar: Bool
+    let columnWidth: CGFloat
+    let margin: CGFloat
+    let details: () -> AnyView
+    @EnvironmentObject private var model: AppModel
+    /// Kept outside the model (see `speakWhenRestEnds`): its phrase field comes and goes with it.
+    @AppStorage(RestSpeech.enabledKey) private var speaks = true
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Theme.section) { details() }
+                .animation(Theme.spring, value: speaks)
+                .frame(maxWidth: columnWidth)
+                .padding(.horizontal, margin)
+                .padding(.vertical, Theme.group)
+        }
+        .scrollIndicators(scrollBar ? .visible : .hidden, axes: .vertical)
+        .returnToTop(on: .settings)
+        .pageTitle(name)
     }
 }
 
@@ -394,7 +414,7 @@ extension SettingsScreen {
                 Toggle("Speak when rest ends", isOn: Binding(
                     get: { speakWhenRestEnds },
                     set: { on in
-                        speakWhenRestEnds = on
+                        withAnimation(Theme.spring) { speakWhenRestEnds = on }
                         if on, model.restEnds != nil { RestSpeaker.shared.beginRest() } else if !on { RestSpeaker.shared.cancel() }
                     }))
                     .toggleStyle(.dossier)
@@ -477,7 +497,7 @@ extension SettingsScreen {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("Dossier log.md")
         do {
             try text.write(to: url, atomically: true, encoding: .utf8)
-            exportURL = url
+            withAnimation(Theme.quick) { exportURL = url }
         } catch {
             exportURL = nil
         }
@@ -693,7 +713,9 @@ extension SettingsScreen {
                         let day = (i + Calendar.current.firstWeekday - 1) % 7 + 1
                         let selected = entry.days.contains(day)
                         Button {
-                            binding.days.wrappedValue = selected ? entry.days.filter { $0 != day } : entry.days + [day]
+                            withAnimation(Theme.spring) {
+                                binding.days.wrappedValue = selected ? entry.days.filter { $0 != day } : entry.days + [day]
+                            }
                         } label: { Text(Calendar.current.veryShortStandaloneWeekdaySymbols[day - 1]) }
                         .buttonStyle(DayToggleStyle(selected: selected))
                         .frame(maxWidth: .infinity)
@@ -703,12 +725,14 @@ extension SettingsScreen {
                 }
                 ChoiceBar(options: [("Maintain", Effort.maintain), ("Light", Effort.light)], selection: binding.effort)
                 Button("Remove activity", systemImage: "trash", role: .destructive) {
-                    model.setExtraTraining(model.prefs.additionalTraining.filter { $0.id != entry.id })
+                    withAnimation(Theme.spring) {
+                        model.setExtraTraining(model.prefs.additionalTraining.filter { $0.id != entry.id })
+                    }
                 }.frame(minHeight: Theme.tap)
             }
         }
         Button("Add training session", systemImage: "plus") {
-            model.setExtraTraining(model.prefs.additionalTraining + [ExtraTraining()])
+            withAnimation(Theme.spring) { model.setExtraTraining(model.prefs.additionalTraining + [ExtraTraining()]) }
         }.buttonStyle(.glassSquircle)
     }
 
@@ -844,7 +868,9 @@ extension SettingsScreen {
     @ViewBuilder
     private var customDays: some View {
         let days = model.prefs.customSplit
-        ForEach(Array(days.enumerated()), id: \.offset) { i, day in
+        ForEach(numbered(days, by: { $0 })) { item in
+            let i = item.index
+            let day = item.value
             HStack(spacing: 8) {
                 Text("\(i + 1)").font(.body.weight(.bold)).fontDesign(.rounded).monospacedDigit().frame(width: 24)
                 Text(day).font(.body.weight(.semibold)).frame(maxWidth: .infinity, alignment: .leading)
@@ -977,7 +1003,7 @@ extension SettingsScreen {
                 Toggle("Speak when rest ends", isOn: Binding(
                     get: { speakWhenRestEnds },
                     set: { on in
-                        speakWhenRestEnds = on
+                        withAnimation(Theme.spring) { speakWhenRestEnds = on }
                         if on, model.restEnds != nil {
                             RestSpeaker.shared.beginRest()
                         } else if !on {
@@ -1132,7 +1158,9 @@ extension SettingsScreen {
                     case .notInBuild: EmptyView()
                     }
                 }
-            }.font(.subheadline)
+            }
+            .font(.subheadline)
+            .animation(Theme.snappy, value: cloud.status)
             if cloud.status == .on {
                 Divider()
                 NavigationLink {
@@ -1177,6 +1205,8 @@ extension SettingsScreen {
                 }
             }
         }
+        .animation(Theme.snappy, value: health.status)
+        .animation(Theme.snappy, value: health.lastError)
         .onAppear { health.refreshStatus() }
     }
 }
@@ -1222,7 +1252,10 @@ private struct CloudCopyList: View {
         .background(Theme.background)
         .navigationTitle("iCloud copies")
         .navigationBarTitleDisplayMode(.inline)
-        .task { copies = await CloudSync.shared.dailyCopies() }
+        .task {
+            let found = await CloudSync.shared.dailyCopies()
+            withAnimation(Theme.quick) { copies = found }
+        }
         .cardCover(isPresented: Binding(get: { picked != nil }, set: { if !$0 { picked = nil } })) {
             ConfirmCard(title: restoreFailed ? "Restore paused" : "Put this copy back?",
                         message: restoreFailed
@@ -1234,7 +1267,7 @@ private struct CloudCopyList: View {
                 Task {
                     defer { working = false }
                     guard let text = await CloudSync.shared.read(picked), !text.isEmpty else {
-                        restoreFailed = true
+                        withAnimation(Theme.quick) { restoreFailed = true }
                         return
                     }
                     do {
@@ -1242,7 +1275,7 @@ private struct CloudCopyList: View {
                         self.picked = nil
                         restored.toggle()
                     } catch {
-                        restoreFailed = true
+                        withAnimation(Theme.quick) { restoreFailed = true }
                     }
                 }
             }, cancel: { picked = nil })
@@ -1336,7 +1369,7 @@ private struct SnapshotList: View {
                     self.picked = nil
                     restored.toggle()
                 } catch {
-                    restoreFailed = true
+                    withAnimation(Theme.quick) { restoreFailed = true }
                 }
             }, cancel: { picked = nil })
         }
@@ -1386,6 +1419,7 @@ struct WarmupDuration: View {
                 Text("Enter seconds, 1:15, or 0 for Off.").font(.subheadline)
             }
         }
+        .animation(Theme.quick, value: editing.map { WarmupRest.parse($0) == nil } ?? false)
     }
 
     private var label: some View {

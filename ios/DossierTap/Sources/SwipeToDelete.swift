@@ -201,18 +201,19 @@ struct SwipeToDelete<ID: Hashable, Content: View>: View {
     }
 }
 
+/// One of the buttons behind a name (see `NameSwipeRow`).
+struct NameSwipeAction {
+    let label: String
+    let symbol: String
+    let perform: () -> Void
+}
+
 /// Swipe left to reveal a few actions (the workout name list's Rename, Merge and Hide). Tap one to do it; swipe
 /// back or tap another row to close. The row's own button keeps working. One row open at a time (`open`).
 struct NameSwipeRow<ID: Hashable, Content: View>: View {
-    struct Action {
-        let label: String
-        let symbol: String
-        let perform: () -> Void
-    }
-
     let id: ID
     @Binding var open: ID?
-    let actions: [Action]
+    let actions: [NameSwipeAction]
     @ViewBuilder let content: () -> Content
 
     @State private var offset: CGFloat = 0

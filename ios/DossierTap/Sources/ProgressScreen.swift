@@ -190,7 +190,12 @@ struct ProgressScreen: View {
                         // Half open as a book, the list ends and the chart starts at the crease.
                         .navigationSplitViewColumnWidth(min: crease ?? 326, ideal: crease ?? 354, max: crease ?? 430)
                 } detail: {
-                    if let key = selection ?? firstShown(all, items) { detail(key, all) }
+                    let key = selection ?? firstShown(all, items)
+                    // One chart fades into the next in place of a cut.
+                    ZStack {
+                        if let key { detail(key, all).transition(.opacity) }
+                    }
+                    .animation(motion, value: key)
                 }
                 .navigationSplitViewStyle(.balanced)
                 // Ends where the other wide pages do. Touching the bottom safe area, it ran on under it and the list
@@ -375,6 +380,8 @@ struct ProgressScreen: View {
         .background(Theme.background)
         .animation(motion, value: filters)
         .animation(motion, value: filtersOpen)
+        .animation(motion, value: query)
+        .animation(motion, value: splits ? selection ?? firstKey : nil)
         .animation(reduceMotion ? nil : Theme.spring, value: overPin)
         .animation(reduceMotion ? nil : Theme.spring, value: hold?.rising ?? false)
         .sensoryFeedback(.selection, trigger: filters)
@@ -386,7 +393,7 @@ struct ProgressScreen: View {
             ConfirmCard(title: "Reset \(resetGroup ?? "")?", message: "Restore default muscle groups. Your pins and workout log stay intact.",
                         confirmTitle: "Reset", confirm: {
                 if let name = resetGroup {
-                    model.organizeProgress { $0.reset(name == "all groups" ? nil : name, in: all) }
+                    withAnimation(motion) { model.organizeProgress { $0.reset(name == "all groups" ? nil : name, in: all) } }
                 }
                 resetGroup = nil
             }, cancel: { resetGroup = nil })
@@ -565,8 +572,10 @@ struct ProgressScreen: View {
     private func beginHold(_ item: ExerciseProgress, at point: CGPoint) {
         searching = false
         Haptics.row()
-        hold = RowHold(item: item, start: point, point: point)
-        withAnimation(motion) { menuKey = item.key }
+        withAnimation(motion) {
+            hold = RowHold(item: item, start: point, point: point)
+            menuKey = item.key
+        }
     }
 
     private func moveHold(to point: CGPoint) {
@@ -909,6 +918,7 @@ private struct ProgressOrganizer: View {
         }
         .safeAreaInset(edge: .bottom) { bottomButton }
         .background(Theme.background)
+        .animation(motion, value: query)
         .onAppear { if case .edit(let item) = route { draft = layout.groups(for: item) } }
     }
 
@@ -1350,6 +1360,9 @@ struct ExerciseDetail: View {
         return firstDate ?? points.first?.date
     }
 
+    /// The line the chart draws: its unit and its places.
+    private var chartLine: String { units + places.filter(shownPlaces.contains).map(\.title).joined(separator: ",") }
+
     /// Turns a place on or off. The last one on stays on.
     private func togglePlace(_ place: Place) {
         var next = shownPlaces
@@ -1535,7 +1548,7 @@ struct ExerciseDetail: View {
     private var sideBySide: Bool { scrolls && screen.short && !points.isEmpty }
 
     private func explorer(_ layout: ChartLayout, height: CGFloat) -> some View {
-        TrendExplorer(name: name, units: units, series: displayedSeries, goal: displayedGoal,
+        TrendExplorer(name: name, units: units, line: chartLine, series: displayedSeries, goal: displayedGoal,
                       first: firstDate ?? points.first?.date, now: now,
                       height: height, period: $period, focus: $focus,
                       open: { date in
@@ -1689,7 +1702,7 @@ struct ExerciseDetail: View {
                 return VStack(alignment: .leading, spacing: screen.wide && available < 610 ? 16 : Theme.section) {
                     topRow
                     if !points.isEmpty {
-                        TrendExplorer(name: name, units: units, series: displayedSeries, goal: displayedGoal,
+                        TrendExplorer(name: name, units: units, line: chartLine, series: displayedSeries, goal: displayedGoal,
                                       first: chartFirst, now: now,
                                       height: chartHeight(available), period: $period, focus: $focus,
                                       open: revealWorkout, order: orderText)
@@ -2077,6 +2090,8 @@ private struct GoalCheckmark: Shape {
 private struct TrendExplorer: View {
     let name: String
     let units: String
+    /// Which line this is (unit and places): a change fades the old line into the new one.
+    let line: String
     let series: [ProgressPoint]
     let goal: Goal?
     let first: Date?
@@ -2219,9 +2234,14 @@ private struct TrendExplorer: View {
             .animation(Theme.snappy, value: held == nil)
             .animation(Theme.snappy, value: zoom == nil)
             VStack(spacing: 8) {
-                TrendPlot(series: series, endTime: end.timeIntervalSinceReferenceDate, logDuration: log(duration),
-                          goal: target == nil || zoom != nil ? nil : goal, inspecting: inspection != nil || held != nil,
-                          selected: shown?.date, goalSelected: onGoal)
+                // Another unit or place is another line: it fades in over the old one (a canvas can't bend between them).
+                ZStack {
+                    TrendPlot(series: series, endTime: end.timeIntervalSinceReferenceDate, logDuration: log(duration),
+                              goal: target == nil || zoom != nil ? nil : goal, inspecting: inspection != nil || held != nil,
+                              selected: shown?.date, goalSelected: onGoal)
+                        .id(line)
+                        .transition(.opacity)
+                }
                     .frame(minHeight: regular ? height - 28 : 120, maxHeight: regular ? height - 28 : .infinity)
                     .overlay {
                         // The hold-to-zoom countdown, above the finger (which hides the point under it).

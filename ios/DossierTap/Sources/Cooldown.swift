@@ -270,6 +270,7 @@ private struct CooldownRoutine: View {
                 Text(switched ? "Second side" : "First side")
                     .font(.headline)
                     .contentTransition(.opacity)
+                    .animation(reduceMotion ? nil : Theme.snappy, value: switched)
             }
             // The rest timer's ring around the countdown, filling as the move runs (not a stock progress bar).
             ZStack {
@@ -321,7 +322,7 @@ private struct CooldownRoutine: View {
                 // move, where it used to sit greyed out and do nothing), otherwise it goes to the move before.
                 Button { rewind(index) } label: { Label("Back", systemImage: "backward.fill").labelStyle(.iconOnly) }
                     .accessibilityLabel(restarts(index) ? "Restart move" : "Previous move")
-                Button { paused.toggle() } label: {
+                Button { withAnimation(reduceMotion ? nil : Theme.snappy) { paused.toggle() } } label: {
                     Label(paused ? "Resume" : "Pause", systemImage: paused ? "play.fill" : "pause.fill")
                 }
                 Button { jump(index + 1) } label: { Label("Skip", systemImage: "forward.fill").labelStyle(.iconOnly) }

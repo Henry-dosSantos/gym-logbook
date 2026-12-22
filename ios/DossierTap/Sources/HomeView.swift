@@ -106,10 +106,13 @@ struct HomeView: View {
         .toolbar(.hidden, for: .navigationBar)
         .cardCover(isPresented: $trainAnyway, tall: true) {
             trainToday.cardCover(isPresented: $naming) { namePrompt }
+                .cardCover(isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
+                    if let day = renaming ?? renameShown { renamePrompt(day) }
+                }
         }
         .cardCover(isPresented: $showCardio, tall: true) {
-            CardioCard {
-                model.logCardio($0)
+            CardioCard { entry in
+                withAnimation(Theme.spring) { model.logCardio(entry) }
                 showCardio = false
             }
             .environmentObject(model)
@@ -132,7 +135,7 @@ struct HomeView: View {
         .onChange(of: route.tab) { _, _ in openControl = nil }
         .animation(Theme.spring, value: model.place)
         .cardCover(isPresented: Binding(get: { naming && !trainAnyway }, set: { naming = $0 })) { namePrompt }
-        .cardCover(isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
+        .cardCover(isPresented: Binding(get: { renaming != nil && !trainAnyway }, set: { if !$0 { renaming = nil } })) {
             if let day = renaming ?? renameShown { renamePrompt(day) }
         }
         .cardCover(isPresented: $namingSession) {
@@ -275,10 +278,10 @@ struct HomeView: View {
 
     private var trainingChoices: [DayChoice] {
         var options = model.choices.filter { !isRestDay($0.name) }
-        if !options.contains(where: { isCardioDay($0.name) }) {
+        // Cardio and the studio classes are always one tap away, unless hidden from the list.
+        if !options.contains(where: { isCardioDay($0.name) }), !model.prefs.hiddenDays.contains("cardio") {
             options.append(DayChoice(key: "cardio", name: "Cardio", last: nil, exerciseCount: 0))
         }
-        // Studio classes are workouts of their own: always one tap away, unless hidden from the list.
         for activity in [CardioActivity.solidCore, .pilates] where !options.contains(where: { classActivity($0.name) == activity }) {
             let key = normalizeDay(activity.title).key ?? activity.rawValue
             if !model.prefs.hiddenDays.contains(key) {
@@ -600,23 +603,7 @@ struct HomeView: View {
     private func nameMenuRow(_ row: NameMenuRow, choice: DayChoice?, highlighted: Bool) -> some View {
         switch row {
         case let .day(day) where merging == nil:
-            // Swipe left for Rename, Merge and Hide.
-            NameSwipeRow(id: day.key, open: $nameSwipeOpen, actions: [
-                .init(label: "Rename \(day.name)", symbol: "pencil") {
-                    renameText = day.name
-                    renameShown = day
-                    renaming = day
-                },
-                .init(label: "Merge \(day.name) into another", symbol: "arrow.triangle.merge") {
-                    withAnimation(Theme.snappy) { merging = day; undo = nil }
-                },
-                .init(label: "Hide \(day.name)", symbol: "eye.slash") {
-                    withAnimation(Theme.snappy) {
-                        model.setDayHidden(day.key, true)
-                        undo = .hide(day.key, day.name)
-                    }
-                }
-            ]) {
+            NameSwipeRow(id: day.key, open: $nameSwipeOpen, actions: nameActions(day)) {
                 nameRow(day.name, symbol: day.key == choice?.key ? "checkmark" : nil, highlighted: highlighted) {
                     act(row, choice: choice)
                 }
@@ -630,6 +617,29 @@ struct HomeView: View {
         }
     }
 
+    /// Swipe left on a name for Rename, Merge and Hide. One never logged and not in the split (Cardio and the classes
+    /// are always offered) has nothing to rename.
+    private func nameActions(_ day: DayChoice) -> [NameSwipeAction] {
+        let hide = NameSwipeAction(label: "Hide \(day.name)", symbol: "eye.slash") {
+            withAnimation(Theme.snappy) {
+                model.setDayHidden(day.key, true)
+                undo = .hide(day.key, day.name)
+            }
+        }
+        guard model.isDayName(day.name) else { return [hide] }
+        return [
+            NameSwipeAction(label: "Rename \(day.name)", symbol: "pencil") {
+                renameText = day.name
+                renameShown = day
+                renaming = day
+            },
+            NameSwipeAction(label: "Merge \(day.name) into another", symbol: "arrow.triangle.merge") {
+                withAnimation(Theme.snappy) { merging = day; undo = nil }
+            },
+            hide
+        ]
+    }
+
     private func renamePrompt(_ day: DayChoice) -> some View {
         PromptCard(title: "Rename \(day.name)", message: "Every \(day.name) workout in your log gets the new name.",
                    placeholder: "Name", text: $renameText, actionTitle: "Rename",
@@ -637,7 +647,7 @@ struct HomeView: View {
             let new = renameText.trimmingCharacters(in: .whitespaces)
             renaming = nil
             guard !new.isEmpty, new != day.name else { return }
-            let isMerge = model.choices.contains { $0.key == normalizeDay(new).key }
+            let isMerge = model.isDayName(new)
             withAnimation(Theme.snappy) {
                 if isMerge {
                     if let merge = model.mergeDayName(day.name, into: new) { undo = .merge(merge) }
@@ -856,7 +866,7 @@ struct HomeView: View {
         let logsClass = choice.map { classActivity($0.name) != nil && model.plan(for: $0).isEmpty } ?? false
         return Button(choice.map { logsClass ? "Log \($0.name)" : "Start \($0.name)" } ?? "New workout",
                       systemImage: logsClass ? "checkmark" : "play.fill") {
-            openControl = nil
+            closeControls()
             guard let choice else { naming = true; return }
             trainAnyway = false
             if classActivity(choice.name) != nil, model.plan(for: choice).isEmpty {
@@ -1959,8 +1969,10 @@ struct WorkoutList: View {
         guard mids.allSatisfy(\.isFinite) else { return }
         let next = reorderDestination(mids: mids, from: from, current: destination, center: Double(frame.midY + translation))
         if next != destination {
-            withAnimation(reduceMotion ? nil : Theme.snappy) { destination = next }
-            scroll.scrollTo(keys[next])
+            withAnimation(reduceMotion ? nil : Theme.snappy) {
+                destination = next
+                scroll.scrollTo(keys[next])
+            }
         }
     }
 
@@ -2374,7 +2386,7 @@ private struct PlanTargets: View {
                         .font(.subheadline.weight(.semibold))
                         .lineLimit(1)
                         .fixedSize()
-                    RepsTarget(reps: set.reps)
+                    RepsTarget(text: set.repsPhrase)
                 }
             }
         }
@@ -2388,12 +2400,12 @@ private struct PlanTargets: View {
 /// Target reps, underlined so they read as a target and not as something already done. Every underline is as
 /// wide as "00 reps", so they line up in one column down the card whatever the number.
 private struct RepsTarget: View {
-    let reps: Int
+    let text: String
 
     var body: some View {
         ZStack {
             Text("00 reps").hidden()
-            Text(reps == 1 ? "1 rep" : "\(reps) reps")
+            Text(text)
         }
         .font(.footnote.weight(.semibold))
         .lineLimit(1)

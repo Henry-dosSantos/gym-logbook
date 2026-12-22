@@ -329,3 +329,21 @@ struct SettingsListRow: View {
         .contentShape(Rectangle())
     }
 }
+
+/// A row in a list whose items have no id of their own. It is told apart by what it says (and which of its twins it
+/// is), so deleting or moving one slides the others into place. Told apart by position, every row under it changed
+/// its text and the last one vanished.
+struct Numbered<Value>: Identifiable {
+    let id: String
+    let index: Int
+    let value: Value
+}
+
+func numbered<Value>(_ items: [Value], by text: (Value) -> String) -> [Numbered<Value>] {
+    var seen: [String: Int] = [:]
+    return items.enumerated().map { index, item in
+        let key = text(item)
+        seen[key, default: 0] += 1
+        return Numbered(id: "\(key)#\(seen[key] ?? 1)", index: index, value: item)
+    }
+}

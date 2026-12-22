@@ -18,7 +18,11 @@ enum AppTab: String, Hashable {
         didSet {
             // Leaving the Workout tab with nothing logged ends the provisional workout (its changes become today's plan).
             guard oldValue == .workout, tab != .workout else { return }
-            Task { @MainActor in AppModel.shared.leftWorkoutTab() }
+            Task { @MainActor in
+                // Straight back on it (a Start link or quick action mid-workout, see `startWorkout`): it was never left.
+                guard AppRoute.shared.tab != .workout else { return }
+                AppModel.shared.leftWorkoutTab()
+            }
         }
     }
     /// A workout day History should open on, requested from Home. History takes it and clears it.

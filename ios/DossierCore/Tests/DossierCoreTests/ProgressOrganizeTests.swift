@@ -169,6 +169,16 @@ final class ProgressOrganizeTests: XCTestCase {
         XCTAssertEqual(exerciseKey("flat bench", s.aliases), "barbell bench")
     }
 
+    func testPinsFollowARenamedExercise() {
+        var layout = ProgressOrganization()
+        layout.togglePin("row")
+        layout.togglePin("bench")
+        layout.move(from: "bench", to: "bench press")
+        XCTAssertEqual(layout.pins, ["bench press", "row"])
+        layout.move(from: "row", to: "bench press")
+        XCTAssertEqual(layout.pins, ["bench press"])
+    }
+
     // MARK: Goals
 
     func testRealSetGoal() {

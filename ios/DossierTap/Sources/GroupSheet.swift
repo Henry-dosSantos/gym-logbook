@@ -50,6 +50,7 @@ struct GroupSheet: View {
                 }
                 .padding(.horizontal, Theme.margin)
                 .padding(.bottom, 100)
+                .animation(reduceMotion ? nil : Theme.snappy, value: query)
             }
             .scrollDismissesKeyboard(.immediately)
         }
@@ -148,7 +149,9 @@ struct GroupSheet: View {
                     if i > 0 { Divider().padding(.leading, 18) }
                     let on = picked.contains(ex.name)
                     Button {
-                        if on { picked.remove(ex.name) } else { picked.insert(ex.name) }
+                        withAnimation(reduceMotion ? nil : Theme.snappy) {
+                            if on { picked.remove(ex.name) } else { picked.insert(ex.name) }
+                        }
                     } label: {
                         HStack(spacing: 12) {
                             VStack(alignment: .leading, spacing: 2) {

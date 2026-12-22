@@ -109,7 +109,7 @@ final class LaunchTour: XCTestCase {
     }
 
     /// `QA MARK <name> <unix time>`: the motion check reads the recording around it. Names starting `close` and
-    /// `swipe_tab` must animate out (no one-frame vanish); `drag` follows the finger, so it may move both ways.
+    /// `swipe_tab` must animate out (no one-frame vanish), `morph` must change over several frames; `drag` follows the finger, so it may move both ways.
     private func mark(_ name: String) {
         log(String(format: "MARK %@ %.3f", name.replacingOccurrences(of: " ", with: "_"), Date().timeIntervalSince1970))
     }
@@ -201,12 +201,18 @@ final class LaunchTour: XCTestCase {
     /// A point on the grabber's band a little below the grabber itself: a tall card's grabber sits right under the
     /// status bar, and a drag from there pulls down Notification Center in the simulator.
     private func grabStart(_ grabber: XCUIElement) -> XCUICoordinate {
-        point(grabber.frame.midX, max(grabber.frame.midY, 34) + 10)
+        point(grabber.frame.midX, max(grabber.frame.midY, 34) + 15)
+    }
+
+    /// True when Notification Center covers the app: it alone shows the date (the status bar shows only the time).
+    private var notificationCenterDown: Bool {
+        XCUIApplication(bundleIdentifier: "com.apple.springboard").descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS 'Jan 1' OR label CONTAINS 'January 1'")).firstMatch.exists
     }
 
     /// How far down a drag from the grabber can go without leaving the screen (a touch that leaves is cancelled).
     private func reach(_ grabber: XCUIElement, _ want: CGFloat) -> CGFloat {
-        min(want, app.frame.height - 30 - (max(grabber.frame.midY, 34) + 10))
+        min(want, app.frame.height - 30 - (max(grabber.frame.midY, 34) + 15))
     }
 
     /// Back from a pushed page: the bar's back button, else an edge swipe.
@@ -300,6 +306,15 @@ final class LaunchTour: XCTestCase {
                      "Live Activity", "Apple Watch", "Apple Health", "Your log", "Backups", "Help and tips", "Feedback"]
         for page in pages {
             if open("Settings \(page)", [page], scroll: true) {
+                if page == "Schedule" {
+                    // A card that comes and goes on a tap: the page must make room for it, never cut.
+                    if open("morph add training", ["Add training session"], scroll: true) {
+                        open("morph remove training", ["Remove activity"], scroll: true, required: false)
+                    }
+                }
+                if page == "Workout colors" {
+                    if open("morph palette in", ["Color"]) { open("morph palette out", ["Plain"]) }
+                }
                 mark("scroll Settings \(page)")  // ends the open's window: the fling is the test's, not the app's
                 app.swipeUp(velocity: .fast)  // the whole page draws, bottom included
                 pause(1.5)  // the scroll coasts to a stop before going back (it would read as part of the close)
@@ -406,11 +421,22 @@ final class LaunchTour: XCTestCase {
             broken("a 50 pt drag on the \(name)'s grabber closed it (it should spring back)", "drag \(name) a little")
             return
         }
-        mark("close drag \(name)")
-        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: reach(grabber, 420))),
-                    withVelocity: XCUIGestureVelocity(rawValue: 1200), thenHoldForDuration: 0)
-        pause(closing)
-        alive("close drag \(name)")
+        func pullDown() {
+            mark("close drag \(name)")
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: reach(grabber, 420))),
+                        withVelocity: XCUIGestureVelocity(rawValue: 1200), thenHoldForDuration: 0)
+            pause(closing)
+            alive("close drag \(name)")
+        }
+        pullDown()
+        // Now and then the slow simulator hands the drag to Notification Center, so the card never got it. Only then
+        // is it done again: a card that got the drag and stayed open still fails.
+        if !tabBarReady, notificationCenterDown {
+            log("Notification Center took the drag on the \(name)'s grabber: closing it and dragging again")
+            app.activate()
+            pause(settle)
+            pullDown()
+        }
         if !tabBarReady { broken("dragging the \(name)'s grabber down did not close it", "close drag \(name)") }
     }
 

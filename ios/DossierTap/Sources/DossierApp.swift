@@ -194,8 +194,11 @@ struct RootView: View {
     private func finishWorkout() {
         // Settings > Finished workout > Summary after Finish. Off: Finish lands straight on Today.
         guard model.prefs.showSummary else { return }
-        celebrateSummary = true
-        showSummary = true
+        // The workout fades out under the summary; without this its screen went in one frame.
+        AppearanceFade.run(duration: 0.25) {
+            celebrateSummary = true
+            showSummary = true
+        }
     }
 
     /// Today tab: always Home. During a session Home shows what is in progress and Back to workout.
@@ -478,8 +481,15 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         if let workoutPage { list.insert(workoutPage, at: 1) }
         let keeps = selected.map { page in list.contains { $0 === page } } ?? false
         // The Workout item grows into the bar and shrinks out of it with the system's own item animation while the
-        // page on screen stays. When that page is the one going (Finish), the change is a cut under the summary.
+        // page on screen stays. When that page is the one going (Finish, Discard), Today slides in over a picture of it.
         let animated = keeps && viewIfLoaded?.window != nil && !UIAccessibility.isReduceMotionEnabled
+        var leaving: (picture: UIView, frame: CGRect)?
+        if !keeps, let old = selected?.viewIfLoaded, old.window != nil {
+            landTapSlide()
+            if let picture = old.snapshotView(afterScreenUpdates: false) {
+                leaving = (picture, old.convert(old.bounds, to: view))
+            }
+        }
         setViewControllers(list, animated: animated)
         updateTabTraits()
         assert(pages.map(\.rawValue) == tabOrder(sessionActive: workoutPage != nil))
@@ -487,6 +497,10 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
             selectedViewController = selected
         } else {
             selectedIndex = 0
+            if let leaving, let today = selectedViewController {
+                view.layoutIfNeeded()
+                glide(today, over: leaving.picture, at: leaving.frame, forward: false)
+            }
             if route.tab == .workout {
                 // The session ended while Workout showed: Today is where it lands (the summary covers it).
                 DispatchQueue.main.async { [weak self] in
@@ -683,8 +697,9 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         let target = self.page(for: tab) ?? self.page(for: .today)
         if let target, selectedViewController !== target { slide(to: target) }
         // The bar stays visible while logging; it hides only for the keyboard.
-        let hideBar = typing
-        if isTabBarHidden != hideBar { setTabBarHidden(hideBar, animated: false) }
+        // Typing on a card leaves it alone: the card is already over it.
+        let hideBar = typing && presentedViewController == nil
+        if isTabBarHidden != hideBar { setTabBarHidden(hideBar, animated: !UIAccessibility.isReduceMotionEnabled) }
     }
 
     /// Runs `then` on the turn after the slide in flight lands. Quick taps used to be lost here: a tap during a
@@ -771,11 +786,17 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         let oldFrame = old.convert(old.bounds, to: view)
         selectedViewController = target
         view.layoutIfNeeded()
-        guard let picture, let page = target.viewIfLoaded, let container = page.superview else { return }
+        guard let picture else { return }
+        glide(target, over: picture, at: oldFrame, forward: to > from)
+    }
+
+    /// Slides `target`, already the selected page, in from its side over `picture`, the page it replaced.
+    private func glide(_ target: UIViewController, over picture: UIView, at oldFrame: CGRect, forward: Bool) {
+        guard let page = target.viewIfLoaded, let container = page.superview else { return }
         picture.frame = container.convert(oldFrame, from: view)
         picture.isUserInteractionEnabled = false
         container.insertSubview(picture, belowSubview: page)
-        let shift = CGFloat(to > from ? 1 : -1) * container.bounds.width
+        let shift = CGFloat(forward ? 1 : -1) * container.bounds.width
         page.transform = CGAffineTransform(translationX: shift, y: 0)
         // The same critically damped spring a released swipe lands with.
         let animator = UIViewPropertyAnimator(duration: Slide.duration, timingParameters: UISpringTimingParameters(dampingRatio: 1))

@@ -89,6 +89,7 @@ struct ExercisePicker: View {
                 row(name, icon: "plus")
             }
         }
+        .animation(Theme.snappy, value: query)
     }
 
     private var inlineMatches: [String] {
@@ -123,6 +124,7 @@ struct ExercisePicker: View {
                 .padding(.horizontal, Theme.margin)
                 .padding(.top, Theme.group)
                 .padding(.bottom, Theme.section)
+                .animation(Theme.snappy, value: query)
             }
             .scrollDismissesKeyboard(.interactively)
         }

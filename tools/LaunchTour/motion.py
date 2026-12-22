@@ -17,6 +17,8 @@ a slide of that many points. The open has landed at its first stillness of 120 m
 
 - FAIL "vanished" (closes, names starting `close`, and tab swipes, `swipe_tab`): the screen changed in one or two
   frames inside 100 ms, so the card or page disappeared or jumped instead of sliding.
+- FAIL "cut" (names starting `morph`: something appears, goes or moves in place): the whole change took one or two
+  frames inside 100 ms.
 - Steps named `drag...` follow a finger that may go both ways, so the backward rule is skipped for them.
 
 Changes that are not slides (a number rolling, a fade, a cursor) are listed but never fail.
@@ -158,7 +160,11 @@ for i, (name, t) in enumerate(marks):
     end = marks[i + 1][1] - 0.05 if i + 1 < len(marks) else t + 2.0
     # A swipe's touch can start seconds after its mark (XCTest waits for the app to be idle first).
     # A close is over well inside 2 s (the tour waits 1.4 s); after that it's the tour's next scroll or tap.
-    span = 6.0 if name.startswith("bounce_") else 2.0 if name.startswith("close") else 3.0
+    span = 6.0 if name.startswith(("bounce_", "morph")) else 2.0 if name.startswith("close") else 3.0
+    # The marks and the video can be off by up to about half a second. A morph's long window reaches the next step, so
+    # it stops short of it: the tour's next swipe, seen early, read as the page moving after it had landed.
+    if name.startswith("morph") and i + 1 < len(marks):
+        end = max(t + 1.0, end - LEAD)
     windows.append([name, t - LEAD, min(end, t + span), t, [], offset_at(t)])
 
 container = av.open(video)
@@ -237,6 +243,31 @@ def slide(a, b, hint=(0, 0)):
     return tuple(out) if out != [0, 0] else None
 
 
+def carried_on(before, still, after):
+    """True when everything that slid up or down between `still` and `after` had been sliding the same way between
+    `before` and `still` (row profiles). Judged in 48 pt pieces of the page; a piece with no clear match has no say."""
+    def moved(y, other, limit):
+        piece = still[:, y:y + 48]
+        errs = {s: float(np.abs(other[:, y + s:y + s + 48] - piece).mean())
+                for s in range(-limit, limit + 1) if 0 <= y + s and y + s + 48 <= still.shape[1]}
+        s = min(errs, key=lambda k: (errs[k], abs(k)))
+        if s == 0:
+            return 0
+        return s if errs[s] < 0.5 * errs[0] and errs[0] - errs[s] > 0.8 else None
+    same = 0
+    for y in range(0, still.shape[1] - 48, 12):
+        later = moved(y, after, 20)
+        if not later or abs(later) < LATE_PT:
+            continue
+        earlier = moved(y, before, 60)
+        if earlier is None:
+            continue
+        if earlier * later >= 0:  # it came from the side it now moves to, or had not been moving
+            return False
+        same += 1
+    return same > 0
+
+
 def strip_png(name, imgs, cols=8):
     """Prints frames as one grid PNG into the log (top 60% of the screen, half size)."""
     if not imgs:
@@ -280,6 +311,16 @@ def check_bounce(name, start, end, mark, frames):
                          " ".join("  ." if p is None else f"{p:+3d}" for p in per))
         elif trace and trace[-1] != "  still":
             trace.append("  still")
+    # Still moving as the window closes: that is the test's next touch starting (or a bounce the window cut off).
+    # Judged as the page at rest, its last frame put "rest" a few points off, and the page then failed for coming to
+    # its real one. The burst is left out of the check, and said so.
+    note = ""
+    if steps[-1][1] >= MOVE and frames[-1][0] > end - 0.1:
+        k = len(frames) - 1
+        while k > 1 and steps[k - 2][1] >= MOVE and frames[k][0] - frames[k - 1][0] < STILL:
+            k -= 1
+        note = f" (left out: movement from {int((frames[k][0] - mark) * 1000):+d} ms, cut off by the end of the window)"
+        frames, steps = frames[:k], steps[:k - 1]
     moving = [st for st in steps if st[1] >= MOVE and st[0] >= start]
     bad = []
     if moving:
@@ -324,7 +365,7 @@ def check_bounce(name, start, end, mark, frames):
     if moving:
         film = [img for t, img in frames if moving[0][0] - 0.05 <= t <= moving[-1][0] + 0.3]
         strip_png(name, film[::max(1, len(film) // 32)][:32])
-    desc = f"{name}: {len(moving)} moving frames"
+    desc = f"{name}: {len(moving)} moving frames{note}"
     return desc, ("; ".join(bad) if bad else None)
 
 
@@ -469,6 +510,15 @@ for name, start, end, mark, frames, _ in windows:
     # phone): reported, not failed. Movement the other way, or on the other axis, is a jump after landing.
     # 1 pt steps at the end are the spring's tail.
     hitch = [d for dt, d in late if dt < 0.6 and main and d[axis] * main > 0 and d[1 - axis] == 0]
+    # A dropped card and the ones making room for it settle in opposite directions at once, and each frame reads as
+    # whichever moved most. So there every card is followed by itself.
+    if name.startswith("drop") and late and late[-1][0] < 0.6 and all(d[0] == 0 for _, d in late):
+        at = {f[0]: i for i, f in enumerate(frames)}
+        stop = at[landed]
+        # Compared with 0.15 s earlier: further back, the card was still under the finger, a card's height away.
+        begin = min(next(i for i in range(stop + 1) if frames[i][0] >= landed - 0.15), max(stop - 1, 0))
+        if carried_on(prof[begin][0], prof[stop][0], prof[at[[st[0] for st in later if st[2]][-1]]][0]):
+            hitch = [d for _, d in late]
     tail = [d for dt, d in late if max(abs(d[0]), abs(d[1])) <= 1]
     if hitch and len(hitch) + len([d for d in tail if d not in hitch]) >= len(late):
         report_hitch = sum(abs(d[axis]) for d in hitch)
@@ -498,11 +548,19 @@ for name, start, end, mark, frames, _ in windows:
             else:
                 inconclusive.append(f"{name}: changed in {len(big)} frame(s) but the recorder had dropped frames "
                                     f"({int((big[0][0] - (before[-1] if before else start)) * 1000)} ms gap)")
+    # In place, a change has no travel of its own: a row gone in one frame reads as a one-frame slide of the rows
+    # under it. So only the number of frames counts.
+    if name.startswith("morph") and big and len(opening) <= 2 and opening[-1][0] - opening[0][0] + 1 / 60 < 0.1:
+        before = [f[0] for f in frames if f[0] < opening[0][0]]
+        if before and opening[0][0] - before[-1] <= 0.06:
+            bad.append(f"cut: the screen changed in {len(opening)} frame(s) with no animation")
+        else:
+            inconclusive.append(f"{name}: changed in {len(opening)} frame(s) but the recorder had dropped frames")
     # A card's open spring (CardMotion.open, bounce 0.08) overshoots by about 1% of its travel: 3-4 pt on a tall
     # card is the design. A jolt is more than that.
     # A drag's own course and a dropped card's snap into its slot can both run either way; "drop_" windows still
     # get the after-landing check (the drop mark is logged once the finger is up).
-    if back >= max(BACK_PT, 0.02 * abs(main)) and not name.startswith(("drag", "drop")):
+    if back >= max(BACK_PT, 0.02 * abs(main)) and not name.startswith(("drag", "drop", "morph")):
         bad.append(f"jolted {back} pt backward while opening")
     if late:
         moves = ", ".join(f"{('%+d pt down' % d[1]) if d[1] else ('%+d pt right' % d[0])} at +{int(dt * 1000)} ms"
@@ -511,6 +569,11 @@ for name, start, end, mark, frames, _ in windows:
         total_x = sum(d[0] for _, d in late)
         bad.append(f"moved after landing: {moves} (total {total_x:+d} x, {total_y:+d} y pt)")
     line = f"{name}: {desc}"
+    if name.startswith("morph"):
+        line += f", {len(opening)} frames"
+        for st in steps:
+            if st[1]:
+                print(f"QA TRACE {name} {int((st[0] - mark) * 1000):+6d} ms  change {st[3]:5.1f}  slide {st[2]}")
     if report_hitch:
         line += f"; paused and went {report_hitch} pt further (dropped frames)"
     if other:

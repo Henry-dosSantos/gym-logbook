@@ -99,6 +99,8 @@ struct BarLoader: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         .fontDesign(.rounded)
+        .animation(Theme.quick, value: sum)
+        .animation(Theme.quick, value: status)
         .accessibilityElement(children: .combine)
     }
 
@@ -120,8 +122,11 @@ struct BarLoader: View {
                         .fontDesign(.rounded)
                         .foregroundStyle(Theme.mid)
                         .fixedSize()
+                        .contentTransition(.opacity)
+                        .transition(.opacity)
                 }
             }
+            .animation(Theme.quick, value: light)
         }
     }
 

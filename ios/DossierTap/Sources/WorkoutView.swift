@@ -155,7 +155,7 @@ struct WorkoutView: View {
                 } else {
                     // Today's date in the corner the rest timer uses, while no rest runs.
                     ToolbarItem(placement: .topBarLeading) {
-                        Text(model.todayDate.date().formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))
+                        Text(model.sessionDate.date().formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(Theme.mid)
                             .fixedSize()
@@ -570,7 +570,7 @@ struct WorkoutView: View {
             PromptCard(title: "Rename day", placeholder: "Name", text: $newDay, actionTitle: "Save",
                        suggestions: model.workoutNames, action: {
                 let day = newDay.trimmingCharacters(in: .whitespaces)
-                if !day.isEmpty { model.rename(day) }
+                if !day.isEmpty { withAnimation(Theme.spring) { model.rename(day) } }
                 cover = nil
             }, cancel: { cover = nil })
         case .session:
@@ -640,6 +640,8 @@ struct WorkoutView: View {
         }
         .padding(.horizontal, screen.margin)
         .padding(.vertical, 6)
+        // A rest that runs out ends on its own, with no tap to animate it: the timer morphs back into the date.
+        .animation(Theme.spring, value: model.restEnds == nil)
     }
 
     /// Note and Finish, each in its own glass.
@@ -680,6 +682,7 @@ struct WorkoutView: View {
                             .fontDesign(.rounded)
                             .monospacedDigit()
                             .contentTransition(.numericText(countsDown: true))
+                            .animation(Theme.snappy, value: model.restRemaining)
                             .fixedSize()
                             .transition(Theme.transition(.opacity.combined(with: .scale(scale: 0.5, anchor: .leading))))
                     }
@@ -695,8 +698,8 @@ struct WorkoutView: View {
             .accessibilityValue("\(RestFormat.spoken(model.restRemaining)) left")
             .accessibilityHint("Opens the timer")
         } else {
-            let date = model.todayDate.date()
-            (barCompact ? ordinalDay(model.todayDate.day)
+            let date = model.sessionDate.date()
+            (barCompact ? ordinalDay(model.sessionDate.day)
                         : Text(date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())))
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(Theme.text)
@@ -760,6 +763,7 @@ struct WorkoutView: View {
                     .fontDesign(.rounded)
                     .monospacedDigit()
                     .contentTransition(.numericText(countsDown: true))
+                    .animation(Theme.snappy, value: model.restRemaining)
             }
             .foregroundStyle(Theme.text)
         }
@@ -779,14 +783,15 @@ struct WorkoutView: View {
                         Text(last.summary).font(.subheadline)
                     }
                     Spacer()
-                    Button("Undo") { model.undoCardio(named: name) }
+                    Button("Undo") { withAnimation(Theme.spring) { model.undoCardio(named: name) } }
                         .buttonStyle(.glassCapsule)
                         .accessibilityLabel("Undo last cardio")
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .transition(.opacity)
             }
-            CardioForm(name: name, standalone: false, logged: !logged.isEmpty) {
-                model.logCardio($0)
+            CardioForm(name: name, standalone: false, logged: !logged.isEmpty) { entry in
+                withAnimation(Theme.spring) { model.logCardio(entry) }
             }
         }
     }
@@ -1003,7 +1008,7 @@ struct WorkoutView: View {
 
     /// "Bench deleted" with Undo, along the bottom for a few seconds after a delete.
     @ViewBuilder private var deleteUndo: some View {
-        if let deleted = deletedExercise {
+        if let deleted = deletedExercise, model.canUndoDelete(deleted) {
             HStack(spacing: 12) {
                 Label {
                     Text("\(deleted.name) deleted")
@@ -1231,13 +1236,13 @@ struct WorkoutView: View {
                 spoken: spokenWeight,
                 tapHint: "Type the weight",
                 switchTitle: model.currentSupportsEach ? (model.draft.pair ? "Each" : "Total") : nil,
-                unitAction: model.toggleLiftUnit,
+                unitAction: { withAnimation(Theme.quick) { model.toggleLiftUnit() } },
                 dragBegin: {
                     guard let start = model.dragWeightStart else { return false }
                     weightDragStart = start
                     return true
                 },
-                dragApply: { model.dragWeight(from: weightDragStart, steps: $0) },
+                dragApply: { steps in withAnimation(Theme.quick) { model.dragWeight(from: weightDragStart, steps: steps) } },
                 tint: model.warmupMode ? Theme.warmup.opacity(0.16) : nil,
                 platesAction: loadsPlates(model.current) && !model.draft.pair ? { cover = .wheel(.weight) } : nil
             )
@@ -1253,7 +1258,7 @@ struct WorkoutView: View {
                 spoken: model.draft.repsPhrase,
                 tapHint: "Type the reps, or choose Failure",
                 dragBegin: { repsDragStart = max(model.draft.count, 1); return true },
-                dragApply: { model.dragReps(from: repsDragStart, steps: $0) },
+                dragApply: { steps in withAnimation(Theme.quick) { model.dragReps(from: repsDragStart, steps: steps) } },
                 tint: model.warmupMode ? Theme.warmup.opacity(0.16) : nil
             )
         }
@@ -1276,7 +1281,7 @@ struct WorkoutView: View {
         let sets = model.currentSets
         let warmups = warmupRows
         let undoable = (deletedWarmup != nil && deletedWarmup?.name == model.current)
-            || (filledRamp != nil && filledRamp?.name == model.current)
+            || shownRamp != nil
         // A superset just moved here: Undo takes back the set logged on the exercise before.
         let backUndo = model.arrivedFrom != nil
         if !sets.isEmpty || !warmups.isEmpty || undoable || backUndo, let name = model.current {
@@ -1358,12 +1363,15 @@ struct WorkoutView: View {
     /// warm-ups of this exercise, so the right one changes even when several have the same weight and reps.
     private func warmupRowsView(_ rows: [(index: Int, set: SetInput)]) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            ForEach(rows, id: \.index) { row in
+            ForEach(numbered(rows, by: { "\($0.set)" })) { item in
+                let row = item.value
                 let text = Format.set(model.displaySet(row.set), units: model.liftUnit)
                 SwipeToDelete(id: row.index, open: $openWarmup, deleteLabel: "Delete warm-up", onTap: {
                     guard !HoldGate.justHeld else { return }
-                    withAnimation(reduceMotion ? nil : Theme.snappy) { model.beginEditingWarmup(row.index) }
-                    scrollPosition.scrollTo(edge: .top)
+                    withAnimation(reduceMotion ? nil : Theme.snappy) {
+                        model.beginEditingWarmup(row.index)
+                        scrollPosition.scrollTo(edge: .top)
+                    }
                 }, onDelete: {
                     deleteWarmup(row.index, row.set)
                 }) {
@@ -1397,7 +1405,7 @@ struct WorkoutView: View {
                 .transition(.opacity)
                 .accessibilityElement(children: .contain)
             }
-            if let filled = filledRamp, filled.name == model.current {
+            if let filled = shownRamp {
                 // Where the ramp came from, so the learning is plain: change a warm-up and next time follows it.
                 HStack(alignment: .firstTextBaseline) {
                     Text(filled.message)
@@ -1413,9 +1421,9 @@ struct WorkoutView: View {
                 .accessibilityElement(children: .contain)
             }
         }
-        .animation(reduceMotion ? nil : Theme.snappy, value: rows.map(\.index))
+        .animation(reduceMotion ? nil : Theme.snappy, value: rows.map(\.set))
         .animation(reduceMotion ? nil : Theme.snappy, value: deletedWarmup?.id)
-        .animation(reduceMotion ? nil : Theme.snappy, value: filledRamp?.id)
+        .animation(reduceMotion ? nil : Theme.snappy, value: shownRamp?.id)
         // By item, so the card keeps its warm-up while it slides away (after a delete the row is already gone).
         .cardCover(item: Binding<WarmupPick?>(get: {
             warmupOptions.flatMap { i in rows.first { $0.index == i }.map { WarmupPick(index: i, set: $0.set) } }
@@ -1424,8 +1432,10 @@ struct WorkoutView: View {
             OptionsCard(title: "Warm-up", message: Format.set(model.displaySet(row.set), units: model.liftUnit), options: [
                     .init(title: "Edit warm-up", systemImage: "pencil") {
                         warmupOptions = nil
-                        withAnimation(reduceMotion ? nil : Theme.snappy) { model.beginEditingWarmup(index) }
-                        scrollPosition.scrollTo(edge: .top)
+                        withAnimation(reduceMotion ? nil : Theme.snappy) {
+                            model.beginEditingWarmup(index)
+                            scrollPosition.scrollTo(edge: .top)
+                        }
                     },
                     .init(title: "Make regular set", systemImage: "arrow.uturn.down") {
                         warmupOptions = nil
@@ -1453,21 +1463,26 @@ struct WorkoutView: View {
     private func deleteWarmup(_ index: Int, _ set: SetInput) {
         guard let name = model.current else { return }
         // Deleting the warm-up being changed: back to logging a new one.
-        if model.warmupEditing != nil { model.setWarmupMode(true) }
-        model.deleteWarmup(index, of: name)
+        // Animated here, not only on the rows, so the tile and everything under it close up with them.
         let deleted = DeletedWarmup(name: name, index: index, set: set)
-        deletedWarmup = deleted
+        withAnimation(Theme.spring) {
+            if model.warmupEditing != nil { model.setWarmupMode(true) }
+            model.deleteWarmup(index, of: name)
+            deletedWarmup = deleted
+        }
         AccessibilityNotification.Announcement("Warm-up deleted. Undo is available.").post()
         // Undo stays for a few seconds, then the row goes quietly.
         DispatchQueue.main.asyncAfter(deadline: .now() + 6) {
-            if deletedWarmup?.id == deleted.id { deletedWarmup = nil }
+            if deletedWarmup?.id == deleted.id { withAnimation(Theme.spring) { deletedWarmup = nil } }
         }
     }
 
     private func undoWarmupDelete() {
         guard let deleted = deletedWarmup else { return }
-        deletedWarmup = nil
-        model.restoreWarmup(deleted.set, of: deleted.name, at: deleted.index)
+        withAnimation(Theme.spring) {
+            deletedWarmup = nil
+            model.restoreWarmup(deleted.set, of: deleted.name, at: deleted.index)
+        }
     }
 
     // MARK: Warm-up ramp
@@ -1509,20 +1524,29 @@ struct WorkoutView: View {
         let added = withAnimation(reduceMotion ? nil : Theme.spring) { model.fillRamp() }
         guard added > 0 else { return }
         openWarmup = nil
-        deletedWarmup = nil
-        let filled = FilledRamp(name: name, count: added, source: ramp.source)
-        withAnimation(reduceMotion ? nil : Theme.snappy) { filledRamp = filled }
+        let filled = FilledRamp(name: name, count: added, source: ramp.source, warmups: model.currentWarmups)
+        withAnimation(reduceMotion ? nil : Theme.spring) {
+            deletedWarmup = nil
+            filledRamp = filled
+        }
         AccessibilityNotification.Announcement("\(added) warm-ups filled in. Undo is available.").post()
         // Undo stays for a few seconds, then the row goes quietly.
         DispatchQueue.main.asyncAfter(deadline: .now() + 6) {
-            if filledRamp?.id == filled.id { filledRamp = nil }
+            if filledRamp?.id == filled.id { withAnimation(Theme.spring) { filledRamp = nil } }
         }
     }
 
+    /// The ramp just filled in, while its Undo would take back exactly that: any other warm-up change ends it.
+    private var shownRamp: FilledRamp? {
+        filledRamp.flatMap { $0.name == model.current && $0.warmups == model.currentWarmups ? $0 : nil }
+    }
+
     private func undoFillRamp() {
-        guard let filled = filledRamp else { return }
-        filledRamp = nil
-        withAnimation(reduceMotion ? nil : Theme.spring) { model.unfillRamp(filled.count) }
+        guard let filled = shownRamp else { return }
+        withAnimation(reduceMotion ? nil : Theme.spring) {
+            filledRamp = nil
+            model.unfillRamp(filled.count)
+        }
     }
 
     @ViewBuilder
@@ -2277,8 +2301,8 @@ struct SetEditSheet: View {
         if set != original {
             withAnimation(Theme.spring) { onSave(set) }
         }
-        if let onNote, cleanNote(noteText) != cleanNote(note ?? "") { onNote(noteText) }
-        if let onRPE, rpeValue != rpe { onRPE(rpeValue) }
+        if let onNote, cleanNote(noteText) != cleanNote(note ?? "") { withAnimation(Theme.spring) { onNote(noteText) } }
+        if let onRPE, rpeValue != rpe { withAnimation(Theme.spring) { onRPE(rpeValue) } }
         if switching, let onSwitch { withAnimation(Theme.spring) { onSwitch() } }
         dismiss()
     }
@@ -2540,6 +2564,8 @@ struct FilledRamp: Equatable {
     let name: String
     let count: Int
     let source: WarmupRamp.Source
+    /// The exercise's warm-ups right after the fill.
+    let warmups: [SetInput]
 
     /// Where the ramp came from, in a line.
     var message: String {

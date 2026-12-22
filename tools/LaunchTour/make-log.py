@@ -2,15 +2,17 @@
 """Writes a made-up workout log the size of a real one (about 4,000 lines over four and a half years) for the launch
 tour. Synthetic on purpose: this repository is public, so no real person's log goes in it. It still has what a real
 log has: three splits, warm-ups, dumbbell pairs ("80s"), Max, failure sets, notes, supersets, a second place, cardio and
-studio classes. It ends yesterday, so today is open and Home offers today's workout.
+studio classes. It ends yesterday, so today is open and Home offers today's workout. Before 4 AM it ends the day before
+that: until then the app takes last night's workout as still going (Suggest.swift), and Home would show it in progress.
 
-    python3 make-log.py OUT [--days-back N]
+    python3 make-log.py OUT
 """
 import datetime, json, random, sys
 
 out = sys.argv[1]
 random.seed(7)  # same log every run
-end = datetime.date.today() - datetime.timedelta(days=1)
+now = datetime.datetime.now()
+end = now.date() - datetime.timedelta(days=2 if now.hour < 4 else 1)
 start = datetime.date(end.year - 4, 7, 11)
 
 SPLITS = {

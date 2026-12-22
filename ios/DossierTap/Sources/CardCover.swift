@@ -548,6 +548,8 @@ struct ConfirmCard: View {
             Button(cancelTitle, action: cancel)
                 .buttonStyle(GlassSquircleStyle())
         }
+        // "Restore" turning into "Restore paused, try again" in place.
+        .animation(Theme.quick, value: title)
         .padding(20)
         .padding(.top, 4)
         .frame(maxWidth: .infinity, alignment: .leading)

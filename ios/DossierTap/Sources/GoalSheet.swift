@@ -267,7 +267,7 @@ struct GoalSheet: View {
     private var removeButton: some View {
         Button(confirmRemove ? "Tap again to remove" : "Remove goal") {
             if confirmRemove {
-                GoalStore.shared.remove(for: key)
+                withAnimation(Theme.spring) { GoalStore.shared.remove(for: key) }
                 dismiss()
             } else {
                 withAnimation(Theme.snappy) { confirmRemove = true }
@@ -298,7 +298,7 @@ struct GoalSheet: View {
 
     private func save() {
         guard weight > 0 else { return }
-        GoalStore.shared.set(current, for: key)
+        withAnimation(Theme.spring) { GoalStore.shared.set(current, for: key) }
         Haptics.success()
         dismiss()
     }

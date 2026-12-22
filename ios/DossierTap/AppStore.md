@@ -18,7 +18,8 @@ not been taken.
 | SKU | dossier-tap-1 | any, private |
 | Primary category | Health & Fitness | |
 | Content rights | Contains no third-party content | |
-| Age rating | Lowest tier: no web access, no shared user content, no health or medical advice | |
+| Age rating | Expected 9+. "Health or Wellness Topics": Yes, because the app suggests exercises, weights and beginner tips (Apple's definition lists exercise recommendations, and puts the topic at 9+). "Medical or Treatment Information": None. Everything else: No or None | |
+| Regulated medical device | No. Required of new Health & Fitness apps in the US, UK and EU since March 2026 (General > App Compliance) | |
 | Price | TBD | |
 
 ## URLs
@@ -28,8 +29,9 @@ not been taken.
 | Privacy policy | https://henry-dossantos.github.io/gym-logbook/privacy.html |
 | Support | https://henry-dossantos.github.io/gym-logbook/support.html |
 
-Both pages live in `public/` and deploy from `main`. They were updated for this app on this branch, so the
-changes are not live until they reach `main`. Open both links before submitting.
+Both pages live in `public/`. `.github/workflows/pages.yml` publishes that folder when it changes on `main`, so
+edits are not live until they reach `main`. Open both links before submitting: until the first run, the site still
+shows the 28 November pages about the typed-text app.
 
 ## App Privacy
 
@@ -69,7 +71,7 @@ there, and get a buzz when it ends.
 
 WARM-UPS AND CARDIO
 Log warm-up sets apart from working sets so they never bend your numbers. Log runs, rides and rows with time,
-distance and pace, and Pilates or Solid Core classes.
+distance and pace, and Pilates and core classes.
 
 APPLE WATCH
 Your rest timer on your wrist, then log the set with big plus and minus buttons for weight and reps. Your
@@ -132,21 +134,22 @@ finished workout. The app reads nothing from Health.
 
 The Apple Watch app needs the iPhone app nearby; it shows the rest timer and logs the next set.
 
+Shake to report (Settings > Feedback, on by default): shaking the phone opens a report sheet with a picture of the
+current screen. Nothing is sent unless the user taps Submit and then sends the email.
+
 The app makes no network requests of its own. The Import screen offers a prompt the user can copy into any
 chatbot; the app does not send anything to one.
 
-## Review checklist (from the 2026-12-20 guideline audit)
+## Before submitting
 
-- [ ] Paid team set, bundle id final (cannot change after the first upload), iCloud entitlement lines uncomment.
-- [ ] `public/` merged to `main` and both URLs open (privacy policy updated 2026-12-20 for heart rate, Watch,
-      chatbot import). The same links are in Settings > Feedback.
-- [ ] Support page has a way to reach a person without a GitHub account (an email address).
-- [ ] App Privacy answers: "Data Not Collected" still holds.
-- [ ] Age rating: answer the new (2026) questionnaire; nothing in the app raises it.
-- [ ] Screenshots: iPhone 6.9" set; Apple Watch set (required because the build includes a watch app).
-      No iPad set: 1.0 is iPhone only.
-- [ ] Store name "Dossier" is free in App Store Connect (the Home Screen name is already "Dossier"). If it is
-      taken, the store name needs a suffix such as "Dossier: Gym Log"; the Home Screen can stay "Dossier".
-- [ ] Test on a real device with Health denied, with no watch, in airplane mode, and on a fresh install.
-- [ ] Turn Shake to report off by default or keep it; either is allowed, but the mail has no recipient set
-      (ReportConfig.recipient is empty), so the user has to type one. Set it or drop the send step.
+- [ ] Paid team set, bundle id final (cannot change after the first upload), iCloud entitlement lines uncommented and
+      a restore tested. If iCloud is left out of 1.0, take the iCloud lines out of the description and `privacy.html`.
+- [ ] Both URLs above open and show the current pages.
+- [ ] App Privacy: "Data Not Collected". Age rating and regulated medical device answered as in the table above.
+- [ ] Screenshots: iPhone 6.9" set; Apple Watch set if the build includes the watch app. Made-up log only.
+- [ ] Store name free in App Store Connect. If plain "Dossier" is refused, use "Dossier: Gym Log" (16 characters); the
+      Home Screen stays "Dossier".
+- [ ] Release build tested on a real iPhone: fresh install, Health denied, notifications denied, airplane mode, no watch.
+- [ ] Opened once on an iPad: iPhone-only apps still run there, and App Review may use one.
+- [ ] If the upload is refused for a missing `NSHealthShareUsageDescription` (ITMS-90683), add the string; the app
+      still reads nothing from Health.

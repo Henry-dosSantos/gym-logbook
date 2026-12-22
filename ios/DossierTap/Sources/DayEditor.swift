@@ -97,6 +97,8 @@ struct DayEditor: View {
     @State private var expanded: UUID?
     @State private var choosingDay = false
     @State private var bouts: [CardioEntry] = []
+    /// A past day's exercises as they were filled in for it, before any change.
+    @State private var filled: [PlannedExercise] = []
     /// A cardio exercise picked from the list: its numbers replace the list on the same card.
     @State private var cardioPick: String?
     @State private var customDay = ""
@@ -176,7 +178,7 @@ struct DayEditor: View {
 
     var body: some View {
         editor.cardCloseGuard {
-            guard planning && hasEdits else { return true }
+            guard losesWork else { return true }
             discarding = true
             return false
         }
@@ -202,7 +204,7 @@ struct DayEditor: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel", systemImage: "xmark") {
-                        if planning && hasEdits { discarding = true } else { dismiss() }
+                        if losesWork { discarding = true } else { dismiss() }
                     }
                 }
                 ToolbarItemGroup(placement: .keyboard) {
@@ -314,6 +316,7 @@ struct DayEditor: View {
             loaded = true
             dayName = target.start.dayName
             exercises = target.start.exercises.map(DraftExercise.init)
+            filled = target.start.exercises
             guard planning else { return }
             let focusKey = target.focus.map(model.key)
             if let focusKey, let row = exercises.first(where: { model.key($0.name) == focusKey }) {
@@ -332,7 +335,9 @@ struct DayEditor: View {
                 if resting && (!exercises.isEmpty || !bouts.isEmpty) {
                     Text("Remove the entries below to save a rest day.")
                 }
-                ForEach(Array(bouts.enumerated()), id: \.offset) { index, bout in
+                ForEach(numbered(bouts, by: { "\($0)" })) { item in
+                    let index = item.index
+                    let bout = item.value
                     HStack {
                         VStack(alignment: .leading) {
                             Text(bout.name).font(.headline)
@@ -377,13 +382,21 @@ struct DayEditor: View {
         if name != start && (normalizeDay(name).key ?? name.lowercased()) != (normalizeDay(start).key ?? start.lowercased()) {
             return true
         }
-        if exercises.map({ PlannedExercise(name: $0.name, sets: $0.sets) }) != target.start.exercises { return true }
+        if rows != target.start.exercises { return true }
         for row in exercises {
             let key = model.key(row.name)
             if let unit = units[key], unit != model.unit(row.name) { return true }
             if let range = repRanges[key], range != model.repRange(row.name) { return true }
         }
         return false
+    }
+
+    private var rows: [PlannedExercise] { exercises.map { PlannedExercise(name: $0.name, sets: $0.sets) } }
+
+    /// Whether closing would lose something: a plan's edits, or a past day's own exercises and cardio. A day only
+    /// picked, with its usual exercises filled in, is not work.
+    private var losesWork: Bool {
+        planning ? hasEdits : !bouts.isEmpty || (!exercises.isEmpty && rows != filled)
     }
 
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -485,8 +498,10 @@ struct DayEditor: View {
         guard mids.allSatisfy(\.isFinite) else { return }
         let next = reorderDestination(mids: mids, from: from, current: dropIndex, center: Double(frame.midY + dragTranslation))
         if next != dropIndex {
-            withAnimation(reduceMotion ? nil : Theme.snappy) { dropIndex = next }
-            scrollProxy?.scrollTo(ids[next])
+            withAnimation(reduceMotion ? nil : Theme.snappy) {
+                dropIndex = next
+                scrollProxy?.scrollTo(ids[next])
+            }
         }
     }
 
@@ -614,8 +629,8 @@ struct DayEditor: View {
 
     // MARK: Day type
 
-    /// The day type: typed, or one of the usual ones picked from the row under it. Picking one with no exercises
-    /// yet fills in that day's usual workout.
+    /// The day type: typed, or one of the usual ones picked from the row under it. Picking one fills
+    /// in that day's usual workout, unless the exercises were already changed.
     private var dayField: some View {
         VStack(alignment: .leading, spacing: Theme.group) {
             Text("Day")
@@ -716,7 +731,7 @@ struct DayEditor: View {
         if resting || isRestDay(name) || exercises.isEmpty || drafts[normalizeDay(name).key ?? name.lowercased()] != nil {
             pickDay(name)
         } else {
-            dayName = name
+            withAnimation(Theme.spring) { dayName = name }
         }
         choosingDay = false
     }
@@ -759,9 +774,13 @@ struct DayEditor: View {
                 expanded = draft == nil ? exercises.first?.id : draft?.expanded
                 saveFailed = false
             } else {
+                let same = normalizeDay(dayName).key == normalizeDay(name).key
                 dayName = name
-                if exercises.isEmpty && !resting && !isActivityDay(name) {
-                    exercises = model.suggestedPlan(name, on: target.date).exercises.map(DraftExercise.init)
+                // The usual exercises follow the day until one is changed.
+                if exercises.isEmpty || (!same && rows == filled) {
+                    filled = isRestDay(name) || isActivityDay(name) ? []
+                        : model.suggestedPlan(name, on: target.date).exercises
+                    exercises = filled.map(DraftExercise.init)
                 }
             }
         }
@@ -843,7 +862,7 @@ struct DayEditor: View {
                 Text("Set").frame(width: 38)
                 Button {
                     focused = nil // Valid edits already updated the stored value. Drop incomplete buffers.
-                    units[model.key(row.name)] = unit(row.name) == "lb" ? "kg" : "lb"
+                    withAnimation(Theme.quick) { units[model.key(row.name)] = unit(row.name) == "lb" ? "kg" : "lb" }
                 } label: {
                     Label(unit(row.name) + (paired ? " each" : ""), systemImage: "arrow.left.arrow.right")
                         .frame(maxWidth: .infinity, minHeight: Theme.tap)
@@ -1024,7 +1043,11 @@ struct DayEditor: View {
     private func update(_ edit: EditorSet, _ set: SetInput?) {
         guard let i = exercises.firstIndex(where: { $0.id == edit.exerciseID }),
               exercises[i].sets.indices.contains(edit.index) else { return }
-        if let set { exercises[i].sets[edit.index] = set } else { exercises[i].sets.remove(at: edit.index) }
+        if let set {
+            exercises[i].sets[edit.index] = set
+        } else {
+            withAnimation(Theme.spring) { _ = exercises[i].sets.remove(at: edit.index) }
+        }
     }
 
     private func hideTrash() {
@@ -1071,7 +1094,7 @@ struct DayEditor: View {
                 try model.savePlan(plan)
                 model.saveUnits(units.filter { pair in plan.exercises.contains { model.key($0.name) == pair.key } })
             } catch {
-                saveFailed = true
+                withAnimation(Theme.spring) { saveFailed = true }
                 AccessibilityNotification.Announcement("Couldn’t save the plan. Your edits are still here.").post()
                 return
             }
@@ -1084,7 +1107,7 @@ struct DayEditor: View {
             if resting {
                 do {
                     try model.savePlan(PlannedWorkout(date: target.date, dayName: restDayName, exercises: []))
-                } catch { saveFailed = true; return }
+                } catch { withAnimation(Theme.spring) { saveFailed = true }; return }
             } else {
                 model.logPastWorkout(on: target.date, dayName: name, kept, cardio: bouts)
             }

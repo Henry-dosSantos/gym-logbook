@@ -99,6 +99,21 @@ final class SupersetTests: XCTestCase {
         let text = "12/2/26\nPush\nBench-1-1/\nSuperset:\nA-1-1/\n"
         XCTAssertEqual(undoSet(text, "A", s, now), "12/2/26\nPush\nBench-1-1/\n")
         XCTAssertEqual(deleteExercise(text, entry: 0, "A", s), "12/2/26\nPush\nBench-1-1/\n")
+        // Deleting its only set from the set's own card.
+        XCTAssertEqual(editSet(text, entry: 0, "A", 0, nil, s), "12/2/26\nPush\nBench-1-1/\n")
+        // One of a pair: the header stays for the other.
+        let pair = "12/2/26\nPush\nSuperset:\nA-1-1/\nB-2-2/\n"
+        XCTAssertEqual(editSet(pair, entry: 0, "A", 0, nil, s), "12/2/26\nPush\nSuperset:\nB-2-2/\n")
+    }
+
+    func testTurningTheOnlySetIntoAWarmupLeavesNoEmptyHeader() {
+        let text = "12/2/26\nPush\nBench-1-1/\nSuperset:\nA-1-1/\n"
+        let warm = makeWarmup(text, entry: 0, "A", 0, s)
+        XCTAssertFalse(warm.contains("Superset:"))
+        XCTAssertEqual(warmups(parseDoc(warm).entries[0], "A", s), [SetInput(weight: .number(1), reps: 1)])
+        // A block left with only a warm-up, then that deleted.
+        let only = "12/2/26\nPush\nBench-1-1/\nSuperset:\nA (warm-up)-1-1/\n"
+        XCTAssertEqual(deleteWarmup(only, entry: 0, "A", 0, s), "12/2/26\nPush\nBench-1-1/\n")
     }
 }
 
