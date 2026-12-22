@@ -23,15 +23,15 @@ struct SummarySheet: View {
                             remove = FinishedExercise(entry: entry, name: exercise)
                         }
                     }
-                    .task {
+                    .onAppear {
                         guard celebrate, !started else { return }
                         Haptics.prepare()
-                        // Let the card start rising before the two arcs draw.
-                        if !reduceMotion { try? await Task.sleep(for: .milliseconds(70)) }
-                        guard !Task.isCancelled else { return }
-                        started = true
-                        if !reduceMotion { try? await Task.sleep(for: .milliseconds(460)) }
-                        if !Task.isCancelled { Haptics.success() }
+                        // At once, while the card still waits off screen: every part has its own delay from here
+                        // (`Entrance.lead`). Set as the card rose, laying the whole page out again held the slide up
+                        // half way, and it jumped on.
+                        DispatchQueue.main.async { started = true }
+                        // As the check lands.
+                        DispatchQueue.main.asyncAfter(deadline: .now() + (reduceMotion ? 0 : 0.54)) { Haptics.success() }
                     }
                 }
             }
@@ -481,7 +481,7 @@ private struct SummaryContent: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.tile, in: Theme.squircle)
         .opacity(ready ? 1 : 0)
-        .animation(.easeOut(duration: 0.23).delay(0.24), value: ready)
+        .animation(.easeOut(duration: 0.23).delay(Entrance.lead + 0.24), value: ready)
     }
 
     private func liftRow(_ lift: Recap.Lift, _ density: Density, cell: CGFloat, table: Bool) -> some View {
@@ -552,6 +552,11 @@ private struct SummaryContent: View {
 
 // MARK: - Motion
 
+private enum Entrance {
+    /// The card starts rising before the two arcs draw.
+    static let lead = 0.08
+}
+
 private struct Arrival: ViewModifier {
     let ready: Bool
     let delay: Double
@@ -560,7 +565,7 @@ private struct Arrival: ViewModifier {
         content
             .offset(y: ready ? 0 : 10)
             .opacity(ready ? 1 : 0)
-            .animation(.spring(duration: 0.34, bounce: 0.09).delay(delay), value: ready)
+            .animation(.spring(duration: 0.34, bounce: 0.09).delay(Entrance.lead + delay), value: ready)
     }
 }
 
@@ -581,9 +586,9 @@ private struct FinishBadge: View {
                         .scaleEffect(y: ready ? 0.1 : 1)
                         .offset(y: ready ? -68 : -43)
                         .opacity(ready ? 0 : 1)
-                        .animation(.easeOut(duration: 0.36).delay(0.42), value: ready)
+                        .animation(.easeOut(duration: 0.36).delay(Entrance.lead + 0.42), value: ready)
                         .opacity(ready ? 1 : 0)
-                        .animation(.easeOut(duration: 0.07).delay(0.37), value: ready)
+                        .animation(.easeOut(duration: 0.07).delay(Entrance.lead + 0.37), value: ready)
                         .rotationEffect(.degrees(Double(index) * 36))
                 }
             }
@@ -593,17 +598,17 @@ private struct FinishBadge: View {
                     .stroke(Theme.accent, style: StrokeStyle(lineWidth: 5, lineCap: .round))
                     .rotationEffect(.degrees(side == 0 ? -90 : 90))
                     .padding(4)
-                    .animation(.timingCurve(0.30, 0, 0.16, 1, duration: 0.34).delay(0.12), value: ready)
+                    .animation(.timingCurve(0.30, 0, 0.16, 1, duration: 0.34).delay(Entrance.lead + 0.12), value: ready)
             }
             Circle()
                 .fill(Theme.accent)
                 .scaleEffect(ready ? 0.78 : 0.01)
-                .animation(.spring(duration: 0.36, bounce: 0.28).delay(0.24), value: ready)
+                .animation(.spring(duration: 0.36, bounce: 0.28).delay(Entrance.lead + 0.24), value: ready)
             Checkmark()
                 .trim(from: 0, to: ready ? 1 : 0)
                 .stroke(.black, style: StrokeStyle(lineWidth: 8, lineCap: .round, lineJoin: .round))
                 .frame(width: 36, height: 26)
-                .animation(.timingCurve(0.40, 0, 0.16, 1, duration: 0.19).delay(0.33), value: ready)
+                .animation(.timingCurve(0.40, 0, 0.16, 1, duration: 0.19).delay(Entrance.lead + 0.33), value: ready)
         }
         .frame(width: 100, height: 100)
         .allowsHitTesting(false)
