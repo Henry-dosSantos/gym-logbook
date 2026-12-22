@@ -383,3 +383,13 @@ Power and load (EST)
        by Log set, and on closing the 265 hangs out of its box (3.989 to about 4.1 s).
      Not filmed open flat: Reps, set, note (same code, will be done with the fix).
    Power 02:54:  80%; AC attached; not charging present: true, load { 37.38 28.34 43.87 }, no heat warning. Simulator shut down.
+
+   efa499c: compiles PASS, nothing checked (replaced by cbef2e0).
+   cbef2e0 (compiles PASS), closed Duo, Dark, Weight card only (n2c-weight.jpg): closed with Done and dragged, one film.
+     FIXED: the card keeps its place and slides away with the number pad (3.88 to 4.08 s), no drop. Dragged: no dip
+       (108, 157, 226), the card does not jump. The page behind stays still, the tabs stay put.
+     STILL THERE, second time seen: the FIRST opening after the app starts, card and dimming begin about 120 ms after the
+       number pad (0.493 and 0.611 s; next opening 6.064 and 6.116 s).
+     NOT DONE on cbef2e0: Weight with X; Reps, set, note; all cards open flat (number pad vanishing, page behind); top blur
+       on black and in Light; editors and the 10 pt question; Edit workout; History months; numbers 3 to 7.
+   Stopped here at 03:07: usage limit reached.  80%; AC attached; not charging present: true. Simulator shut down.
