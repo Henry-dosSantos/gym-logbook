@@ -1,0 +1,8 @@
+# 1: every screen, both ways up, Dark and Light, long names
+LOOK_SKIP_OPENING=1
+LOOK_PIXELS=1300
+LOOK_SMALL="iPad mini (A17 Pro)"
+LOOK_LARGE="iPad Pro 13-inch (M5)"
+LOOK_RUNS="max:pro-side:dark:large:testWorkout,testPages:short+side max:pro-up:light:large:testWorkout,testPages:short+long se:mini-up:dark:large:testWorkout,testPages:short+long se:mini-side:light:large:testWorkout,testPages:short+side"
+LOOK_BEFORE=43d9f1a3f6a61ff3b80cad172915bd07db688555
+LOOK_BEFORE_RUNS="max:before-side:dark:large:testWorkout,testPages:short+side max:before-up:dark:large:testWorkout,testPages:short"

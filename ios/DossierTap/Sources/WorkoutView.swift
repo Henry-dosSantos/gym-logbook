@@ -51,6 +51,8 @@ struct WorkoutView: View {
     @State private var barWidth: CGFloat = ScreenPicture.window?.bounds.width ?? 0
     /// The page is regular but too narrow for two columns, and not creased (see `columns`).
     @State private var slim = false
+    /// An iPad held upright: one column, with larger numbers.
+    @State private var roomy = false
     @State private var bookFold: BookFold?
     @State private var titleWidth: CGFloat = 0
     /// Content is under the top bar: `TopGlass` shows behind it.
@@ -113,6 +115,7 @@ struct WorkoutView: View {
         .onGeometryChange(for: Bool.self) { page in
             !screen.pairs(in: page)
         } action: { slim = $0 }
+        .onGeometryChange(for: Bool.self) { page in screen.roomy(in: page) } action: { roomy = $0 }
         .onGeometryChange(for: BookFold?.self) { page in
             Fold.of(page).crease.map { BookFold(crease: $0.minX, center: page.size.width / 2) }
         } action: { bookFold = $0 }
@@ -220,6 +223,7 @@ struct WorkoutView: View {
                         .id(name)
                 } else if model.current != nil {
                     tiles
+                        .environment(\.loggingHeight, roomy ? 660 : nil)
                     rpeRow
                     lastTime
                     bottomArea
@@ -1767,7 +1771,9 @@ struct ValueTile: View {
 
     private var digitHeight: CGFloat {
         guard let loggingHeight else { return numberHeight }
-        return numberHeight * min(1.55, max(0.8, (loggingHeight - 385) / 100))
+        // An iPad's page is taller than an open Duo's (about 550 pt): the number goes on growing there, more slowly.
+        let more = max(0, min(0.75, (loggingHeight - 600) / 300))
+        return numberHeight * (min(1.55, max(0.8, (loggingHeight - 385) / 100)) + more)
     }
 
     var body: some View {
@@ -1827,7 +1833,7 @@ struct ValueTile: View {
                 // The lift that ends a hold-and-drag is not a tap: the number is already set, so no keypad.
                 Button { if !DragAdjust.justHeld { tap() } } label: {
                     Text(value)
-                        .font(Theme.number(min(numberSize, geo.size.height * 0.8)))
+                        .font(Theme.number(min((loggingHeight ?? 0) > 600 ? .infinity : numberSize, geo.size.height * 0.8)))
                         .monospacedDigit()
                         .contentTransition(.numericText(value: numeric))
                         .lineLimit(1)

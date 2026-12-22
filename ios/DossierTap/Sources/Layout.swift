@@ -224,6 +224,67 @@ extension ScreenSize {
         guard wide && !short else { return false }
         return Fold.of(page).isActive || (page.size.width >= 740 && page.size.width > page.size.height)
     }
+
+    /// A page with room to spare both ways, held either way up: a full-screen iPad. Never an open iPhone Duo (under
+    /// 670 pt on its short side), which keeps the closer layout made for it.
+    func roomy(in page: GeometryProxy) -> Bool {
+        wide && !short && !Fold.of(page).isActive && min(page.size.width, page.size.height) >= 690
+    }
+}
+
+/// A column whose stretching rows (`stretches`) share the height left over, each up to its own limit. A row is never
+/// given less than it needs, so a long list keeps its size and scrolls; a VStack squeezed such rows into each other.
+struct StretchColumn: Layout {
+    static var layoutProperties: LayoutProperties {
+        var properties = LayoutProperties()
+        properties.stackOrientation = .vertical
+        return properties
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0
+        return CGSize(width: width, height: heights(subviews, width: width, room: proposal.height).reduce(0, +))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var y = bounds.minY
+        for (view, height) in zip(subviews, heights(subviews, width: bounds.width, room: bounds.height)) {
+            view.place(at: CGPoint(x: bounds.minX, y: y), anchor: .topLeading,
+                       proposal: ProposedViewSize(width: bounds.width, height: height))
+            y += height
+        }
+    }
+
+    private func heights(_ subviews: Subviews, width: CGFloat, room: CGFloat?) -> [CGFloat] {
+        var heights = subviews.map { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)).height }
+        let limits = subviews.map { $0[StretchLimit.self] }
+        guard let room else { return heights }
+        // Asked how tall it could be (a stack does, to share out its height).
+        guard room.isFinite else { return zip(heights, limits).map(max) }
+        var spare = room - heights.reduce(0, +)
+        // The shortest rows grow first, until they are all as tall as each other or at their limit.
+        while spare > 0.5 {
+            let open = heights.indices.filter { heights[$0] < limits[$0] - 0.5 }
+            guard let least = open.map({ heights[$0] }).min() else { break }
+            let growing = open.filter { heights[$0] < least + 0.5 }
+            let next = open.map { heights[$0] }.filter { $0 >= least + 0.5 }.min() ?? .infinity
+            let limit = growing.map { limits[$0] }.min() ?? least
+            let step = min(spare / CGFloat(growing.count), min(next, limit) - least)
+            guard step > 0 else { break }
+            for i in growing { heights[i] += step }
+            spare -= step * CGFloat(growing.count)
+        }
+        return heights
+    }
+}
+
+private struct StretchLimit: LayoutValueKey {
+    static let defaultValue: CGFloat = 0
+}
+
+extension View {
+    /// In a `StretchColumn`: may grow to `limit` points when there is height to spare. Nil: keeps its own height.
+    func stretches(to limit: CGFloat?) -> some View { layoutValue(key: StretchLimit.self, value: limit ?? 0) }
 }
 
 extension View {

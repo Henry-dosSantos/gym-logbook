@@ -22,14 +22,15 @@ make_sim() {  # <name to give it> <device>...
   done
   return 1
 }
-se=$(make_sim look-small "iPhone SE (3rd generation)" "iPhone 16e" "iPhone 17e") || exit 1
-max=$(make_sim look-large "iPhone 18 Pro Max" "iPhone 17 Pro Max" "iPhone 16 Pro Max") || exit 1
+# LOOK_SMALL and LOOK_LARGE pick other devices (an iPad).
+se=$(make_sim look-small ${LOOK_SMALL:+"$LOOK_SMALL"} "iPhone SE (3rd generation)" "iPhone 16e" "iPhone 17e") || exit 1
+max=$(make_sim look-large ${LOOK_LARGE:+"$LOOK_LARGE"} "iPhone 18 Pro Max" "iPhone 17 Pro Max" "iPhone 16 Pro Max") || exit 1
 
 cp "$root/tools/LookQA/LookQA.swift" UITests/
 xcodegen generate > /dev/null || exit 1
 # Release, like the phone, so the opening runs at its real speed.
 xcodebuild -scheme DossierTap -configuration Release -destination "platform=iOS Simulator,id=$max" \
-  -derivedDataPath "$qa/dd" build-for-testing > "$qa/build.log" 2>&1 || {
+  -derivedDataPath "$qa/dd" QA_STACK_FLAGS="-Wl,-stack_size,0x100000" build-for-testing > "$qa/build.log" 2>&1 || {
     grep -E "error:|error :" "$qa/build.log" | sort -u | head -n 80; tail -n 30 "$qa/build.log"; exit 1; }
 grep -E "warning:" "$qa/build.log" | grep -E "Sources/(TopGlass|PageBar|DossierApp|ProgressScreen|IntroView)" | sort -u | head -20
 app=$(find "$qa/dd/Build/Products" -maxdepth 2 -name Dossier.app -path "*Release-iphonesimulator*" | head -1)
@@ -63,7 +64,7 @@ send() {
   local f j
   for f in "$@"; do
     case "$f" in
-      *.png) j="${f%.png}.jpg"; sips -Z 1000 -s format jpeg -s formatOptions 45 "$f" --out "$j" > /dev/null 2>&1 || continue ;;
+      *.png) j="${f%.png}.jpg"; sips -Z "${LOOK_PIXELS:-1000}" -s format jpeg -s formatOptions 45 "$f" --out "$j" > /dev/null 2>&1 || continue ;;
       *) j="$f"; [ -f "$j" ] || continue ;;
     esac
     echo "QA IMG $(basename "$j") BEGIN"; base64 -i "$j" | tr -d '\n'; echo; echo "QA IMG $(basename "$j") END"
@@ -102,7 +103,12 @@ opening() {
   xcrun simctl terminate "$se" com.apple.Preferences
   send "$qa"/shots/open-*.jpg
 }
-[ -n "${LOOK_SKIP_OPENING:-}" ] || opening
+if [ -n "${LOOK_SKIP_OPENING:-}" ]; then
+  # The films' strips need these too.
+  python3 -m venv "$qa/venv" > /dev/null && "$qa/venv/bin/pip" install -q numpy av pillow > /dev/null
+else
+  opening
+fi
 
 look() {  # <udid> <prefix> <look> <text size> <tests>
   local u=$1 name=$2 t
@@ -114,7 +120,7 @@ look() {  # <udid> <prefix> <look> <text size> <tests>
       rm -f "$qa/film.err"
       xcrun simctl io "$u" recordVideo --codec h264 --force "$qa/film.mp4" 2> "$qa/film.err" & film=$!
     fi
-    TEST_RUNNER_LOOK_SHORT="${LOOK_SHORT:-}" TEST_RUNNER_LOOK_PREFIX="$name-${t#test}" TEST_RUNNER_LOOK_SHOTS="$qa/shots" \
+    TEST_RUNNER_LOOK_SIDE="${LOOK_SIDE:-}" TEST_RUNNER_LOOK_SHORT="${LOOK_SHORT:-}" TEST_RUNNER_LOOK_PREFIX="$name-${t#test}" TEST_RUNNER_LOOK_SHOTS="$qa/shots" \
     xcodebuild -xctestrun "$tests" -destination "platform=iOS Simulator,id=$u" \
       -derivedDataPath "$qa/dd-$u" -parallel-testing-enabled NO test-without-building \
       -only-testing:"LaunchTour/LookQA/$t" > "$qa/$name-$t.log" 2>&1
@@ -139,12 +145,13 @@ large() {
 }
 if [ -n "${LOOK_RUNS:-}" ]; then
   # e.g. LOOK_RUNS="se:se-light:light:large:testPages max:max-light:light:large:testWorkout". A last field holds
-  # any of short (one Settings page only), long (long names) and film.
+  # any of short (one Settings page only), long (long names), side (an iPad on its side) and film.
   for r in $LOOK_RUNS; do
     IFS=: read -r dev name lk size which how <<< "$r"
-    LOOK_SHORT=; LOOK_LONG=; LOOK_FILM=
+    LOOK_SHORT=; LOOK_LONG=; LOOK_FILM=; LOOK_SIDE=
     case "$how" in *short*) LOOK_SHORT=1 ;; esac
     case "$how" in *long*) LOOK_LONG=1 ;; esac
+    case "$how" in *side*) LOOK_SIDE=1 ;; esac
     case "$how" in *film*) LOOK_FILM=1 ;; esac
     look "$([ "$dev" = se ] && echo "$se" || echo "$max")" "$name" "$lk" "$size" "${which//,/ }"
   done

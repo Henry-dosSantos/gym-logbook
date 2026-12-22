@@ -128,7 +128,7 @@ struct HistoryScreen: View {
                             // On a table the month has only the half above the crease: slightly shorter weeks fit it.
                             let above = Fold.of(page).above
                             monthCard(days, byDate: byDate, today: today, available: above ?? page.size.height,
-                                      leastRow: above == nil ? Theme.tap : 40)
+                                      leastRow: above == nil ? Theme.tap : 40, dayRoom: screen.roomy(in: page) ? 104 : 74)
                         }
                     }
                     .softEdges()
@@ -151,7 +151,7 @@ struct HistoryScreen: View {
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
-                        monthCard(days, byDate: byDate, today: today)
+                        monthCard(days, byDate: byDate, today: today, dayRoom: screen.roomy(in: page) ? 66 : 54)
                         selectedDay(byDate, today: today)
                     }
                     .scrollTargetLayout()
@@ -168,7 +168,7 @@ struct HistoryScreen: View {
     }
 
     private func monthCard(_ days: [WorkoutDay], byDate: [DayDate: [WorkoutDay]], today: DayDate,
-                           available: CGFloat = 0, leastRow: CGFloat = Theme.tap) -> some View {
+                           available: CGFloat = 0, leastRow: CGFloat = Theme.tap, dayRoom: CGFloat = 54) -> some View {
         VStack(spacing: 4) {
             monthHeader(days)
             ZStack(alignment: .top) {
@@ -176,7 +176,7 @@ struct HistoryScreen: View {
                     jumpPanel(days)
                         .transition(Theme.transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .top))))
                 } else {
-                    grid(byDate, today: today, available: available, leastRow: leastRow)
+                    grid(byDate, today: today, available: available, leastRow: leastRow, dayRoom: dayRoom)
                         .transition(.opacity)
                 }
             }
@@ -483,7 +483,7 @@ struct HistoryScreen: View {
     }
 
     private func grid(_ byDate: [DayDate: [WorkoutDay]], today: DayDate, available: CGFloat,
-                      leastRow: CGFloat) -> some View {
+                      leastRow: CGFloat, dayRoom: CGFloat) -> some View {
         let first = calendar.date(from: DateComponents(year: year, month: month, day: 1)) ?? model.now
         let count = calendar.range(of: .day, in: .month, for: first)?.count ?? 30
         let lead = (calendar.component(.weekday, from: first) - calendar.firstWeekday + 7) % 7
@@ -503,7 +503,7 @@ struct HistoryScreen: View {
         // are free, else before the first day. A full grid (or the week view) gets it on a line under the days.
         let rows = (cells.count + 6) / 7
         // Keep six-week months on screen with room for both headers.
-        let dayHeight = !screen.wide ? Theme.tap : available > 0 ? min(74, max(leastRow, (available - 210) / CGFloat(rows))) : 54
+        let dayHeight = !screen.wide ? Theme.tap : available > 0 ? min(dayRoom, max(leastRow, (available - 210) / CGFloat(rows))) : dayRoom
         let away = !onToday(today)
         // At accessibility text sizes the capsule is wider than two cells and would cover a date: it gets its own line.
         let spot: Alignment? = typeSize.isAccessibilitySize ? nil

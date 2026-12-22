@@ -194,7 +194,7 @@ struct SettingsScreen: View {
         NavigationStack {
             GeometryReader { page in
                 let screen = ScreenSize(horizontal: hSize, vertical: vSize)
-                if isTab && screen.pairs(in: page) && !typeSize.isAccessibilitySize {
+                if isTab && (screen.pairs(in: page) || screen.roomy(in: page)) && !typeSize.isAccessibilitySize {
                     PairedPanes {
                         VStack(spacing: 14) {
                             PageBar(title: "Settings", compact: false)

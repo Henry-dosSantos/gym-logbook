@@ -60,12 +60,13 @@ struct HomeView: View {
             let height = geo.size.height
             // Under 660: an iPhone SE, and an iPhone Duo closed (678 pt, less the tab bar).
             let tight = height < 660
-            let pad = screen.pairs(in: geo) && !typeSize.isAccessibilitySize
-            let stacked = Fold.of(geo).above != nil
+            let roomy = screen.roomy(in: geo)
+            let pad = (roomy || screen.pairs(in: geo)) && !typeSize.isAccessibilitySize
+            let shape = WideShape(stacked: Fold.of(geo).above != nil, roomy: roomy, upright: roomy && !screen.pairs(in: geo))
             if model.workoutFinished && (pad || (screen.columns && !regular)) {
                 let _ = remembered.plan = nil
                 Group {
-                    if pad { completedPad(stacked: stacked) } else { completedColumns }
+                    if pad { completedPad(shape) } else { completedColumns }
                 }
                 .transition(.opacity)
             } else if model.workoutFinished {
@@ -85,14 +86,14 @@ struct HomeView: View {
                 .transition(.opacity)
             } else if showsActiveWorkout {
                 Group {
-                    if pad { activePad(stacked: stacked) }
+                    if pad { activePad(shape) }
                     else if screen.columns && !regular { activeColumns }
                     else { activeWorkout(tight: tight) }
                 }
                 .transition(.opacity)
             } else {
                 Group {
-                    if pad { preparationPad(stacked: stacked) }
+                    if pad { preparationPad(shape) }
                     else if regular && !typeSize.isAccessibilitySize { preparationUpright }
                     else if screen.columns && !regular { preparationColumns }
                     else { preparation(tight: tight) }
@@ -746,7 +747,7 @@ struct HomeView: View {
     /// `narrow`: the wide page's left half, where "Last best" gets a smaller font so it takes two
     /// lines beside the targets, not three.
     private func planCard(_ plan: PlannedWorkout, upcoming: Bool, tight: Bool, editable: Bool = true,
-                          big: Bool = false, narrow: Bool = false) -> some View {
+                          big: Bool = false, narrow: Bool = false, stretch: Bool = false) -> some View {
         let exercises = plan.exercises
         // The big rows say what each lift did last time.
         let latest: [String: String] = big
@@ -754,7 +755,8 @@ struct HomeView: View {
                          uniquingKeysWith: { first, _ in first })
             : [:]
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout(spacing: 8))
-        return VStack(alignment: .leading, spacing: 0) {
+        let column = stretch ? AnyLayout(StretchColumn()) : AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+        return column {
             if upcoming {
                 Text(upcomingLabel(plan.date)).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.mid)
                     .padding(.bottom, 4)
@@ -808,12 +810,13 @@ struct HomeView: View {
                     }
                     .foregroundStyle(Theme.text)
                     .padding(.vertical, narrow && exercises.count <= 4 ? 15 : 6)
-                    .frame(minHeight: big ? 64 : tight ? Theme.tap : 46)
+                    .frame(minHeight: big ? 64 : tight ? Theme.tap : 46, maxHeight: stretch ? .infinity : nil)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.fluid)
                     .accessibilityElement(children: .combine)
                 .accessibilityHint(editable ? "Edit \(properName(exercise.name)) in the plan" : "")
+                .stretches(to: stretch ? 190 : nil)
             }
         }
         .padding(.horizontal, 18).padding(.top, 16).padding(.bottom, 8)
@@ -1070,21 +1073,92 @@ struct HomeView: View {
     /// An iPad or a foldable's open screen (never a turned iPhone, which is short).
     private var regular: Bool { screen.wide && !screen.short }
 
+    /// How a wide page is laid out.
+    private struct WideShape {
+        /// A Duo stood half folded on a table.
+        var stacked = false
+        /// An iPad: the lists' rows grow into the height there is.
+        var roomy = false
+        /// An iPad held upright: the two halves side by side, the week and the buttons across the whole page under them.
+        var upright = false
+    }
+
     /// The wide page: the workout and its list on the left; what the list is about, the week and the buttons on the
     /// right, the buttons at the bottom under the thumb. The week sits just above them, as on the phone. Stood half
     /// folded on a table, the lists are on the upright half and the week and the buttons on the flat one.
     /// `names` are the exercises the trend and goal cards are about.
     /// Henry: no "Last Push" card and no month card here.
     private func widePage<Head: View, Main: View, Actions: View>(
-        week: [WeekDay], today: String?, names: [String], stacked: Bool,
+        week: [WeekDay], today: String?, names: [String], shape: WideShape,
         @ViewBuilder head: () -> Head, @ViewBuilder main: () -> Main, @ViewBuilder actions: () -> Actions
     ) -> some View {
         let head = head(), actions = actions()
         // At its own height, whatever is beside it: its rows (which may shrink to their minimum height) ran into each
         // other when a stack offered it less.
-        let main = main().fixedSize(horizontal: false, vertical: true)
+        let list = main()
+        let main = list.fixedSize(horizontal: false, vertical: true)
         let goal = shownGoal(names), trend = trendItems(names)
-        return PairedPanes(share: 0.52) {
+        let stacked = shape.stacked
+        return Group {
+            if shape.upright {
+                uprightPage(week: week, today: today, goal: goal, trend: trend, head: head, list: list, actions: actions)
+            } else {
+                widePanes(week: week, today: today, goal: goal, trend: trend, stacked: stacked, roomy: shape.roomy,
+                          head: head, main: main, list: list, actions: actions)
+            }
+        }
+        .padding(.horizontal, 10)
+    }
+
+    /// An iPad held upright.
+    private func uprightPage<Head: View, Main: View, Actions: View>(
+        week: [WeekDay], today: String?, goal: (item: ExerciseProgress, goal: Goal)?, trend: [ExerciseProgress],
+        head: Head, list: Main, actions: Actions
+    ) -> some View {
+        VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 0) { head }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.bottom, 14)
+                // The name's list drops over the cards.
+                .zIndex(1)
+            HStack(alignment: .top, spacing: 20) {
+                stretchingScroll { list }
+                stretchingScroll { aboutCards(goal, trend, fill: false, roomy: true) }
+            }
+            weekStrip(week, tight: false, today: today, big: true)
+                .padding(.vertical, 14)
+            actions
+        }
+        .paneInset()
+    }
+
+    /// A list that fills the height when it is shorter (its rows stretch) and scrolls when it is longer.
+    private func stretchingScroll<Content: View>(@ViewBuilder content: @escaping () -> Content) -> some View {
+        GeometryReader { room in
+            ScrollView {
+                content()
+                    .frame(maxWidth: .infinity, minHeight: room.size.height, alignment: .top)
+            }
+            .softEdges()
+            .scrollBounceBehavior(.basedOnSize)
+            .returnToTop(on: .today)
+            .onScrollPhaseChange { _, phase in if phase.isScrolling { closeControls() } }
+        }
+    }
+
+    private func widePanes<Head: View, Main: View, List: View, Actions: View>(
+        week: [WeekDay], today: String?, goal: (item: ExerciseProgress, goal: Goal)?, trend: [ExerciseProgress],
+        stacked: Bool, roomy: Bool, head: Head, main: Main, list: List, actions: Actions
+    ) -> some View {
+        PairedPanes(share: 0.52) {
+            if roomy {
+                VStack(alignment: .leading, spacing: 14) {
+                    VStack(alignment: .leading, spacing: 0) { head }
+                        .zIndex(1)
+                    stretchingScroll { list }
+                }
+                .paneInset()
+            } else {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     VStack(alignment: .leading, spacing: 0) { head }
@@ -1098,10 +1172,13 @@ struct HomeView: View {
             .returnToTop(on: .today)
             .onScrollPhaseChange { _, phase in if phase.isScrolling { closeControls() } }
             .paneInset()
+            }
         } secondary: {
             VStack(spacing: 0) {
                 if stacked {
                     Spacer(minLength: 0)
+                } else if roomy {
+                    stretchingScroll { aboutCards(goal, trend, fill: false, roomy: true) }
                 } else {
                     // Room to spare goes to the trend lines; short of room, the cards scroll.
                     ViewThatFits(in: .vertical) {
@@ -1113,55 +1190,54 @@ struct HomeView: View {
                             .returnToTop(on: .today)
                     }
                 }
-                weekStrip(week, tight: false, today: today, big: stacked)
+                weekStrip(week, tight: false, today: today, big: stacked || roomy)
                     .padding(.vertical, 14)
                 actions
             }
             .paneInset()
         }
-        .padding(.horizontal, 10)
     }
 
     private func aboutCards(_ goal: (item: ExerciseProgress, goal: Goal)?, _ trend: [ExerciseProgress],
-                            fill: Bool) -> some View {
+                            fill: Bool, roomy: Bool = false) -> some View {
         VStack(spacing: 16) {
             if let goal { goalCard(goal) }
-            trendCard(trend, fill: fill)
+            trendCard(trend, fill: fill, roomy: roomy)
         }
     }
 
-    private func preparationPad(stacked: Bool) -> some View {
+    private func preparationPad(_ shape: WideShape) -> some View {
         let (resting, choice, plan, week) = preparationState()
         let date = model.todayDate.date().formatted(.dateTime.weekday(.wide).month(.abbreviated).day())
         return widePage(week: week, today: resting ? restDayName : choice?.name, names: plan.exercises.map(\.name),
-                        stacked: stacked) {
+                        shape: shape) {
             header(resting ? nil : choice, tight: false, resting: resting)
             Text(date).font(.headline).padding(.top, 2)
             trainingNote
         } main: {
-            planCard(plan, upcoming: resting, tight: false, big: true, narrow: true)
+            planCard(plan, upcoming: resting, tight: false, big: true, narrow: true, stretch: shape.roomy)
         } actions: {
             preparationActions(plan, resting: resting, choice: choice)
         }
     }
 
-    private func activePad(stacked: Bool) -> some View {
-        widePage(week: model.weekStrip(), today: activeDayToday, names: model.workoutSteps.map(\.name), stacked: stacked) {
+    private func activePad(_ shape: WideShape) -> some View {
+        widePage(week: model.weekStrip(), today: activeDayToday, names: model.workoutSteps.map(\.name), shape: shape) {
             activeHeader(tight: false)
         } main: {
             VStack(spacing: 14) {
                 scoreTiles(big: true)
-                stillToDo(remainingSteps)
+                stillToDo(remainingSteps, stretch: shape.roomy)
             }
         } actions: {
             backToWorkout(tight: false)
         }
     }
 
-    private func completedPad(stacked: Bool) -> some View {
+    private func completedPad(_ shape: WideShape) -> some View {
         let byRow = model.prefs.finishedLayout == FinishedLayout.rows
         let total = byRow ? recapLineCount : model.loggedSteps.count
-        return widePage(week: model.weekStrip(), today: nil, names: model.workoutSteps.map(\.name), stacked: stacked) {
+        return widePage(week: model.weekStrip(), today: nil, names: model.workoutSteps.map(\.name), shape: shape) {
             Button { openCompleted() } label: {
                 workoutName(model.today.day ?? "Workout", tight: false)
             }
@@ -1181,9 +1257,11 @@ struct HomeView: View {
 
     /// A dashboard card: a heading with a quieter note at its right, then the content, on a tile.
     /// `fill`: its rows may grow into the room there is.
-    private func padCard<Content: View>(_ title: String, note: String?, fill: Bool = false,
+    /// `stretch`: they share all of the height left on an iPad.
+    private func padCard<Content: View>(_ title: String, note: String?, fill: Bool = false, stretch: Bool = false,
                                         @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
+        let column = stretch ? AnyLayout(StretchColumn()) : AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+        return column {
             HStack(alignment: .firstTextBaseline) {
                 Text(title).font(.title2.bold()).fontDesign(.rounded).accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 8)
@@ -1197,7 +1275,7 @@ struct HomeView: View {
         }
         .padding(.horizontal, 20).padding(.top, 18).padding(.bottom, 14)
         .frame(maxWidth: .infinity, alignment: .topLeading)
-        .fixedSize(horizontal: false, vertical: !fill)
+        .fixedSize(horizontal: false, vertical: !fill && !stretch)
         .background(Theme.tile, in: Theme.squircle)
         .contentShape(Theme.squircle)
     }
@@ -1217,8 +1295,8 @@ struct HomeView: View {
         }
     }
 
-    private func trendCard(_ items: [ExerciseProgress], fill: Bool) -> some View {
-        padCard("Trend", note: items.isEmpty ? nil : "Best set by session", fill: fill) {
+    private func trendCard(_ items: [ExerciseProgress], fill: Bool, roomy: Bool) -> some View {
+        padCard("Trend", note: items.isEmpty ? nil : "Best set by session", fill: fill, stretch: roomy) {
             // Nothing logged twice yet: what will be here, instead of an empty half of the screen.
             if items.isEmpty {
                 SampleChartOutline()
@@ -1246,18 +1324,19 @@ struct HomeView: View {
                         .fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 8)
                         Sparkline(values: item.spark.map { Double?($0) })
-                            .frame(width: 96, height: 40)
+                            .frame(width: roomy ? 132 : 96, height: roomy ? 56 : 40)
                             // At least a 64 pt row, and never less than its text.
                             .padding(.vertical, 4)
                     }
                     .foregroundStyle(Theme.text)
                     .padding(.vertical, 8)
-                    .frame(maxWidth: .infinity, maxHeight: fill ? 96 : nil)
+                    .frame(maxWidth: .infinity, maxHeight: roomy ? .infinity : fill ? 96 : nil)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.fluid)
                 .accessibilityElement(children: .combine)
                 .accessibilityHint("Shows the chart")
+                .stretches(to: roomy ? 190 : nil)
             }
         }
     }
@@ -1387,10 +1466,11 @@ struct HomeView: View {
     }
 
     /// The rest of today's plan. A tap goes straight to that exercise.
-    private func stillToDo(_ left: [LeftStep]) -> some View {
+    private func stillToDo(_ left: [LeftStep], stretch: Bool = false) -> some View {
         let current = model.current.map(model.key)
         let sets = left.reduce(0) { $0 + $1.left }
-        return VStack(alignment: .leading, spacing: 0) {
+        let column = stretch ? AnyLayout(StretchColumn()) : AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+        return column {
             HStack {
                 Text("Still to do").font(.headline).accessibilityAddTraits(.isHeader)
                 Spacer()
@@ -1429,11 +1509,12 @@ struct HomeView: View {
                         }
                     }
                     .foregroundStyle(Theme.text)
-                    .frame(minHeight: tightRows ? 40 : 46)
+                    .frame(minHeight: tightRows ? 40 : 46, maxHeight: stretch ? .infinity : nil)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.fluid)
                 .accessibilityHint("Go to \(properName(step.name))")
+                .stretches(to: stretch ? 110 : nil)
             }
         }
         .padding(.horizontal, 18).padding(.top, 4).padding(.bottom, 6)

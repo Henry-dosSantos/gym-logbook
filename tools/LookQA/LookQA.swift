@@ -128,11 +128,13 @@ final class LookQA: XCTestCase {
     }
 
     private func start() {
+        if env["LOOK_SIDE"] == "1" { XCUIDevice.shared.orientation = .landscapeLeft }
         app.launch()
         _ = app.buttons["tab.today"].waitForExistence(timeout: 120)
         sleep(3)
         let alert = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Allow"]
         if alert.exists { alert.tap(); sleep(1) }
+        print("QA \(prefix) window \(app.frame)")
     }
 
     /// Today, History, Progress and Settings with the cards they open.

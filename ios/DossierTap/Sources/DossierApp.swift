@@ -625,6 +625,7 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         guard isViewLoaded, let window = view.window else { return }
         let real = window.traitCollection.horizontalSizeClass
         guard real != .unspecified else { return }
+        scaleText(in: window)
         let wide = real == .regular
         if wide != traitOverrides.contains(UITraitHorizontalSizeClass.self) {
             if wide { traitOverrides.horizontalSizeClass = .compact } else { traitOverrides.remove(UITraitHorizontalSizeClass.self) }
@@ -640,6 +641,29 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
                 OrientationLock.refresh(window)
                 show(route.tab)
             }
+        }
+    }
+
+    /// An iPad is held further away and has the room: its text is one step larger than the size chosen in the iPad's
+    /// Settings, two on the 13-inch. Set on the window, so the cards over the pages follow. Accessibility sizes, small
+    /// Split View windows and every iPhone (an open Duo is under 670 pt on its short side) keep the chosen size.
+    private func scaleText(in window: UIWindow) {
+        guard let scene = window.windowScene else { return }
+        let sizes: [UIContentSizeCategory] = [.extraSmall, .small, .medium, .large, .extraLarge, .extraExtraLarge,
+                                              .extraExtraExtraLarge]
+        let side = min(window.bounds.width, window.bounds.height)
+        let steps = side >= 1000 ? 2 : side >= 740 ? 1 : 0
+        let chosen = scene.traitCollection.preferredContentSizeCategory
+        guard steps > 0, let at = sizes.firstIndex(of: chosen) else {
+            if window.traitOverrides.contains(UITraitPreferredContentSizeCategory.self) {
+                window.traitOverrides.remove(UITraitPreferredContentSizeCategory.self)
+            }
+            return
+        }
+        let size = sizes[min(sizes.count - 1, at + steps)]
+        // Only a change: setting it lays the window out again, and this runs on every layout.
+        if window.traitCollection.preferredContentSizeCategory != size {
+            window.traitOverrides.preferredContentSizeCategory = size
         }
     }
 

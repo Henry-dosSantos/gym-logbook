@@ -1,0 +1,34 @@
+# TEMPORARY, never merged: pictures of every screen on the smallest and largest iPad (tools/LookQA). Runs only when
+# tools/LookQA/pad-run.txt changes.
+name: iPad pictures (temporary)
+
+on:
+  push:
+    branches: [claude/project-thread-5cggdz]
+    paths: [tools/LookQA/pad-run.txt]
+
+concurrency:
+  group: padqa-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  pictures:
+    runs-on: xcode-27
+    timeout-minutes: 170
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - run: brew install xcodegen
+      - run: |
+          set -a; . tools/LookQA/pad-run.txt; set +a
+          bash tools/LookQA/run-ci.sh
+      # The same screens as they were: the app without this branch's layout, only allowed on an iPad.
+      - if: ${{ !cancelled() }}
+        run: |
+          set -a; . tools/LookQA/pad-run.txt; set +a
+          [ -n "${LOOK_BEFORE:-}" ] || exit 0
+          git checkout "$LOOK_BEFORE" -- ios/DossierTap/Sources
+          QA_DIR=/tmp/lookqa-before LOOK_RUNS="$LOOK_BEFORE_RUNS" bash tools/LookQA/run-ci.sh

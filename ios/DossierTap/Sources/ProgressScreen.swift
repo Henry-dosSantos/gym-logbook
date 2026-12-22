@@ -153,6 +153,8 @@ struct ProgressScreen: View {
     /// List and chart side by side (iPad, a foldable open). Never on a turned iPhone, even a large one: there the
     /// chart gets the whole page (`ExerciseDetail`'s side layout).
     @State private var roomForSidebar = false
+    /// Taller than wide: an iPad held upright.
+    @State private var tall = false
     /// Where a book fold's crease runs down the page.
     @State private var crease: CGFloat?
     /// Beside the chart: the list's end is on screen.
@@ -186,7 +188,8 @@ struct ProgressScreen: View {
         let items = filtered(all)
         Group {
             if splits {
-                NavigationSplitView {
+                // Held upright, an iPad would hide the list behind a button.
+                NavigationSplitView(columnVisibility: .constant(tall ? .all : .automatic)) {
                     library(all, items: items)
                         // Half open as a book, the list ends and the chart starts at the crease.
                         .navigationSplitViewColumnWidth(min: crease ?? 326, ideal: crease ?? 354, max: crease ?? 430)
@@ -213,6 +216,7 @@ struct ProgressScreen: View {
         .onGeometryChange(for: Bool.self) { geo in
             geo.size.width >= 740 && !typeSize.isAccessibilitySize
         } action: { roomForSidebar = $0 }
+        .onGeometryChange(for: Bool.self) { $0.size.height > $0.size.width } action: { tall = $0 }
         .onGeometryChange(for: CGFloat?.self) { Fold.of($0).crease?.midX } action: { crease = $0 }
         .onChange(of: splits ? firstShown(all, items) : nil, initial: true) { _, key in firstKey = key }
     }
@@ -1329,7 +1333,7 @@ struct ExerciseDetail: View {
     /// 340 pt of the page is everything but the plot: the switch row, the readout, the axis, the slider, the goal
     /// button and the gaps between them. Reserve space for the controls and the range selector on wide pages.
     private func chartHeight(_ available: CGFloat) -> CGFloat {
-        if screen.wide && available > 0 { return min(340, max(166, min(available * 0.4, available - 336))) }
+        if screen.wide && available > 0 { return min(available > 690 ? 520 : 340, max(166, min(available * 0.4, available - 336))) }
         guard available > 0 else { return 250 }
         return min(250, max(180, (available - 340).rounded()))
     }
