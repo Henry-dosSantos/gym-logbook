@@ -61,6 +61,10 @@ tour() {
   data=$(xcrun simctl get_app_container "$udid" "$bundle" data)
   mkdir -p "$data/Documents" "$data/Library/Application Support/Dossier"
   python3 "$root/tools/LaunchTour/make-log.py" "$data/Documents/Dossier log.txt"
+  # TOUR_LONG=yes: two exercise names long enough to wrap, as people write them.
+  [ -n "${TOUR_LONG:-}" ] && sed -i '' -e 's/^Overhead Press/Seated Dumbbell Overhead Shoulder Press With Neutral Grip/' \
+    -e 's/^Underhand Rows/Chest Supported Underhand Barbell Rows With Slow Lowering/' \
+    -e 's/^RDLs/Single Leg Romanian Deadlifts With Two Dumbbells/' "$data/Documents/Dossier log.txt"
   # A returning lifter: setup, tutorial and tips already seen.
   echo "{\"onboarded\":true,\"setupDone\":true,\"tutorialSeen\":true,\"beginnerTipsSeen\":true,\"appearance\":\"$look_now\"}" \
     > "$data/Library/Application Support/Dossier/prefs.json"
@@ -95,8 +99,8 @@ tour() {
       [ -n "$pid" ] && sample "$pid" 2 -mayDie -file "$qa/samples/launch-${s}s.txt" > /dev/null 2>&1
     done ) &
   local watcher=$!
-  # TOUR_ONLY=bounce runs just the top-bounce checks, recheck the movements in UITests/Recheck.swift; empty runs
-  # everything else.
+  # TOUR_ONLY=bounce runs just the top-bounce checks, recheck the movements in UITests/Recheck.swift, final the ones in
+  # UITests/FinalReview.swift; empty runs everything else.
   TEST_RUNNER_TOUR_ONLY="${TOUR_ONLY:-}" TEST_RUNNER_TOUR_PART="${TOUR_PART:-}" TEST_RUNNER_TOUR_LOOK="$look_now" \
   xcodebuild -scheme DossierTap -configuration Release -destination "platform=iOS Simulator,id=$udid" \
     -derivedDataPath "$qa/dd" test-without-building -only-testing:LaunchTour/LaunchTour/testTour \

@@ -23,6 +23,7 @@ a slide of that many points. The open has landed at its first stillness of 120 m
 
 Changes that are not slides (a number rolling, a fade, a cursor) are listed but never fail.
 TOUR_FILM=<regex> also prints the frames of the steps whose names match, side by side with their times, to look at.
+TOUR_FILM_BIG=<regex>: those of them printed at one pixel a point instead of half (small moves, like digits rolling).
 Needs numpy, av (PyAV) and pillow.
 """
 import base64, re, sys, os, struct, zlib
@@ -441,7 +442,12 @@ def film(name, start, mark, frames, cols=12, most=24):
         kept = [kept[round(i * (len(kept) - 1) / (most - 1))] for i in range(most)]
     if not kept:
         return
-    h, w = kept[0][1][::2, ::2].shape
+    big = os.environ.get("TOUR_FILM_BIG")
+    if big and re.search(big, name):
+        kept, cols, half = kept[:16], 8, 1
+    else:
+        half = 2
+    h, w = kept[0][1][::half, ::half].shape
     sheet = Image.new("L", (cols * (w + 3), -(-len(kept) // cols) * (h + 14)), 128)
     draw = ImageDraw.Draw(sheet)
     for i, (t, img) in enumerate(kept):
