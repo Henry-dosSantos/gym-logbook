@@ -50,3 +50,9 @@ NEW BUILD from here on: d617c77 with origin/claude/project-thread-1ilz7b (cf5ead
      not move that upper half, so these pictures do not show that the rest can be reached. Same for Settings (13-16,
      "Exercise order").
    Tiny: under the Weight card (22, 26) a sliver of "Set 2 - to beat" / "Range" shows at the card's lower edge.
+
+NEW BUILD from here on: f1c1968 with origin/claude/project-thread-1ilz7b (cf5eadc) merged locally, never pushed. Build: PASS
+
+7. flat3 (open flat, testProgressList): PASS 37 s, 0 idle waits
+   Calculator icon: PASS. Keys and display are white like the outline (icon-zoom.png). Theme.ink works; the
+     strokeBorder alternative was not needed and not tried.
