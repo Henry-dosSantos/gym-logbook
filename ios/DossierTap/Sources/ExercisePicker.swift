@@ -23,6 +23,10 @@ struct ExercisePicker: View {
     @State private var optionsFor: String?
     /// A rename whose new name is another exercise: confirm before the two become one.
     @State private var merging: Merge?
+    /// An exercise was picked and the card is closing: Now keeps the name it had (nil: there was none). Changing to
+    /// the new one, it changed its height and moved the list just as the card went down.
+    @State private var closing = false
+    @State private var nowAtClose: String?
     @FocusState private var searching: Bool
 
     private struct Merge {
@@ -110,7 +114,7 @@ struct ExercisePicker: View {
             header
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: Theme.section) {
-                    if onPick == nil, let current = model.current, query.isEmpty {
+                    if onPick == nil, let current = closing ? nowAtClose : model.current, query.isEmpty {
                         currentCard(current)
                     }
                     if let didYouMean {
@@ -472,6 +476,8 @@ struct ExercisePicker: View {
             onPick(pick)
             if dismissesOnPick { dismiss() }
         } else {
+            nowAtClose = model.current
+            closing = true
             withAnimation(Theme.spring) { model.select(pick) }
             dismiss()
         }
