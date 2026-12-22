@@ -208,12 +208,17 @@ struct CardStage<Card: View>: View {
             if now {
                 guard held == nil else { return }
                 held = stands
-                // On the next turn: put away from inside this update, the keypad moved without its animation. What the
-                // button changed on the page behind is drawn first: a saved set in a long log held up the slide's own
-                // first frame, and the keypad left alone while the card stood still, then vanished.
+                // On the next turn: put away from inside this update, the keypad moved without its animation.
                 DispatchQueue.main.async {
-                    CATransaction.flush()
-                    leave()
+                    // Reopened in between.
+                    guard held != nil, !leaving else { return }
+                    // Put the keypad away as the slide starts, so it slides down with the card. Left up, it stayed
+                    // until the cover came down and then vanished in one frame.
+                    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                    // That, and what the button changed on the page behind (a saved set in a long log), can hold up
+                    // the next frame. A slide started before it ran on unseen meanwhile: the card was gone when the
+                    // frame came.
+                    CalmFrame.run { leave() }
                 }
             } else if held != nil {
                 // Reopened while sliding away: back where it belongs.
@@ -241,11 +246,7 @@ struct CardStage<Card: View>: View {
                 guard rides, !reduceMotion else {
                     // What the card builds as it appears is drawn first, off screen. A whole page (the finish summary)
                     // stopped the slide half way while it was laid out.
-                    CATransaction.flush()
-                    DispatchQueue.main.async {
-                        CATransaction.flush()
-                        open(reduceMotion ? .easeOut(duration: 0.15) : CardMotion.open)
-                    }
+                    CalmFrame.run { open(reduceMotion ? .easeOut(duration: 0.15) : CardMotion.open) }
                     return
                 }
                 // The keypad says when it starts (below). None comes with a hardware keyboard: the card opens alone.
@@ -264,9 +265,6 @@ struct CardStage<Card: View>: View {
         // Reopened in between.
         guard held != nil, !leaving else { return }
         onLeaving()
-        // Put the keypad away as the slide starts, so it slides down with the card. Left up, it stayed until the cover
-        // came down and then vanished in one frame.
-        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         withAnimation(reduceMotion ? .easeOut(duration: 0.15)
                                    : letGo ? CardMotion.letGo(at: speed, over: screenHeight + 60 - pull)
                                    : CardMotion.close) {
@@ -316,6 +314,29 @@ struct CardStage<Card: View>: View {
     private func springBack() {
         guard pull > 0 else { return }
         withAnimation(.smooth(duration: 0.24)) { pull = 0 }
+    }
+}
+
+/// Runs something on the first frame that comes on time, so an animation doesn't start under work that holds up the
+/// frames after it. One or two frames on a phone with nothing to do; after a few late ones it goes ahead anyway.
+private final class CalmFrame: NSObject {
+    private let then: () -> Void
+    private var last = CACurrentMediaTime()
+    private var late = 0
+
+    static func run(_ then: @escaping () -> Void) {
+        // The display link keeps its target until it is stopped.
+        CADisplayLink(target: CalmFrame(then), selector: #selector(frame)).add(to: .main, forMode: .common)
+    }
+
+    private init(_ then: @escaping () -> Void) { self.then = then }
+
+    @objc private func frame(_ link: CADisplayLink) {
+        let now = CACurrentMediaTime()
+        defer { last = now }
+        if now - last > 0.028, late < 5 { late += 1; return }
+        link.invalidate()
+        then()
     }
 }
 
