@@ -4,3 +4,4 @@
 4: on the frozen build 8d75c2f; both iPhones
 5: day names inside the ring, quicker fade, the pinned tile tapped; dark again (no Mac was free in 4)
 6: one Mac for both iPhones (no Mac was free for 5)
+7: largest text laid out again, the period step without the readout

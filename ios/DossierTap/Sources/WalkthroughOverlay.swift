@@ -213,7 +213,7 @@ private struct CoachBubble: View {
     let progress: Double
 
     var body: some View {
-        // At the largest text sizes the words scroll; the buttons always show.
+        // When the words are too long for the screen they scroll; the buttons always show.
         VStack(alignment: .leading, spacing: 12) {
             ViewThatFits(in: .vertical) {
                 words
@@ -223,11 +223,13 @@ private struct CoachBubble: View {
                 CoachProgress(value: progress)
                 Button("Skip") { Walkthrough.shared.end() }
                     .buttonStyle(GlassCapsuleStyle())
+                    .fixedSize()
                     .accessibilityHint("Ends the tour")
                     .accessibilityIdentifier("coach.skip")
                 if offersNext {
                     Button("Next") { Walkthrough.shared.next() }
                         .buttonStyle(PrimaryButtonStyle(height: Theme.tap, fullWidth: false, radius: Theme.tap / 2))
+                        .fixedSize()
                         .transition(Theme.transition(.opacity.combined(with: .scale(scale: 0.8, anchor: .trailing))))
                         .accessibilityIdentifier("coach.next")
                 }
@@ -238,6 +240,8 @@ private struct CoachBubble: View {
         .overlay { Theme.squircle.strokeBorder(Theme.text.opacity(0.16), lineWidth: 1) }
         .shadow(color: .black.opacity(0.3), radius: 18, y: 8)
         .contentShape(Theme.squircle)
+        // It shares the screen with the control it is about: any larger, it covered that on a small iPhone.
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
 
     private var words: some View {
@@ -245,7 +249,7 @@ private struct CoachBubble: View {
             Image(systemName: step.gesture.symbol)
                 .font(.title3.weight(.semibold))
                 .foregroundStyle(Theme.accent)
-                .frame(width: 28)
+                .frame(minWidth: 28)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
                 Text(step.title)
@@ -293,14 +297,20 @@ private struct CoachCard: View {
     let height: CGFloat
     private var tour: Walkthrough { .shared }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         VStack(spacing: 0) {
             Spacer(minLength: 0)
-            ViewThatFits(in: .vertical) {
-                content
-                ScrollView { content }.scrollBounceBehavior(.basedOnSize)
+            // At the largest text sizes the words scroll; the buttons always show.
+            VStack(spacing: Theme.section) {
+                ViewThatFits(in: .vertical) {
+                    content
+                    ScrollView { content }.scrollBounceBehavior(.basedOnSize).softEdges()
+                }
+                buttons
             }
+            .padding(24)
             .frame(maxWidth: 520)
             .cardSurface()
             .padding(.bottom, insets.bottom)
@@ -320,12 +330,13 @@ private struct CoachCard: View {
                       "Do a workout, look back at it and watch a lift climb, right in the app. It takes about two minutes.\n\nIt runs on a made-up history. Nothing you do here touches your own log.")
                 VStack(alignment: .leading, spacing: 10) {
                     Text("Do you take classes too?").font(.headline)
-                    HStack(spacing: 10) {
+                    // Side by side, each name broke in the middle of a word at the largest text sizes.
+                    let line = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
+                    line {
                         classChoice(.solidCore)
                         classChoice(.pilates)
                     }
                 }
-                buttons("Start", id: "coach.start", skip: true) { tour.start() }
             case .watch:
                 HStack {
                     Spacer(minLength: 0)
@@ -340,15 +351,20 @@ private struct CoachCard: View {
                 }
                 words("Wear your Apple Watch",
                       "Log sets and see your rest from your wrist, with the phone in your bag. If Dossier isn't on your watch yet, add it in the Watch app on this iPhone.")
-                buttons("Next", id: "coach.watch.next", skip: false) { tour.closeCard() }
             case .done:
                 words("That's Dossier",
                       "Your own log is just as you left it. To see this again, open Settings, then Help and tips.")
-                buttons("Start logging", id: "coach.done", skip: false) { tour.closeCard() }
             }
         }
-        .padding(24)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder private var buttons: some View {
+        switch card {
+        case .welcome: action("Start", id: "coach.start", skip: true) { tour.start() }
+        case .watch: action("Next", id: "coach.watch.next", skip: false) { tour.closeCard() }
+        case .done: action("Start logging", id: "coach.done", skip: false) { tour.closeCard() }
+        }
     }
 
     private func words(_ title: String, _ text: String) -> some View {
@@ -363,9 +379,9 @@ private struct CoachCard: View {
         .fixedSize(horizontal: false, vertical: true)
     }
 
-    private func buttons(_ title: String, id: String, skip: Bool, action: @escaping () -> Void) -> some View {
+    private func action(_ title: String, id: String, skip: Bool, run: @escaping () -> Void) -> some View {
         VStack(spacing: Theme.group) {
-            Button(title, action: action)
+            Button(title, action: run)
                 .buttonStyle(.primary)
                 .accessibilityIdentifier(id)
             if skip {

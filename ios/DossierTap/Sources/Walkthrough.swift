@@ -597,6 +597,8 @@ struct CoachStep: Identifiable, Equatable {
             if now - since > 4 { show(next, sample, at: nil) }
             return
         }
+        // The highlight is still up: it sets off right away, and stays with its control if the page scrolls to it.
+        if next.glides, !faded { aim(found) }
         if let seen = lastSeen, Self.near(seen.frame, found.frame, 0.6) {
             guard now - seen.since > 0.12, now - since > 0.2 else { return }
         } else {
@@ -796,7 +798,7 @@ struct CoachStep: Identifiable, Equatable {
         while let ancestor = up, (ancestor as? UIScrollView)?.isScrollEnabled != true { up = ancestor.superview }
         guard let scroll = up as? UIScrollView else { return false }
         let top = insets.top + 52
-        let bottom = size.height - insets.bottom - 64
+        let bottom = size.height - max(insets.bottom, 24) - 64
         guard frame.minY < top || frame.maxY > bottom, frame.height < bottom - top else { return false }
         let inset = scroll.adjustedContentInset
         let most = max(-inset.top, scroll.contentSize.height - scroll.bounds.height + inset.bottom)
@@ -937,7 +939,7 @@ struct CoachStep: Identifiable, Equatable {
                       gesture: .pinch, tab: .progress, glides: true, pause: 0.45,
                       done: { _, _ in shared.signals.contains(.zoomedChart) },
                       perform: { _ in }),
-            CoachStep(id: "period", target: .marks([.readout, .plot, .period]), touches: .period, title: "Slide to go further back",
+            CoachStep(id: "period", target: .marks([.plot, .period]), touches: .period, title: "Slide to go further back",
                       text: "See one week, or your whole log.",
                       gesture: .slide, tab: .progress, glides: true, pause: 0.45,
                       done: { _, _ in shared.signals.contains(.changedPeriod) },

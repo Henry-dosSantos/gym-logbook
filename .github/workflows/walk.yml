@@ -24,11 +24,11 @@ jobs:
       - run: brew install xcodegen
       - id: build
         run: bash tools/LaunchTour/run-ci.sh build
-      - name: iPhone SE, Dark, every test
+      - name: iPhone SE, Dark, every step
         run: |
           python3 -m venv /tmp/venv && /tmp/venv/bin/pip install -q numpy av pillow
           echo "QA PART dark"
-          bash tools/LaunchTour/run-ci.sh walk; status=$?
+          status=0; WALK_ONLY=test3EveryStep bash tools/LaunchTour/run-ci.sh walk || status=1
           /tmp/venv/bin/python tools/LaunchTour/walk-film.py /tmp/launchtour/walk.mp4 "$(cat /tmp/launchtour/walk-rec-start)" /tmp/launchtour/walk.log '^(walk|skip|class)_?'
           exit $status
       - name: iPhone 18 Pro Max, Light, every step
@@ -39,7 +39,7 @@ jobs:
           xcrun simctl shutdown "$(cat /tmp/launchtour/udid)" || true
           runtime=$(xcrun simctl list runtimes available | grep -oE 'com.apple.CoreSimulator.SimRuntime.iOS-[0-9]+(-[0-9]+)*' | tail -1)
           xcrun simctl create walkmax "iPhone 18 Pro Max" "$runtime" > /tmp/launchtour/udid
-          TOUR_LOOK=light WALK_ONLY=test3EveryStep bash tools/LaunchTour/run-ci.sh walk; status=$?
+          status=0; TOUR_LOOK=light WALK_ONLY=test3EveryStep bash tools/LaunchTour/run-ci.sh walk || status=1
           /tmp/venv/bin/python tools/LaunchTour/walk-film.py /tmp/launchtour/walk.mp4 "$(cat /tmp/launchtour/walk-rec-start)" /tmp/launchtour/walk.log '^(walk|skip|class)_?'
           xcrun simctl shutdown "$(cat /tmp/launchtour/udid)" || true
           cp /tmp/launchtour/udid-se /tmp/launchtour/udid
@@ -53,4 +53,7 @@ jobs:
           xcrun simctl bootstatus "$udid" -b > /dev/null 2>&1 || true
           xcrun simctl ui "$udid" content_size accessibility-extra-extra-extra-large
           xcrun simctl spawn "$udid" defaults write com.apple.Accessibility ReduceMotionEnabled -bool true
-          WALK_ONLY=test4NextOnly bash tools/LaunchTour/run-ci.sh walk
+          status=0; WALK_ONLY=test4NextOnly bash tools/LaunchTour/run-ci.sh walk || status=1
+          echo "QA PART largetouch"
+          WALK_ONLY=test3EveryStep bash tools/LaunchTour/run-ci.sh walk || status=1
+          exit $status

@@ -218,9 +218,11 @@ final class WalkthroughTour: XCTestCase {
     }
 
     private func card(_ id: String) -> Bool {
-        let shown = app.buttons[id].waitForExistence(timeout: 12)
+        let button = app.buttons[id]
+        guard button.waitForExistence(timeout: 12) else { return false }
         pause(1)
-        return shown
+        XCTAssertTrue(app.frame.insetBy(dx: -1, dy: -1).contains(button.frame), "\(id) is off screen at \(button.frame)")
+        return true
     }
 
     /// The step on screen, by its title's identifier.
