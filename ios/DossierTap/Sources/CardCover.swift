@@ -9,7 +9,10 @@ import UIKit
 /// keeps the cover up until the slide has finished.
 struct CardStage<Card: View>: View {
     var tall = false
-    var backdropOpacity = 0.72
+    /// How dark the screen behind gets. Nil: 0.72 in Dark; lighter in Light, where the clock above a tall card is
+    /// black and could hardly be read on the dark gray.
+    var backdropOpacity: Double?
+    @Environment(\.colorScheme) private var scheme
     /// The owner is closing the card: slide it away.
     var closing = false
     /// False for a card with its own scrolling or scrubbing: only its top edge drags it away then.
@@ -25,25 +28,45 @@ struct CardStage<Card: View>: View {
     var onClosed: () -> Void = {}
     @ViewBuilder var card: () -> Card
     @State private var visible = false
-    /// The card opens the keypad as it appears (`ridesKeyboard()`): it rises on the keypad instead of sliding.
+    /// The card opens the keypad as it appears (`ridesKeyboard()`): the two rise together.
     @State private var rides = false
+    @State private var cardHeight: CGFloat = 0
     /// The card lays itself out around the crease (`spansFold()`), so it gets both halves.
     @State private var spans = false
-    @State private var fadedIn = false
     /// The slide away, run here inside the cover. Animated from the owner's side (`closing` changing in its
     /// transaction), nothing moved: the change didn't carry an animation into the cover, and the owner's completion
     /// fired at once with nothing animating, so the cover came down in one frame and the card just vanished.
     @State private var leaving = false
     /// Where a drag let go of the card when that drag closes it: the slide away starts from there.
     @State private var released: CGFloat = 0
+    /// How far above the bottom of the screen the card stands: on the keypad, on the crease of a half-open Duo, or on
+    /// the home indicator's strip.
+    @State private var stands: CGFloat = 0
+    /// Where it stood as it began to leave, kept until it is gone: the keypad gives its room back in one frame, and
+    /// the card dropped by the keypad's height, stood there while the keypad started down, and only then slid away.
+    @State private var held: CGFloat?
+    /// Where the finger was when the card began to follow it.
+    @State private var grip = CardGrip()
     /// The card's say on a drag or a tap outside closing it (`cardCloseGuard`): a card with unsaved edits asks first.
     @State private var closeGuard = CardCloseGuard()
-    @GestureState(resetTransaction: Transaction(animation: .smooth(duration: 0.24))) private var pull: CGFloat = 0
+    /// Springs back two frames after the finger lifts, so a drag that closes the card has said so (`released`) before
+    /// anything moves up again.
+    @GestureState(resetTransaction: Transaction(animation: .smooth(duration: 0.24).delay(0.03)))
+    private var pull: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.horizontalSizeClass) private var hSize
     @Environment(\.verticalSizeClass) private var vSize
 
     private var shown: Bool { visible && !leaving }
+
+    /// How far below its place the card waits off screen. One that rises with the keypad waits just under the edge:
+    /// from any further down it ran late and came out over the keypad only once the keypad had landed.
+    private func hiddenOffset(_ geo: GeometryProxy, _ insets: EdgeInsets) -> CGFloat {
+        // The whole screen's height: it doesn't change as the keypad leaves, half way through the slide.
+        guard !leaving else { return geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom + 60 }
+        guard rides, cardHeight > 0 else { return geo.size.height + 60 }
+        return cardHeight + insets.bottom + 60
+    }
     /// iPad or a foldable's open screen (regular both ways): a tall card floats in the middle with all four corners
     /// rounded, like Apple's sheets there, instead of running the full height of a big screen. Short cards stay on
     /// the bottom edge, where they sit on the keypad. Same views either way, so opening or closing a foldable with a
@@ -74,6 +97,7 @@ struct CardStage<Card: View>: View {
                 insets.trailing = max(0, -gap)
             }
         }
+        if let held { insets.bottom = max(insets.bottom, held - geo.safeAreaInsets.bottom) }
         return insets
     }
 
@@ -83,8 +107,13 @@ struct CardStage<Card: View>: View {
             let height = geo.size.height - insets.top - insets.bottom
             let width = geo.size.width - insets.leading - insets.trailing
             let short = height < 700
+            let screen = geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom
             ZStack(alignment: floats ? .center : .bottom) {
-                Color.black.opacity(shown ? backdropOpacity * (1 - min(0.7, pull / max(geo.size.height, 1))) : 0)
+                // Lightens with the card, by the same distance as the card's offset below: read from `pull` alone, the page
+                // dimmed again for a moment as the finger lifted. By the whole screen's height: the room above a number
+                // pad alone grows as the pad leaves, and the page dimmed again with it.
+                Color.black.opacity(shown ? (backdropOpacity ?? (scheme == .dark ? 0.72 : 0.4))
+                                        * (1 - min(0.7, max(pull, released) / max(screen, 1))) : 0)
                     .ignoresSafeArea()
                     .onTapGesture { if dragToClose, closeGuard.allows() { onDismiss() } }
                     .accessibilityLabel("Close")
@@ -114,10 +143,10 @@ struct CardStage<Card: View>: View {
                         // Close and Done buttons inside the card slide it away too (see `CloseCard`).
                         .environment(\.cardClose, CardCloseAction(run: onDismiss))
                         .environment(\.cardCloseGuard, closeGuard)
+                        .environment(\.cardTall, tall)
                         // On a table only the half above the crease is the card's, and the keypad is under it.
                         .environment(\.cardShort,
-                                     geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom < 720
-                                         || (!spans && Fold.of(geo).above != nil))
+                                     screen < 720 || (!spans && Fold.of(geo).above != nil))
                 }
                 // Floating on an iPad, the card needs the hairline the short cards have and a shadow, or its edge is
                 // lost against the page behind.
@@ -135,8 +164,9 @@ struct CardStage<Card: View>: View {
                             .shadow(color: .black.opacity(0.35), radius: 30, y: 12)
                     }
                 }
+                // On an open iPhone Duo down to just under the page's own buttons, or their lower edge shows as a line.
                 .frame(maxWidth: floats ? min(780, max(0, width - 24)) : 640,
-                       maxHeight: tall ? max(0, floats ? min(height - (short ? 24 : 64), 900) : height - topGap) : nil,
+                       maxHeight: tall ? max(0, floats ? min(height - (short ? 16 : 64), 900) : height - topGap) : nil,
                        alignment: .bottom)
                 // A short card carries the grabber on itself, in its top padding.
                 .overlay(alignment: .top) {
@@ -149,28 +179,34 @@ struct CardStage<Card: View>: View {
                 }
                 .simultaneousGesture(dismissDrag, isEnabled: !tall && swipeAnywhere && dragToClose)
                 .opacity(shown || !reduceMotion ? 1 : 0)
-                .opacity(rides && !fadedIn ? 0 : 1)
-                .offset(y: shown ? pull + released : (reduceMotion ? 0 : geo.size.height + 60))
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { cardHeight = $0 }
+                // The card moves as one piece: a text in it with an animation of its own (the bar loader's sum) took
+                // its place on the page by that one, ahead of the card.
+                .geometryGroup()
+                // Never the two added up: for a moment after the finger lifts both hold the full pull, and the card
+                // jumped twice as far down, then came back up on its way out.
+                .offset(y: shown ? max(pull, released) : (reduceMotion ? 0 : hiddenOffset(geo, insets)))
                 .frame(maxWidth: .infinity, alignment: .bottom)
                 .padding(insets)
             }
         }
         .presentationBackground(.clear)
+        .onGeometryChange(for: CGFloat.self) { geo in
+            geo.safeAreaInsets.bottom + cardInsets(geo).bottom
+        } action: { stands = $0 }
         .onChange(of: closing, initial: true) { _, now in
-            guard now != leaving else { return }
             if now {
-                // Put the keypad away as the slide starts, so it slides down with the card. Left up, it stayed until
-                // the cover came down and then vanished in one frame.
-                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-                withAnimation(reduceMotion ? .easeOut(duration: 0.15) : CardMotion.close) {
-                    leaving = true
-                } completion: {
-                    if leaving { onClosed() }
-                }
-            } else {
+                guard held == nil else { return }
+                held = stands
+                // On the next turn: put away from inside this update, the keypad moved without its animation.
+                DispatchQueue.main.async { leave() }
+            } else if held != nil {
                 // Reopened while sliding away: back where it belongs.
                 released = 0
-                withAnimation(reduceMotion ? .easeOut(duration: 0.15) : CardMotion.open) { leaving = false }
+                withAnimation(reduceMotion ? .easeOut(duration: 0.15) : CardMotion.open) {
+                    leaving = false
+                    held = nil
+                }
             }
         }
         .onPreferenceChange(CardRidesKeyboard.self) { rides = $0 }
@@ -179,21 +215,38 @@ struct CardStage<Card: View>: View {
             // One turn of the run loop first, so the card's `ridesKeyboard()` has been read. The card is still off
             // screen until then.
             DispatchQueue.main.async {
-                if rides && !reduceMotion {
-                    // The keypad is a window above the app: a card sliding up on its own runs behind it and comes
-                    // out over the keypad's top edge only after the keypad has landed, which reads as the card
-                    // jumping into place. Instead the card starts on the keypad's top edge and the keypad carries it
-                    // up (the keyboard safe area follows the keypad's own curve), fading in on the way.
-                    var still = Transaction()
-                    still.disablesAnimations = true
-                    withTransaction(still) { visible = true }
-                    withAnimation(.easeOut(duration: 0.16)) { fadedIn = true }
-                } else {
-                    fadedIn = true
-                    withAnimation(reduceMotion ? .easeOut(duration: 0.15) : CardMotion.open) { visible = true }
+                guard rides, !reduceMotion else {
+                    open(reduceMotion ? .easeOut(duration: 0.15) : CardMotion.open)
+                    return
                 }
+                // The keypad says when it starts (below). None comes with a hardware keyboard: the card opens alone.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { open(CardMotion.open) }
             }
         }
+        // Started before the keypad was ready, the screen dimmed, stood still while the keypad loaded, and the card
+        // came after it. Started with it, the keypad, the card on it and the dimming move as one.
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { note in
+            let end = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect ?? .zero
+            if !reduceMotion, end.height > 0 { open(CardMotion.keypad) }
+        }
+    }
+
+    private func leave() {
+        // Reopened in between.
+        guard held != nil, !leaving else { return }
+        // Put the keypad away as the slide starts, so it slides down with the card. Left up, it stayed until the cover
+        // came down and then vanished in one frame.
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        withAnimation(reduceMotion ? .easeOut(duration: 0.15) : CardMotion.close) {
+            leaving = true
+        } completion: {
+            if leaving { onClosed() }
+        }
+    }
+
+    private func open(_ animation: Animation) {
+        guard !visible else { return }
+        withAnimation(animation) { visible = true }
     }
 
     private var grabber: some View {
@@ -208,15 +261,12 @@ struct CardStage<Card: View>: View {
 
     private var dismissDrag: some Gesture {
         DragGesture(minimumDistance: 8, coordinateSpace: .global)
-            .updating($pull) { value, offset, _ in
-                // Follow the finger only on a downward drag, so a sideways one (a text cursor) leaves the card be.
-                let down = value.translation.height
-                offset = down > abs(value.translation.width) ? max(0, down) : 0
-            }
+            .updating($pull) { value, offset, _ in offset = grip.follow(value) }
             .onEnded { value in
-                let distance = value.translation.height
-                let flick = distance >= 38 && value.velocity.height > 520
-                guard !closing, distance > abs(value.translation.width), distance >= 84 || flick else { return }
+                let distance = grip.follow(value)
+                let travel = value.translation.height
+                let flick = travel >= 38 && value.velocity.height > 520
+                guard !closing, grip.holds, travel >= 84 || flick else { return }
                 // Unsaved edits: the card springs back and asks (its Discard changes? card) instead of closing.
                 guard closeGuard.allows() else { return }
                 // The drag's own offset springs back to 0 as it ends, in its own transaction. Closing in that same
@@ -225,9 +275,35 @@ struct CardStage<Card: View>: View {
                 // pass, so the slide away carries on from there and off the screen.
                 var still = Transaction()
                 still.disablesAnimations = true
-                withTransaction(still) { released = max(0, distance) }
+                withTransaction(still) { released = distance }
                 DispatchQueue.main.async { onDismiss() }
             }
+    }
+}
+
+/// How far a drag has pulled the card down.
+///
+/// The card follows only once the drag goes more down than sideways (a sideways one is a text cursor), and from
+/// there it keeps following: a thumb swings in an arc, and a drag that turned a little sideways used to drop the
+/// card back to the top in one frame. The pull counts from that point, so the card never jumps to the finger.
+private final class CardGrip {
+    private var start = CGPoint.zero
+    /// The finger's travel when the card took hold; nil while it hasn't. A new touch starts over, so a drag the
+    /// system cancelled leaves nothing behind.
+    private var from: CGFloat?
+    var holds: Bool { from != nil }
+
+    func follow(_ drag: DragGesture.Value) -> CGFloat {
+        if drag.startLocation != start {
+            start = drag.startLocation
+            from = nil
+        }
+        let down = drag.translation.height
+        if from == nil {
+            guard down > abs(drag.translation.width) else { return 0 }
+            from = down
+        }
+        return max(0, down - (from ?? 0))
     }
 }
 
@@ -265,11 +341,19 @@ extension View {
     }
 }
 
+extension View {
+    /// A page with no text field of its own: a keypad is only ever a card's, over it. Making room for that one, the
+    /// page behind shrank its numbers and moved in one frame, and again as the card closed.
+    func staysPutBehindCards() -> some View { ignoresSafeArea(.keyboard, edges: .bottom) }
+}
+
 extension EnvironmentValues {
     /// The screen a card is on is short (an iPhone Duo closed is 678 pt, less than any other iPhone the app runs
     /// on once the keypad is up): a card that stands on the keypad takes its smaller form. The whole screen's
     /// height, so it doesn't change as the keypad comes and goes.
     @Entry var cardShort = false
+    /// Inside a tall card: a page there begins under the card's grabber, not at the top of the screen.
+    @Entry var cardTall = false
 }
 
 /// Closes the card a view sits in by sliding it away, the same as the grabber does.
@@ -335,12 +419,14 @@ extension View {
     /// This card uses both halves of a half-open Duo, with its own gap on the crease, instead of one half.
     func spansFold(_ on: Bool = true) -> some View { preference(key: CardSpansFold.self, value: on) }
 
-    /// This card focuses a text field as it opens, so it rises with the keypad instead of sliding up behind it.
+    /// This card focuses a text field as it opens, so it waits for the keypad and rises with it.
     func ridesKeyboard() -> some View { preference(key: CardRidesKeyboard.self, value: true) }
 }
 
 enum CardMotion {
     static let open = Animation.spring(duration: 0.38, bounce: 0.08)
+    /// The keypad's own curve.
+    static let keypad = Animation.smooth(duration: 0.34)
     static let close = Animation.smooth(duration: 0.26)
 }
 
@@ -352,7 +438,7 @@ private struct CardCoverModifier<Item, Card: View>: ViewModifier {
     let item: Item?
     let id: AnyHashable?
     let tall: (Item) -> Bool
-    var backdropOpacity = 0.72
+    var backdropOpacity: Double?
     /// False for a card that scrolls: only its top edge drags it away.
     var swipeAnywhere: (Item) -> Bool = { _ in true }
     var dragToClose = true
@@ -435,7 +521,7 @@ private struct CardCoverModifier<Item, Card: View>: ViewModifier {
 
 extension View {
     /// Presents `card` in the app's own bottom card.
-    func cardCover<Card: View>(isPresented: Binding<Bool>, tall: Bool = false, backdropOpacity: Double = 0.72,
+    func cardCover<Card: View>(isPresented: Binding<Bool>, tall: Bool = false, backdropOpacity: Double? = nil,
                                swipeAnywhere: Bool = true,
                                @ViewBuilder card: @escaping () -> Card) -> some View {
         modifier(CardCoverModifier<Bool, Card>(item: isPresented.wrappedValue ? true : nil,
@@ -494,7 +580,11 @@ struct SheetCard<Content: View>: View {
                     .fontDesign(.rounded)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
-                    .padding(.horizontal, Theme.tap + 64)
+                    // Centred between Cancel and the button. With no Cancel it starts at the left edge: centred, a long
+                    // title ran up against Done with the whole left side empty.
+                    .padding(.leading, onCancel == nil ? 4 : Theme.tap + 64)
+                    .padding(.trailing, Theme.tap + 64)
+                    .frame(maxWidth: .infinity, alignment: onCancel == nil ? .leading : .center)
                     .accessibilityAddTraits(.isHeader)
                 HStack {
                     if let onCancel {
@@ -653,6 +743,9 @@ struct PromptCard: View {
     let cancel: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    /// Nothing typed yet: the button waits, dimmed.
+    private var empty: Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(title)
@@ -692,8 +785,11 @@ struct PromptCard: View {
             }
             Button(actionTitle, action: action)
                 .buttonStyle(.primary)
-                .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .disabled(empty)
+                .opacity(empty ? 0.4 : 1)
+                .animation(Theme.quick, value: empty)
             Button("Cancel", action: cancel)
+                .buttonStyle(.press)
                 .font(.body.weight(.semibold))
                 .frame(maxWidth: .infinity, minHeight: Theme.tap)
         }

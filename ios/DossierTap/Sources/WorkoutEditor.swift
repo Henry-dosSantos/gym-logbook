@@ -139,6 +139,7 @@ struct WorkoutEditor: View {
                     .readableColumn()
                     .padding(.bottom, 8)
                     .background(Theme.background)
+                    .fadesListAbove()
             }
             .pageTitle("Edit workout")
             .toolbar {

@@ -141,6 +141,7 @@ struct WorkoutView: View {
                                 .foregroundStyle(Theme.text)
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.8)
+                                .wordReach()
                         }
                         .accessibilityLabel("Workout options")
                         .accessibilityHint("Opens the list of changes for this workout")
@@ -354,7 +355,8 @@ struct WorkoutView: View {
                     HStack(alignment: .firstTextBaseline, spacing: Theme.group) {
                         Text(item.name)
                             .font(.body.weight(.semibold))
-                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                            .lineLimit(4).minimumScaleFactor(0.8)
                         Spacer(minLength: 8)
                         if let set = item.set, let weight = Format.weight(model.scale(for: item.name).set(set), units: model.unit(item.name)) {
                             Text(weight)
@@ -639,6 +641,8 @@ struct WorkoutView: View {
                 if barCompact { Spacer(minLength: 0) }
             }
         }
+        // Date, name, place and two buttons share one row: larger than this the date ran off the screen's edge.
+        .dynamicTypeSize(...DynamicTypeSize.large)
         .padding(.horizontal, screen.margin)
         .padding(.vertical, 6)
         // A rest that runs out ends on its own, with no tap to animate it: the timer morphs back into the date.
@@ -733,14 +737,14 @@ struct WorkoutView: View {
     private var barTitle: some View {
         HStack(spacing: 6) {
             Button { cover = .options } label: {
-                // Narrower while the calculator and chart ride in the bar: a long name wraps, never "...".
+                // A long name wraps, never "...".
                 Text(titleText)
                     .font(barHoldsTools ? .subheadline.weight(.semibold) : .headline)
                     .foregroundStyle(Theme.text)
-                    .lineLimit(barHoldsTools ? 2 : 1)
-                    .minimumScaleFactor(barHoldsTools ? 0.75 : 0.8)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.75)
             }
-            .buttonStyle(.press)
+            .buttonStyle(FluidButtonStyle(haptic: false, word: true))
             .accessibilityLabel("Workout options")
             .accessibilityHint("Opens the list of changes for this workout")
             // The place icon steps aside for the calculator and chart; back at the top it returns.
@@ -854,7 +858,7 @@ struct WorkoutView: View {
                         .font(.largeTitle.bold())
                         .fontDesign(.rounded)
                         .multilineTextAlignment(.leading)
-                        .lineLimit(3)
+                        .lineLimit(3).minimumScaleFactor(0.6)
                         .fixedSize(horizontal: false, vertical: true)
                         // The name owns touches (at least 44 pt tall and 88 pt wide) plus a band just past its
                         // last letter, so a swipe that starts a little right of the name still changes exercise.
@@ -1020,7 +1024,7 @@ struct WorkoutView: View {
             HStack(spacing: 12) {
                 Label {
                     Text("\(deleted.name) deleted")
-                        .lineLimit(2)
+                        .lineLimit(4).minimumScaleFactor(0.8)
                         .fixedSize(horizontal: false, vertical: true)
                         // Another one deleted before this is gone: its name fades in.
                         .contentTransition(.opacity)
@@ -1299,7 +1303,7 @@ struct WorkoutView: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
                     // Beside the logging side it needs to say whose sets these are.
-                    if columns { Text(name).font(.headline).lineLimit(2).padding(.leading, 6) }
+                    if columns { Text(name).font(.headline).lineLimit(4).minimumScaleFactor(0.8).padding(.leading, 6) }
                     Spacer(minLength: 0)
                     if !sets.isEmpty || backUndo {
                         // A note on the exercise itself (sets get theirs from tapping the set).
@@ -1875,35 +1879,65 @@ enum WheelTarget: String, Identifiable {
     var id: String { rawValue }
 }
 
-/// A big number field for the number pad. It opens showing `start`; the first key replaces it, as if it were
-/// selected, and Delete clears it, so a new number is typed straight in. The digits scale with Dynamic Type.
+/// A big number field for the number pad. It opens showing `start`, highlighted; the first key replaces it, as if
+/// it were selected, and Delete clears it, so a new number is typed straight in. Coming back to the field highlights
+/// the number again. The digits roll in and out as they are typed (`RollingDigits`) and scale with Dynamic Type.
 struct NumberField: View {
     let label: String
     @Binding var text: String
-    /// The value the field opens with.
+    /// The value the field opens with. Left empty it shows dimmed: nothing typed keeps it.
     let start: String
     var decimal = true
+    /// Another keyboard than the number pad, for a pace ("8:30").
+    var keyboard: UIKeyboardType? = nil
     var size: CGFloat = 48
     var onSubmit: () -> Void = {}
+    /// The next key replaces the number.
     @State private var fresh = true
+    /// Something was typed or deleted.
+    @State private var touched = false
+    /// The digits on screen. Follows `text` once a replaced number has been dropped, so the old and the new number
+    /// never show joined together.
+    @State private var drawn: String?
+    @FocusState private var focused: Bool
     @ScaledMetric(relativeTo: .largeTitle) private var scale: CGFloat = 1
 
     var body: some View {
-        TextField(label, text: $text)
-            .keyboardType(decimal ? .decimalPad : .numberPad)
-            .font(Theme.number(size * min(scale, 1.6)))
+        let font = Theme.number(size * min(scale, 1.6))
+        TextField(label, text: $text, prompt: Text(verbatim: " "))
+            .keyboardType(keyboard ?? (decimal ? .decimalPad : .numberPad))
+            .font(font)
             .monospacedDigit()
             .multilineTextAlignment(.trailing)
             .minimumScaleFactor(0.5)
+            .focused($focused)
             .onSubmit(onSubmit)
+            .modifier(RollingDigits(text: drawn ?? start, font: font, placeholder: start.isEmpty ? "0" : start,
+                                    selected: fresh && focused))
             .onAppear { if text.isEmpty { text = start } }
+            .onChange(of: focused) { _, now in
+                if now, touched { fresh = !text.isEmpty }
+            }
             .onChange(of: text) { old, new in
-                // The first change is filling in `start`; the one after it is the user.
-                guard fresh, old == start else { return }
-                fresh = false
-                text = new.hasPrefix(old) && new.count > old.count ? String(new.dropFirst(old.count)) : ""
+                // The first change is filling in `start`; the ones after it are the user.
+                if !touched, old.isEmpty, new == start { return }
+                touched = true
+                var result = new
+                if fresh {
+                    fresh = false
+                    if !old.isEmpty { result = Self.inserted(new, into: old) }
+                }
+                if result != new { text = result }
+                drawn = result
             }
             .accessibilityLabel(label)
+    }
+
+    /// What was typed into `old` to make `new`, wherever the cursor was; empty when something was deleted.
+    static func inserted(_ new: String, into old: String) -> String {
+        guard new.count > old.count else { return "" }
+        let head = zip(old, new).prefix { $0 == $1 }.count
+        return String(new.dropFirst(head).prefix(new.count - old.count))
     }
 
     /// "135" for a weight field: "Max", or "0" for bodyweight.
@@ -2241,6 +2275,8 @@ struct SetEditSheet: View {
             rpeValue = rpe
             field = .weight
         }
+        // Opens the keypad as it appears: rises on it, like the weight and reps cards.
+        .ridesKeyboard()
     }
 
     private var kind: String { isWarmup ? "Warm-up" : "Set" }
@@ -2292,6 +2328,7 @@ struct SetEditSheet: View {
         .padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .trailing)
         .background(Theme.tile, in: Theme.squircleSmall)
+        .modifier(TypingRing(on: field == focus))
         .contentShape(Theme.squircleSmall)
         .onTapGesture { field = focus }
     }
@@ -2524,7 +2561,7 @@ struct WorkoutProgressCard: View {
                 Text(name)
                     .font(.title2.bold())
                     .fontDesign(.rounded)
-                    .lineLimit(2)
+                    .lineLimit(4).minimumScaleFactor(0.8)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityAddTraits(.isHeader)
                 Button { dismiss() } label: { Image(systemName: "xmark") }

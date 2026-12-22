@@ -160,6 +160,7 @@ struct ProgressScreen: View {
     /// The exercise whose chart shows beside the list until one is picked (the list marks it).
     @State private var firstKey: String?
     private var splits: Bool { screen.wide && !screen.short && roomForSidebar && !model.progressExercises.isEmpty }
+    private var listMargin: CGFloat { splits ? 20 : screen.margin }
 
     /// The pushed chart and the selected row represent the same navigation state.
     private var chartPath: Binding<[String]> {
@@ -348,7 +349,7 @@ struct ProgressScreen: View {
             .scrollIndicators(.hidden)
             .softBottom(splits, ended: listEnds)
             .overlay(alignment: .top) { dropBox }
-            .pageBar { compact in
+            .pageBar(margin: listMargin, half: splits) { compact in
                 PageBar(title: "Progress", compact: compact,
                         openSearch: all.isEmpty ? nil : Optional(openSearch),
                         searching: !query.trimmingCharacters(in: .whitespaces).isEmpty || hasFilters) {
@@ -375,7 +376,7 @@ struct ProgressScreen: View {
         }
         .coordinateSpace(name: "progress")
         .overlay(alignment: .topLeading) { dragChip }
-        .padding(.horizontal, splits ? 20 : screen.margin)
+        .padding(.horizontal, listMargin)
         .padding(.top, 10)
         .background(Theme.background)
         .animation(motion, value: filters)
@@ -425,7 +426,7 @@ struct ProgressScreen: View {
             HStack {
                 Text(filterSummary)
                     .font(.subheadline.weight(.semibold))
-                    .lineLimit(2)
+                    .lineLimit(4).minimumScaleFactor(0.8)
                 Spacer()
                 Button("Clear filters") { withAnimation(motion) { filters = [] } }
                     .font(.subheadline.bold()).frame(minHeight: Theme.tap)
@@ -844,7 +845,9 @@ struct ProgressScreen: View {
             reps: model.chart(for: key).reps,
             firstDate: model.chart(for: key).firstDate,
             beside: splits
-        ).id(key)
+        )
+        .id(key)
+        .staysPutBehindCards()
     }
 
     private func row(_ item: ExerciseProgress) -> some View {
@@ -928,7 +931,7 @@ private struct ProgressOrganizer: View {
             Text(title)
                 .font(.headline)
                 .fontDesign(.rounded)
-                .lineLimit(2)
+                .lineLimit(2).minimumScaleFactor(0.7)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 88)
                 .accessibilityAddTraits(.isHeader)
@@ -1018,7 +1021,7 @@ private struct ProgressOrganizer: View {
 
     private func rowLabel(_ text: String, symbol: String?) -> some View {
         HStack(spacing: 12) {
-            Text(text).font(.body.weight(.semibold)).lineLimit(2)
+            Text(text).font(.body.weight(.semibold)).multilineTextAlignment(.leading).lineLimit(4).minimumScaleFactor(0.8)
             Spacer(minLength: 8)
             if let symbol {
                 Image(systemName: symbol)
@@ -1672,7 +1675,7 @@ struct ExerciseDetail: View {
             }
         }
         .background(Theme.background)
-        .pageTitle(name)
+        .pageTitle(name, blurs: !sideBySide, half: beside)
         // The list hides its bar and this page shows one. Said outright, the push brings the bar in with the
         // page; left automatic, it appeared after the slide and shoved the chart down (the "opens, then jumps").
         .toolbarVisibility(.visible, for: .navigationBar)
@@ -1718,7 +1721,8 @@ struct ExerciseDetail: View {
                     if showsCombine { combineButton }
                 }
                 .padding(.horizontal, width < 560 ? Theme.margin : screen.margin)
-                .padding(.bottom, screen.margin)
+                // Room for the Back to top button, which covered the end of Combine.
+                .padding(.bottom, scrolls ? 76 : screen.margin)
     }
 
     /// At the bottom: most people never need it. Filled and outlined so it reads as a button.
@@ -1914,7 +1918,9 @@ struct ExerciseDetail: View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title).font(.subheadline.weight(.semibold))
             Text(value).font(.title2.bold()).fontDesign(.rounded).monospacedDigit()
+                .contentTransition(.numericText())
             Text(date).font(.footnote)
+                .contentTransition(.opacity)
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -2192,10 +2198,12 @@ private struct TrendExplorer: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(readout)
                             .font(Theme.number(regular ? 40 : 30)).monospacedDigit()
+                            .contentTransition(.numericText())
                             .foregroundStyle(held == nil && !onGoal ? Theme.text : Theme.accent)
                             .lineLimit(1).minimumScaleFactor(0.46)
                         Text(readoutSubtitle)
                             .font(regular ? .headline : .subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
+                            .contentTransition(.opacity)
                             .foregroundStyle(Theme.text)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -2203,7 +2211,10 @@ private struct TrendExplorer: View {
                 }
                 .buttonStyle(.press)
                 .accessibilityHint(held == nil ? "" : "Opens this workout")
-                .transaction { $0.animation = nil }
+                // Under a finger the numbers keep up with it; any other change (Today, a period, lb or kg) rolls.
+                .animation(reduceMotion ? nil : Theme.snappy, value: readout)
+                .animation(reduceMotion ? nil : Theme.snappy, value: readoutSubtitle)
+                .transaction { if inspection != nil || position != nil { $0.animation = nil } }
                 // Full screen has the width for the periods beside the readout.
                 if layout == .full, stops.count > 1 {
                     PeriodPills(stops: stops, selected: current) { period = $0 }
@@ -2672,6 +2683,7 @@ private struct TrendPlot: View, Animatable {
 
             // Look B (Henry's pick, Dec 2026): three faint weight guides, a soft fade under the line, no dot on every
             // session (only the one held or stopped on).
+            var labels: [(text: GraphicsContext.ResolvedText, y: Double)] = []
             let lowShown = high + pad - (size.height - inset) * (high - low + pad * 2) / height
             for guide in Self.guides(from: lowShown, to: high + pad) {
                 let gy = y(guide)
@@ -2680,8 +2692,8 @@ private struct TrendPlot: View, Animatable {
                 rule.move(to: CGPoint(x: 0, y: gy))
                 rule.addLine(to: CGPoint(x: size.width, y: gy))
                 context.stroke(rule, with: .color(Theme.text.opacity(0.12)), lineWidth: 1)
-                context.draw(Text(jsNumber(guide)).font(.caption2.weight(.semibold)).foregroundStyle(Theme.text),
-                             at: CGPoint(x: 2, y: gy - 3), anchor: .bottomLeading)
+                labels.append((context.resolve(Text(jsNumber(guide)).font(.caption2.weight(.semibold)).foregroundStyle(Theme.text)),
+                               gy - 3))
             }
 
             var path = Path()
@@ -2715,6 +2727,17 @@ private struct TrendPlot: View, Animatable {
                 dot(previous, 4, Theme.text)
             }
             context.stroke(path, with: .color(Theme.text), style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
+            // The weights go over the line, which parts softly around them: a flat stretch at a guide's height ran
+            // straight through its number.
+            for label in labels {
+                let room = label.text.measure(in: size)
+                let box = CGRect(x: 2, y: label.y - room.height, width: room.width, height: room.height)
+                context.drawLayer { layer in
+                    layer.addFilter(.blur(radius: 2))
+                    layer.fill(Path(roundedRect: box.insetBy(dx: -3, dy: 0), cornerRadius: 4), with: .color(Theme.background))
+                }
+                context.draw(label.text, at: CGPoint(x: 2, y: label.y), anchor: .bottomLeading)
+            }
             if let target, let previous {
                 let endPoint = CGPoint(x: width + 10, y: y(target))
                 var rule = Path()

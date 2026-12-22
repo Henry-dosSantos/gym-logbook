@@ -74,7 +74,8 @@ struct SetRows: View {
     /// Show each set's estimated 1RM after its weight (1RM switch on).
     var showsOneRM = false
 
-    @ScaledMetric(relativeTo: .footnote) private var circle: CGFloat = 26
+    @ScaledMetric(relativeTo: .footnote) private var scaledCircle: CGFloat = 26
+    private var circle: CGFloat { min(scaledCircle, 36) }
 
     /// The starred set: only a set that beat every earlier session's best (computed once for the whole log).
     private var bestIndex: Int? {
@@ -86,7 +87,10 @@ struct SetRows: View {
         let best = bestIndex
         // Rows are 44 pt (tap a set to fix it), so no extra spacing between them.
         VStack(alignment: .leading, spacing: 0) {
-            ForEach(Array(sets.enumerated()), id: \.offset) { i, set in
+            // By what the set is, not its place: deleting set 2 slides set 3 up instead of rewriting every row.
+            ForEach(numbered(sets, by: { "\($0)" })) { numbered in
+                let i = numbered.index
+                let set = numbered.value
                 if let onTap {
                     Button { onTap(i) } label: { row(i, set, best: best).contentShape(Rectangle()) }
                         .buttonStyle(.fluid)
@@ -138,6 +142,7 @@ struct SetRows: View {
             Text("\(i + 1)")
                 .font(.footnote.bold())
                 .monospacedDigit()
+                .contentTransition(.numericText())
                 .foregroundStyle(Theme.text)
                 .frame(width: circle, height: circle)
                 .background(Theme.text.opacity(0.12), in: Circle())
@@ -146,7 +151,7 @@ struct SetRows: View {
                 .font(.body.weight(.semibold))
                 .monospacedDigit()
                 .lineLimit(1)
-                .minimumScaleFactor(0.8)
+                .minimumScaleFactor(0.7)
             if showsOneRM, let oneRM = AdvancedFormat.oneRM(set) {
                 Text(oneRM)
                     .font(.footnote.weight(.semibold))
@@ -162,6 +167,8 @@ struct SetRows: View {
             Text(Self.reps(set))
                 .font(.body)
                 .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
             if !rpes.isEmpty {
                 // Its own column, so reps line up whether or not a set has an RPE.
                 Text(rpe(i).map(AdvancedFormat.rpe) ?? "")
@@ -181,6 +188,8 @@ struct SetRows: View {
             .padding(.leading, 8)
         }
         .frame(minHeight: Theme.tap)
+        // One line per set, weight to star: past this size it was cut or the reps broke over two lines.
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
 
     /// "290 lb", "60 lb each", "Max", "Bodyweight".

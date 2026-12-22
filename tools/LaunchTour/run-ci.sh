@@ -53,15 +53,22 @@ tour() {
   udid=$(cat "$qa/udid"); app=$(cat "$qa/app")
   xcrun simctl boot "$udid" 2>/dev/null || true
   xcrun simctl bootstatus "$udid" -b > /dev/null 2>&1 || true
-  xcrun simctl ui "$udid" appearance dark || true
+  # TOUR_LOOK=light runs in Light Mode.
+  local look_now="${TOUR_LOOK:-dark}" look_other=light
+  [ "$look_now" = light ] && look_other=dark
+  xcrun simctl ui "$udid" appearance "$look_now" || true
   # A fixed clock: nothing in the status bar changes during the motion check.
   xcrun simctl status_bar "$udid" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 || true
   xcrun simctl install "$udid" "$app"
   data=$(xcrun simctl get_app_container "$udid" "$bundle" data)
   mkdir -p "$data/Documents" "$data/Library/Application Support/Dossier"
   python3 "$root/tools/LaunchTour/make-log.py" "$data/Documents/Dossier log.txt"
+  # TOUR_LONG=yes: two exercise names long enough to wrap, as people write them.
+  [ -n "${TOUR_LONG:-}" ] && sed -i '' -e 's/^Overhead Press/Seated Dumbbell Overhead Shoulder Press With Neutral Grip/' \
+    -e 's/^Underhand Rows/Chest Supported Underhand Barbell Rows With Slow Lowering/' \
+    -e 's/^RDLs/Single Leg Romanian Deadlifts With Two Dumbbells/' "$data/Documents/Dossier log.txt"
   # A returning lifter: setup, tutorial and tips already seen.
-  echo '{"onboarded":true,"setupDone":true,"tutorialSeen":true,"beginnerTipsSeen":true}' \
+  echo "{\"onboarded\":true,\"setupDone\":true,\"tutorialSeen\":true,\"beginnerTipsSeen\":true,\"appearance\":\"$look_now\"}" \
     > "$data/Library/Application Support/Dossier/prefs.json"
   date +%s > "$qa/tour-start"
   rm -f "$qa/tour.mp4" "$qa/rec.err"
@@ -71,10 +78,10 @@ tour() {
   for _ in $(seq 1 500); do grep -q "Recording started" "$qa/rec.err" 2>/dev/null && break; sleep 0.02; done
   python3 -c 'import time; print(f"{time.time():.3f}")' > "$qa/rec-start"
   cat "$qa/rec.err" | sed 's/^/QA recorder: /' | head -5
-  # Clock marks for the recording: the whole screen flips Light then back to Dark at known times, which motion.py
+  # Clock marks for the recording: the whole screen flips to the other look and back at known times, which motion.py
   # finds in the video to line its frames up with the tour's marks (the recorder's own start is not exact).
   rm -f "$qa/sync"
-  for look in light dark; do
+  for look in "$look_other" "$look_now"; do
     sleep 2
     local before after
     before=$(python3 -c 'import time; print(time.time())')
@@ -88,14 +95,18 @@ tour() {
   # stuck in). The simulator's apps are ordinary Mac processes, so `sample` can read them.
   ( for s in 30 50 70 90 120 150 180 210 240 270 300 330; do
       sleep $(( s - ${last:-0} )); last=$s
+      # Up and running: reading its stack stops the app each time, and once left it stopped, so that the tour's next
+      # step waited five minutes for an answer.
+      [ "$(ls "$qa/shots" | grep -vc '^00-launch-')" -gt 1 ] && break
       xcrun simctl io "$udid" screenshot "$qa/shots/00-launch-${s}s.png" > /dev/null 2>&1
       pid=$(pgrep -f "Dossier.app/Dossier" | head -1)
       echo "QA at ${s}s app pid: ${pid:-none}" >> "$qa/samples/pids.txt"
       [ -n "$pid" ] && sample "$pid" 2 -mayDie -file "$qa/samples/launch-${s}s.txt" > /dev/null 2>&1
     done ) &
   local watcher=$!
-  # TOUR_ONLY=bounce runs just the top-bounce checks (a quick loop while fixing one); empty runs everything.
-  TEST_RUNNER_TOUR_ONLY="${TOUR_ONLY:-}" \
+  # TOUR_ONLY=bounce runs just the top-bounce checks, recheck the movements in UITests/Recheck.swift, final the ones in
+  # UITests/FinalReview.swift; empty runs everything else.
+  TEST_RUNNER_TOUR_ONLY="${TOUR_ONLY:-}" TEST_RUNNER_TOUR_PART="${TOUR_PART:-}" TEST_RUNNER_TOUR_LOOK="$look_now" \
   xcodebuild -scheme DossierTap -configuration Release -destination "platform=iOS Simulator,id=$udid" \
     -derivedDataPath "$qa/dd" test-without-building -only-testing:LaunchTour/LaunchTour/testTour \
     > "$qa/test.log" 2>&1 || status=1
@@ -154,8 +165,8 @@ PY
 
 motion() {
   [ -s "$qa/tour.mp4" ] || { echo "QA no screen recording"; return 1; }
-  python3 -m venv "$qa/venv" > /dev/null && "$qa/venv/bin/pip" install -q numpy av > /dev/null || {
-    echo "QA could not install numpy and av"; return 1; }
+  python3 -m venv "$qa/venv" > /dev/null && "$qa/venv/bin/pip" install -q numpy av pillow > /dev/null || {
+    echo "QA could not install numpy, av and pillow"; return 1; }
   "$qa/venv/bin/python" "$root/tools/LaunchTour/motion.py" "$qa/tour.mp4" "$(cat "$qa/rec-start")" "$qa/test.log" \
     --strips "$qa/strips" --sync "$(paste -sd, "$qa/sync" 2>/dev/null)"
 }
