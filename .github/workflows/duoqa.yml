@@ -9,7 +9,8 @@ on:
     paths: [tools/DuoQA/ci-run.txt]
 
 concurrency:
-  group: duoqa-${{ github.ref }}
+  # Its own group: the earlier iPhone before/after run keeps going.
+  group: duoqa-merged-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -23,7 +24,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        device: [duo-closed, iphone]
+        device: [duo-closed]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -32,8 +33,13 @@ jobs:
         run: |
           set -euo pipefail
           new=$(sed -n 's/^new //p' tools/DuoQA/ci-run.txt); old=$(sed -n 's/^old //p' tools/DuoQA/ci-run.txt)
+          with=$(sed -n 's/^with //p' tools/DuoQA/ci-run.txt)
           for v in new old; do
             git worktree add --detach "$RUNNER_TEMP/$v" "${!v}"
+            # `with` is a second branch's commit, merged here only, so the exact combination is what gets built.
+            if [ "$v" = new ] && [ -n "$with" ]; then
+              git -C "$RUNNER_TEMP/new" -c user.name=qa -c user.email=qa@example.invalid merge --no-edit "$with"
+            fi
             # The same tests and the same made-up log for both.
             rm -rf "$RUNNER_TEMP/$v/tools/DuoQA" && cp -R tools/DuoQA "$RUNNER_TEMP/$v/tools/DuoQA"
             git -C "$RUNNER_TEMP/$v" show "$new:tools/LaunchTour/make-log.py" > "$RUNNER_TEMP/make-log.py"
@@ -49,7 +55,7 @@ jobs:
           export QA_DIR="$RUNNER_TEMP/qa-new" QA_SCREEN=main
           cd "$RUNNER_TEMP/new"
           bash tools/DuoQA/run.sh build || exit 1
-          for t in testLoggingLayout testShots testFullWorkout testTabSwipes; do
+          for t in testLoggingLayout testFullWorkout testTabSwipes testProgressList testShots; do
             echo "QA == $t"; QA_TEST=$t bash tools/DuoQA/run.sh shots "closed-$t" || true
           done
       - name: Regular iPhone, before and after
