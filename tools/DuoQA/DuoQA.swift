@@ -6,8 +6,8 @@ import XCTest
 final class DuoQA: XCTestCase {
     private let app = XCUIApplication()
     private var n = 0
-    private var prefix: String { ProcessInfo.processInfo.environment["QA_PREFIX"] ?? "duo" }
-    private var dir: String { ProcessInfo.processInfo.environment["QA_SHOTS"] ?? "/tmp/duoqa/shots" }
+    private var shotPrefix: String { ProcessInfo.processInfo.environment["QA_PREFIX"] ?? "duo" }
+    private var shotDir: String { ProcessInfo.processInfo.environment["QA_SHOTS"] ?? "/tmp/duoqa/shots" }
 
     /// Open, a Duo lights its inner display, which is not XCUIScreen.main (that stays the dark outer one): shoot the
     /// largest screen there is. Picked once per test, so per pose.
@@ -20,8 +20,8 @@ final class DuoQA: XCTestCase {
     }()
 
     private func shot(_ name: String) {
-        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
-        let path = "\(dir)/\(prefix)-\(String(format: "%02d", n))-\(name).png"
+        try? FileManager.default.createDirectory(atPath: shotDir, withIntermediateDirectories: true)
+        let path = "\(shotDir)/\(shotPrefix)-\(String(format: "%02d", n))-\(name).png"
         n += 1
         try? screen.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: path))
         let bar = app.buttons["tab.today"]
@@ -57,13 +57,29 @@ final class DuoQA: XCTestCase {
         sleep(1)
     }
 
+    /// Closes the finish summary with its own Close capsule: the hittable button labelled exactly "Close" that is
+    /// not the full-window backdrop, the narrowest one if there are several. Never anything labelled Cooldown. If a
+    /// Cooldown sheet is up afterwards, it is closed the same way.
+    private func closeSummary() {
+        func tapClose() -> Bool {
+            let all = app.buttons.matching(NSPredicate(format: "label == %@", "Close")).allElementsBoundByIndex
+                .filter { $0.isHittable && $0.frame != app.frame && $0.frame != page.frame }
+            guard let b = all.min(by: { $0.frame.width < $1.frame.width }) else { print("QA no summary Close"); return false }
+            print("QA close \(b.frame)"); b.tap(); usleep(1_500_000); return true
+        }
+        _ = app.buttons["Close"].waitForExistence(timeout: 3)
+        guard tapClose() else { return }
+        if app.staticTexts["Cooldown"].exists { print("QA cooldown sheet open after Close"); _ = tapClose() }
+    }
+
     @discardableResult
     private func tapFirst(_ labels: [String], wait: Double = 2) -> Bool {
         for label in labels {
             let all = app.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] %@ OR identifier == %@", label, label))
             _ = all.firstMatch.waitForExistence(timeout: wait)
             // Skip the whole-window dimming layer behind a sheet (it is also a "Close" button; its centre is the sheet).
-            if let b = all.allElementsBoundByIndex.first(where: { $0.isHittable && $0.frame != app.frame }) {
+            // On the open Duo the app's frame is on its side, so only the window's own frame gives that layer away.
+            if let b = all.allElementsBoundByIndex.first(where: { $0.isHittable && $0.frame != app.frame && $0.frame != page.frame }) {
                 b.tap(); sleep(2); return true
             }
         }
@@ -75,12 +91,25 @@ final class DuoQA: XCTestCase {
     /// window), so app.swipeUp() drags sideways and nothing scrolls; the window's own frame is the right way round.
     private var page: XCUIElement { app.windows.firstMatch }
 
+    private enum Way { case up, down }
+
+    /// A vertical swipe where the scrolling list is: the right half on its side, below the middle upright (above the
+    /// tab bar). Down the middle it landed on the crease between two halves, and nothing scrolled.
+    private func scroll(_ way: Way, _ speed: XCUIGestureVelocity) {
+        let wide = page.frame.width > page.frame.height
+        let x = wide ? 0.7 : 0.4, low = wide ? 0.9 : 0.8
+        let (from, to) = way == .up ? (low, 0.3) : (wide ? 0.17 : 0.55, wide ? 0.9 : 0.95)
+        page.coordinate(withNormalizedOffset: CGVector(dx: x, dy: from))
+            .press(forDuration: 0.02, thenDragTo: page.coordinate(withNormalizedOffset: CGVector(dx: x, dy: to)),
+                   withVelocity: speed, thenHoldForDuration: 0)
+    }
+
     /// One swipe down the page, then three more to its end; back to the top afterwards.
     private func scrolled(_ name: String) {
-        page.swipeUp(velocity: .slow); sleep(1); shot("\(name)-scrolled")
-        for _ in 0..<3 { page.swipeUp(velocity: .fast) }
+        scroll(.up, .slow); sleep(1); shot("\(name)-scrolled")
+        for _ in 0..<3 { scroll(.up, .fast) }
         sleep(1); shot("\(name)-bottom")
-        for _ in 0..<5 { page.swipeDown(velocity: .fast) }
+        for _ in 0..<5 { scroll(.down, .fast) }
         sleep(1)
     }
 
@@ -110,7 +139,7 @@ final class DuoQA: XCTestCase {
                 return !v.isEmpty
             }
             if !tiles.isEmpty { break }
-            page.swipeDown(velocity: .fast); sleep(1)
+            scroll(.down, .fast); sleep(1)
         }
         print("QA weight tile candidates \(tiles.map { "\($0.elementType.rawValue) \($0.frame) value \($0.value ?? "")" })")
         if let t = tiles.first { t.tap(); sleep(2); return true }
@@ -191,7 +220,7 @@ final class DuoQA: XCTestCase {
         tapFirst(["Cancel"])
         for attempt in 1...2 where app.keyboards.firstMatch.exists || app.buttons["Save"].exists {
             print("QA \(name) still open after close \(attempt); alerts \(app.alerts.count), buttons \(app.buttons.allElementsBoundByIndex.filter { $0.isHittable }.map(\.label).prefix(12))")
-            if !tapFirst(["Discard", "Don't save", "Cancel"], wait: 1) { page.swipeDown(velocity: .fast); sleep(1) }
+            if !tapFirst(["Discard", "Don't save", "Cancel"], wait: 1) { scroll(.down, .fast); sleep(1) }
         }
     }
 
@@ -220,9 +249,9 @@ final class DuoQA: XCTestCase {
         sleep(4)
         func both(_ name: String) {
             shot(name); frames(name)
-            for _ in 0..<6 { page.swipeUp(velocity: .fast) }
+            for _ in 0..<6 { scroll(.up, .fast) }
             sleep(2); shot("\(name)-end"); frames("\(name)-end")
-            for _ in 0..<7 { page.swipeDown(velocity: .fast) }
+            for _ in 0..<7 { scroll(.down, .fast) }
             sleep(1)
         }
         both("today-before")
@@ -283,11 +312,11 @@ final class DuoQA: XCTestCase {
         usleep(300_000); shot("finish-0.3s")
         usleep(700_000); shot("finish-1s")
         sleep(2); shot("summary"); frames("summary")
-        for i in 1...2 { page.swipeUp(velocity: .slow); sleep(1); shot("summary-scrolled-\(i)") }
-        tapFirst(["Close", "Done"])
-        sleep(2)
+        for i in 1...2 { scroll(.up, .slow); sleep(1); shot("summary-scrolled-\(i)") }
+        closeSummary()
+        sleep(1)
         tab("today"); shot("today-after"); frames("today-after"); scrolled("today-after")
-        page.swipeUp(velocity: .slow); sleep(1); page.swipeUp(velocity: .slow); sleep(1); shot("today-after-bottom")
+        scroll(.up, .slow); sleep(1); scroll(.up, .slow); sleep(1); shot("today-after-bottom")
     }
 
     func testShots() {
@@ -310,7 +339,7 @@ final class DuoQA: XCTestCase {
             tapFirst(["Close", "Back"])
         }
         tab("settings"); shot("settings")
-        for i in 1...3 { page.swipeUp(velocity: .slow); sleep(1); shot("settings-scrolled-\(i)") }
+        for i in 1...3 { scroll(.up, .slow); sleep(1); shot("settings-scrolled-\(i)") }
         tab("today")
         if tapFirst(["Start ", "Continue workout", "New workout"]) {
             let field = app.textFields.firstMatch
@@ -330,8 +359,311 @@ final class DuoQA: XCTestCase {
             if tapFirst(["Add exercise"]) { shot("picker-add"); tapFirst(["Close", "Cancel", "Back"]) }
             tab("today"); shot("today-during"); frames("today-during"); scrolled("today-during")
             tab("workout")
-            if tapFirst(["Finish"]) { shot("finish"); tapFirst(["Finish workout", "Finish", "Save"]); shot("summary"); tapFirst(["Done", "Close"]) }
+            if tapFirst(["Finish"]) { shot("finish"); tapFirst(["Finish workout", "Finish", "Save"]); shot("summary"); closeSummary() }
             tab("today"); shot("today-after"); frames("today-after"); scrolled("today-after")
         }
+    }
+    // MARK: - Idle bisect
+
+    /// Times one cheap action (a tap on the tab that is already selected). XCUITest waits for the app to go idle
+    /// before it sends any event, so a long time here means the app reports an animation that never ends.
+    private var current = "today"
+    @discardableResult
+    private func idle(_ group: String) -> Double {
+        let t0 = Date()
+        let b = app.buttons["tab.\(current)"]
+        if b.exists { b.tap() } else { _ = app.windows.firstMatch.exists }
+        let dt = Date().timeIntervalSince(t0)
+        print("QA idle \(group) \(String(format: "%.1f", dt))")
+        return dt
+    }
+
+    private func selectedTab() -> String {
+        for id in ["today", "workout", "history", "progress", "settings"] where app.buttons["tab.\(id)"].exists {
+            if app.buttons["tab.\(id)"].isSelected { return id }
+        }
+        return "none"
+    }
+
+    /// A real tab swipe in window coordinates: press at (700, 300), drag slowly to (200, 300), release; then back.
+    private func swipeTabs(_ group: String) {
+        let w = app.windows.firstMatch
+        let o = w.coordinate(withNormalizedOffset: .zero)
+        print("QA swipe \(group) before \(selectedTab()) window \(w.frame)")
+        o.withOffset(CGVector(dx: 700, dy: 300)).press(forDuration: 0.1, thenDragTo: o.withOffset(CGVector(dx: 200, dy: 300)),
+                                                       withVelocity: .slow, thenHoldForDuration: 0.1)
+        sleep(1); shot("swipe-\(group)-left"); print("QA swipe \(group) left -> \(selectedTab())")
+        current = selectedTab() == "none" ? current : selectedTab()
+        idle("swipe-\(group)-left")
+        o.withOffset(CGVector(dx: 200, dy: 300)).press(forDuration: 0.1, thenDragTo: o.withOffset(CGVector(dx: 700, dy: 300)),
+                                                       withVelocity: .slow, thenHoldForDuration: 0.1)
+        sleep(1); shot("swipe-\(group)-right"); print("QA swipe \(group) right -> \(selectedTab())")
+        current = selectedTab() == "none" ? current : selectedTab()
+        idle("swipe-\(group)-right")
+    }
+
+    private func go(_ id: String) { tab(id); current = id }
+
+    /// The tour's steps in groups, timing an idle probe after each; stops at the first group over 30 s.
+    /// QA_IDLE=swipe: only the tab swipe, from a fresh launch.
+    func testIdle() {
+        continueAfterFailure = true
+        pose()
+        app.launch()
+        _ = app.buttons["tab.today"].waitForExistence(timeout: 90)
+        sleep(2)
+        if ProcessInfo.processInfo.environment["QA_IDLE"] == "swipe" { idle("launch"); swipeTabs("fresh"); return }
+        var restStart = Date()
+        let groups: [(String, () -> Void)] = [
+            ("a-today-scroll", { self.go("today"); self.scroll(.up, .slow); self.scroll(.down, .fast) }),
+            ("b-history-plan", { self.go("history"); self.scroll(.up, .slow); self.scroll(.down, .fast)
+                if self.tapFirst(["Edit plan", "Plan day", "Plan"]) { self.tapFirst(["Cancel", "Done", "Close"]) } }),
+            ("c-progress-list", { self.go("progress"); self.scroll(.up, .slow); self.scroll(.down, .fast) }),
+            ("d1-chart-open", { _ = self.tapFirst(["Bench", "Squats", "RDLs"]) }),
+            ("d2-chart-scrub", { self.scroll(.up, .slow); self.scroll(.down, .fast) }),
+            ("d3-goal", { if self.tapFirst(["Set a goal"]) { self.tapFirst(["Close", "Cancel"]) } }),
+            ("e-settings", { self.go("settings"); for _ in 0..<3 { self.scroll(.up, .slow) }; self.scroll(.down, .fast) }),
+            ("swipe-tabs", { self.go("today"); self.swipeTabs("before-f") }),
+            ("f-start-log", { self.go("today")
+                if self.tapFirst(["Start ", "Continue workout", "New workout"]) { self.current = "workout"
+                    self.tapFirst(["Log set"]); restStart = Date() } }),
+            ("g-rest-scroll", { self.scroll(.up, .slow); self.scroll(.down, .fast); self.scroll(.down, .fast) }),
+            ("h-weight-card", { if self.tapWeightTile() { self.keypad(); self.closeCard("weight-card") } }),
+            ("i-set-card", { if self.tapFirst(["Set 1,"]) { self.keypad(); self.closeCard("set-card") } }),
+            ("j-rest-ends", { let left = 100 - Date().timeIntervalSince(restStart); if left > 0 { sleep(UInt32(left)) } }),
+            ("k-plates", { if self.tapFirst(["Plate calculator", "Bar loader", "Plates"]) { self.closeCard("bar-loader") } }),
+        ]
+        idle("start")
+        for (name, step) in groups {
+            let t0 = Date(); step()
+            print("QA group \(name) took \(String(format: "%.1f", Date().timeIntervalSince(t0)))")
+            if idle(name) > 30 { shot("stalled-\(name)"); print("QA STALL after \(name)"); return }
+        }
+        print("QA no stall")
+    }
+}
+
+// MARK: - Logging layout (Codex's check: passes or fails)
+
+extension DuoQA {
+    /// Log set sits under both steppers, in the lower half of the page, on screen without scrolling, before and after
+    /// a set is logged. For the poses with two columns; in the others it only checks the order.
+    func testLoggingLayout() {
+        continueAfterFailure = false
+        app.launch()
+        XCTAssertTrue(app.buttons["tab.today"].waitForExistence(timeout: 90))
+        sleep(2)
+        XCTAssertTrue(tapFirst(["Start ", "Continue workout", "Back to workout"]))
+        let button = app.buttons["Log set"].firstMatch
+        let left = app.buttons["Increase weight"].firstMatch
+        let right = app.buttons["Increase reps"].firstMatch
+        func check(_ when: String) {
+            print("QA layout \(when) window \(page.frame) plus \(left.frame) \(right.frame) log \(button.frame)")
+            XCTAssertTrue(button.isHittable, "Log set on screen \(when)")
+            XCTAssertTrue(left.isHittable && right.isHittable, "steppers on screen \(when)")
+            XCTAssertGreaterThanOrEqual(button.frame.minY, max(left.frame.maxY, right.frame.maxY), "Log set under the steppers \(when)")
+            XCTAssertLessThan(button.frame.maxY, page.frame.maxY)
+        }
+        shot("layout-start"); check("at the start")
+        XCTAssertTrue(tapFirst(["Log set"]))
+        shot("layout-logged"); check("after a set")
+    }
+
+    /// The whole workout: every set of every exercise of the day, then the exercise picker, Finish, the summary, Today
+    /// and History after it. The screens a one-set tour leaves nearly empty.
+    func testFullWorkout() {
+        continueAfterFailure = true
+        app.launch()
+        XCTAssertTrue(app.buttons["tab.today"].waitForExistence(timeout: 90))
+        sleep(2)
+        XCTAssertTrue(tapFirst(["Start ", "Continue workout", "Back to workout"]))
+        var sets = 0, exercises = 1
+        // The last exercise keeps offering Log set, so stop at the day's planned sets (13 in the made-up log's Push).
+        let planned = Int(ProcessInfo.processInfo.environment["QA_SETS"] ?? "") ?? 13
+        while sets < planned {
+            let next = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Next: '")).firstMatch
+            let log = app.buttons["Log set"].firstMatch
+            if next.exists, next.isHittable {
+                if exercises == 1 { shot("full-exercise-done") }
+                next.tap(); sleep(1); exercises += 1
+            } else if log.exists, log.isHittable {
+                log.tap(); usleep(700_000); sets += 1
+                if sets == 1 { shot("full-first-set") }
+                // An exercise with no weight yet asks for one first.
+                if app.keyboards.firstMatch.exists { app.typeText("20"); tapFirst(["Log set"]) }
+            } else { break }
+        }
+        print("QA full workout \(sets) sets, \(exercises) exercises")
+        shot("full-all-done"); scrolled("full-all-done")
+        for _ in 0..<6 where !app.buttons["Add exercise"].firstMatch.isHittable { scroll(.up, .slow) }
+        if tapFirst(["Add exercise"]) {
+            shot("full-picker")
+            let field = app.textFields.firstMatch
+            if field.waitForExistence(timeout: 2) {
+                field.tap(); sleep(1); field.typeText("cur"); sleep(1); shot("full-picker-search")
+            }
+            tapFirst(["Close", "Cancel", "Back"])
+            XCTAssertFalse(app.buttons["Catalog"].firstMatch.exists, "The exercise picker is still open")
+        }
+        let finish = app.buttons["Finish workout"].firstMatch
+        XCTAssertTrue(finish.waitForExistence(timeout: 3))
+        print("QA finish \(finish.frame) hittable \(finish.isHittable) picker \(app.buttons["Catalog"].firstMatch.exists)")
+        finish.tap(); sleep(4)
+        let done = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Workout complete'")).firstMatch
+        XCTAssertTrue(done.exists, "Finish did not open the summary")
+        shot("full-summary")
+        closeSummary()
+        tab("today"); shot("full-today-after")
+        tab("history"); shot("full-history-after")
+    }
+
+    /// Opening, turning and folding the phone in the middle of a workout. The test cannot move the hinge, so it asks:
+    /// it writes `ready-N` in the pictures folder and waits up to two minutes for `go-N`, which whoever sets the pose
+    /// creates once it is set. Every screen is shot after each change, with the numbers that must survive it.
+    /// QA_FOLDS is how many changes there will be with the workout showing, and then with the Weight card up.
+    /// Close the phone from upright at least once: that is where the tabs went missing (a false "keyboard will show").
+    func testFoldLive() {
+        continueAfterFailure = true
+        let folds = Int(ProcessInfo.processInfo.environment["QA_FOLDS"] ?? "") ?? 5
+        app.launch()
+        XCTAssertTrue(app.buttons["tab.today"].waitForExistence(timeout: 90))
+        sleep(2)
+        XCTAssertTrue(tapFirst(["Start ", "Continue workout", "Back to workout"]))
+        XCTAssertTrue(tapFirst(["Log set"]))
+        for name in ["Increase weight", "Increase weight", "Increase reps"] { app.buttons[name].firstMatch.tap() }
+        sleep(1)
+        let before = state()
+        print("QA fold start \(before)"); shotAll("fold-start")
+        for i in 1...folds {
+            guard changed(i) else { return }
+            let now = state()
+            print("QA fold \(i) window \(page.frame) \(now == before ? "kept" : "CHANGED") \(now)")
+            shotAll("fold-\(i)")
+            let log = app.buttons["Log set"].firstMatch
+            XCTAssertTrue(log.exists && log.isHittable, "The workout page is empty after change \(i)")
+            XCTAssertTrue(app.buttons["tab.today"].isHittable, "The tabs are gone after change \(i)")
+        }
+        guard tapWeightTile() else { return }
+        keypad(); app.typeText("123"); sleep(1)
+        let field = app.textFields.firstMatch
+        let typed = "\(field.value ?? "")"
+        print("QA fold card typed \(typed)"); shotAll("fold-card-start")
+        for i in (folds + 1)...(folds * 2) {
+            guard changed(i) else { return }
+            print("QA fold \(i) card window \(page.frame) field \(field.exists ? "\(field.value ?? "")" : "GONE") keypad \(app.keyboards.firstMatch.exists)")
+            shotAll("fold-card-\(i)")
+        }
+    }
+
+    /// Opening and closing the phone with each tab showing in turn, a workout underway: ten changes (QA_FOLDS is not
+    /// used), closed and open one after the other. Fails when a page comes back empty.
+    func testFoldTabs() {
+        continueAfterFailure = true
+        app.launch()
+        XCTAssertTrue(app.buttons["tab.today"].waitForExistence(timeout: 90))
+        sleep(2)
+        XCTAssertTrue(tapFirst(["Start ", "Continue workout", "Back to workout"]))
+        XCTAssertTrue(tapFirst(["Log set"]))
+        let marks: [(tab: String, mark: XCUIElement)] = [
+            ("today", app.buttons["Back to workout"].firstMatch), ("workout", app.buttons["Log set"].firstMatch),
+            ("history", app.buttons["Previous month"].firstMatch), ("progress", app.buttons["1RM calculator"].firstMatch),
+            ("settings", app.staticTexts["Rest between sets"].firstMatch)]
+        var i = 0
+        for (name, mark) in marks {
+            tab(name); sleep(1)
+            for _ in 0..<2 {
+                i += 1
+                guard changed(i) else { return }
+                print("QA fold \(i) \(name) window \(page.frame) \(mark.exists && mark.isHittable ? "there" : "EMPTY")")
+                XCTAssertTrue(mark.exists && mark.isHittable, "\(name) is empty after change \(i)")
+                XCTAssertTrue(app.buttons["tab.\(name)"].isHittable, "The tabs are gone after change \(i)")
+                shotAll("fold-\(name)-\(i)")
+            }
+        }
+    }
+
+    private func changed(_ i: Int) -> Bool {
+        try? Data().write(to: URL(fileURLWithPath: "\(shotDir)/ready-\(i)"))
+        print("QA fold waiting \(i)")
+        for _ in 0..<240 {
+            if FileManager.default.fileExists(atPath: "\(shotDir)/go-\(i)") { sleep(3); return true }
+            usleep(500_000)
+        }
+        print("QA fold \(i) never set"); return false
+    }
+
+    /// What must not change when the phone is opened or folded: the numbers on the tiles and the sets logged.
+    private func state() -> String {
+        let tiles = ["Weight", "Reps"].map { name -> String in
+            let all = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", name)).allElementsBoundByIndex
+            return "\(name) " + (all.compactMap { $0.value as? String }.first { !$0.isEmpty } ?? "?")
+        }
+        let sets = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Set '")).allElementsBoundByIndex.map(\.label)
+        return (tiles + sets).joined(separator: " | ")
+    }
+
+    /// Both displays: the one that is off comes out black.
+    private func shotAll(_ name: String) {
+        try? FileManager.default.createDirectory(atPath: shotDir, withIntermediateDirectories: true)
+        for (i, s) in XCUIScreen.screens.enumerated() {
+            try? s.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "\(shotDir)/\(shotPrefix)-\(name)-s\(i).png"))
+        }
+    }
+
+    /// A quick swipe across the page from each tab to the next and back, a workout underway: says where each landed.
+    func testTabSwipes() {
+        continueAfterFailure = true
+        app.launch()
+        XCTAssertTrue(app.buttons["tab.today"].waitForExistence(timeout: 90))
+        sleep(3)
+        XCTAssertTrue(tapFirst(["Start ", "Continue workout", "Back to workout"]))
+        XCTAssertTrue(tapFirst(["Log set"]))
+        tab("today")
+        // The Workout tab, added later, can come without its identifier: its label says it.
+        func at() -> String {
+            let picked = selectedTab()
+            guard picked == "none" else { return picked }
+            return app.buttons.matching(NSPredicate(format: "label == 'Workout' AND isSelected == true")).firstMatch.exists ? "workout" : "none"
+        }
+        func swipe(_ from: Double, _ to: Double) {
+            // Low on the page, clear of the calendar's own swipe and the pinned tiles.
+            let a = page.coordinate(withNormalizedOffset: CGVector(dx: from, dy: 0.12))
+            a.press(forDuration: 0.02, thenDragTo: page.coordinate(withNormalizedOffset: CGVector(dx: to, dy: 0.12)),
+                    withVelocity: .fast, thenHoldForDuration: 0)
+            sleep(1)
+        }
+        var path = [at()]
+        for _ in 0..<4 { swipe(0.7, 0.2); path.append(at()); shot("swiped-\(path.last!)") }
+        for _ in 0..<4 { swipe(0.2, 0.7); path.append(at()) }
+        print("QA swipes \(path.joined(separator: " > "))")
+        XCTAssertEqual(path, ["today", "workout", "history", "progress", "settings", "progress", "history", "workout", "today"])
+    }
+
+    /// Progress beside its chart: the list alone, at rest, moving and at its end, with where its rows really are.
+    func testProgressList() {
+        continueAfterFailure = true
+        app.launch()
+        XCTAssertTrue(app.buttons["tab.progress"].waitForExistence(timeout: 90))
+        sleep(3)
+        tab("progress")
+        sleep(2)
+        func note(_ name: String) {
+            shot("list-\(name)")
+            print("QA list \(name) window \(app.windows.firstMatch.frame)")
+            for i in 0..<min(4, app.scrollViews.count) { print("QA list \(name) scroll view \(i) \(app.scrollViews.element(boundBy: i).frame)") }
+            for group in ["Chest", "Back", "Shoulders", "Arms", "Legs", "Core", "Other"] {
+                let row = app.staticTexts[group].firstMatch
+                if row.exists { print("QA list \(name) \(group) \(row.frame)") }
+            }
+        }
+        func up() {
+            let a = page.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.75))
+            a.press(forDuration: 0.02, thenDragTo: page.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.35)),
+                    withVelocity: .slow, thenHoldForDuration: 0.2)
+            sleep(1)
+        }
+        note("rest")
+        up(); note("up")
+        up(); up(); note("end")
     }
 }

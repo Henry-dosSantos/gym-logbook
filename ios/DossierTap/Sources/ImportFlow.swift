@@ -10,8 +10,9 @@ struct ImportFlow: View {
     @EnvironmentObject private var model: AppModel
     /// Leave without importing (the "Back" on the first step).
     let onCancel: () -> Void
-    /// The log was replaced.
-    let onImported: () -> Void
+    /// The log was replaced. True when it started from this import and nothing said whether its weights are in
+    /// pounds or kilograms (a CSV says).
+    let onImported: (_ unitUnknown: Bool) -> Void
     /// Where it opens: the choice of AI or file (Settings), or straight into one of them (setup already asked).
     var start: Start = .choose
 
@@ -21,7 +22,9 @@ struct ImportFlow: View {
     private struct CSVInfo: Equatable {
         let source: String
         let skipped: Int
+        let noReps: Int
         let units: String
+        let unitKnown: Bool
 
         var line: String {
             switch source {
@@ -60,32 +63,59 @@ struct ImportFlow: View {
     @State private var emptyReason: String?
     /// The action buttons morph between stages: Choose a file becomes Import, Back stays Back.
     @Namespace private var glass
+    @State private var way = PageWay()
     @Environment(\.horizontalSizeClass) private var hSize
 
     private var margin: CGFloat { hSize == .regular ? 32 : 20 }
     /// A focused single-task screen: on a wide window the column stays 640 pt, centred (as in Apple's setup screens).
     private var columnWidth: CGFloat { hSize == .regular ? 640 : .infinity }
 
+    /// The step's place in the flow, for the way its page turns.
+    private var place: Int {
+        switch stage {
+        case .source: 0
+        case .ask: 1
+        case .preview, .empty: 2
+        }
+    }
+
     var body: some View {
         // Centred in the height that is left above the buttons.
-        VStack(alignment: .leading, spacing: Theme.section) {
-            switch stage {
-            case .source: source
-            case .ask: ask
-            case let .preview(_, summary, csv, fixes): preview(fixedSummary ?? summary, csv, fixes)
-            case .empty: empty
+        ZStack(alignment: .leading) {
+            Group {
+                switch stage {
+                case .source:
+                    ViewThatFits(in: .vertical) {
+                        source.fixedSize(horizontal: false, vertical: true)
+                        ScrollView { source }
+                    }
+                case .ask: ask
+                case let .preview(_, summary, csv, fixes): preview(fixedSummary ?? summary, csv, fixes)
+                case .empty: empty
+                }
             }
+            // Each step comes in from the side as the last one leaves: faded in place, their text was drawn over
+            // each other.
+            .turnsPage(way.turned(to: place), way)
         }
         .frame(maxWidth: columnWidth, alignment: .leading)
         .padding(.horizontal, margin)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+        .holdsPages(way)
         .background(Theme.background)
         .safeAreaInset(edge: .bottom) { actions }
         .animation(Theme.spring, value: stage)
+        .animation(Theme.spring, value: aiText.isEmpty)
+        .animation(Theme.quick, value: editingLine == nil)
         .onAppear {
             guard stage == .source else { return }
             switch start {
-            case .ai: mergeOnImport = true; stage = .ask
+            case .ai:
+                mergeOnImport = true
+                // The card opens on this step; it isn't a step taken, so it doesn't fade in over the first page.
+                var still = Transaction()
+                still.disablesAnimations = true
+                withTransaction(still) { stage = .ask }
             case .file: choosing = true
             case .choose: break
             }
@@ -158,11 +188,19 @@ struct ImportFlow: View {
                                  : "\(csv.skipped) rows left out: their dates couldn't be read.")
                                 .font(.subheadline.weight(.semibold))
                         }
+                        if csv.noReps > 0 {
+                            Text(csv.noReps == 1
+                                 ? "1 row left out: it has no reps (a plank or a run, for example)."
+                                 : "\(csv.noReps) rows left out: they have no reps (planks and runs, for example).")
+                                .font(.subheadline.weight(.semibold))
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
                 }
                 Text(s.workouts == 1 ? "1 workout" : "\(s.workouts) workouts")
                     .font(.largeTitle.bold())
                     .fontDesign(.rounded)
+                    .contentTransition(.numericText())
                 VStack(alignment: .leading, spacing: 8) {
                     if let first = s.first, let last = s.last {
                         Text("\(Self.day(first)) \u{2013} \(Self.day(last))")
@@ -180,7 +218,7 @@ struct ImportFlow: View {
                     if !s.top.isEmpty {
                         Text("Most logged: " + s.top.joined(separator: ", "))
                             .font(.subheadline.weight(.semibold))
-                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 .padding(20)
@@ -188,7 +226,7 @@ struct ImportFlow: View {
                 .background(Theme.tile, in: Theme.squircle)
 
                 if fixes.isEmpty {
-                    Label("Everything was read.", systemImage: "checkmark")
+                    Label((csv?.skipped ?? 0) + (csv?.noReps ?? 0) > 0 ? "Everything else was read." : "Everything was read.", systemImage: "checkmark")
                         .font(.subheadline.weight(.semibold))
                 } else {
                     reviewList(fixes)
@@ -316,7 +354,9 @@ struct ImportFlow: View {
             value = value.filter { !$0.isNewline }
         }
         drafts[fix.line] = value
-        if value == fix.original { approved.remove(fix.line) } else { approved.insert(fix.line) }
+        withAnimation(Theme.quick) {
+            if value == fix.original { approved.remove(fix.line) } else { approved.insert(fix.line) }
+        }
         recheck(fix, value)
         refreshSummary()
     }
@@ -326,7 +366,8 @@ struct ImportFlow: View {
         guard let text = importText else { return }
         var others = approvedEdits
         others[fix.line] = nil
-        checks[fix.line] = reviewProblems(applyLineEdits(text, others), line: fix.line, replacement: line)
+        let problems = reviewProblems(applyLineEdits(text, others), line: fix.line, replacement: line)
+        withAnimation(Theme.quick) { checks[fix.line] = problems }
     }
 
     /// The lines the user approved, with their new text.
@@ -339,7 +380,8 @@ struct ImportFlow: View {
     private func refreshSummary() {
         guard let text = importText else { return }
         let edits = approvedEdits
-        fixedSummary = edits.isEmpty ? nil : summarize(applyLineEdits(text, edits), Date())
+        let summary = edits.isEmpty ? nil : summarize(applyLineEdits(text, edits), Date())
+        withAnimation(Theme.quick) { fixedSummary = summary }
     }
 
     private func resetReview() {
@@ -394,6 +436,7 @@ struct ImportFlow: View {
                 .font(.subheadline.bold())
                 .monospacedDigit()
                 .foregroundStyle(Theme.onText)
+                .dynamicTypeSize(...DynamicTypeSize.xLarge)
                 .frame(width: 24, height: 24)
                 .background(Theme.text, in: Circle())
             Text(text)
@@ -478,6 +521,7 @@ struct ImportFlow: View {
         // Solid behind the buttons, so a long review list never shows through or under them.
         .frame(maxWidth: .infinity)
         .background(Theme.background.ignoresSafeArea(edges: .bottom))
+        .fadesListAbove()
     }
 
     /// Where Back goes from the preview: the AI step, or the first step (out of the flow when it skipped that).
@@ -506,7 +550,8 @@ struct ImportFlow: View {
             withAnimation(Theme.spring) {
                 stage = csv.workouts == 0
                     ? .empty
-                    : .preview(csv.log, summary, CSVInfo(source: csv.source, skipped: csv.skippedRows, units: csv.units),
+                    : .preview(csv.log, summary, CSVInfo(source: csv.source, skipped: csv.skippedRows, noReps: csv.noRepsRows,
+                                                            units: csv.units, unitKnown: csv.unitKnown),
                                importReview(csv.log))
             }
             return
@@ -522,10 +567,14 @@ struct ImportFlow: View {
         guard let original = importText else { return }
         let edits = approvedEdits
         let text = applyLineEdits(original, edits)
+        var unitUnknown = false
         do {
             let empty = model.text.isEmpty
             try model.importLog(text, merge: mergeOnImport, original: edits.isEmpty ? nil : original)
-            if empty, case let .preview(_, _, csv, _) = stage, let csv { model.useImportedUnit(csv.units) }
+            if empty, case let .preview(_, _, csv, _) = stage {
+                if let csv { model.useImportedUnit(csv.units) }
+                unitUnknown = csv?.unitKnown != true
+            }
         } catch {
             importFailed = true
             confirming = false
@@ -533,7 +582,7 @@ struct ImportFlow: View {
         }
         confirming = false
         importFailed = false
-        onImported()
+        onImported(unitUnknown)
     }
 
     /// The text being reviewed, as it came in (a CSV or Excel table already turned into a log).

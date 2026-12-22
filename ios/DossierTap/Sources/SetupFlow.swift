@@ -22,6 +22,11 @@ struct SetupFlow: View {
     /// The import screens, over the setup pages, while an import is under way.
     @State private var importing: ImportFlow.Start?
     @State private var units = "lb"
+    /// The log came from an import (or back from iCloud) that didn't say its unit: the units page asks which one it is in, and nothing
+    /// is converted.
+    @State private var importUnitUnknown = false
+    /// Whether there was a log when the choices were last suggested; nil before the first time.
+    @State private var suggestedWithLog: Bool?
     @State private var split = SplitPreset.pushPullLegs
     /// Rest in seconds; 0 is the timer off.
     @State private var rest = 90
@@ -33,15 +38,18 @@ struct SetupFlow: View {
     @State private var rerun = false
 
     private var margin: CGFloat { hSize == .regular ? 32 : 20 }
-    private var columnWidth: CGFloat { hSize == .regular ? 560 : .infinity }
+    private var columnWidth: CGFloat { hSize == .regular ? 820 : .infinity }
+    @Environment(\.dynamicTypeSize) private var typeSize
     private var motion: Animation? { reduceMotion ? nil : Theme.spring }
     private var hasLog: Bool { !model.text.isEmpty }
+    private var unitUnknown: Bool { importUnitUnknown || model.restoredUnitUnknown }
 
     var body: some View {
         ZStack {
             if let importing {
                 ImportFlow(onCancel: { withAnimation(motion) { self.importing = nil } },
-                           onImported: {
+                           onImported: { unknown in
+                               if unknown { importUnitUnknown = true }
                                withAnimation(motion) { self.importing = nil }
                                go(to: .units)
                            },
@@ -67,16 +75,22 @@ struct SetupFlow: View {
     private var pages: some View {
         VStack(spacing: 0) {
             topBar
-            ScrollView {
-                page(step)
-                    .frame(maxWidth: columnWidth, alignment: .leading)
-                    .padding(.horizontal, margin)
-                    .padding(.vertical, Theme.section)
-                    .frame(maxWidth: .infinity)
-                    .id(step)
-                    .transition(reduceMotion ? AnyTransition.opacity : AnyTransition.push(from: forward ? .trailing : .leading))
+            GeometryReader { room in
+                let pair = room.size.width >= 740 && !typeSize.isAccessibilitySize
+                ScrollView {
+                    page(step, paired: pair)
+                        .frame(maxWidth: columnWidth, alignment: .leading)
+                        .padding(.horizontal, margin)
+                        .padding(.vertical, Theme.section)
+                        .frame(maxWidth: .infinity, minHeight: pair ? room.size.height : nil)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .softEdges()
+                // The whole scroll view changes, so every page comes in at its top. Sharing one, a page left
+                // scrolled down handed its position to the next, which came in partway and then slid.
+                .id(step)
+                .transition(reduceMotion ? AnyTransition.opacity : AnyTransition.push(from: forward ? .trailing : .leading))
             }
-            .scrollBounceBehavior(.basedOnSize)
             .clipped()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -120,25 +134,30 @@ struct SetupFlow: View {
     }
 
     @ViewBuilder
-    private func page(_ step: Step) -> some View {
+    private func page(_ step: Step, paired: Bool) -> some View {
         switch step {
         case .welcome:
-            VStack(alignment: .leading, spacing: 8) {
-                DossierPlate(size: 80)
+            let layout = paired ? AnyLayout(HStackLayout(spacing: 40)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            layout {
+                DossierPlate(size: paired ? 168 : 80)
                     .padding(.bottom, Theme.group)
+                    // The half plate's straight edge stands over the text's, not in the middle of its own square.
+                    .padding(.leading, paired ? 0 : -80 * DossierPlate.hub.x)
                     .accessibilityHidden(true)
-                Text("Dossier")
-                    .font(.system(.largeTitle, design: .rounded).weight(.bold))
-                Text("Log a workout in a few taps.")
-                    .font(.title3.weight(.semibold))
-                Text("Setup takes under a minute. The suggested choice on each page is already picked, so you can tap Continue all the way through. Everything can be changed later in Settings.")
-                    .font(.body)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, Theme.group)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Dossier")
+                        .font(.system(.largeTitle, design: .rounded).weight(.bold))
+                    Text("Log a workout in a few taps.")
+                        .font(.title3.weight(.semibold))
+                    Text("Setup takes under a minute. The suggested choice on each page is already picked, so you can tap Continue all the way through. Everything can be changed later in Settings.")
+                        .font(.body)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, Theme.group)
+                }
             }
-            .padding(.top, 40)
+            .padding(.top, paired ? 0 : 40)
         case .history:
-            SetupPage(title: "Bring your workouts in",
+            SetupPage(paired: paired, title: "Bring your workouts in",
                       line: "Dossier learns your split, exercises and weights from your history, so your next workout comes planned and filled in.") {
                 SetupChoices(options: [
                     SetupOption(.ai, "Import with AI", symbol: "sparkles",
@@ -150,7 +169,9 @@ struct SetupFlow: View {
                 ], suggested: .fresh, selection: $history)
             }
         case .units:
-            SetupPage(title: "Pounds or kilograms?", line: "You can still pick a unit for any one exercise later.") {
+            SetupPage(paired: paired, title: "Pounds or kilograms?", line: unitUnknown
+                ? "Pick the one your imported weights are in. You can still pick a unit for any one exercise later."
+                : "You can still pick a unit for any one exercise later.") {
                 SetupChoices(options: [
                     SetupOption("lb", "Pounds", symbol: "scalemass", detail: "lb"),
                     SetupOption("kg", "Kilograms", symbol: "scalemass", detail: "kg"),
@@ -159,7 +180,7 @@ struct SetupFlow: View {
                     .padding(.top, Theme.group)
             }
         case .split:
-            SetupPage(title: "How do you train?",
+            SetupPage(paired: paired, title: "How do you train?",
                       line: "The order your workouts come in. Dossier plans the next one from it.") {
                 SetupChoices(options: splitOptions, suggested: suggestedSplit, selection: $split)
                 Text("Your own list of days is in Settings, under Schedule.")
@@ -167,7 +188,7 @@ struct SetupFlow: View {
                     .padding(.top, 4)
             }
         case .rest:
-            SetupPage(title: "Rest between sets",
+            SetupPage(paired: paired, title: "Rest between sets",
                       line: "The timer starts by itself when you log a set and buzzes when it's time, even with the screen off.") {
                 SetupChoices(options: [
                     SetupOption(60, "1:00", symbol: "timer"),
@@ -178,7 +199,7 @@ struct SetupFlow: View {
                 ] + customRest, suggested: 90, selection: $rest)
             }
         case .tracking:
-            SetupPage(title: "What to track",
+            SetupPage(paired: paired, title: "What to track",
                       line: "Weight and reps are all you need to see progress.") {
                 SetupChoices(options: [
                     SetupOption(false, "Weight and reps", symbol: "dumbbell",
@@ -188,14 +209,14 @@ struct SetupFlow: View {
                 ], suggested: false, selection: $extras)
             }
         case .look:
-            SetupPage(title: "How it looks", line: "This changes as you pick.") {
+            SetupPage(paired: paired, title: "How it looks", line: "This changes as you pick.") {
                 SetupChoices(options: [
                     SetupOption("dark", "Dark", symbol: "moon.fill"),
                     SetupOption("light", "Light", symbol: "sun.max.fill"),
                     SetupOption("system", "Match my \(Device.name)", symbol: "circle.lefthalf.filled"),
                 ], suggested: "dark", selection: Binding(get: { appearance }, set: { new in
                     appearance = new
-                    model.setAppearance(new)
+                    AppearanceFade.run { model.setAppearance(new) }
                 }))
                 Text("Home's week")
                     .font(.headline)
@@ -219,7 +240,7 @@ struct SetupFlow: View {
                 }
             }
         case .tour:
-            SetupPage(title: "You're set", line: "One more choice, then straight to your first workout.") {
+            SetupPage(paired: paired, title: "You're set", line: "One more choice, then straight to your first workout.") {
                 SetupChoices(options: [
                     SetupOption(true, "Show me around", symbol: "hand.tap",
                                 detail: "A quick tour: logging, the rest timer, Progress charts, History and Apple Watch."),
@@ -233,7 +254,7 @@ struct SetupFlow: View {
     // MARK: Choices
 
     private var suggestedUnits: String {
-        if hasLog { return model.prefs.units }
+        if hasLog && !unitUnknown { return model.prefs.units }
         return Locale.current.measurementSystem == .us ? "lb" : "kg"
     }
 
@@ -278,14 +299,15 @@ struct SetupFlow: View {
     /// Puts the suggested choice on every page that has not been answered yet. Runs again after an import, which
     /// changes what is suggested (the log's own units and rotation).
     private func suggest() {
-        units = rerun ? model.prefs.units : suggestedUnits
+        suggestedWithLog = hasLog
+        units = rerun && !unitUnknown ? model.prefs.units : suggestedUnits
         split = rerun ? model.prefs.split : suggestedSplit
         rest = model.prefs.restTimer ? model.prefs.restSeconds : 0
         extras = model.prefs.showRPE || model.prefs.showOneRM
         appearance = model.prefs.appearance
         // Colored is suggested; a rerun from Settings starts on what is set now.
         colors = rerun ? model.prefs.weekColors : true
-        history = hasLog ? .fresh : .ai
+        history = .fresh
     }
 
     // MARK: Moving
@@ -301,7 +323,13 @@ struct SetupFlow: View {
             case .fresh: go(to: .units)
             }
         case .units:
-            model.setUnits(units)
+            if unitUnknown {
+                // Kept for Back: the unit can still be corrected without converting anything.
+                importUnitUnknown = true
+                model.useImportedUnit(units)
+            } else {
+                model.setUnits(units)
+            }
             go(to: .split)
         case .split:
             model.setSplit(split)
@@ -334,8 +362,9 @@ struct SetupFlow: View {
     }
 
     private func go(to new: Step) {
-        // An import changes what is suggested next; the pages after it start from the new suggestions.
-        if step == .history || importing != nil { suggest() }
+        // An import changes what is suggested next; the pages after it start from the new suggestions. Going back
+        // and on again without one keeps what was picked.
+        if suggestedWithLog != hasLog { suggest() }
         forward = true
         withAnimation(motion) { step = new }
     }
@@ -345,21 +374,27 @@ struct SetupFlow: View {
 
 /// A setup page: a large title, one line about it, then its choices.
 private struct SetupPage<Content: View>: View {
+    let paired: Bool
     let title: String
     let line: String
     @ViewBuilder let content: Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.group) {
-            Text(title)
-                .font(.largeTitle.bold())
-                .fontDesign(.rounded)
-                .fixedSize(horizontal: false, vertical: true)
-            Text(line)
-                .font(.body.weight(.semibold))
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.bottom, 8)
-            content
+        let layout = paired ? AnyLayout(HStackLayout(alignment: .top, spacing: 32))
+                            : AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.group))
+        layout {
+            VStack(alignment: .leading, spacing: Theme.group) {
+                Text(title)
+                    .font(.largeTitle.bold())
+                    .fontDesign(.rounded)
+                Text(line)
+                    .font(.body.weight(.semibold))
+                    .padding(.bottom, 8)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: paired ? 320 : .infinity, alignment: .leading)
+            VStack(alignment: .leading, spacing: Theme.group) { content }
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 }
@@ -429,19 +464,28 @@ struct SetupChoiceRow: View {
     var accessory: AnyView?
     let action: () -> Void
 
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     var body: some View {
         Button(action: action) {
             HStack(alignment: .center, spacing: 14) {
-                if let symbol {
+                // At the largest text sizes the words need the picture's room.
+                if let symbol, !typeSize.isAccessibilitySize {
                     Image(systemName: symbol)
                         .font(.title3.weight(.semibold))
                         .frame(width: 28)
                 }
                 VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 8) {
-                        Text(title)
-                            .font(.headline)
-                        if suggested { SuggestedTag() }
+                    // The tag goes under a name it does not fit beside (long names, large text sizes).
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) {
+                            Text(title).font(.headline).lineLimit(1)
+                            if suggested { SuggestedTag() }
+                        }
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(title).font(.headline).multilineTextAlignment(.leading)
+                            if suggested { SuggestedTag() }
+                        }
                     }
                     if let detail {
                         Text(detail)
@@ -484,6 +528,7 @@ struct SuggestedTag: View {
             .padding(.vertical, 3)
             .background(Theme.accent, in: Capsule())
             .fixedSize()
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
     }
 }
 
@@ -515,6 +560,9 @@ private struct WeekPreview: View {
                 .frame(height: 22)
                 .overlay { Capsule().strokeBorder(style: StrokeStyle(lineWidth: 1.5, dash: [3, 2])) }
         }
+        .lineLimit(1)
+        .minimumScaleFactor(0.6)
+        .dynamicTypeSize(...DynamicTypeSize.large)
         .accessibilityHidden(true)
     }
 }

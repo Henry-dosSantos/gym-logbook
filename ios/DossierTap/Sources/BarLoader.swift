@@ -25,6 +25,8 @@ struct BarLoader: View {
     }
 
     @EnvironmentObject private var model: AppModel
+    @Environment(\.horizontalSizeClass) private var hSize
+    @Environment(\.dynamicTypeSize) private var typeSize
     /// The plates' unit; nil until it starts on the weight's own unit.
     @State private var unit: String?
     @State private var shown: [ShownPlate] = []
@@ -59,24 +61,47 @@ struct BarLoader: View {
                 Spacer(minLength: 8)
                 UnitSwitch(unit: Binding(get: { plateUnit }, set: { unit = $0 }))
             }
-            ScrollView(.horizontal, showsIndicators: false) {
-                BarDrawing(plates: shown, colored: model.prefs.weekColors, height: fit == .short ? 0.48 : 1)
-                    .padding(.vertical, 2)
+            // The open Duo's card is wide: the sum goes beside the plates, which keeps the card above the keypad. Under
+            // the plates in a card on one half of the phone, and for a bar too long to show whole beside it.
+            if hSize == .regular && !typeSize.isAccessibilitySize {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 20) {
+                        drawing
+                        words.frame(width: 230, alignment: .leading)
+                    }
+                    .frame(minWidth: 520)
+                    VStack(alignment: .leading, spacing: 10) { drawing; words }
+                }
+            } else {
+                drawing
+                words
             }
-            .scrollBounceBehavior(.basedOnSize)
-            .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(sum)
-                    .font(.title3.weight(.bold))
-                    .contentTransition(.interpolate)
-                Text(status)
-                    .font(.body.weight(.medium))
-                    .contentTransition(.interpolate)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .fontDesign(.rounded)
-            .accessibilityElement(children: .combine)
         }
+    }
+
+    private var drawing: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            BarDrawing(plates: shown, colored: model.prefs.weekColors, height: fit == .short ? 0.48 : 1)
+                .padding(.vertical, 2)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .accessibilityHidden(true)
+    }
+
+    private var words: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(sum)
+                .font(.title3.weight(.bold))
+                .contentTransition(.interpolate)
+            Text(status)
+                .font(.body.weight(.medium))
+                .contentTransition(.interpolate)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .fontDesign(.rounded)
+        .animation(Theme.quick, value: sum)
+        .animation(Theme.quick, value: status)
+        .accessibilityElement(children: .combine)
     }
 
     /// The plates' numbers under them say the sum; only a load that comes up light gets a word, under the switch.
@@ -97,8 +122,11 @@ struct BarLoader: View {
                         .fontDesign(.rounded)
                         .foregroundStyle(Theme.mid)
                         .fixedSize()
+                        .contentTransition(.opacity)
+                        .transition(.opacity)
                 }
             }
+            .animation(Theme.quick, value: light)
         }
     }
 

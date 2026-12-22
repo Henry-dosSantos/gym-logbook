@@ -15,7 +15,8 @@ struct WatchState: Codable, Equatable, Sendable {
     var weight: String
     /// "lb", "kg", "lb each" or "" (bodyweight, Max).
     var unit: String
-    var reps: Int
+    /// "8" or "8.5" (half reps).
+    var reps: String
     /// Taken to failure, no count: shows "F" for the reps.
     var failure: Bool
     /// When the rest ends; nil when not resting.
@@ -26,12 +27,18 @@ struct WatchState: Codable, Equatable, Sendable {
     var needsWeight: Bool
     /// Cardio is logged on the phone only; the watch just names it.
     var cardio: Bool
+    /// The number of the warm-up being built (1-based) while the phone is in warm-up mode; nil for a working set.
+    var warmup: Int?
     /// `WatchLayout.one` or `WatchLayout.both`, from Settings on the phone.
     var layout: String = WatchLayout.one
 
     static let idle = WatchState(active: false, exercise: "", setNumber: 1, targetSets: 0, weight: "", unit: "",
-                                 reps: 0, failure: false, restEnd: nil, restTotal: 0, needsWeight: false,
+                                 reps: "0", failure: false, restEnd: nil, restTotal: 0, needsWeight: false,
                                  cardio: false)
+
+    /// Names the set on screen. A Log set tap carries it, so a tap that arrives twice, or from a watch still showing
+    /// an older set, never logs a second one.
+    var token: String { "\(exercise)|\(warmup.map { "w\($0)" } ?? "\(setNumber)")" }
 
     var resting: Bool { restEnd.map { $0.timeIntervalSinceNow > 0 } ?? false }
 }
@@ -54,10 +61,20 @@ enum WatchCommand: String, Codable, Sendable {
 enum WatchKeys {
     static let state = "state"
     static let command = "command"
+    /// When the phone made the state (seconds since 1970), so one delivered late never replaces a newer one.
+    static let stamp = "stamp"
+    /// `WatchState.token` of the set a Log set tap was for.
+    static let token = "token"
+    /// In the reply to Log set: whether a set was logged.
+    static let logged = "logged"
 }
 
 extension WatchState {
-    func encoded() -> Data { (try? JSONEncoder().encode(self)) ?? Data() }
+    /// The message or context that carries this state.
+    func payload() -> [String: Any] {
+        [WatchKeys.state: encoded(), WatchKeys.stamp: Date().timeIntervalSince1970]
+    }
+    private func encoded() -> Data { (try? JSONEncoder().encode(self)) ?? Data() }
     static func decoded(_ any: Any?) -> WatchState? {
         guard let data = any as? Data else { return nil }
         return try? JSONDecoder().decode(WatchState.self, from: data)

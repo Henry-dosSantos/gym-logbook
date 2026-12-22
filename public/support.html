@@ -12,50 +12,43 @@
     h2 { font-size: 17px; font-weight: 600; margin: 32px 0 8px; }
     .muted { color: #8a8a8a; }
     a { color: #ffffff; }
-    pre { background: #0a0a0a; border: 1px solid #262626; border-radius: 10px; padding: 12px 16px; overflow-x: auto; }
     ul { padding-left: 20px; }
   </style>
 </head>
 <body>
 <main>
   <h1>Dossier support</h1>
-  <p class="muted">A workout log you type, with suggestions from your own history.</p>
+  <p class="muted">A gym log for iPhone that fills in your next set from your own history.</p>
 
   <h2>Get help or report a problem</h2>
   <p>Email <a href="mailto:DossierGymLog@gmail.com">DossierGymLog@gmail.com</a>.
   Say what you did, what you expected and what happened instead. Please do not paste your whole log: a few lines
   that show the problem are enough.</p>
 
-  <h2>Writing your log</h2>
-  <pre>11/21
-Push
-Bench-290-3/270-5/245-9/
-Incline db-100-6/</pre>
+  <h2>Logging a workout</h2>
   <ul>
-    <li>A date line starts an entry, the next line is the day type, then one exercise per line.</li>
-    <li>Each exercise is <code>name-weight-reps/weight-reps/</code>. A weight ending in <code>s</code> is a
-    dumbbell pair (<code>60s</code>); <code>max</code> in the weight slot is kept as <code>max</code>.</li>
-    <li>Enter accepts the faint suggestion after your line; Space accepts it while you type numbers. Backspace on
-    an empty line hides it.</li>
-  </ul>
-
-  <h2>Moving your log</h2>
-  <p>To bring a log over from the web app, tap Copy all there, then tap Paste in the iPhone app. To keep a copy
-  elsewhere, tap Copy all and paste it into Notes or a file.</p>
-
-  <h2>The tap-to-log iPhone app</h2>
-  <ul>
-    <li>Tap Start workout, set the weight and reps, and tap Log set. The app fills in the next set from your
+    <li>Tap Start on Today, set the weight and reps, and tap Log set. The app fills in the next set from your
     own history.</li>
-    <li>Your log is a text file in the Files app under On My iPhone, with dated backup copies in its Backups
-    folder. Settings can put an earlier copy back.</li>
-    <li>Settings imports a Dossier log or a Strong or Hevy export (CSV), from a file or pasted text, and
-    exports your log.</li>
-    <li>If the rest timer does not buzz with the screen off, allow notifications for Dossier in the Settings
-    app.</li>
+    <li>The rest timer starts when you log a set. If it does not buzz with the screen off, allow notifications
+    for Dossier in the Settings app.</li>
+    <li>To fix an earlier workout, open its day in History.</li>
   </ul>
+
+  <h2>Moving or saving your log</h2>
+  <ul>
+    <li>Your log is a text file in the Files app under On My iPhone, with dated backup copies in its Backups
+    folder. Settings &gt; Backups can put an earlier copy back.</li>
+    <li>Settings &gt; Your log imports a CSV or Excel export from another gym app, or a Dossier log, from a file
+    or pasted text. It also exports your log.</li>
+    <li>Deleting the app deletes the log on that phone, so export it first.</li>
+  </ul>
+
+  <h2>Apple Health</h2>
+  <p>Settings &gt; Apple Health &gt; Save workouts to Health saves each workout you finish. It is off until you
+  turn it on. If nothing arrives, check the Health app under Profile, Apps, Dossier.</p>
+
   <h2>Your data</h2>
-  <p>Your log stays on your device. See the <a href="privacy.html">privacy policy</a>.</p>
+  <p>Dossier has no account and collects nothing. See the <a href="privacy.html">privacy policy</a>.</p>
 </main>
 </body>
 </html>

@@ -155,6 +155,8 @@ struct RepRangeList: View {
                                     .monospacedDigit()
                                     .contentTransition(.numericText())
                             }
+                            // Air above and below a name of three lines.
+                            .padding(.vertical, 8)
                             .frame(minHeight: 52)
                             .contentShape(Rectangle())
                         }
@@ -163,24 +165,26 @@ struct RepRangeList: View {
                         if isOpen {
                             RepRangeSteppers(name: name)
                                 .padding(.bottom, 8)
-                                .transition(Theme.transition(.opacity.combined(with: .move(edge: .top))))
+                                .transition(Theme.unfold)
                         }
                     }
                     .padding(.horizontal, 16)
                     .background(Theme.tile, in: Theme.squircleSmall)
+                    .unfolds(in: Theme.squircleSmall)
                 }
             }
             if names.isEmpty {
                 Text(search.isEmpty ? "Log an exercise and it shows up here." : "No matching exercises")
             }
         }
+        .animation(reduceMotion ? nil : Theme.snappy, value: search)
     }
 }
 
 // MARK: - 1RM calculator
 
 /// The 1RM calculator's button face: a small calculator, a screen over a three by three grid of keys. Drawn here
-/// because SF Symbols has no calculator. Takes the foreground style around it.
+/// because SF Symbols has no calculator.
 struct CalculatorGlyph: View {
     var height: CGFloat = 19
 
@@ -190,15 +194,16 @@ struct CalculatorGlyph: View {
         let gap = height * 0.07
         ZStack {
             RoundedRectangle(cornerRadius: height * 0.2, style: .continuous)
-                .strokeBorder(lineWidth: line)
+                .strokeBorder(Theme.ink, lineWidth: line)
             VStack(spacing: gap * 1.5) {
                 RoundedRectangle(cornerRadius: height * 0.05, style: .continuous)
+                    .fill(Theme.ink)
                     .frame(height: height * 0.18)
                 VStack(spacing: gap) {
                     ForEach(0..<3, id: \.self) { _ in
                         HStack(spacing: gap) {
                             ForEach(0..<3, id: \.self) { _ in
-                                Circle().frame(maxWidth: .infinity, maxHeight: .infinity)
+                                Circle().fill(Theme.ink).frame(maxWidth: .infinity, maxHeight: .infinity)
                             }
                         }
                     }
@@ -240,7 +245,7 @@ struct OneRMCalculator: View {
     }
 
     private var result: Double? {
-        guard let w = typedWeight, let r = typedReps else { return nil }
+        guard let w = typedWeight, w.isFinite, w > 0, let r = typedReps else { return nil }
         if r == 1 { return w }
         return formula?.estimate(w, r)
     }
@@ -296,6 +301,8 @@ struct OneRMCalculator: View {
                         disclaimer
                     }
                 }
+                .animation(reduceMotion ? nil : Theme.quick, value: typedReps)
+                .animation(reduceMotion ? nil : Theme.snappy, value: result == nil)
             }
             .scrollIndicators(.visible)
             .scrollIndicatorsFlash(onAppear: true)
@@ -323,7 +330,7 @@ struct OneRMCalculator: View {
                 Label(formulaTitle, systemImage: "arrow.triangle.2.circlepath")
                     .font(.subheadline.weight(.semibold))
                     .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                    .minimumScaleFactor(0.55)
                     .padding(.horizontal, 14)
                     .frame(minHeight: Theme.tap)
                     .background(Theme.tile, in: Capsule())
@@ -465,6 +472,7 @@ struct OneRMCalculator: View {
         .padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .trailing)
         .background(Theme.tile, in: Theme.squircleSmall)
+        .modifier(TypingRing(on: field == focus))
         .contentShape(Theme.squircleSmall)
         .onTapGesture { field = focus }
     }

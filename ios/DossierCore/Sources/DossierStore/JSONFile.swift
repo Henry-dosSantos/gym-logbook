@@ -40,6 +40,13 @@ public extension TextStore {
         return .unreadable(kept: setAside(key, now: now))
     }
 
+    /// The file is there but can't be opened right now, as before the iPhone's first unlock after a restart. Unlike a
+    /// file that doesn't decode, it will read later, so nothing may be saved over it until then.
+    func isLocked(_ key: String, ext: String = "json") -> Bool {
+        let file = url(for: key, ext: ext)
+        return FileManager.default.fileExists(atPath: file.path) && (try? Data(contentsOf: file)) == nil
+    }
+
     /// Encodes and writes atomically. Throws when either fails, so the caller can report it.
     func saveJSON<Value: Encodable>(_ key: String, _ value: Value) throws {
         try saveData(key, try JSONEncoder().encode(value), ext: "json")

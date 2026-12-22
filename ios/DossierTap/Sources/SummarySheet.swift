@@ -17,21 +17,21 @@ struct SummarySheet: View {
         VStack(spacing: 14) {
             GeometryReader { geo in
                 if let recap {
-                    SummaryContent(recap: recap, size: geo.size, animate: celebrate && !reduceMotion,
+                    SummaryContent(recap: recap, size: geo.size, fold: Fold.of(geo), animate: celebrate && !reduceMotion,
                                    started: started) { exercise in
                         if let entry = model.currentEntry {
                             remove = FinishedExercise(entry: entry, name: exercise)
                         }
                     }
-                    .task {
+                    .onAppear {
                         guard celebrate, !started else { return }
                         Haptics.prepare()
-                        // Let the card start rising before the two arcs draw.
-                        if !reduceMotion { try? await Task.sleep(for: .milliseconds(70)) }
-                        guard !Task.isCancelled else { return }
-                        started = true
-                        if !reduceMotion { try? await Task.sleep(for: .milliseconds(460)) }
-                        if !Task.isCancelled { Haptics.success() }
+                        // At once, while the card still waits off screen: every part has its own delay from here
+                        // (`Entrance.lead`). Set as the card rose, laying the whole page out again held the slide up
+                        // half way, and it jumped on.
+                        DispatchQueue.main.async { started = true }
+                        // As the check lands.
+                        DispatchQueue.main.asyncAfter(deadline: .now() + (reduceMotion ? 0 : 0.54)) { Haptics.success() }
                     }
                 }
             }
@@ -52,6 +52,8 @@ struct SummarySheet: View {
         .padding(.horizontal, hSize == .regular ? 28 : 20)
         .padding(.vertical, 8)
         .background(Theme.background, in: Theme.squircleLarge)
+        // Large text is one column, which has to stay on one half.
+        .spansFold(typeSize < .xxLarge)
         .cardCover(item: $remove) { ref in
             ConfirmCard(title: "Delete \(ref.name)?", message: "Remove its sets, warm-ups and notes from this workout?",
                         confirmTitle: "Delete", confirm: {
@@ -69,7 +71,8 @@ struct SummarySheet: View {
             var skipped = celebrate ? Set(store.celebrated.filter { $0.value }.keys) : []
             if let recap { skipped.subtract(recap.goals.map(\.key)) }
             let goals = goalsReachedToday(model.doc, model.settings, store.goals, model.now, skipping: skipped)
-            recap = Recap(model: model, goals: goals)
+            // Not on the first one: that is the card's own entrance.
+            withAnimation(recap == nil ? nil : Theme.spring) { recap = Recap(model: model, goals: goals) }
             if celebrate {
                 for goal in goals where store.celebrated[goal.key] != true { store.markCelebrated(goal.key) }
             }
@@ -201,6 +204,8 @@ private struct Recap {
 private struct SummaryContent: View {
     let recap: Recap
     let size: CGSize
+    /// Half open, the crease through the card: the gap between the two halves of the page sits on it.
+    let fold: Fold
     let animate: Bool
     let started: Bool
     let onDelete: (String) -> Void
@@ -211,7 +216,15 @@ private struct SummaryContent: View {
     /// The app's orange accent; a deeper orange keeps best-set text readable on white.
     private var reward: Color { scheme == .dark ? Theme.accent : Color(red: 0.78, green: 0.33, blue: 0) }
     private var largeText: Bool { typeSize >= .xxLarge }
-    private var split: Bool { size.width >= 540 && !largeText }
+    /// The crease side to side, with room for a half of the page over and under it.
+    private var above: CGRect? {
+        guard case .horizontal(let crease) = fold, !largeText, !recap.steps.isEmpty,
+              crease.minY >= 200, size.height - crease.maxY >= 160 else { return nil }
+        return crease
+    }
+    /// The overview stands apart from the list of sets.
+    private var divided: Bool { split || above != nil }
+    private var split: Bool { size.width >= 540 && size.width > size.height && !largeText && !recap.steps.isEmpty }
 
     private enum Density {
         case spacious, standard, compact, tight
@@ -229,15 +242,29 @@ private struct SummaryContent: View {
     }
 
     var body: some View {
-        if split {
-            let left = floor(size.width * 0.38)
-            HStack(alignment: .top, spacing: 20) {
+        if let above {
+            // On a table: the result on the upright half, the sets on the flat one.
+            VStack(spacing: above.height) {
+                ViewThatFits(in: .vertical) {
+                    overview(.standard, stacked: true)
+                    overview(.standard, stacked: false)
+                    ScrollView { overview(.compact, stacked: false) }.softEdges()
+                }
+                .frame(height: above.minY)
+                fitted(width: size.width)
+            }
+        } else if split {
+            let crease = fold.crease
+            let left = crease.map { floor($0.minX) } ?? floor(size.width * 0.38)
+            let gap = crease.map { ceil($0.width) } ?? 20
+            HStack(alignment: .top, spacing: gap) {
                 ScrollView {
                     overview(.standard, stacked: true)
+                        .frame(minHeight: size.height)
                 }
                 .frame(width: left)
                 .scrollBounceBehavior(.basedOnSize)
-                fitted(width: size.width - left - 20)
+                fitted(width: size.width - left - gap)
             }
         } else {
             fitted(width: size.width)
@@ -258,7 +285,7 @@ private struct SummaryContent: View {
                 page(.tight, width: width)
                 scrolling(.standard, width: width)
             }
-            .frame(maxHeight: .infinity, alignment: split ? .top : .center)
+            .frame(maxHeight: .infinity, alignment: .center)
         }
     }
 
@@ -266,12 +293,13 @@ private struct SummaryContent: View {
         ScrollView {
             page(density, width: width)
         }
+        .softEdges()
         .scrollBounceBehavior(.basedOnSize)
     }
 
     private func page(_ density: Density, width: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: density.spacing) {
-            if !split {
+            if !divided {
                 overview(density, stacked: density == .spacious && recap.steps.count <= 3)
             }
             if !recap.steps.isEmpty { breakdown(density, width: width) }
@@ -305,7 +333,7 @@ private struct SummaryContent: View {
     }
 
     private func header(_ density: Density, stacked: Bool) -> some View {
-        let size: CGFloat = if stacked { split ? 92 : 136 }
+        let size: CGFloat = if stacked { divided ? 92 : 136 }
             else if density.dense { 62 }
             else { density == .spacious ? 106 : 90 }
         let badge = FinishBadge(ready: ready, animate: animate)
@@ -453,7 +481,7 @@ private struct SummaryContent: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.tile, in: Theme.squircle)
         .opacity(ready ? 1 : 0)
-        .animation(.easeOut(duration: 0.23).delay(0.24), value: ready)
+        .animation(.easeOut(duration: 0.23).delay(Entrance.lead + 0.24), value: ready)
     }
 
     private func liftRow(_ lift: Recap.Lift, _ density: Density, cell: CGFloat, table: Bool) -> some View {
@@ -524,6 +552,11 @@ private struct SummaryContent: View {
 
 // MARK: - Motion
 
+private enum Entrance {
+    /// The card starts rising before the two arcs draw.
+    static let lead = 0.08
+}
+
 private struct Arrival: ViewModifier {
     let ready: Bool
     let delay: Double
@@ -532,7 +565,7 @@ private struct Arrival: ViewModifier {
         content
             .offset(y: ready ? 0 : 10)
             .opacity(ready ? 1 : 0)
-            .animation(.spring(duration: 0.34, bounce: 0.09).delay(delay), value: ready)
+            .animation(.spring(duration: 0.34, bounce: 0.09).delay(Entrance.lead + delay), value: ready)
     }
 }
 
@@ -553,9 +586,9 @@ private struct FinishBadge: View {
                         .scaleEffect(y: ready ? 0.1 : 1)
                         .offset(y: ready ? -68 : -43)
                         .opacity(ready ? 0 : 1)
-                        .animation(.easeOut(duration: 0.36).delay(0.42), value: ready)
+                        .animation(.easeOut(duration: 0.36).delay(Entrance.lead + 0.42), value: ready)
                         .opacity(ready ? 1 : 0)
-                        .animation(.easeOut(duration: 0.07).delay(0.37), value: ready)
+                        .animation(.easeOut(duration: 0.07).delay(Entrance.lead + 0.37), value: ready)
                         .rotationEffect(.degrees(Double(index) * 36))
                 }
             }
@@ -565,17 +598,17 @@ private struct FinishBadge: View {
                     .stroke(Theme.accent, style: StrokeStyle(lineWidth: 5, lineCap: .round))
                     .rotationEffect(.degrees(side == 0 ? -90 : 90))
                     .padding(4)
-                    .animation(.timingCurve(0.30, 0, 0.16, 1, duration: 0.34).delay(0.12), value: ready)
+                    .animation(.timingCurve(0.30, 0, 0.16, 1, duration: 0.34).delay(Entrance.lead + 0.12), value: ready)
             }
             Circle()
                 .fill(Theme.accent)
                 .scaleEffect(ready ? 0.78 : 0.01)
-                .animation(.spring(duration: 0.36, bounce: 0.28).delay(0.24), value: ready)
+                .animation(.spring(duration: 0.36, bounce: 0.28).delay(Entrance.lead + 0.24), value: ready)
             Checkmark()
                 .trim(from: 0, to: ready ? 1 : 0)
                 .stroke(.black, style: StrokeStyle(lineWidth: 8, lineCap: .round, lineJoin: .round))
                 .frame(width: 36, height: 26)
-                .animation(.timingCurve(0.40, 0, 0.16, 1, duration: 0.19).delay(0.33), value: ready)
+                .animation(.timingCurve(0.40, 0, 0.16, 1, duration: 0.19).delay(Entrance.lead + 0.33), value: ready)
         }
         .frame(width: 100, height: 100)
         .allowsHitTesting(false)
@@ -595,26 +628,26 @@ private struct Checkmark: Shape {
 
 private struct SummarySwipeDelete: ViewModifier {
     let request: () -> Void
-    @GestureState private var offset: CGFloat = 0
+    /// Let go early and the row glides back instead of snapping.
+    @GestureState(resetTransaction: Transaction(animation: Theme.snappy)) private var offset: CGFloat = 0
 
     func body(content: Content) -> some View {
         content
             .offset(x: offset)
             .background(alignment: .trailing) {
-                if offset < -8 {
-                    Image(systemName: "trash.fill").font(.title2)
-                        .foregroundStyle(.white)
-                        .frame(width: 64).frame(maxHeight: .infinity)
-                        .background(.red, in: Theme.squircleSmall)
-                        .accessibilityHidden(true)
-                }
+                Image(systemName: "trash.fill").font(.title2)
+                    .foregroundStyle(.white)
+                    .frame(width: 64).frame(maxHeight: .infinity)
+                    .background(.red, in: Theme.squircleSmall)
+                    .opacity(min(1, max(0, (-offset - 8) / 24)))
+                    .accessibilityHidden(true)
             }
             .contentShape(Rectangle())
             // Clearly sideways only (four times as far across as down), so scrolling the summary never pulls a row.
             .simultaneousGesture(DragGesture(minimumDistance: 30)
                 .updating($offset) { value, offset, _ in
                     let d = value.translation
-                    if -d.width > abs(d.height) * 4 { offset = max(-78, d.width) }
+                    if -d.width > abs(d.height) * 4 { offset = max(-78, RowSwipe.follow(d.width)) }
                 }
                 .onEnded { value in
                     let d = value.translation

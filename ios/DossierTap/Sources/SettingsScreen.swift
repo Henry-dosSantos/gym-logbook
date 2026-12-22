@@ -10,6 +10,7 @@ struct SettingsScreen: View {
     @EnvironmentObject private var model: AppModel
     @CloseCard private var dismiss
     @Environment(\.horizontalSizeClass) private var hSize
+    @Environment(\.verticalSizeClass) private var vSize
     @State private var importing = false
     @State private var search = ""
     @State private var exportURL: URL?
@@ -70,8 +71,10 @@ struct SettingsScreen: View {
                 .onSubmit { searchFocused = false }
             if !search.isEmpty {
                 Button("Clear", systemImage: "xmark.circle.fill") { search = "" }.labelStyle(.iconOnly)
+                    .transition(Theme.transition(.scale.combined(with: .opacity)))
             }
         }
+        .animation(Theme.quick, value: search.isEmpty)
         .padding(.horizontal, 16).frame(minHeight: 48).background(Theme.tile, in: Capsule())
     }
 
@@ -110,7 +113,7 @@ struct SettingsScreen: View {
         if matches("how dossier works tutorial setup again") { tutorialRow }
         if beginner { beginnerCard }
         if matches("feedback shake reports privacy policy support help contact") { feedbackCard }
-        if !(beginner || matches("apple watch layout buttons wrist") || schedule || progression || advanced || matches("training rep ranges reps progression every exercise") || live || timer || warmups || appearance || units || ordering || log || backups || healthMatch || matches("how dossier works tutorial setup again") || matches("feedback shake reports")) {
+        if !(beginner || matches("apple watch layout buttons wrist") || schedule || progression || advanced || matches("training rep ranges reps progression every exercise") || live || timer || warmups || appearance || units || ordering || log || backups || healthMatch || matches("how dossier works tutorial setup again") || matches("feedback shake reports privacy policy support help contact")) {
             Text("No matching settings").foregroundStyle(Theme.mid)
         }
     }
@@ -124,74 +127,109 @@ struct SettingsScreen: View {
                                             scrollBar: Bool = false,
                                             @ViewBuilder details: @escaping () -> Details) -> some View {
         NavigationLink {
-            ScrollView {
-                VStack(alignment: .leading, spacing: Theme.section) { AnyView(details()) }
-                    .frame(maxWidth: columnWidth)
-                    .padding(.horizontal, margin)
-                    .padding(.vertical, Theme.group)
-            }
-            .scrollIndicators(scrollBar ? .visible : .hidden, axes: .vertical)
-            .returnToTop(on: .settings)
-            .pageTitle(name)
+            SettingsPage(name: name, scrollBar: scrollBar, columnWidth: columnWidth, margin: margin) { AnyView(details()) }
         } label: {
             SettingsListRow(title: name, systemImage: icon, value: value)
         }
         .buttonStyle(.press)
     }
 
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                // Not lazy: the cards differ a lot in height, and a lazy stack re-measuring them as they come back at
-                // the top made the page jump down after a bounce.
-                VStack(alignment: .leading, spacing: Theme.section) {
-                    // Typing in the search lists the matching cards themselves; otherwise the quick controls and the
-                    // short grouped list.
-                    if isTab, !search.trimmingCharacters(in: .whitespaces).isEmpty {
-                        settingsIndex
-                    } else {
-                        settingsHome
-                    }
+    private var searching: Bool { isTab && !search.trimmingCharacters(in: .whitespaces).isEmpty }
+
+    private func settingsBar(compact: Bool) -> some View {
+        PageBar(title: "Settings", compact: compact,
+                openSearch: openSearch,
+                searching: !search.trimmingCharacters(in: .whitespaces).isEmpty) {
+            if !isTab {
+                Button { dismiss() } label: {
+                    Image(systemName: "xmark")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(Theme.text)
+                        .frame(width: 52, height: 52)
+                        .contentShape(Circle())
                 }
-                .frame(maxWidth: columnWidth)
-                .padding(.horizontal, margin)
-                .padding(.bottom, Theme.group)
-                .frame(maxWidth: .infinity)
+                .buttonStyle(.press)
+                .glassEffect(.regular.interactive(), in: Circle())
+                .accessibilityLabel("Close")
             }
-            .returnToTop(on: .settings)
-            .scrollDismissesKeyboard(.interactively)
-            // The app's own bar: the title gets a glass border and the search folds into a magnifying glass on
-            // scroll, everything gliding left. The title keeps its size.
-            .pageBar { compact in
-                PageBar(title: "Settings", compact: compact,
-                        openSearch: openSearch,
-                        searching: !search.trimmingCharacters(in: .whitespaces).isEmpty) {
-                    if !isTab {
-                        Button { dismiss() } label: {
-                            Image(systemName: "xmark")
-                                .font(.body.weight(.semibold))
-                                .foregroundStyle(Theme.text)
-                                .frame(width: 52, height: 52)
-                                .contentShape(Circle())
-                        }
-                        .buttonStyle(.press)
-                        .glassEffect(.regular.interactive(), in: Circle())
-                        .accessibilityLabel("Close")
-                    }
-                } search: {
-                    if isTab { searchField }
+        } search: {
+            if isTab { searchField }
+        }
+    }
+
+    private var compactSettings: some View {
+        ScrollView {
+            // Not lazy: the cards differ a lot in height, and a lazy stack re-measuring them as they come back at
+            // the top made the page jump down after a bounce.
+            VStack(alignment: .leading, spacing: Theme.section) {
+                // Typing in the search lists the matching cards themselves; otherwise the quick controls and the
+                // short grouped list.
+                if searching {
+                    settingsIndex
+                } else {
+                    AnyView(quickSection)
+                    settingsGroups
                 }
+            }
+            .animation(Theme.snappy, value: search)
+            .frame(maxWidth: columnWidth)
+            .padding(.horizontal, margin)
+            .padding(.bottom, Theme.group)
+            .frame(maxWidth: .infinity)
+        }
+        .returnToTop(on: .settings)
+        .scrollDismissesKeyboard(.interactively)
+        // The app's own bar: the title gets a glass border and the search folds into a magnifying glass on
+        // scroll, everything gliding left. The title keeps its size.
+        .pageBar { compact in
+            settingsBar(compact: compact)
                 .frame(maxWidth: columnWidth)
                 .padding(.horizontal, margin)
                 .padding(.top, Theme.group)
                 .frame(maxWidth: .infinity)
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            GeometryReader { page in
+                let screen = ScreenSize(horizontal: hSize, vertical: vSize)
+                if isTab && screen.pairs(in: page) && !typeSize.isAccessibilitySize {
+                    PairedPanes {
+                        VStack(spacing: 14) {
+                            PageBar(title: "Settings", compact: false)
+                            ScrollView { AnyView(quickSection) }
+                                .softEdges()
+                                .returnToTop(on: .settings)
+                        }
+                        .paneInset()
+                    } secondary: {
+                        VStack(spacing: 14) {
+                            searchField.frame(minHeight: 52)
+                            ScrollView {
+                                VStack(alignment: .leading, spacing: Theme.section) {
+                                    if searching { settingsIndex } else { settingsGroups }
+                                }
+                                .animation(Theme.snappy, value: search)
+                                .padding(.bottom, Theme.group)
+                            }
+                            .softEdges()
+                            .returnToTop(on: .settings)
+                            .scrollDismissesKeyboard(.interactively)
+                        }
+                        .paneInset()
+                    }
+                    .padding(.horizontal, 10)
+                } else {
+                    compactSettings
+                }
             }
             .background(Theme.background)
             .tint(Theme.text)
             .navigationTitle("Settings")
             .toolbar(.hidden, for: .navigationBar)
             .cardCover(isPresented: $importing, tall: true) {
-                ImportFlow(onCancel: { importing = false }, onImported: { importing = false })
+                ImportFlow(onCancel: { importing = false }, onImported: { _ in importing = false })
                     .environmentObject(model)
             }
             .cardCover(isPresented: $tutorial, tall: true) {
@@ -222,13 +260,38 @@ struct SettingsScreen: View {
     }
 }
 
+/// One subject's page. It watches the model itself: a pushed page redrawn only by the Settings home under it gets the
+/// new values without the tap's animation, so cards that come and go were cut in and out.
+private struct SettingsPage: View {
+    let name: String
+    let scrollBar: Bool
+    let columnWidth: CGFloat
+    let margin: CGFloat
+    let details: () -> AnyView
+    @EnvironmentObject private var model: AppModel
+    /// Kept outside the model (see `speakWhenRestEnds`): its phrase field comes and goes with it.
+    @AppStorage(RestSpeech.enabledKey) private var speaks = true
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Theme.section) { details() }
+                .animation(Theme.spring, value: speaks)
+                .frame(maxWidth: columnWidth)
+                .padding(.horizontal, margin)
+                .padding(.vertical, Theme.group)
+        }
+        .scrollIndicators(scrollBar ? .visible : .hidden, axes: .vertical)
+        .returnToTop(on: .settings)
+        .pageTitle(name)
+    }
+}
+
 // MARK: - Home: quick controls, then the grouped list
 
 extension SettingsScreen {
     /// The Settings page itself: what gets changed often sits on top and changes in place; everything else is one
     /// row per subject, showing its current value, opening its own page.
-    @ViewBuilder fileprivate var settingsHome: some View {
-        AnyView(quickSection)   // erased to keep this type shallow; see destination(_:_:_:scrollBar:details:)
+    @ViewBuilder private var settingsGroups: some View {
         SettingsGroup(title: "Training") {
             destination("Schedule", "calendar", scheduleValue) { splitCard; scheduleCard; sportCard }
             rowDivider()
@@ -310,6 +373,7 @@ extension SettingsScreen {
             }
             .animation(Theme.quick, value: seconds)
             .opacity(model.prefs.restTimer ? 1 : 0.45)
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         }
         let unitsTile = QuickTile(title: "Units") {
             ChoiceBar(options: [("lb", "lb"), ("kg", "kg")],
@@ -353,7 +417,7 @@ extension SettingsScreen {
                 Toggle("Speak when rest ends", isOn: Binding(
                     get: { speakWhenRestEnds },
                     set: { on in
-                        speakWhenRestEnds = on
+                        withAnimation(Theme.spring) { speakWhenRestEnds = on }
                         if on, model.restEnds != nil { RestSpeaker.shared.beginRest() } else if !on { RestSpeaker.shared.cancel() }
                     }))
                     .toggleStyle(.dossier)
@@ -436,7 +500,7 @@ extension SettingsScreen {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("Dossier log.md")
         do {
             try text.write(to: url, atomically: true, encoding: .utf8)
-            exportURL = url
+            withAnimation(Theme.quick) { exportURL = url }
         } catch {
             exportURL = nil
         }
@@ -593,7 +657,7 @@ extension SettingsScreen {
             Toggle("Cooldown button", isOn: Binding(get: { model.prefs.cooldownButton },
                                                     set: { on in withAnimation(Theme.snappy) { model.setCooldownButton(on) } }))
                 .toggleStyle(.dossier)
-            Text("A small button after Finish for light cardio, stretching, bands or foam rolling.")
+            Text("A button after a workout or class for light cardio, stretching, bands or foam rolling.")
                 .font(.subheadline)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -652,7 +716,9 @@ extension SettingsScreen {
                         let day = (i + Calendar.current.firstWeekday - 1) % 7 + 1
                         let selected = entry.days.contains(day)
                         Button {
-                            binding.days.wrappedValue = selected ? entry.days.filter { $0 != day } : entry.days + [day]
+                            withAnimation(Theme.spring) {
+                                binding.days.wrappedValue = selected ? entry.days.filter { $0 != day } : entry.days + [day]
+                            }
                         } label: { Text(Calendar.current.veryShortStandaloneWeekdaySymbols[day - 1]) }
                         .buttonStyle(DayToggleStyle(selected: selected))
                         .frame(maxWidth: .infinity)
@@ -662,12 +728,14 @@ extension SettingsScreen {
                 }
                 ChoiceBar(options: [("Maintain", Effort.maintain), ("Light", Effort.light)], selection: binding.effort)
                 Button("Remove activity", systemImage: "trash", role: .destructive) {
-                    model.setExtraTraining(model.prefs.additionalTraining.filter { $0.id != entry.id })
+                    withAnimation(Theme.spring) {
+                        model.setExtraTraining(model.prefs.additionalTraining.filter { $0.id != entry.id })
+                    }
                 }.frame(minHeight: Theme.tap)
             }
         }
         Button("Add training session", systemImage: "plus") {
-            model.setExtraTraining(model.prefs.additionalTraining + [ExtraTraining()])
+            withAnimation(Theme.spring) { model.setExtraTraining(model.prefs.additionalTraining + [ExtraTraining()]) }
         }.buttonStyle(.glassSquircle)
     }
 
@@ -803,7 +871,9 @@ extension SettingsScreen {
     @ViewBuilder
     private var customDays: some View {
         let days = model.prefs.customSplit
-        ForEach(Array(days.enumerated()), id: \.offset) { i, day in
+        ForEach(numbered(days, by: { $0 })) { item in
+            let i = item.index
+            let day = item.value
             HStack(spacing: 8) {
                 Text("\(i + 1)").font(.body.weight(.bold)).fontDesign(.rounded).monospacedDigit().frame(width: 24)
                 Text(day).font(.body.weight(.semibold)).frame(maxWidth: .infinity, alignment: .leading)
@@ -936,7 +1006,7 @@ extension SettingsScreen {
                 Toggle("Speak when rest ends", isOn: Binding(
                     get: { speakWhenRestEnds },
                     set: { on in
-                        speakWhenRestEnds = on
+                        withAnimation(Theme.spring) { speakWhenRestEnds = on }
                         if on, model.restEnds != nil {
                             RestSpeaker.shared.beginRest()
                         } else if !on {
@@ -964,6 +1034,8 @@ extension SettingsScreen {
                                 .contentTransition(.symbolEffect(.replace))
                                 .accessibilityHidden(true)
                         }
+                        // A one-line field: at the largest text sizes the phrase was cut with dots.
+                        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
                         .padding(.horizontal, 14)
                         .frame(minHeight: Theme.tap)
                         .background(Theme.text.opacity(0.06), in: RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous))
@@ -1091,7 +1163,9 @@ extension SettingsScreen {
                     case .notInBuild: EmptyView()
                     }
                 }
-            }.font(.subheadline)
+            }
+            .font(.subheadline)
+            .animation(Theme.snappy, value: cloud.status)
             if cloud.status == .on {
                 Divider()
                 NavigationLink {
@@ -1136,6 +1210,9 @@ extension SettingsScreen {
                 }
             }
         }
+        .animation(Theme.snappy, value: health.status)
+        .animation(Theme.snappy, value: healthOn)
+        .animation(Theme.snappy, value: health.lastError)
         .onAppear { health.refreshStatus() }
     }
 }
@@ -1181,7 +1258,10 @@ private struct CloudCopyList: View {
         .background(Theme.background)
         .navigationTitle("iCloud copies")
         .navigationBarTitleDisplayMode(.inline)
-        .task { copies = await CloudSync.shared.dailyCopies() }
+        .task {
+            let found = await CloudSync.shared.dailyCopies()
+            withAnimation(Theme.quick) { copies = found }
+        }
         .cardCover(isPresented: Binding(get: { picked != nil }, set: { if !$0 { picked = nil } })) {
             ConfirmCard(title: restoreFailed ? "Restore paused" : "Put this copy back?",
                         message: restoreFailed
@@ -1193,7 +1273,7 @@ private struct CloudCopyList: View {
                 Task {
                     defer { working = false }
                     guard let text = await CloudSync.shared.read(picked), !text.isEmpty else {
-                        restoreFailed = true
+                        withAnimation(Theme.quick) { restoreFailed = true }
                         return
                     }
                     do {
@@ -1201,7 +1281,7 @@ private struct CloudCopyList: View {
                         self.picked = nil
                         restored.toggle()
                     } catch {
-                        restoreFailed = true
+                        withAnimation(Theme.quick) { restoreFailed = true }
                     }
                 }
             }, cancel: { picked = nil })
@@ -1295,7 +1375,7 @@ private struct SnapshotList: View {
                     self.picked = nil
                     restored.toggle()
                 } catch {
-                    restoreFailed = true
+                    withAnimation(Theme.quick) { restoreFailed = true }
                 }
             }, cancel: { picked = nil })
         }
@@ -1345,6 +1425,7 @@ struct WarmupDuration: View {
                 Text("Enter seconds, 1:15, or 0 for Off.").font(.subheadline)
             }
         }
+        .animation(Theme.quick, value: editing.map { WarmupRest.parse($0) == nil } ?? false)
     }
 
     private var label: some View {
@@ -1364,6 +1445,9 @@ struct WarmupDuration: View {
             .keyboardType(.numbersAndPunctuation)
             .multilineTextAlignment(.center)
             .font(.headline.monospacedDigit()).fontDesign(.rounded)
+            .modifier(RollingDigits(text: editing ?? (seconds == 0 ? "Off" : RestFormat.clock(seconds)),
+                                    font: .headline.monospacedDigit(), alignment: .center))
+            .fontDesign(.rounded)
             .frame(width: 66, height: 44)
             .focused($focused)
             .onSubmit { focused = false }

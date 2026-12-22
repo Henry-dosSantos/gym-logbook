@@ -35,10 +35,28 @@ struct WidgetSnapshot: Codable, Equatable {
     var updated = Date.distantPast
     /// Optional so snapshots from earlier app versions still decode. Calendar keys survive time zone changes.
     var schedule: [String: String]?
+    /// When `inWorkout` and `finished` stop being about today, and the workout to show after that.
+    var until: Date?
+    var nextDay: String?
+    var nextItems: [Item]?
 
     static func dayKey(_ date: Date, calendar: Calendar = .current) -> String {
         let c = calendar.dateComponents([.year, .month, .day], from: date)
         return "\(c.year ?? 0)-\(c.month ?? 0)-\(c.day ?? 0)"
+    }
+
+    /// The snapshot as it reads at `date`: "Done today" and "In progress" end with their day, also when the app has
+    /// not been opened since.
+    func shown(at date: Date) -> WidgetSnapshot {
+        guard phase != .next, let until, date >= until else { return self }
+        var s = self
+        s.phase = .next
+        s.current = nil
+        s.day = nextDay
+        s.items = nextItems ?? []
+        s.setsToday = 0
+        s.exercisesToday = 0
+        return s
     }
 
     func workout(on date: Date) -> String {
@@ -90,26 +108,5 @@ struct WidgetSnapshot: Codable, Equatable {
             return WeekDay(date: day, done: done.contains(calendar.startOfDay(for: day)),
                            isToday: calendar.isDate(day, inSameDayAs: now))
         }
-    }
-
-    /// Days in a row, counting back from today (or yesterday, when today has no workout yet), with a workout at
-    /// most every `gap` days. A rest day between sessions does not break it with the default gap of 2.
-    func streak(_ now: Date = .now, gap: Int = 2, calendar: Calendar = .current) -> Int {
-        let days = Set(workoutDays.map { calendar.startOfDay(for: $0) }).sorted(by: >)
-        guard let latest = days.first else { return 0 }
-        let today = calendar.startOfDay(for: now)
-        guard let since = calendar.dateComponents([.day], from: latest, to: today).day, since <= gap else { return 0 }
-        var count = 1
-        for (a, b) in zip(days, days.dropFirst()) {
-            guard let d = calendar.dateComponents([.day], from: b, to: a).day, d <= gap else { break }
-            count += 1
-        }
-        return count
-    }
-
-    /// The latest workout before today.
-    func lastWorkout(_ now: Date = .now, calendar: Calendar = .current) -> Date? {
-        let today = calendar.startOfDay(for: now)
-        return workoutDays.last { $0 < today }
     }
 }

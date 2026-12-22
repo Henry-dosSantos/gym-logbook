@@ -50,6 +50,7 @@ struct GroupSheet: View {
                 }
                 .padding(.horizontal, Theme.margin)
                 .padding(.bottom, 100)
+                .animation(reduceMotion ? nil : Theme.snappy, value: query)
             }
             .scrollDismissesKeyboard(.immediately)
         }
@@ -83,7 +84,7 @@ struct GroupSheet: View {
             Spacer()
             VStack(spacing: 2) {
                 Text("Combine into").font(.subheadline.weight(.semibold))
-                Text(name).font(.headline).lineLimit(2)
+                Text(name).font(.headline).multilineTextAlignment(.center).lineLimit(4).minimumScaleFactor(0.8)
             }
             Spacer()
             Color.clear.frame(width: 70, height: 1)
@@ -148,11 +149,13 @@ struct GroupSheet: View {
                     if i > 0 { Divider().padding(.leading, 18) }
                     let on = picked.contains(ex.name)
                     Button {
-                        if on { picked.remove(ex.name) } else { picked.insert(ex.name) }
+                        withAnimation(reduceMotion ? nil : Theme.snappy) {
+                            if on { picked.remove(ex.name) } else { picked.insert(ex.name) }
+                        }
                     } label: {
                         HStack(spacing: 12) {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(ex.name).font(.body.weight(.semibold)).lineLimit(2)
+                                Text(ex.name).font(.body.weight(.semibold)).multilineTextAlignment(.leading).lineLimit(4).minimumScaleFactor(0.8)
                                 Text(ex.sessions == 1 ? "1 session" : "\(ex.sessions) sessions")
                                     .font(.subheadline.weight(.semibold))
                             }

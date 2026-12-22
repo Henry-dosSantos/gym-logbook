@@ -51,6 +51,7 @@ final class RowSwipePan: UIPanGestureRecognizer {
 }
 
 struct RowSwipe: UIGestureRecognizerRepresentable {
+    var enabled = true
     var allowsRightward: Bool
     let changed: (CGFloat) -> Void
     /// Translation and velocity at release, or nil when the system cancelled the swipe.
@@ -69,19 +70,30 @@ struct RowSwipe: UIGestureRecognizerRepresentable {
     func makeUIGestureRecognizer(context: Context) -> RowSwipePan {
         let pan = RowSwipePan()
         pan.maximumNumberOfTouches = 1
+        pan.isEnabled = enabled
         pan.allowsRightward = allowsRightward
         pan.delegate = context.coordinator
         return pan
     }
 
     func updateUIGestureRecognizer(_ pan: RowSwipePan, context: Context) {
+        pan.isEnabled = enabled
         pan.allowsRightward = allowsRightward
+    }
+
+    /// How far a row moves for a finger that has gone `dx` sideways. The swipe is only recognized 30 pt in, and the
+    /// row used to jump those 30 pt in one frame. It starts from rest instead, goes twice as fast as the finger for
+    /// the next 30 pt, and from there it is under the finger.
+    static func follow(_ dx: CGFloat) -> CGFloat {
+        let far = abs(dx)
+        guard far < 60 else { return dx }
+        return (dx < 0 ? -1 : 1) * max(0, far - 30) * 2
     }
 
     func handleUIGestureRecognizerAction(_ pan: RowSwipePan, context: Context) {
         let dx = pan.translation(in: nil).x
         switch pan.state {
-        case .began, .changed: changed(dx)
+        case .began, .changed: changed(Self.follow(dx))
         case .ended: ended(dx, pan.velocity(in: nil).x)
         case .cancelled, .failed: ended(0, 0)
         default: break
@@ -201,18 +213,19 @@ struct SwipeToDelete<ID: Hashable, Content: View>: View {
     }
 }
 
+/// One of the buttons behind a name (see `NameSwipeRow`).
+struct NameSwipeAction {
+    let label: String
+    let symbol: String
+    let perform: () -> Void
+}
+
 /// Swipe left to reveal a few actions (the workout name list's Rename, Merge and Hide). Tap one to do it; swipe
 /// back or tap another row to close. The row's own button keeps working. One row open at a time (`open`).
 struct NameSwipeRow<ID: Hashable, Content: View>: View {
-    struct Action {
-        let label: String
-        let symbol: String
-        let perform: () -> Void
-    }
-
     let id: ID
     @Binding var open: ID?
-    let actions: [Action]
+    let actions: [NameSwipeAction]
     @ViewBuilder let content: () -> Content
 
     @State private var offset: CGFloat = 0

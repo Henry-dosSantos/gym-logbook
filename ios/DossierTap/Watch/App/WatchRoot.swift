@@ -59,6 +59,7 @@ struct WatchRoot: View {
     @ObservedObject private var link = PhoneLink.shared
     /// Bumped when a rest runs out, so the screen flips to logging on time.
     @State private var restOver = 0
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         let state = link.state
@@ -67,17 +68,21 @@ struct WatchRoot: View {
         ZStack {
             if !state.active {
                 IdleScreen(reachable: link.reachable)
+                    .transition(.opacity)
             } else if state.cardio {
                 MessageScreen(title: state.exercise, message: "Log cardio on your iPhone.")
+                    .transition(.opacity)
             } else if state.resting, let end = state.restEnd {
-                RestScreen(state: state, end: end, send: link.send)
+                RestScreen(state: state, end: end, reachable: link.reachable, send: link.send)
                     .transition(.opacity)
             } else {
                 Group {
                     if state.layout == WatchLayout.both {
-                        BothScreen(state: state, reachable: link.reachable, send: link.send)
+                        BothScreen(state: state, logging: link.logging, send: link.send)
+                            .transition(.opacity)
                     } else {
-                        OneScreen(state: state, reachable: link.reachable, send: link.send)
+                        OneScreen(state: state, logging: link.logging, send: link.send)
+                            .transition(.opacity)
                     }
                 }
                 // Use the whole screen: the navigation container's top band is taller than the set count beside the
@@ -95,19 +100,24 @@ struct WatchRoot: View {
             }
         }
         }
+        .animation(watchMotion(.snappy(duration: 0.25)), value: state.active)
+        .animation(watchMotion(.snappy(duration: 0.25)), value: state.cardio)
+        .animation(watchMotion(.snappy(duration: 0.25)), value: state.layout)
         .animation(watchMotion(.snappy(duration: 0.25)), value: state.resting)
         .animation(watchMotion(.snappy(duration: 0.25)), value: restOver)
         // Labels follow the wearer's text size; the fixed-height rows still fit up to this size.
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        // The wrist came up: the phone may have moved on while the watch slept.
+        .onChange(of: scenePhase) { _, phase in if phase == .active { link.woke() } }
         .task(id: state.restEnd) {
             // The rest is over: tap the wrist and show the set.
             guard let end = state.restEnd, end.timeIntervalSinceNow > 0 else { return }
             try? await Task.sleep(for: .seconds(end.timeIntervalSinceNow))
             guard !Task.isCancelled else { return }
-            // Only on time. With the wrist down watchOS suspends the app, and this sleep returns when the wrist
-            // comes back up, long after the rest ended: a tap then would be late and for nothing (the iPhone's
-            // "Rest done" notification is what reaches a lowered wrist).
-            if Date().timeIntervalSince(end) < 3 { WKInterfaceDevice.current().play(.notification) }
+            // Only on time. With the wrist down watchOS can suspend the app, and this sleep then returns when the
+            // wrist comes back up, long after the rest ended: a tap then would be late and for nothing (the iPhone's
+            // "Rest done" notification is what reaches a lowered wrist, see PhoneLink).
+            if Date().timeIntervalSince(end) < 3 { link.tapRestOver() }
             restOver += 1
         }
     }
@@ -118,15 +128,23 @@ struct WatchRoot: View {
 private struct RestScreen: View {
     let state: WatchState
     let end: Date
+    let reachable: Bool
     let send: (WatchCommand) -> Void
+
+    /// Out of reach, +30 and Skip can't get to the phone: say so, as the logging screens do.
+    private var title: String {
+        reachable ? "Rest · then \(state.warmup.map { "warm-up \($0)" } ?? "set \(state.setNumber)")" : "No iPhone"
+    }
 
     var body: some View {
         VStack(spacing: 6) {
-            Text("Rest · then set \(state.setNumber)")
+            Text(title)
+                .contentTransition(.opacity)
                 .font(.footnote.weight(.semibold))
-                .foregroundStyle(midInk)
+                .foregroundStyle(reachable ? midInk : timerOrange)
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
+                .animation(watchMotion(.snappy(duration: 0.25)), value: title)
             TimelineView(.periodic(from: .now, by: 0.5)) { context in
                 let left = max(0, end.timeIntervalSince(context.date))
                 let fraction = state.restTotal > 0 ? left / state.restTotal : 0
@@ -146,6 +164,8 @@ private struct RestScreen: View {
                             .font(.system(size: diameter * 0.32, weight: .heavy, design: .rounded))
                             .monospacedDigit()
                             .foregroundStyle(.white)
+                            .contentTransition(.numericText(countsDown: true))
+                            .animation(watchMotion(.snappy(duration: 0.2)), value: clock(left))
                             .minimumScaleFactor(0.5)
                             .lineLimit(1)
                             // The chord of the ring at the digits' height, less the stroke and a little air.
@@ -178,7 +198,7 @@ private struct RestScreen: View {
 /// Weight and reps rows, each with its own round − and +.
 private struct BothScreen: View {
     let state: WatchState
-    let reachable: Bool
+    let logging: Bool
     let send: (WatchCommand) -> Void
     /// Turning the crown moves the weight one step per notch.
     @State private var crown = 0.0
@@ -200,9 +220,9 @@ private struct BothScreen: View {
                     .frame(height: nameHeight)
                 stepperRow(value: state.weight, unit: state.unit.isEmpty ? nil : state.unit, size: row,
                            what: "weight", down: .weightDown, up: .weightUp)
-                stepperRow(value: state.failure ? "F" : "\(state.reps)", unit: state.reps == 1 ? "rep" : "reps",
+                stepperRow(value: state.failure ? "F" : state.reps, unit: state.repsUnit,
                            size: row, what: "reps", down: .repsDown, up: .repsUp)
-                LogButton(state: state, height: logHeight, width: geo.size.width, send: send)
+                LogButton(state: state, logging: logging, height: logHeight, width: geo.size.width, send: send)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -235,6 +255,8 @@ private struct BothScreen: View {
                     .animation(watchMotion(.snappy(duration: 0.2)), value: value)
                 if let unit {
                     Text(unit)
+                        .contentTransition(.opacity)
+                        .animation(watchMotion(.snappy(duration: 0.2)), value: unit)
                         .font(.footnote.weight(.medium))
                         .foregroundStyle(midInk)
                         .lineLimit(1)
@@ -256,7 +278,7 @@ private struct BothScreen: View {
 /// changes it too.
 private struct OneScreen: View {
     let state: WatchState
-    let reachable: Bool
+    let logging: Bool
     let send: (WatchCommand) -> Void
     @State private var editingReps = false
     @State private var crown = 0.0
@@ -281,7 +303,7 @@ private struct OneScreen: View {
                 HStack(spacing: 0) {
                     choice(state.weight, unit: state.unit.isEmpty ? nil : state.unit, on: !editingReps,
                            size: switchHeight) { editingReps = false }
-                    choice(state.failure ? "F" : "\(state.reps)", unit: state.failure ? "failure" : (state.reps == 1 ? "rep" : "reps"),
+                    choice(state.failure ? "F" : state.reps, unit: state.repsUnit,
                            on: editingReps, size: switchHeight) { editingReps = true }
                 }
                 .padding(3)
@@ -294,7 +316,7 @@ private struct OneScreen: View {
                     WideButton(symbol: "plus", height: buttons) { send(editingReps ? .repsUp : .weightUp) }
                         .accessibilityLabel(editingReps ? "More reps" : "More weight")
                 }
-                LogButton(state: state, height: logHeight, width: geo.size.width, send: send)
+                LogButton(state: state, logging: logging, height: logHeight, width: geo.size.width, send: send)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -312,7 +334,9 @@ private struct OneScreen: View {
             for _ in 0..<abs(steps) { send(steps > 0 ? up : down) }
         }
         // A new set starts on the weight again.
-        .onChange(of: state.setNumber) { _, _ in editingReps = false }
+        .onChange(of: state.token) { _, _ in
+            withAnimation(watchMotion(.snappy(duration: 0.2))) { editingReps = false }
+        }
     }
 
     private func choice(_ value: String, unit: String?, on: Bool, size: CGFloat,
@@ -332,6 +356,8 @@ private struct OneScreen: View {
                     .animation(watchMotion(.snappy(duration: 0.2)), value: value)
                 if let unit {
                     Text(unit)
+                        .contentTransition(.opacity)
+                        .animation(watchMotion(.snappy(duration: 0.2)), value: unit)
                         .font(.footnote.weight(.bold))
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
@@ -369,6 +395,10 @@ private struct ExerciseName: View {
                     .fixedSize()
             }
         }
+        // The next exercise's name fades in over the last one.
+        .id(name)
+        .transition(.opacity)
+        .animation(watchMotion(.snappy(duration: 0.25)), value: name)
         .foregroundStyle(.white)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 4)
@@ -376,7 +406,11 @@ private struct ExerciseName: View {
     }
 }
 
-/// "Set 3 of 4" beside the clock, or the warning when the phone can't be reached.
+private extension WatchState {
+    var repsUnit: String { failure ? "failure" : (reps == "1" ? "rep" : "reps") }
+}
+
+/// "Set 3 of 4" beside the clock, "Warm-up 2" while the phone is on warm-ups, or the warning when the phone can't be reached.
 private struct SetTitle: View {
     let state: WatchState
     let reachable: Bool
@@ -386,7 +420,7 @@ private struct SetTitle: View {
         // under the bar (`ExerciseName`).
         Group {
             if reachable {
-                Text(set)
+                Text(set).contentTransition(.numericText())
             } else {
                 Text("No iPhone")
             }
@@ -400,18 +434,23 @@ private struct SetTitle: View {
         .frame(maxWidth: WKInterfaceDevice.current().screenBounds.width - 98, alignment: .leading)
         // Level with the time: the bar centres its items a little below the clock.
         .offset(y: -9)
+        .animation(watchMotion(.snappy(duration: 0.25)), value: set)
+        .animation(watchMotion(.snappy(duration: 0.25)), value: reachable)
         .accessibilityElement(children: .combine)
     }
 
     private var set: String {
+        if let warmup = state.warmup { return "Warm-up \(warmup)" }
         // An extra set past the plan is just "Set 5", never "Set 5 of 4".
-        state.targetSets >= state.setNumber ? "Set \(state.setNumber) of \(state.targetSets)" : "Set \(state.setNumber)"
+        return state.targetSets >= state.setNumber ? "Set \(state.setNumber) of \(state.targetSets)" : "Set \(state.setNumber)"
     }
 }
 
 /// White, full width. "Add weight" in gray when the exercise needs a weight first.
 private struct LogButton: View {
     let state: WatchState
+    /// The last tap has not been answered by the phone yet.
+    let logging: Bool
     let height: CGFloat
     /// The width it is given, for how far that already is from the display's sides.
     let width: CGFloat
@@ -425,10 +464,11 @@ private struct LogButton: View {
 
     var body: some View {
         Button {
-            WKInterfaceDevice.current().play(.success)
+            // A click for the tap; the success or failure tap comes with the phone's answer (PhoneLink).
+            WKInterfaceDevice.current().play(.click)
             send(.log)
         } label: {
-            Text(state.needsWeight ? "Add weight" : "Log set")
+            Text(state.needsWeight ? "Add weight" : state.warmup == nil ? "Log set" : "Log warm-up")
                 .font(.title2.weight(.heavy))
                 .fontDesign(.rounded)
                 .lineLimit(1)
@@ -438,9 +478,14 @@ private struct LogButton: View {
                 .frame(height: height)
                 .background(state.needsWeight ? buttonGray : .white, in: Capsule())
                 .contentShape(Capsule())
+                .contentTransition(.opacity)
+                .animation(watchMotion(.snappy(duration: 0.25)), value: state.needsWeight)
+                .animation(watchMotion(.snappy(duration: 0.25)), value: state.warmup == nil)
+                .opacity(logging ? 0.6 : 1)
+                .animation(watchMotion(.snappy(duration: 0.15)), value: logging)
         }
         .buttonStyle(WatchPress())
-        .disabled(state.needsWeight)
+        .disabled(state.needsWeight || logging)
         .padding(.horizontal, inset)
     }
 }
@@ -537,6 +582,8 @@ private struct MessageScreen: View {
                 .lineLimit(2)
                 .multilineTextAlignment(.center)
             Text(message)
+                .contentTransition(.opacity)
+                .animation(watchMotion(.snappy(duration: 0.25)), value: message)
                 .font(.body)
                 .multilineTextAlignment(.center)
                 .foregroundStyle(midInk)

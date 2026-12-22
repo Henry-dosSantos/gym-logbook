@@ -14,6 +14,8 @@ struct DossierApp: App {
     @StateObject private var model = AppModel.shared
     private let route = AppRoute.shared
     @Environment(\.scenePhase) private var scenePhase
+    /// The app has been on screen since it launched.
+    @State private var opened = false
 
     private var scheme: ColorScheme? {
         switch model.prefs.appearance {
@@ -47,7 +49,13 @@ struct DossierApp: App {
                 model.saveNow()
                 WidgetPublisher.shared.publish(model)
             }
-            if phase == .active { model.wake() }
+            if phase == .active {
+                // Back in the app on a new day: the old one gives way to it, never swapped in one frame. Not on
+                // launch, where there is nothing on screen to change.
+                withAnimation(opened ? Theme.spring : nil) { model.wake() }
+                opened = true
+                RestNotifications.appOpened(model)
+            }
         }
     }
 }
@@ -59,7 +67,11 @@ struct RootView: View {
     @Environment(\.colorScheme) private var colorScheme
     @State private var showSummary = false
     @State private var celebrateSummary = true
+    /// The workout as it looked when Finish was tapped.
+    @State private var finishedScreen: UIView?
     @State private var shakeDraft: ShakeDraft?
+    /// A closed iPhone Duo: the tabs stand beside the page, so nothing floats over its bottom edge.
+    @State private var tabsBeside = false
 
     var body: some View {
         ZStack {
@@ -73,16 +85,25 @@ struct RootView: View {
                     // Up to the top of the screen, like a UIKit root, so UIKit hands the status bar's inset to the
                     // pages itself. Laid out below the status bar instead, every pushed screen jumped when its slide
                     // landed: one frame drawn 62 pt too high, then settled 10 pt lower than it slid in (build 23,
-                    // measured frame by frame). Top only: the tab bar keeps its place at the bottom. On an iPhone
-                    // Duo that also keeps the tabs out of the strip beside the clock and camera: a tab controller
-                    // that reaches into the strip has its bar stood on end there by the system, and Henry wants
-                    // the bar at the bottom on every iPhone, in every pose.
-                    .ignoresSafeArea(.container, edges: .top)
+                    // measured frame by frame). Include the side safe areas too. UIKit can then place the tabs
+                    // beside the camera when the window has vertical controls and inset the pages itself.
+                    // With no tab bar under them, the pages run to the bottom of the screen too: cut at the home
+                    // indicator's strip, a list ended in a line through a row above an empty black band.
+                    .ignoresSafeArea(.container, edges: [.top, .horizontal])
+                    // The pages make their own room for the keypad. Making it here too shortened the whole tab
+                    // controller in one frame: the tab bar jumped to mid-screen behind every card with a number pad.
+                    // Both together at the bottom: taken one by one, a keypad put the home indicator's strip back
+                    // and the tabs beside the page rose with it.
+                    .ignoresSafeArea(tabsBeside ? .all : .keyboard, edges: .bottom)
             }
 
-            // Finish switches tabs immediately. Cover Today while the summary comes up.
-            if showSummary && celebrateSummary {
-                Theme.background.ignoresSafeArea()
+            // Finish switches tabs at once: the workout stays in view until the summary has slid over it.
+            if let finishedScreen {
+                ScreenPicture(picture: finishedScreen)
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                    .transition(.opacity)
             }
 
             if showIntro {
@@ -91,6 +112,10 @@ struct RootView: View {
                     .allowsHitTesting(false)
             }
         }
+        // Only the narrow outer screen: open, the two halves of a page fade out at their own bottom edges.
+        .onGeometryChange(for: Bool.self) {
+            $0.safeAreaInsets.leading + $0.safeAreaInsets.trailing > 0 && $0.size.width < 500
+        } action: { tabsBeside = $0 }
         .animation(Theme.spring, value: model.showWelcome)
         // The chart of the exercise on screen, over the whole app like every other card.
         .cardCover(item: Binding(get: { route.progressExercise.map(ProgressCardTarget.init) },
@@ -112,10 +137,15 @@ struct RootView: View {
         ), tall: true) {
             BeginnerTipsView(doneTitle: "Start lifting", onDone: { model.finishBeginnerIntro() })
         }
-        .cardCover(isPresented: $showSummary, tall: true, backdropOpacity: colorScheme == .dark ? 1 : 0.12) {
+        .cardCover(isPresented: $showSummary, tall: true, backdropOpacity: colorScheme == .dark ? 1 : 0.12,
+                   // The summary covers the workout's picture now, and closing the summary shows Today. By a clock
+                   // from the tap, a slow phone took the picture away first and showed Today before the summary.
+                   onOpened: { withAnimation(Theme.fade) { finishedScreen = nil } }) {
             SummarySheet(celebrate: celebrateSummary)
                 .environmentObject(model)
         }
+        // Closed straight away: Today shows behind it, never the workout again.
+        .onChange(of: showSummary) { _, up in if !up { finishedScreen = nil } }
         .overlay(alignment: .top) {
             if let error = model.saveError ?? model.storageNote {
                 Text(error)
@@ -150,7 +180,7 @@ struct RootView: View {
         }
         // The date can change with the app open (midnight, a new time zone): pick up the new day straight away.
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
-            model.wake()
+            withAnimation(Theme.spring) { model.wake() }
         }
         // Setup and the tutorial are laid out for portrait only: the phone holds portrait while one is up.
         .onChange(of: holdsPortrait, initial: true) { _, hold in OrientationLock.set(portraitOnly: hold) }
@@ -196,6 +226,7 @@ struct RootView: View {
     private func finishWorkout() {
         // Settings > Finished workout > Summary after Finish. Off: Finish lands straight on Today.
         guard model.prefs.showSummary else { return }
+        finishedScreen = ScreenPicture.take()
         celebrateSummary = true
         showSummary = true
     }
@@ -204,6 +235,7 @@ struct RootView: View {
     private var phoneToday: some View {
         NavigationStack {
             HomeView()
+                .staysPutBehindCards()
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 .background(Theme.background)
         }
@@ -213,6 +245,8 @@ struct RootView: View {
     private var phoneWorkout: some View {
         NavigationStack {
             WorkoutView(onFinish: finishWorkout)
+                .readsSideBars()
+                .staysPutBehindCards()
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 .background(Theme.background)
         }
@@ -254,7 +288,9 @@ private struct ReservedDrag: UIViewRepresentable {
 extension View {
     func reservesHorizontalDrag() -> some View { background { ReservedDrag() } }
     /// Keeps leftward drags from the tab pager; a drag to the right still changes tabs.
-    func reservesLeftwardDrag() -> some View { background { ReservedDrag(leftwardOnly: true) } }
+    func reservesLeftwardDrag(_ on: Bool = true) -> some View {
+        background { if on { ReservedDrag(leftwardOnly: true) } }
+    }
 }
 
 /// Re-renders its page when the session starts or ends, without rebuilding the hosting controller.
@@ -289,6 +325,51 @@ private struct ClearOfTabBar: ViewModifier {
     }
 }
 
+/// Every page is cut where the home indicator's strip begins, below the floating tab bar: a list scrolling there
+/// ended in a hard line through a row. It dissolves into the page over the last points above that cut instead.
+private struct SoftPageEnd: ViewModifier {
+    private let height: CGFloat = 28
+
+    func body(content: Content) -> some View {
+        content.overlay(alignment: .bottom) {
+            // The overlay's own bottom is the safe area's (the tab bar's top): reach down to the page's real end.
+            GeometryReader { proxy in
+                LinearGradient(colors: [Theme.background.opacity(0), Theme.background], startPoint: .top, endPoint: .bottom)
+                    .frame(width: proxy.size.width, height: height)
+                    .offset(y: proxy.safeAreaInsets.bottom - height)
+                    // An open Duo's tabs stand at the side: its page ends just under the buttons, which stay clear.
+                    .opacity(proxy.safeAreaInsets.bottom > 0 ? 1 : 0)
+            }
+            .frame(height: 0)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+    }
+}
+
+/// A controller entering from offscreen temporarily loses its side safe area.
+/// Hold that space during the slide so the page doesn't reflow on landing.
+private protocol SteadySides: UIViewController {
+    func holdSides()
+}
+
+private final class PageController<Content: View>: UIHostingController<Content>, SteadySides {
+    override func viewSafeAreaInsetsDidChange() {
+        super.viewSafeAreaInsetsDidChange()
+        holdSides()
+    }
+
+    func holdSides() {
+        guard isViewLoaded, let host = tabBarController as? PhoneTabs else { return }
+        let inset = host.pageSides
+        var extra = additionalSafeAreaInsets
+        let now = view.safeAreaInsets
+        extra.left = max(0, (inset.left - now.left + extra.left).rounded())
+        extra.right = max(0, (inset.right - now.right + extra.right).rounded())
+        if extra != additionalSafeAreaInsets { additionalSafeAreaInsets = extra }
+    }
+}
+
 private struct PhonePages<Today: View, Workout: View>: UIViewControllerRepresentable {
     @Environment(AppRoute.self) private var route
     @EnvironmentObject private var model: AppModel
@@ -297,10 +378,11 @@ private struct PhonePages<Today: View, Workout: View>: UIViewControllerRepresent
     @ViewBuilder let workout: () -> Workout
 
     private func host<V: View>(_ view: V, _ tab: AppTab, _ title: String, _ icon: String) -> UIViewController {
-        let page = UIHostingController(rootView: view.environmentObject(model).environment(route)
+        let page = PageController(rootView: view.environmentObject(model).environment(route)
             .tint(Theme.text).scrollIndicators(.hidden, axes: .vertical)
             // No dark band at the top of any page: bars float as glass items over the content.
             .scrollEdgeEffectHidden(true, for: .top)
+            .modifier(SoftPageEnd())
             .modifier(ClearOfTabBar()))
         page.tabBarItem = UITabBarItem(title: title, image: UIImage(systemName: icon), tag: 0)
         page.tabBarItem.accessibilityIdentifier = "tab.\(tab.rawValue)"
@@ -413,7 +495,7 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
     private weak var tapPage: UIView?
     /// Glides the pages the rest of the way after a slide was landed early (see `carry`).
     private var catchUp: UIViewPropertyAnimator?
-    /// The window's own width class, last seen (see `keepBarAtBottom`).
+    /// The window's own width class, last seen (see `updateTabTraits`).
     private var windowWidth: UIUserInterfaceSizeClass = .unspecified
 
     func install(_ pages: [(AppTab, UIViewController)]) {
@@ -456,15 +538,30 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         if let workoutPage { list.insert(workoutPage, at: 1) }
         let keeps = selected.map { page in list.contains { $0 === page } } ?? false
         // The Workout item grows into the bar and shrinks out of it with the system's own item animation while the
-        // page on screen stays. When that page is the one going (Finish), the change is a cut under the summary.
+        // page on screen stays. When that page is the one going (Finish, Discard), Today slides in over a picture of it.
         let animated = keeps && viewIfLoaded?.window != nil && !UIAccessibility.isReduceMotionEnabled
+        var leaving: (picture: UIView, frame: CGRect)?
+        var staging: UIView?
+        if active, keeps, route.tab == .workout, let workoutPage, viewIfLoaded?.window != nil {
+            staging = stage(workoutPage)
+        }
+        if !keeps, let old = selected?.viewIfLoaded, old.window != nil {
+            landTapSlide()
+            if let picture = old.snapshotView(afterScreenUpdates: false) {
+                leaving = (picture, old.convert(old.bounds, to: view))
+            }
+        }
         setViewControllers(list, animated: animated)
-        keepBarAtBottom()
+        updateTabTraits()
         assert(pages.map(\.rawValue) == tabOrder(sessionActive: workoutPage != nil))
         if let selected, keeps {
             selectedViewController = selected
         } else {
             selectedIndex = 0
+            if let leaving, let today = selectedViewController {
+                view.layoutIfNeeded()
+                glide(today, over: leaving.picture, at: leaving.frame, forward: false)
+            }
             if route.tab == .workout {
                 // The session ended while Workout showed: Today is where it lands (the summary covers it).
                 DispatchQueue.main.async { [weak self] in
@@ -483,6 +580,7 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
                 guard let self else { return }
                 self.barChanging = false
                 self.show(self.route.tab)
+                staging?.removeFromSuperview()
             }
         }
         if active, viewIfLoaded?.window != nil {
@@ -496,6 +594,23 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         }
     }
 
+    /// Builds and lays out the new Workout page behind the page on screen, before the bar changes. Built as its slide
+    /// began, it held that up: the bar opened a gap for the fifth item, then everything stood still, then the page came.
+    /// It stays there until the slide takes it.
+    private func stage(_ page: UIViewController) -> UIView {
+        let staging = UIView(frame: view.bounds)
+        staging.isUserInteractionEnabled = false
+        staging.accessibilityElementsHidden = true
+        view.insertSubview(staging, at: 0)
+        // The class `updateTabTraits` gives every page once it is in the list.
+        if traitOverrides.contains(UITraitHorizontalSizeClass.self) { page.traitOverrides.horizontalSizeClass = .regular }
+        page.loadViewIfNeeded()
+        page.view.frame = staging.bounds
+        staging.addSubview(page.view)
+        page.view.layoutIfNeeded()
+        return staging
+    }
+
     override func viewDidLoad() {
         super.viewDidLoad()
         // What shows beside a page pulled past the end.
@@ -505,7 +620,7 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         pan.delegate = self
         view.addGestureRecognizer(pan)
         // Turning the phone or an iPad: the pages fit above the bar again. (Width changes come through
-        // `keepBarAtBottom`: this controller's own width class is held compact.)
+        // `updateTabTraits`: this controller's own width class is held compact.)
         registerForTraitChanges([UITraitHorizontalSizeClass.self, UITraitVerticalSizeClass.self]) { (self: Self, _) in
             OrientationLock.refresh(self.view.window)
             self.view.setNeedsLayout()
@@ -517,18 +632,18 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
     }
 
     @objc private func keyboard(_ note: Notification) {
-        typing = note.name == UIResponder.keyboardWillShowNotification
+        // Turning or folding an iPhone Duo also says "will show", for a keyboard of no height with nobody typing, and
+        // no "will hide" follows: the tabs went away and page swipes with them. Only a keyboard on screen counts.
+        let end = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect ?? .zero
+        typing = note.name == UIResponder.keyboardWillShowNotification && end.height > 0
         show(route.tab)
     }
 
-    // MARK: Bar at the bottom
+    // MARK: Tab placement
 
-    /// Henry: "The tab switcher MUST always be on the bottom", the same bar as an iPhone in portrait, on every device
-    /// and in every pose (an iPhone Duo closed, open, turned and half folded; an iPad). UIKit moves a tab
-    /// controller's bar off the bottom in a regular width window, so this controller reads as compact width there
-    /// and its bar stays the phone's. Every page is told the window's real width class, so the layouts inside the
-    /// tabs are still the wide ones.
-    private func keepBarAtBottom() {
+    /// Keep the phone-style tabs on larger windows, including iPad, and let UIKit
+    /// choose the physical edge. The content always receives the window's real traits.
+    private func updateTabTraits() {
         guard isViewLoaded, let window = view.window else { return }
         let real = window.traitCollection.horizontalSizeClass
         guard real != .unspecified else { return }
@@ -550,20 +665,20 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         }
     }
 
+    fileprivate var pageSides: UIEdgeInsets {
+        viewIfLoaded?.safeAreaInsets ?? .zero
+    }
+
     override func viewIsAppearing(_ animated: Bool) {
         super.viewIsAppearing(animated)
-        keepBarAtBottom()
+        updateTabTraits()
     }
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        keepBarAtBottom()
+        updateTabTraits()
         fitPagesAboveBar()
-        // An iPhone Duo keeps a strip beside the clock and camera, and the tabs stop short of it: a page sliding in
-        // from that side starts at the strip's edge instead of crossing under the clock.
-        let window = view.window?.safeAreaInsets ?? .zero
-        let beside = window.left > 0 || window.right > 0
-        if view.clipsToBounds != beside { view.clipsToBounds = beside }
+        for page in viewControllers ?? [] { (page as? SteadySides)?.holdSides() }
     }
 
     /// A turned iPhone: every page ends just above the floating tab bar, so the bar never sits on a button, a tile
@@ -664,8 +779,9 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         let target = self.page(for: tab) ?? self.page(for: .today)
         if let target, selectedViewController !== target { slide(to: target) }
         // The bar stays visible while logging; it hides only for the keyboard.
-        let hideBar = typing
-        if isTabBarHidden != hideBar { setTabBarHidden(hideBar, animated: false) }
+        // Typing on a card leaves it alone: the card is already over it.
+        let hideBar = typing && presentedViewController == nil
+        if isTabBarHidden != hideBar { setTabBarHidden(hideBar, animated: !UIAccessibility.isReduceMotionEnabled) }
     }
 
     /// Runs `then` on the turn after the slide in flight lands. Quick taps used to be lost here: a tap during a
@@ -752,11 +868,17 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         let oldFrame = old.convert(old.bounds, to: view)
         selectedViewController = target
         view.layoutIfNeeded()
-        guard let picture, let page = target.viewIfLoaded, let container = page.superview else { return }
+        guard let picture else { return }
+        glide(target, over: picture, at: oldFrame, forward: to > from)
+    }
+
+    /// Slides `target`, already the selected page, in from its side over `picture`, the page it replaced.
+    private func glide(_ target: UIViewController, over picture: UIView, at oldFrame: CGRect, forward: Bool) {
+        guard let page = target.viewIfLoaded, let container = page.superview else { return }
         picture.frame = container.convert(oldFrame, from: view)
         picture.isUserInteractionEnabled = false
         container.insertSubview(picture, belowSubview: page)
-        let shift = CGFloat(to > from ? 1 : -1) * container.bounds.width
+        let shift = CGFloat(forward ? 1 : -1) * container.bounds.width
         page.transform = CGAffineTransform(translationX: shift, y: 0)
         // The same critically damped spring a released swipe lands with.
         let animator = UIViewPropertyAnimator(duration: Slide.duration, timingParameters: UISpringTimingParameters(dampingRatio: 1))

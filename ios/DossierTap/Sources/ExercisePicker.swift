@@ -89,6 +89,7 @@ struct ExercisePicker: View {
                 row(name, icon: "plus")
             }
         }
+        .animation(Theme.snappy, value: query)
     }
 
     private var inlineMatches: [String] {
@@ -123,6 +124,7 @@ struct ExercisePicker: View {
                 .padding(.horizontal, Theme.margin)
                 .padding(.top, Theme.group)
                 .padding(.bottom, Theme.section)
+                .animation(Theme.snappy, value: query)
             }
             .scrollDismissesKeyboard(.interactively)
         }
@@ -290,16 +292,19 @@ struct ExercisePicker: View {
     // MARK: Sections
 
     private func currentCard(_ name: String) -> some View {
-        HStack(spacing: Theme.group) {
+        // Large text: Rename goes under the name, which was cut in the middle of a word beside it.
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.group))
+                                                  : AnyLayout(HStackLayout(spacing: Theme.group))
+        return layout {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Now")
                     .font(.footnote.weight(.bold))
                     .textCase(.uppercase)
                 Text(name)
                     .font(.title3.weight(.semibold))
-                    .lineLimit(2)
+                    .lineLimit(4).minimumScaleFactor(0.8)
             }
-            Spacer(minLength: 8)
+            if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
             Button {
                 startRename(name)
             } label: {
@@ -352,10 +357,12 @@ struct ExercisePicker: View {
                         }
                     }
                 }
-                ForEach(catalog, id: \.self) { name in
-                    // Already yours: shows your spelling, logs under it.
-                    let yoursToo = mine.contains(model.key(name))
-                    row(yoursToo ? model.canonicalName(name) : name, icon: nil, owned: yoursToo)
+                exerciseGrid {
+                    ForEach(catalog, id: \.self) { name in
+                        // Already yours: shows your spelling, logs under it.
+                        let yoursToo = mine.contains(model.key(name))
+                        row(yoursToo ? model.canonicalName(name) : name, icon: nil, owned: yoursToo)
+                    }
                 }
             }
         }
@@ -366,10 +373,25 @@ struct ExercisePicker: View {
         if !names.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 Text(title).font(.headline)
-                ForEach(names, id: \.self) { name in
-                    row(name, icon: unavailable(name) ? "slash.circle" : nil, owned: owned)
+                exerciseGrid {
+                    ForEach(names, id: \.self) { name in
+                        row(name, icon: unavailable(name) ? "slash.circle" : nil, owned: owned)
+                    }
                 }
             }
+        }
+    }
+
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.horizontalSizeClass) private var hSize
+
+    /// Preserve reading order and give long names one column as text grows.
+    @ViewBuilder
+    private func exerciseGrid<Rows: View>(@ViewBuilder rows: () -> Rows) -> some View {
+        if hSize != .regular || typeSize.isAccessibilitySize {
+            VStack(spacing: 8, content: rows)
+        } else {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: Theme.group)], spacing: 8, content: rows)
         }
     }
 
@@ -392,7 +414,7 @@ struct ExercisePicker: View {
                 }
                 Text("\(prefix)\(Text(name).fontWeight(.semibold))")
                     .font(.body)
-                    .lineLimit(2)
+                    .lineLimit(4).minimumScaleFactor(0.8)
                     .multilineTextAlignment(.leading)
                 Spacer(minLength: 8)
                 if onPick == nil, let current = model.current, model.key(current) == model.key(name) {

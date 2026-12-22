@@ -25,6 +25,9 @@ public struct DayMerge: Codable, Equatable, Hashable, Identifiable, Sendable {
     public var into: String
     public var workouts: [RenamedWorkout]
     public var date: Date
+    /// The user's own split and weekly schedule as they were before the merge, when it changed them.
+    public var split: [String]?
+    public var weekly: [String]?
 
     public init(from: String, into: String, workouts: [RenamedWorkout], date: Date) {
         self.from = from
@@ -32,6 +35,16 @@ public struct DayMerge: Codable, Equatable, Hashable, Identifiable, Sendable {
         self.workouts = workouts
         self.date = date
     }
+}
+
+/// A list of day names (a split, a weekly schedule) after `old` became `new`. In a split (`once`) a day already
+/// there is not listed a second time.
+public func renamedDays(_ days: [String], from old: String, to new: String, once: Bool) -> [String] {
+    guard let oldKey = normalizeDay(old).key, let newKey = normalizeDay(new).key else { return days }
+    if once, oldKey != newKey, days.contains(where: { normalizeDay($0).key == newKey }) {
+        return days.filter { normalizeDay($0).key != oldKey }
+    }
+    return days.map { normalizeDay($0).key == oldKey ? new : $0 }
 }
 
 /// A workout's date as an id: "12/5/26", "12/5/26 #2", "12/5" for an older date with no year.
@@ -63,7 +76,7 @@ private func dayNameRange(_ entry: Entry) -> (from: Int, to: Int)? {
 /// name. `only`, when given, limits it to those workouts. Returns the new text and the workouts changed.
 public func renameDay(_ text: String, from: String, to: String,
                       only: [RenamedWorkout]? = nil) -> (text: String, changed: [RenamedWorkout]) {
-    let name = to.trimmingCharacters(in: .whitespacesAndNewlines)
+    let name = writtenDay(to)
     guard let fromKey = normalizeDay(from).key, !name.isEmpty else { return (text, []) }
     let doc = parseDoc(text)
     var targets: [Entry]

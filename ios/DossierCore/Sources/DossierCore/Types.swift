@@ -168,6 +168,9 @@ public struct Doc {
     public let entries: [Entry]
     public let year: Int?
     public let flags: [LintFlag]
+    /// The date ("12/2") of the last workout finished (Finish tapped), nil while one is underway. A finished workout
+    /// ends with its day; an unfinished one goes on past midnight, until 4 am (`todayEntry`).
+    public var finished: String? = nil
     /// What has been worked out from this text already (sessions per exercise, spellings), so the many questions one
     /// tap asks of the same Doc share one pass over the log.
     let cache = DocCache()

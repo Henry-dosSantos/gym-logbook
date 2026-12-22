@@ -42,6 +42,28 @@ extension View {
         }
     }
 
+    /// On a solid bar of buttons pinned under a scrolling list (`safeAreaInset`): the list dissolves just above the bar
+    /// instead of being cut by a line through a row. The list ends with 24 pt or more of clear space, so its last row
+    /// is never faded.
+    func fadesListAbove(_ on: Bool = true) -> some View {
+        overlay(alignment: .top) { EdgeFade(edge: .bottom).offset(y: -EdgeFade.height).opacity(on ? 1 : 0) }
+    }
+
+    /// A list that scrolls beside something still, or above a button: what runs past its top or bottom edge dissolves
+    /// into the page instead of being cut by a line through a row. An edge fades only while there is more behind it,
+    /// so nothing is faded at rest. Drawn over the list (not a mask), so the glass buttons in it are left as they are.
+    func softEdges(_ on: Bool = true) -> some View { modifier(SoftEdges(on: on)) }
+
+    /// The bottom fade alone, for a list under a page bar: the room kept for the bar throws off the measuring in
+    /// `softEdges`. `ended` comes from a `ScrollEnd` that is the last thing in the list.
+    func softBottom(_ on: Bool, ended: Bool) -> some View {
+        overlay(alignment: .bottom) {
+            EdgeFade(edge: .bottom)
+                .opacity(on && !ended ? 1 : 0)
+                .animation(Theme.fade, value: ended)
+        }
+    }
+
     /// Makes this the content of a ScrollView exactly as tall as the space (or `minHeight` if that is more), so
     /// flexible children (`maxHeight: .infinity`, a Spacer) fill a tall screen and the whole thing scrolls on a
     /// short one.
@@ -50,6 +72,51 @@ extension View {
             self.frame(height: max(height, minHeight), alignment: .top)
         }
         .scrollBounceBehavior(.basedOnSize)
+    }
+}
+
+private struct SoftEdges: ViewModifier {
+    let on: Bool
+    @State private var more = More()
+
+    private struct More: Equatable { var above = 0.0, below = 0.0 }
+
+    func body(content: Content) -> some View {
+        content
+            .onScrollGeometryChange(for: More.self) { page in
+                /// Full strength 20 pt in; in steps, so a scroll redraws the fades a few times and no more.
+                func amount(_ hidden: CGFloat) -> Double { (Double(min(20, max(0, hidden))) / 2).rounded() / 10 }
+                let above = page.contentOffset.y + page.contentInsets.top
+                let below = page.contentSize.height + page.contentInsets.bottom - page.contentOffset.y - page.containerSize.height
+                return More(above: amount(above), below: amount(below))
+            } action: { _, now in more = now }
+            .overlay(alignment: .top) { EdgeFade(edge: .top).opacity(on ? more.above : 0) }
+            .overlay(alignment: .bottom) { EdgeFade(edge: .bottom).opacity(on ? more.below : 0) }
+    }
+}
+
+private struct EdgeFade: View {
+    static let height: CGFloat = 26
+    let edge: UnitPoint
+
+    var body: some View {
+        LinearGradient(colors: [Theme.background, Theme.background.opacity(0)], startPoint: edge,
+                       endPoint: edge == .top ? .bottom : .top)
+            .frame(height: Self.height)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
+/// The last thing in a scrolling list: says when the end of the list is on screen (see `softBottom`).
+struct ScrollEnd: View {
+    @Binding var shown: Bool
+
+    var body: some View {
+        Color.clear
+            .frame(height: 1)
+            .onScrollVisibilityChange { shown = $0 }
+            .accessibilityHidden(true)
     }
 }
 
@@ -117,5 +184,53 @@ struct SharedRow: Layout {
             guard stretch else { return needs }
             return fitsEqual ? equal : room * needs / needed
         }
+    }
+}
+
+/// Two related parts of a page. Keep navigation outside so it can adapt independently.
+/// Half open, each part has the usable area on its side of the crease: side by side as a book, one over the other
+/// stood on a table. In a flat window `share` leaves enough width for the secondary controls.
+/// The app's own layout, where the system's `ArrangementView` was used first: made while the phone was being opened
+/// (a workout started closed, or closed and opened again), that one stayed empty until the app was restarted.
+struct PairedPanes<Primary: View, Secondary: View>: View {
+    var share: CGFloat = 0.5
+    @ViewBuilder let primary: () -> Primary
+    @ViewBuilder let secondary: () -> Secondary
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        GeometryReader { geo in
+            let fold = Fold.of(geo)
+            // One layout that turns, so a pane keeps its scroll position and what is typed in it.
+            let layout = fold.above == nil ? AnyLayout(HStackLayout(spacing: fold.crease?.width ?? 0))
+                : AnyLayout(VStackLayout(spacing: fold.gap))
+            layout {
+                primary()
+                    .frame(width: fold.above == nil ? max(0, fold.crease?.minX ?? geo.size.width * share) : nil,
+                           height: fold.above.map { max(0, $0) })
+                secondary()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
+            .animation(reduceMotion ? nil : Theme.snappy, value: fold)
+        }
+    }
+}
+
+extension ScreenSize {
+    /// Room for two phone-sized panes, including margins. A horizontal fold
+    /// gives them a usable region each even in a tall window.
+    func pairs(in page: GeometryProxy) -> Bool {
+        guard wide && !short else { return false }
+        return Fold.of(page).isActive || (page.size.width >= 740 && page.size.width > page.size.height)
+    }
+}
+
+extension View {
+    /// Give both panes a 20 pt gutter and keep scrollable content within its pane.
+    func paneInset() -> some View {
+        frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .clipped()
+            .padding(10)
     }
 }

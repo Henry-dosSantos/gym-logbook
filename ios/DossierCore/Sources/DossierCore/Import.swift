@@ -25,7 +25,7 @@ public struct LogSummary: Equatable, Sendable {
 
 /// Counts, date range and most-done exercises of `text`. The log has no years, so they are worked out from `now`
 /// (see `entryDates`).
-public func summarize(_ text: String, _ now: Date, calendar: Calendar = .current) -> LogSummary {
+public func summarize(_ text: String, _ now: Date, calendar: Calendar = .log) -> LogSummary {
     let doc = parseDoc(text)
     let dates = entryDates(doc, now, calendar: calendar)
     let list = exerciseList(doc, defaultSettings.aliases)
@@ -116,18 +116,25 @@ public struct CSVImport: Equatable, Sendable {
     public let log: String
     /// "kg" or "lb": from the weight column's name when it has one, else the `units` that were passed in.
     public let units: String
+    /// False when the weight column names no unit, so `units` is only a guess and the user should be asked.
+    public let unitKnown: Bool
     public let workouts: Int
-    /// Rows left out because their date could not be read. Warm-up sets and rows with no exercise, or neither
-    /// weight nor reps, are left out too, but they are not mistakes, so they are not counted.
+    /// Rows left out because their date could not be read. Rows with no exercise are left out too, but they are not
+    /// mistakes, so they are not counted.
     public let skippedRows: Int
+    /// Rows left out because they have no reps the log can hold (planks, carries, runs).
+    public let noRepsRows: Int
     /// "Strong", "Hevy" or "CSV".
     public let source: String
 
-    public init(log: String, units: String, workouts: Int, skippedRows: Int, source: String) {
+    public init(log: String, units: String, unitKnown: Bool, workouts: Int, skippedRows: Int, noRepsRows: Int,
+                source: String) {
         self.log = log
         self.units = units
+        self.unitKnown = unitKnown
         self.workouts = workouts
         self.skippedRows = skippedRows
+        self.noRepsRows = noRepsRows
         self.source = source
     }
 }
@@ -356,8 +363,13 @@ public func convertCSV(_ text: String, units: String, storeIn: String? = nil) ->
     let source = names.contains("workout name") && names.contains("set order") ? "Strong"
         : names.contains("exercise_title") ? "Hevy" : "CSV"
     var outUnits = units
+    var unitKnown = false
     if let weightColumn {
-        if names[weightColumn].contains("kg") { outUnits = "kg" } else if names[weightColumn].contains("lb") { outUnits = "lb" }
+        if names[weightColumn].contains("kg") {
+            (outUnits, unitKnown) = ("kg", true)
+        } else if names[weightColumn].contains("lb") {
+            (outUnits, unitKnown) = ("lb", true)
+        }
     }
 
     func cell(_ row: [String], _ column: Int?) -> String {
@@ -368,6 +380,7 @@ public func convertCSV(_ text: String, units: String, storeIn: String? = nil) ->
     var workouts: [CSVWorkout] = []
     var byKey: [String: Int] = [:]
     var skipped = 0
+    var noReps = 0
     for row in csvRows(clean, delimiter: delimiter).dropFirst() {
         if row.allSatisfy({ $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) { continue }
         let name = csvExerciseName(cell(row, exerciseColumn))
@@ -375,8 +388,12 @@ public func convertCSV(_ text: String, units: String, storeIn: String? = nil) ->
         let warm = csvWarmups.contains(cell(row, typeColumn).lowercased()) || cell(row, orderColumn).lowercased() == "w"
         let exercise = warm ? name + " (warm-up)" : name
         // A set needs reps; no weight, or 0, is a bodyweight set.
-        guard let reps = csvNumber(cell(row, repsColumn)), reps >= 0.5 else { continue }
-        let weight = csvNumber(cell(row, weightColumn)) ?? 0
+        guard let reps = csvNumber(cell(row, repsColumn)), reps >= 0.5, reps < 1_000_000 else {
+            // Strong writes its rest timers and notes as rows of their own; those are not sets.
+            if !["rest timer", "note"].contains(cell(row, orderColumn).lowercased()) { noReps += 1 }
+            continue
+        }
+        let weight = csvNumber(cell(row, weightColumn)).flatMap { $0 < 1_000_000 ? $0 : nil } ?? 0
         guard let when = csvDate(cell(row, dateColumn)) else {
             skipped += 1
             continue
@@ -428,7 +445,8 @@ public func convertCSV(_ text: String, units: String, storeIn: String? = nil) ->
         blocks.append(lines.joined(separator: "\n"))
     }
     let log = blocks.isEmpty ? "" : blocks.joined(separator: "\n\n") + "\n"
-    return CSVImport(log: log, units: storeIn ?? outUnits, workouts: workouts.count, skippedRows: skipped, source: source)
+    return CSVImport(log: log, units: storeIn ?? outUnits, unitKnown: unitKnown, workouts: workouts.count,
+                     skippedRows: skipped, noRepsRows: noReps, source: source)
 }
 
 // MARK: - Merging a converted log
@@ -576,49 +594,106 @@ public struct ImportCounts: Equatable, Sendable {
 }
 
 /// Counts working sets (warm-ups are left out) and how many sessions would be added.
-public func importCounts(_ existing: String, _ incoming: String, _ now: Date, calendar: Calendar = .current) -> ImportCounts {
+public func importCounts(_ existing: String, _ incoming: String, _ now: Date, calendar: Calendar = .log) -> ImportCounts {
     let extra = parseDoc(normalizeImportedText(incoming))
     let have = sessionKeys(parseDoc(normalizeImportedText(existing)), now, calendar: calendar)
     let dates = entryDates(extra, now, calendar: calendar)
-    var fresh = Set<SessionKey>()
+    var fresh = 0
     for (entry, date) in zip(extra.entries, dates) {
         let key = SessionKey(day: calendar.startOfDay(for: date), session: entry.session)
-        if !have.contains(key) { fresh.insert(key) }
+        if !have.contains(key) { fresh += 1 }
     }
     let sets = extra.entries.reduce(0) { total, entry in
         total + entry.lines.filter(countsForHistory).reduce(0) { $0 + ($1.sets?.count ?? 0) }
     }
     return ImportCounts(sessions: extra.entries.count, exercises: exerciseList(extra, defaultSettings.aliases).count,
-                        sets: sets, newSessions: fresh.count)
+                        sets: sets, newSessions: fresh)
 }
 
-/// Appends sessions from `incoming` that are not already in `existing`. A session is the date plus its number
-/// ("11/21/26" is 1, "11/21/26 #2" is 2), so a second workout on a logged day is kept and the first is not replaced.
-public func mergeLogs(_ existing: String, _ incoming: String, _ now: Date, calendar: Calendar = .current) -> String {
+/// Adds the sessions of `incoming` that are not already in `existing`, each in its place by date: the log runs oldest
+/// first, and what is newest (the next workout, today's sets) is read from its end, so older history must not land
+/// after newer workouts. A session is the date plus its number ("11/21/26" is 1, "11/21/26 #2" is 2), so a second
+/// workout on a logged day is kept and the first is not replaced. What `existing` holds is not reordered.
+public func mergeLogs(_ existing: String, _ incoming: String, _ now: Date, calendar: Calendar = .log) -> String {
     let base = normalizeImportedText(existing)
-    let extraText = normalizeImportedText(incoming)
-    let extra = parseDoc(extraText)
-    var seen = sessionKeys(parseDoc(base), now, calendar: calendar)
-    let dates = entryDates(extra, now, calendar: calendar)
-    var chunks: [String] = []
-    for (entry, date) in zip(extra.entries, dates) {
+    let extra = parseDoc(normalizeImportedText(incoming))
+    let doc = parseDoc(base)
+    let have = sessionKeys(doc, now, calendar: calendar)
+    var seen = have
+    var fresh: [(key: SessionKey, entry: Entry)] = []
+    for (entry, date) in zip(extra.entries, entryDates(extra, now, calendar: calendar)) {
         let key = SessionKey(day: calendar.startOfDay(for: date), session: entry.session)
-        guard seen.insert(key).inserted else { continue }
-        let last = entry.lines.last(where: { $0.kind != .blank }) ?? entry.dateLine
-        chunks.append(extra.text.jsSlice(entry.dateLine.from, last.to))
+        // Two workouts on one date without a "#2" are two workouts: both come in, or the second was lost.
+        if !have.contains(key) {
+            seen.insert(key)
+            fresh.append((key, entry))
+        }
     }
-    guard !chunks.isEmpty else { return base }
-    let addition = chunks.joined(separator: "\n\n")
-    if base.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-        return addition.hasSuffix("\n") ? addition : addition + "\n"
+    guard !fresh.isEmpty else { return base }
+    let sorted = fresh.enumerated().sorted {
+        $0.element.key == $1.element.key ? $0.offset < $1.offset : $0.element.key < $1.element.key
+    }.map(\.element)
+    let empty = base.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    // A date with no year reads its year from the workout after it, so a session that moves gets its year written.
+    let inOrder = empty && sorted.map(\.entry.index) == fresh.map(\.entry.index)
+    let chunks = sorted.map { item in
+        let last = item.entry.lines.last(where: { $0.kind != .blank }) ?? item.entry.dateLine
+        let text = extra.text.jsSlice(item.entry.dateLine.from, last.to)
+        return (key: item.key, text: inOrder || item.entry.year != nil ? text : withYear(text, item.key.day, calendar))
     }
-    let gap = base.hasSuffix("\n\n") ? "" : (base.hasSuffix("\n") ? "\n" : "\n\n")
-    return base + gap + addition + (addition.hasSuffix("\n") ? "" : "\n")
+    if empty { return chunks.map(\.text).joined(separator: "\n\n") + "\n" }
+
+    let merged = placing(chunks, in: doc, now, calendar: calendar)
+    guard doc.entries.contains(where: { $0.year == nil }) else { return merged }
+    // The same for the log's own dates: when a new neighbor would change the year one of them reads as, write it.
+    let expected = seen
+    if sessionKeys(parseDoc(merged), now, calendar: calendar) == expected { return merged }
+    var dated = base
+    for (entry, date) in zip(doc.entries, entryDates(doc, now, calendar: calendar)).reversed() where entry.year == nil {
+        let line = entry.dateLine
+        dated = dated.jsSlice(0, line.from) + withYear(line.text, date, calendar) + dated.jsSlice(line.to)
+    }
+    return placing(chunks, in: parseDoc(dated), now, calendar: calendar)
 }
 
-private struct SessionKey: Hashable {
+/// `chunks` (oldest first) written into the log, each before the first workout that is later than it.
+private func placing(_ chunks: [(key: SessionKey, text: String)], in doc: Doc, _ now: Date, calendar: Calendar) -> String {
+    let keys = zip(doc.entries, entryDates(doc, now, calendar: calendar)).map { entry, date in
+        SessionKey(day: calendar.startOfDay(for: date), session: entry.session)
+    }
+    var out = ""
+    var from = 0
+    var after: [String] = []
+    for chunk in chunks {
+        guard let next = keys.firstIndex(where: { chunk.key < $0 }) else {
+            after.append(chunk.text)
+            continue
+        }
+        let at = doc.entries[next].dateLine.from
+        if at > from {
+            out += doc.text.jsSlice(from, at)
+            from = at
+        }
+        out += chunk.text + "\n\n"
+    }
+    out += doc.text.jsSlice(from)
+    guard !after.isEmpty else { return out }
+    let gap = out.hasSuffix("\n\n") ? "" : (out.hasSuffix("\n") ? "\n" : "\n\n")
+    return out + gap + after.joined(separator: "\n\n") + "\n"
+}
+
+/// "12/5 Push" as "12/5/26 Push": the year written after the month and day the text starts with.
+private func withYear(_ text: String, _ date: Date, _ calendar: Calendar) -> String {
+    guard let found = text.range(of: "^\\s*[0-9]{1,2}/[0-9]{1,2}", options: .regularExpression) else { return text }
+    let year = String(format: "/%02d", calendar.component(.year, from: date) % 100)
+    return String(text[..<found.upperBound]) + year + String(text[found.upperBound...])
+}
+
+private struct SessionKey: Hashable, Comparable {
     var day: Date
     var session: Int
+
+    static func < (a: SessionKey, b: SessionKey) -> Bool { a.day == b.day ? a.session < b.session : a.day < b.day }
 }
 
 private func sessionKeys(_ doc: Doc, _ now: Date, calendar: Calendar) -> Set<SessionKey> {

@@ -24,6 +24,37 @@ extension AppModel {
     /// The exercise `goNext()` would pick.
     var liveNext: String? { workoutNextName }
 
+    /// The next exercise with sets left: after the one on screen, else one that was passed over. Nil when all are done.
+    private var liveUnfinished: String? {
+        let steps = workoutSteps
+        guard let index = workoutIndex else { return nil }
+        return (steps[(index + 1)...] + steps[..<index]).first { step in
+            if cardioSpec(step.name) != nil { return !todayCardio.contains { key($0.name) == key(step.name) } }
+            return step.sets < targetCount(step.name)
+        }?.name
+    }
+
+    /// Log set from outside the app (the Apple Watch, Shortcuts): what the button on the workout screen would do, or
+    /// nothing. In warm-up mode the numbers are a warm-up's, so a warm-up is logged, never a working set.
+    /// `advancing`: once the planned sets are done the next exercise comes up by itself, for the watch, which has no
+    /// page to swipe (the phone moves with it). True when something was logged.
+    func logRemotely(advancing: Bool) -> Bool {
+        guard sessionActive, logProblem == nil, let current, cardioSpec(current) == nil, !needsWeight else { return false }
+        if warmupMode { return logWarmupDraft() }
+        let before = today.setCount
+        logDraft()
+        guard today.setCount > before else { return false }
+        if advancing, target > 0, currentSets.count >= target, let name = liveUnfinished { select(name) }
+        return true
+    }
+
+    /// A tap from the watch or a Shortcut can reach an app that last ran yesterday, with yesterday's workout still
+    /// in memory: pick up the new day first, by the log's own rule (a session past midnight goes on until 4 AM).
+    func wakeIfDayChanged() {
+        let fresh = todayState(doc, settings, now)
+        if fresh.date != today.date || fresh.started != today.started || hasUnreadFiles { wake() }
+    }
+
     func goPrevious() {
         if let name = livePrevious { select(name) }
     }
@@ -35,10 +66,20 @@ extension AppModel {
         guard prefs.lockScreen.showsDetails(timerRunning: end != nil) ||
               prefs.island.showsDetails(timerRunning: end != nil) else { return nil }
         let cardio = cardioSpec(current) != nil
-        let repsText = draft.reps == 1 ? "1 rep" : "\(draft.reps) reps"
-        let weight = cardio ? (todayCardio.last(where: { key($0.name) == key(current) })?.summary ?? "Cardio") :
-            // The weight and the reps to aim for, nothing else: "185 lb × 8 reps".
-            (Format.weight(displaySet(draft), units: liftUnit).map { "\($0) \u{00D7} \(repsText)" } ?? repsText)
+        let shown = displaySet(draft)
+        let weight: String
+        if cardio {
+            weight = todayCardio.last(where: { key($0.name) == key(current) })?.summary ?? "Cardio"
+        } else {
+            // The weight and the reps to aim for, nothing else: "185 lb × 8 reps", "185 lb to failure".
+            let text: String
+            if !shown.failure, let load = Format.weight(shown, units: liftUnit) {
+                text = "\(load) \u{00D7} \(shown.repsPhrase)"
+            } else {
+                text = Format.set(shown, units: liftUnit)
+            }
+            weight = warmupMode ? "Warm-up: \(text)" : text
+        }
         return WorkoutActivityAttributes.ContentState(
             exercise: current,
             setNumber: currentSets.count + 1,

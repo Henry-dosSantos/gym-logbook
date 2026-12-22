@@ -131,7 +131,7 @@ private func weeklyGuess(_ worked: [DayDate: String], _ latestName: [String: Str
 
 /// A starting point for a weekly schedule: what each weekday usually was lately (see `inferSchedule`), reliable
 /// or not.
-public func weeklyGuess(_ doc: Doc, _ now: Date, calendar: Calendar = .current) -> [String] {
+public func weeklyGuess(_ doc: Doc, _ now: Date, calendar: Calendar = .log) -> [String] {
     let today = DayDate(now, calendar: calendar)
     var latestName: [String: String] = [:]
     for e in doc.entries where !countingLines(e).isEmpty {
@@ -145,7 +145,7 @@ public func weeklyGuess(_ doc: Doc, _ now: Date, calendar: Calendar = .current) 
 /// same day type, or no workout) in at least three of its four occurrences, with the day types as the majority had
 /// them. Otherwise rotation, resting after the typical streak of workout days in a row: the middle length of the
 /// finished streaks in the last eight weeks (3 when there are fewer than two). Marked `guessed`.
-public func inferSchedule(_ doc: Doc, _ settings: Settings, _ now: Date, calendar: Calendar = .current) -> Schedule {
+public func inferSchedule(_ doc: Doc, _ settings: Settings, _ now: Date, calendar: Calendar = .log) -> Schedule {
     let today = DayDate(now, calendar: calendar)
     let worked = workoutDates(doc, now, calendar: calendar).filter { $0.key < today }
     var latestName: [String: String] = [:]
@@ -191,7 +191,7 @@ public func inferSchedule(_ doc: Doc, _ settings: Settings, _ now: Date, calenda
 /// starts the count again). In a rotation the next day type is the one done longest ago, logged or planned. Nothing when there is no day type to rotate through yet.
 public func scheduleSuggestions(_ schedule: Schedule, _ doc: Doc, _ settings: Settings, _ now: Date,
                                 split: [String]? = nil, planned: [DayDate: String] = [:], through: DayDate,
-                                calendar: Calendar = .current) -> [DayDate: String] {
+                                calendar: Calendar = .log) -> [DayDate: String] {
     let today = DayDate(now, calendar: calendar)
     let worked = workoutDates(doc, now, calendar: calendar)
     let from = worked[today] != nil ? today.adding(days: 1, calendar) : today
@@ -263,7 +263,7 @@ public func scheduleSuggestions(_ schedule: Schedule, _ doc: Doc, _ settings: Se
 
 /// The date of the session a suggested `dayName` day is based on: the last one of that day type. Nil when there is
 /// none (and for Rest).
-public func suggestionBasis(_ doc: Doc, dayName: String, _ now: Date, calendar: Calendar = .current) -> DayDate? {
+public func suggestionBasis(_ doc: Doc, dayName: String, _ now: Date, calendar: Calendar = .log) -> DayDate? {
     guard !isRestDay(dayName), let key = normalizeDay(dayName).key,
           let index = doc.entries.lastIndex(where: { $0.dayKey == key && !countingLines($0).isEmpty }) else { return nil }
     let dates = entryDays(doc, now, calendar: calendar)
@@ -294,7 +294,7 @@ public struct WeekDay: Equatable, Sendable {
 /// planned, rest or none. A logged workout wins; then a plan in `planned` (day type by date); then the schedule's
 /// suggestion. Past days without a workout are none (or rest when they were planned as rest).
 public func weekStrip(_ doc: Doc, _ settings: Settings, _ schedule: Schedule, _ now: Date, split: [String]? = nil,
-                      planned: [DayDate: String] = [:], calendar: Calendar = .current) -> [WeekDay] {
+                      planned: [DayDate: String] = [:], calendar: Calendar = .log) -> [WeekDay] {
     let today = DayDate(now, calendar: calendar)
     let back = (today.weekday(calendar) - calendar.firstWeekday + 7) % 7
     let first = today.adding(days: -back, calendar)
@@ -406,7 +406,7 @@ public struct ProgressionHint: Equatable, Sendable {
 /// The double-progression nudge for `name`, from its last session before today; nil without history, or when the
 /// last top set was Max. Same rule as `nextSetTarget`.
 public func progressionHint(_ doc: Doc, _ settings: Settings, _ name: String, _ now: Date, units: String = "lb",
-                            place: Place = .gym, calendar: Calendar = .current) -> ProgressionHint? {
+                            place: Place = .gym, calendar: Calendar = .log) -> ProgressionHint? {
     let history = recentReferenceSets(doc, settings, name, now, place: place, calendar: calendar)
     guard let sets = history.last, !sets.isEmpty else { return nil }
     func load(_ s: SetInput) -> Double {
@@ -459,7 +459,7 @@ public func nextSetTarget(_ set: SetInput, previous: SetInput? = nil, range: Clo
 /// weight to about 85% and drops the last set, so the prediction matches a lighter workout.
 public func predictedSets(_ doc: Doc, _ settings: Settings, _ name: String, _ now: Date,
                           effort: Effort = .full, place: Place = .gym, units: String = "lb",
-                          calendar: Calendar = .current) -> [SetInput]? {
+                          calendar: Calendar = .log) -> [SetInput]? {
     let history = recentReferenceSets(doc, settings, name, now, place: place, calendar: calendar)
     guard let sets = history.last, !sets.isEmpty else { return nil }
     let prior = history.count >= 2 ? history[history.count - 2] : []

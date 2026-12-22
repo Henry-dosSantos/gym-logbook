@@ -39,33 +39,34 @@ final class WatchLink: NSObject {
         let state = state
         guard force || state != lastSent else { return }
         lastSent = state
-        let payload = [WatchKeys.state: state.encoded()]
+        let payload = state.payload()
         try? session.updateApplicationContext(payload)
         if session.isReachable {
             session.sendMessage(payload, replyHandler: nil, errorHandler: nil)
         }
     }
 
-    private func perform(_ command: WatchCommand) async {
+    /// Runs a tap. For Log set, true when a set was logged. `token` is the set the watch was showing.
+    @discardableResult
+    private func perform(_ command: WatchCommand, token: String?) async -> Bool {
         switch command {
         case .weightUp: await LiveWorkoutController.run(saves: false) { $0.weightUp() }
         case .weightDown: await LiveWorkoutController.run(saves: false) { $0.weightDown() }
         case .repsUp: await LiveWorkoutController.run(saves: false) { $0.repsUp() }
         case .repsDown: await LiveWorkoutController.run(saves: false) { $0.repsDown() }
         case .log:
-            await LiveWorkoutController.run { model in
-                guard !model.needsWeight else { return }
-                model.logDraft()
-                // On the watch there is no page to swipe: once the planned sets are done, the next exercise comes
-                // up by itself (the phone moves with it).
-                if model.target > 0, model.currentSets.count >= model.target, model.liveNext != nil {
-                    model.goNext()
-                }
+            return await LiveWorkoutController.run { model -> Bool in
+                // A tap for a set that is no longer the one being built (sent twice, or the phone moved on) logs
+                // nothing; the reply shows the watch where things are.
+                guard token == nil || token == model.watchState.token else { return false }
+                return model.logRemotely(advancing: true)
             }
         case .addRest: await LiveWorkoutController.run(saves: false) { $0.addRest(30) }
         case .skipRest: await LiveWorkoutController.run(saves: false) { $0.skipRest() }
-        case .refresh: break
+        // Nothing to change, but a new day may have started since the app last ran.
+        case .refresh: await LiveWorkoutController.run(saves: false) { _ in }
         }
+        return false
     }
 }
 
@@ -92,18 +93,25 @@ extension WatchLink: WCSessionDelegate {
     nonisolated func session(_ session: WCSession, didReceiveMessage message: [String: Any],
                              replyHandler: @escaping ([String: Any]) -> Void) {
         let command = (message[WatchKeys.command] as? String).flatMap(WatchCommand.init(rawValue:))
+        let token = message[WatchKeys.token] as? String
         Task { @MainActor in
-            if let command { await self.perform(command) }
+            var logged = false
+            if let command { logged = await self.perform(command, token: token) }
             let state = self.state
+            var payload = state.payload()
+            // The saved context follows too: it is what the watch app draws first the next time it opens.
+            if state != self.lastSent { try? WCSession.default.updateApplicationContext(payload) }
             self.lastSent = state
-            replyHandler([WatchKeys.state: state.encoded()])
+            payload[WatchKeys.logged] = logged
+            replyHandler(payload)
         }
     }
 
     nonisolated func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
         let command = (message[WatchKeys.command] as? String).flatMap(WatchCommand.init(rawValue:))
+        let token = message[WatchKeys.token] as? String
         Task { @MainActor in
-            if let command { await self.perform(command) }
+            if let command { await self.perform(command, token: token) }
             self.push(force: true)
         }
     }
@@ -131,12 +139,13 @@ extension AppModel {
             // No weight yet on a lift that needs one: a dash, like the phone's tile (never "BW").
             weight: needsWeight ? "\u{2013}" : Format.weight(shown.weight),
             unit: unit,
-            reps: draft.reps,
+            reps: draft.countText,
             failure: draft.failure,
             restEnd: prefs.restTimer ? end : nil,
             restTotal: end == nil ? 0 : restTotal,
             needsWeight: needsWeight,
             cardio: cardioSpec(current) != nil,
+            warmup: warmupMode ? (warmupEditing ?? currentWarmups.count) + 1 : nil,
             layout: prefs.watchLayout)
     }
 }

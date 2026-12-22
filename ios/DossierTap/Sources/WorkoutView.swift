@@ -47,8 +47,12 @@ struct WorkoutView: View {
     @State private var placeOpen = false
     /// Scrolled down past the logging area: the top bar's items morph small and glide to the left.
     @State private var barCompact = false
+    /// The top bar's width: a small iPhone (375 pt) has room for a shorter workout name than the others.
+    @State private var barWidth: CGFloat = ScreenPicture.window?.bounds.width ?? 0
     /// The page is regular but too narrow for two columns, and not creased (see `columns`).
     @State private var slim = false
+    @State private var bookFold: BookFold?
+    @State private var titleWidth: CGFloat = 0
     /// Content is under the top bar: `TopGlass` shows behind it.
     @State private var barGlass = false
     @State private var newDay = ""
@@ -80,10 +84,9 @@ struct WorkoutView: View {
     @State private var trashShown = false
     /// The exercise just deleted, for Undo.
     @State private var deletedExercise: DeletedExercise?
-    /// One Up next row, 44 pt at the default text size.
-    @ScaledMetric(relativeTo: .body) private var upNextRow: CGFloat = 44
     @Environment(\.horizontalSizeClass) private var hSize
     @Environment(\.verticalSizeClass) private var vSize
+    @Environment(\.barsOnSide) private var barsOnSide
 
     private var screen: ScreenSize { ScreenSize(horizontal: hSize, vertical: vSize) }
 
@@ -108,11 +111,14 @@ struct WorkoutView: View {
             }
         }
         .onGeometryChange(for: Bool.self) { page in
-            page.size.width < 700 && Fold.of(page).key == Fold.none.key
+            !screen.pairs(in: page)
         } action: { slim = $0 }
+        .onGeometryChange(for: BookFold?.self) { page in
+            Fold.of(page).crease.map { BookFold(crease: $0.minX, center: page.size.width / 2) }
+        } action: { bookFold = $0 }
         .overlay(alignment: .top) { placeDrop }
         .overlay(alignment: .bottom) { deleteUndo }
-        .animation(reduceMotion ? nil : Theme.spring, value: deletedExercise?.id)
+        .animation(reduceMotion ? nil : Theme.spring, value: shownDelete?.id)
         // iPhone: the app's own top bar, so its items can morph and glide as the screen scrolls (see `morphBar`).
         // No band behind it: the glass items float over the content, and once content scrolls under them,
         // `TopGlass` blurs it in a gradient under the status bar and the bar (Henry, build 23).
@@ -121,37 +127,45 @@ struct WorkoutView: View {
                 morphBar.background(alignment: .top) { TopGlass(amount: barGlass ? 1 : 0, cover: 48) }
             }
         }
-        .toolbarVisibility(usesMorphBar ? .hidden : .automatic, for: .navigationBar)
+        // The system bar holds only Note and Finish then, and stands them on the side: the row above keeps the top.
+        .ignoresSafeArea(.container, edges: buttonsOnSide ? .top : [])
+        .toolbarVisibility(usesMorphBar && !buttonsOnSide ? .hidden : .automatic, for: .navigationBar)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .principal) {
-                HStack(spacing: 6) {
-                    Button {
-                        cover = .options
-                    } label: {
-                        Text(titleText)
-                            .font(.headline)
-                            .foregroundStyle(Theme.text)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
+            if !buttonsOnSide {
+                ToolbarItem(placement: .principal) {
+                    HStack(spacing: 6) {
+                        Button {
+                            cover = .options
+                        } label: {
+                            Text(titleText)
+                                .font(.headline)
+                                .foregroundStyle(Theme.text)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
+                                .wordReach()
+                        }
+                        .accessibilityLabel("Workout options")
+                        .accessibilityHint("Opens the list of changes for this workout")
+                        placeMenu
                     }
-                    .accessibilityLabel("Workout options")
-                    .accessibilityHint("Opens the list of changes for this workout")
-                    placeMenu
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { titleWidth = $0 }
+                    // The bar centres this on the page: half open as a book, room at its end moves it off the crease.
+                    .padding(.trailing, bookFold.map { 2 * max(0, $0.center + titleWidth / 2 + 12 - $0.crease) } ?? 0)
                 }
-            }
-            if model.prefs.restTimer, model.restEnds != nil {
-                ToolbarItem(placement: .topBarLeading) { restCapsule }
-            } else {
-                // Today's date in the corner the rest timer uses, while no rest runs.
-                ToolbarItem(placement: .topBarLeading) {
-                    Text(model.todayDate.date().formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Theme.mid)
-                        .fixedSize()
-                        .padding(.leading, 4)
+                if model.prefs.restTimer, model.restEnds != nil {
+                    ToolbarItem(placement: .topBarLeading) { restCapsule }
+                } else {
+                    // Today's date in the corner the rest timer uses, while no rest runs.
+                    ToolbarItem(placement: .topBarLeading) {
+                        Text(model.sessionDate.date().formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Theme.mid)
+                            .fixedSize()
+                            .padding(.leading, 4)
+                    }
+                    .sharedBackgroundVisibility(.hidden)
                 }
-                .sharedBackgroundVisibility(.hidden)
             }
             ToolbarItem(placement: .topBarTrailing) {
                 // Icon only, so a long day title keeps its room.
@@ -252,133 +266,118 @@ struct WorkoutView: View {
         }
     }
 
-    /// Wide or short: the exercise, last time and the large tiles on the left; the sets, today's list, the
-    /// note, the Tough day banner and the action area on the right, the buttons at its bottom.
-    /// A half-folded iPhone Duo puts the crease between the two: held like a book the columns sit either side of
-    /// it; stood on a table like a laptop the tiles go on the upright half and the sets and Log set on the flat one.
+    /// Keep the logging sequence together. Looking through today's exercises
+    /// should never move the weight controls or the button that commits a set.
     private var twoColumns: some View {
         GeometryReader { geo in
-            let fold = Fold.of(geo)
-            Group {
-                if case .horizontal(let crease) = fold {
-                    VStack(spacing: 0) {
-                        workoutLeft
-                            .padding(.trailing, screen.margin)
-                            .frame(height: max(0, crease.minY))
-                        workoutRight
-                            .padding(.leading, screen.margin)
-                            .padding(.top, max(0, crease.maxY - crease.minY) + Theme.group / 2)
-                            .frame(maxHeight: .infinity)
-                    }
-                } else {
-                    let crease = fold.verticalCrease
-                    HStack(alignment: .top, spacing: crease.map { $0.width + Theme.group } ?? Theme.group) {
-                        workoutLeft
-                            .frame(width: crease.map { max(0, $0.minX - Theme.group / 2) }
-                                ?? (geo.size.width - Theme.group) * 0.56)
-                        workoutRight
-                    }
-                }
+            let stacked = geo.size.height > geo.size.width
+            PairedPanes(share: 0.52) {
+                loggingPane(stacked: stacked).paneInset()
+            } secondary: {
+                sessionPane(stacked: stacked).paneInset()
             }
-            .animation(reduceMotion ? nil : Theme.spring, value: fold.key)
+            .padding(.horizontal, 10)
         }
     }
 
-    private var workoutLeft: some View {
-        FillOrScroll { fill in
-            VStack(alignment: .leading, spacing: Theme.group) {
-                pager
-                if fill { Spacer(minLength: 16) }
-                if let name = model.current, cardioSpec(name) != nil {
-                    cardioLogger(name)
-                        .id(name)
-                } else if model.current != nil {
-                    tiles
-                    rpeRow
-                    lastTime
+    private func loggingPane(stacked: Bool) -> some View {
+        GeometryReader { room in
+            let compact = room.size.height < 490
+            ScrollView {
+                VStack(alignment: .leading, spacing: compact ? 7 : Theme.group) {
+                    pager
+                    if let name = model.current, cardioSpec(name) != nil {
+                        cardioLogger(name).id(name)
+                    } else {
+                        if model.current != nil {
+                            // Grow the digits into the available height. Keep both steppers
+                            // and the warm-up actions visible on short pages.
+                            tiles
+                                .environment(\.loggingHeight, room.size.height)
+                            rpeRow
+                            lastTime
+                        }
+                        if !stacked {
+                            // Straight under the steppers, so it stays where it is when Warm-up goes after the
+                            // first set. Nothing on screen yet: the button waits at the bottom.
+                            if model.current == nil { Spacer(minLength: 0) }
+                            bottomArea
+                        }
+                    }
+                }
+                .frame(minHeight: room.size.height, alignment: .top)
+            }
+            .softEdges()
+            .scrollBounceBehavior(.basedOnSize)
+            .scrollPosition($scrollPosition)
+            .onScrollPhaseChange { _, phase in if phase != .idle { hideTrash() } }
+            .onChange(of: model.current) { _, _ in
+                withAnimation(reduceMotion ? nil : Theme.snappy) { scrollPosition.scrollTo(edge: .top) }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .repeatTab)) { event in
+                if event.object as? String == AppTab.workout.rawValue {
+                    withAnimation(reduceMotion ? nil : Theme.snappy) { scrollPosition.scrollTo(edge: .top) }
                 }
             }
-            .padding(.leading, screen.margin)
-            .padding(.top, 4)
-            .padding(.bottom, Theme.group)
         }
     }
 
-    private var workoutRight: some View {
+    private func sessionPane(stacked: Bool) -> some View {
         VStack(spacing: Theme.group) {
-            FillOrScroll { fill in
+            // In a tabletop pose the numbers face the user and the buttons sit on the lower surface, just beyond the
+            // fold. Above the list, not in it: Log set never scrolls away.
+            if stacked && model.current.flatMap(cardioSpec) == nil { bottomArea }
+            ScrollView {
                 VStack(alignment: .leading, spacing: Theme.group) {
-                    if fill { Spacer(minLength: 12) }
-                    if model.current.flatMap(cardioSpec) == nil { bottomArea }
                     todaysSets
                     doneToday
                     noteCard
                     if !emptyWorkout { addExercise }
-                    if !model.upNextPlan.isEmpty {
-                        upNextCard(fill: fill)
-                    }
+                    if !model.upNextPlan.isEmpty { upNextCard }
                 }
-                .padding(.top, 4)
             }
-            .frame(maxHeight: .infinity)
+            .softEdges()
+            .scrollBounceBehavior(.basedOnSize)
+            .returnToTop(on: .workout)
         }
-        .padding(.trailing, screen.margin)
-        .padding(.bottom, 8)
-        .frame(maxWidth: .infinity)
     }
 
-    /// Two columns: the exercises after this one, each with the weight it starts at; tap to switch to it. Fills the
-    /// height between the sets and the buttons, as many rows as fit, then "N more".
-    private func upNextCard(fill: Bool) -> some View {
-        let items = model.upNextPlan
-        return VStack(alignment: .leading, spacing: Theme.group) {
-            Text("Up next").font(.headline)
-            GeometryReader { geo in
-                let fit = max(1, Int(geo.size.height / upNextRow))
-                let count = items.count
-                let rows = count <= fit ? count : max(1, fit - 1)
-                VStack(alignment: .leading, spacing: 0) {
-                    ForEach(items.prefix(rows)) { item in
-                        Button {
-                            withAnimation(Theme.spring) { model.select(item.name) }
-                        } label: {
-                            HStack(alignment: .firstTextBaseline, spacing: Theme.group) {
-                                Text(item.name)
-                                    .font(.body.weight(.semibold))
-                                    .lineLimit(2)
-                                Spacer(minLength: 8)
-                                if let set = item.set, let weight = Format.weight(model.scale(for: item.name).set(set), units: model.unit(item.name)) {
-                                    Text(weight)
-                                        .font(.body)
-                                        .monospacedDigit()
-                                        .lineLimit(1)
-                                        .minimumScaleFactor(0.7)
-                                        .layoutPriority(1)
-                                }
-                            }
-                            .frame(height: upNextRow)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.fluid)
-                    }
-                    if count > rows {
-                        Text("\(count - rows) more")
+    /// Half open as a book: where the crease starts, and the middle of the page.
+    private struct BookFold: Equatable { let crease, center: CGFloat }
+
+    /// The list owns its scroll view, so suggestions can use their natural height.
+    private var upNextCard: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Up next").font(.headline).padding(.bottom, Theme.group)
+            ForEach(model.upNextPlan) { item in
+                Button {
+                    withAnimation(Theme.spring) { model.select(item.name) }
+                } label: {
+                    HStack(alignment: .firstTextBaseline, spacing: Theme.group) {
+                        Text(item.name)
                             .font(.body.weight(.semibold))
-                            .frame(height: upNextRow, alignment: .leading)
+                            .multilineTextAlignment(.leading)
+                            .lineLimit(4).minimumScaleFactor(0.8)
+                        Spacer(minLength: 8)
+                        if let set = item.set, let weight = Format.weight(model.scale(for: item.name).set(set), units: model.unit(item.name)) {
+                            Text(weight)
+                                .font(.body)
+                                .monospacedDigit()
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.7)
+                                .layoutPriority(1)
+                        }
                     }
+                    .frame(minHeight: Theme.tap)
+                    .contentShape(Rectangle())
                 }
-                .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
+                .buttonStyle(.fluid)
             }
-            .frame(maxHeight: .infinity)
         }
         .padding(20)
-        .frame(maxWidth: .infinity, minHeight: upNextMin, alignment: .topLeading)
-        .frame(maxHeight: fill ? .infinity : upNextMin, alignment: .topLeading)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
         .background(Theme.tile, in: Theme.squircle)
     }
-
-    /// Room for the header and three rows; below that the column scrolls instead.
-    private var upNextMin: CGFloat { 40 + 40 + 3 * upNextRow }
 
     /// Nothing on screen and nothing to start next: the primary button is Add exercise, so the small capsule
     /// would only repeat it.
@@ -502,6 +501,8 @@ struct WorkoutView: View {
                     }
                 }
                 .padding(.top, 8)
+                // Over the left half when half open as a book, clear of the crease.
+                .offset(x: bookFold.map { $0.crease / 2 - $0.center } ?? 0)
             }
             .sensoryFeedback(.selection, trigger: model.place)
         }
@@ -573,7 +574,7 @@ struct WorkoutView: View {
             PromptCard(title: "Rename day", placeholder: "Name", text: $newDay, actionTitle: "Save",
                        suggestions: model.workoutNames, action: {
                 let day = newDay.trimmingCharacters(in: .whitespaces)
-                if !day.isEmpty { model.rename(day) }
+                if !day.isEmpty { withAnimation(Theme.spring) { model.rename(day) } }
                 cover = nil
             }, cancel: { cover = nil })
         case .session:
@@ -609,10 +610,11 @@ struct WorkoutView: View {
     /// One column draws its own bar; two columns (landscape, iPad, a foldable's inner screen) keep the system toolbar.
     private var usesMorphBar: Bool { !columns }
 
-    /// Two columns on a wide or short screen, but not on a regular one too narrow for them (under 700 pt, like the
-    /// Today dashboard): a foldable's open screen turned upright is 669 pt wide, where the right column was cramped
-    /// and the left one mostly empty. There the screen is the phone's single column. Half folded it keeps its two
-    /// halves either side of the crease, whatever the width.
+    /// A closed iPhone Duo: Note and Finish stand under the clock, where the system puts an open Duo's, and the row
+    /// keeps its width for the timer and the workout name.
+    private var buttonsOnSide: Bool { usesMorphBar && barsOnSide }
+
+    /// Use the phone sequence in narrow windows, and keep active folds clear.
     private var columns: Bool { screen.short || (screen.wide && !slim) }
 
     /// The top bar: rest timer (or today's date), the workout name with its place, Note and Finish, each in its
@@ -623,7 +625,8 @@ struct WorkoutView: View {
             HStack(spacing: 8) {
                 barLeading
                 if !barCompact { Spacer(minLength: 8) }
-                barTitle
+                // Before the empty space beside it, so a long name gets all the room there is.
+                barTitle.layoutPriority(1)
                 if !barCompact { Spacer(minLength: 8) }
                 if barHoldsTools, let name = model.current {
                     // Popped out of the header: the calculator and chart, together in one glass.
@@ -636,33 +639,43 @@ struct WorkoutView: View {
                     .glassEffectTransition(.materialize)
                     .transition(Theme.transition(.scale(scale: 0.5).combined(with: .opacity)))
                 }
-                Button { cover = .note } label: {
-                    Image(systemName: model.note == nil ? "square.and.pencil" : "pencil.line")
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(Theme.text)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Circle())
-                }
-                .buttonStyle(.press)
-                .glassEffect(.regular.interactive(), in: Circle())
-                .accessibilityLabel(model.note == nil ? "Add note" : "Edit note")
-                Button {
-                    finish()
-                } label: {
-                    Image(systemName: "flag.checkered")
-                        .font(.body.weight(.bold))
-                        .foregroundStyle(Theme.onText)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Circle())
-                }
-                .buttonStyle(.press)
-                .glassEffect(.regular.tint(Theme.text).interactive(), in: Circle())
-                .accessibilityLabel("Finish workout")
+                if !buttonsOnSide { barButtons }
                 if barCompact { Spacer(minLength: 0) }
             }
         }
+        // Date, name, place and two buttons share one row: larger than this the date ran off the screen's edge.
+        .dynamicTypeSize(...DynamicTypeSize.large)
         .padding(.horizontal, screen.margin)
         .padding(.vertical, 6)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { barWidth = $0 }
+        // A rest that runs out ends on its own, with no tap to animate it: the timer morphs back into the date.
+        .animation(Theme.spring, value: model.restEnds == nil)
+    }
+
+    /// Note and Finish, each in its own glass.
+    @ViewBuilder private var barButtons: some View {
+        Button { cover = .note } label: {
+            Image(systemName: model.note == nil ? "square.and.pencil" : "pencil.line")
+                .font(.body.weight(.semibold))
+                .foregroundStyle(Theme.text)
+                .frame(width: 44, height: 44)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.press)
+        .glassEffect(.regular.interactive(), in: Circle())
+        .accessibilityLabel(model.note == nil ? "Add note" : "Edit note")
+        Button {
+            finish()
+        } label: {
+            Image(systemName: "flag.checkered")
+                .font(.body.weight(.bold))
+                .foregroundStyle(Theme.onText)
+                .frame(width: 44, height: 44)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.press)
+        .glassEffect(.regular.tint(Theme.text).interactive(), in: Circle())
+        .accessibilityLabel("Finish workout")
     }
 
     /// Rest running: the ring and the time left; compact, the ring alone. Otherwise today's date; compact, the day.
@@ -677,6 +690,7 @@ struct WorkoutView: View {
                             .fontDesign(.rounded)
                             .monospacedDigit()
                             .contentTransition(.numericText(countsDown: true))
+                            .animation(Theme.snappy, value: model.restRemaining)
                             .fixedSize()
                             .transition(Theme.transition(.opacity.combined(with: .scale(scale: 0.5, anchor: .leading))))
                     }
@@ -692,9 +706,11 @@ struct WorkoutView: View {
             .accessibilityValue("\(RestFormat.spoken(model.restRemaining)) left")
             .accessibilityHint("Opens the timer")
         } else {
-            let date = model.todayDate.date()
-            (barCompact ? ordinalDay(model.todayDate.day)
-                        : Text(date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())))
+            let date = model.sessionDate.date()
+            // A long workout name takes the weekday's room.
+            (barCompact ? ordinalDay(model.sessionDate.day)
+                        : Text(date.formatted(longTitle ? Date.FormatStyle.dateTime.month(.abbreviated).day()
+                                              : Date.FormatStyle.dateTime.weekday(.abbreviated).month(.abbreviated).day())))
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(Theme.text)
                 .contentTransition(.interpolate)
@@ -706,6 +722,10 @@ struct WorkoutView: View {
                 .accessibilityLabel(date.formatted(date: .complete, time: .omitted))
         }
     }
+
+    /// A workout name that needs more room in the top bar than "Push" or "Full body" does. The closed iPhone Duo has
+    /// that room: its buttons stand at the side.
+    private var longTitle: Bool { titleText.count > (barWidth < 380 ? 9 : 18) && !screen.wide && !buttonsOnSide }
 
     /// "20th": the day, its st/nd/rd/th raised small beside it.
     private func ordinalDay(_ day: Int) -> Text {
@@ -724,14 +744,15 @@ struct WorkoutView: View {
     private var barTitle: some View {
         HStack(spacing: 6) {
             Button { cover = .options } label: {
-                // Narrower while the calculator and chart ride in the bar: a long name wraps, never "...".
+                // A long name wraps, never "...".
                 Text(titleText)
                     .font(barHoldsTools ? .subheadline.weight(.semibold) : .headline)
                     .foregroundStyle(Theme.text)
-                    .lineLimit(barHoldsTools ? 2 : 1)
-                    .minimumScaleFactor(barHoldsTools ? 0.75 : 0.8)
+                    .lineLimit(titleText.count > 18 ? 3 : 2)
+                    .minimumScaleFactor(0.6)
+                    .frame(maxHeight: 44)
             }
-            .buttonStyle(.press)
+            .buttonStyle(FluidButtonStyle(haptic: false, word: true))
             .accessibilityLabel("Workout options")
             .accessibilityHint("Opens the list of changes for this workout")
             // The place icon steps aside for the calculator and chart; back at the top it returns.
@@ -739,8 +760,8 @@ struct WorkoutView: View {
                 placeMenu.transition(Theme.transition(.scale(scale: 0.5).combined(with: .opacity)))
             }
         }
-        .padding(.leading, barCompact ? 14 : 0)
-        .padding(.trailing, barHoldsTools ? 14 : 0)
+        .padding(.leading, barCompact ? (longTitle ? 11 : 14) : 0)
+        .padding(.trailing, barHoldsTools ? (longTitle ? 11 : 14) : 0)
         .frame(minHeight: 44)
         .glassEffect(barCompact ? .regular.interactive() : .identity, in: Capsule())
     }
@@ -757,6 +778,7 @@ struct WorkoutView: View {
                     .fontDesign(.rounded)
                     .monospacedDigit()
                     .contentTransition(.numericText(countsDown: true))
+                    .animation(Theme.snappy, value: model.restRemaining)
             }
             .foregroundStyle(Theme.text)
         }
@@ -776,14 +798,15 @@ struct WorkoutView: View {
                         Text(last.summary).font(.subheadline)
                     }
                     Spacer()
-                    Button("Undo") { model.undoCardio(named: name) }
+                    Button("Undo") { withAnimation(Theme.spring) { model.undoCardio(named: name) } }
                         .buttonStyle(.glassCapsule)
                         .accessibilityLabel("Undo last cardio")
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .transition(.opacity)
             }
-            CardioForm(name: name, standalone: false, logged: !logged.isEmpty) {
-                model.logCardio($0)
+            CardioForm(name: name, standalone: false, logged: !logged.isEmpty) { entry in
+                withAnimation(Theme.spring) { model.logCardio(entry) }
             }
         }
     }
@@ -842,7 +865,7 @@ struct WorkoutView: View {
                         .font(.largeTitle.bold())
                         .fontDesign(.rounded)
                         .multilineTextAlignment(.leading)
-                        .lineLimit(3)
+                        .lineLimit(3).minimumScaleFactor(0.6)
                         .fixedSize(horizontal: false, vertical: true)
                         // The name owns touches (at least 44 pt tall and 88 pt wide) plus a band just past its
                         // last letter, so a swipe that starts a little right of the name still changes exercise.
@@ -998,14 +1021,19 @@ struct WorkoutView: View {
         cover = .deleteExercise(ExerciseRef(name: name, sets: model.currentSets.count))
     }
 
+    /// The exercise just deleted, while its Undo would still put it back: any other change to the log ends it.
+    private var shownDelete: DeletedExercise? { deletedExercise.flatMap { model.canUndoDelete($0) ? $0 : nil } }
+
     /// "Bench deleted" with Undo, along the bottom for a few seconds after a delete.
     @ViewBuilder private var deleteUndo: some View {
-        if let deleted = deletedExercise {
+        if let deleted = shownDelete {
             HStack(spacing: 12) {
                 Label {
                     Text("\(deleted.name) deleted")
-                        .lineLimit(2)
+                        .lineLimit(4).minimumScaleFactor(0.8)
                         .fixedSize(horizontal: false, vertical: true)
+                        // Another one deleted before this is gone: its name fades in.
+                        .contentTransition(.opacity)
                 } icon: {
                     Image(systemName: "trash")
                 }
@@ -1183,13 +1211,16 @@ struct WorkoutView: View {
         VStack(spacing: 3) {
             Text(label).font(.subheadline.weight(.medium))
             Text(value).font(.headline)
+                .multilineTextAlignment(.center)
+                .minimumScaleFactor(0.9)
         }
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .combine)
     }
 
-    /// "275 × 3", or "12 reps" with no weight.
+    /// Use the available width to include the unit in the comparison.
     private func shortSet(_ set: SetInput) -> String {
+        if screen.wide { return Format.set(model.displaySet(set), units: model.liftUnit) }
         let times = " \u{00D7} "
         switch model.displayWeight(set.weight) {
         case let .number(n): return "\(jsNumber(n))\(times)\(set.repsText)"
@@ -1225,13 +1256,13 @@ struct WorkoutView: View {
                 spoken: spokenWeight,
                 tapHint: "Type the weight",
                 switchTitle: model.currentSupportsEach ? (model.draft.pair ? "Each" : "Total") : nil,
-                unitAction: model.toggleLiftUnit,
+                unitAction: { withAnimation(Theme.quick) { model.toggleLiftUnit() } },
                 dragBegin: {
                     guard let start = model.dragWeightStart else { return false }
                     weightDragStart = start
                     return true
                 },
-                dragApply: { model.dragWeight(from: weightDragStart, steps: $0) },
+                dragApply: { steps in withAnimation(Theme.quick) { model.dragWeight(from: weightDragStart, steps: steps) } },
                 tint: model.warmupMode ? Theme.warmup.opacity(0.16) : nil,
                 platesAction: loadsPlates(model.current) && !model.draft.pair ? { cover = .wheel(.weight) } : nil
             )
@@ -1247,7 +1278,7 @@ struct WorkoutView: View {
                 spoken: model.draft.repsPhrase,
                 tapHint: "Type the reps, or choose Failure",
                 dragBegin: { repsDragStart = max(model.draft.count, 1); return true },
-                dragApply: { model.dragReps(from: repsDragStart, steps: $0) },
+                dragApply: { steps in withAnimation(Theme.quick) { model.dragReps(from: repsDragStart, steps: steps) } },
                 tint: model.warmupMode ? Theme.warmup.opacity(0.16) : nil
             )
         }
@@ -1270,13 +1301,15 @@ struct WorkoutView: View {
         let sets = model.currentSets
         let warmups = warmupRows
         let undoable = (deletedWarmup != nil && deletedWarmup?.name == model.current)
-            || (filledRamp != nil && filledRamp?.name == model.current)
+            || shownRamp != nil
         // A superset just moved here: Undo takes back the set logged on the exercise before.
         let backUndo = model.arrivedFrom != nil
         if !sets.isEmpty || !warmups.isEmpty || undoable || backUndo, let name = model.current {
             let exercise = model.currentExercise
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
+                    // Beside the logging side it needs to say whose sets these are.
+                    if columns { Text(name).font(.headline).lineLimit(4).minimumScaleFactor(0.8).padding(.leading, 6) }
                     Spacer(minLength: 0)
                     if !sets.isEmpty || backUndo {
                         // A note on the exercise itself (sets get theirs from tapping the set).
@@ -1350,12 +1383,15 @@ struct WorkoutView: View {
     /// warm-ups of this exercise, so the right one changes even when several have the same weight and reps.
     private func warmupRowsView(_ rows: [(index: Int, set: SetInput)]) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            ForEach(rows, id: \.index) { row in
+            ForEach(numbered(rows, by: { "\($0.set)" })) { item in
+                let row = item.value
                 let text = Format.set(model.displaySet(row.set), units: model.liftUnit)
                 SwipeToDelete(id: row.index, open: $openWarmup, deleteLabel: "Delete warm-up", onTap: {
                     guard !HoldGate.justHeld else { return }
-                    withAnimation(reduceMotion ? nil : Theme.snappy) { model.beginEditingWarmup(row.index) }
-                    scrollPosition.scrollTo(edge: .top)
+                    withAnimation(reduceMotion ? nil : Theme.snappy) {
+                        model.beginEditingWarmup(row.index)
+                        scrollPosition.scrollTo(edge: .top)
+                    }
                 }, onDelete: {
                     deleteWarmup(row.index, row.set)
                 }) {
@@ -1389,7 +1425,7 @@ struct WorkoutView: View {
                 .transition(.opacity)
                 .accessibilityElement(children: .contain)
             }
-            if let filled = filledRamp, filled.name == model.current {
+            if let filled = shownRamp {
                 // Where the ramp came from, so the learning is plain: change a warm-up and next time follows it.
                 HStack(alignment: .firstTextBaseline) {
                     Text(filled.message)
@@ -1405,9 +1441,9 @@ struct WorkoutView: View {
                 .accessibilityElement(children: .contain)
             }
         }
-        .animation(reduceMotion ? nil : Theme.snappy, value: rows.map(\.index))
+        .animation(reduceMotion ? nil : Theme.snappy, value: rows.map(\.set))
         .animation(reduceMotion ? nil : Theme.snappy, value: deletedWarmup?.id)
-        .animation(reduceMotion ? nil : Theme.snappy, value: filledRamp?.id)
+        .animation(reduceMotion ? nil : Theme.snappy, value: shownRamp?.id)
         // By item, so the card keeps its warm-up while it slides away (after a delete the row is already gone).
         .cardCover(item: Binding<WarmupPick?>(get: {
             warmupOptions.flatMap { i in rows.first { $0.index == i }.map { WarmupPick(index: i, set: $0.set) } }
@@ -1416,8 +1452,10 @@ struct WorkoutView: View {
             OptionsCard(title: "Warm-up", message: Format.set(model.displaySet(row.set), units: model.liftUnit), options: [
                     .init(title: "Edit warm-up", systemImage: "pencil") {
                         warmupOptions = nil
-                        withAnimation(reduceMotion ? nil : Theme.snappy) { model.beginEditingWarmup(index) }
-                        scrollPosition.scrollTo(edge: .top)
+                        withAnimation(reduceMotion ? nil : Theme.snappy) {
+                            model.beginEditingWarmup(index)
+                            scrollPosition.scrollTo(edge: .top)
+                        }
                     },
                     .init(title: "Make regular set", systemImage: "arrow.uturn.down") {
                         warmupOptions = nil
@@ -1445,21 +1483,26 @@ struct WorkoutView: View {
     private func deleteWarmup(_ index: Int, _ set: SetInput) {
         guard let name = model.current else { return }
         // Deleting the warm-up being changed: back to logging a new one.
-        if model.warmupEditing != nil { model.setWarmupMode(true) }
-        model.deleteWarmup(index, of: name)
+        // Animated here, not only on the rows, so the tile and everything under it close up with them.
         let deleted = DeletedWarmup(name: name, index: index, set: set)
-        deletedWarmup = deleted
+        withAnimation(Theme.spring) {
+            if model.warmupEditing != nil { model.setWarmupMode(true) }
+            model.deleteWarmup(index, of: name)
+            deletedWarmup = deleted
+        }
         AccessibilityNotification.Announcement("Warm-up deleted. Undo is available.").post()
         // Undo stays for a few seconds, then the row goes quietly.
         DispatchQueue.main.asyncAfter(deadline: .now() + 6) {
-            if deletedWarmup?.id == deleted.id { deletedWarmup = nil }
+            if deletedWarmup?.id == deleted.id { withAnimation(Theme.spring) { deletedWarmup = nil } }
         }
     }
 
     private func undoWarmupDelete() {
         guard let deleted = deletedWarmup else { return }
-        deletedWarmup = nil
-        model.restoreWarmup(deleted.set, of: deleted.name, at: deleted.index)
+        withAnimation(Theme.spring) {
+            deletedWarmup = nil
+            model.restoreWarmup(deleted.set, of: deleted.name, at: deleted.index)
+        }
     }
 
     // MARK: Warm-up ramp
@@ -1501,20 +1544,29 @@ struct WorkoutView: View {
         let added = withAnimation(reduceMotion ? nil : Theme.spring) { model.fillRamp() }
         guard added > 0 else { return }
         openWarmup = nil
-        deletedWarmup = nil
-        let filled = FilledRamp(name: name, count: added, source: ramp.source)
-        withAnimation(reduceMotion ? nil : Theme.snappy) { filledRamp = filled }
+        let filled = FilledRamp(name: name, count: added, source: ramp.source, warmups: model.currentWarmups)
+        withAnimation(reduceMotion ? nil : Theme.spring) {
+            deletedWarmup = nil
+            filledRamp = filled
+        }
         AccessibilityNotification.Announcement("\(added) warm-ups filled in. Undo is available.").post()
         // Undo stays for a few seconds, then the row goes quietly.
         DispatchQueue.main.asyncAfter(deadline: .now() + 6) {
-            if filledRamp?.id == filled.id { filledRamp = nil }
+            if filledRamp?.id == filled.id { withAnimation(Theme.spring) { filledRamp = nil } }
         }
     }
 
+    /// The ramp just filled in, while its Undo would take back exactly that: any other warm-up change ends it.
+    private var shownRamp: FilledRamp? {
+        filledRamp.flatMap { $0.name == model.current && $0.warmups == model.currentWarmups ? $0 : nil }
+    }
+
     private func undoFillRamp() {
-        guard let filled = filledRamp else { return }
-        filledRamp = nil
-        withAnimation(reduceMotion ? nil : Theme.spring) { model.unfillRamp(filled.count) }
+        guard let filled = shownRamp else { return }
+        withAnimation(reduceMotion ? nil : Theme.spring) {
+            filledRamp = nil
+            model.unfillRamp(filled.count)
+        }
     }
 
     @ViewBuilder
@@ -1582,6 +1634,7 @@ struct WorkoutView: View {
                     .buttonStyle(.press)
                     .accessibilityLabel(model.warmupEditing == nil ? "Done warming up" : "Cancel edit")
                 }
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 .animation(reduceMotion ? nil : Theme.snappy, value: model.rampToFill.isEmpty)
             } else if model.currentDone, let nextName {
                 Button {
@@ -1628,6 +1681,7 @@ struct WorkoutView: View {
                         .accessibilityLabel("Warm-up")
                         rampButton
                     }
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                     .animation(reduceMotion ? nil : Theme.snappy, value: model.rampToFill.isEmpty)
                     .transition(reduceMotion ? .opacity
                                 : .opacity.combined(with: .scale(scale: 0.92, anchor: .top)))
@@ -1674,6 +1728,11 @@ enum NoteTarget: Identifiable {
 
 // MARK: - Number tile
 
+private extension EnvironmentValues {
+    /// Nil outside the side-by-side workout. Phone tiles retain their original dimensions.
+    @Entry var loggingHeight: CGFloat? = nil
+}
+
 /// A number with a minus and a plus under it. Holding a button repeats it; tapping the number opens a keypad
 /// (weight) or a wheel (reps).
 struct ValueTile: View {
@@ -1704,6 +1763,12 @@ struct ValueTile: View {
     /// The giant number: 80% of its 76 pt row (about 60 pt), scaled with Dynamic Type.
     @ScaledMetric(relativeTo: .largeTitle) private var numberSize: CGFloat = 96
     @ScaledMetric(relativeTo: .largeTitle) private var numberHeight: CGFloat = 76
+    @Environment(\.loggingHeight) private var loggingHeight
+
+    private var digitHeight: CGFloat {
+        guard let loggingHeight else { return numberHeight }
+        return numberHeight * min(1.55, max(0.8, (loggingHeight - 385) / 100))
+    }
 
     var body: some View {
         VStack(spacing: 6) {
@@ -1754,6 +1819,7 @@ struct ValueTile: View {
             }
             .font(.footnote.weight(.bold))
             .foregroundStyle(Theme.text)
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             .frame(minHeight: Theme.tap)
             .padding(.top, 4)
 
@@ -1785,7 +1851,7 @@ struct ValueTile: View {
                     }
                 }
             }
-            .frame(height: numberHeight)
+            .frame(height: digitHeight)
 
             GlassEffectContainer(spacing: 8) {
                 HStack(spacing: 8) {
@@ -1793,6 +1859,8 @@ struct ValueTile: View {
                     step("plus", plus)
                 }
             }
+            // The signs cannot shrink: larger, they pushed the two tiles past the screen's margins.
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             .padding([.horizontal, .bottom], 10)
         }
         .frame(maxWidth: .infinity)
@@ -1804,7 +1872,7 @@ struct ValueTile: View {
             Image(systemName: symbol)
         }
         // No press haptic: the draft's selection tick already fires once per value, and holding repeats it.
-        .buttonStyle(GlassSquircleStyle(height: 58, radius: Theme.radiusSmall + 6, haptic: nil))
+        .buttonStyle(GlassSquircleStyle(height: (loggingHeight ?? 500) < 490 ? 48 : 58, radius: Theme.radiusSmall + 6, haptic: nil))
         // Tap: one step. Hold: repeat, faster the longer it's held (no haptic: the value already ticks).
         .holdToRepeat(haptic: false, action)
         .accessibilityLabel("\(symbol == "plus" ? "Increase" : "Decrease") \(noun)")
@@ -1819,35 +1887,65 @@ enum WheelTarget: String, Identifiable {
     var id: String { rawValue }
 }
 
-/// A big number field for the number pad. It opens showing `start`; the first key replaces it, as if it were
-/// selected, and Delete clears it, so a new number is typed straight in. The digits scale with Dynamic Type.
+/// A big number field for the number pad. It opens showing `start`, highlighted; the first key replaces it, as if
+/// it were selected, and Delete clears it, so a new number is typed straight in. Coming back to the field highlights
+/// the number again. The digits roll in and out as they are typed (`RollingDigits`) and scale with Dynamic Type.
 struct NumberField: View {
     let label: String
     @Binding var text: String
-    /// The value the field opens with.
+    /// The value the field opens with. Left empty it shows dimmed: nothing typed keeps it.
     let start: String
     var decimal = true
+    /// Another keyboard than the number pad, for a pace ("8:30").
+    var keyboard: UIKeyboardType? = nil
     var size: CGFloat = 48
     var onSubmit: () -> Void = {}
+    /// The next key replaces the number.
     @State private var fresh = true
+    /// Something was typed or deleted.
+    @State private var touched = false
+    /// The digits on screen. Follows `text` once a replaced number has been dropped, so the old and the new number
+    /// never show joined together.
+    @State private var drawn: String?
+    @FocusState private var focused: Bool
     @ScaledMetric(relativeTo: .largeTitle) private var scale: CGFloat = 1
 
     var body: some View {
-        TextField(label, text: $text)
-            .keyboardType(decimal ? .decimalPad : .numberPad)
-            .font(Theme.number(size * min(scale, 1.6)))
+        let font = Theme.number(size * min(scale, 1.6))
+        TextField(label, text: $text, prompt: Text(verbatim: " "))
+            .keyboardType(keyboard ?? (decimal ? .decimalPad : .numberPad))
+            .font(font)
             .monospacedDigit()
             .multilineTextAlignment(.trailing)
             .minimumScaleFactor(0.5)
+            .focused($focused)
             .onSubmit(onSubmit)
+            .modifier(RollingDigits(text: drawn ?? start, font: font, placeholder: start.isEmpty ? "0" : start,
+                                    selected: fresh && focused))
             .onAppear { if text.isEmpty { text = start } }
+            .onChange(of: focused) { _, now in
+                if now, touched { fresh = !text.isEmpty }
+            }
             .onChange(of: text) { old, new in
-                // The first change is filling in `start`; the one after it is the user.
-                guard fresh, old == start else { return }
-                fresh = false
-                text = new.hasPrefix(old) && new.count > old.count ? String(new.dropFirst(old.count)) : ""
+                // The first change is filling in `start`; the ones after it are the user.
+                if !touched, old.isEmpty, new == start { return }
+                touched = true
+                var result = new
+                if fresh {
+                    fresh = false
+                    if !old.isEmpty { result = Self.inserted(new, into: old) }
+                }
+                if result != new { text = result }
+                drawn = result
             }
             .accessibilityLabel(label)
+    }
+
+    /// What was typed into `old` to make `new`, wherever the cursor was; empty when something was deleted.
+    static func inserted(_ new: String, into old: String) -> String {
+        guard new.count > old.count else { return "" }
+        let head = zip(old, new).prefix { $0 == $1 }.count
+        return String(new.dropFirst(head).prefix(new.count - old.count))
     }
 
     /// "135" for a weight field: "Max", or "0" for bodyweight.
@@ -1917,7 +2015,7 @@ struct WeightEntrySheet: View {
             .contentShape(Theme.squircleSmall)
             .onTapGesture { focused = true }
             if loadsPlates(model.current), !model.draft.pair {
-                BarLoader(weight: typed, weightUnit: model.liftUnit, fit: short ? .short : .full)
+                BarLoader(weight: typed, weightUnit: model.liftUnit, fit: short ? (showsMax ? .row : .short) : .full)
             }
             if showsMax {
                 MaxButton(selected: model.draft.weight == .max) {
@@ -2109,6 +2207,7 @@ struct SetEditSheet: View {
     var onSwitch: (() -> Void)? = nil
     /// The fixed set, or nil to delete it.
     let onSave: (SetInput?) -> Void
+    @Environment(\.horizontalSizeClass) private var hSize
     @EnvironmentObject private var model: AppModel
     @CloseCard private var dismiss
     @Environment(\.cardShort) private var short
@@ -2145,7 +2244,9 @@ struct SetEditSheet: View {
             // pills under it have to stay above the keypad.
             if showsPlates, !original.pair, !(short && onRPE != nil) {
                 BarLoader(weight: NumberField.typedWeight(weight).flatMap { $0?.value } ?? original.weight?.value,
-                          weightUnit: displayUnit ?? model.prefs.units, fit: short ? .row : .full)
+                          weightUnit: displayUnit ?? model.prefs.units,
+                          // With the RPE row too, the open Duo's keypad leaves room for shorter plates.
+                          fit: short ? .row : hSize == .regular && onRPE != nil ? .short : .full)
             }
             if onRPE != nil {
                 RPEStrip(selection: $rpeValue)
@@ -2182,6 +2283,8 @@ struct SetEditSheet: View {
             rpeValue = rpe
             field = .weight
         }
+        // Opens the keypad as it appears: rises on it, like the weight and reps cards.
+        .ridesKeyboard()
     }
 
     private var kind: String { isWarmup ? "Warm-up" : "Set" }
@@ -2233,6 +2336,7 @@ struct SetEditSheet: View {
         .padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .trailing)
         .background(Theme.tile, in: Theme.squircleSmall)
+        .modifier(TypingRing(on: field == focus))
         .contentShape(Theme.squircleSmall)
         .onTapGesture { field = focus }
     }
@@ -2255,8 +2359,8 @@ struct SetEditSheet: View {
         if set != original {
             withAnimation(Theme.spring) { onSave(set) }
         }
-        if let onNote, cleanNote(noteText) != cleanNote(note ?? "") { onNote(noteText) }
-        if let onRPE, rpeValue != rpe { onRPE(rpeValue) }
+        if let onNote, cleanNote(noteText) != cleanNote(note ?? "") { withAnimation(Theme.spring) { onNote(noteText) } }
+        if let onRPE, rpeValue != rpe { withAnimation(Theme.spring) { onRPE(rpeValue) } }
         if switching, let onSwitch { withAnimation(Theme.spring) { onSwitch() } }
         dismiss()
     }
@@ -2423,7 +2527,9 @@ private struct WorkoutOptionsSheet: View {
                 }
                 action("Settings", "gearshape") { cover = .settings }
             }
+            .dynamicTypeSize(...DynamicTypeSize.xxLarge)
         }
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .padding(.horizontal, 20)
         .padding(.top, 22)
         .padding(.bottom, 20)
@@ -2436,7 +2542,8 @@ private struct WorkoutOptionsSheet: View {
         Button(action: perform) {
             VStack(spacing: 4) {
                 Image(systemName: symbol).font(.body.weight(.semibold))
-                Text(title).font(.footnote.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
+                Text(title).font(.footnote.weight(.semibold)).lineLimit(2).multilineTextAlignment(.center)
+                    .minimumScaleFactor(0.7)
             }
         }
         .buttonStyle(GlassSquircleStyle(height: 64, radius: Theme.radiusSmall))
@@ -2465,7 +2572,7 @@ struct WorkoutProgressCard: View {
                 Text(name)
                     .font(.title2.bold())
                     .fontDesign(.rounded)
-                    .lineLimit(2)
+                    .lineLimit(4).minimumScaleFactor(0.8)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityAddTraits(.isHeader)
                 Button { dismiss() } label: { Image(systemName: "xmark") }
@@ -2518,6 +2625,8 @@ struct FilledRamp: Equatable {
     let name: String
     let count: Int
     let source: WarmupRamp.Source
+    /// The exercise's warm-ups right after the fill.
+    let warmups: [SetInput]
 
     /// Where the ramp came from, in a line.
     var message: String {
