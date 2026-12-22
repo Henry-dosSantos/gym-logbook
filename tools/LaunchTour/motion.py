@@ -282,6 +282,16 @@ def check_bounce(name, start, end, mark, frames):
                          " ".join("  ." if p is None else f"{p:+3d}" for p in per))
         elif trace and trace[-1] != "  still":
             trace.append("  still")
+    # Still moving as the window closes: that is the test's next touch starting (or a bounce the window cut off).
+    # Judged as the page at rest, its last frame put "rest" a few points off, and the page then failed for coming to
+    # its real one. The burst is left out of the check, and said so.
+    note = ""
+    if steps[-1][1] >= MOVE and frames[-1][0] > end - 0.1:
+        k = len(frames) - 1
+        while k > 1 and steps[k - 2][1] >= MOVE and frames[k][0] - frames[k - 1][0] < STILL:
+            k -= 1
+        note = f" (left out: movement from {int((frames[k][0] - mark) * 1000):+d} ms, cut off by the end of the window)"
+        frames, steps = frames[:k], steps[:k - 1]
     moving = [st for st in steps if st[1] >= MOVE and st[0] >= start]
     bad = []
     if moving:
@@ -326,7 +336,7 @@ def check_bounce(name, start, end, mark, frames):
     if moving:
         film = [img for t, img in frames if moving[0][0] - 0.05 <= t <= moving[-1][0] + 0.3]
         strip_png(name, film[::max(1, len(film) // 32)][:32])
-    desc = f"{name}: {len(moving)} moving frames"
+    desc = f"{name}: {len(moving)} moving frames{note}"
     return desc, ("; ".join(bad) if bad else None)
 
 
