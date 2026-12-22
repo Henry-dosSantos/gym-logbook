@@ -648,8 +648,12 @@ final class LaunchTour: XCTestCase {
         }
         alive("workout")
         shot("workout")
-        if open("weight card", ["Weight"]) { closeCard("weight card") }
-        if open("reps card", ["Reps"]) { closeCard("reps card") }
+        // By the tile, not the word: on a day that starts with Weighted Chin Ups, "Weight" opened the exercise list.
+        for tile in ["Weight", "Reps"] {
+            guard let e = numberTile(tile) else { XCTFail("MISSING: the \(tile) number"); dump("\(tile) number"); continue }
+            tapMarked("\(tile.lowercased()) card", e)
+            closeCard("\(tile.lowercased()) card")
+        }
         if open("plates card", ["Plates"], required: false) { shot("plates card"); closeCard("plates card") }
         // One-tap warm-up ramp (only before the first set, with a weight to warm up for).
         if open("fill ramp", ["Fill warm-up ramp"], required: false) {

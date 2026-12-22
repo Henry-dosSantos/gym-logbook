@@ -18,10 +18,13 @@ jobs:
   film:
     strategy:
       fail-fast: false
+      max-parallel: 2
       matrix:
         include:
           - { part: workout, look: dark, device: "iPhone SE (3rd generation)", long: "" }
-          - { part: "history", look: light, device: "iPhone 18 Pro Max", long: "yes" }
+          - { part: history, look: light, device: "iPhone 18 Pro Max", long: "yes" }
+          - { part: settings, look: light, device: "iPhone SE (3rd generation)", long: "yes" }
+          - { part: extras, look: dark, device: "iPhone 18 Pro Max", long: "" }
     name: Film (${{ matrix.part }}, ${{ matrix.look }}, ${{ matrix.device }})
     runs-on: xcode-27
     timeout-minutes: 90
