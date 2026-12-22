@@ -108,6 +108,21 @@ extension LaunchTour {
         drag("drag \(name)", from: start, to: start.withOffset(CGVector(dx: dx, dy: 0)), velocity: velocity)
     }
 
+    /// Pulls the page, slowly and in the left margin, until `e` begins just under the top bar.
+    func raise(_ name: String, _ e: XCUIElement) {
+        let y = app.frame.height * 0.5
+        for _ in 0..<8 {
+            let want = e.frame.minY - 112
+            if abs(want) < 20 { return }
+            // The page glides on a little after the finger, and takes less than 40 points for a tap.
+            let half = (want < 0 ? -1 : 1) * min(110, max(21, abs(want) * 0.4))
+            mark("scroll to \(name)")
+            point(6, y + half).press(forDuration: 0.02, thenDragTo: point(6, y - half),
+                                     withVelocity: XCUIGestureVelocity(rawValue: 200), thenHoldForDuration: 0.6)
+            pause(0.8)
+        }
+    }
+
     /// Holds a row, carries it to a height of the screen and keeps it there: at the page's edge the page must scroll
     /// under it while the row stays with the finger.
     func carry(_ name: String, _ e: XCUIElement, downTo y: CGFloat) {
@@ -317,6 +332,10 @@ extension LaunchTour {
         } else { log("NOT FOUND a logged row"); dump("workout rows") }
         recover("workout rows")
         let shown = (0..<rows.count).map { rows.element(boundBy: $0) }
+        // On a small screen two tall rows fit only with the first one near the top.
+        if let first = zip(shown, shown.dropFirst()).first(where: { $0.value as? String != "In a superset" && $1.value as? String != "In a superset" })?.0 {
+            raise("rows to reorder", first)
+        }
         if let (a, b) = zip(shown, shown.dropFirst()).first(where: { a, b in
             a.value as? String != "In a superset" && b.value as? String != "In a superset"
                 && a.isHittable && clear(b) && b.frame.maxY < app.frame.height - 120 && a.frame.minY > 90

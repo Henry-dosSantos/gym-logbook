@@ -51,6 +51,9 @@ struct WorkoutView: View {
     /// change itself: a moment later, buttons new to the bar flew out of it across the new name.
     @State private var scrolledOn: String?
     private var barCompact: Bool { scrolledDown && scrolledOn == model.current }
+    /// Counts the ways back to the top. The calculator and chart glide up into the bar; on the way back both pairs crossed,
+    /// so there the bar's fade out where they are and the header's fade in with it.
+    @State private var toolTrip = 0
     /// The top bar's width: a small iPhone (375 pt) has room for a shorter workout name than the others.
     @State private var barWidth: CGFloat = ScreenPicture.window?.bounds.width ?? 0
     /// The page is regular but too narrow for two columns, and not creased (see `columns`).
@@ -273,6 +276,7 @@ struct WorkoutView: View {
             withAnimation(reduceMotion ? nil : Theme.move) {
                 scrolledDown = down
                 scrolledOn = model.current
+                if !down { toolTrip += 1 }
             }
         }
         .onChange(of: model.current) { _, _ in
@@ -996,7 +1000,7 @@ struct WorkoutView: View {
             toolIcon(inBar: inBar) { CalculatorGlyph() }
         }
         .buttonStyle(.press)
-        .matchedGeometryEffect(id: "calculator " + name, in: toolSpace)
+        .matchedGeometryEffect(id: "calculator \(toolTrip) \(name)", in: toolSpace)
         .accessibilityLabel("1RM calculator")
         .accessibilityHint("Opens the calculator with the weight and reps on the tiles")
     }
@@ -1008,7 +1012,7 @@ struct WorkoutView: View {
             }
         }
         .buttonStyle(.press)
-        .matchedGeometryEffect(id: "chart " + name, in: toolSpace)
+        .matchedGeometryEffect(id: "chart \(toolTrip) \(name)", in: toolSpace)
         .accessibilityLabel("Progress for \(name)")
     }
 
