@@ -51,7 +51,7 @@ final class WatchTaps: XCTestCase {
 
     func testFlow() {
         app.launch()
-        check(text("Set 1", 30), "shows the workout open on the iPhone")
+        check(text("Set 2", 40), "shows the workout open on the iPhone")
         shot("first"); dump()
         changes(" lb", "More weight")
         changes(" lb", "Less weight")
@@ -64,7 +64,7 @@ final class WatchTaps: XCTestCase {
             log.tap()
             check(app.buttons["Skip rest"].waitForExistence(timeout: 8), "set \(set) logged, rest starts")
             if set <= 2 { dump(); shot("rest-\(set)") }
-            if set == 1 { check(text("Rest · then set 2", 3), "one tap logged one set") }
+            if set == 1 { check(text("Rest · then set 3", 3), "one tap logged one set") }
             if set == 2 { _ = tap("Add 30 seconds"); sleep(1); shot("rest-plus30") }
             check(tap("Skip rest"), "Skip rest works")
             _ = app.buttons["Log set"].waitForExistence(timeout: 8)

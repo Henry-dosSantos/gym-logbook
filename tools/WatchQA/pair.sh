@@ -90,8 +90,9 @@ if [ -n "${wrt:-}" ]; then
     > "$qa/buildw.log" 2>&1 || { grep -E "error:|error :" "$qa/buildw.log" | sort -u | head -40; tail -20 "$qa/buildw.log"; }
   xcrun simctl install "$watch" "$app/Watch/Dossier.app"
   seed
-  xcrun simctl launch "$phone" "$bundle"; sleep 25
-  xcrun simctl openurl "$phone" dossier://start; sleep 5
+  # A workout under way: today's entry with its first set logged (a dossier:// link would stop at "Open in Dossier?").
+  printf '%s\nPull\nWeighted Chin Ups-345-6/\n' "$(date +%-m/%-d/%y)" >> "$data/Documents/Dossier log.txt"
+  xcrun simctl launch "$phone" "$bundle"; sleep 30
   xcrun simctl io "$phone" screenshot "$qa/shots/pair-phone-started.png" > /dev/null 2>&1
   for t in testFlow testClosed; do
     if [ $t = testClosed ]; then sleep 2; xcrun simctl terminate "$phone" "$bundle"; sleep 2; fi
@@ -108,7 +109,7 @@ fi
 echo "QA == iPhone"
 seed
 xcodebuild -scheme DossierTap -destination "platform=iOS Simulator,id=$phone" -parallel-testing-enabled NO -derivedDataPath "$qa/dd" \
-  test-without-building -only-testing:SystemQA > "$qa/system.log" 2>&1
+  test-without-building ${QA_ONLY:--only-testing:SystemQA} > "$qa/system.log" 2>&1
 results "$qa/system.log"; grep -q "QA " "$qa/system.log" || tail -30 "$qa/system.log"
 find "$HOME/Library/Logs/DiagnosticReports" -name "Dossier*" -newer "$qa/build.log" 2>/dev/null | sed 's/^/QA CRASH REPORT /'
 exit 0

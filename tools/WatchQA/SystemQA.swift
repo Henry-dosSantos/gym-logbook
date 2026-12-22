@@ -18,7 +18,7 @@ final class SystemQA: XCTestCase {
         n += 1
         let dir = ProcessInfo.processInfo.environment["QA_SHOTS"] ?? "/tmp/pairqa/shots"
         try? XCUIScreen.main.screenshot().pngRepresentation
-            .write(to: URL(fileURLWithPath: "\(dir)/phone-\(String(format: "%02d", n))-\(name).png"))
+            .write(to: URL(fileURLWithPath: "\(dir)/phone-\(self.name.contains("test1") ? "timer" : self.name.contains("test3") ? "health" : self.name.contains("test4") ? "widgets" : "actions")-\(String(format: "%02d", n))-\(name).png"))
     }
 
     private func open(_ link: String) {
@@ -57,12 +57,10 @@ final class SystemQA: XCTestCase {
         if allow.waitForExistence(timeout: 6) { allow.tap(); print("QA notifications allowed") } else { print("QA no notification question") }
         XCUIDevice.shared.press(.home); sleep(3); shot("island-countdown")
         pullDownLockScreen(); shot("lockscreen-countdown")
-        print("QA lock screen texts: \(home.staticTexts.allElementsBoundByIndex.prefix(40).map(\.label))")
         XCUIDevice.shared.press(.home)
         // Rest is 25 s in this run.
         for i in 0..<9 { sleep(3); if i >= 3 { shot("island-end-\(i)") } }
         pullDownLockScreen(); shot("lockscreen-after-rest")
-        print("QA lock screen after rest: \(home.staticTexts.allElementsBoundByIndex.prefix(40).map(\.label))")
         XCUIDevice.shared.press(.home); sleep(1)
         app.activate(); check(on("workout"), "back in the workout"); sleep(2)
         shot("back")
@@ -100,9 +98,10 @@ final class SystemQA: XCTestCase {
         (toggle.exists ? toggle : beginning("Save workouts to Health")).tap()
         sleep(4); shot("health-ask")
         for root in [app, XCUIApplication(bundleIdentifier: "com.apple.HealthPrivacyService"), home] {
-            let all = beginning("Turn On All", in: root)
+            let all = root.descendants(matching: .any)
+                .matching(NSPredicate(format: "label BEGINSWITH 'Select All' OR label BEGINSWITH 'Turn On All'")).firstMatch
             guard all.waitForExistence(timeout: 4) else { continue }
-            all.tap(); sleep(1)
+            all.tap(); sleep(1); shot("health-picked")
             let allow = root.buttons["Allow"]
             if allow.waitForExistence(timeout: 3) { allow.tap() }
             break
@@ -135,11 +134,10 @@ final class SystemQA: XCTestCase {
         (mine.exists ? mine : beginning("Dossier", in: home)).tap(); sleep(3)
         for i in 1...9 { shot("widget-\(i)"); home.swipeLeft(); sleep(1) }
         for _ in 1...8 { home.swipeRight() }
-        let add = beginning("Add Widget", in: home)
+        let add = home.buttons.matching(NSPredicate(format: "label CONTAINS 'Add Widget'")).firstMatch
         guard add.waitForExistence(timeout: 3) else { print("QA SKIP widgets: no Add Widget"); return }
         add.tap(); sleep(2)
         if home.buttons["Done"].exists { home.buttons["Done"].tap() } else { XCUIDevice.shared.press(.home) }
         sleep(4); shot("widget-on-home")
-        print("QA home texts: \(home.staticTexts.allElementsBoundByIndex.prefix(40).map(\.label))")
     }
 }

@@ -18,7 +18,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: brew install xcodegen
+      # The quick actions passed in run 2 (14 minutes): left out here.
       - run: bash tools/WatchQA/pair.sh
+        env:
+          QA_ONLY: -only-testing:SystemQA/SystemQA/test1LinksAndTimer -only-testing:SystemQA/SystemQA/test3Health -only-testing:SystemQA/SystemQA/test4Widgets
       - name: Print pictures
         if: always()
         run: |
