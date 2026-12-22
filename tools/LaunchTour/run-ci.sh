@@ -99,6 +99,20 @@ tour() {
     > "$qa/test.log" 2>&1 || status=1
   kill $watcher 2>/dev/null
   kill -INT $rec 2>/dev/null; wait $rec 2>/dev/null || true
+  # Then the app opened cold in the middle of a workout. The clock can be past midnight UTC while a log's own rule
+  # still says yesterday, but a set dated today is always today's.
+  if [ -z "${TOUR_ONLY:-}" ]; then
+    xcrun simctl terminate "$udid" "$bundle" 2>/dev/null || true
+    rm -f "$data/Library/Application Support/Dossier/"*.json
+    python3 "$root/tools/LaunchTour/make-log.py" "$data/Documents/Dossier log.txt"
+    printf '%s\nPull\nWeighted Chin Ups-345-6/\n' "$(date +%-m/%-d/%y)" >> "$data/Documents/Dossier log.txt"
+    echo '{"onboarded":true,"setupDone":true,"tutorialSeen":true,"beginnerTipsSeen":true}' \
+      > "$data/Library/Application Support/Dossier/prefs.json"
+    xcodebuild -scheme DossierTap -configuration Release -destination "platform=iOS Simulator,id=$udid" \
+      -derivedDataPath "$qa/dd" test-without-building -only-testing:LaunchTour/LaunchTour/testMidWorkoutLaunch \
+      > "$qa/mid.log" 2>&1 || status=1
+    cat "$qa/mid.log" >> "$qa/test.log"
+  fi
   # The tour's own lines (with what was on screen when a step failed), and XCTest's waits that took long: a
   # screen that never stops animating makes every step wait for an idle that never comes.
   grep -E "QA |error:|: error|Test Case|failed|passed|Executed|XCTAssert|CRASH|MISSING|animations|Timed out|to idle|Launch com|Terminate" \

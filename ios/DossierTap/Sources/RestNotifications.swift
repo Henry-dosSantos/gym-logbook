@@ -55,9 +55,9 @@ enum RestNotifications {
     /// the watch has not asked for notifications yet, so it asks now (iOS shows the question once, ever).
     static func appOpened(_ model: AppModel) {
         UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [identifier])
-        if model.sessionActive, model.today.setCount > 0, model.prefs.restTimer, model.prefs.restNotify {
-            requestPermission()
-        }
+        guard model.sessionActive, model.today.setCount > 0, model.prefs.restTimer, model.prefs.restNotify else { return }
+        // After the launch intro: iOS's question makes the app inactive, and the intro waits, black, for active.
+        LaunchGate.afterIntro { requestPermission() }
     }
 
     /// Asked when the rest timer is switched on.
