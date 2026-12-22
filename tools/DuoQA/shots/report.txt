@@ -248,3 +248,8 @@ Installed app = this build, by checksum.
 Power and load (EST)
    01:49  80%, on the charger, not charging, 0 mA in or out (held at 80%), no heat warning from macOS, load 268 with
           simulators just shut down. caffeinate 80836 running.
+   01:50  80%, on the charger, not charging, no heat warning, load 71 (falling) right after the low-priority build.
+
+18. build 86dcc11 (claude/project-thread-j3t7tl), batch G
+   Compiles: PASS (49 s, nice 10, 3 jobs, incremental).
+   testTabSwipes in my QA copy now swipes at 58% of the page height instead of 12% (off the exercise name). Not pushed.
