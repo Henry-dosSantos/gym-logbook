@@ -35,7 +35,7 @@ public let futureDateMessage = "Date is in the future"
 /// Every line of `text` that needs a look, in order, with a proposed fix where there is a confident one.
 /// Beyond the parser's own flags, a date after today is flagged, and a date the parser calls backwards is not when
 /// the years written on the lines put it in order.
-public func importReview(_ text: String, now: Date = Date(), calendar: Calendar = .current) -> [ImportFix] {
+public func importReview(_ text: String, now: Date = Date(), calendar: Calendar = .log) -> [ImportFix] {
     let doc = parseDoc(text)
     let checked = Checked(doc, now, calendar)
     var out: [ImportFix] = []
@@ -53,7 +53,7 @@ public func importReview(_ text: String, now: Date = Date(), calendar: Calendar 
 /// For checking an edit as it is typed; the rest of `text` is read as it stands. "Year differs from header" is
 /// not counted: it is only a note, since the year written on the line is the one used.
 public func reviewProblems(_ text: String, line: Int, replacement: String, now: Date = Date(),
-                           calendar: Calendar = .current) -> [String] {
+                           calendar: Calendar = .log) -> [String] {
     let edited = applyLineEdits(text, [line: replacement])
     let doc = parseDoc(edited)
     guard line >= 1, line <= doc.lines.count else { return [] }

@@ -105,12 +105,21 @@ public func findExercise(_ norm: String) -> ExerciseShape? {
         let name = removingMarks(String(decoding: units[0..<i], as: UTF16.self)).jsTrim()
         if name.isEmpty { continue }
         let after = String(decoding: units[(i + 1)...], as: UTF16.self)
-        if startsLikeSet(after) { return ExerciseShape(name: name, sets: removingMarks(after)) }
+        if beginsSets(after) { return ExerciseShape(name: name, sets: removingMarks(after)) }
     }
     return nil
 }
 
 private func removingMarks(_ s: String) -> String { s.utf16.contains(markUnit) ? s.removingAll(mark) : s }
+
+/// Whether the sets start here. A first set without a weight can have its note right after it ("Pull ups-8 (paused)/"),
+/// so a line with set slashes is read without its notes too: such a line was not an exercise at all before, and its
+/// sets were gone from the app.
+private func beginsSets(_ after: String) -> Bool {
+    if startsLikeSet(after) { return true }
+    let u = after.utf16
+    return u.contains(markUnit) && u.contains(0x2F) && startsLikeSet(removingMarks(after))
+}
 
 /// `P.setStart` for ASCII text, without a regular expression: whitespace, then a number (with an optional decimal
 /// part) followed by letters, or "max", "light", "failure" or "fail", then whitespace and one of "-", "x", "/" or the end. A letter
@@ -187,6 +196,10 @@ private func isPlainNumber(_ s: String, suffix: UInt16? = nil) -> Bool {
     return digits > 0 && i == units.count
 }
 
+/// A weight or a count someone could mean. A number with a stuck key ("13555555555555") is flagged as a bad number:
+/// read as a value, it was too big for the app to count with.
+private func isSensible(_ s: String) -> Bool { Double(s).map { $0 < 1_000_000 } ?? false }
+
 private func isMax(_ s: String) -> Bool {
     let u = Array(s.utf16)
     guard u.count == 3 else { return P.max.test(s) }
@@ -252,9 +265,9 @@ private func parseSets(_ input: String) -> ParsedSets {
         let repsToken = parts.count == 1 ? parts[0] : parts[1]
         if parts.count >= 2 {
             let w = parts[0]
-            if isPlainNumber(w) {
+            if isPlainNumber(w), isSensible(w) {
                 set.weight = Double(w).map { Weight.number($0) }
-            } else if isPlainNumber(w, suffix: 0x73) {
+            } else if isPlainNumber(w, suffix: 0x73), isSensible(w.jsSlice(0, -1)) {
                 set.weight = Double(w.jsSlice(0, -1)).map { Weight.number($0) }
                 set.pair = true
             } else if isMax(w) {
@@ -263,7 +276,7 @@ private func parseSets(_ input: String) -> ParsedSets {
                 flags.append(.badNumber)
             }
         }
-        if isPlainNumber(repsToken) {
+        if isPlainNumber(repsToken), isSensible(repsToken) {
             set.reps = Double(repsToken)
         } else if isFailureWord(repsToken) {
             set.failure = true
@@ -537,7 +550,7 @@ public func lineNotes(_ raw: String) -> LineNotes? {
             if units[i] != dash && units[i] != markUnit { continue }
             let name = removingMarks(String(decoding: units[0..<i], as: UTF16.self)).jsTrim()
             if name.isEmpty { continue }
-            if startsLikeSet(String(decoding: units[(i + 1)...], as: UTF16.self)) {
+            if beginsSets(String(decoding: units[(i + 1)...], as: UTF16.self)) {
                 cut = i
                 break
             }
@@ -578,5 +591,7 @@ public func cleanNote(_ raw: String) -> String {
         default: s.append(ch.isNewline ? " " : ch)
         }
     }
-    return s.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+    s = s.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+    // "(warm-up)" in brackets marks a whole line as warm-ups, so a note that says just that gets a period.
+    return ["warm-up", "warmup", "warm up"].contains(s.lowercased()) ? s + "." : s
 }

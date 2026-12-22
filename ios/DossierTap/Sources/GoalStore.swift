@@ -18,9 +18,19 @@ final class GoalStore: ObservableObject {
         var celebrated: [String: Bool] = [:]
     }
 
+    /// The file was there but locked when the app opened (before the first unlock): read later, never saved over.
+    private var locked = false
+
     init() {
         store = try? TextStore.applicationSupport()
-        guard let found = store?.loadJSON("goals", as: Saved.self) else { return }
+        read()
+    }
+
+    func readIfLocked() { if locked { read() } }
+
+    private func read() {
+        locked = store?.isLocked("goals") == true
+        guard !locked, let found = store?.loadJSON("goals", as: Saved.self) else { return }
         if let saved = found.value {
             goals = saved.goals
             celebrated = saved.celebrated
@@ -80,6 +90,7 @@ final class GoalStore: ObservableObject {
     }
 
     private func save() {
+        guard !locked else { return }
         let saved = Saved(goals: goals, celebrated: celebrated)
         do {
             guard let store else { throw CocoaError(.fileWriteUnknown) }

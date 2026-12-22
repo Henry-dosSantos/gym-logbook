@@ -88,7 +88,7 @@ final class WidgetPublisher {
         }
         s.items = Array(s.items.prefix(14)) // the extra large widget shows up to 14
 
-        let calendar = Calendar.current
+        let calendar = Calendar.log
         // Carry future dates across midnight even when the app is closed.
         let today = model.todayDate
         let suggestions = model.suggestedDayTypes(through: today.adding(days: 31))

@@ -155,6 +155,8 @@ struct RepRangeList: View {
                                     .monospacedDigit()
                                     .contentTransition(.numericText())
                             }
+                            // Air above and below a name of three lines.
+                            .padding(.vertical, 8)
                             .frame(minHeight: 52)
                             .contentShape(Rectangle())
                         }
@@ -163,11 +165,12 @@ struct RepRangeList: View {
                         if isOpen {
                             RepRangeSteppers(name: name)
                                 .padding(.bottom, 8)
-                                .transition(Theme.transition(.opacity.combined(with: .move(edge: .top))))
+                                .transition(Theme.unfold)
                         }
                     }
                     .padding(.horizontal, 16)
                     .background(Theme.tile, in: Theme.squircleSmall)
+                    .unfolds(in: Theme.squircleSmall)
                 }
             }
             if names.isEmpty {
@@ -327,7 +330,7 @@ struct OneRMCalculator: View {
                 Label(formulaTitle, systemImage: "arrow.triangle.2.circlepath")
                     .font(.subheadline.weight(.semibold))
                     .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                    .minimumScaleFactor(0.55)
                     .padding(.horizontal, 14)
                     .frame(minHeight: Theme.tap)
                     .background(Theme.tile, in: Capsule())

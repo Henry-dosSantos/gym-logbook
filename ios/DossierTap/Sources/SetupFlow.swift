@@ -22,9 +22,9 @@ struct SetupFlow: View {
     /// The import screens, over the setup pages, while an import is under way.
     @State private var importing: ImportFlow.Start?
     @State private var units = "lb"
-    /// The log came from an import that didn't say its unit: the units page asks which one it is in, and nothing
+    /// The log came from an import (or back from iCloud) that didn't say its unit: the units page asks which one it is in, and nothing
     /// is converted.
-    @State private var unitUnknown = false
+    @State private var importUnitUnknown = false
     /// Whether there was a log when the choices were last suggested; nil before the first time.
     @State private var suggestedWithLog: Bool?
     @State private var split = SplitPreset.pushPullLegs
@@ -42,13 +42,14 @@ struct SetupFlow: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     private var motion: Animation? { reduceMotion ? nil : Theme.spring }
     private var hasLog: Bool { !model.text.isEmpty }
+    private var unitUnknown: Bool { importUnitUnknown || model.restoredUnitUnknown }
 
     var body: some View {
         ZStack {
             if let importing {
                 ImportFlow(onCancel: { withAnimation(motion) { self.importing = nil } },
                            onImported: { unknown in
-                               if unknown { unitUnknown = true }
+                               if unknown { importUnitUnknown = true }
                                withAnimation(motion) { self.importing = nil }
                                go(to: .units)
                            },
@@ -140,6 +141,8 @@ struct SetupFlow: View {
             layout {
                 DossierPlate(size: paired ? 168 : 80)
                     .padding(.bottom, Theme.group)
+                    // The half plate's straight edge stands over the text's, not in the middle of its own square.
+                    .padding(.leading, paired ? 0 : -80 * DossierPlate.hub.x)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Dossier")
@@ -320,7 +323,13 @@ struct SetupFlow: View {
             case .fresh: go(to: .units)
             }
         case .units:
-            if unitUnknown { model.useImportedUnit(units) } else { model.setUnits(units) }
+            if unitUnknown {
+                // Kept for Back: the unit can still be corrected without converting anything.
+                importUnitUnknown = true
+                model.useImportedUnit(units)
+            } else {
+                model.setUnits(units)
+            }
             go(to: .split)
         case .split:
             model.setSplit(split)

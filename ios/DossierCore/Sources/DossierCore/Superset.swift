@@ -54,7 +54,7 @@ public func supersets(_ entry: Entry, _ aliases: [[String]]) -> [[String]] {
 
 /// The supersets of the latest workout before today with `dayKey`, so today's can start paired the same way.
 public func lastSessionSupersets(_ doc: Doc, _ settings: Settings, dayKey: String, _ now: Date,
-                                 calendar: Calendar = .current) -> [[String]] {
+                                 calendar: Calendar = .log) -> [[String]] {
     guard let entry = latestEntryWithDayKey(doc, beforeIndex(doc, now, calendar), dayKey) else { return [] }
     return supersets(entry, settings.aliases)
 }

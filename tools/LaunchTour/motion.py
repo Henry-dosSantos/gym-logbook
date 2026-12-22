@@ -20,7 +20,9 @@ a slide of that many points. The open has landed at its first stillness of 120 m
 - FAIL "cut" (names starting `morph`: something appears, goes or moves in place): the whole change took one or two
   frames inside 100 ms.
 - FAIL "came back up" (names starting `close_drag`): a card dragged shut moved up again before it was gone.
-- FAIL "dimmed again" (same steps): the page behind that card went lighter, then darker again.
+- FAIL "dropped" (names starting `close`): a card fell in one frame, by the height of its number pad, before it slid away.
+- FAIL "the card vanished" (names starting `close`): a card was taken down where it stood instead of sliding off.
+- FAIL "dimmed again" (steps starting `close_drag`): the page behind that card went lighter, then darker again.
 - FAIL "cut ... brightness": the page went dark (behind a card) or light in a single frame instead of fading.
 - Steps named `drag...` follow a finger that may go both ways, so the backward rule is skipped for them.
 
@@ -452,36 +454,77 @@ def glass_check(name, frames):
 CARD_BACK_PT = 8  # a card dragged shut that comes back up this far
 
 
-def card_check(name, frames):
-    """A card dragged shut only ever goes down: under the finger, then on off the screen. The strip of the card under
+def card_path(name, frames):
+    """Where the top of a closing card is in each frame it can be found in, as [(time, y)]. The strip of the card under
     its grabber (from the step's QA RECT line) is followed from frame to frame; the page behind, brightening as the
-    card leaves, hides such a move from the whole-screen slides."""
+    card leaves, hides its moves from the whole-screen slides. The bottom of the picture: it is gone."""
     if name not in rects or len(frames) < 3:
-        return None
+        return []
     x, y, w, h = rects[name]
     top, wide = max(0, y + h + 4), frames[0][1].shape[1]
     x0, x1 = int(wide * 0.12), int(wide * 0.88)
     strip = frames[0][1][top:top + 70, x0:x1].astype(np.int16)
     if strip.shape[0] < 70 or strip.std() < 5:
-        return None
+        return []
+    # The title is little ink on a plain card: any plain part of the screen is nearly as close as a blurred copy of the
+    # strip itself. A place counts only when it is clearly closer than plain card would be.
+    plain = float(np.abs(strip - np.median(strip)).mean())
     # Near the bottom only the top of the strip is on screen: enough, as soon as it reaches the card's title.
     least = next(n for n in range(30, 71) if strip[:n].std() >= 5)
-    first, lowest, back, at = max(0, top - 40), top, 0, 0.0
+    first, lowest = max(0, top - 40), top
+    path = [(frames[0][0], top)]
     for t, img in frames[1:]:
         band = img[:, x0:x1].astype(np.int16)
         errs = [float(np.abs(band[r:r + 70] - strip[:band.shape[0] - r]).mean())
                 for r in range(first, band.shape[0] - least, 2)]
         k = int(np.argmin(errs))
         here = first + 2 * k
-        if errs[k] > 10 and lowest > top + 60:
+        if errs[k] > max(10, plain) and lowest > top + 60:
             here = band.shape[0]  # on its way out and no longer on screen: seen again after this, it came back
-        elif errs[k] > 4:
+        elif errs[k] > min(7, 0.6 * plain):
             continue
+        path.append((t, here))
+        lowest = max(lowest, here)
+    return path
+
+
+def card_check(name, frames):
+    """A card dragged shut only ever goes down: under the finger, then on off the screen."""
+    lowest, back, at = 0, 0, 0.0
+    for t, here in card_path(name, frames):
         if lowest - here > back:
             back, at = lowest - here, t - frames[0][0]
         lowest = max(lowest, here)
     if back >= CARD_BACK_PT:
         return f"the card came back up {back} pt on its way out (at +{int(at * 1000)} ms)"
+    return None
+
+
+def drop_check(name, frames):
+    """A card closed with a button leaves in one slide. Losing the room its number pad held, it dropped by the pad's
+    height in one frame and stood there, behind the pad, before it slid away."""
+    path = card_path(name, frames)
+    for (t0, a), (t1, b), (t2, c) in zip(path, path[1:], path[2:]):
+        if abs(a - path[0][1]) < 4 and b - a >= 100 and abs(c - b) < 4 and t2 - t1 >= 0.03 and b < path[-1][1] - 40:
+            return f"the card dropped {b - a} pt in one frame, then stood still before it left"
+    return None
+
+
+def gone_check(name, frames):
+    """A card leaves by sliding off the screen. Taken down where it stood (a slide that never ran, or was cut off), it is
+    there in one frame, at rest or under a slow finger, and nowhere in the next."""
+    path = card_path(name, frames)
+    height = frames[0][1].shape[0] if frames else 0
+    for (t0, a), (t1, b), (t2, c) in zip(path, path[1:], path[2:]):
+        if c < height or b >= height - 60:
+            continue
+        # How far the slide away (CardMotion.close, 0.26 s) gets from a standing start in the time between the two
+        # frames, and what the finger's own speed adds.
+        speed, w = (b - a) / max(t1 - t0, 0.008), 24 * (t2 - t1)
+        reach = (height - b + 60) * (1 - (1 + w) * np.exp(-w)) + max(speed, 0) * (t2 - t1)
+        if speed < 1000 and t2 - t1 <= 0.1 and height - b > 1.15 * reach:
+            return f"the card vanished with {height - b} pt of it still on screen (at +{int((t2 - frames[0][0]) * 1000)} ms)"
+        return None
     return None
 
 
@@ -646,6 +689,8 @@ for name, start, end, mark, frames, _ in windows:
     bad = []
     if name.startswith("close_drag") and (went_back := card_check(name, frames) or dimming_check(name, frames)):
         bad.append(went_back)
+    if name.startswith("close") and (lost := drop_check(name, frames) or gone_check(name, frames)):
+        bad.append(lost)
     big = [st for st in opening if st[3] >= 2.0]
     # Slides anywhere in the window (the close ran, the clock just put the open on a later burst): not a vanish.
     slid_in_window = any(st[2] and max(abs(st[2][0]), abs(st[2][1])) >= 5 for st in steps)

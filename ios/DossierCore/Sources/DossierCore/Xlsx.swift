@@ -158,7 +158,8 @@ private func columnIndex(_ ref: String) -> Int {
     for u in ref.unicodeScalars {
         let v = u.value | 0x20
         guard (0x61...0x7A).contains(v) else { break }
-        n = n * 26 + Int(v - 0x61 + 1)
+        // XFD, the last column a sheet can have: a damaged reference must not ask for more.
+        n = min(n * 26 + Int(v - 0x61 + 1), 16_384)
     }
     return max(0, n - 1)
 }
