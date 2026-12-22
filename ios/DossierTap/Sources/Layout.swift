@@ -45,7 +45,17 @@ extension View {
     /// A list that scrolls beside something still, or above a button: what runs past its top or bottom edge dissolves
     /// into the page instead of being cut by a line through a row. An edge fades only while there is more behind it,
     /// so nothing is faded at rest. Drawn over the list (not a mask), so the glass buttons in it are left as they are.
-    func softEdges(_ on: Bool = true, top: Bool = true) -> some View { modifier(SoftEdges(on: on, top: top)) }
+    func softEdges(_ on: Bool = true) -> some View { modifier(SoftEdges(on: on)) }
+
+    /// The bottom fade alone, for a list under a page bar: the room kept for the bar throws off the measuring in
+    /// `softEdges`. `ended` comes from a `ScrollEnd` that is the last thing in the list.
+    func softBottom(_ on: Bool, ended: Bool) -> some View {
+        overlay(alignment: .bottom) {
+            EdgeFade(edge: .bottom)
+                .opacity(on && !ended ? 1 : 0)
+                .animation(Theme.fade, value: ended)
+        }
+    }
 
     /// Makes this the content of a ScrollView exactly as tall as the space (or `minHeight` if that is more), so
     /// flexible children (`maxHeight: .infinity`, a Spacer) fill a tall screen and the whole thing scrolls on a
@@ -60,8 +70,6 @@ extension View {
 
 private struct SoftEdges: ViewModifier {
     let on: Bool
-    /// False under a page bar, which has its own blur.
-    let top: Bool
     @State private var more = More()
 
     private struct More: Equatable { var above = 0.0, below = 0.0 }
@@ -75,15 +83,31 @@ private struct SoftEdges: ViewModifier {
                 let below = page.contentSize.height + page.contentInsets.bottom - page.contentOffset.y - page.containerSize.height
                 return More(above: amount(above), below: amount(below))
             } action: { _, now in more = now }
-            .overlay(alignment: .top) { fade(from: .top).opacity(on && top ? more.above : 0) }
-            .overlay(alignment: .bottom) { fade(from: .bottom).opacity(on ? more.below : 0) }
+            .overlay(alignment: .top) { EdgeFade(edge: .top).opacity(on ? more.above : 0) }
+            .overlay(alignment: .bottom) { EdgeFade(edge: .bottom).opacity(on ? more.below : 0) }
     }
+}
 
-    private func fade(from edge: UnitPoint) -> some View {
+private struct EdgeFade: View {
+    let edge: UnitPoint
+
+    var body: some View {
         LinearGradient(colors: [Theme.background, Theme.background.opacity(0)], startPoint: edge,
                        endPoint: edge == .top ? .bottom : .top)
             .frame(height: 26)
             .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
+/// The last thing in a scrolling list: says when the end of the list is on screen (see `softBottom`).
+struct ScrollEnd: View {
+    @Binding var shown: Bool
+
+    var body: some View {
+        Color.clear
+            .frame(height: 1)
+            .onScrollVisibilityChange { shown = $0 }
             .accessibilityHidden(true)
     }
 }
