@@ -12,8 +12,8 @@ extension LaunchTour {
         if part.isEmpty || part == "history" { finalHistory() }
         if part.isEmpty || part == "progress" { finalPlan(); finalProgress() }
         if part.isEmpty || part == "settings" { finalSettings(); finalInterruptions() }
-        if part.isEmpty || part == "extras" { finalLists(); finalGroups(); finalCardio() }
-        if part.isEmpty || part == "extras" || part == "finish" { finalNoSummary() }
+        if part.isEmpty || part == "extras" { finalLists(); finalGroups() }
+        if part.isEmpty || part == "extras" || part == "finish" { finalCardio(); finalNoSummary() }
     }
 
     // MARK: Helpers
@@ -670,9 +670,12 @@ extension LaunchTour {
         guard step("start workout", ["Start ", "Continue workout"], scroll: true) else { return }
         workoutTop()
         if step("exercise picker", ["Add exercise"], scroll: true) {
-            if let f = field("Search") { f.tap(); pause(1); app.typeText("indoor w") }
-            pause(0.6)
-            step("cardio added", ["Indoor Walk"])
+            // Cardio is in the catalog. The keys are waited for: the first keyboard comes seconds late.
+            step("morph cardio catalog", ["Catalog"])
+            if let f = field("Search") { f.tap(); pause(1.2); keys("cardio search", "walk") }
+            let walk = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Indoor Walk'")).firstMatch
+            if walk.waitForExistence(timeout: 2) { tapMarked("cardio added", walk) }
+            else { log("NOT FOUND Indoor Walk"); dump("cardio search") }
             recover("picker")
         }
         workoutTop()
@@ -684,10 +687,12 @@ extension LaunchTour {
             keys("minutes", "25")
             step("close minutes card", ["Save", "Done"])
         }
-        if step("morph workout cardio logged", ["Log "]) {
+        // Its whole name: "Log set" is there when the cardio was not added.
+        if let logIt = exact("Log") {
+            tapMarked("morph workout cardio logged", logIt)
             shot("workout cardio logged")
             step("morph workout cardio undone", ["Undo last cardio", "Undo"], scroll: true)
-        }
+        } else { log("NOT FOUND Log for the cardio"); dump("cardio log") }
         shot("workout cardio undone")
     }
 
