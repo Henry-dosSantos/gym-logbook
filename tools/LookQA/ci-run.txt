@@ -1,0 +1,3 @@
+# run 9: the set card, options card and 1RM card at the largest standard text size, on build 25
+LOOK_SKIP_OPENING=1
+LOOK_RUNS="se:se-xxxl:dark:extra-extra-extra-large:testWorkout:short-long"
