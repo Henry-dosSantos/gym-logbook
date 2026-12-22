@@ -1,2 +1,0 @@
-# run 3: the second round of fixes, and the opening now that launch no longer waits for the notification service
-LOOK_RUNS="se:se-long:light:large:testWorkout,testSetup:long-film se:se-ax3:dark:accessibility-extra-large:testWorkout,testSetup:short max:max-ax5:light:accessibility-extra-extra-extra-large:testWorkout:short-long se:se-dark:dark:large:testPages:short-long max:max-light:light:large:testWorkout:long"

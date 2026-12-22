@@ -6,7 +6,6 @@ struct DossierLiveBundle: WidgetBundle {
     var body: some Widget {
         WorkoutLiveActivity()
         NextWorkoutWidget()
-        WeekWidget()
         ScheduleWidget()
         TwoColumnWidget()
     }
