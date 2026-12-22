@@ -1,0 +1,42 @@
+// Puts a headline over each App Store picture (needs Playwright and the Inter Display font):
+//
+//   node tools/StoreShots/frame.js SHOTS_DIR OUT_DIR large|medium
+//
+// Reads SHOTS_DIR/<large|medium>-<name>.png, writes OUT_DIR/<n>-<name>.png at the same size, with no transparency.
+const { chromium } = require('playwright'), fs = require('fs'), path = require('path');
+const [shots, out, size] = process.argv.slice(2);
+const pages = [
+  ['workout', 'Log a set<br>in one tap'],
+  ['today', 'Today’s workout,<br>already planned'],
+  ['lockscreen', 'Your rest, on<br>the Lock Screen'],
+  ['chart', 'See every lift<br>go up'],
+  ['summary', 'Finish, and see<br>what you beat'],
+  ['history-day', 'Every workout,<br>one tap away'],
+  ['plates', 'Know which<br>plates to load'],
+];
+(async () => {
+  fs.mkdirSync(out, { recursive: true });
+  const browser = await chromium.launch();
+  let n = 0;
+  for (const [name, title] of pages) {
+    const file = path.join(shots, `${size}-${name}.png`);
+    if (!fs.existsSync(file)) { console.log('missing', file); continue; }
+    const png = fs.readFileSync(file), w = png.readUInt32BE(16), h = png.readUInt32BE(20), u = w / 1320;
+    const page = await browser.newPage({ viewport: { width: w, height: h }, deviceScaleFactor: 1 });
+    await page.setContent(`<style>
+      * { margin: 0; box-sizing: border-box }
+      body { width: ${w}px; height: ${h}px; background: #ecebe7; overflow: hidden; position: relative }
+      h1 { position: absolute; top: ${150 * u}px; width: 100%; text-align: center; color: #0a0a0a;
+           font: 700 ${128 * u}px/1.06 'Inter Display'; letter-spacing: -0.025em }
+      .phone { position: absolute; left: 50%; bottom: ${84 * u}px; transform: translateX(-50%);
+               padding: ${20 * u}px; background: #0a0a0a; border-radius: ${168 * u}px;
+               box-shadow: 0 ${40 * u}px ${90 * u}px rgba(0,0,0,.22) }
+      img { display: block; height: ${2150 * u}px; border-radius: ${148 * u}px }
+    </style><h1>${title}</h1><div class="phone"><img src="data:image/png;base64,${png.toString('base64')}"></div>`);
+    await page.evaluate(() => Promise.all([document.fonts.ready, ...[...document.images].map(i => i.decode())]));
+    await page.screenshot({ path: path.join(out, `${++n}-${name}.png`) });
+    await page.close();
+  }
+  await browser.close();
+  console.log(n, 'pictures in', out);
+})();

@@ -54,8 +54,7 @@ keeps your whole log as a plain text file you own.
 
 ## Description (4000)
 
-Dossier is a gym log with nothing extra. No feed, no coaching upsell, no account. Open it, tap Start workout,
-and log.
+Dossier is a gym log with nothing extra. No feed, no coaching upsell, no account. Open it, tap Start, and log.
 
 ONE TAP PER SET
 Your next set is already filled in from what you did last time. Tap Log set, or change the weight and reps
@@ -66,8 +65,8 @@ Dossier works out today's workout from your own pattern, lines up the exercises 
 raises the weight when your reps have earned it. Plan a day ahead on the calendar if you want to.
 
 REST TIMER THAT STAYS OUT OF THE WAY
-The rest starts when you log a set. See it on the Lock Screen and in the Dynamic Island, add 30 seconds from
-there, and get a buzz when it ends.
+The rest starts when you log a set. See it count down on the Lock Screen and in the Dynamic Island, and get a
+notification when it ends. Add time or skip it in the app or on your Apple Watch.
 
 WARM-UPS AND CARDIO
 Log warm-up sets apart from working sets so they never bend your numbers. Log runs, rides and rows with time,
@@ -86,8 +85,8 @@ A calendar of every workout. Open a day to see it, fix a set, or log one you mis
 
 YOUR LOG IS A TEXT FILE
 Everything you log is one plain text file in the Files app, with dated backup copies. Export it, read it, keep
-it. Import a CSV or spreadsheet export from another gym app. Turn on iCloud and it is backed up to your iCloud
-Drive every day.
+it. Import a CSV or Excel export from another gym app. With iCloud Drive on, your log is also copied to your own
+iCloud Drive, with a copy for each of the last 60 days.
 
 WORKS WITH APPLE HEALTH
 Each workout you finish can be saved to the Health app, so it shows with the rest of your workouts. Off until
@@ -126,7 +125,7 @@ History.
 ## Notes for the reviewer
 
 Dossier needs no account. On first launch, tap Continue through the short setup (the suggested choice is
-already picked on each page), then Start workout on Home. Pick an exercise, tap Log set, and the rest timer
+already picked on each page), then the Start button on Today. Pick an exercise, tap Log set, and the rest timer
 starts. History and Progress fill in as sets are logged.
 
 Apple Health is optional and off by default: Settings > Apple Health > Save workouts to Health writes each
