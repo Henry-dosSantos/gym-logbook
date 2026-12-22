@@ -160,7 +160,7 @@ for i, (name, t) in enumerate(marks):
     end = marks[i + 1][1] - 0.05 if i + 1 < len(marks) else t + 2.0
     # A swipe's touch can start seconds after its mark (XCTest waits for the app to be idle first).
     # A close is over well inside 2 s (the tour waits 1.4 s); after that it's the tour's next scroll or tap.
-    span = 6.0 if name.startswith("bounce_") else 2.0 if name.startswith("close") else 3.0
+    span = 6.0 if name.startswith(("bounce_", "morph")) else 2.0 if name.startswith("close") else 3.0
     windows.append([name, t - LEAD, min(end, t + span), t, [], offset_at(t)])
 
 container = av.open(video)
@@ -521,6 +521,8 @@ for name, start, end, mark, frames, _ in windows:
         total_x = sum(d[0] for _, d in late)
         bad.append(f"moved after landing: {moves} (total {total_x:+d} x, {total_y:+d} y pt)")
     line = f"{name}: {desc}"
+    if name.startswith("morph"):
+        line += f", {len(opening)} frames"
     if report_hitch:
         line += f"; paused and went {report_hitch} pt further (dropped frames)"
     if other:
