@@ -268,7 +268,8 @@ struct CardStage<Card: View>: View {
         // came down and then vanished in one frame.
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         withAnimation(reduceMotion ? .easeOut(duration: 0.15)
-                                   : CardMotion.close(at: speed, over: screenHeight + 60 - pull)) {
+                                   : letGo ? CardMotion.letGo(at: speed, over: screenHeight + 60 - pull)
+                                   : CardMotion.close) {
             leaving = true
         } completion: {
             if leaving { onClosed() }
@@ -295,7 +296,10 @@ struct CardStage<Card: View>: View {
             .updating($dragging) { _, on, _ in on = true }
             .onChanged { value in
                 guard !letGo else { return }
-                pull = grip.follow(value)
+                // In a transaction of its own. In the gesture's, the system tracks the card's speed from one touch to
+                // the next and hands it to the animation after it: two touches in one frame made it ten times the
+                // finger's, and a flicked card was off the screen in one frame.
+                withTransaction(Transaction()) { pull = grip.follow(value) }
             }
             .onEnded { value in
                 guard !letGo else { return }
@@ -463,11 +467,13 @@ enum CardMotion {
     static let keypad = Animation.smooth(duration: 0.34)
     static let close = Animation.smooth(duration: 0.26)
 
-    /// `close` for a card let go at `speed` with `distance` still to go. The speed is the gesture's own, and capped:
-    /// tracked by the system from one touch to the next, a quick flick threw the card off the screen in one frame.
-    static func close(at speed: CGFloat, over distance: CGFloat) -> Animation {
-        guard speed > 0 else { return close }
-        return .interpolatingSpring(duration: 0.26, bounce: 0, initialVelocity: min(speed, 1500) / max(distance, 200))
+    /// `close` for a card let go at `speed` with `distance` still to go: it goes on at the finger's speed and gathers
+    /// pace. A curve, because a spring takes over whatever speed the system has tracked.
+    static func letGo(at speed: CGFloat, over distance: CGFloat) -> Animation {
+        let duration = 0.26
+        // The curve's slope at its start, where 1 is the whole distance in the whole time.
+        let slope = min(1, max(0, speed) * duration / max(distance, 200))
+        return .timingCurve(0.3, 0.3 * slope, 0.4, 1, duration: duration)
     }
 }
 
