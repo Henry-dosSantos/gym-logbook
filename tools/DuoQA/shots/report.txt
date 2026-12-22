@@ -8,3 +8,13 @@ Commit: bff0cf9 with origin/claude/project-thread-1ilz7b (fff7f65) merged locall
    Pictures looked at: the Workout page is complete after each reopening, not empty.
    Looks wrong: closed, "Set 2 - to beat" reads "260 x 4"; open it reads "260 lb for 4 reps" (the AGENTS.md rule).
    Not shown: the on-screen keypad is in no picture, though the test finds it.
+
+2. tabs (testFoldTabs, ten changes, closed / open flat in turn): PASS, 519 s
+   QA fold 1-10: today, workout, history, progress, settings each "there" closed and "there" reopened, none EMPTY.
+   Pictures looked at: every tab complete in both poses.
+   Looks wrong: progress-8 (reopened): the inside of the 1RM calculator icon is dim, closed (progress-7) it is white,
+     as if a fade stopped part way.
+   Looks wrong: from the Workout tab's reopening (change 4) on, the app never reported its animations complete:
+     6 waits of 60 s, two after each tab tap (history, progress, settings). None in the changes before it. Not a hang:
+     the app sat at 0.4% CPU, main thread idle. Cause not known.
+     QA idle at 143.05s after: Tap "tab.history" / 287.54s "tab.progress" / 433.64s "tab.settings"
