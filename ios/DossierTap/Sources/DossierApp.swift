@@ -14,6 +14,8 @@ struct DossierApp: App {
     @StateObject private var model = AppModel.shared
     private let route = AppRoute.shared
     @Environment(\.scenePhase) private var scenePhase
+    /// The app has been on screen since it launched.
+    @State private var opened = false
 
     private var scheme: ColorScheme? {
         switch model.prefs.appearance {
@@ -48,7 +50,10 @@ struct DossierApp: App {
                 WidgetPublisher.shared.publish(model)
             }
             if phase == .active {
-                model.wake()
+                // Back in the app on a new day: the old one gives way to it, never swapped in one frame. Not on
+                // launch, where there is nothing on screen to change.
+                withAnimation(opened ? Theme.spring : nil) { model.wake() }
+                opened = true
                 RestNotifications.appOpened(model)
             }
         }
@@ -151,7 +156,7 @@ struct RootView: View {
         }
         // The date can change with the app open (midnight, a new time zone): pick up the new day straight away.
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
-            model.wake()
+            withAnimation(Theme.spring) { model.wake() }
         }
         // Setup and the tutorial are laid out for portrait only: the phone holds portrait while one is up.
         .onChange(of: holdsPortrait, initial: true) { _, hold in OrientationLock.set(portraitOnly: hold) }
