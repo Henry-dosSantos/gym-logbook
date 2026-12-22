@@ -91,7 +91,17 @@ final class LookQA: XCTestCase {
     }
 
     private func tab(_ id: String) {
-        let t = app.buttons["tab.\(id)"]
+        var t = app.buttons["tab.\(id)"]
+        // The Workout tab is added when a workout starts and may come without its identifier.
+        if id == "workout", !t.exists {
+            let named = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Workout'")).allElementsBoundByIndex
+            guard let bar = named.first(where: { $0.frame.minY > app.frame.height * 0.8 && $0.frame.height < 100 }) else {
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.335, dy: 0))
+                    .withOffset(CGVector(dx: 0, dy: app.buttons["tab.today"].frame.midY)).tap()
+                usleep(1_500_000); return
+            }
+            t = bar
+        }
         if t.waitForExistence(timeout: 5) { t.tap(); usleep(1_500_000) } else { print("QA \(prefix) no tab \(id)") }
     }
 
@@ -152,7 +162,7 @@ final class LookQA: XCTestCase {
         }
 
         tab("settings"); shot("settings"); scrolled("settings", pages: 3)
-        for page in ["Schedule", "Progression", "Rep ranges", "Rest timer", "Units", "Workout colors", "Finished workout",
+        for page in env["LOOK_SHORT"] == "1" ? ["Rest timer"] : ["Schedule", "Progression", "Rep ranges", "Rest timer", "Units", "Workout colors", "Finished workout",
                      "Live Activity", "Apple Watch", "Apple Health", "Your log", "Backups", "Help and tips", "Feedback"] {
             tab("settings")
             for _ in 0..<5 { scroll(up: false, fast: true) }
@@ -173,20 +183,20 @@ final class LookQA: XCTestCase {
         from.press(forDuration: 0.02, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -90)), withVelocity: .slow, thenHoldForDuration: 0.2)
         shot("workout-nudged")
         scrolled("workout")
-        app.buttons["tab.workout"].tap(); sleep(1)
+        tab("workout")
         if tap(["Warm-up"]) { shot("warmup-mode"); tap(["Warm-up", "Working"]) }
         if tap(["Plates"]) { shot("weight-card"); close() }
         if tap(["Fill warm-up ramp"]) { shot("ramp") }
         if tap(["Log set"]) { shot("logged") }
         let set = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Set 1,'")).firstMatch
         if set.exists, set.isHittable { set.tap(); sleep(2); shot("set-card"); close() } else if reach(["Set 1,"], swipes: 2) { shot("set-card"); close() }
-        app.buttons["tab.workout"].tap(); sleep(1)
+        tab("workout")
         if tap(["Rest timer"]) { shot("rest-card"); close() }
         if tap(["Workout options"]) { shot("options"); close() }
         if tap(["1RM calculator"]) { shot("one-rm"); close() }
         if tap(["Add note", "Edit note"]) { shot("note"); close() }
         if reach(["Add exercise"], swipes: 6) { shot("picker"); close() }
-        app.buttons["tab.workout"].tap(); sleep(1)
+        tab("workout")
         for _ in 0..<2 { _ = tap(["Log set"]) }
         tab("today"); shot("today-during"); scrolled("today-during", pages: 1)
         tab("workout")
@@ -208,6 +218,15 @@ final class LookQA: XCTestCase {
             shot("setup-\(i)")
             scroll(up: true); shot("setup-\(i)-down1")
             if app.buttons["Start"].exists, app.buttons["Start"].isHittable, !app.buttons["Continue"].exists { break }
+            // Past the import page: the choice that goes on through setup.
+            if i == 2, app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Start fresh'")).firstMatch.exists {
+                for _ in 0..<4 {
+                    let fresh = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Start fresh'")).firstMatch
+                    if fresh.isHittable { fresh.tap(); usleep(500_000); break }
+                    scroll(up: true)
+                }
+                shot("setup-2-fresh")
+            }
             app.buttons["Continue"].tap(); sleep(1)
         }
         app.buttons["Start"].tap(); sleep(3)

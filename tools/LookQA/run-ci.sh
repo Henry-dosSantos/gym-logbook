@@ -51,8 +51,23 @@ seed() {  # <udid> <look> [new]
   data=$(xcrun simctl get_app_container "$1" "$bundle" data)
   mkdir -p "$data/Documents" "$data/Library/Application Support/Dossier"
   python3 "$root/tools/LaunchTour/make-log.py" "$data/Documents/Dossier log.txt"
+  # LOOK_LONG: a long workout name and a long exercise name.
+  [ -z "${LOOK_LONG:-}" ] || sed -i '' -e 's/^Pull$/Upper Body Pull/' \
+    -e 's/^Weighted Chin Ups/Single Arm Incline Dumbbell Rear Delt Rows/' "$data/Documents/Dossier log.txt"
   echo "{\"onboarded\":true,\"setupDone\":true,\"tutorialSeen\":true,\"beginnerTipsSeen\":true,\"appearance\":\"$2\"}" \
     > "$data/Library/Application Support/Dossier/prefs.json"
+}
+
+# Prints pictures as small JPEGs in base64, right away, so a run that is cut off still leaves what it had.
+send() {
+  local f j
+  for f in "$@"; do
+    case "$f" in
+      *.png) j="${f%.png}.jpg"; sips -Z 1000 -s format jpeg -s formatOptions 45 "$f" --out "$j" > /dev/null 2>&1 || continue ;;
+      *) j="$f"; [ -f "$j" ] || continue ;;
+    esac
+    echo "QA IMG $(basename "$j") BEGIN"; base64 -i "$j" | tr -d '\n'; echo; echo "QA IMG $(basename "$j") END"
+  done
 }
 
 # The opening: Dark, Light, and Dark with Reduce Motion, each a cold launch.
@@ -61,21 +76,34 @@ opening() {
   for mode in dark light reduced; do
     local look=dark rec
     [ $mode = light ] && look=light
-    xcrun simctl ui "$max" appearance $look
-    xcrun simctl spawn "$max" defaults write com.apple.Accessibility ReduceMotionEnabled -int $([ $mode = reduced ] && echo 1 || echo 0)
-    seed "$max" $look
-    # Once to warm the caches a first install fills, then the one that counts.
-    xcrun simctl launch "$max" "$bundle" > /dev/null; sleep 12
-    xcrun simctl terminate "$max" "$bundle"; sleep 3
-    rm -f "$qa/open-$mode.mp4"
-    xcrun simctl io "$max" recordVideo --codec h264 --force "$qa/open-$mode.mp4" 2> "$qa/rec.err" & rec=$!
+    xcrun simctl ui "$se" appearance $look
+    xcrun simctl spawn "$se" defaults write com.apple.Accessibility ReduceMotionEnabled -int $([ $mode = reduced ] && echo 1 || echo 0)
+    seed "$se" $look
+    # Once to warm the caches a first install fills, then the one that counts. A CI Mac can take half a minute.
+    # The first of them is sampled: where the launch spends its time.
+    [ $mode = dark ] && { sudo sample Dossier 15 1 -wait -mayDie -file "$qa/launch.sample" > /dev/null 2>&1 & sleep 1; }
+    xcrun simctl launch "$se" "$bundle" > /dev/null; sleep 40
+    xcrun simctl terminate "$se" "$bundle"; sleep 3
+    rm -f "$qa/open-$mode.mp4" "$qa/rec.err"
+    xcrun simctl io "$se" recordVideo --codec h264 --force "$qa/open-$mode.mp4" 2> "$qa/rec.err" & rec=$!
     for _ in $(seq 1 300); do grep -q "Recording started" "$qa/rec.err" && break; sleep 0.05; done
     sleep 1
-    xcrun simctl launch "$max" "$bundle" > /dev/null; sleep 6
+    xcrun simctl launch "$se" "$bundle" > /dev/null; sleep 30
     kill -INT $rec; wait $rec 2>/dev/null
     "$qa/venv/bin/python" "$root/tools/LookQA/opening.py" "$qa/open-$mode.mp4" "$qa/shots/open-$mode.jpg"
   done
-  xcrun simctl spawn "$max" defaults write com.apple.Accessibility ReduceMotionEnabled -int 0
+  xcrun simctl spawn "$se" defaults write com.apple.Accessibility ReduceMotionEnabled -int 0
+  sudo grep -vE "^ *[+!:| ]*[1-9]?[0-9] " "$qa/launch.sample" | cut -c1-200 | head -n 160 | sed 's/^/QA SAMPLE /'
+  # The same clock for one of Apple's own apps, to tell a slow Mac from a slow app.
+  rm -f "$qa/rec.err"
+  xcrun simctl io "$se" recordVideo --codec h264 --force "$qa/open-apple.mp4" 2> "$qa/rec.err" & rec=$!
+  for _ in $(seq 1 300); do grep -q "Recording started" "$qa/rec.err" && break; sleep 0.05; done
+  sleep 1
+  xcrun simctl launch "$se" com.apple.Preferences > /dev/null; sleep 20
+  kill -INT $rec; wait $rec 2>/dev/null
+  "$qa/venv/bin/python" "$root/tools/LookQA/opening.py" "$qa/open-apple.mp4" "$qa/shots/open-apple.jpg"
+  xcrun simctl terminate "$se" com.apple.Preferences
+  send "$qa"/shots/open-*.jpg
 }
 [ -n "${LOOK_SKIP_OPENING:-}" ] || opening
 
@@ -84,12 +112,23 @@ look() {  # <udid> <prefix> <look> <text size> <tests>
   xcrun simctl ui "$u" appearance "$3"; xcrun simctl ui "$u" content_size "$4"
   for t in $5; do
     if [ $t = testSetup ]; then seed "$u" "$3" new; else seed "$u" "$3"; fi
-    TEST_RUNNER_LOOK_PREFIX="$name-${t#test}" TEST_RUNNER_LOOK_SHOTS="$qa/shots" \
+    # LOOK_FILM: film the whole test; every movement comes out as a strip of frames.
+    if [ -n "${LOOK_FILM:-}" ]; then
+      rm -f "$qa/film.err"
+      xcrun simctl io "$u" recordVideo --codec h264 --force "$qa/film.mp4" 2> "$qa/film.err" & film=$!
+    fi
+    TEST_RUNNER_LOOK_SHORT="${LOOK_SHORT:-}" TEST_RUNNER_LOOK_PREFIX="$name-${t#test}" TEST_RUNNER_LOOK_SHOTS="$qa/shots" \
     xcodebuild -xctestrun "$tests" -destination "platform=iOS Simulator,id=$u" \
       -derivedDataPath "$qa/dd-$u" -parallel-testing-enabled NO test-without-building \
       -only-testing:"LaunchTour/LookQA/$t" > "$qa/$name-$t.log" 2>&1
     echo "QA == $name $t $(date +%T)"
-    grep -E "QA |error:|crashed|Executed" "$qa/$name-$t.log" | cut -c1-260 | sort -u | head -n 150
+    grep -E "QA |error:|crashed|Executed" "$qa/$name-$t.log" | cut -c1-260 | sort -u | head -n 60
+    if [ -n "${LOOK_FILM:-}" ]; then
+      kill -INT $film; wait $film 2>/dev/null
+      "$qa/venv/bin/python" "$root/tools/LookQA/strips.py" "$qa/film.mp4" "$qa/shots/film-$name-${t#test}"
+      send "$qa"/shots/film-"$name-${t#test}"*.jpg
+    fi
+    send "$qa"/shots/"$name-${t#test}"-*.png
   done
 }
 small() {
@@ -102,9 +141,14 @@ large() {
   look "$max" max-xxxl dark extra-extra-extra-large "testPages testWorkout"
 }
 if [ -n "${LOOK_RUNS:-}" ]; then
-  # e.g. LOOK_RUNS="se:se-light:light:large:testPages max:max-light:light:large:testWorkout"
+  # e.g. LOOK_RUNS="se:se-light:light:large:testPages max:max-light:light:large:testWorkout". A last field holds
+  # any of short (one Settings page only), long (long names) and film.
   for r in $LOOK_RUNS; do
-    IFS=: read -r dev name lk size which <<< "$r"
+    IFS=: read -r dev name lk size which how <<< "$r"
+    LOOK_SHORT=; LOOK_LONG=; LOOK_FILM=
+    case "$how" in *short*) LOOK_SHORT=1 ;; esac
+    case "$how" in *long*) LOOK_LONG=1 ;; esac
+    case "$how" in *film*) LOOK_FILM=1 ;; esac
     look "$([ "$dev" = se ] && echo "$se" || echo "$max")" "$name" "$lk" "$size" "${which//,/ }"
   done
 elif [ "$(sysctl -n hw.ncpu)" -ge 6 ]; then
@@ -112,14 +156,3 @@ elif [ "$(sysctl -n hw.ncpu)" -ge 6 ]; then
 else
   small; large
 fi
-
-xcrun swiftc -O "$root/tools/LookQA/ocr.swift" -o "$qa/ocr" 2>&1 | grep error:
-"$qa/ocr" "$qa"/shots/*.png
-for f in "$qa"/shots/*; do
-  case "$f" in
-    *.png) j="${f%.png}.jpg"; sips -Z 1000 -s format jpeg -s formatOptions 45 "$f" --out "$j" > /dev/null 2>&1 || continue ;;
-    */open-*.jpg) j="$f" ;;
-    *) continue ;;
-  esac
-  echo "QA IMG $(basename "$j") BEGIN"; base64 -i "$j" | tr -d '\n'; echo; echo "QA IMG $(basename "$j") END"
-done
