@@ -49,6 +49,8 @@ struct WorkoutView: View {
     @State private var barCompact = false
     /// The page is regular but too narrow for two columns, and not creased (see `columns`).
     @State private var slim = false
+    @State private var bookFold: BookFold?
+    @State private var titleWidth: CGFloat = 0
     /// Content is under the top bar: `TopGlass` shows behind it.
     @State private var barGlass = false
     @State private var newDay = ""
@@ -108,6 +110,9 @@ struct WorkoutView: View {
         .onGeometryChange(for: Bool.self) { page in
             !screen.pairs(in: page)
         } action: { slim = $0 }
+        .onGeometryChange(for: BookFold?.self) { page in
+            Fold.of(page).crease.map { BookFold(crease: $0.minX, center: page.size.width / 2) }
+        } action: { bookFold = $0 }
         .overlay(alignment: .top) { placeDrop }
         .overlay(alignment: .bottom) { deleteUndo }
         .animation(reduceMotion ? nil : Theme.spring, value: deletedExercise?.id)
@@ -137,6 +142,9 @@ struct WorkoutView: View {
                     .accessibilityHint("Opens the list of changes for this workout")
                     placeMenu
                 }
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { titleWidth = $0 }
+                // The bar centres this on the page: half open as a book, room at its end moves it off the crease.
+                .padding(.trailing, bookFold.map { 2 * max(0, $0.center + titleWidth / 2 + 12 - $0.crease) } ?? 0)
             }
             if model.prefs.restTimer, model.restEnds != nil {
                 ToolbarItem(placement: .topBarLeading) { restCapsule }
@@ -307,22 +315,27 @@ struct WorkoutView: View {
     }
 
     private func sessionPane(stacked: Bool) -> some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Theme.group) {
-                // In a tabletop pose the numbers face the user and the buttons
-                // sit on the lower surface, just beyond the fold.
-                if stacked && model.current.flatMap(cardioSpec) == nil { bottomArea }
-                todaysSets
-                doneToday
-                noteCard
-                if !emptyWorkout { addExercise }
-                if !model.upNextPlan.isEmpty { upNextCard }
+        VStack(spacing: Theme.group) {
+            // In a tabletop pose the numbers face the user and the buttons sit on the lower surface, just beyond the
+            // fold. Above the list, not in it: Log set never scrolls away.
+            if stacked && model.current.flatMap(cardioSpec) == nil { bottomArea }
+            ScrollView {
+                VStack(alignment: .leading, spacing: Theme.group) {
+                    todaysSets
+                    doneToday
+                    noteCard
+                    if !emptyWorkout { addExercise }
+                    if !model.upNextPlan.isEmpty { upNextCard }
+                }
             }
+            .softEdges()
+            .scrollBounceBehavior(.basedOnSize)
+            .returnToTop(on: .workout)
         }
-        .softEdges()
-        .scrollBounceBehavior(.basedOnSize)
-        .returnToTop(on: .workout)
     }
+
+    /// Half open as a book: where the crease starts, and the middle of the page.
+    private struct BookFold: Equatable { let crease, center: CGFloat }
 
     /// The list owns its scroll view, so suggestions can use their natural height.
     private var upNextCard: some View {
@@ -479,6 +492,8 @@ struct WorkoutView: View {
                     }
                 }
                 .padding(.top, 8)
+                // Over the left half when half open as a book, clear of the crease.
+                .offset(x: bookFold.map { $0.crease / 2 - $0.center } ?? 0)
             }
             .sensoryFeedback(.selection, trigger: model.place)
         }

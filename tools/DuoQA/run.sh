@@ -10,6 +10,7 @@
 #   QA_TEST=testLoggingLayout ... shots <prefix>   passes or fails: Log set under the steppers and on screen
 #   QA_TEST=testFullWorkout ... shots <prefix>     every set of the day, the picker, Finish, summary, Today, History
 #   QA_TEST=testTabSwipes ... shots <prefix>       swipes through every tab and back
+#   QA_TEST=testProgressList ... shots <prefix>    the exercise list beside its chart, down to its end
 #   QA_TEST=testFoldLive QA_FOLDS=5 ... shots <prefix>   opening and folding mid-workout: the test writes ready-N in
 #                                            the pictures folder, set the next pose, then create go-N there
 #   bash tools/DuoQA/run.sh pose             sets QA_HINGE (degrees) / QA_ORIENT through XCUIDevice, nothing else

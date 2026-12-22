@@ -17,7 +17,7 @@ struct SummarySheet: View {
         VStack(spacing: 14) {
             GeometryReader { geo in
                 if let recap {
-                    SummaryContent(recap: recap, size: geo.size, animate: celebrate && !reduceMotion,
+                    SummaryContent(recap: recap, size: geo.size, fold: Fold.of(geo), animate: celebrate && !reduceMotion,
                                    started: started) { exercise in
                         if let entry = model.currentEntry {
                             remove = FinishedExercise(entry: entry, name: exercise)
@@ -52,6 +52,8 @@ struct SummarySheet: View {
         .padding(.horizontal, hSize == .regular ? 28 : 20)
         .padding(.vertical, 8)
         .background(Theme.background, in: Theme.squircleLarge)
+        // Large text is one column, which has to stay on one half.
+        .spansFold(typeSize < .xxLarge)
         .cardCover(item: $remove) { ref in
             ConfirmCard(title: "Delete \(ref.name)?", message: "Remove its sets, warm-ups and notes from this workout?",
                         confirmTitle: "Delete", confirm: {
@@ -202,6 +204,8 @@ private struct Recap {
 private struct SummaryContent: View {
     let recap: Recap
     let size: CGSize
+    /// Half open, the crease through the card: the gap between the two halves of the page sits on it.
+    let fold: Fold
     let animate: Bool
     let started: Bool
     let onDelete: (String) -> Void
@@ -212,6 +216,14 @@ private struct SummaryContent: View {
     /// The app's orange accent; a deeper orange keeps best-set text readable on white.
     private var reward: Color { scheme == .dark ? Theme.accent : Color(red: 0.78, green: 0.33, blue: 0) }
     private var largeText: Bool { typeSize >= .xxLarge }
+    /// The crease side to side, with room for a half of the page over and under it.
+    private var above: CGRect? {
+        guard case .horizontal(let crease) = fold, !largeText, !recap.steps.isEmpty,
+              crease.minY >= 200, size.height - crease.maxY >= 160 else { return nil }
+        return crease
+    }
+    /// The overview stands apart from the list of sets.
+    private var divided: Bool { split || above != nil }
     private var split: Bool { size.width >= 540 && size.width > size.height && !largeText && !recap.steps.isEmpty }
 
     private enum Density {
@@ -230,16 +242,29 @@ private struct SummaryContent: View {
     }
 
     var body: some View {
-        if split {
-            let left = floor(size.width * 0.38)
-            HStack(alignment: .top, spacing: 20) {
+        if let above {
+            // On a table: the result on the upright half, the sets on the flat one.
+            VStack(spacing: above.height) {
+                ViewThatFits(in: .vertical) {
+                    overview(.standard, stacked: true)
+                    overview(.standard, stacked: false)
+                    ScrollView { overview(.compact, stacked: false) }.softEdges()
+                }
+                .frame(height: above.minY)
+                fitted(width: size.width)
+            }
+        } else if split {
+            let crease = fold.crease
+            let left = crease.map { floor($0.minX) } ?? floor(size.width * 0.38)
+            let gap = crease.map { ceil($0.width) } ?? 20
+            HStack(alignment: .top, spacing: gap) {
                 ScrollView {
                     overview(.standard, stacked: true)
                         .frame(minHeight: size.height)
                 }
                 .frame(width: left)
                 .scrollBounceBehavior(.basedOnSize)
-                fitted(width: size.width - left - 20)
+                fitted(width: size.width - left - gap)
             }
         } else {
             fitted(width: size.width)
@@ -268,12 +293,13 @@ private struct SummaryContent: View {
         ScrollView {
             page(density, width: width)
         }
+        .softEdges()
         .scrollBounceBehavior(.basedOnSize)
     }
 
     private func page(_ density: Density, width: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: density.spacing) {
-            if !split {
+            if !divided {
                 overview(density, stacked: density == .spacious && recap.steps.count <= 3)
             }
             if !recap.steps.isEmpty { breakdown(density, width: width) }
@@ -307,7 +333,7 @@ private struct SummaryContent: View {
     }
 
     private func header(_ density: Density, stacked: Bool) -> some View {
-        let size: CGFloat = if stacked { split ? 92 : 136 }
+        let size: CGFloat = if stacked { divided ? 92 : 136 }
             else if density.dense { 62 }
             else { density == .spacious ? 106 : 90 }
         let badge = FinishBadge(ready: ready, animate: animate)

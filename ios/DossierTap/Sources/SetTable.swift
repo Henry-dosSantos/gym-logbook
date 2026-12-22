@@ -9,6 +9,8 @@ struct SetTable: View {
     var title: String?
     /// "Push · Light", in full colour on the right of the header.
     var detail: String?
+    /// Under the header, over the working sets.
+    var warmups: WarmupLines?
     let sets: [SetInput]
     let units: String
     var rpes: [Double?] = []
@@ -32,6 +34,7 @@ struct SetTable: View {
                 .accessibilityLabel(headerLabel)
                 .accessibilityAddTraits(.isHeader)
             }
+            if let warmups, !warmups.sets.isEmpty { VStack(alignment: .leading, spacing: 8) { warmups } }
             SetRows(sets: sets, units: units, rpes: rpes, showsOneRM: showsOneRM)
         }
         .frame(maxWidth: .infinity, alignment: .leading)

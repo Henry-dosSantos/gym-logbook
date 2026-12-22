@@ -389,6 +389,7 @@ struct DayEditor: View {
     }
 
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.horizontalSizeClass) private var hSize
 
     private var planList: some View {
         ScrollViewReader { proxy in
@@ -431,7 +432,7 @@ struct DayEditor: View {
                 // A tap anywhere else puts a held row's trash away.
                 .simultaneousGesture(TapGesture().onEnded { hideTrash() }, isEnabled: trashShown != nil)
             }
-            .softEdges(widePlan)
+            .softEdges(hSize == .regular)
             .onScrollPhaseChange { _, phase in if phase != .idle { hideTrash() } }
             .onChange(of: lifted) { _, now in if now != nil { hideTrash() } }
             .cardCover(item: $trashAsk) { row in
@@ -450,7 +451,7 @@ struct DayEditor: View {
             .onAppear { scrollProxy = proxy }
         }
         .onGeometryChange(for: Bool.self) { geo in
-            geo.size.width >= 650 && !typeSize.isAccessibilitySize && !resting && !exercises.isEmpty
+            geo.size.width >= 600 && !typeSize.isAccessibilitySize && !resting && !exercises.isEmpty
         } action: { widePlan = $0 }
         .sensoryFeedback(.impact(weight: .medium), trigger: lifted) { _, new in new != nil }
         .sensoryFeedback(.selection, trigger: dropIndex)
