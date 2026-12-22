@@ -43,7 +43,6 @@ public func workoutInsight(_ doc: Doc, _ settings: Settings, _ now: Date, planne
     if let pr = prLine(current, prior, settings, formatSet) { candidates.append(pr) }
     if let stall = stallLine(current, comparable, settings, formatSet) { candidates.append(stall) }
     if let missed = missedLine(current, planned, settings) { candidates.append(missed) }
-    if let volume = volumeLine(current, comparable, label, settings) { candidates.append(volume) }
     if let gap = gapLine(currentDate, comparable, dates, label, calendar) { candidates.append(gap) }
     if let drop = dropLine(current, settings) { candidates.append(drop) }
     if current.session == 1, let week = weekLine(doc, currentDate, dates, settings, calendar) { candidates.append(week) }
@@ -202,40 +201,6 @@ private func missedLine(_ current: Entry, _ planned: [String], _ settings: Setti
         return nil
     }
     return Scored(score: 60, rank: 2, headline: "\(name) was on the plan and didn't get logged.")
-}
-
-private func volumeLine(_ current: Entry, _ comparable: [Entry], _ label: String, _ settings: Settings) -> Scored? {
-    let sample = Array(comparable.suffix(3))
-    guard !sample.isEmpty else { return nil }
-    let currentVolume = volume(of: keyedSets(current, settings))
-    let past = sample.map { volume(of: keyedSets($0, settings)) }
-    let average = past.reduce(0, +) / Double(past.count)
-    guard average > 0 else { return nil }
-    let pct = (currentVolume - average) / average * 100
-    guard abs(pct) >= 10 else { return nil }
-    let rounded = Int(pct.rounded())
-    let direction = rounded > 0 ? "up" : "down"
-    let versus = sample.count == 1 ? "your last \(label)" : "your last \(sample.count) \(label) days"
-    var line = "Volume \(direction) \(abs(rounded))% vs \(versus)."
-    if rounded > 0, let carrier = carrierName(current, sample, settings) {
-        line += " \(carrier) carried it."
-    }
-    let extra = min(15, max(0, abs(rounded) - 10))
-    return Scored(score: 50 + extra, rank: 3, headline: line)
-}
-
-private func carrierName(_ current: Entry, _ sample: [Entry], _ settings: Settings) -> String? {
-    let now = Dictionary(grouping: keyedSets(current, settings), by: \.key)
-    var best: (name: String, delta: Double)?
-    for (key, sets) in now {
-        let mine = volume(of: sets)
-        let past = sample.map { volume(of: keyedSets($0, settings).filter { $0.key == key }) }
-        let average = past.reduce(0, +) / Double(sample.count)
-        let delta = mine - average
-        if best == nil || delta > best!.delta { best = (sets[0].name, delta) }
-    }
-    guard let best, best.delta > 0 else { return nil }
-    return best.name
 }
 
 private func gapLine(_ currentDate: Date, _ comparable: [Entry], _ dates: [Date], _ label: String,
