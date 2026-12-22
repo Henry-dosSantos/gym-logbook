@@ -101,7 +101,7 @@ extension Glass {
 /// back when the page took the touch (build 24: Settings' Rest between sets and Units tiles "bounce, then glitch
 /// back" when scrolling up to the top; reproduced in the CI tour's "glass drag settings" strip). A button's press
 /// state waits while the scroll view decides and is cancelled by a scroll, so this only ever shows on a real tap.
-/// Bars and controls pinned outside scrolling content keep `.interactive()`.
+/// Only the buttons of the top bars keep `.interactive()`; tools/UICheck/rules.py fails CI on any other use.
 struct GlassPress: ViewModifier {
     let isPressed: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -158,8 +158,8 @@ private struct PressHaptic: ViewModifier {
     }
 }
 
-/// The main action: interactive Liquid Glass tinted solid in the text colour (white in Dark Mode) with a black
-/// label. Being interactive glass, it stretches toward the finger and bounces back natively.
+/// The main action: Liquid Glass tinted solid in the text colour (white in Dark Mode) with a black label. Plain glass
+/// with a press, like every other button: Log set stands where a thumb starts a scroll (see `GlassPress`).
 struct PrimaryButtonStyle: ButtonStyle {
     var height: CGFloat = Theme.actionHeight
     var haptic: SensoryFeedback? = .impact(weight: .medium)
@@ -183,7 +183,8 @@ struct PrimaryButtonStyle: ButtonStyle {
             .padding(.vertical, 8)
             .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: height)
             .contentShape(shape)
-            .glassEffect(.regular.tint(tint).interactive(), in: shape)
+            .glassEffect(.regular.tint(tint), in: shape)
+            .modifier(GlassPress(isPressed: configuration.isPressed))
             .modifier(PressHaptic(feedback: haptic, isPressed: configuration.isPressed))
     }
 }

@@ -1,0 +1,48 @@
+#!/usr/bin/env python3
+"""UI mistakes that have been reported and fixed once, looked for in the app's source so they cannot come back.
+
+    python3 tools/UICheck/rules.py
+
+Runs in CI in a second, with no simulator. What only shows in motion is the launch tour's job (tools/LaunchTour).
+"""
+import re, sys
+from pathlib import Path
+
+root = Path(__file__).resolve().parents[2] / "ios/DossierTap/Sources"
+found = []
+
+# (what is wrong, pattern, {file: how many are right there})
+RULES = [
+    ("interactive glass in scrolling content bulges when a scroll starts on it, then snaps back: use plain glass with "
+     ".glassPress (Theme.swift, GlassPress). Only the top bars' buttons keep it",
+     r"\.interactive\(\)", {"WorkoutView.swift": 5, "PageBar.swift": 1, "SettingsScreen.swift": 1}),
+    ("system sheets, alerts and menus are not used: cardCover, ConfirmCard and OptionsCard (CardCover.swift)",
+     r"\.(sheet|alert|contextMenu|confirmationDialog|popover|actionSheet)\s*[({]|(?<![\w.])Menu\s*[({]",
+     {"ShakeReport.swift": 1}),  # the mail composer
+    ("nothing is cut off with \"...\": let text wrap, or shrink it with minimumScaleFactor",
+     r"\.truncationMode", {}),
+    ("no disclosure arrows on things that open", r'"chevron\.(right|forward)"',
+     {"HistoryScreen.swift": 1, "GoalSheet.swift": 1}),  # next month
+]
+
+for path in sorted(root.rglob("*.swift")):
+    lines = [re.sub(r"(^|\s)//.*", "", l) for l in path.read_text(encoding="utf-8").splitlines()]
+    for why, pattern, allowed in RULES:
+        hits = [i for i, l in enumerate(lines, 1) if re.search(pattern, l)]
+        if len(hits) > allowed.get(path.name, 0):
+            found.append(f"{path.name}:{','.join(map(str, hits))}: {len(hits)} found, "
+                         f"{allowed.get(path.name, 0)} allowed: {why}")
+    # Small pictures of a layout in Settings: their text is drawn at 8 pt on purpose and never holds a real name.
+    if path.name == "FinishedLayoutPreview.swift":
+        continue
+    for i, l in enumerate(lines, 1):
+        if ".lineLimit(1)" in l:
+            near = "\n".join(lines[max(0, i - 6):i + 5])
+            if not re.search(r"minimumScaleFactor|fixedSize|ViewThatFits", near):
+                found.append(f"{path.name}:{i}: one line with no way to shrink cuts long text off with \"...\": add "
+                             "minimumScaleFactor, or allow more lines")
+
+for f in found:
+    print("UI RULE " + f)
+print(f"{len(found)} UI rule problem(s)")
+sys.exit(1 if found else 0)

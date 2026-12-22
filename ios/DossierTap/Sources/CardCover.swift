@@ -519,7 +519,11 @@ struct SheetCard<Content: View>: View {
                     .fontDesign(.rounded)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
-                    .padding(.horizontal, Theme.tap + 64)
+                    // Centred between Cancel and the button. With no Cancel it starts at the left edge: centred, a long
+                    // title ran up against Done with the whole left side empty.
+                    .padding(.leading, onCancel == nil ? 4 : Theme.tap + 64)
+                    .padding(.trailing, Theme.tap + 64)
+                    .frame(maxWidth: .infinity, alignment: onCancel == nil ? .leading : .center)
                     .accessibilityAddTraits(.isHeader)
                 HStack {
                     if let onCancel {

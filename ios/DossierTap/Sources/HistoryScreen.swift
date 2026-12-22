@@ -194,11 +194,11 @@ struct HistoryScreen: View {
                 .foregroundStyle(Theme.text)
                 .padding(.horizontal, 10)
                 .frame(height: 28)
-                .glassEffect(.regular.interactive(), in: Capsule())
+                .glassEffect(.regular, in: Capsule())
                 .padding(.vertical, 8)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.press)
+        .buttonStyle(.glassPress)
         .padding(.vertical, -8)
     }
 
