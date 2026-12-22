@@ -78,7 +78,8 @@ final class DuoQA: XCTestCase {
             let all = app.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] %@ OR identifier == %@", label, label))
             _ = all.firstMatch.waitForExistence(timeout: wait)
             // Skip the whole-window dimming layer behind a sheet (it is also a "Close" button; its centre is the sheet).
-            if let b = all.allElementsBoundByIndex.first(where: { $0.isHittable && $0.frame != app.frame }) {
+            // On the open Duo the app's frame is on its side, so only the window's own frame gives that layer away.
+            if let b = all.allElementsBoundByIndex.first(where: { $0.isHittable && $0.frame != app.frame && $0.frame != page.frame }) {
                 b.tap(); sleep(2); return true
             }
         }
@@ -502,6 +503,7 @@ extension DuoQA {
                 field.tap(); sleep(1); field.typeText("cur"); sleep(1); shot("full-picker-search")
             }
             tapFirst(["Close", "Cancel", "Back"])
+            XCTAssertFalse(app.buttons["Catalog"].firstMatch.exists, "The exercise picker is still open")
         }
         let finish = app.buttons["Finish workout"].firstMatch
         XCTAssertTrue(finish.waitForExistence(timeout: 3))
