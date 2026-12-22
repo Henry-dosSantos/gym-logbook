@@ -444,7 +444,7 @@ def glass_check(name, frames):
     for t, img in frames[1:]:
         band = img[:, x0:x1].astype(np.int16)
         best = min(float(np.abs(band[top:top + th] - template).mean())
-                   for top in range(0, band.shape[0] - th, 2))
+                   for top in range(0, band.shape[0] - th))
         if best > worst:
             worst, at = best, t - frames[0][0]
     print(f"QA GLASS {name}: worst match {worst:.1f} at +{int(at * 1000)} ms (fails at {GLASS_CHANGE})")
