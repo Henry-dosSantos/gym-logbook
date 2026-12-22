@@ -188,6 +188,7 @@ struct RootView: View {
         .onAppear {
             // Anything reported while the stores loaded, before this view could listen.
             model.showStorageProblems()
+            WindowControls.clear()
             ShakeCapture.install()
             ShakeCapture.enabled = model.prefs.shakeToReport
         }

@@ -18,9 +18,11 @@ extension AppModel {
     /// The chosen preset's starting exercises for `dayName` (Push, Upper A, Full body...) while the day type has
     /// never been logged. After the first session the log carries the same exercises with real weights, so the
     /// preset steps aside. Nil for Learn from my log and Custom.
-    func starterNames(_ dayName: String?) -> [String]? {
+    /// `during` the workout under way, its own sets don't count as a first session.
+    func starterNames(_ dayName: String?, during workout: Bool = false) -> [String]? {
         guard let dayName else { return nil }
-        return starterExercises(doc, dayKey: normalizeDay(dayName).key, split: starterSplit)
+        return starterExercises(doc, dayKey: normalizeDay(dayName).key, split: starterSplit,
+                                ignoring: workout ? currentEntry : nil)
     }
 
     /// The preset the starting exercises come from: the chosen one, or the one a renamed day made custom.
@@ -46,7 +48,7 @@ extension AppModel {
         let lead: [String]
         if let planned = todayPlan {
             lead = planned.exercises.map(\.name)
-        } else if let starter = starterNames(today.started ? today.day : selectedChoice?.name) {
+        } else if let starter = starterNames(today.started ? today.day : selectedChoice?.name, during: today.started) {
             lead = starter
         } else {
             return names
