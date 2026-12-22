@@ -22,6 +22,11 @@ struct SetupFlow: View {
     /// The import screens, over the setup pages, while an import is under way.
     @State private var importing: ImportFlow.Start?
     @State private var units = "lb"
+    /// The log came from an import that didn't say its unit: the units page asks which one it is in, and nothing
+    /// is converted.
+    @State private var unitUnknown = false
+    /// Whether there was a log when the choices were last suggested; nil before the first time.
+    @State private var suggestedWithLog: Bool?
     @State private var split = SplitPreset.pushPullLegs
     /// Rest in seconds; 0 is the timer off.
     @State private var rest = 90
@@ -42,7 +47,8 @@ struct SetupFlow: View {
         ZStack {
             if let importing {
                 ImportFlow(onCancel: { withAnimation(motion) { self.importing = nil } },
-                           onImported: {
+                           onImported: { unknown in
+                               if unknown { unitUnknown = true }
                                withAnimation(motion) { self.importing = nil }
                                go(to: .units)
                            },
@@ -157,7 +163,9 @@ struct SetupFlow: View {
                 ], suggested: .fresh, selection: $history)
             }
         case .units:
-            SetupPage(paired: paired, title: "Pounds or kilograms?", line: "You can still pick a unit for any one exercise later.") {
+            SetupPage(paired: paired, title: "Pounds or kilograms?", line: unitUnknown
+                ? "Pick the one your imported weights are in. You can still pick a unit for any one exercise later."
+                : "You can still pick a unit for any one exercise later.") {
                 SetupChoices(options: [
                     SetupOption("lb", "Pounds", symbol: "scalemass", detail: "lb"),
                     SetupOption("kg", "Kilograms", symbol: "scalemass", detail: "kg"),
@@ -240,7 +248,7 @@ struct SetupFlow: View {
     // MARK: Choices
 
     private var suggestedUnits: String {
-        if hasLog { return model.prefs.units }
+        if hasLog && !unitUnknown { return model.prefs.units }
         return Locale.current.measurementSystem == .us ? "lb" : "kg"
     }
 
@@ -285,14 +293,15 @@ struct SetupFlow: View {
     /// Puts the suggested choice on every page that has not been answered yet. Runs again after an import, which
     /// changes what is suggested (the log's own units and rotation).
     private func suggest() {
-        units = rerun ? model.prefs.units : suggestedUnits
+        suggestedWithLog = hasLog
+        units = rerun && !unitUnknown ? model.prefs.units : suggestedUnits
         split = rerun ? model.prefs.split : suggestedSplit
         rest = model.prefs.restTimer ? model.prefs.restSeconds : 0
         extras = model.prefs.showRPE || model.prefs.showOneRM
         appearance = model.prefs.appearance
         // Colored is suggested; a rerun from Settings starts on what is set now.
         colors = rerun ? model.prefs.weekColors : true
-        history = hasLog ? .fresh : .ai
+        history = .fresh
     }
 
     // MARK: Moving
@@ -308,7 +317,7 @@ struct SetupFlow: View {
             case .fresh: go(to: .units)
             }
         case .units:
-            model.setUnits(units)
+            if unitUnknown { model.useImportedUnit(units) } else { model.setUnits(units) }
             go(to: .split)
         case .split:
             model.setSplit(split)
@@ -341,8 +350,9 @@ struct SetupFlow: View {
     }
 
     private func go(to new: Step) {
-        // An import changes what is suggested next; the pages after it start from the new suggestions.
-        if step == .history || importing != nil { suggest() }
+        // An import changes what is suggested next; the pages after it start from the new suggestions. Going back
+        // and on again without one keeps what was picked.
+        if suggestedWithLog != hasLog { suggest() }
         forward = true
         withAnimation(motion) { step = new }
     }

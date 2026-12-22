@@ -179,6 +179,13 @@ public struct ProgressOrganization: Equatable, Codable, Sendable {
         pins.insert(key, at: to)
     }
 
+    /// An exercise renamed: its pin (in place) and its own groups follow. One already under the new name keeps its own.
+    public mutating func move(from old: String, to new: String) {
+        guard old != new else { return }
+        if pins.contains(new) { pins.removeAll { $0 == old } } else { pins = pins.map { $0 == old ? new : $0 } }
+        if let groups = overrides.removeValue(forKey: old), overrides[new] == nil { overrides[new] = groups }
+    }
+
     public mutating func assign(_ groups: Set<String>, to item: ExerciseProgress) {
         let selected = groups.intersection(Self.groups)
         overrides[item.key] = selected.isEmpty || selected == [Self.original(item)] ? nil : selected

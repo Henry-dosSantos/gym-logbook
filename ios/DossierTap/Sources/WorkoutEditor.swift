@@ -53,8 +53,29 @@ struct WorkoutEditor: View {
         var id: String { "\(name)-\(warmup ? "w" : "")\(index)" }
     }
 
-    private var workout: WorkoutDay? { model.history.first { $0.entry == target.entry } }
-    private var bouts: [CardioEntry] { model.cardio(on: target.entry) }
+    /// What was here when the workout was deleted: the closing card keeps showing it, where the log's next workout
+    /// has moved up to this one's place.
+    private struct Deleted {
+        let workout: WorkoutDay?
+        let bouts: [CardioEntry]
+        let warmups: [String: [SetInput]]
+        let records: [String: Int]
+    }
+    @State private var deleted: Deleted?
+
+    private var workout: WorkoutDay? {
+        if let deleted { return deleted.workout }
+        return model.history.first { $0.entry == target.entry }
+    }
+    private var bouts: [CardioEntry] { deleted?.bouts ?? model.cardio(on: target.entry) }
+    private func warmups(_ exercise: TodayExercise) -> [SetInput] {
+        if let deleted { return deleted.warmups[exercise.key] ?? [] }
+        return model.warmups(entry: target.entry, exercise.name)
+    }
+    private func recordIndex(_ exercise: TodayExercise) -> Int? {
+        if let deleted { return deleted.records[exercise.key] }
+        return model.recordIndex(entry: target.entry, exercise.name)
+    }
     private var animation: Animation? { reduceMotion ? nil : Theme.spring }
 
     var body: some View {
@@ -277,7 +298,7 @@ struct WorkoutEditor: View {
         let id = "ex-\(exercise.key)"
         let scale = model.scale(for: exercise.name)
         let unit = model.unit(exercise.name)
-        let warmups = model.warmups(entry: target.entry, exercise.name)
+        let warmups = self.warmups(exercise)
         return VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
                 Text(properName(exercise.name)).font(.headline)
@@ -309,7 +330,7 @@ struct WorkoutEditor: View {
             } else {
                 SetRows(sets: exercise.sets.map(scale.set), units: unit, onTap: { index in
                     editing = LoggedSet(name: exercise.name, index: index, set: exercise.sets[index])
-                }, recordIndex: model.recordIndex(entry: target.entry, exercise.name),
+                }, recordIndex: recordIndex(exercise),
                    rpes: model.prefs.rpeOn ? exercise.rpes : [], showsOneRM: model.prefs.oneRMOn)
             }
             Button("Add set", systemImage: "plus") {
@@ -376,6 +397,13 @@ struct WorkoutEditor: View {
         return Button {
             if on {
                 armed = nil
+                // A name still being typed goes with it, or it would land on the next workout.
+                renaming = false
+                nameFocused = false
+                let exercises = workout?.exercises ?? []
+                deleted = Deleted(workout: workout, bouts: bouts,
+                                  warmups: Dictionary(exercises.map { ($0.key, warmups($0)) }) { a, _ in a },
+                                  records: Dictionary(exercises.compactMap { e in recordIndex(e).map { (e.key, $0) } }) { a, _ in a })
                 withAnimation(animation) { model.deleteWorkout(entry: target.entry) }
                 dismiss()
             } else {
