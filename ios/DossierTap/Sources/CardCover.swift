@@ -114,8 +114,10 @@ struct CardStage<Card: View>: View {
                         // Close and Done buttons inside the card slide it away too (see `CloseCard`).
                         .environment(\.cardClose, CardCloseAction(run: onDismiss))
                         .environment(\.cardCloseGuard, closeGuard)
+                        // On a table only the half above the crease is the card's, and the keypad is under it.
                         .environment(\.cardShort,
-                                     geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom < 720)
+                                     geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom < 720
+                                         || (!spans && Fold.of(geo).above != nil))
                 }
                 // Floating on an iPad, the card needs the hairline the short cards have and a shadow, or its edge is
                 // lost against the page behind.
