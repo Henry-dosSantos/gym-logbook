@@ -300,3 +300,17 @@ Power and load (EST)
 19. build c59728a (claude/project-thread-5fddfm)
    Compiles: PASS (27 s, nice 10, 3 jobs, incremental, simulator off).
    Power 02:06:  80%; AC attached; not charging present: true, load { 14.33 39.18 97.47 }, no heat warning
+
+   G1 again (codex7-closed/g1-*, codex7-open/g1-progress-flat.jpg). Closed: PASS. Open flat: ONE FAULT.
+     Closed, Dark and Light, a little, middle, very end:
+       Progress: FIXED. Across the screen at 30 pt down the fade is even from edge to edge (Dark 18 to 21, Light 246 to
+         249, apart from the buttons). No upright edge. Down the screen it rises and falls smoothly to 0.
+       Exercise chart: FIXED. No level line; the steps down the screen are 6 or less per 6 px (it was 15 in 4 px).
+         A soft gray band is left in Dark, brightest 24 pt down: 41 of 255. On Progress it is 27. A matter of taste.
+       Combine is fully clear of the round button at the very end. Rows fade at the bottom, the last row scrolls clear.
+     Open flat, list and chart both scrolled, Dark and Light: a faint but HARD upright seam between list and chart, at
+       x 354 pt, from the top down to about 75 pt. The list's fade now reaches its column's edge and meets the chart's
+       own fade, which is lower and shaped differently. Dark, left/right of the seam: 16/33 at 20 pt down, 18/30 at 30,
+       24/9 at 43, 21/0 at 53. Light: 249/244 and 247/251, barely visible.
+     Seen open flat, not a fault of this change: with RDLs open on the closed phone and closed again, opening the phone
+       shows Incline DB beside the list, although only Legs is unfolded.
