@@ -20,7 +20,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { part: workout, look: dark, device: "iPhone SE (3rd generation)", long: "" }
+          - { part: settings, look: dark, device: "iPhone SE (3rd generation)", long: "yes" }
           - { part: "history", look: light, device: "iPhone 18 Pro Max", long: "yes" }
     name: Film (${{ matrix.part }}, ${{ matrix.look }}, ${{ matrix.device }})
     runs-on: xcode-27
