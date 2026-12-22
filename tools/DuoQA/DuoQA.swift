@@ -499,13 +499,17 @@ extension DuoQA {
             shot("full-picker")
             let field = app.textFields.firstMatch
             if field.waitForExistence(timeout: 2) {
-                field.tap(); sleep(1); field.typeText("cur"); sleep(1); shot("full-picker-search"); frames("full-picker-search")
+                field.tap(); sleep(1); field.typeText("cur"); sleep(1); shot("full-picker-search")
             }
             tapFirst(["Close", "Cancel", "Back"])
         }
         let finish = app.buttons["Finish workout"].firstMatch
         XCTAssertTrue(finish.waitForExistence(timeout: 3))
-        finish.tap(); sleep(4); shot("full-summary")
+        print("QA finish \(finish.frame) hittable \(finish.isHittable) picker \(app.buttons["Catalog"].firstMatch.exists)")
+        finish.tap(); sleep(4)
+        let done = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Workout complete'")).firstMatch
+        XCTAssertTrue(done.exists, "Finish did not open the summary")
+        shot("full-summary")
         closeSummary()
         tab("today"); shot("full-today-after")
         tab("history"); shot("full-history-after")
@@ -610,7 +614,12 @@ extension DuoQA {
         XCTAssertTrue(tapFirst(["Start ", "Continue workout", "Back to workout"]))
         XCTAssertTrue(tapFirst(["Log set"]))
         tab("today")
-        func at() -> String { ["today", "workout", "history", "progress", "settings"].first { app.buttons["tab.\($0)"].isSelected } ?? "none" }
+        // The Workout tab, added later, can come without its identifier: its label says it.
+        func at() -> String {
+            let picked = selectedTab()
+            guard picked == "none" else { return picked }
+            return app.buttons.matching(NSPredicate(format: "label == 'Workout' AND isSelected == true")).firstMatch.exists ? "workout" : "none"
+        }
         func swipe(_ from: Double, _ to: Double) {
             // Low on the page, clear of the calendar's own swipe and the pinned tiles.
             let a = page.coordinate(withNormalizedOffset: CGVector(dx: from, dy: 0.12))
@@ -622,6 +631,7 @@ extension DuoQA {
         for _ in 0..<4 { swipe(0.7, 0.2); path.append(at()); shot("swiped-\(path.last!)") }
         for _ in 0..<4 { swipe(0.2, 0.7); path.append(at()) }
         print("QA swipes \(path.joined(separator: " > "))")
+        XCTAssertEqual(path, ["today", "workout", "history", "progress", "settings", "progress", "history", "workout", "today"])
     }
 
     /// Progress beside its chart: the list alone, at rest, moving and at its end, with where its rows really are.
