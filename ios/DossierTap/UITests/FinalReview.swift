@@ -750,6 +750,13 @@ extension LaunchTour {
             step("morph workout cardio undone", ["Undo last cardio", "Undo"], scroll: true)
         } else { log("NOT FOUND Log for the cardio"); dump("cardio log") }
         shot("workout cardio undone")
+        // Picked without a search: the Now card stands over the list and must keep still as the picker closes.
+        workoutTop()
+        if step("exercise picker again", ["Add exercise"], scroll: true) {
+            step("close picker by a pick", ["Chest Supported Underhand", "Underhand Rows", "Bench"])
+            recover("picker again")
+            shot("picked without a search")
+        }
     }
 
     /// Settings > Finished workout > Summary after Finish off: Finish goes straight to Today.

@@ -618,12 +618,12 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
     }
 
     /// Takes the Workout item out of the bar once the page and the selection stand still on another tab.
-    private func removeWhenStill() {
-        DispatchQueue.main.asyncAfter(deadline: .now() + Slide.duration + 0.15) { [weak self] in
+    private func removeWhenStill(after wait: TimeInterval = Slide.duration) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
             guard let self, self.workoutLeaving else { return }
             let still = self.tapSlide == nil && !self.barChanging && self.transition == nil && !self.settling
                 && self.transitionCoordinator == nil
-            if still { self.setWorkout(false, now: true) } else { self.removeWhenStill() }
+            if still { self.setWorkout(false, now: true) } else { self.removeWhenStill(after: 0.04) }
         }
     }
 
