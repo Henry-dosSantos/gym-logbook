@@ -154,7 +154,10 @@ struct RootView: View {
         ), tall: true) {
             BeginnerTipsView(doneTitle: "Start lifting", onDone: { model.finishBeginnerIntro() })
         }
-        .cardCover(isPresented: $showSummary, tall: true, backdropOpacity: colorScheme == .dark ? 1 : 0.12) {
+        .cardCover(isPresented: $showSummary, tall: true, backdropOpacity: colorScheme == .dark ? 1 : 0.12,
+                   // The summary covers the workout's picture now, and closing the summary shows Today. By a clock
+                   // from the tap, a slow phone took the picture away first and showed Today before the summary.
+                   onOpened: { withAnimation(Theme.fade) { finishedScreen = nil } }) {
             SummarySheet(celebrate: celebrateSummary)
                 .environmentObject(model)
         }
@@ -239,7 +242,7 @@ struct RootView: View {
         model.showWelcome || model.showTutorial || model.showBeginnerIntro || Walkthrough.shared.isRunning
     }
 
-    private var tourIsDue: Bool { model.showTutorial && !model.isSample && !showIntro && model.logProblem == nil }
+    private var tourIsDue: Bool { model.showTutorial && !model.isSample && !showIntro && !model.hasUnreadFiles }
 
     private func finishWorkout() {
         // Settings > Finished workout > Summary after Finish. Off: Finish lands straight on Today.
@@ -247,10 +250,6 @@ struct RootView: View {
         finishedScreen = ScreenPicture.take()
         celebrateSummary = true
         showSummary = true
-        // The summary covers it by then, and closing the summary shows Today.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) {
-            withAnimation(Theme.fade) { finishedScreen = nil }
-        }
     }
 
     /// Today tab: always Home. During a session Home shows what is in progress and Back to workout.

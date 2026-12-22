@@ -25,7 +25,7 @@ public struct LogSummary: Equatable, Sendable {
 
 /// Counts, date range and most-done exercises of `text`. The log has no years, so they are worked out from `now`
 /// (see `entryDates`).
-public func summarize(_ text: String, _ now: Date, calendar: Calendar = .current) -> LogSummary {
+public func summarize(_ text: String, _ now: Date, calendar: Calendar = .log) -> LogSummary {
     let doc = parseDoc(text)
     let dates = entryDates(doc, now, calendar: calendar)
     let list = exerciseList(doc, defaultSettings.aliases)
@@ -116,18 +116,25 @@ public struct CSVImport: Equatable, Sendable {
     public let log: String
     /// "kg" or "lb": from the weight column's name when it has one, else the `units` that were passed in.
     public let units: String
+    /// False when the weight column names no unit, so `units` is only a guess and the user should be asked.
+    public let unitKnown: Bool
     public let workouts: Int
-    /// Rows left out because their date could not be read. Warm-up sets and rows with no exercise, or neither
-    /// weight nor reps, are left out too, but they are not mistakes, so they are not counted.
+    /// Rows left out because their date could not be read. Rows with no exercise are left out too, but they are not
+    /// mistakes, so they are not counted.
     public let skippedRows: Int
+    /// Rows left out because they have no reps the log can hold (planks, carries, runs).
+    public let noRepsRows: Int
     /// "Strong", "Hevy" or "CSV".
     public let source: String
 
-    public init(log: String, units: String, workouts: Int, skippedRows: Int, source: String) {
+    public init(log: String, units: String, unitKnown: Bool, workouts: Int, skippedRows: Int, noRepsRows: Int,
+                source: String) {
         self.log = log
         self.units = units
+        self.unitKnown = unitKnown
         self.workouts = workouts
         self.skippedRows = skippedRows
+        self.noRepsRows = noRepsRows
         self.source = source
     }
 }
@@ -356,8 +363,13 @@ public func convertCSV(_ text: String, units: String, storeIn: String? = nil) ->
     let source = names.contains("workout name") && names.contains("set order") ? "Strong"
         : names.contains("exercise_title") ? "Hevy" : "CSV"
     var outUnits = units
+    var unitKnown = false
     if let weightColumn {
-        if names[weightColumn].contains("kg") { outUnits = "kg" } else if names[weightColumn].contains("lb") { outUnits = "lb" }
+        if names[weightColumn].contains("kg") {
+            (outUnits, unitKnown) = ("kg", true)
+        } else if names[weightColumn].contains("lb") {
+            (outUnits, unitKnown) = ("lb", true)
+        }
     }
 
     func cell(_ row: [String], _ column: Int?) -> String {
@@ -368,6 +380,7 @@ public func convertCSV(_ text: String, units: String, storeIn: String? = nil) ->
     var workouts: [CSVWorkout] = []
     var byKey: [String: Int] = [:]
     var skipped = 0
+    var noReps = 0
     for row in csvRows(clean, delimiter: delimiter).dropFirst() {
         if row.allSatisfy({ $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) { continue }
         let name = csvExerciseName(cell(row, exerciseColumn))
@@ -375,8 +388,12 @@ public func convertCSV(_ text: String, units: String, storeIn: String? = nil) ->
         let warm = csvWarmups.contains(cell(row, typeColumn).lowercased()) || cell(row, orderColumn).lowercased() == "w"
         let exercise = warm ? name + " (warm-up)" : name
         // A set needs reps; no weight, or 0, is a bodyweight set.
-        guard let reps = csvNumber(cell(row, repsColumn)), reps >= 0.5 else { continue }
-        let weight = csvNumber(cell(row, weightColumn)) ?? 0
+        guard let reps = csvNumber(cell(row, repsColumn)), reps >= 0.5, reps < 1_000_000 else {
+            // Strong writes its rest timers and notes as rows of their own; those are not sets.
+            if !["rest timer", "note"].contains(cell(row, orderColumn).lowercased()) { noReps += 1 }
+            continue
+        }
+        let weight = csvNumber(cell(row, weightColumn)).flatMap { $0 < 1_000_000 ? $0 : nil } ?? 0
         guard let when = csvDate(cell(row, dateColumn)) else {
             skipped += 1
             continue
@@ -428,7 +445,8 @@ public func convertCSV(_ text: String, units: String, storeIn: String? = nil) ->
         blocks.append(lines.joined(separator: "\n"))
     }
     let log = blocks.isEmpty ? "" : blocks.joined(separator: "\n\n") + "\n"
-    return CSVImport(log: log, units: storeIn ?? outUnits, workouts: workouts.count, skippedRows: skipped, source: source)
+    return CSVImport(log: log, units: storeIn ?? outUnits, unitKnown: unitKnown, workouts: workouts.count,
+                     skippedRows: skipped, noRepsRows: noReps, source: source)
 }
 
 // MARK: - Merging a converted log
@@ -576,35 +594,40 @@ public struct ImportCounts: Equatable, Sendable {
 }
 
 /// Counts working sets (warm-ups are left out) and how many sessions would be added.
-public func importCounts(_ existing: String, _ incoming: String, _ now: Date, calendar: Calendar = .current) -> ImportCounts {
+public func importCounts(_ existing: String, _ incoming: String, _ now: Date, calendar: Calendar = .log) -> ImportCounts {
     let extra = parseDoc(normalizeImportedText(incoming))
     let have = sessionKeys(parseDoc(normalizeImportedText(existing)), now, calendar: calendar)
     let dates = entryDates(extra, now, calendar: calendar)
-    var fresh = Set<SessionKey>()
+    var fresh = 0
     for (entry, date) in zip(extra.entries, dates) {
         let key = SessionKey(day: calendar.startOfDay(for: date), session: entry.session)
-        if !have.contains(key) { fresh.insert(key) }
+        if !have.contains(key) { fresh += 1 }
     }
     let sets = extra.entries.reduce(0) { total, entry in
         total + entry.lines.filter(countsForHistory).reduce(0) { $0 + ($1.sets?.count ?? 0) }
     }
     return ImportCounts(sessions: extra.entries.count, exercises: exerciseList(extra, defaultSettings.aliases).count,
-                        sets: sets, newSessions: fresh.count)
+                        sets: sets, newSessions: fresh)
 }
 
 /// Adds the sessions of `incoming` that are not already in `existing`, each in its place by date: the log runs oldest
 /// first, and what is newest (the next workout, today's sets) is read from its end, so older history must not land
 /// after newer workouts. A session is the date plus its number ("11/21/26" is 1, "11/21/26 #2" is 2), so a second
 /// workout on a logged day is kept and the first is not replaced. What `existing` holds is not reordered.
-public func mergeLogs(_ existing: String, _ incoming: String, _ now: Date, calendar: Calendar = .current) -> String {
+public func mergeLogs(_ existing: String, _ incoming: String, _ now: Date, calendar: Calendar = .log) -> String {
     let base = normalizeImportedText(existing)
     let extra = parseDoc(normalizeImportedText(incoming))
     let doc = parseDoc(base)
-    var seen = sessionKeys(doc, now, calendar: calendar)
+    let have = sessionKeys(doc, now, calendar: calendar)
+    var seen = have
     var fresh: [(key: SessionKey, entry: Entry)] = []
     for (entry, date) in zip(extra.entries, entryDates(extra, now, calendar: calendar)) {
         let key = SessionKey(day: calendar.startOfDay(for: date), session: entry.session)
-        if seen.insert(key).inserted { fresh.append((key, entry)) }
+        // Two workouts on one date without a "#2" are two workouts: both come in, or the second was lost.
+        if !have.contains(key) {
+            seen.insert(key)
+            fresh.append((key, entry))
+        }
     }
     guard !fresh.isEmpty else { return base }
     let sorted = fresh.enumerated().sorted {

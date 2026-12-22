@@ -717,7 +717,7 @@ struct ProgressScreen: View {
             .accessibilityAction(named: "Reset \(group.id)") { resetGroup = group.id }
             if groupMenu == group.id {
                 groupActions(group.id)
-                    .transition(.opacity)
+                    .transition(Theme.unfold)
             }
             if open {
                 // Not lazy here: a lazy stack inside the opening tile builds its rows mid-animation, which is
@@ -726,13 +726,11 @@ struct ProgressScreen: View {
                     Divider().padding(.leading, 16)
                     exerciseRows(group.items, lazy: false)
                 }
-                .transition(reduceMotion ? .opacity
-                            : .asymmetric(insertion: .opacity.combined(with: .offset(y: -10)),
-                                          removal: .opacity.animation(.easeOut(duration: 0.12))))
+                .transition(Theme.unfold)
             }
         }
         .background(Theme.tile, in: Theme.squircleSmall)
-        .clipShape(Theme.squircleSmall)
+        .unfolds(in: Theme.squircleSmall)
     }
 
     @ViewBuilder
@@ -775,10 +773,12 @@ struct ProgressScreen: View {
                     }
                     if open {
                         rowActions(item, pinned: pinned)
-                            .transition(.opacity)
+                            .transition(Theme.unfold)
                     }
                 }
                 .background(open || hold?.item.key == item.key || isShown(item) ? Theme.text.opacity(0.08) : .clear)
+                // The actions travel with their row when another row's close above it.
+                .geometryGroup()
                 .opacity(hold?.item.key == item.key && hold?.dragging == true ? 0.45 : 1)
             }
     }

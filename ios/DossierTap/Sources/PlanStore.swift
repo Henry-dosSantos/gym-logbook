@@ -20,10 +20,20 @@ final class PlanStore: ObservableObject {
         self.inMemory = true
     }
 
+    /// The file was there but locked when the app opened (before the first unlock): read later, never saved over.
+    private var locked = false
+
     init() {
         inMemory = false
         store = try? TextStore.applicationSupport()
-        guard let found = store?.loadJSON("plans", as: [PlannedWorkout].self) else { return }
+        read()
+    }
+
+    func readIfLocked() { if locked { read() } }
+
+    private func read() {
+        locked = store?.isLocked("plans") == true
+        guard !locked, let found = store?.loadJSON("plans", as: [PlannedWorkout].self) else { return }
         if let saved = found.value {
             let today = DayDate(Date())
             for p in saved where p.date >= today || p.isRest { plans[p.date] = p }
@@ -57,7 +67,7 @@ final class PlanStore: ObservableObject {
 
     private func save(_ next: [DayDate: PlannedWorkout]) throws {
         if !inMemory {
-            guard let store else { throw CocoaError(.fileWriteUnknown) }
+            guard let store, !locked else { throw CocoaError(.fileWriteUnknown) }
             let data = try JSONEncoder().encode(next.values.sorted { $0.date < $1.date })
             try store.saveData("plans", data)
         }

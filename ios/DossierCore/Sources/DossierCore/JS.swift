@@ -233,6 +233,20 @@ extension Array {
 }
 
 extension Calendar {
+    /// The calendar the log is written in. Dates in the log are Gregorian ("12/2/26") whatever calendar the iPhone is
+    /// set to: with a Buddhist, Japanese or Islamic one, a workout was written in that calendar's years and months and
+    /// never found again as today's. Time zone, language and first weekday stay the phone's.
+    public static var log: Calendar { log(on: .current) }
+
+    static func log(on phone: Calendar) -> Calendar {
+        guard phone.identifier != .gregorian else { return phone }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = phone.timeZone
+        calendar.locale = phone.locale
+        calendar.firstWeekday = phone.firstWeekday
+        return calendar
+    }
+
     /// Month (1-12) and day of `date`, like getMonth() + 1 and getDate() in local time.
     func monthDay(_ date: Date) -> (month: Int, day: Int) {
         let c = dateComponents([.month, .day], from: date)

@@ -31,7 +31,7 @@ public enum Plates {
     public static func load(_ total: Double, unit: String, bar: Double? = nil, plates: [Double]? = nil) -> PlateLoad {
         let barWeight = bar ?? Self.bar(unit)
         let sizes = (plates ?? standard(unit)).sorted(by: >)
-        guard total.isFinite else { return PlateLoad(plates: [], loaded: barWeight, target: 0, bar: barWeight) }
+        guard total.isFinite, total < 1_000_000 else { return PlateLoad(plates: [], loaded: barWeight, target: 0, bar: barWeight) }
         // A hair of tolerance so a weight converted between units (59.9999996 kg) still counts as 60.
         var side = Int((((total - barWeight) / 2) * 1000 + 0.01).rounded(.down))
         var out: [Double] = []

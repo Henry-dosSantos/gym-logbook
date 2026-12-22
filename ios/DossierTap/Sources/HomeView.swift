@@ -77,6 +77,7 @@ struct HomeView: View {
                     }
                     .scrollBounceBehavior(.always)
                     .returnToTop(on: .today)
+                    .clearsClock(margin: screen.margin)
                 }
                 .frame(maxWidth: 640)
                 .padding(.horizontal, screen.margin)
@@ -382,6 +383,7 @@ struct HomeView: View {
                 }
                 .scrollBounceBehavior(.always)
                 .returnToTop(on: .today)
+                .clearsClock(margin: screen.margin)
                 .scrollIndicators(.hidden)
                 // Scrolling Today puts away whatever is popped out (the name list, place, effort).
                 .onScrollPhaseChange { _, phase in if phase.isScrolling { closeControls() } }
@@ -946,6 +948,7 @@ struct HomeView: View {
                 }
                 .scrollBounceBehavior(.basedOnSize)
                 .returnToTop(on: .today)
+                .clearsClock(margin: screen.margin)
             }
             .fadesOutAtBottom(Self.pinnedGap)
             backToWorkout(tight: tight)
@@ -1466,8 +1469,8 @@ struct HomeView: View {
     private var previousSessionDate: String? {
         let now = model.now
         guard let entry = todayEntry(model.doc, now),
-              entry.month != Calendar.current.component(.month, from: now)
-                || entry.day != Calendar.current.component(.day, from: now) else { return nil }
+              entry.month != Calendar.log.component(.month, from: now)
+                || entry.day != Calendar.log.component(.day, from: now) else { return nil }
         return DayDate(now).adding(days: -1).date().formatted(.dateTime.month(.abbreviated).day())
     }
 
@@ -2308,7 +2311,7 @@ enum Format {
     static func date(_ md: String) -> String {
         let parts = md.split(separator: "/").compactMap { Int($0) }
         guard parts.count == 2, (1...12).contains(parts[0]) else { return md }
-        return Calendar.current.shortMonthSymbols[parts[0] - 1] + " \(parts[1])"
+        return Calendar.log.shortMonthSymbols[parts[0] - 1] + " \(parts[1])"
     }
 
     static func weight(_ w: Weight?) -> String {

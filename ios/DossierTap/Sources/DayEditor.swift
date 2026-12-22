@@ -853,6 +853,7 @@ struct DayEditor: View {
                             if !open {
                                 Text(planSummary(exercise)).font(.subheadline).monospacedDigit()
                                     .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                                    .transition(Theme.unfold)
                             }
                         }
                         Spacer(minLength: 0)
@@ -870,10 +871,12 @@ struct DayEditor: View {
             if open {
                 inlineSets(exercise)
                     .padding(.horizontal, 8).padding(.bottom, 10)
+                    .transition(Theme.unfold)
             }
         }
         .padding(.horizontal, 4)
         .background(Theme.tile, in: Theme.squircleSmall)
+        .unfolds(in: Theme.squircleSmall)
     }
 
     private func planSummary(_ exercise: DraftExercise) -> String {

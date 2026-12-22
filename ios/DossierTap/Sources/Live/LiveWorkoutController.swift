@@ -141,7 +141,9 @@ final class LiveWorkoutController {
         restWait?.cancel()
         if background == .invalid {
             background = UIApplication.shared.beginBackgroundTask(withName: "Dossier rest") { [weak self] in
-                Task { @MainActor in self?.endBackground() }
+                // Ended before this returns. Ended a moment later, iOS could already have stopped the app for it: the
+                // rest is longer than the time iOS gives an app that a Watch tap opened in the background.
+                MainActor.assumeIsolated { self?.endBackground() }
             }
         }
         restWait = Task { [weak self] in
