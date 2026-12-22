@@ -90,7 +90,8 @@ public func countsForHistory(_ line: Line) -> Bool {
 /// A line of warm-up sets: "Bench (warm-up)-95-10/135-5/". The tag sits in the name, before the first set. Such a
 /// line stays in the log but is left out of every count (sets, targets, bests, progress); `warmups` reads it.
 public func isWarmupLine(_ line: Line) -> Bool {
-    guard line.kind == .exercise else { return false }
+    // Asked of every line of the log, many times per edit: most have no bracket at all.
+    guard line.kind == .exercise, line.text.utf8.contains(UInt8(ascii: "(")) else { return false }
     let text = line.text.lowercased()
     guard let tag = ["(warm-up)", "(warmup)", "(warm up)"].compactMap({ text.range(of: $0) }).first else { return false }
     return !text[..<tag.lowerBound].contains("/")
