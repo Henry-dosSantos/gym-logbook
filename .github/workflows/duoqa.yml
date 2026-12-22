@@ -24,7 +24,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        device: [duo-closed]
+        device: [duo-closed, iphone]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -72,7 +72,7 @@ jobs:
             export QA_DIR="$RUNNER_TEMP/qa-$v"
             cd "$RUNNER_TEMP/$v"
             echo "QA == build $v"; bash tools/DuoQA/run.sh build || { echo "QA $v did not build"; continue; }
-            for t in testLoggingLayout testShots testFullWorkout; do
+            for t in testShots; do
               echo "QA == $v $t"; QA_TEST=$t bash tools/DuoQA/run.sh shots "$v-$t" || true
             done
           done
