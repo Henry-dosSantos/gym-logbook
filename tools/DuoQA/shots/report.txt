@@ -202,3 +202,25 @@ Installed app = this build, by checksum.
      So the later poses of that run had no keyboard, and one more was made: upright, keyboard up, closed. The keyboard
        stays up, tabs aside; closing it brings the tabs back, and a page swipe works.
    Only settled pictures were looked at; the movements were not recorded.
+
+13. iPhone 17 Pro (build 00cc0b0, simulator duoqa-17pro, Dark, pictures codex5-iphone)
+   Typing by hand, on-screen keyboard: Progress and Settings search PASS. Tabs step aside, and come back when it closes.
+   testShots PASS 468 s, 0 idle waits, 36 pictures. Compared with f1c1968 + cf5eadc (section 9), pixel by pixel:
+     Note and Finish are in the top row, at rest and scrolled. No layout change, nothing missing. 8 of 36 identical.
+     The pairs that differ most were looked at by eye (00, 03, 06, 10, 12, 13, 20, 22, 27, 28, 31, 35); the others by
+       numbers only: small changes where the date or timer stands.
+     Most differences are the date (Monday, now Tuesday), clock times, or how far the test scrolled (12, 13).
+     22: the old picture had the iOS notifications question on it, the new one has not.
+     31, 32 summary: the sentence was "Volume down 95% vs your last 3 Push days.", now "Incline DB was on the plan and
+       didn't get logged." Fits the Insight.swift change in this build; please confirm it is meant.
+   Looks wrong, in the old build too:
+     - Chart page scrolled (12): the set rows run under the clock and battery with no fade ("250 lb" over "9:41").
+     - Today after a workout (33-35): the sets read "265 x 3", not "265 lb for 3 reps" (the AGENTS.md rule).
+       The Workout page has the same under the weight ("260 x 4").
+   Looks wrong, not compared with the old build:
+     - Settings search, "R" (typing.jpg, right): over a white button the glass tab bar turns light, and the white
+       "Today" and "History" are hard to read.
+   Launch: the first one, seconds after the simulator booted with the Mac fully loaded (load 149), stayed black for about
+     48 s. A sample shows the app's launch waiting for iOS's notification service: RestNotifications.observe calls
+     cancel() from the first .task, and that call waits for an answer. Same code in f1c1968, so not new. Relaunched
+     once the load fell: Today after about 5.5 s (debug build). Not seen on a real iPhone; it can only be as slow as that service.
