@@ -1,0 +1,31 @@
+# TEMPORARY, never merged: the guided walkthrough alone, filmed. Runs only when tools/LaunchTour/walk-run.txt changes.
+name: Walkthrough (temporary)
+
+on:
+  push:
+    branches: [claude/project-thread-dnhxes]
+    paths: [tools/LaunchTour/walk-run.txt]
+
+concurrency:
+  group: walk-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  walk:
+    name: Walkthrough (dark, smallest iPhone)
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen
+      - id: build
+        run: bash tools/LaunchTour/run-ci.sh build
+      - run: bash tools/LaunchTour/run-ci.sh walk
+      - name: Frames of each step
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          python3 -m venv /tmp/venv && /tmp/venv/bin/pip install -q numpy av pillow
+          /tmp/venv/bin/python tools/LaunchTour/walk-film.py /tmp/launchtour/walk.mp4 "$(cat /tmp/launchtour/walk-rec-start)" /tmp/launchtour/walk.log '^(walk|skip|class)_?'
