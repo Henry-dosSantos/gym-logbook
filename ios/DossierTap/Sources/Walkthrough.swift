@@ -321,7 +321,6 @@ struct CoachStep: Identifiable, Equatable {
 
     /// Slides a card up from the bottom edge: a few frames laid out below it first, so it comes up as one piece.
     private func raise(_ next: Card) {
-        unfade()
         cardUp = false
         card = next
         rising = 5
@@ -330,6 +329,8 @@ struct CoachStep: Identifiable, Equatable {
     private func rise() {
         guard rising > 0 else { return }
         rising -= 1
+        // By now what was faded out is really gone.
+        if rising == 2 { unfade() }
         guard rising == 0, card != nil, !ending else { return }
         withAnimation(Theme.motion(CardMotion.open)) {
             cardUp = true
