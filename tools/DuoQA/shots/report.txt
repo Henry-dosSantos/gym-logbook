@@ -442,3 +442,21 @@ Power and load (EST)
      NOT READ: first Start, second Continue, sample of the first Finish (/tmp/duoqa-5465/finishB.txt on the Mac).
      NOT DONE: cause of the pad vanishing open flat; Edit workout's set card; muscle groups closed; numbers 3 to 7.
    Stopped 06:19: usage limit reached. 80%, on the charger. Simulator shut down.
+
+21. 1876afc, the build for the iPhone. 22 December, 10:03 to 10:24 AM ET. Duo simulator, Debug, made-up log. Pictures: b1876/.
+   Compiles without errors. No crash seen.
+   1. Top edge, closed. Dark: Today at most 7 of 255, Workout at most 6 (was 33 to 41). PASS. Light (Workout, History): rows blur
+      softly, white stays 240 or more. PASS. Chart, and Today in Light: not looked at.
+   2. Edit workout and plan editor, closed, Dark, top to end; set card's Save: PASS. Page's Save changes button slides down from
+      behind the pad when the card closes (fixed in a later commit, not seen by me).
+   3. Month forward by tap: PASS, frames read. Month back: recorded, not read. Row dragged in the plan editor: PASS, no flash.
+      Dragging a row on Today or in the workout: not done.
+   4. Weight half typed, note half typed, unfold and fold: number and text stay. PASS. On-screen keyboard up with the note: not checked.
+      testFoldLive 5 + 5: passed, ten pictures looked at. The fold movement itself was not filmed.
+   5. Open flat, pictures. Dark: Today before and after, History, Progress, Settings, plan editor, Workout, chart, summary. Light:
+      Today after, History, Progress, Settings, Workout, Weight card. Nothing cut or overlapping.
+      Remark: in Light the chosen lb in the chart's lb / kg switch is white with a black ring; in Settings it is black.
+   KNOWN, still there: first Finish after a start, open flat: 92 ms without a new frame (5.044 to 5.136 s), the card is then about
+      two thirds up. Not filmed on this build: Start, Continue, and the number pad vanishing open flat.
+   Upright pages (except Workout in the fold test) and the 10 pt question: not done.
+   Power 10:23: 80%, on the charger, held, no heat warning, load 4. Simulator shut down 10:24.
