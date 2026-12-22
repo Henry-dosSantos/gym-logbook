@@ -141,6 +141,8 @@ struct SetupFlow: View {
             layout {
                 DossierPlate(size: paired ? 168 : 80)
                     .padding(.bottom, Theme.group)
+                    // The half plate's straight edge stands over the text's, not in the middle of its own square.
+                    .padding(.leading, paired ? 0 : -80 * DossierPlate.hub.x)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Dossier")
