@@ -84,6 +84,7 @@ struct WorkoutView: View {
     @State private var deletedExercise: DeletedExercise?
     @Environment(\.horizontalSizeClass) private var hSize
     @Environment(\.verticalSizeClass) private var vSize
+    @Environment(\.barsOnSide) private var barsOnSide
 
     private var screen: ScreenSize { ScreenSize(horizontal: hSize, vertical: vSize) }
 
@@ -124,40 +125,44 @@ struct WorkoutView: View {
                 morphBar.background(alignment: .top) { TopGlass(amount: barGlass ? 1 : 0, cover: 48) }
             }
         }
-        .toolbarVisibility(usesMorphBar ? .hidden : .automatic, for: .navigationBar)
+        // The system bar holds only Note and Finish then, and stands them on the side: the row above keeps the top.
+        .ignoresSafeArea(.container, edges: buttonsOnSide ? .top : [])
+        .toolbarVisibility(usesMorphBar && !buttonsOnSide ? .hidden : .automatic, for: .navigationBar)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .principal) {
-                HStack(spacing: 6) {
-                    Button {
-                        cover = .options
-                    } label: {
-                        Text(titleText)
-                            .font(.headline)
-                            .foregroundStyle(Theme.text)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
+            if !buttonsOnSide {
+                ToolbarItem(placement: .principal) {
+                    HStack(spacing: 6) {
+                        Button {
+                            cover = .options
+                        } label: {
+                            Text(titleText)
+                                .font(.headline)
+                                .foregroundStyle(Theme.text)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
+                        }
+                        .accessibilityLabel("Workout options")
+                        .accessibilityHint("Opens the list of changes for this workout")
+                        placeMenu
                     }
-                    .accessibilityLabel("Workout options")
-                    .accessibilityHint("Opens the list of changes for this workout")
-                    placeMenu
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { titleWidth = $0 }
+                    // The bar centres this on the page: half open as a book, room at its end moves it off the crease.
+                    .padding(.trailing, bookFold.map { 2 * max(0, $0.center + titleWidth / 2 + 12 - $0.crease) } ?? 0)
                 }
-                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { titleWidth = $0 }
-                // The bar centres this on the page: half open as a book, room at its end moves it off the crease.
-                .padding(.trailing, bookFold.map { 2 * max(0, $0.center + titleWidth / 2 + 12 - $0.crease) } ?? 0)
-            }
-            if model.prefs.restTimer, model.restEnds != nil {
-                ToolbarItem(placement: .topBarLeading) { restCapsule }
-            } else {
-                // Today's date in the corner the rest timer uses, while no rest runs.
-                ToolbarItem(placement: .topBarLeading) {
-                    Text(model.todayDate.date().formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Theme.mid)
-                        .fixedSize()
-                        .padding(.leading, 4)
+                if model.prefs.restTimer, model.restEnds != nil {
+                    ToolbarItem(placement: .topBarLeading) { restCapsule }
+                } else {
+                    // Today's date in the corner the rest timer uses, while no rest runs.
+                    ToolbarItem(placement: .topBarLeading) {
+                        Text(model.todayDate.date().formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Theme.mid)
+                            .fixedSize()
+                            .padding(.leading, 4)
+                    }
+                    .sharedBackgroundVisibility(.hidden)
                 }
-                .sharedBackgroundVisibility(.hidden)
             }
             ToolbarItem(placement: .topBarTrailing) {
                 // Icon only, so a long day title keeps its room.
@@ -601,6 +606,10 @@ struct WorkoutView: View {
     /// One column draws its own bar; two columns (landscape, iPad, a foldable's inner screen) keep the system toolbar.
     private var usesMorphBar: Bool { !columns }
 
+    /// A closed iPhone Duo: Note and Finish stand under the clock, where the system puts an open Duo's, and the row
+    /// keeps its width for the timer and the workout name.
+    private var buttonsOnSide: Bool { usesMorphBar && barsOnSide }
+
     /// Use the phone sequence in narrow windows, and keep active folds clear.
     private var columns: Bool { screen.short || (screen.wide && !slim) }
 
@@ -625,33 +634,38 @@ struct WorkoutView: View {
                     .glassEffectTransition(.materialize)
                     .transition(Theme.transition(.scale(scale: 0.5).combined(with: .opacity)))
                 }
-                Button { cover = .note } label: {
-                    Image(systemName: model.note == nil ? "square.and.pencil" : "pencil.line")
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(Theme.text)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Circle())
-                }
-                .buttonStyle(.press)
-                .glassEffect(.regular.interactive(), in: Circle())
-                .accessibilityLabel(model.note == nil ? "Add note" : "Edit note")
-                Button {
-                    finish()
-                } label: {
-                    Image(systemName: "flag.checkered")
-                        .font(.body.weight(.bold))
-                        .foregroundStyle(Theme.onText)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Circle())
-                }
-                .buttonStyle(.press)
-                .glassEffect(.regular.tint(Theme.text).interactive(), in: Circle())
-                .accessibilityLabel("Finish workout")
+                if !buttonsOnSide { barButtons }
                 if barCompact { Spacer(minLength: 0) }
             }
         }
         .padding(.horizontal, screen.margin)
         .padding(.vertical, 6)
+    }
+
+    /// Note and Finish, each in its own glass.
+    @ViewBuilder private var barButtons: some View {
+        Button { cover = .note } label: {
+            Image(systemName: model.note == nil ? "square.and.pencil" : "pencil.line")
+                .font(.body.weight(.semibold))
+                .foregroundStyle(Theme.text)
+                .frame(width: 44, height: 44)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.press)
+        .glassEffect(.regular.interactive(), in: Circle())
+        .accessibilityLabel(model.note == nil ? "Add note" : "Edit note")
+        Button {
+            finish()
+        } label: {
+            Image(systemName: "flag.checkered")
+                .font(.body.weight(.bold))
+                .foregroundStyle(Theme.onText)
+                .frame(width: 44, height: 44)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.press)
+        .glassEffect(.regular.tint(Theme.text).interactive(), in: Circle())
+        .accessibilityLabel("Finish workout")
     }
 
     /// Rest running: the ring and the time left; compact, the ring alone. Otherwise today's date; compact, the day.

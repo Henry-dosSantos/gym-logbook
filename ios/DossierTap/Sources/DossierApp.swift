@@ -211,6 +211,7 @@ struct RootView: View {
     private var phoneWorkout: some View {
         NavigationStack {
             WorkoutView(onFinish: finishWorkout)
+                .readsSideBars()
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 .background(Theme.background)
         }
