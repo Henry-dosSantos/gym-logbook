@@ -80,7 +80,7 @@ private func rewriteSet(_ text: String, _ entryIndex: Int, _ name: String, _ ind
         if edited.isEmpty {
             let from = line.from > 0 ? line.from - 1 : line.from
             let to = line.from > 0 ? line.to : min(line.to + 1, text.jsLength)
-            return splice(text, from, to, "")
+            return dropEmptyHeaders(splice(text, from, to, ""), entry: entryIndex)
         }
         let written = line.name!.isEmpty ? cleanExerciseName(name) : line.name!
         let own = read.exercise.isEmpty ? nil : read.exercise.joined(separator: "; ")

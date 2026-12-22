@@ -111,7 +111,7 @@ struct SettingsScreen: View {
         if matches("how dossier works tutorial setup again") { tutorialRow }
         if beginner { beginnerCard }
         if matches("feedback shake reports privacy policy support help contact") { feedbackCard }
-        if !(beginner || matches("apple watch layout buttons wrist") || schedule || progression || advanced || matches("training rep ranges reps progression every exercise") || live || timer || warmups || appearance || units || ordering || log || backups || healthMatch || matches("how dossier works tutorial setup again") || matches("feedback shake reports")) {
+        if !(beginner || matches("apple watch layout buttons wrist") || schedule || progression || advanced || matches("training rep ranges reps progression every exercise") || live || timer || warmups || appearance || units || ordering || log || backups || healthMatch || matches("how dossier works tutorial setup again") || matches("feedback shake reports privacy policy support help contact")) {
             Text("No matching settings").foregroundStyle(Theme.mid)
         }
     }
@@ -227,7 +227,7 @@ struct SettingsScreen: View {
             .navigationTitle("Settings")
             .toolbar(.hidden, for: .navigationBar)
             .cardCover(isPresented: $importing, tall: true) {
-                ImportFlow(onCancel: { importing = false }, onImported: { importing = false })
+                ImportFlow(onCancel: { importing = false }, onImported: { _ in importing = false })
                     .environmentObject(model)
             }
             .cardCover(isPresented: $tutorial, tall: true) {

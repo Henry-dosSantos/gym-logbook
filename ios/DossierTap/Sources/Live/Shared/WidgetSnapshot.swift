@@ -35,10 +35,28 @@ struct WidgetSnapshot: Codable, Equatable {
     var updated = Date.distantPast
     /// Optional so snapshots from earlier app versions still decode. Calendar keys survive time zone changes.
     var schedule: [String: String]?
+    /// When `inWorkout` and `finished` stop being about today, and the workout to show after that.
+    var until: Date?
+    var nextDay: String?
+    var nextItems: [Item]?
 
     static func dayKey(_ date: Date, calendar: Calendar = .current) -> String {
         let c = calendar.dateComponents([.year, .month, .day], from: date)
         return "\(c.year ?? 0)-\(c.month ?? 0)-\(c.day ?? 0)"
+    }
+
+    /// The snapshot as it reads at `date`: "Done today" and "In progress" end with their day, also when the app has
+    /// not been opened since.
+    func shown(at date: Date) -> WidgetSnapshot {
+        guard phase != .next, let until, date >= until else { return self }
+        var s = self
+        s.phase = .next
+        s.current = nil
+        s.day = nextDay
+        s.items = nextItems ?? []
+        s.setsToday = 0
+        s.exercisesToday = 0
+        return s
     }
 
     func workout(on date: Date) -> String {

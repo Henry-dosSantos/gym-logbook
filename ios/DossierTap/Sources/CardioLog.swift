@@ -481,7 +481,7 @@ struct CardioForm: View {
     private func typeCard(_ field: Field) -> some View {
         TypeValueCard(title: label(field), text: valueText(field)) { raw in
             if field == .minutes {
-                if let n = Double(raw), n > 0 { withAnimation(Theme.quick) { set(.minutes, n) } }
+                if let n = Double(raw.replacingOccurrences(of: ",", with: ".")), n.isFinite, n > 0 { withAnimation(Theme.quick) { set(.minutes, n) } }
             } else if let seconds = CardioForm.parsePace(raw, max: field == .pace ? 600 : 3600) {
                 withAnimation(Theme.quick) { set(field, Double(seconds)) }
             }

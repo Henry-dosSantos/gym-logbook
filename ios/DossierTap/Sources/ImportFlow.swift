@@ -10,8 +10,9 @@ struct ImportFlow: View {
     @EnvironmentObject private var model: AppModel
     /// Leave without importing (the "Back" on the first step).
     let onCancel: () -> Void
-    /// The log was replaced.
-    let onImported: () -> Void
+    /// The log was replaced. True when it started from this import and nothing said whether its weights are in
+    /// pounds or kilograms (a CSV says).
+    let onImported: (_ unitUnknown: Bool) -> Void
     /// Where it opens: the choice of AI or file (Settings), or straight into one of them (setup already asked).
     var start: Start = .choose
 
@@ -537,10 +538,13 @@ struct ImportFlow: View {
         guard let original = importText else { return }
         let edits = approvedEdits
         let text = applyLineEdits(original, edits)
+        var unitUnknown = false
         do {
             let empty = model.text.isEmpty
             try model.importLog(text, merge: mergeOnImport, original: edits.isEmpty ? nil : original)
-            if empty, case let .preview(_, _, csv, _) = stage, let csv { model.useImportedUnit(csv.units) }
+            if empty, case let .preview(_, _, csv, _) = stage {
+                if let csv { model.useImportedUnit(csv.units) } else { unitUnknown = true }
+            }
         } catch {
             importFailed = true
             confirming = false
@@ -548,7 +552,7 @@ struct ImportFlow: View {
         }
         confirming = false
         importFailed = false
-        onImported()
+        onImported(unitUnknown)
     }
 
     /// The text being reviewed, as it came in (a CSV or Excel table already turned into a log).

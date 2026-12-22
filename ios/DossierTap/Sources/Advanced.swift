@@ -242,7 +242,7 @@ struct OneRMCalculator: View {
     }
 
     private var result: Double? {
-        guard let w = typedWeight, let r = typedReps else { return nil }
+        guard let w = typedWeight, w.isFinite, w > 0, let r = typedReps else { return nil }
         if r == 1 { return w }
         return formula?.estimate(w, r)
     }
