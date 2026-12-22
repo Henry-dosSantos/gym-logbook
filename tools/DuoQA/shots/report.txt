@@ -224,3 +224,15 @@ Installed app = this build, by checksum.
      48 s. A sample shows the app's launch waiting for iOS's notification service: RestNotifications.observe calls
      cancel() from the first .task, and that call waits for an answer. Same code in f1c1968, so not new. Relaunched
      once the load fell: Today after about 5.5 s (debug build). Not seen on a real iPhone; it can only be as slow as that service.
+
+12. closed (build 00cc0b0, closed Duo, Dark, pictures codex5-closed; QA_SCREEN=main)
+   testShots PASS 561 s, 0 idle waits, 36 pictures, all looked at (small, side by side).
+     The cards (23, 24, 27) were shot without the on-screen keypad: it was still switched off from the hardware keyboard
+     check. So the closed cards with the keypad are not covered by this run.
+   testTabSwipes FAILS at its last step, as in 10b: today > workout > history > progress > settings > progress > history >
+     workout > WORKOUT. It is the test, not the app, now confirmed by hand: its swipe starts on the exercise name, where a
+     swipe changes the exercise. Same swipe on the name: Workout stays. Lower on the page: Today comes.
+     The other seven swipes land right.
+   Looks wrong: scrolled, the fade at the top is a grey block, lighter than the page, and it ends in a hard upright edge
+     where the strip with the clock begins (fade-hard-edge.jpg; History 04, Settings 15, also the Workout page 20, 21).
+     Not compared with an older build.
