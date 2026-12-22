@@ -4,7 +4,7 @@ import WidgetKit
 // Home Screen and Lock Screen widgets. They read `WidgetSnapshot`, which the app writes to the App Group; nothing
 // here touches the log. Black and white like the app, with the reward green only for a finished workout. They follow
 // the system look (black in Dark, white in Light) and, on a tinted or clear Home Screen, the accented parts take the
-// tint: the day name, the done dots and the week ring.
+// tint: the day name and the done dots.
 
 /// The app's Theme.mid: dates and "Tomorrow:" labels. Never the system gray.
 private let mid = Color.primary.opacity(0.72)
@@ -274,8 +274,6 @@ private struct EmptyState: View {
         switch family {
         case .accessoryInline:
             Text("Open Dossier")
-        case .accessoryCircular:
-            Image(systemName: "dumbbell.fill")
         default:
             VStack(alignment: .leading, spacing: 4) {
                 Image(systemName: "dumbbell.fill")
@@ -285,78 +283,6 @@ private struct EmptyState: View {
             .foregroundStyle(.primary)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
-    }
-}
-
-// MARK: - This week (small, Lock Screen)
-
-struct WeekWidget: Widget {
-    var body: some WidgetConfiguration {
-        StaticConfiguration(kind: "DossierWeek", provider: SnapshotProvider()) { entry in
-            WeekView(entry: entry)
-                .containerBackground(.background, for: .widget)
-                .widgetURL(URL(string: "dossier://history"))
-        }
-        .configurationDisplayName("This week")
-        .description("Workouts this week and your streak.")
-        .supportedFamilies([.systemSmall, .accessoryCircular, .accessoryRectangular])
-    }
-}
-
-private struct WeekView: View {
-    @Environment(\.widgetFamily) private var family
-    let entry: SnapshotEntry
-
-    var body: some View {
-        if let s = entry.snapshot {
-            let count = s.workoutsThisWeek(entry.date)
-            switch family {
-            case .accessoryCircular:
-                // Out of 7 days; the ring fills as the week does.
-                Gauge(value: Double(count), in: 0...7) {
-                    Image(systemName: "dumbbell.fill")
-                } currentValueLabel: {
-                    Text("\(count)")
-                }
-                .gaugeStyle(.accessoryCircularCapacity)
-                .widgetAccentable()
-            case .accessoryRectangular:
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(count == 1 ? "1 workout this week" : "\(count) workouts this week")
-                        .font(.headline)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                    WeekDots(s: s, now: entry.date, labels: false)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            default:
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("This week")
-                        .font(.system(.caption, design: .rounded, weight: .bold))
-                        .textCase(.uppercase)
-                    Text("\(count)")
-                        .font(.system(size: 44, weight: .bold, design: .rounded))
-                        .monospacedDigit()
-                    Text(streakText(s))
-                        .font(.system(.footnote, design: .rounded, weight: .semibold))
-                    Spacer(minLength: 0)
-                    WeekDots(s: s, now: entry.date, labels: false)
-                }
-                .foregroundStyle(.primary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-        } else {
-            EmptyState()
-        }
-    }
-
-    private func streakText(_ s: WidgetSnapshot) -> String {
-        let streak = s.streak(entry.date)
-        if streak > 1 { return "\(streak) sessions in a row" }
-        if let last = s.lastWorkout(entry.date) {
-            return "Last: " + last.formatted(.dateTime.weekday(.abbreviated))
-        }
-        return "No workouts yet"
     }
 }
 

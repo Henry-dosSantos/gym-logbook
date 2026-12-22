@@ -109,25 +109,4 @@ struct WidgetSnapshot: Codable, Equatable {
                            isToday: calendar.isDate(day, inSameDayAs: now))
         }
     }
-
-    /// Days in a row, counting back from today (or yesterday, when today has no workout yet), with a workout at
-    /// most every `gap` days. A rest day between sessions does not break it with the default gap of 2.
-    func streak(_ now: Date = .now, gap: Int = 2, calendar: Calendar = .current) -> Int {
-        let days = Set(workoutDays.map { calendar.startOfDay(for: $0) }).sorted(by: >)
-        guard let latest = days.first else { return 0 }
-        let today = calendar.startOfDay(for: now)
-        guard let since = calendar.dateComponents([.day], from: latest, to: today).day, since <= gap else { return 0 }
-        var count = 1
-        for (a, b) in zip(days, days.dropFirst()) {
-            guard let d = calendar.dateComponents([.day], from: b, to: a).day, d <= gap else { break }
-            count += 1
-        }
-        return count
-    }
-
-    /// The latest workout before today.
-    func lastWorkout(_ now: Date = .now, calendar: Calendar = .current) -> Date? {
-        let today = calendar.startOfDay(for: now)
-        return workoutDays.last { $0 < today }
-    }
 }
