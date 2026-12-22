@@ -172,6 +172,8 @@ final class StoreShots: XCTestCase {
         notifications("Don\u{2019}t Allow")
         shot("new-logged")
         check(button(["Set 1", "Undo last set", "Rest timer"], 6) != nil, "a first set is logged with notifications denied")
+        check(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'of 4'")).firstMatch.exists,
+              "the rest of the preset plan is still there after the first set")
         for id in ["history", "progress", "settings", "today"] { tab(id); shot("new-\(id)") }
         check(app.state == .runningForeground, "still running at the end")
     }
