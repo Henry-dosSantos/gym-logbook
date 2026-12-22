@@ -7,6 +7,10 @@
 #   bash tools/DuoQA/run.sh swipe <prefix>   a slow Today-to-History drag, shot by simctl while it moves
 #                                            (QA_TEST=testSwipeBack: History to Today; testTabTaps: tab bar taps)
 #   QA_TEST=testFinish bash tools/DuoQA/run.sh shots <prefix>   only the Plates card, finishing, summary, Today after
+#   QA_TEST=testLoggingLayout ... shots <prefix>   passes or fails: Log set under the steppers and on screen
+#   QA_TEST=testTabSwipes ... shots <prefix>       swipes through every tab and back
+#   QA_TEST=testFoldLive QA_FOLDS=5 ... shots <prefix>   opening and folding mid-workout: the test writes ready-N in
+#                                            the pictures folder, set the next pose, then create go-N there
 #   bash tools/DuoQA/run.sh pose             sets QA_HINGE (degrees) / QA_ORIENT through XCUIDevice, nothing else
 #
 # The pose (closed, open, turned) is whatever the simulator is in: set it in Device Hub first. Work files go to
@@ -65,7 +69,7 @@ s = s.replace("      targets: [LaunchTour]", "      targets: [LaunchTour, DuoQA]
 open("project-duoqa.yml", "w").write(s)
 PY
   xcodegen generate --spec project-duoqa.yml > /dev/null || return 1
-  xcodebuild -scheme DossierTap -destination "platform=iOS Simulator,id=$u" -derivedDataPath "$qa/dd" \
+  xcodebuild -scheme DossierTap -destination "platform=iOS Simulator,id=$u" -parallel-testing-enabled NO -derivedDataPath "$qa/dd" \
     build-for-testing > "$qa/build.log" 2>&1 || {
       grep -E "error:|error :" "$qa/build.log" | sort -u | head -n 60; tail -n 30 "$qa/build.log"; return 1; }
   tail -n 2 "$qa/build.log"
@@ -80,7 +84,8 @@ shots() {
   cd "$root/ios/DossierTap"
   TEST_RUNNER_QA_PREFIX="${1:-duo}" TEST_RUNNER_QA_SHOTS="$qa/shots" \
   TEST_RUNNER_QA_HINGE="${QA_HINGE:-}" TEST_RUNNER_QA_ORIENT="${QA_ORIENT:-}" TEST_RUNNER_QA_SCREEN="${QA_SCREEN:-}" \
-  xcodebuild -scheme DossierTap -destination "platform=iOS Simulator,id=$u" -derivedDataPath "$qa/dd" \
+  TEST_RUNNER_QA_FOLDS="${QA_FOLDS:-}" \
+  xcodebuild -scheme DossierTap -destination "platform=iOS Simulator,id=$u" -parallel-testing-enabled NO -derivedDataPath "$qa/dd" \
     test-without-building -only-testing:"DuoQA/DuoQA/${QA_TEST:-testShots}" > "$qa/test.log" 2>&1
   grep -E "QA " "$qa/test.log" | cut -c1-260 | head -n 120
   grep -E "error:|passed|failed|Executed" "$qa/test.log" | cut -c1-400 | head -n 30
@@ -126,7 +131,7 @@ swipe() {
   boot "$u"; seed "$u"
   cd "$root/ios/DossierTap"
   TEST_RUNNER_QA_PREFIX="${1:-duo}" xcodebuild -scheme DossierTap -destination "platform=iOS Simulator,id=$u" \
-    -derivedDataPath "$qa/dd" test-without-building -only-testing:DuoQA/DuoQA/${QA_TEST:-testSwipe} > "$qa/swipe.log" 2>&1 &
+    -parallel-testing-enabled NO -derivedDataPath "$qa/dd" test-without-building -only-testing:DuoQA/DuoQA/${QA_TEST:-testSwipe} > "$qa/swipe.log" 2>&1 &
   local job=$! d displays
   # A Duo has two displays and simctl will not choose: the lit one is given by QA_DISPLAY (1 is the outer screen,
   # the closed pose), else every display simctl names.
@@ -145,7 +150,7 @@ pose() {
   local u; u=$(duo) || return 1
   boot "$u"; cd "$root/ios/DossierTap"
   TEST_RUNNER_QA_HINGE="${QA_HINGE:-}" TEST_RUNNER_QA_ORIENT="${QA_ORIENT:-}" \
-  xcodebuild -scheme DossierTap -destination "platform=iOS Simulator,id=$u" -derivedDataPath "$qa/dd" \
+  xcodebuild -scheme DossierTap -destination "platform=iOS Simulator,id=$u" -parallel-testing-enabled NO -derivedDataPath "$qa/dd" \
     test-without-building -only-testing:DuoQA/DuoQA/testPose > "$qa/pose.log" 2>&1
   grep -E "QA |error:|passed|failed" "$qa/pose.log" | cut -c1-260
 }

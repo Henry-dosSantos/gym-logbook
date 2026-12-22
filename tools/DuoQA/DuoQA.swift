@@ -6,8 +6,8 @@ import XCTest
 final class DuoQA: XCTestCase {
     private let app = XCUIApplication()
     private var n = 0
-    private var prefix: String { ProcessInfo.processInfo.environment["QA_PREFIX"] ?? "duo" }
-    private var dir: String { ProcessInfo.processInfo.environment["QA_SHOTS"] ?? "/tmp/duoqa/shots" }
+    private var shotPrefix: String { ProcessInfo.processInfo.environment["QA_PREFIX"] ?? "duo" }
+    private var shotDir: String { ProcessInfo.processInfo.environment["QA_SHOTS"] ?? "/tmp/duoqa/shots" }
 
     /// Open, a Duo lights its inner display, which is not XCUIScreen.main (that stays the dark outer one): shoot the
     /// largest screen there is. Picked once per test, so per pose.
@@ -20,8 +20,8 @@ final class DuoQA: XCTestCase {
     }()
 
     private func shot(_ name: String) {
-        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
-        let path = "\(dir)/\(prefix)-\(String(format: "%02d", n))-\(name).png"
+        try? FileManager.default.createDirectory(atPath: shotDir, withIntermediateDirectories: true)
+        let path = "\(shotDir)/\(shotPrefix)-\(String(format: "%02d", n))-\(name).png"
         n += 1
         try? screen.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: path))
         let bar = app.buttons["tab.today"]
@@ -429,3 +429,114 @@ final class DuoQA: XCTestCase {
     }
 }
 
+// MARK: - Logging layout (Codex's check: passes or fails)
+
+extension DuoQA {
+    /// Log set sits under both steppers, in the lower half of the page, on screen without scrolling, before and after
+    /// a set is logged. For the poses with two columns; in the others it only checks the order.
+    func testLoggingLayout() {
+        continueAfterFailure = false
+        app.launch()
+        XCTAssertTrue(app.buttons["tab.today"].waitForExistence(timeout: 90))
+        sleep(2)
+        XCTAssertTrue(tapFirst(["Start ", "Continue workout", "Back to workout"]))
+        let button = app.buttons["Log set"].firstMatch
+        let left = app.buttons["Increase weight"].firstMatch
+        let right = app.buttons["Increase reps"].firstMatch
+        func check(_ when: String) {
+            print("QA layout \(when) window \(page.frame) plus \(left.frame) \(right.frame) log \(button.frame)")
+            XCTAssertTrue(button.isHittable, "Log set on screen \(when)")
+            XCTAssertTrue(left.isHittable && right.isHittable, "steppers on screen \(when)")
+            XCTAssertGreaterThanOrEqual(button.frame.minY, max(left.frame.maxY, right.frame.maxY), "Log set under the steppers \(when)")
+            XCTAssertLessThan(button.frame.maxY, page.frame.maxY)
+        }
+        shot("layout-start"); check("at the start")
+        XCTAssertTrue(tapFirst(["Log set"]))
+        shot("layout-logged"); check("after a set")
+    }
+
+    /// Opening, turning and folding the phone in the middle of a workout. The test cannot move the hinge, so it asks:
+    /// it writes `ready-N` in the pictures folder and waits up to two minutes for `go-N`, which whoever sets the pose
+    /// creates once it is set. Every screen is shot after each change, with the numbers that must survive it.
+    /// QA_FOLDS is how many changes there will be with the workout showing, and then with the Weight card up.
+    func testFoldLive() {
+        continueAfterFailure = true
+        let folds = Int(ProcessInfo.processInfo.environment["QA_FOLDS"] ?? "") ?? 5
+        app.launch()
+        XCTAssertTrue(app.buttons["tab.today"].waitForExistence(timeout: 90))
+        sleep(2)
+        XCTAssertTrue(tapFirst(["Start ", "Continue workout", "Back to workout"]))
+        XCTAssertTrue(tapFirst(["Log set"]))
+        for name in ["Increase weight", "Increase weight", "Increase reps"] { app.buttons[name].firstMatch.tap() }
+        sleep(1)
+        let before = state()
+        print("QA fold start \(before)"); shotAll("fold-start")
+        for i in 1...folds {
+            guard changed(i) else { return }
+            let now = state()
+            print("QA fold \(i) window \(page.frame) \(now == before ? "kept" : "CHANGED") \(now)")
+            shotAll("fold-\(i)")
+        }
+        guard tapWeightTile() else { return }
+        keypad(); app.typeText("123"); sleep(1)
+        let field = app.textFields.firstMatch
+        let typed = "\(field.value ?? "")"
+        print("QA fold card typed \(typed)"); shotAll("fold-card-start")
+        for i in (folds + 1)...(folds * 2) {
+            guard changed(i) else { return }
+            print("QA fold \(i) card window \(page.frame) field \(field.exists ? "\(field.value ?? "")" : "GONE") keypad \(app.keyboards.firstMatch.exists)")
+            shotAll("fold-card-\(i)")
+        }
+    }
+
+    private func changed(_ i: Int) -> Bool {
+        try? Data().write(to: URL(fileURLWithPath: "\(shotDir)/ready-\(i)"))
+        print("QA fold waiting \(i)")
+        for _ in 0..<240 {
+            if FileManager.default.fileExists(atPath: "\(shotDir)/go-\(i)") { sleep(3); return true }
+            usleep(500_000)
+        }
+        print("QA fold \(i) never set"); return false
+    }
+
+    /// What must not change when the phone is opened or folded: the numbers on the tiles and the sets logged.
+    private func state() -> String {
+        let tiles = ["Weight", "Reps"].map { name -> String in
+            let all = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", name)).allElementsBoundByIndex
+            return "\(name) " + (all.compactMap { $0.value as? String }.first { !$0.isEmpty } ?? "?")
+        }
+        let sets = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Set '")).allElementsBoundByIndex.map(\.label)
+        return (tiles + sets).joined(separator: " | ")
+    }
+
+    /// Both displays: the one that is off comes out black.
+    private func shotAll(_ name: String) {
+        try? FileManager.default.createDirectory(atPath: shotDir, withIntermediateDirectories: true)
+        for (i, s) in XCUIScreen.screens.enumerated() {
+            try? s.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "\(shotDir)/\(shotPrefix)-\(name)-s\(i).png"))
+        }
+    }
+
+    /// A quick swipe across the page from each tab to the next and back, a workout underway: says where each landed.
+    func testTabSwipes() {
+        continueAfterFailure = true
+        app.launch()
+        XCTAssertTrue(app.buttons["tab.today"].waitForExistence(timeout: 90))
+        sleep(3)
+        XCTAssertTrue(tapFirst(["Start ", "Continue workout", "Back to workout"]))
+        XCTAssertTrue(tapFirst(["Log set"]))
+        tab("today")
+        func at() -> String { ["today", "workout", "history", "progress", "settings"].first { app.buttons["tab.\($0)"].isSelected } ?? "none" }
+        func swipe(_ from: Double, _ to: Double) {
+            // Low on the page, clear of the calendar's own swipe and the pinned tiles.
+            let a = page.coordinate(withNormalizedOffset: CGVector(dx: from, dy: 0.12))
+            a.press(forDuration: 0.02, thenDragTo: page.coordinate(withNormalizedOffset: CGVector(dx: to, dy: 0.12)),
+                    withVelocity: .fast, thenHoldForDuration: 0)
+            sleep(1)
+        }
+        var path = [at()]
+        for _ in 0..<4 { swipe(0.7, 0.2); path.append(at()); shot("swiped-\(path.last!)") }
+        for _ in 0..<4 { swipe(0.2, 0.7); path.append(at()) }
+        print("QA swipes \(path.joined(separator: " > "))")
+    }
+}
