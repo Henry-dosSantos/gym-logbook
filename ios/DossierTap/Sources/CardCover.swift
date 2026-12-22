@@ -37,6 +37,8 @@ struct CardStage<Card: View>: View {
     @State private var cardHeight: CGFloat = 0
     /// The card lays itself out around the crease (`spansFold()`), so it gets both halves.
     @State private var spans = false
+    /// The card's page moves for its keypad by itself (`movesForKeypad()`): nothing is held for it here.
+    @State private var movesItself = false
     /// The slide away, run here inside the cover. Animated from the owner's side (`closing` changing in its
     /// transaction), nothing moved: the change didn't carry an animation into the cover, and the owner's completion
     /// fired at once with nothing animating, so the cover came down in one frame and the card just vanished.
@@ -86,7 +88,7 @@ struct CardStage<Card: View>: View {
     /// its contents keep their place: left as room under the card, it was a hole as high as the keypad, with the page
     /// moving in it and the card cut off straight above.
     private func strip(_ geo: GeometryProxy, _ insets: EdgeInsets) -> CGFloat {
-        guard tall, !floats, insets.bottom == 0, let held else { return 0 }
+        guard tall, !floats, !movesItself, insets.bottom == 0, let held else { return 0 }
         return max(0, held - geo.safeAreaInsets.bottom)
     }
     /// A form uses the width of its content. On an active fold keep a single
@@ -250,6 +252,7 @@ struct CardStage<Card: View>: View {
         }
         .onPreferenceChange(CardRidesKeyboard.self) { rides = $0 }
         .onPreferenceChange(CardSpansFold.self) { spans = $0 }
+        .onPreferenceChange(CardMovesForKeypad.self) { movesItself = $0 }
         .onAppear {
             // One turn of the run loop first, so the card's `ridesKeyboard()` has been read. The card is still off
             // screen until then.
@@ -485,7 +488,16 @@ struct CardSpansFold: PreferenceKey {
     static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
 }
 
+/// Set by a tall card whose page takes no room from the keypad's safe area: see `CardStage`.
+struct CardMovesForKeypad: PreferenceKey {
+    static let defaultValue = false
+    static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
+}
+
 extension View {
+    /// This tall card's page makes room for the keypad by itself.
+    func movesForKeypad(_ on: Bool = true) -> some View { preference(key: CardMovesForKeypad.self, value: on) }
+
     /// This card uses both halves of a half-open Duo, with its own gap on the crease, instead of one half.
     func spansFold(_ on: Bool = true) -> some View { preference(key: CardSpansFold.self, value: on) }
 

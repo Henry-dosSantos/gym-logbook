@@ -122,6 +122,16 @@ struct DayEditor: View {
     @State private var rowFrames: [UUID: CGRect] = [:]
     /// A short phone (iPhone SE): over the keypad, the big Done stood on the set being typed.
     @State private var lowPage = false
+    /// How high the keypad stands while one of this page's own numbers is typed. The page moves for it by itself: the
+    /// system's way took it to the number in one frame, also when the keypad would not have covered it.
+    @State private var padHeight: CGFloat = 0
+    /// The room for it at the end of the list: all there before the keypad moves, so the list knows where to go.
+    @State private var padRoom: CGFloat = 0
+    /// The home indicator's strip, and the height of the bar with the big button.
+    @State private var strip: CGFloat = 0
+    @State private var barHeight: CGFloat = 0
+    @Environment(\.horizontalSizeClass) private var hSize
+    @Environment(\.verticalSizeClass) private var vSize
     /// The plan row whose Remove is showing (one at a time).
     @State private var swipeOpen: UUID?
     /// The row held to show its trash button, and the row whose trash was tapped (asked about first).
@@ -200,6 +210,20 @@ struct DayEditor: View {
             discarding = true
             return false
         }
+        .movesForKeypad(movesForPad)
+    }
+
+    /// Only the plan has numbers typed on the page. Floating on an open Duo, the card itself stays above the keypad.
+    private var movesForPad: Bool { planning && !(hSize == .regular && vSize == .regular) }
+
+    private func padChanged(to height: CGFloat) {
+        guard height != padHeight else { return }
+        if height > 0 { padRoom = height }
+        withAnimation(reduceMotion ? nil : CardMotion.keypad) {
+            padHeight = height
+            // Taken back slowly: at the end of the list, the page comes down with the keypad.
+            if height == 0 { padRoom = 0 }
+        }
     }
 
     private var editor: some View {
@@ -218,6 +242,20 @@ struct DayEditor: View {
             .scrollDismissesKeyboard(.interactively)
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 saveActions.readableColumn()
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { barHeight = $0 }
+                    // Rides on the keypad. On a short phone the keypad covers it.
+                    .offset(y: lowPage ? 0 : -max(0, padHeight - strip))
+            }
+            .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { strip = $0 }
+            .ignoresSafeArea(movesForPad ? .keyboard : [], edges: .bottom)
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { note in
+                let end = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect ?? .zero
+                // A card over the page brings its own keypad.
+                let covered = picking || choosingDay || editingSet != nil || rangeEdit != nil
+                padChanged(to: movesForPad && !covered ? end.height : 0)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+                padChanged(to: 0)
             }
             .animation(Theme.spring, value: canSave)
             .background(Theme.background)
@@ -476,9 +514,19 @@ struct DayEditor: View {
                     remove(row.id)
                 }, cancel: { trashAsk = nil })
             }
+            // The keypad's room, less what the bar under the list already takes of it.
+            .safeAreaPadding(.bottom, max(0, padRoom - strip - (lowPage ? barHeight : 0)))
             .onChange(of: expanded) { _, id in
                 guard let id, lifted == nil else { return }
                 withAnimation(reduceMotion ? nil : Theme.snappy) { proxy.scrollTo(id) }
+            }
+            .onChange(of: typed) { _, set in
+                guard let set else { return }
+                // On the next turn, when the room is there. Only as far as it takes to see the set, and not at all when
+                // it is in view.
+                DispatchQueue.main.async {
+                    withAnimation(reduceMotion ? nil : CardMotion.keypad) { proxy.scrollTo(set) }
+                }
             }
         }
         .onGeometryChange(for: Bool.self) { geo in
@@ -651,11 +699,12 @@ struct DayEditor: View {
             }
         }
         .padding(.horizontal, Theme.margin)
-        .background(Theme.background)
+        // Down behind the keypad while it stands on it.
+        .background { Theme.background.padding(.bottom, -padHeight).ignoresSafeArea(edges: .bottom) }
         // With nothing pinned there is nothing to end at.
         .fadesListAbove(canSave || saveFailed || typing || (removed != nil && !resting))
         // A short phone has no room for a button over the keypad: the checkmark beside the set does the same. The bar only
-        // fades, and keeps its place: taken out as the keypad came up, the page jumped.
+        // fades, and keeps its place under the keypad: taken out as the keypad came up, the page jumped.
         .opacity(typing && lowPage ? 0 : 1)
         .allowsHitTesting(!(typing && lowPage))
         .accessibilityHidden(typing && lowPage)
@@ -664,6 +713,9 @@ struct DayEditor: View {
 
     /// A plan's weight or reps is being typed.
     private var typing: Bool { planning && focused != nil }
+
+    /// The set being typed, once the keypad's room is known.
+    private var typed: TypedSet? { padRoom > 0 ? focused.map { TypedSet(row: $0.row, index: $0.index) } : nil }
 
     /// Closes the keypad and keeps what was typed (valid input is already in the draft). Stays on the screen.
     private func finishTyping() {
@@ -970,6 +1022,8 @@ struct DayEditor: View {
                     }
                 }
                 .animation(reduceMotion ? nil : Theme.quick, value: focused)
+                // A little more than the set, so it doesn't stop right on the keypad.
+                .background { Color.clear.padding(.vertical, -10).id(TypedSet(row: row.id, index: index)) }
             }
             HStack {
                 Button("Add set", systemImage: "plus") { addSet(row.id) }
@@ -1178,6 +1232,12 @@ private struct PlanField: Hashable {
     let row: UUID
     let index: Int
     let weight: Bool
+}
+
+/// A set's place in the list, to scroll to.
+private struct TypedSet: Hashable {
+    let row: UUID
+    let index: Int
 }
 
 /// Keep a trailing decimal or an empty keypad buffer only while editing. Valid input updates the
