@@ -157,11 +157,34 @@ extension View {
         modifier(PageBarScroll(margin: margin, half: half, bar: bar))
     }
 
+    /// On a tab page's ScrollView with no bar of its own (Today): what scrolls up under the clock blurs and fades like
+    /// on the other pages, instead of running through it. `margin`: the padding around the ScrollView.
+    func clearsClock(margin: CGFloat = 0) -> some View { modifier(ClearsClock(margin: margin)) }
+
     /// A pushed page or sheet: the title in a glass border of its own, and no dark fade behind the top bar. What
     /// scrolls up under the bar blurs and fades like on the tab pages (`TopGlass`). `blurs`: false when only part of
     /// the page scrolls, so the still part is left alone. `half`: one half of an open page.
     func pageTitle(_ title: String, blurs: Bool = true, half: Bool = false) -> some View {
         modifier(PageTitle(title: title, blurs: blurs, half: half))
+    }
+}
+
+private struct ClearsClock: ViewModifier {
+    let margin: CGFloat
+    /// How much of the blur shows, in steps, so a scroll redraws it a few times and no more.
+    @State private var amount = 0.0
+
+    func body(content: Content) -> some View {
+        content
+            .onScrollGeometryChange(for: Double.self) {
+                (min(1, max(0, Double($0.contentOffset.y + $0.contentInsets.top) / 24)) * 12).rounded() / 12
+            } action: { _, now in
+                amount = now
+            }
+            .overlay(alignment: .top) {
+                TopGlass(amount: amount, cover: 10)
+                    .padding(.horizontal, -margin)
+            }
     }
 }
 

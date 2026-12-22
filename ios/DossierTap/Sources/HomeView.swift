@@ -77,6 +77,7 @@ struct HomeView: View {
                     }
                     .scrollBounceBehavior(.always)
                     .returnToTop(on: .today)
+                    .clearsClock(margin: screen.margin)
                 }
                 .frame(maxWidth: 640)
                 .padding(.horizontal, screen.margin)
@@ -382,6 +383,7 @@ struct HomeView: View {
                 }
                 .scrollBounceBehavior(.always)
                 .returnToTop(on: .today)
+                .clearsClock(margin: screen.margin)
                 .scrollIndicators(.hidden)
                 // Scrolling Today puts away whatever is popped out (the name list, place, effort).
                 .onScrollPhaseChange { _, phase in if phase.isScrolling { closeControls() } }
@@ -945,6 +947,7 @@ struct HomeView: View {
                 }
                 .scrollBounceBehavior(.basedOnSize)
                 .returnToTop(on: .today)
+                .clearsClock(margin: screen.margin)
             }
             .fadesOutAtBottom(Self.pinnedGap)
             backToWorkout(tight: tight)
