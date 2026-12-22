@@ -85,7 +85,7 @@ jobs:
     # 1 MB main-thread stack, fails on any crash (build 23's launch crash passed every build above), then checks the
     # screen recording for anything that moves after an open has landed. See tools/LaunchTour/run-ci.sh.
     runs-on: xcode-27
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - name: Install XcodeGen

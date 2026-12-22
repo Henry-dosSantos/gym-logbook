@@ -70,4 +70,14 @@ public enum OneRMFormula: String, CaseIterable, Codable, Sendable {
             return d > 0 ? 100 * weight / d : nil
         }
     }
+
+    /// The weight this formula says goes for `reps` with a one-rep max of `oneRM`: the estimate run backwards, so
+    /// `weight(forOneRM: estimate(w, r)!, reps: r)` gives back `w`. The 1RM itself for a single; nil where
+    /// `estimate` is nil.
+    public func weight(forOneRM oneRM: Double, reps: Int) -> Double? {
+        guard oneRM > 0, reps >= 1 else { return nil }
+        if reps == 1 { return oneRM }
+        guard let factor = estimate(1, reps), factor > 0 else { return nil }
+        return oneRM / factor
+    }
 }

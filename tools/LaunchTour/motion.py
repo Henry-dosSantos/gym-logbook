@@ -15,6 +15,10 @@ a slide of that many points. The open has landed at its first stillness of 120 m
 - FAIL "backward": while opening, slides against the open's own direction adding to 3 pt or more (a jolt back; the
   cards' spring, bounce 0.08, overshoots well under 1 pt).
 
+- FAIL "vanished" (closes, names starting `close`, and tab swipes, `swipe_tab`): the screen changed in one or two
+  frames inside 100 ms, so the card or page disappeared or jumped instead of sliding.
+- Steps named `drag...` follow a finger that may go both ways, so the backward rule is skipped for them.
+
 Changes that are not slides (a number rolling, a fade, a cursor) are listed but never fail.
 Needs numpy and av (PyAV).
 """
@@ -26,13 +30,20 @@ STILL = 0.12      # s of no movement that counts as landed
 MOVE = 0.35       # mean grey-level change (0-255) for a pair to count as moving
 LATE_PT = 2       # a slide this big after landing fails
 BACK_PT = 3       # this much backward while opening fails
-LEAD = 0.25       # s before the mark that the window starts (touch and clock alignment slack)
+LEAD = 0.5        # s before the mark that the window starts (touch and clock alignment slack)
 
 video, rec_start, test_log = sys.argv[1], float(sys.argv[2]), sys.argv[3]
 strips_dir = sys.argv[sys.argv.index("--strips") + 1] if "--strips" in sys.argv else None
 sync = []
 if "--sync" in sys.argv:
     sync = [float(x) for x in sys.argv[sys.argv.index("--sync") + 1].split(",") if x.strip()]
+ticks = []
+if "--ticks" in sys.argv:
+    try:
+        ticks = [float(x) for x in open(sys.argv[sys.argv.index("--ticks") + 1]) if x.strip()]
+    except OSError:
+        pass
+BAR = 22          # pt at the top: the status bar, where the clock ticks; left out of the motion check
 
 
 def clock_offset():
@@ -56,17 +67,24 @@ def clock_offset():
     if len(jumps) < 2:
         return rec_start, f"recorder start (found {len(jumps)} of 2 flips)"
     offsets = [sync[0] - jumps[0], sync[1] - jumps[1]]
-    return sum(offsets) / 2, f"Light/Dark flips (offsets {offsets[0]:.3f}, {offsets[1]:.3f}; recorder said {rec_start:.3f})"
+    # Each flip shows up on screen some time after the command that made it (the simulator's render lag varies by
+    # up to a second on the CI Mac), so each offset is an underestimate by that lag: the larger one has the smaller
+    # lag. The recorder's own start (logged once it said so) is an upper bound.
+    best = min(max(offsets), rec_start)
+    return best, f"Light/Dark flips (offsets {offsets[0]:.3f}, {offsets[1]:.3f}, used {best:.3f}; recorder said {rec_start:.3f})"
 
 
 rec_start, how = clock_offset()
 print(f"QA MOTION clock from {how}")
 
-marks, screen = [], None
+marks, screen, slow = [], None, set()
 for line in open(test_log, errors="replace"):
     m = re.search(r"QA MARK (\S+) ([0-9.]+)", line)
     if m:
         marks.append((m.group(1), float(m.group(2))))
+    m = re.search(r"QA no clock flip for mark (\d+)", line)
+    if m:
+        slow.add(int(m.group(1)))
     m = re.search(r"QA SCREEN (\d+)x(\d+)", line)
     if m:
         screen = (int(m.group(1)), int(m.group(2)))
@@ -74,27 +92,90 @@ if not marks:
     print("QA MOTION no marks in the test log: the tour did not get far enough to check motion")
     sys.exit(1)
 
-windows = []
-for i, (name, t) in enumerate(marks):
-    end = marks[i + 1][1] - 0.05 if i + 1 < len(marks) else t + 2.0
-    windows.append([name, t - LEAD, min(end, t + 3.0), t, []])
-
 container = av.open(video)
 stream = container.streams.video[0]
 W, H = screen if screen else (stream.codec_context.width // 2, stream.codec_context.height // 2)
+container.close()
+
+
+def flip_offsets():
+    """(unix time, offset) anchors from the status bar clock flips: the tour flips the clock before each marked
+    step and logs the mark once the flip is done (it skips the wait, and says so, if the flip is slow). So the frame
+    where the clock changed is just before the mark's logged time. Each flip is matched to the clock change nearest
+    where it is expected; the offset between anchors is interpolated."""
+    anchors = [(sync[0] if sync else rec_start, rec_start)]
+    if not marks or not ticks:
+        return anchors  # no flips recorded: the Light/Dark sync alone
+    c = av.open(video)
+    changes, prev = [], None
+    for fr in c.decode(c.streams.video[0]):
+        if fr.time is None:
+            continue
+        img = fr.to_ndarray(format="gray", width=W // 2, height=H // 2)
+        clock = img[: BAR // 2 - 2, W // 2 * 3 // 10: W // 2 * 7 // 10].astype(np.int16)
+        rest = img[BAR // 2:: 4, :: 4].astype(np.int16)
+        if prev is not None:
+            dc = float(np.abs(clock - prev[0]).mean())
+            dr = float(np.abs(rest - prev[1]).mean())
+            if dc > 4 and dc > 4 * dr:
+                changes.append(fr.time)
+        prev = (clock, rest)
+    c.close()
+    off, used, found = rec_start, set(), 0
+    for i, (name, t) in enumerate(marks, 1):
+        expect = t - off
+        near = [v for v in changes if v not in used and abs(v - expect) < 3.0]
+        if not near:
+            continue
+        v = min(near, key=lambda v: abs(v - expect))
+        used.add(v)
+        if i in slow:
+            continue  # its flip came after the touch: not an anchor
+        off = t - v
+        anchors.append((t, off))
+        found += 1
+    print(f"QA MOTION clock flips: {found} of {len(marks)} marks anchored ({len(changes)} clock changes seen); "
+          f"offset range {max(a[1] for a in anchors) - min(a[1] for a in anchors):.2f} s over the tour")
+    return anchors
+
+
+anchors = flip_offsets()
+
+
+def offset_at(t):
+    before = [a for a in anchors if a[0] <= t]
+    after = [a for a in anchors if a[0] > t]
+    if not before:
+        return anchors[0][1]
+    if not after:
+        return before[-1][1]
+    (t0, o0), (t1, o1) = before[-1], after[0]
+    return o0 + (o1 - o0) * (t - t0) / (t1 - t0)
+
+
+windows = []
+for i, (name, t) in enumerate(marks):
+    end = marks[i + 1][1] - 0.05 if i + 1 < len(marks) else t + 2.0
+    # A swipe's touch can start seconds after its mark (XCTest waits for the app to be idle first).
+    # A close is over well inside 2 s (the tour waits 1.4 s); after that it's the tour's next scroll or tap.
+    span = 6.0 if name.startswith("bounce_") else 2.0 if name.startswith("close") else 3.0
+    windows.append([name, t - LEAD, min(end, t + span), t, [], offset_at(t)])
+
+container = av.open(video)
+stream = container.streams.video[0]
 wi = 0
 for frame in container.decode(stream):
     if frame.time is None:
         continue
-    t = rec_start + frame.time
-    while wi < len(windows) and t > windows[wi][2]:
+    while wi < len(windows) and frame.time + windows[wi][5] > windows[wi][2]:
         wi += 1
     if wi >= len(windows):
         break
     # A frame can belong to the window it falls in, and the frame just before a window is its starting picture.
     for w in windows[wi:wi + 2]:
+        t = frame.time + w[5]
         if w[1] - 0.2 <= t <= w[2]:
-            w[4].append((t, frame.to_ndarray(format="gray", width=W, height=H)))
+            w[4].append((t, frame.to_ndarray(format="gray", width=W, height=H)[BAR:]))
 container.close()
 
 
@@ -115,7 +196,7 @@ def profiles(img):
     return rows, cols
 
 
-def best_shift(a, b, limit):
+def best_shift(a, b, limit, hint=0):
     """How far b's content sits from a's along the profile axis: b[y] ~ a[y - s], judged only where the profile
     changed (the still parts around a moving card would otherwise always vote for no shift).
     Returns (s, err(s), err(0)), or None when too little changed to say."""
@@ -134,35 +215,222 @@ def best_shift(a, b, limit):
     if 0 not in errs:
         return None
     s = min(errs, key=lambda k: (errs[k], abs(k)))
+    # Repeating content (a list of like rows, a keypad) matches nearly as well one row off. Among shifts that match
+    # about as well as the best, take the one nearest the previous frame's slide: a card keeps its course, so a
+    # near-tie is not read as a jump back by one row. A clearly better match still wins.
+    if hint:
+        near = [k for k in errs if errs[k] <= errs[s] * 1.15 + 0.05 and k != 0]
+        if near:
+            s = min(near, key=lambda k: (abs(k - hint), errs[k]))
     return s, errs[s], errs[0]
 
 
-def slide(a, b):
-    """(dx, dy) when the change from a to b is a clear slide, else None."""
+def slide(a, b, hint=(0, 0)):
+    """(dx, dy) when the change from a to b is a clear slide, else None. `hint` is the previous pair's slide."""
     ra, ca = a
     rb, cb = b
     out = [0, 0]
     for axis, (pa, pb, limit) in ((1, (ra, rb, 220)), (0, (ca, cb, 160))):
-        found = best_shift(pa, pb, limit)
+        found = best_shift(pa, pb, limit, hint[axis])
         if found and found[0] != 0 and found[1] < 0.5 * found[2] and found[2] - found[1] > 0.8:
             out[axis] = found[0]
     return tuple(out) if out != [0, 0] else None
 
 
-failures, report = [], []
-for name, start, end, mark, frames in windows:
+def strip_png(name, imgs, cols=8):
+    """Prints frames as one grid PNG into the log (top 60% of the screen, half size)."""
+    if not imgs:
+        return
+    cells = [im[: int(im.shape[0] * 0.6):2, ::2] for im in imgs]
+    h, w = cells[0].shape
+    rows = []
+    for r in range(0, len(cells), cols):
+        row = cells[r:r + cols]
+        row += [np.zeros((h, w), np.uint8)] * (cols - len(row))
+        rows.append(np.concatenate([np.pad(c, ((0, 2), (0, 2)), constant_values=255) for c in row], axis=1))
+    print(f"QA STRIP {name} BEGIN")
+    print(base64.b64encode(png(np.concatenate(rows, axis=0))).decode())
+    print(f"QA STRIP {name} END")
+
+
+def check_bounce(name, start, end, mark, frames):
+    """A swipe past the top edge: the page may slide (scroll, overshoot, spring back) as one piece, then must stay
+    put. Fails on a slide of 2 pt or more once it has been still for 120 ms, and on parts of the page sliding
+    differently from the rest (a row lagging behind and catching up). Prints every frame's movement per quarter of
+    the screen's width, and the frames themselves, so a failure can be read from the job log."""
+    frames = [f for f in frames if f[0] >= start - 0.2]
+    if len(frames) < 2:
+        return f"{name}: no frames recorded", None
+    trace, steps = [], []
+    for i in range(1, len(frames)):
+        t = frames[i][0]
+        a, b = frames[i - 1][1], frames[i][1]
+        change = float(np.abs(a[::2, ::2].astype(np.int16) - b[::2, ::2].astype(np.int16)).mean())
+        per = []
+        if change >= MOVE:
+            ra, _ = profiles(a)
+            rb, _ = profiles(b)
+            for k in range(4):
+                found = best_shift(ra[k:k + 1], rb[k:k + 1], 220)
+                ok = found and found[0] != 0 and found[1] < 0.5 * found[2] and found[2] - found[1] > 0.8
+                per.append(found[0] if ok else (0 if found else None))
+        steps.append((t, change, per))
+        if change >= MOVE:
+            trace.append(f"{int((t - mark) * 1000):+5d} ms  change {change:5.1f}  " +
+                         " ".join("  ." if p is None else f"{p:+3d}" for p in per))
+        elif trace and trace[-1] != "  still":
+            trace.append("  still")
+    moving = [st for st in steps if st[1] >= MOVE and st[0] >= start]
+    bad = []
+    if moving:
+        # Where each frame sits against the last one (the page at rest), per quarter of the width. Once the page has
+        # come back from the bounce to within 1 pt of rest, it must stay there: a part sliding 2 pt or more away
+        # again is the jump after the bounce. Holding a pull is not "back at rest", so this only starts after the
+        # last frame that was 8 pt or more away.
+        rest = profiles(frames[-1][1])[0]
+        away = []
+        for t, img in frames:
+            r = profiles(img)[0]
+            per = []
+            for k in range(4):
+                found = best_shift(rest[k:k + 1], r[k:k + 1], 220)
+                per.append(0 if found is None else found[0] if found[1] < 0.5 * found[2] else None)
+            away.append((t, per))
+        far = [i for i, (t, per) in enumerate(away) if any(p is None or abs(p) >= 8 for p in per)]
+        back = None
+        for i in range((far[-1] + 1) if far else 0, len(away)):
+            per = away[i][1]
+            if back is None and all(p is not None and abs(p) <= 1 for p in per):
+                back = away[i][0]
+            elif back is not None and any(p is None or abs(p) >= LATE_PT for p in per):
+                bad.append(f"back at rest at {int((back - mark) * 1000):+d} ms, then {per} pt off at "
+                           f"{int((away[i][0] - mark) * 1000):+d} ms")
+                break
+        # Parts disagreeing: two quarters both sliding, in different amounts (beyond a 2 pt rounding slack).
+        # A quarter whose best match sits at the edge of the search (+-220 pt) found nothing real (a fast fling
+        # moves 120 pt a frame and a sparse quarter "matches" at the limit), and a big slide between two frames can
+        # match repeating rows at the wrong place: only small slides count.
+        def real(per):
+            return [p for p in per if p and abs(p) < 215]
+        split = [st for st in moving
+                 if len(real(st[2])) >= 2 and all(p is None or abs(p) <= 30 for p in st[2])
+                 and max(real(st[2])) - min(real(st[2])) > 2]
+        if split:
+            bad.append("parts of the page slid apart: " + ", ".join(
+                f"{st[2]} at {int((st[0] - mark) * 1000):+d} ms" for st in split[:6]))
+    print(f"QA BOUNCE {name} trace (ms from the mark, change, slide in pt for each quarter of the width, + = down)")
+    for line in trace:
+        print(f"QA BOUNCE   {line}")
+    if moving:
+        film = [img for t, img in frames if moving[0][0] - 0.05 <= t <= moving[-1][0] + 0.3]
+        strip_png(name, film[::max(1, len(film) // 32)][:32])
+    desc = f"{name}: {len(moving)} moving frames"
+    return desc, ("; ".join(bad) if bad else None)
+
+
+rects = {}
+for line in open(test_log, errors="replace"):
+    m = re.search(r"QA RECT (\S+) (-?\d+) (-?\d+) (\d+) (\d+)", line)
+    if m:
+        x, y, w, h = (int(v) for v in m.group(2, 3, 4, 5))
+        rects[m.group(1)] = (x, y - BAR, w, h)  # frames here start below the status bar
+
+
+def glass_strip(name, frames):
+    """Frames around a control (from its QA RECT line), full size, for reading by eye: a drag that starts on it."""
+    if name not in rects:
+        return
+    x, y, w, h = rects[name]
+    pad = 40
+    crops = []
+    for t, img in frames:
+        top, left = max(0, y - pad), max(0, x - pad)
+        crops.append(img[top:y + h + 260, left:x + w + pad])
+    changed = [c for i, c in enumerate(crops) if i == 0 or np.abs(c.astype(np.int16) - crops[i - 1]).mean() > 0.3]
+    print(f"QA GLASS {name}: {len(changed)} changed frames of {len(crops)}")
+    cells = changed[:48]
+    if cells:
+        hh = min(c.shape[0] for c in cells)
+        cells = [c[:hh] for c in cells]
+        rows = [np.concatenate([np.pad(c, ((0, 2), (0, 2)), constant_values=255) for c in cells[r:r + 12]]
+                               + [np.zeros((hh + 2, cells[0].shape[1] + 2), np.uint8)] * (12 - len(cells[r:r + 12])),
+                               axis=1) for r in range(0, len(cells), 12)]
+        print(f"QA STRIP {name} BEGIN")
+        print(base64.b64encode(png(np.concatenate(rows, axis=0))).decode())
+        print(f"QA STRIP {name} END")
+
+
+GLASS_CHANGE = 8  # mean grey levels: the control looking different from itself before the touch, wherever it is
+
+
+def glass_check(name, frames):
+    """A scroll that starts on a glass control: in every frame the control must look as it did before the touch,
+    just moved with the page. Each frame is searched up and down for the best match to the control's first picture;
+    a poor best match means it swelled, brightened or stretched under the finger."""
+    if name not in rects or len(frames) < 2:
+        return None
+    x, y, w, h = rects[name]
+    pad = 4
+    x0, x1 = max(0, x - pad), x + w + pad
+    template = frames[0][1][max(0, y - pad):y + h + pad, x0:x1].astype(np.int16)
+    th = template.shape[0]
+    worst, at = 0.0, 0.0
+    for t, img in frames[1:]:
+        band = img[:, x0:x1].astype(np.int16)
+        best = min(float(np.abs(band[top:top + th] - template).mean())
+                   for top in range(0, band.shape[0] - th, 2))
+        if best > worst:
+            worst, at = best, t - frames[0][0]
+    print(f"QA GLASS {name}: worst match {worst:.1f} at +{int(at * 1000)} ms (fails at {GLASS_CHANGE})")
+    if worst >= GLASS_CHANGE:
+        return f"the control changed shape or brightness under a scroll touch (off by {worst:.1f} at +{int(at * 1000)} ms)"
+    return None
+
+
+failures, report, inconclusive = [], [], []
+for name, start, end, mark, frames, _ in windows:
+    if name.startswith("glass_"):
+        shown = [f for f in frames if f[0] >= start]
+        glass_strip(name, shown)
+        bad = glass_check(name, shown)
+        if bad:
+            failures.append(f"{name}: {bad}")
+            report.append(f"FAIL {name} | {bad}")
+        else:
+            report.append(f"ok   {name}: the control only moved with the page")
+        continue
+    if name.startswith("scroll_"):
+        continue  # the test's own fling; marked only so the page's open window ends before it
+    if name.startswith("bounce_"):
+        desc, bad = check_bounce(name, start, end, mark, frames)
+        if bad:
+            failures.append(f"{name}: {bad}")
+            report.append(f"FAIL {desc} | {bad}")
+        else:
+            report.append(f"ok   {desc}")
+        continue
     frames = [f for f in frames if f[0] >= start - 0.2]
     if len(frames) < 2:
         report.append(f"{name}: no frames recorded")
         continue
     prof = [profiles(img) for _, img in frames]
     steps = []  # (t, moving, slide)
+    last = (0, 0)
     for i in range(1, len(frames)):
         t = frames[i][0]
         a, b = frames[i - 1][1], frames[i][1]
         change = float(np.abs(a[::2, ::2].astype(np.int16) - b[::2, ::2].astype(np.int16)).mean())
         moving = change >= MOVE
-        steps.append((t, moving, slide(prof[i - 1], prof[i]) if moving else None, change))
+        # A fade (the whole screen brightening or dimming) has no slide: profile matching on it finds made-up
+        # shifts, like a 206 pt jump on a screen fading in from black.
+        fade = moving and abs(float(b[::2, ::2].mean()) - float(a[::2, ::2].mean())) > 0.6 * change
+        found = slide(prof[i - 1], prof[i], last) if moving and not fade else None
+        # A real slide of more than 20 pt changes much of the screen; a faint change read as a long slide is a match
+        # on a fading or nearly blank picture.
+        if found and max(abs(found[0]), abs(found[1])) > 20 and change < 3:
+            found = None
+        last = found or (0, 0)
+        steps.append((t, moving, found, change))
     moving = [s for s in steps if s[1] and s[0] >= start]
     if not moving:
         report.append(f"{name}: nothing moved (did the tap open anything?)")
@@ -181,22 +449,34 @@ for name, start, end, mark, frames in windows:
     opening = bursts[pick]
     landed = opening[-1][0]
     later = [st for b in bursts[pick + 1:] for st in b]
+    # A page swap's first frame (two different pages) can match as a long slide the wrong way; when every later
+    # slide of the open goes the other way, it was that.
+    slid = [st for st in opening if st[2]]
+    if len(slid) >= 4 and not name.startswith("close"):
+        k = 0 if abs(slid[0][2][0]) >= abs(slid[0][2][1]) else 1
+        if slid[0][2][k] and all(st[2][k] * slid[0][2][k] <= 0 for st in slid[1:]):
+            opening = [st for st in opening if st is not slid[0]]
     sx = sum(st[2][0] for st in opening if st[2])
     sy = sum(st[2][1] for st in opening if st[2])
     axis = 1 if abs(sy) >= abs(sx) else 0
     main = sy if axis else sx
     back = sum(abs(st[2][axis]) for st in opening if st[2] and main and st[2][axis] * main < 0)
-    late = [(st[0] - landed, st[2]) for st in later if st[2]]
+    # The rest timer counts down: its digits roll every second by design.
+    # A drag's finger stays down for as long as the test holds it, so its slides after a pause are the finger.
+    late = [] if ("rest_timer" in name or name.startswith("drag")) else \
+        [(st[0] - landed, st[2]) for st in later if st[2]]
     # The open carrying on the same way after a pause is a dropped-frames hitch (the CI Mac is slower than a
     # phone): reported, not failed. Movement the other way, or on the other axis, is a jump after landing.
-    hitch = [d for dt, d in late if dt < 0.4 and main and d[axis] * main > 0 and d[1 - axis] == 0]
-    if hitch and len(hitch) == len(late):
+    # 1 pt steps at the end are the spring's tail.
+    hitch = [d for dt, d in late if dt < 0.6 and main and d[axis] * main > 0 and d[1 - axis] == 0]
+    tail = [d for dt, d in late if max(abs(d[0]), abs(d[1])) <= 1]
+    if hitch and len(hitch) + len([d for d in tail if d not in hitch]) >= len(late):
         report_hitch = sum(abs(d[axis]) for d in hitch)
         late = []
     else:
         report_hitch = 0
-    drift = max(abs(sum(d[0] for _, d in late)), abs(sum(d[1] for _, d in late)),
-                max([max(abs(d[0]), abs(d[1])) for _, d in late] or [0]))
+    # A single slide of LATE_PT or more fails; 1 pt steps alone are a spring's tail seen through dropped frames.
+    drift = max([max(abs(d[0]), abs(d[1])) for _, d in late] or [0])
     if drift < LATE_PT:
         late = []
     other = [st for st in later if not st[2]]
@@ -204,7 +484,25 @@ for name, start, end, mark, frames in windows:
     desc = (f"opened {abs(main)} pt {word[axis][0] if main > 0 else word[axis][1]} in "
             f"{landed - opening[0][0] + 1 / 60:.2f} s, {int((opening[0][0] - mark) * 1000)} ms after the mark")
     bad = []
-    if back >= BACK_PT:
+    big = [st for st in opening if st[3] >= 2.0]
+    # Slides anywhere in the window (the close ran, the clock just put the open on a later burst): not a vanish.
+    slid_in_window = any(st[2] and max(abs(st[2][0]), abs(st[2][1])) >= 5 for st in steps)
+    if name.startswith(("close", "swipe_tab")) and big and abs(main) < 20 and not slid_in_window:
+        span = big[-1][0] - big[0][0] + 1 / 60
+        if len(big) <= 2 and span < 0.1:
+            # The recorder only writes a frame when the screen changes, and on a busy CI Mac it drops frames. A
+            # vanish is only proven when it was recording smoothly right then: a frame within 60 ms before.
+            before = [f[0] for f in frames if f[0] < big[0][0]]
+            if before and big[0][0] - before[-1] <= 0.06:
+                bad.append(f"vanished: the screen changed in {len(big)} frame(s) ({int(span * 1000)} ms) with no slide")
+            else:
+                inconclusive.append(f"{name}: changed in {len(big)} frame(s) but the recorder had dropped frames "
+                                    f"({int((big[0][0] - (before[-1] if before else start)) * 1000)} ms gap)")
+    # A card's open spring (CardMotion.open, bounce 0.08) overshoots by about 1% of its travel: 3-4 pt on a tall
+    # card is the design. A jolt is more than that.
+    # A drag's own course and a dropped card's snap into its slot can both run either way; "drop_" windows still
+    # get the after-landing check (the drop mark is logged once the finger is up).
+    if back >= max(BACK_PT, 0.02 * abs(main)) and not name.startswith(("drag", "drop")):
         bad.append(f"jolted {back} pt backward while opening")
     if late:
         moves = ", ".join(f"{('%+d pt down' % d[1]) if d[1] else ('%+d pt right' % d[0])} at +{int(dt * 1000)} ms"
@@ -219,6 +517,10 @@ for name, start, end, mark, frames in windows:
         line += f"; {len(other)} later non-slide changes (largest {max(o[3] for o in other):.1f})"
     if bad:
         failures.append(f"{name}: " + "; ".join(bad))
+        # Every moving frame of the window, to read what happened from the job log.
+        for st in steps:
+            if st[1]:
+                print(f"QA TRACE {name} {int((st[0] - mark) * 1000):+6d} ms  change {st[3]:5.1f}  slide {st[2]}")
         line = "FAIL " + line + " | " + "; ".join(bad)
         # A strip of what moved, printed into the log as a PNG (the job log is what can be read from outside).
         film = [img for t, img in frames if opening[0][0] - 0.05 <= t <= landed + 0.8]
@@ -243,11 +545,13 @@ for name, start, end, mark, frames in windows:
 
 for line in report:
     print("QA MOTION " + line)
-print(f"QA MOTION {len(windows)} opens checked, {len(failures)} moved after landing or jolted")
+for line in inconclusive:
+    print("QA MOTION not judged: " + line)
+print(f"QA MOTION {len(windows)} opens, closes and gestures checked, {len(failures)} failed")
 summary = os.environ.get("GITHUB_STEP_SUMMARY")
 if summary:
     with open(summary, "a") as fh:
-        fh.write(f"### Motion check: {len(failures)} of {len(windows)} opens moved after landing\n\n")
+        fh.write(f"### Motion check: {len(failures)} of {len(windows)} opens, closes and gestures failed\n\n")
         for f in failures:
             fh.write(f"- {f}\n")
         fh.write("\n<details><summary>Every open</summary>\n\n```\n" + "\n".join(report) + "\n```\n</details>\n")

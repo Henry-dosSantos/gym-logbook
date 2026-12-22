@@ -43,4 +43,22 @@ final class OneRMFormulaTests: XCTestCase {
         XCTAssertEqual(OneRMFormula.recommended(reps: 15), .mayhew)
         XCTAssertEqual(OneRMFormula.recommended(reps: 25), .mayhew)
     }
+
+    func testWeightForRepsRunsTheEstimateBackwards() {
+        for f in OneRMFormula.allCases {
+            for reps in 1...15 {
+                let max = f.estimate(185, reps)!
+                XCTAssertEqual(f.weight(forOneRM: max, reps: reps)!, 185, accuracy: 1e-9, "\(f.title) \(reps)")
+            }
+            XCTAssertEqual(f.weight(forOneRM: 300, reps: 1), 300, f.title)
+            XCTAssertNil(f.weight(forOneRM: 0, reps: 5), f.title)
+            XCTAssertNil(f.weight(forOneRM: 300, reps: 0), f.title)
+            // More reps, less weight, all the way to 15.
+            let row = (1...15).map { f.weight(forOneRM: 300, reps: $0)! }
+            XCTAssertEqual(row, row.sorted(by: >), f.title)
+        }
+        // Epley: 1RM / (1 + r/30). 300 / (1 + 10/30) = 225.
+        XCTAssertEqual(OneRMFormula.epley.weight(forOneRM: 300, reps: 10)!, 225, accuracy: 1e-9)
+        XCTAssertNil(OneRMFormula.brzycki.weight(forOneRM: 300, reps: 37))
+    }
 }

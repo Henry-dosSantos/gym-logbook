@@ -47,6 +47,8 @@ struct WorkoutView: View {
     @State private var placeOpen = false
     /// Scrolled down past the logging area: the top bar's items morph small and glide to the left.
     @State private var barCompact = false
+    /// The page is regular but too narrow for two columns, and not creased (see `columns`).
+    @State private var slim = false
     /// Content is under the top bar: `TopGlass` shows behind it.
     @State private var barGlass = false
     @State private var newDay = ""
@@ -59,6 +61,8 @@ struct WorkoutView: View {
     @State private var warmupOptions: Int?
     /// The warm-up just deleted, for Undo.
     @State private var deletedWarmup: DeletedWarmup?
+    /// The ramp just filled in, for Undo and to say where it came from.
+    @State private var filledRamp: FilledRamp?
     /// Where a hold-and-drag on the weight or reps started.
     @State private var weightDragStart: Double = 0
     @State private var repsDragStart: Double = 8
@@ -70,6 +74,12 @@ struct WorkoutView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Namespace for the primary workout controls.
     @Namespace private var glass
+    /// The calculator and chart buttons, which glide between the exercise name and the top bar.
+    @Namespace private var toolSpace
+    /// The exercise name was held: a red trash stands where the calculator and chart sit.
+    @State private var trashShown = false
+    /// The exercise just deleted, for Undo.
+    @State private var deletedExercise: DeletedExercise?
     /// One Up next row, 44 pt at the default text size.
     @ScaledMetric(relativeTo: .body) private var upNextRow: CGFloat = 44
     @Environment(\.horizontalSizeClass) private var hSize
@@ -91,19 +101,24 @@ struct WorkoutView: View {
     @ViewBuilder
     private var content: some View {
         Group {
-            if screen.columns {
+            if columns {
                 twoColumns
             } else {
                 oneColumn
             }
         }
+        .onGeometryChange(for: Bool.self) { page in
+            page.size.width < 700 && Fold.of(page).key == Fold.none.key
+        } action: { slim = $0 }
         .overlay(alignment: .top) { placeDrop }
+        .overlay(alignment: .bottom) { deleteUndo }
+        .animation(reduceMotion ? nil : Theme.spring, value: deletedExercise?.id)
         // iPhone: the app's own top bar, so its items can morph and glide as the screen scrolls (see `morphBar`).
         // No band behind it: the glass items float over the content, and once content scrolls under them,
         // `TopGlass` blurs it in a gradient under the status bar and the bar (Henry, build 23).
         .safeAreaInset(edge: .top, spacing: 0) {
             if usesMorphBar {
-                morphBar.background(alignment: .top) { TopGlass(amount: barGlass ? 1 : 0, cover: 56) }
+                morphBar.background(alignment: .top) { TopGlass(amount: barGlass ? 1 : 0, cover: 48) }
             }
         }
         .toolbarVisibility(usesMorphBar ? .hidden : .automatic, for: .navigationBar)
@@ -162,7 +177,7 @@ struct WorkoutView: View {
                 .accessibilityLabel("Finish workout")
             }
         }
-        .cardCover(item: $cover, tall: { $0.tall }) { item in
+        .cardCover(item: $cover, tall: { $0.tall }, swipeAnywhere: { $0.id != "calculator" }) { item in
             coverBody(item)
         }
         .sensoryFeedback(trigger: model.today.setCount) { old, new in
@@ -215,6 +230,7 @@ struct WorkoutView: View {
         }
         .animation(reduceMotion ? nil : Theme.spring, value: model.current == nil)
         .scrollPosition($scrollPosition)
+        .onScrollPhaseChange { _, phase in if phase != .idle { hideTrash() } }
         // No system fade at the top edge: `TopGlass` does it, behind the bar's glass items.
         .scrollEdgeEffectHidden(true, for: .top)
         // Content under the top bar: the glass fades in behind it (a bool, so scrolling doesn't redraw this screen).
@@ -540,7 +556,9 @@ struct WorkoutView: View {
             NoteSheet().environmentObject(model)
         case .deleteExercise(let ref):
             DeleteExerciseSheet(name: ref.name, sets: ref.sets) {
-                withAnimation(Theme.spring) { model.deleteExercise(ref.name) }
+                withAnimation(Theme.spring) {
+                    if let deleted = model.deleteExerciseForUndo(ref.name) { deletedExercise = deleted }
+                }
             }
         case .writeNote(let target):
             TextNoteSheet(title: target.title, initial: target.initial) { text in
@@ -562,12 +580,12 @@ struct WorkoutView: View {
             PromptCard(title: "Add another workout today", message: "A separate workout, same day.",
                        placeholder: "Abs, Arms, Cardio\u{2026}", text: $sessionName, actionTitle: "Start",
                        suggestions: model.workoutNames, onPick: { day in
-                withAnimation(Theme.spring) { model.startSession(day) }
+                withAnimation(Theme.spring) { model.begin(day, newSession: true) }
                 sessionName = ""
                 cover = nil
             }, action: {
                 let day = sessionName.trimmingCharacters(in: .whitespaces)
-                if !day.isEmpty { withAnimation(Theme.spring) { model.startSession(day) } }
+                if !day.isEmpty { withAnimation(Theme.spring) { model.begin(day, newSession: true) } }
                 sessionName = ""
                 cover = nil
             }, cancel: { sessionName = ""; cover = nil })
@@ -582,12 +600,20 @@ struct WorkoutView: View {
     /// The first logged set of the day asks for the rest notification, not the moment the workout opens.
     private func logSet() {
         let first = model.today.setCount == 0
+        // A superset turns the page to the next exercise of the round: slide the way it goes.
+        if let forward = model.pageAfterLog() { pageForward = forward }
         withAnimation(Theme.spring) { model.logDraft() }
         if first, model.prefs.restTimer { RestNotifications.requestPermission() }
     }
 
     /// One column draws its own bar; two columns (landscape, iPad, a foldable's inner screen) keep the system toolbar.
-    private var usesMorphBar: Bool { !screen.columns }
+    private var usesMorphBar: Bool { !columns }
+
+    /// Two columns on a wide or short screen, but not on a regular one too narrow for them (under 700 pt, like the
+    /// Today dashboard): a foldable's open screen turned upright is 669 pt wide, where the right column was cramped
+    /// and the left one mostly empty. There the screen is the phone's single column. Half folded it keeps its two
+    /// halves either side of the crease, whatever the width.
+    private var columns: Bool { screen.short || (screen.wide && !slim) }
 
     /// The top bar: rest timer (or today's date), the workout name with its place, Note and Finish, each in its
     /// own glass. Scrolled down, in one motion the timer drops its time (the date shrinks to the day), the name
@@ -599,6 +625,17 @@ struct WorkoutView: View {
                 if !barCompact { Spacer(minLength: 8) }
                 barTitle
                 if !barCompact { Spacer(minLength: 8) }
+                if barHoldsTools, let name = model.current {
+                    // Popped out of the header: the calculator and chart, together in one glass.
+                    HStack(spacing: 0) {
+                        calculatorButton(inBar: true)
+                        chartButton(name, inBar: true)
+                    }
+                    .padding(.horizontal, 2)
+                    .glassEffect(.regular.interactive(), in: Capsule())
+                    .glassEffectTransition(.materialize)
+                    .transition(Theme.transition(.scale(scale: 0.5).combined(with: .opacity)))
+                }
                 Button { cover = .note } label: {
                     Image(systemName: model.note == nil ? "square.and.pencil" : "pencil.line")
                         .font(.body.weight(.semibold))
@@ -687,18 +724,23 @@ struct WorkoutView: View {
     private var barTitle: some View {
         HStack(spacing: 6) {
             Button { cover = .options } label: {
+                // Narrower while the calculator and chart ride in the bar: a long name wraps, never "...".
                 Text(titleText)
-                    .font(.headline)
+                    .font(barHoldsTools ? .subheadline.weight(.semibold) : .headline)
                     .foregroundStyle(Theme.text)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                    .lineLimit(barHoldsTools ? 2 : 1)
+                    .minimumScaleFactor(barHoldsTools ? 0.75 : 0.8)
             }
             .buttonStyle(.press)
             .accessibilityLabel("Workout options")
             .accessibilityHint("Opens the list of changes for this workout")
-            placeMenu
+            // The place icon steps aside for the calculator and chart; back at the top it returns.
+            if !barHoldsTools {
+                placeMenu.transition(Theme.transition(.scale(scale: 0.5).combined(with: .opacity)))
+            }
         }
         .padding(.leading, barCompact ? 14 : 0)
+        .padding(.trailing, barHoldsTools ? 14 : 0)
         .frame(minHeight: 44)
         .glassEffect(barCompact ? .regular.interactive() : .identity, in: Capsule())
     }
@@ -759,6 +801,22 @@ struct WorkoutView: View {
                     .animation(reduceMotion ? nil : Theme.snappy, value: index)
                     .accessibilityHidden(true)
             }
+            if let name = model.current {
+                let partners = model.superset(of: name).filter { model.key($0) != model.key(name) }
+                if !partners.isEmpty {
+                    // Which exercise Log set moves on to, so the round is never a surprise.
+                    Label {
+                        Text("Superset with \(partners.formatted(.list(type: .and)))")
+                            .fixedSize(horizontal: false, vertical: true)
+                    } icon: {
+                        Image(systemName: "link")
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Theme.text)
+                    .id("superset-" + name)
+                    .transition(reduceMotion ? .opacity : .push(from: pageForward ? .trailing : .leading))
+                }
+            }
         }
     }
 
@@ -793,7 +851,19 @@ struct WorkoutView: View {
                         .padding(.vertical, 4)
                         .padding(.trailing, Self.nameSwipeReach)
                         .contentShape(Rectangle())
-                        .onTapGesture { cover = .picker }
+                        .onTapGesture {
+                            guard !HoldGate.justHeld else { return }
+                            if trashShown { hideTrash() } else { cover = .picker }
+                        }
+                        // Hold still: the trash pops in beside the name (a moving finger still swipes or scrolls).
+                        .gesture(HoldToDrag(minimumDuration: 0.4, coordinateSpace: .local, began: { _ in
+                            HoldGate.began()
+                            guard cardioSpec(name) == nil else { return }
+                            withAnimation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.62)) {
+                                trashShown = true
+                            }
+                        }, changed: { _ in }, ended: { _ in HoldGate.ended() }))
+                        .scaleEffect(trashShown ? 0.97 : 1, anchor: .leading)
                         .simultaneousGesture(pageSwipe)
                         .reservesHorizontalDrag()
                         // Takes back the band's room in the layout: the name wraps where it did, and the buttons
@@ -803,6 +873,11 @@ struct WorkoutView: View {
                         .transition(reduceMotion ? .opacity : .push(from: pageForward ? .trailing : .leading))
                         .accessibilityAddTraits([.isHeader, .isButton])
                         .accessibilityHint("Tap to change exercise or swipe for the next or previous exercise")
+                        .accessibilityIdentifier("workout.exercise")
+                        // Where it is in today's workout ("2 of 5"), read with the swipe up/down hint.
+                        .accessibilityValue(model.workoutSteps.count > 1 ? model.workoutIndex
+                            .map { "\($0 + 1) of \(model.workoutSteps.count)" } ?? "" : "")
+                        .accessibilityAction(named: "Delete \(name) from today") { askDelete(name) }
                         .accessibilityAdjustableAction { direction in
                             switch direction {
                             case .increment: turnPage(forward: true)
@@ -824,44 +899,141 @@ struct WorkoutView: View {
                 }
 
                 if let name = model.current, cardioSpec(name) == nil {
-                    Button {
-                        cover = .calculator
-                    } label: {
-                        CalculatorGlyph()
-                            .foregroundStyle(Theme.text)
-                            .frame(width: 40, height: 40)
-                            .overlay { Circle().strokeBorder(Theme.text.opacity(0.35), lineWidth: 1) }
-                            .frame(width: Theme.tap, height: Theme.tap)
-                            .contentShape(Circle())
-                    }
-                    .buttonStyle(.press)
-                    .accessibilityLabel("1RM calculator")
-                    .accessibilityHint("Opens the calculator with the weight and reps on the tiles")
-                    Button {
-                        route.progressExercise = name
-                    } label: {
-                        Image(systemName: "chart.xyaxis.line")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(Theme.text)
-                            .frame(width: 40, height: 40)
-                            .overlay { Circle().strokeBorder(Theme.text.opacity(0.35), lineWidth: 1) }
-                            .frame(width: Theme.tap, height: Theme.tap)
-                            .contentShape(Circle())
-                    }
-                    .buttonStyle(.press)
-                    .accessibilityLabel("Progress for \(name)")
-                    Button {
-                        cover = .deleteExercise(ExerciseRef(name: name, sets: model.currentSets.count))
-                    } label: {
-                        Image(systemName: "trash")
-                    }
-                    .buttonStyle(GlassCircleStyle())
-                    .accessibilityLabel("Delete \(name) from today")
+                    headerTools(name)
                 }
             }
 
         }
         .animation(reduceMotion ? nil : Theme.spring, value: model.current)
+        .sensoryFeedback(.impact(weight: .medium), trigger: trashShown) { _, new in new }
+        // The trash goes away by itself: another exercise, a card opening, or a few seconds untouched.
+        .onChange(of: model.current) { _, _ in hideTrash() }
+        .onChange(of: cover?.id) { _, new in if new != nil { hideTrash() } }
+        .task(id: trashShown) {
+            guard trashShown else { return }
+            try? await Task.sleep(for: .seconds(5))
+            hideTrash()
+        }
+    }
+
+    /// Where the calculator and chart sit beside the name. Scrolled down on iPhone they ride in the top bar instead
+    /// (the same buttons glide up into it), and their room here stays, so the name never rewraps. After a hold, a red
+    /// trash stands in their place.
+    private func headerTools(_ name: String) -> some View {
+        ZStack(alignment: .trailing) {
+            HStack(spacing: 0) {
+                if !barHoldsTools {
+                    calculatorButton(inBar: false)
+                    chartButton(name, inBar: false)
+                }
+            }
+            .opacity(trashShown ? 0 : 1)
+            .scaleEffect(trashShown ? 0.6 : 1, anchor: .trailing)
+            .allowsHitTesting(!trashShown)
+            if trashShown {
+                Button { askDelete(name) } label: {
+                    Image(systemName: "trash.fill")
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 40, height: 40)
+                        .background(Color.red, in: Circle())
+                        .shadow(color: .black.opacity(0.3), radius: 6, y: 2)
+                        .frame(width: Theme.tap, height: Theme.tap)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.press)
+                .transition(Theme.transition(.scale(scale: 0.2).combined(with: .opacity)))
+                .accessibilityLabel("Delete \(name) from today")
+            }
+        }
+        .frame(width: Theme.tap * 2, height: Theme.tap, alignment: .trailing)
+    }
+
+    private func calculatorButton(inBar: Bool) -> some View {
+        Button { cover = .calculator } label: {
+            toolIcon(inBar: inBar) { CalculatorGlyph() }
+        }
+        .buttonStyle(.press)
+        .matchedGeometryEffect(id: "calculator", in: toolSpace)
+        .accessibilityLabel("1RM calculator")
+        .accessibilityHint("Opens the calculator with the weight and reps on the tiles")
+    }
+
+    private func chartButton(_ name: String, inBar: Bool) -> some View {
+        Button { route.progressExercise = name } label: {
+            toolIcon(inBar: inBar) {
+                Image(systemName: "chart.xyaxis.line").font(.system(size: 15, weight: .semibold))
+            }
+        }
+        .buttonStyle(.press)
+        .matchedGeometryEffect(id: "chart", in: toolSpace)
+        .accessibilityLabel("Progress for \(name)")
+    }
+
+    /// Beside the name each icon has a thin ring; in the bar the two share one glass, so they have none.
+    private func toolIcon(inBar: Bool, @ViewBuilder _ icon: () -> some View) -> some View {
+        icon()
+            .foregroundStyle(Theme.text)
+            .frame(width: 40, height: 40)
+            .overlay {
+                if !inBar { Circle().strokeBorder(Theme.text.opacity(0.35), lineWidth: 1) }
+            }
+            .frame(width: inBar ? 40 : Theme.tap, height: Theme.tap)
+            .contentShape(Circle())
+    }
+
+    /// iPhone, scrolled down, on a lifting exercise: the calculator and chart are in the top bar.
+    private var barHoldsTools: Bool {
+        usesMorphBar && barCompact && model.current.map { cardioSpec($0) == nil } == true
+    }
+
+    private func hideTrash() {
+        guard trashShown else { return }
+        withAnimation(reduceMotion ? nil : Theme.snappy) { trashShown = false }
+    }
+
+    /// "Delete Bench?" in the app's own card; yes deletes with Undo for a few seconds.
+    private func askDelete(_ name: String) {
+        hideTrash()
+        cover = .deleteExercise(ExerciseRef(name: name, sets: model.currentSets.count))
+    }
+
+    /// "Bench deleted" with Undo, along the bottom for a few seconds after a delete.
+    @ViewBuilder private var deleteUndo: some View {
+        if let deleted = deletedExercise {
+            HStack(spacing: 12) {
+                Label {
+                    Text("\(deleted.name) deleted")
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                } icon: {
+                    Image(systemName: "trash")
+                }
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Theme.text)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Button("Undo") {
+                    withAnimation(reduceMotion ? nil : Theme.spring) {
+                        model.undoDeleteExercise(deleted)
+                        deletedExercise = nil
+                    }
+                }
+                .buttonStyle(.glassCapsule)
+                .accessibilityLabel("Undo delete \(deleted.name)")
+            }
+            .padding(.leading, 18)
+            .padding(.trailing, 8)
+            .padding(.vertical, 8)
+            .frame(minHeight: 56)
+            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+            .padding(.horizontal, screen.margin)
+            .padding(.bottom, 8)
+            .transition(Theme.transition(.move(edge: .bottom).combined(with: .opacity)))
+            .task(id: deleted.id) {
+                try? await Task.sleep(for: .seconds(6))
+                if deletedExercise?.id == deleted.id { deletedExercise = nil }
+            }
+        }
     }
 
     /// How far right of the exercise name a sideways swipe still changes exercise instead of tabs.
@@ -1097,22 +1269,28 @@ struct WorkoutView: View {
     private var todaysSets: some View {
         let sets = model.currentSets
         let warmups = warmupRows
-        let undoable = deletedWarmup != nil && deletedWarmup?.name == model.current
-        if !sets.isEmpty || !warmups.isEmpty || undoable, let name = model.current {
+        let undoable = (deletedWarmup != nil && deletedWarmup?.name == model.current)
+            || (filledRamp != nil && filledRamp?.name == model.current)
+        // A superset just moved here: Undo takes back the set logged on the exercise before.
+        let backUndo = model.arrivedFrom != nil
+        if !sets.isEmpty || !warmups.isEmpty || undoable || backUndo, let name = model.current {
             let exercise = model.currentExercise
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
                     Spacer(minLength: 0)
-                    if !sets.isEmpty {
+                    if !sets.isEmpty || backUndo {
                         // A note on the exercise itself (sets get theirs from tapping the set).
-                        Button {
-                            cover = .writeNote(.exercise(name, exercise?.note))
-                        } label: {
-                            Image(systemName: exercise?.note == nil ? "square.and.pencil" : "pencil.line")
+                        if !sets.isEmpty {
+                            Button {
+                                cover = .writeNote(.exercise(name, exercise?.note))
+                            } label: {
+                                Image(systemName: exercise?.note == nil ? "square.and.pencil" : "pencil.line")
+                            }
+                            .buttonStyle(GlassCircleStyle())
+                            .accessibilityLabel(exercise?.note == nil ? "Add a note to \(name)" : "Edit the note on \(name)")
                         }
-                        .buttonStyle(GlassCircleStyle())
-                        .accessibilityLabel(exercise?.note == nil ? "Add a note to \(name)" : "Edit the note on \(name)")
                         Button {
+                            if let forward = model.undoPageForward() { pageForward = forward }
                             withAnimation(reduceMotion ? nil : Theme.spring) { model.undo() }
                         } label: {
                             Label("Undo", systemImage: "arrow.uturn.backward")
@@ -1211,9 +1389,25 @@ struct WorkoutView: View {
                 .transition(.opacity)
                 .accessibilityElement(children: .contain)
             }
+            if let filled = filledRamp, filled.name == model.current {
+                // Where the ramp came from, so the learning is plain: change a warm-up and next time follows it.
+                HStack(alignment: .firstTextBaseline) {
+                    Text(filled.message)
+                        .font(.subheadline)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 8)
+                    Button("Undo") { undoFillRamp() }
+                        .font(.subheadline.weight(.semibold))
+                        .frame(minWidth: Theme.tap, minHeight: Theme.tap)
+                        .accessibilityLabel("Undo the warm-up ramp")
+                }
+                .transition(.opacity)
+                .accessibilityElement(children: .contain)
+            }
         }
         .animation(reduceMotion ? nil : Theme.snappy, value: rows.map(\.index))
         .animation(reduceMotion ? nil : Theme.snappy, value: deletedWarmup?.id)
+        .animation(reduceMotion ? nil : Theme.snappy, value: filledRamp?.id)
         // By item, so the card keeps its warm-up while it slides away (after a delete the row is already gone).
         .cardCover(item: Binding<WarmupPick?>(get: {
             warmupOptions.flatMap { i in rows.first { $0.index == i }.map { WarmupPick(index: i, set: $0.set) } }
@@ -1268,6 +1462,61 @@ struct WorkoutView: View {
         model.restoreWarmup(deleted.set, of: deleted.name, at: deleted.index)
     }
 
+    // MARK: Warm-up ramp
+
+    /// One tap: the rest of the warm-up ramp goes in as warm-ups. Learned from the warm-ups typed before; the first
+    /// time, a suggestion. Each one is then a normal warm-up row: tap to change it, swipe to delete.
+    @ViewBuilder
+    private var rampButton: some View {
+        let sets = model.rampToFill
+        if !sets.isEmpty, let ramp = model.currentRamp {
+            let list = sets.map { Format.set($0, units: model.liftUnit) }.joined(separator: ", ")
+            Button(action: fillRamp) {
+                VStack(spacing: 2) {
+                    Label("Fill ramp", systemImage: "stairs")
+                        .font(.subheadline.weight(.semibold))
+                    Text("\(ramp.learned ? "Learned" : "Suggested") \u{00B7} \(sets.count) \(sets.count == 1 ? "set" : "sets")")
+                        .font(.caption.weight(.semibold))
+                        .contentTransition(.numericText())
+                }
+                .foregroundStyle(Theme.text)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 8).padding(.vertical, 6)
+                .frame(maxWidth: .infinity, minHeight: 54)
+                .background(Theme.tile, in: Theme.squircleSmall)
+                .contentShape(Theme.squircleSmall)
+            }
+            .buttonStyle(.press)
+            .accessibilityLabel("Fill warm-up ramp")
+            .accessibilityValue(list)
+            .accessibilityHint(ramp.learned ? "Learned from the warm-ups you typed before"
+                               : "A suggestion. The warm-ups you change are what it learns from")
+            .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.92, anchor: .top)))
+        }
+    }
+
+    private func fillRamp() {
+        guard let name = model.current, let ramp = model.currentRamp else { return }
+        let added = withAnimation(reduceMotion ? nil : Theme.spring) { model.fillRamp() }
+        guard added > 0 else { return }
+        openWarmup = nil
+        deletedWarmup = nil
+        let filled = FilledRamp(name: name, count: added, source: ramp.source)
+        withAnimation(reduceMotion ? nil : Theme.snappy) { filledRamp = filled }
+        AccessibilityNotification.Announcement("\(added) warm-ups filled in. Undo is available.").post()
+        // Undo stays for a few seconds, then the row goes quietly.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 6) {
+            if filledRamp?.id == filled.id { filledRamp = nil }
+        }
+    }
+
+    private func undoFillRamp() {
+        guard let filled = filledRamp else { return }
+        filledRamp = nil
+        withAnimation(reduceMotion ? nil : Theme.spring) { model.unfillRamp(filled.count) }
+    }
+
     @ViewBuilder
     private var doneToday: some View {
         if model.workoutSteps.count > 1 {
@@ -1279,6 +1528,8 @@ struct WorkoutView: View {
                     scrollPosition.scrollTo(edge: .top)
                 }
             }
+            // Over the note and Add exercise below it, so a card dragged past the end stays on top of them.
+            .zIndex(1)
         }
     }
 
@@ -1319,14 +1570,19 @@ struct WorkoutView: View {
                 }
                 .buttonStyle(PrimaryButtonStyle(tint: Theme.warmup))
                 .glassEffectID("primary", in: glass)
-                Button {
-                    withAnimation(reduceMotion ? nil : Theme.snappy) { model.setWarmupMode(false) }
-                } label: {
-                    secondaryAction(model.warmupEditing == nil ? "Done warming up" : "Cancel edit",
-                                    symbol: model.warmupEditing == nil ? "checkmark" : "xmark")
+                HStack(spacing: Theme.group) {
+                    // Typing them one at a time can still be finished with one tap.
+                    if model.warmupEditing == nil { rampButton }
+                    Button {
+                        withAnimation(reduceMotion ? nil : Theme.snappy) { model.setWarmupMode(false) }
+                    } label: {
+                        secondaryAction(model.warmupEditing == nil ? "Done warming up" : "Cancel edit",
+                                        symbol: model.warmupEditing == nil ? "checkmark" : "xmark")
+                    }
+                    .buttonStyle(.press)
+                    .accessibilityLabel(model.warmupEditing == nil ? "Done warming up" : "Cancel edit")
                 }
-                .buttonStyle(.press)
-                .accessibilityLabel(model.warmupEditing == nil ? "Done warming up" : "Cancel edit")
+                .animation(reduceMotion ? nil : Theme.snappy, value: model.rampToFill.isEmpty)
             } else if model.currentDone, let nextName {
                 Button {
                     withAnimation(Theme.spring) { model.goNext() }
@@ -1363,11 +1619,16 @@ struct WorkoutView: View {
                     enterWarmupMode()
                 }
                 if warming {
-                    Button { enterWarmupMode() } label: {
-                        secondaryAction("Warm-up", symbol: "flame")
+                    // Warm-up logs them one at a time; Fill ramp puts them all in with one tap.
+                    HStack(spacing: Theme.group) {
+                        Button { enterWarmupMode() } label: {
+                            secondaryAction("Warm-up", symbol: "flame")
+                        }
+                        .buttonStyle(.press)
+                        .accessibilityLabel("Warm-up")
+                        rampButton
                     }
-                    .buttonStyle(.press)
-                    .accessibilityLabel("Warm-up")
+                    .animation(reduceMotion ? nil : Theme.snappy, value: model.rampToFill.isEmpty)
                     .transition(reduceMotion ? .opacity
                                 : .opacity.combined(with: .scale(scale: 0.92, anchor: .top)))
                 }
@@ -1627,6 +1888,7 @@ struct WeightEntrySheet: View {
 
     @EnvironmentObject private var model: AppModel
     @CloseCard private var dismiss
+    @Environment(\.cardShort) private var short
     @State private var text = ""
     @FocusState private var focused: Bool
 
@@ -1655,7 +1917,7 @@ struct WeightEntrySheet: View {
             .contentShape(Theme.squircleSmall)
             .onTapGesture { focused = true }
             if loadsPlates(model.current), !model.draft.pair {
-                BarLoader(weight: typed, weightUnit: model.liftUnit)
+                BarLoader(weight: typed, weightUnit: model.liftUnit, fit: short ? .short : .full)
             }
             if showsMax {
                 MaxButton(selected: model.draft.weight == .max) {
@@ -1809,6 +2071,7 @@ private struct MaxCapsuleStyle: ButtonStyle {
             .frame(minHeight: Theme.tap)
             .contentShape(Capsule())
             .glassEffect(.choice(selected: selected), in: Capsule())
+            .modifier(GlassPress(isPressed: configuration.isPressed))
             .sensoryFeedback(.impact(weight: .light), trigger: configuration.isPressed) { old, new in !old && new }
     }
 }
@@ -1848,6 +2111,7 @@ struct SetEditSheet: View {
     let onSave: (SetInput?) -> Void
     @EnvironmentObject private var model: AppModel
     @CloseCard private var dismiss
+    @Environment(\.cardShort) private var short
     @State private var weight = ""
     @State private var reps = ""
     @State private var confirmingDelete = false
@@ -1877,9 +2141,11 @@ struct SetEditSheet: View {
                         .focused($field, equals: .reps)
                 }
             }
-            if showsPlates, !original.pair {
+            // On a short screen the loader is one row, and gives its place to the RPE row when that is on: the
+            // pills under it have to stay above the keypad.
+            if showsPlates, !original.pair, !(short && onRPE != nil) {
                 BarLoader(weight: NumberField.typedWeight(weight).flatMap { $0?.value } ?? original.weight?.value,
-                          weightUnit: displayUnit ?? model.prefs.units)
+                          weightUnit: displayUnit ?? model.prefs.units, fit: short ? .row : .full)
             }
             if onRPE != nil {
                 RPEStrip(selection: $rpeValue)
@@ -2244,6 +2510,23 @@ struct DeletedWarmup: Equatable {
     let name: String
     let index: Int
     let set: SetInput
+}
+
+/// A warm-up ramp just filled in, kept for Undo.
+struct FilledRamp: Equatable {
+    let id = UUID()
+    let name: String
+    let count: Int
+    let source: WarmupRamp.Source
+
+    /// Where the ramp came from, in a line.
+    var message: String {
+        switch source {
+        case .yours: return "Ramp from your last warm-ups."
+        case let .another(exercise, _): return "Ramp shaped like your \(exercise) warm-ups."
+        case .suggested: return "Suggested ramp. Change any warm-up and next time follows yours."
+        }
+    }
 }
 
 /// A warm-up row whose options card is up.

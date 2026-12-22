@@ -2,15 +2,17 @@
 """Writes a made-up workout log the size of a real one (about 4,000 lines over four and a half years) for the launch
 tour. Synthetic on purpose: this repository is public, so no real person's log goes in it. It still has what a real
 log has: three splits, warm-ups, dumbbell pairs ("80s"), Max, failure sets, notes, supersets, a second place, cardio and
-studio classes. It ends yesterday, so today is open and Home offers today's workout.
+studio classes. It ends yesterday, so today is open and Home offers today's workout. Before 4 AM it ends the day before
+that: until then the app takes last night's workout as still going (Suggest.swift), and Home would show it in progress.
 
-    python3 make-log.py OUT [--days-back N]
+    python3 make-log.py OUT
 """
 import datetime, json, random, sys
 
 out = sys.argv[1]
 random.seed(7)  # same log every run
-end = datetime.date.today() - datetime.timedelta(days=1)
+now = datetime.datetime.now()
+end = now.date() - datetime.timedelta(days=2 if now.hour < 4 else 1)
 start = datetime.date(end.year - 4, 7, 11)
 
 SPLITS = {
@@ -30,6 +32,12 @@ def weight_text(w, kind):
         return f"{w}s"
     return str(w)
 
+# Classes draw from their own generator, so the rest of the log stays the same as before they had types.
+classes = random.Random(11)
+CLASS_TYPES = [("I 50 · Intro", 50), ("S 50 · Full body", 50), ("F 50 · Core + obliques + upper", 50),
+               ("F 50 · Core + obliques + lower", 50), ("F 50 · Core + lower + upper", 50), ("P 30 · Core + lower", 30),
+               ("P 30 · Core + upper", 30), ("A 65 · Full body", 65)]
+
 lines, d, i = [], start, 0
 while d <= end:
     weeks = (d - start).days / 7.0
@@ -38,7 +46,12 @@ while d <= end:
         lines.append(f"{d.month}/{d.day}/{d.year % 100}")
         if roll < 0.15:
             lines.append("Solid Core")
-            lines.append("{cardio}" + json.dumps({"activity": "solidCore", "place": "indoor", "minutes": 50}, sort_keys=True, separators=(",", ":")))
+            kind, length = classes.choice(CLASS_TYPES)
+            hour = classes.choice([7, 9, 12, 17, 18])
+            lines.append("{cardio}" + json.dumps({"activity": "solidCore", "classType": kind, "place": "indoor",
+                                                  "minutes": length + classes.choice([-2, 0, 0, 1]),
+                                                  "startTime": f"{hour:02d}:{classes.choice([0, 15, 30]):02d}"},
+                                                 sort_keys=True, separators=(",", ":"), ensure_ascii=False))
         else:
             lines.append("Cardio")
             lines.append("{cardio}" + json.dumps({"activity": "walk", "incline": 6, "minutes": 25, "place": "indoor",
@@ -54,7 +67,9 @@ while d <= end:
             w = int(base * (1 + 0.012 * weeks ** 0.8) / 5) * 5
             if k == 0 and kind == "bar" and random.random() < 0.6:
                 lines.append(f"{ex} (warm-up)-{int(w * 0.5 / 5) * 5}-8/{int(w * 0.75 / 5) * 5}-4/")
-            if k == 2 and random.random() < 0.08:
+            # The last two exercises as a superset, as a real log writes it: often, and always in the last month
+            # (today's workout starts with them paired).
+            if k == len(SPLITS[name]) - 2 and (random.random() < 0.25 or (end - d).days < 30):
                 lines.append("Superset:")
             parts = []
             for s in range(sets):
@@ -71,5 +86,5 @@ while d <= end:
         lines.append("")
     d += datetime.timedelta(days=1)
 
-open(out, "w").write("\n".join(lines) + "\n")
+open(out, "w", encoding="utf-8").write("\n".join(lines) + "\n")
 print(f"QA seed log: {len(lines)} lines, {sum(1 for l in lines if '/' in l and l[:1].isdigit())} workouts, {start} to {end}")

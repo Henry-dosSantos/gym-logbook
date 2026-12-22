@@ -10,6 +10,8 @@ final class LaunchTour: XCTestCase {
     private let app = XCUIApplication()
     /// Seconds left still after each open, for the motion check to see the screen settle.
     private let settle = 2.6
+    /// Seconds left after each close: long enough to see the card slide away and the page under it stay put.
+    private let closing = 1.4
     private var opened = 0
     private var shots = 0
 
@@ -61,11 +63,13 @@ final class LaunchTour: XCTestCase {
         return mid > 40 && mid < bottom && f.minY < h
     }
 
-    /// Wholly above or below the screen, inside a scrolling page: XCTest's own tap scrolls it into view first (an
-    /// accessibility scroll, no drag, so a chart under the finger is never scrubbed).
+    /// Its middle is above or below the screen, inside a scrolling page: XCTest's own tap scrolls it into view first
+    /// (an accessibility scroll, no drag, so a chart under the finger is never scrubbed). The middle, not the whole
+    /// of it: a tall card whose top edge shows under the tab bar (the first session card under a chart that fits
+    /// the screen) is as far out of reach as one wholly below, and a swipe over the chart never brings it up.
     private func offscreen(_ e: XCUIElement) -> Bool {
         let f = e.frame
-        return f.height > 0 && (f.maxY <= 0 || f.minY >= app.frame.height)
+        return f.height > 0 && (f.midY <= 0 || f.midY >= app.frame.height)
     }
 
     /// Saves a screenshot; the CI script prints it into the job log.
@@ -104,16 +108,47 @@ final class LaunchTour: XCTestCase {
         return true
     }
 
+    /// `QA MARK <name> <unix time>`: the motion check reads the recording around it. Names starting `close` and
+    /// `swipe_tab` must animate out (no one-frame vanish); `drag` follows the finger, so it may move both ways.
+    private func mark(_ name: String) {
+        log(String(format: "MARK %@ %.3f", name.replacingOccurrences(of: " ", with: "_"), Date().timeIntervalSince1970))
+    }
+
+    /// A finger gesture as a marked step: hold, drag to `to` at `velocity` points a second, let go.
+    private func drag(_ name: String, from: XCUICoordinate, to: XCUICoordinate, hold: Double = 0.05,
+                      velocity: CGFloat = 900) {
+        mark(name)
+        from.press(forDuration: hold, thenDragTo: to, withVelocity: XCUIGestureVelocity(rawValue: velocity), thenHoldForDuration: 0)
+        // press() returns once the finger is up: from here nothing may move once it has landed.
+        if name.hasPrefix("drag ") { mark("drop " + name.dropFirst(5)) }
+        opened += 1
+        pause(settle)
+        alive(name)
+    }
+
+    private func point(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: y))
+    }
+
+    /// A gesture that did not do its job.
+    private func broken(_ what: String, _ name: String) {
+        XCTFail("BROKEN: \(what)")
+        log("BROKEN \(what)")
+        dump(name)
+    }
+
     private func tapMarked(_ name: String, _ e: XCUIElement) {
         // Resolved first, so the mark goes out as close to the touch as XCTest allows (it still waits for the app to
         // be idle before touching); the motion check reads the recording from a little before the mark.
         if offscreen(e) {
-            log(String(format: "MARK %@ %.3f", name.replacingOccurrences(of: " ", with: "_"), Date().timeIntervalSince1970))
+            mark(name)
             e.tap()
         } else {
+            // Gone since it was found (the rest timer runs out while the CI Mac crawls): skip, don't fail the tour.
+            guard e.exists else { log("skipped \(name): it went away before the tap"); return }
             let point = e.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
             _ = point.screenPoint
-            log(String(format: "MARK %@ %.3f", name.replacingOccurrences(of: " ", with: "_"), Date().timeIntervalSince1970))
+            mark(name)
             point.tap()
         }
         opened += 1
@@ -146,31 +181,46 @@ final class LaunchTour: XCTestCase {
                 let e = b.element(boundBy: i)
                 // The dimmed backdrop is also "Close", and covers the whole screen: its middle is the card.
                 if e.exists, e.isHittable, e.frame.height < app.frame.height * 0.8 {
-                    e.tap(); pause(0.9); alive("close \(name)"); return
+                    mark("close \(name)"); e.tap(); pause(closing); alive("close \(name)"); return
                 }
             }
         }
         let grabber = app.buttons["Dismiss"]
         if grabber.exists && grabber.isHittable {
-            let start = grabber.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 600)))
-            pause(0.9); alive("close \(name)"); return
+            let start = grabStart(grabber)
+            mark("close drag \(name)")
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: reach(grabber, 600))))
+            pause(closing); alive("close \(name)"); return
         }
+        mark("close tap above \(name)")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.07)).tap()
-        pause(0.9)
+        pause(closing)
         alive("close \(name)")
+    }
+
+    /// A point on the grabber's band a little below the grabber itself: a tall card's grabber sits right under the
+    /// status bar, and a drag from there pulls down Notification Center in the simulator.
+    private func grabStart(_ grabber: XCUIElement) -> XCUICoordinate {
+        point(grabber.frame.midX, max(grabber.frame.midY, 34) + 10)
+    }
+
+    /// How far down a drag from the grabber can go without leaving the screen (a touch that leaves is cancelled).
+    private func reach(_ grabber: XCUIElement, _ want: CGFloat) -> CGFloat {
+        min(want, app.frame.height - 30 - (max(grabber.frame.midY, 34) + 10))
     }
 
     /// Back from a pushed page: the bar's back button, else an edge swipe.
     private func back(_ name: String) {
         let bar = app.navigationBars.buttons.firstMatch
         if bar.exists && bar.isHittable && bar.frame.minX < 80 {
+            mark("close back \(name)")
             bar.tap()
         } else {
+            mark("close edge swipe \(name)")
             let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5))
             edge.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)))
         }
-        pause(0.9)
+        pause(closing)
         alive("back from \(name)")
     }
 
@@ -195,6 +245,14 @@ final class LaunchTour: XCTestCase {
         let launched = Date()
         app.launch()
         log(String(format: "launch() returned after %.1f s", Date().timeIntervalSince(launched)))
+        // On the slow CI Mac the simulator has dropped the app during a minutes-long launch with no crash report
+        // (a black screen, main thread idle, then the Home Screen). Querying a gone app only times out, so launch
+        // once more and say so. A real crash leaves a report, and run-ci.sh fails the job on any report.
+        if app.state == .notRunning {
+            log("LAUNCH RETRY: the app was not running after launch() returned; launching again")
+            app.launch()
+            log(String(format: "second launch() returned after %.1f s", Date().timeIntervalSince(launched)))
+        }
         // The launch intro plays first; the tab bar means the app is up.
         guard app.buttons["tab.today"].waitForExistence(timeout: 30) else {
             alive("launch")
@@ -204,15 +262,22 @@ final class LaunchTour: XCTestCase {
         }
         log(String(format: "launched in %.1f s", Date().timeIntervalSince(launched)))
         log("SCREEN \(Int(app.frame.width))x\(Int(app.frame.height))")
+        shot("launched")
         pause(2.5)
         alive("launch")
         if let skip = find(["Skip"], wait: 1) { skip.tap(); pause(1) }
 
+        topBounces()
+        if ProcessInfo.processInfo.environment["TOUR_ONLY"] == "bounce" {
+            log("opened \(opened) screens and cards")
+            return
+        }
         tabs()
         settings()
         homeCards()
         workout()
         history()
+        classes()
         progress()
         tab("today")
         log("opened \(opened) screens and cards")
@@ -224,11 +289,20 @@ final class LaunchTour: XCTestCase {
 
     private func settings() {
         tab("settings")
+        tabSwipes()
+        // The top blur over content scrolled under the status bar and buttons (compare with the Claude app).
+        app.swipeUp(velocity: .slow)
+        pause(1.2)
+        shot("top blur settings")
+        app.swipeDown(velocity: .fast)
+        pause(0.8)
         let pages = ["Schedule", "Progression", "Rep ranges", "Rest timer", "Units", "Workout colors", "Finished workout",
                      "Live Activity", "Apple Watch", "Apple Health", "Your log", "Backups", "Help and tips", "Feedback"]
         for page in pages {
             if open("Settings \(page)", [page], scroll: true) {
+                mark("scroll Settings \(page)")  // ends the open's window: the fling is the test's, not the app's
                 app.swipeUp(velocity: .fast)  // the whole page draws, bottom included
+                pause(1.5)  // the scroll coasts to a stop before going back (it would read as part of the close)
                 alive("scroll Settings \(page)")
                 back(page)
             }
@@ -237,9 +311,278 @@ final class LaunchTour: XCTestCase {
         tab("today")
     }
 
+    /// Back to the top of each tab page past its edge, the way a thumb does it: a fling up from further down that
+    /// overshoots and springs back, and a pull down while already at the top. Nothing may move once the page has
+    /// sprung back (build 24: Settings' Rest between sets and Units tiles jumped after the bounce). The motion check
+    /// reads marks named "bounce ..." with its own rules (motion.py).
+    private func topBounces() {
+        for id in ["settings", "history", "progress"] {
+            let t = app.buttons["tab.\(id)"]
+            guard t.waitForExistence(timeout: 4) else { XCTFail("MISSING: tab \(id)"); return }
+            t.tap(); pause(1.2)
+            if id == "history" { for _ in 0..<3 { app.swipeDown(velocity: .fast) }; pause(1) }
+            let middle = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            // A fling up to the top from a little way down.
+            middle.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)),
+                         withVelocity: .slow, thenHoldForDuration: 0.1)
+            pause(1.2)
+            mark("bounce fling \(id)")
+            let low = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
+            low.press(forDuration: 0.02, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8)),
+                      withVelocity: .fast, thenHoldForDuration: 0)
+            pause(4)
+            alive("bounce fling \(id)")
+            // From a screen or more down, flung hard: the page arrives at the top fast and overshoots further.
+            app.swipeUp(velocity: .slow); app.swipeUp(velocity: .slow)
+            pause(1.2)
+            mark("bounce far \(id)")
+            app.swipeDown(velocity: XCUIGestureVelocity(4000))
+            pause(4)
+            alive("bounce far \(id)")
+            // The tab tapped again from further down: the page glides back to the top by itself.
+            app.swipeUp(velocity: .slow)
+            pause(1.2)
+            mark("bounce tabtap \(id)")
+            t.tap()
+            pause(4)
+            alive("bounce tabtap \(id)")
+            if id == "settings" {
+                // A scroll that starts with the finger on a glass control (Units' kg): the control must not stretch
+                // with the finger and snap back when the page takes the touch.
+                let kg = app.buttons["kg"].firstMatch
+                if kg.exists {
+                    let f = kg.frame
+                    log(String(format: "RECT glass_drag_settings %.0f %.0f %.0f %.0f", f.minX, f.minY, f.width, f.height))
+                    // Resolved before the mark: XCTest's element queries can take many seconds on the CI Mac, and the
+                    // motion check reads the recording from the mark on.
+                    let start = kg.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                    _ = start.screenPoint
+                    mark("glass drag settings")
+                    start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 220)),
+                                withVelocity: .slow, thenHoldForDuration: 0.4)
+                    pause(3)
+                    alive("glass drag settings")
+                }
+            }
+            // At the top already: pull down past the edge, hold, let go.
+            mark("bounce pull \(id)")
+            let top = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4))
+            top.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7)),
+                      withVelocity: .default, thenHoldForDuration: 0.3)
+            pause(4)
+            alive("bounce pull \(id)")
+        }
+        tab("today")
+    }
+
     private func homeCards() {
-        if open("cardio card", ["Log cardio"], scroll: true) { closeCard("cardio card") }
+        if open("cardio card", ["Log cardio"], scroll: true) { cardGrabberDrags("cardio card") }
         recover("cardio card")
+    }
+
+    // MARK: Gestures
+
+    /// The tab pages follow a sideways swipe: right from Settings is Progress, left again is Settings.
+    private func tabSwipes() {
+        let w = app.frame.width, y = app.frame.height * 0.55
+        drag("swipe tab to progress", from: point(w * 0.25, y), to: point(w * 0.9, y))
+        if !app.buttons["tab.progress"].isSelected {
+            broken("a swipe right on Settings did not slide to Progress", "swipe tab to progress")
+        }
+        drag("swipe tab to settings", from: point(w * 0.75, y), to: point(w * 0.1, y))
+        if !app.buttons["tab.settings"].isSelected {
+            broken("a swipe left on Progress did not slide back to Settings", "swipe tab to settings")
+            tab("settings")
+        }
+    }
+
+    /// A short drag on the grabber springs the card back; a long one closes it.
+    private func cardGrabberDrags(_ name: String) {
+        let grabber = app.buttons["Dismiss"]
+        guard grabber.exists, grabber.isHittable else { closeCard(name); return }
+        let start = grabStart(grabber)
+        drag("drag \(name) a little", from: start, to: start.withOffset(CGVector(dx: 0, dy: 50)), velocity: 300)
+        if tabBarReady || !grabber.exists {
+            broken("a 50 pt drag on the \(name)'s grabber closed it (it should spring back)", "drag \(name) a little")
+            return
+        }
+        mark("close drag \(name)")
+        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: reach(grabber, 420))),
+                    withVelocity: XCUIGestureVelocity(rawValue: 1200), thenHoldForDuration: 0)
+        pause(closing)
+        alive("close drag \(name)")
+        if !tabBarReady { broken("dragging the \(name)'s grabber down did not close it", "close drag \(name)") }
+    }
+
+    /// The number tile of the given name (it carries the number as its value), in reach of a finger.
+    private func numberTile(_ label: String) -> XCUIElement? {
+        let tiles = app.buttons.matching(NSPredicate(format: "label ==[c] %@", label))
+        for i in 0..<min(tiles.count, 6) {
+            let e = tiles.element(boundBy: i)
+            if let v = e.value as? String, !v.isEmpty, e.isHittable, clear(e) { return e }
+        }
+        return nil
+    }
+
+    /// The workout page back at its top, where its name, numbers and buttons are (earlier steps leave it scrolled).
+    /// Not marked: a drag that scrolls is not an open.
+    private func workoutTop() {
+        let name = app.descendants(matching: .any).matching(identifier: "workout.exercise").firstMatch
+        // The way a thumb does it: tap the selected tab again and the page goes back to its top.
+        let tab = app.buttons["tab.workout"]
+        if name.exists, name.frame.minY < 70, tab.exists, tab.isSelected {
+            tab.tap()
+            pause(1)
+        }
+        for _ in 0..<6 where name.exists && name.frame.minY < 70 {
+            // In the left margin, off the cards: a drag that starts on a workout card has never scrolled this page
+            // under XCTest.
+            point(6, app.frame.height * 0.3)
+                .press(forDuration: 0.02, thenDragTo: point(6, app.frame.height * 0.8),
+                       withVelocity: XCUIGestureVelocity(rawValue: 2500), thenHoldForDuration: 0)
+            pause(0.8)
+        }
+    }
+
+    /// The selected tab's identifier, "tab.workout" during a workout.
+    private var selectedTab: String {
+        let tabs = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'tab.' AND selected == true"))
+        return tabs.count > 0 ? tabs.element(boundBy: 0).identifier : ""
+    }
+
+    /// In a workout: hold and drag the weight number, and swipe the exercise name to the next exercise and back.
+    private func workoutGestures() {
+        workoutTop()
+        var tile = numberTile("Weight")
+        if tile == nil {
+            // Lift the page a little so the tile is clear of the tab bar.
+            drag("drag page up", from: point(app.frame.width * 0.5, app.frame.height * 0.45),
+                 to: point(app.frame.width * 0.5, app.frame.height * 0.3), velocity: 400)
+            tile = numberTile("Weight")
+        }
+        if let tile {
+            let before = tile.value as? String ?? ""
+            let c = tile.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            drag("drag weight up", from: c, to: c.withOffset(CGVector(dx: 0, dy: -60)), hold: 0.45, velocity: 120)
+            let up = tile.value as? String ?? ""
+            log("weight drag: \(before) -> \(up)")
+            if !tabBarReady {
+                broken("letting go of a hold-and-drag on Weight opened a card", "drag weight up")
+                closeCard("weight after drag")
+            } else if up == before {
+                broken("holding and dragging the weight up did not change it (\(before))", "drag weight up")
+            }
+            drag("drag weight down", from: c, to: c.withOffset(CGVector(dx: 0, dy: 60)), hold: 0.45, velocity: 120)
+            let down = tile.value as? String ?? ""
+            log("weight drag back: \(up) -> \(down)")
+            if !tabBarReady { closeCard("weight after drag") }
+            else if down == up { broken("dragging the weight down did not change it (\(up))", "drag weight down") }
+        } else {
+            broken("no weight number in reach to hold and drag", "drag weight")
+        }
+
+        let name = app.descendants(matching: .any).matching(identifier: "workout.exercise").firstMatch
+        workoutTop()
+        let tabBefore = selectedTab
+        guard name.waitForExistence(timeout: 2), name.isHittable, name.frame.minY >= 70 else {
+            broken("no exercise name to swipe", "swipe exercise"); return
+        }
+        let first = name.label
+        let position = name.value as? String ?? ""
+        log("exercise name: \(first), \(position.isEmpty ? "the only exercise" : position)")
+        guard !position.isEmpty else { return }  // one exercise: nothing to swipe to
+        let f = name.frame
+        let y = f.midY
+        drag("swipe exercise next", from: point(f.minX + min(f.width * 0.8, 160), y), to: point(f.minX - 10, y),
+             velocity: 1200)
+        let next = name.exists ? name.label : ""
+        log("exercise swipe: \(first) -> \(next)")
+        guard next != first, !next.isEmpty else {
+            broken("swiping the exercise name left did not go to the next exercise (\(first))", "swipe exercise next")
+            return
+        }
+        let g = name.frame
+        drag("swipe exercise back", from: point(g.minX + 10, g.midY), to: point(g.minX + 200, g.midY), velocity: 1200)
+        let back = name.exists ? name.label : ""
+        if back != first {
+            broken("swiping the exercise name right did not come back to \(first) (shows \(back))", "swipe exercise back")
+        }
+        if selectedTab != tabBefore {
+            broken("an exercise swipe changed the tab (\(tabBefore) -> \(selectedTab))", "swipe exercise back")
+            if let id = tabBefore.split(separator: ".").last { tab(String(id)) }
+        }
+    }
+
+    /// In Edit workout: swipe a row left to show its delete, swipe it back, hold it for the trash, then cancel.
+    private func editorGestures() {
+        let removes = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Remove '"))
+        guard removes.count > 0 else { broken("Edit workout shows no exercise to swipe", "editor gestures"); return }
+        let minus = removes.element(boundBy: 0)
+        let label = minus.label
+        let exercise = String(label.dropFirst("Remove ".count))
+        let f = minus.frame
+        guard minus.isHittable, f.midY > 80, f.midY < app.frame.height - 80 else {
+            broken("the first Edit workout row is out of reach", "editor gestures"); return
+        }
+        let start = point(max(40, f.minX - 70), f.midY)
+        let same = app.buttons.matching(NSPredicate(format: "label == %@", label))
+        drag("drag row to show delete", from: start, to: start.withOffset(CGVector(dx: -150, dy: 0)), velocity: 600)
+        if same.count < 2 {
+            broken("swiping the \(exercise) row left did not show its delete button", "drag row to show delete")
+        } else {
+            drag("drag row closed", from: point(app.frame.width * 0.35, f.midY), to: point(app.frame.width * 0.8, f.midY),
+                 velocity: 600)
+            if same.count > 1 { broken("swiping the \(exercise) row right did not hide its delete button", "drag row closed") }
+        }
+        alive("editor swipe")
+        let trash = app.buttons.matching(NSPredicate(format: "label == %@", "Delete \(exercise)")).firstMatch
+        mark("drag hold for trash")
+        start.press(forDuration: 0.8)
+        pause(settle)
+        alive("hold for trash")
+        guard trash.waitForExistence(timeout: 1) else {
+            broken("holding the \(exercise) row did not show the trash button", "drag hold for trash"); return
+        }
+        tapMarked("trash confirm", trash)
+        let cancel = app.buttons.matching(NSPredicate(format: "label ==[c] %@", "Cancel")).firstMatch
+        if cancel.waitForExistence(timeout: 2) {
+            mark("close trash confirm"); cancel.tap(); pause(closing); alive("close trash confirm")
+        } else {
+            broken("the trash button did not ask before deleting \(exercise)", "trash confirm")
+        }
+        if same.count == 0 { broken("\(exercise) is gone after Cancel", "close trash confirm") }
+    }
+
+    /// Hold the exercise name: the trash pops in; it asks first, deletes, and Undo brings the exercise back.
+    private func holdToDelete() {
+        let trash = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Delete ' AND label ENDSWITH ' from today'")).firstMatch
+        // The big name at the top (a header the app also marks as a button).
+        workoutTop()
+        let name = app.descendants(matching: .any).matching(identifier: "workout.exercise").firstMatch
+        guard name.exists, name.isHittable, name.frame.minY >= 70 else {
+            XCTFail("MISSING: no exercise name to hold")
+            dump("hold to delete")
+            return
+        }
+        name.press(forDuration: 0.8)
+        pause(0.6)
+        shot("trash after hold")
+        guard trash.waitForExistence(timeout: 2) else {
+            XCTFail("HOLD: no trash after holding the exercise name")
+            dump("hold to delete")
+            return
+        }
+        tapMarked("delete exercise card", trash)
+        guard let yes = find(["Yes, delete"], wait: 2) else { closeCard("delete exercise card"); return }
+        yes.tap()
+        pause(1)
+        shot("deleted with undo")
+        if let undo = find(["Undo delete"], wait: 2) {
+            if undo.exists { undo.tap() } else { log("Undo delete bar went away before the tap") }
+            pause(1)
+        } else { XCTFail("UNDO: no Undo after deleting") }
+        shot("undo brought it back")
+        alive("hold to delete")
     }
 
     private func workout() {
@@ -264,23 +607,212 @@ final class LaunchTour: XCTestCase {
         shot("workout")
         if open("weight card", ["Weight"]) { closeCard("weight card") }
         if open("reps card", ["Reps"]) { closeCard("reps card") }
-        if open("plates card", ["Plates"], required: false) { closeCard("plates card") }
+        if open("plates card", ["Plates"], required: false) { shot("plates card"); closeCard("plates card") }
+        // One-tap warm-up ramp (only before the first set, with a weight to warm up for).
+        if open("fill ramp", ["Fill warm-up ramp"], required: false) {
+            // No Undo tap: its row leaves on its own after 6 s, and XCTest's idle waits outlast that (a query on the
+            // row as it faded failed the tour). The filled warm-ups stay; Log set below still logs set 1.
+            pause(1.2); alive("fill ramp"); shot("after fill ramp")
+        }
         if open("log set", ["Log set"]) {
             // Log set with no weight yet opens the weight card first.
             if !tabBarReady { closeCard("weight before log") }
         }
         if open("log set 2", ["Log set"], required: false), !tabBarReady { closeCard("weight before log") }
         if open("rest timer card", ["Rest timer"], required: false) { closeCard("rest timer card") }
+        superset()
+        workoutTop()
+        supersetDrags()
         if open("workout options card", ["Workout options"]) { closeCard("workout options card") }
-        if open("1RM calculator card", ["1RM calculator"], required: false) { closeCard("1RM calculator card") }
+        if open("1RM calculator card", ["1RM calculator"], required: false) {
+            shot("1RM calculator")
+            // The rep table scrolls up from under the guide, inside the card.
+            let title = app.staticTexts["Weight for each rep count"]
+            if title.exists {
+                let from = title.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -260)))
+                pause(0.8)
+                alive("1RM rep table")
+                shot("1RM rep table")
+            } else {
+                log("no 1RM rep table title")
+            }
+            closeCard("1RM calculator card")
+        }
         if open("note card", ["Add note", "Edit note"], required: false) { closeCard("note card") }
         recover("workout")
+        workoutGestures()
+        recover("workout gestures")
+        holdToDelete()
+        recover("hold to delete")
+        // Scrolled down, the calculator and chart pop up into the top bar; back at the top they return.
+        app.swipeUp(velocity: .slow)
+        pause(1.2)
+        shot("tools in top bar")
+        log("tools in bar: calculator \(app.buttons["1RM calculator"].exists) chart \(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Progress for'")).firstMatch.exists)")
+        alive("scroll workout")
+        // Back to the top with the drag that is known to scroll this page: the app's own swipe never moved it (the
+        // two pictures here were always the same), and Finish was then looked for over the sets scrolled under the
+        // bar, where it is found or not by how far the page went.
+        workoutTop()
+        pause(1)
+        shot("tools back by name")
         if open("finish", ["Finish workout"]) {
             // A confirm card first, then the summary.
             if let confirm = find(["Finish"], wait: 2) { tapMarked("summary", confirm) }
             closeCard("summary")
         }
         recover("finish")
+    }
+
+    /// Today's workout starts with last time's superset: open its first exercise from the Workout list, log a set (the
+    /// page turns to the other one with no rest), then log that one (the rest starts and the page turns back).
+    private func superset() {
+        let member = app.buttons.matching(NSPredicate(format: "value == 'In a superset'"))
+        guard member.count > 0 else { log("skipped superset: none in today's list"); return }
+        let card = member.element(boundBy: 0)
+        // Out from under the floating tab bar first.
+        for _ in 0..<4 where !offscreen(card) && !(card.isHittable && clear(card)) { app.swipeUp(velocity: .slow) }
+        shot("superset list")
+        // Picking it scrolls the page back up on its own: no swipe here, it would read as motion after landing.
+        tapMarked("superset exercise", card)
+        shot("superset first")
+        if find(["Superset with"], wait: 3) == nil {
+            XCTFail("MISSING: no Superset with line on a superset exercise")
+            dump("superset first")
+        }
+        for round in 1...2 {
+            guard open("superset log \(round)", ["Log set"], required: false) else { break }
+            if !tabBarReady { closeCard("weight before superset log") }
+            shot("superset after log \(round)")
+        }
+        recover("superset")
+    }
+
+    /// Drag one Workout list card onto another (they join), Undo; then drag a superset card away from its partner
+    /// (it comes out), Undo. Each drop is marked for the motion check.
+    private func supersetDrags() {
+        let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'workoutRow.'"))
+        let members = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'workoutRow.' AND value == 'In a superset'"))
+        let bottom = app.frame.height - 130  // above the floating tab bar
+        func visible(_ e: XCUIElement) -> Bool { e.exists && e.frame.minY > 90 && e.frame.maxY < bottom }
+        func plainPair() -> (XCUIElement, XCUIElement)? {
+            let all = (0..<rows.count).map { rows.element(boundBy: $0) }.filter { $0.value as? String != "In a superset" }
+            for (a, b) in zip(all, all.dropFirst()) where visible(a) && visible(b) { return (a, b) }
+            return nil
+        }
+        var pair = plainPair()
+        for _ in 0..<6 where pair == nil {
+            app.swipeUp(velocity: .slow)
+            pause(0.6)
+            pair = plainPair()
+        }
+        guard let pair else { log("skipped superset drags: no two plain cards on screen"); dump("superset drags"); return }
+        let (a, b) = pair
+        let before = members.count
+        shot("superset drag before")
+        // A finger drag ("drag_" marks: the motion check lets a dragged card move both ways).
+        func drag(_ name: String, from: XCUICoordinate, to: XCUICoordinate) {
+            mark("drag \(name)")
+            from.press(forDuration: 0.8, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.4)
+            mark("drop \(name)")  // the finger is up: the after-landing check runs from here
+            opened += 1
+            pause(settle)
+            alive("drag \(name)")
+        }
+        // Onto the middle of the next card: they join.
+        drag("drag_superset_join", from: a.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)),
+             to: b.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)))
+        shot("superset joined")
+        let joined = members.count
+        // Undo straight away: it shows for ten seconds, and the element queries on this long page are slow.
+        let undoJoin = find(["Undo superset made"], wait: 2)
+        if joined < before + 2 {
+            XCTFail("SUPERSET: drop onto a card did not join (\(before) -> \(joined) in a superset)")
+            dump("superset join")
+            return
+        }
+        if let undoJoin {
+            mark("superset undo join")
+            undoJoin.tap()
+            opened += 1
+            pause(settle)
+            if !waitForCount(members, before) {
+                XCTFail("SUPERSET: Undo did not split the join (\(members.count) vs \(before))")
+                dump("superset undo join")
+            }
+        } else {
+            XCTFail("SUPERSET: no Undo after joining")
+        }
+        // The first card of a superset dragged up a short way, into the gap above the plain card just above it: it
+        // lands away from its partner and comes out. Short, so the list does not scroll under the finger.
+        func rowsNow() -> [XCUIElement] { (0..<rows.count).map { rows.element(boundBy: $0) } }
+        // Any superset card with a plain card right above it, on screen or not.
+        func memberAndAbove() -> (XCUIElement, XCUIElement)? {
+            let all = rowsNow()
+            for member in all where member.value as? String == "In a superset" {
+                let above = all.filter { $0.frame.maxY < member.frame.minY }.max { $0.frame.maxY < $1.frame.maxY }
+                if let above, above.value as? String != "In a superset" { return (member, above) }
+            }
+            return nil
+        }
+        // Scroll until both are on screen with room above: up when the card is low, down when the plain one is high.
+        var out = memberAndAbove()
+        for _ in 0..<6 {
+            guard let found = out else { break }
+            let (member, above) = found
+            if member.frame.maxY > bottom { app.swipeUp(velocity: .slow) }
+            else if above.frame.minY < 160 { app.swipeDown(velocity: .slow) }
+            else { break }
+            pause(0.6)
+            out = memberAndAbove()
+        }
+        guard let out, out.1.frame.minY >= 120, out.0.frame.maxY <= bottom else {
+            log("skipped superset drag out: no plain card on screen above a superset card")
+            dump("superset drag out")
+            return
+        }
+        let (member, above) = out
+        let beforeOut = members.count
+        drag("drag_superset_out", from: member.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)),
+             to: above.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0)).withOffset(CGVector(dx: 0, dy: -5)))
+        let undoSplit = find(["Undo superset split"], wait: 2)
+        // The Undo toast shows only after a split, and it times out: tap it first (a screenshot and a count query
+        // took long enough on the CI Mac for it to be gone).
+        if undoSplit == nil, members.count > beforeOut - 1 {
+            // Dropped onto the card above instead (it joined that one): say so, and undo it so the rest of the tour
+            // runs on the workout it expects.
+            let joinedInstead = find(["Undo superset made"], wait: 0.5)
+            XCTFail("SUPERSET: dragging a card out did not split it (\(beforeOut) -> \(members.count))" +
+                    (joinedInstead != nil ? "; it joined the card above instead" : ""))
+            joinedInstead?.tap()
+            dump("superset out")
+        }
+        if let undo = undoSplit {
+            mark("superset undo split")
+            undo.tap()
+            opened += 1
+            pause(settle)
+            shot("superset split undone")
+            if !waitForCount(members, beforeOut) {
+                XCTFail("SUPERSET: Undo did not put the split back (\(members.count) vs \(beforeOut))")
+                dump("superset undo split")
+            }
+        } else {
+            XCTFail("SUPERSET: no Undo after splitting")
+        }
+        workoutTop()
+        recover("superset drags")
+    }
+
+    /// Waits up to `seconds` for `query` to hold `count` elements: rows re-render as the list animates back.
+    private func waitForCount(_ query: XCUIElementQuery, _ count: Int, seconds: Double = 5) -> Bool {
+        let deadline = Date().addingTimeInterval(seconds)
+        repeat {
+            if query.count == count { return true }
+            pause(0.5)
+        } while Date() < deadline
+        return query.count == count
     }
 
     private func history() {
@@ -297,15 +829,75 @@ final class LaunchTour: XCTestCase {
         guard target.isHittable else { XCTFail("MISSING: logged day not tappable"); dump("history"); return }
         tapMarked("history day", target)
         if open("edit workout", ["Edit workout"], scroll: true) {
+            editorGestures()
             closeCard("edit workout")
             if let discard = find(["Discard"], wait: 1) { discard.tap(); pause(1) }
         }
         recover("history")
+        planCard()
+    }
+
+    /// An upcoming day: the small Plan day / Edit plan button on its title opens the plan card, and a drag down on
+    /// the card's grabber closes it (nothing edited, so no Discard changes? question).
+    private func planCard() {
+        for _ in 0..<3 { app.swipeDown(velocity: .fast) }
+        pause(0.8)
+        let upcoming = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Suggested' OR label CONTAINS[c] 'Planned'"))
+        guard upcoming.count > 0 else { log("skipped plan card: no upcoming day"); return }
+        let target = upcoming.element(boundBy: 0)
+        guard target.isHittable else { log("skipped plan card: upcoming day not tappable"); return }
+        tapMarked("history upcoming day", target)
+        guard open("plan card", ["Plan day", "Edit plan"]) else { recover("plan card"); return }
+        let grabber = app.buttons["Dismiss"]
+        guard grabber.exists, grabber.isHittable else {
+            XCTFail("BROKEN: the plan card has no grabber to drag down")
+            dump("plan card")
+            recover("plan card")
+            return
+        }
+        let start = grabber.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        // Not marked for the motion check: it checks that an open lands still, and a drag close is the finger
+        // holding the card part way down and then the slide away carrying on from there.
+        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 500)))
+        pause(1)
+        alive("drag the plan card closed")
+        if !tabBarReady {
+            XCTFail("BROKEN: a drag down on the plan card did not close it")
+            dump("plan card after drag")
+            recover("plan card")
+        }
+    }
+
+    /// Taps one side of Progress's lb/kg switch (one accessibility element: the left half is lb, the right kg) and
+    /// checks the switch now says that unit.
+    private func unitSwitch(_ name: String, kg: Bool) {
+        let e = app.buttons["progress-unit-switch"]
+        guard e.waitForExistence(timeout: 3), e.isHittable, clear(e) else {
+            XCTFail("MISSING: no lb/kg switch for \(name)")
+            dump(name)
+            return
+        }
+        let point = e.coordinate(withNormalizedOffset: CGVector(dx: kg ? 0.75 : 0.25, dy: 0.5))
+        _ = point.screenPoint
+        mark(name)
+        point.tap()
+        opened += 1
+        pause(settle)
+        alive(name)
+        let want = kg ? "Kilograms" : "Pounds"
+        if (e.value as? String) != want {
+            XCTFail("BROKEN: \(name): the switch says \(String(describing: e.value)), wanted \(want)")
+            dump(name)
+        }
+        shot(name)
     }
 
     private func progress() {
         tab("progress")
+        unitSwitch("progress kg", kg: true)
         if open("exercise chart", ["Bench", "Squats", "RDLs"], scroll: true) {
+            shot("chart in kg")
+            unitSwitch("chart lb", kg: false)
             if open("goal card", ["Set a goal", "Edit the goal"], scroll: true, required: false) { closeCard("goal card") }
             // A session card under the chart slides to History on that day with the workout showing.
             if open("session to history", ["progress.session"], scroll: true) {
@@ -320,5 +912,20 @@ final class LaunchTour: XCTestCase {
             closeCard("exercise chart")
         }
         recover("progress")
+    }
+
+    /// Progress > Filters > the class chip: the list of every class of that kind (the log has Solid Core days).
+    /// Before progress(), which leaves an exercise's chart open over the list.
+    private func classes() {
+        tab("progress")
+        for _ in 0..<3 { app.swipeDown(velocity: .fast) }
+        pause(0.6)
+        guard open("filters", ["Filters"], scroll: true) else { recover("classes"); return }
+        if open("class list", ["Solid Core"]) {
+            shot("class list")
+            closeCard("class list")
+        }
+        if let done = find(["Done"], wait: 1) { done.tap(); pause(0.6) }
+        recover("classes")
     }
 }

@@ -11,6 +11,14 @@ final class PhoneLink: NSObject, ObservableObject {
     @Published private(set) var reachable = true
 
     func start() {
+        #if DEBUG
+        // Simulator screenshots (tools/WatchQA): WATCH_QA names a made-up state to draw, with no phone attached.
+        if let name = ProcessInfo.processInfo.environment["WATCH_QA"] {
+            state = .sample(name)
+            reachable = !name.contains("nophone")
+            return
+        }
+        #endif
         guard WCSession.isSupported() else { return }
         let session = WCSession.default
         session.delegate = self
@@ -75,3 +83,43 @@ extension PhoneLink: WCSessionDelegate {
         }
     }
 }
+
+#if DEBUG
+private extension WatchState {
+    /// Made-up states for simulator screenshots, comma separated: "both,long", "rest", "idle".
+    static func sample(_ name: String) -> WatchState {
+        var s = WatchState(active: true, exercise: "Bench Press", setNumber: 3, targetSets: 4, weight: "185",
+                           unit: "lb", reps: 8, failure: false, restEnd: nil, restTotal: 0, needsWeight: false,
+                           cardio: false)
+        for part in name.split(separator: ",") {
+            switch part {
+            case "idle": s = .idle
+            case "both": s.layout = WatchLayout.both
+            case "rest":
+                s.restEnd = Date().addingTimeInterval(75)
+                s.restTotal = 90
+            case "long":
+                s.exercise = "Single Arm Cable Lateral Raises"
+                s.weight = "112.5"
+                s.unit = "lb each"
+                s.reps = 12
+                s.setNumber = 10
+                s.targetSets = 12
+            case "noweight":
+                s.weight = "\u{2013}"
+                s.unit = "lb"
+                s.needsWeight = true
+            case "failure": s.failure = true
+            case "max":
+                s.weight = "Max"
+                s.unit = ""
+            case "cardio":
+                s.cardio = true
+                s.exercise = "Treadmill walk"
+            default: break
+            }
+        }
+        return s
+    }
+}
+#endif

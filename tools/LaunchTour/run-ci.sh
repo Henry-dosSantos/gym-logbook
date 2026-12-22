@@ -19,7 +19,8 @@ cd "$root/ios/DossierTap"
 make_sim() {
   local runtime udid
   runtime=$(xcrun simctl list runtimes available | grep -oE 'com.apple.CoreSimulator.SimRuntime.iOS-[0-9]+(-[0-9]+)*' | tail -1)
-  for name in "iPhone SE (3rd generation)" "iPhone 13 mini" "iPhone 16e" "iPhone 17e" "iPhone 16" "iPhone 17"; do
+  # TOUR_DEVICE picks another iPhone (a Pro with the Dynamic Island, say) for a one-off run.
+  for name in ${TOUR_DEVICE:+"$TOUR_DEVICE"} "iPhone SE (3rd generation)" "iPhone 13 mini" "iPhone 16e" "iPhone 17e" "iPhone 16" "iPhone 17"; do
     udid=$(xcrun simctl create "launchtour" "$name" "$runtime" 2>/dev/null) && {
       echo "$udid" > "$qa/udid"; echo "$name on $runtime" > "$qa/device"
       echo "QA simulator: $name on $runtime ($udid)"; return 0; }
@@ -83,7 +84,7 @@ tour() {
   rm -rf "$qa/shots" "$qa/samples"; mkdir -p "$qa/shots" "$qa/samples"
   # While the app starts: screenshots, and what its main thread is doing (a slow launch shows up as the stack it is
   # stuck in). The simulator's apps are ordinary Mac processes, so `sample` can read them.
-  ( for s in 30 50 70 90 120 150; do
+  ( for s in 30 50 70 90 120 150 180 210 240 270 300 330; do
       sleep $(( s - ${last:-0} )); last=$s
       xcrun simctl io "$udid" screenshot "$qa/shots/00-launch-${s}s.png" > /dev/null 2>&1
       pid=$(pgrep -f "Dossier.app/Dossier" | head -1)
@@ -91,6 +92,8 @@ tour() {
       [ -n "$pid" ] && sample "$pid" 2 -mayDie -file "$qa/samples/launch-${s}s.txt" > /dev/null 2>&1
     done ) &
   local watcher=$!
+  # TOUR_ONLY=bounce runs just the top-bounce checks (a quick loop while fixing one); empty runs everything.
+  TEST_RUNNER_TOUR_ONLY="${TOUR_ONLY:-}" \
   xcodebuild -scheme DossierTap -configuration Release -destination "platform=iOS Simulator,id=$udid" \
     -derivedDataPath "$qa/dd" test-without-building -only-testing:LaunchTour/LaunchTour/testTour \
     > "$qa/test.log" 2>&1 || status=1

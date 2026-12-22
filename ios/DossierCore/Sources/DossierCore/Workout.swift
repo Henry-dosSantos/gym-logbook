@@ -421,7 +421,7 @@ public func dayChoices(_ doc: Doc, split: [String]? = nil, limit: Int = 6) -> [D
 
 // MARK: - What comes next
 
-private func beforeIndex(_ doc: Doc, _ now: Date, _ calendar: Calendar) -> Int {
+func beforeIndex(_ doc: Doc, _ now: Date, _ calendar: Calendar) -> Int {
     todayEntry(doc, now, calendar: calendar)?.index ?? doc.entries.count
 }
 
@@ -859,8 +859,9 @@ private func appendSession(_ text: String, _ day: String, _ now: Date, _ session
 /// Logs one set of `name` in today's entry: onto the end of its line when the line ends in a slash, else on a
 /// new line at the end of the entry. Returns the text unchanged when there is no entry today.
 /// `rpe` is written in brackets after the set ("290-3 (@8)/"), which the parser ignores.
+/// `superset`: the exercises it is done with today (itself included), so its first line goes into their block.
 public func logSet(_ text: String, _ name: String, _ set: SetInput, _ settings: Settings, _ now: Date,
-                   rpe: Double? = nil, calendar: Calendar = .current) -> String {
+                   rpe: Double? = nil, superset: [String] = [], calendar: Calendar = .current) -> String {
     let doc = parseDoc(text)
     guard let entry = todayEntry(doc, now, calendar: calendar) else { return text }
     let key = exerciseKey(name, settings.aliases)
@@ -871,8 +872,7 @@ public func logSet(_ text: String, _ name: String, _ set: SetInput, _ settings: 
         return replace(text, line.from, line.to, trimmed + written)
     }
     let newLine = cleanExerciseName(name) + "-" + written
-    let end = entry.lines.last(where: { $0.kind != .blank }) ?? entry.dateLine
-    return replace(text, end.to, end.to, "\n" + newLine)
+    return insertLine(text, entry, name, newLine, group: superset, settings.aliases)
 }
 
 /// Writes one cardio bout onto today. Starts a Cardio day when today has no entry yet. The line is not an
@@ -885,6 +885,25 @@ public func logCardio(_ text: String, _ entry: CardioEntry, _ now: Date, calenda
     }
     guard let day = todayEntry(parseDoc(text), now, calendar: calendar) else { return text }
     let end = day.lines.last(where: { $0.kind != .blank }) ?? day.dateLine
+    return replace(text, end.to, end.to, "\n" + entry.logText)
+}
+
+/// Logs a finished class as a workout of its own, named `day` (the user's name for it, "Solid Core"). Today with no
+/// entry yet gets a new day; a class day started but still empty takes the line; after any other workout today it
+/// becomes the next session ("12/21/26 #2"), so a class never lands inside a lifting day.
+public func logClass(_ text: String, _ entry: CardioEntry, day: String, _ now: Date,
+                     calendar: Calendar = .current) -> String {
+    var text = text
+    let name = day.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? entry.activity.title : day
+    if let today = todayEntry(parseDoc(text), now, calendar: calendar) {
+        let emptyClass = classActivity(today.dayRaw) != nil
+            && !today.lines.contains { $0.kind == .exercise || $0.kind == .superset || $0.kind == .cardio }
+        if !emptyClass { text = startSession(text, name, now, calendar: calendar) }
+    } else {
+        text = startDay(text, name, now, calendar: calendar)
+    }
+    guard let today = todayEntry(parseDoc(text), now, calendar: calendar) else { return text }
+    let end = today.lines.last(where: { $0.kind != .blank }) ?? today.dayLine ?? today.dateLine
     return replace(text, end.to, end.to, "\n" + entry.logText)
 }
 
@@ -922,8 +941,7 @@ public func logWarmup(_ text: String, _ name: String, _ set: SetInput, _ setting
         return replace(text, line.from, line.to, trimmed + set.logText + "/")
     }
     let newLine = cleanExerciseName(name) + " (warm-up)-" + set.logText + "/"
-    let end = entry.lines.last(where: { $0.kind != .blank }) ?? entry.dateLine
-    return replace(text, end.to, end.to, "\n" + newLine)
+    return insertLine(text, entry, name, newLine, group: [], settings.aliases)
 }
 
 /// Removes warm-up set `index` of `name` from workout `entry`; a warm-up line left empty is removed.
@@ -1001,8 +1019,7 @@ public func insertWarmup(_ text: String, entry entryIndex: Int, _ name: String, 
     }
     guard lines.isEmpty else { return text }
     let newLine = cleanExerciseName(name) + " (warm-up)-" + set.logText + "/"
-    let end = entry.lines.last(where: { $0.kind != .blank }) ?? entry.dateLine
-    return replace(text, end.to, end.to, "\n" + newLine)
+    return insertLine(text, entry, name, newLine, group: [], settings.aliases)
 }
 
 /// Takes back the last set of `name` logged today; removes the line when it was the only set on it.
@@ -1019,7 +1036,7 @@ public func undoSet(_ text: String, _ name: String, _ settings: Settings, _ now:
     if sets.count == 1 || cut < 0 {
         let from = line.from > 0 ? line.from - 1 : line.from
         let to = line.from > 0 ? line.to : min(line.to + 1, text.jsLength)
-        return replace(text, from, to, "")
+        return dropEmptyHeaders(replace(text, from, to, ""), entry: entry.index)
     }
     return replace(text, line.from, line.to, body.jsSlice(0, cut + 1))
 }

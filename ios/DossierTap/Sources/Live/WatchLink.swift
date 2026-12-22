@@ -118,14 +118,18 @@ extension AppModel {
         let unit: String
         switch shown.weight {
         case .number: unit = shown.pair ? "\(liftUnit) each" : liftUnit
-        case nil, .max: unit = ""
+        // No weight yet on a lift that needs one: the unit still shows under the dash, so the tile reads as a
+        // weight to fill in, not as an empty box.
+        case nil: unit = needsWeight ? liftUnit : ""
+        case .max: unit = ""
         }
         return WatchState(
             active: true,
             exercise: current,
             setNumber: currentSets.count + 1,
             targetSets: target,
-            weight: Format.weight(shown.weight),
+            // No weight yet on a lift that needs one: a dash, like the phone's tile (never "BW").
+            weight: needsWeight ? "\u{2013}" : Format.weight(shown.weight),
             unit: unit,
             reps: draft.reps,
             failure: draft.failure,

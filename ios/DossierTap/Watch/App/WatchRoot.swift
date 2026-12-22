@@ -10,6 +10,35 @@ private let midInk = Color.white.opacity(0.72)
 /// Where a full-screen logging screen starts: just under the clock row (about 38 pt on a 46 mm watch).
 private let watchTopInset = (WKInterfaceDevice.current().screenBounds.height * 0.155).rounded()
 
+/// The display's corner radius in points. watchOS has no call for it: these are measured from each simulator's
+/// display mask (tools/WatchQA, watchOS 27.3), by screen width. The corners are squircles, so each value is the
+/// smallest circle that stays inside the corner on every row (a few points more than where the curve meets the
+/// edge). 205 (Ultra 1 and 2) is not in the 27.3 simulator: its value is the 49 mm one scaled to its width, not
+/// measured. An unknown size gets about the same share of its width.
+private let watchCorner: CGFloat = {
+    let width = WKInterfaceDevice.current().screenBounds.width
+    let measured: [Int: CGFloat] = [162: 33, 176: 44, 184: 41, 187: 52, 198: 47, 205: 72, 208: 60, 211: 74]
+    return measured[Int(width.rounded())] ?? (width * 0.3).rounded()
+}()
+
+/// How far in from the side of the display a capsule `height` tall has to start, sitting `bottom` above the bottom
+/// edge, for its round ends to stay inside the display's rounded corner. Full width, the bottom button's corners
+/// were cut off by the glass on the 41, 42, 45, 46 and 49 mm watches.
+private func cornerClearance(height: CGFloat, bottom: CGFloat) -> CGFloat {
+    let end = height / 2
+    // The end's centre has to stay within `reach` of the corner's centre; it sits `down` below that centre.
+    let reach = watchCorner - end
+    let down = watchCorner - bottom - end
+    guard reach > 0, down > 0 else { return 0 }
+    return reach - (max(0, reach * reach - down * down)).squareRoot() + 1
+}
+
+/// Space between the screen's content and the bottom of the display on the logging screens: 4 pt on the 40 mm
+/// watch, up to 11 on the 49 mm. The rounder the display's corners, the further the bottom button has to come in
+/// from the sides to clear them; sitting a little higher there, it stays nearly as wide as the rows above it
+/// (at 4 pt everywhere it was 70% of the screen's width on the 49 mm watch).
+private let watchBottomGap: CGFloat = (4 + max(0, watchCorner - 30) * 0.15).rounded()
+
 /// Every watch button dips a little while pressed, like the phone's .press style.
 private struct WatchPress: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
@@ -75,7 +104,10 @@ struct WatchRoot: View {
             guard let end = state.restEnd, end.timeIntervalSinceNow > 0 else { return }
             try? await Task.sleep(for: .seconds(end.timeIntervalSinceNow))
             guard !Task.isCancelled else { return }
-            WKInterfaceDevice.current().play(.notification)
+            // Only on time. With the wrist down watchOS suspends the app, and this sleep returns when the wrist
+            // comes back up, long after the rest ended: a tap then would be late and for nothing (the iPhone's
+            // "Rest done" notification is what reaches a lowered wrist).
+            if Date().timeIntervalSince(end) < 3 { WKInterfaceDevice.current().play(.notification) }
             restOver += 1
         }
     }
@@ -98,22 +130,30 @@ private struct RestScreen: View {
             TimelineView(.periodic(from: .now, by: 0.5)) { context in
                 let left = max(0, end.timeIntervalSince(context.date))
                 let fraction = state.restTotal > 0 ? left / state.restTotal : 0
-                ZStack {
-                    Circle().stroke(buttonGray, lineWidth: 7)
-                    Circle()
-                        .trim(from: 0, to: fraction)
-                        .stroke(timerOrange, style: StrokeStyle(lineWidth: 7, lineCap: .round))
-                        .rotationEffect(.degrees(-90))
-                        .animation(.linear(duration: 0.5), value: fraction)
-                    Text(clock(left))
-                        .font(.system(size: 40, weight: .heavy, design: .rounded))
-                        .monospacedDigit()
-                        .foregroundStyle(.white)
-                        .minimumScaleFactor(0.6)
-                        .lineLimit(1)
-                        .padding(.horizontal, 10)
+                GeometryReader { room in
+                    // The ring is as big as the space allows and the time is sized from it, so the digits always sit
+                    // inside the ring (at a fixed 40 pt they ran over its stroke on every watch).
+                    let width: CGFloat = 7
+                    let diameter = max(40, min(room.size.width, room.size.height) - width)
+                    ZStack {
+                        Circle().stroke(buttonGray, lineWidth: width)
+                        Circle()
+                            .trim(from: 0, to: fraction)
+                            .stroke(timerOrange, style: StrokeStyle(lineWidth: width, lineCap: .round))
+                            .rotationEffect(.degrees(-90))
+                            .animation(.linear(duration: 0.5), value: fraction)
+                        Text(clock(left))
+                            .font(.system(size: diameter * 0.32, weight: .heavy, design: .rounded))
+                            .monospacedDigit()
+                            .foregroundStyle(.white)
+                            .minimumScaleFactor(0.5)
+                            .lineLimit(1)
+                            // The chord of the ring at the digits' height, less the stroke and a little air.
+                            .frame(width: diameter * 0.74)
+                    }
+                    .frame(width: diameter, height: diameter)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .accessibilityElement()
                 .accessibilityLabel("Rest, \(Int(left.rounded(.up))) seconds left")
             }
@@ -145,26 +185,30 @@ private struct BothScreen: View {
 
     var body: some View {
         GeometryReader { geo in
-            // Two rows of round buttons and Log set share the whole height (the title sits beside the clock). On a 46 mm watch the
-            // buttons come out about 52 pt; on 41 mm about 46, still above Apple's 44.
-            let logHeight = max(44, min(54, geo.size.height * 0.24))
-            let spacing: CGFloat = 8
-            let nameHeight: CGFloat = 24
-            let row = min(56, max(40, (geo.size.height - nameHeight - logHeight - spacing * 3) / 2))
+            // Two rows of round buttons and Log set share the whole height (the title sits beside the clock). On a
+            // 46 mm watch the buttons come out about 54 pt, on 41 mm about 46. The 40 mm watch has no room for
+            // Apple's 44 everywhere: its rows share what there is (about 41 each), so Log set never runs off the
+            // bottom of the screen.
+            let small = geo.size.height < 172
+            let spacing: CGFloat = small ? 6 : 8
+            let nameHeight: CGFloat = small ? 20 : 24
+            let rest = geo.size.height - nameHeight - spacing * 3
+            let logHeight = max(min(44, (rest / 3).rounded(.down)), min(54, geo.size.height * 0.24))
+            let row = max(30, min(56, (rest - logHeight) / 2))
             VStack(spacing: spacing) {
-                ExerciseName(name: state.exercise)
+                ExerciseName(name: state.exercise, largest: small ? 17 : 20)
                     .frame(height: nameHeight)
                 stepperRow(value: state.weight, unit: state.unit.isEmpty ? nil : state.unit, size: row,
                            what: "weight", down: .weightDown, up: .weightUp)
                 stepperRow(value: state.failure ? "F" : "\(state.reps)", unit: state.reps == 1 ? "rep" : "reps",
                            size: row, what: "reps", down: .repsDown, up: .repsUp)
-                LogButton(state: state, height: logHeight, send: send)
+                LogButton(state: state, height: logHeight, width: geo.size.width, send: send)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .padding(.horizontal, 2)
         .padding(.top, watchTopInset)
-        .padding(.bottom, 4)
+        .padding(.bottom, watchBottomGap)
         .focusable()
         .digitalCrownRotation($crown, from: -1000, through: 1000, by: 1, sensitivity: .low,
                               isContinuous: true, isHapticFeedbackEnabled: true)
@@ -182,7 +226,8 @@ private struct BothScreen: View {
                 .accessibilityLabel(what == "weight" ? "Less weight" : "Fewer reps")
             VStack(spacing: 0) {
                 Text(value)
-                    .font(.system(size: size * 0.62, weight: .heavy, design: .rounded))
+                    // With a unit under it, the number leaves that line its height: the row never grows past `size`.
+                    .font(.system(size: unit == nil ? size * 0.62 : min(size * 0.62, size - 17), weight: .heavy, design: .rounded))
                     .monospacedDigit()
                     .lineLimit(1)
                     .minimumScaleFactor(0.5)
@@ -201,6 +246,7 @@ private struct BothScreen: View {
             RoundButton(symbol: "plus", size: size) { send(up) }
                 .accessibilityLabel(what == "weight" ? "More weight" : "More reps")
         }
+        .frame(height: size)
     }
 }
 
@@ -217,16 +263,20 @@ private struct OneScreen: View {
 
     var body: some View {
         GeometryReader { geo in
-            // Big and roomy (Henry, build 23): three rows, every control at least Apple's 44 pt, 8 pt between them.
+            // Big and roomy (Henry, build 23): three rows, every control at least Apple's 44 pt, 7 pt between them.
             // The weight and reps switch is also the read-out (the separate big number repeated it), so it gets
-            // the height that is left and its numbers grow with it.
-            let nameHeight: CGFloat = 24
-            let spacing: CGFloat = 7
-            let logHeight = max(44, min(52, geo.size.height * 0.23))
-            let buttons = max(44, min(54, geo.size.height * 0.24))
-            let switchHeight = max(44, geo.size.height - nameHeight - logHeight - buttons - spacing * 3)
+            // the height that is left and its numbers grow with it. The 40 mm watch has no room for three rows of
+            // 44: there they share what there is (about 42 each), so Log set never runs off the bottom.
+            let small = geo.size.height < 172
+            let nameHeight: CGFloat = small ? 20 : 24
+            let spacing: CGFloat = small ? 5 : 7
+            let rows = geo.size.height - nameHeight - spacing * 3
+            let least = min(44, (rows / 3).rounded(.down))
+            let logHeight = max(least, min(52, geo.size.height * 0.23))
+            let buttons = max(least, min(54, geo.size.height * 0.24))
+            let switchHeight = max(least, rows - logHeight - buttons)
             VStack(spacing: spacing) {
-                ExerciseName(name: state.exercise)
+                ExerciseName(name: state.exercise, largest: small ? 17 : 20)
                     .frame(height: nameHeight)
                 HStack(spacing: 0) {
                     choice(state.weight, unit: state.unit.isEmpty ? nil : state.unit, on: !editingReps,
@@ -244,13 +294,13 @@ private struct OneScreen: View {
                     WideButton(symbol: "plus", height: buttons) { send(editingReps ? .repsUp : .weightUp) }
                         .accessibilityLabel(editingReps ? "More reps" : "More weight")
                 }
-                LogButton(state: state, height: logHeight, send: send)
+                LogButton(state: state, height: logHeight, width: geo.size.width, send: send)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .padding(.horizontal, 2)
         .padding(.top, watchTopInset)
-        .padding(.bottom, 4)
+        .padding(.bottom, watchBottomGap)
         .focusable()
         .digitalCrownRotation($crown, from: -1000, through: 1000, by: 1, sensitivity: .low,
                               isContinuous: true, isHapticFeedbackEnabled: true)
@@ -271,7 +321,8 @@ private struct OneScreen: View {
             WKInterfaceDevice.current().play(.click)
             withAnimation(watchMotion(.snappy(duration: 0.2))) { action() }
         } label: {
-            VStack(spacing: 0) {
+            // On a short switch (40 mm) the number and its unit close up, so both stay inside the pill.
+            VStack(spacing: size < 50 ? -3 : 0) {
                 Text(value)
                     .font(.system(size: min(46, size * 0.5), weight: .heavy, design: .rounded))
                     .monospacedDigit()
@@ -306,10 +357,12 @@ private struct OneScreen: View {
 /// no-dots rule).
 private struct ExerciseName: View {
     let name: String
+    /// The size a short name gets; 17 on the smallest watch, where the row is lower.
+    var largest: CGFloat = 20
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
-            ForEach([20.0, 18, 16, 14, 12, 11, 10], id: \.self) { size in
+            ForEach(([20, 18, 17, 16, 14, 12, 11, 10] as [CGFloat]).filter { $0 <= largest }, id: \.self) { size in
                 Text(name)
                     .font(.system(size: size, weight: .bold, design: .rounded))
                     .lineLimit(1)
@@ -351,7 +404,8 @@ private struct SetTitle: View {
     }
 
     private var set: String {
-        state.targetSets > 0 ? "Set \(state.setNumber) of \(state.targetSets)" : "Set \(state.setNumber)"
+        // An extra set past the plan is just "Set 5", never "Set 5 of 4".
+        state.targetSets >= state.setNumber ? "Set \(state.setNumber) of \(state.targetSets)" : "Set \(state.setNumber)"
     }
 }
 
@@ -359,7 +413,15 @@ private struct SetTitle: View {
 private struct LogButton: View {
     let state: WatchState
     let height: CGFloat
+    /// The width it is given, for how far that already is from the display's sides.
+    let width: CGFloat
     let send: (WatchCommand) -> Void
+
+    /// What is still missing at each side for the round ends to clear the display's corners.
+    private var inset: CGFloat {
+        let edge = (WKInterfaceDevice.current().screenBounds.width - width) / 2
+        return max(0, (cornerClearance(height: height, bottom: watchBottomGap) - edge).rounded(.up))
+    }
 
     var body: some View {
         Button {
@@ -379,6 +441,7 @@ private struct LogButton: View {
         }
         .buttonStyle(WatchPress())
         .disabled(state.needsWeight)
+        .padding(.horizontal, inset)
     }
 }
 

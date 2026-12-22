@@ -17,8 +17,9 @@ private struct PlanEditorPresentation: ViewModifier {
     @EnvironmentObject private var model: AppModel
 
     func body(content: Content) -> some View {
-        // The app's own card (slides in and out); only its own buttons close it, so unsaved plan edits are asked about.
-        content.cardCover(item: $target, tall: true, dragToClose: false) { target in
+        // A very large card: the page shows dimmed above it. A drag down on its top edge (or a tap above it) closes
+        // it; with unsaved edits the editor asks Discard changes? first (`cardCloseGuard`).
+        content.cardCover(item: $target, tall: true, topGap: 14) { target in
             DayEditor(target: DayEditorTarget(mode: .plan, date: target.date, start: start(target), focus: target.focus))
                 .environmentObject(model)
         }
@@ -173,6 +174,14 @@ struct DayEditor: View {
     }
 
     var body: some View {
+        editor.cardCloseGuard {
+            guard planning && hasEdits else { return true }
+            discarding = true
+            return false
+        }
+    }
+
+    private var editor: some View {
         NavigationStack {
             Group {
                 if planning {
@@ -513,7 +522,7 @@ struct DayEditor: View {
                 }
             } else {
                 if isActivityDay(dayName), exercises.isEmpty {
-                    Text(isClassDay(dayName) ? "Choose the class and its length when you go." : "Choose the activity and duration when you train.").font(.subheadline)
+                    Text(isClassDay(dayName) ? "Log it when class ends: which one, when, how long." : "Choose the activity and duration when you train.").font(.subheadline)
                 } else if let basis = basisText { Text(basis).font(.subheadline) }
                 Button { picking = true } label: {
                     HStack {
@@ -603,13 +612,17 @@ struct DayEditor: View {
                         HStack(spacing: 8) {
                             ForEach(types, id: \.self) { name in
                                 let on = normalizeDay(dayName).key == normalizeDay(name).key
-                                Button(name) { pickDay(name) }
-                                    .font(.subheadline.weight(.semibold))
-                                    .fontDesign(.rounded)
-                                    .foregroundStyle(on ? Theme.onText : Theme.text)
-                                    .padding(.horizontal, 16)
-                                    .frame(minHeight: Theme.tap)
-                                    .glassEffect(.choice(selected: on), in: Capsule())
+                                Button { pickDay(name) } label: {
+                                    Text(name)
+                                        .font(.subheadline.weight(.semibold))
+                                        .fontDesign(.rounded)
+                                        .foregroundStyle(on ? Theme.onText : Theme.text)
+                                        .padding(.horizontal, 16)
+                                        .frame(minHeight: Theme.tap)
+                                        .contentShape(Capsule())
+                                        .glassEffect(.choice(selected: on), in: Capsule())
+                                }
+                                .buttonStyle(.glassPress)
                             }
                         }
                         .padding(.vertical, 2)

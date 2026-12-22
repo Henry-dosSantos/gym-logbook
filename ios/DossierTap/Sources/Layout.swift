@@ -26,6 +26,22 @@ extension View {
         frame(maxWidth: 680).frame(maxWidth: .infinity)
     }
 
+    /// A scrolling page that ends at a button pinned under it: what scrolls out at the bottom dissolves over the last
+    /// `height` points instead of being cut by a hard line just above the button. Leave that much clear space at the
+    /// end of the page's content, so nothing is faded while it rests.
+    func fadesOutAtBottom(_ height: CGFloat) -> some View {
+        mask {
+            VStack(spacing: 0) {
+                Rectangle()
+                LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
+                    .frame(height: height)
+            }
+            // Open above and to the sides, so nothing else is clipped (a popped-out list, a shadow).
+            .padding(.horizontal, -400)
+            .padding(.top, -2000)
+        }
+    }
+
     /// Makes this the content of a ScrollView exactly as tall as the space (or `minHeight` if that is more), so
     /// flexible children (`maxHeight: .infinity`, a Spacer) fill a tall screen and the whole thing scrolls on a
     /// short one.
@@ -58,4 +74,48 @@ struct FillOrScroll<Content: View>: View {
 /// The device's name in sentences ("on this iPad"), so an iPad never reads "iPhone".
 enum Device {
     @MainActor static var name: String { UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone" }
+}
+
+/// A row of buttons that fill the width. They are equal widths when every label fits that way. When one doesn't,
+/// the stretching ones share the width in proportion to what each needs, so their labels shrink by about the same
+/// amount instead of one staying full size beside a smaller one. Items that don't stretch (a round icon button)
+/// keep their own width.
+struct SharedRow: Layout {
+    var spacing: CGFloat = 10
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let ideal = subviews.map { $0.sizeThatFits(.unspecified) }
+        let gaps = spacing * CGFloat(max(0, subviews.count - 1))
+        let width = proposal.width ?? ideal.reduce(gaps) { $0 + $1.width }
+        return CGSize(width: width, height: ideal.map(\.height).max() ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX
+        for (view, width) in zip(subviews, widths(subviews, in: bounds.width)) {
+            view.place(at: CGPoint(x: x, y: bounds.midY), anchor: .leading,
+                       proposal: ProposedViewSize(width: width, height: bounds.height))
+            x += width + spacing
+        }
+    }
+
+    private func widths(_ subviews: Subviews, in total: CGFloat) -> [CGFloat] {
+        let ideal = subviews.map { $0.sizeThatFits(.unspecified).width }
+        // Stretching: takes more than it needs when offered more.
+        let stretches = zip(subviews, ideal).map { view, needs in
+            view.sizeThatFits(ProposedViewSize(width: needs + 200, height: nil)).width > needs + 1
+        }
+        let gaps = spacing * CGFloat(max(0, subviews.count - 1))
+        let fixed = zip(ideal, stretches).reduce(CGFloat(0)) { $0 + ($1.1 ? 0 : $1.0) }
+        let count = CGFloat(stretches.filter { $0 }.count)
+        let room = max(0, total - gaps - fixed)
+        let needed = zip(ideal, stretches).reduce(CGFloat(0)) { $0 + ($1.1 ? $1.0 : 0) }
+        guard count > 0, needed > 0 else { return ideal }
+        let equal = room / count
+        let fitsEqual = zip(ideal, stretches).allSatisfy { !$0.1 || $0.0 <= equal }
+        return zip(ideal, stretches).map { needs, stretch in
+            guard stretch else { return needs }
+            return fitsEqual ? equal : room * needs / needed
+        }
+    }
 }

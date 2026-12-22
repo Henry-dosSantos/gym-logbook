@@ -143,6 +143,8 @@ struct ProgressScreen: View {
     @State private var dropFrame: CGRect = .zero
     @State private var combine: CombineTarget?
     @State private var calculator = false
+    /// The class list opened from a class chip in Filters (every Solid Core class, say).
+    @State private var classGroup: ClassGroup?
     /// The pinned tile being dragged to a new place among the pins.
     @State private var draggingPin: String?
     @FocusState private var searching: Bool
@@ -246,6 +248,8 @@ struct ProgressScreen: View {
                 LazyVStack(alignment: .leading, spacing: 9) {
                     if !all.isEmpty { filterArea }
                     if all.isEmpty {
+                        // Classes only, no lifts yet: the class lists are still a tap away.
+                        ClassChips(groups: model.classGroups) { classGroup = $0 }
                         emptyProgress
                     } else if items.isEmpty {
                         Text("No exercises match")
@@ -306,6 +310,11 @@ struct ProgressScreen: View {
                 PageBar(title: "Progress", compact: compact,
                         openSearch: all.isEmpty ? nil : Optional(openSearch),
                         searching: !query.trimmingCharacters(in: .whitespaces).isEmpty || hasFilters) {
+                    // Beside the chart (iPad, a foldable open) the chart's own lb/kg switch sets the same thing, and the
+                    // list's column is too narrow for the title and a second switch: the title was cut to "Pro…".
+                    if !all.isEmpty, !splits {
+                        ProgressUnitSwitch(unit: model.progressListUnit) { model.setProgressUnit($0) }
+                    }
                     Button { calculator = true } label: {
                         CalculatorGlyph()
                             .frame(minWidth: 46, minHeight: 46)
@@ -318,6 +327,9 @@ struct ProgressScreen: View {
                     if !all.isEmpty { searchBar }
                 }
             }
+        }
+        .cardCover(item: $classGroup, tall: true) { group in
+            ClassListCard(group: group)
         }
         .coordinateSpace(name: "progress")
         .overlay(alignment: .topLeading) { dragChip }
@@ -342,7 +354,7 @@ struct ProgressScreen: View {
                 resetGroup = nil
             }, cancel: { resetGroup = nil })
         }
-        .cardCover(isPresented: $calculator) {
+        .cardCover(isPresented: $calculator, swipeAnywhere: false) {
             OneRMCalculator().environmentObject(model)
         }
         .cardCover(item: $combine, tall: true) { target in
@@ -359,9 +371,12 @@ struct ProgressScreen: View {
     /// scroll away under the bar with it.
     @ViewBuilder private var filterArea: some View {
         if filtersOpen {
-            FilterChips(all: model.progressExercises, layout: layout, selection: $filters)
-                .padding(.bottom, 5)
-                .transition(Theme.transition(.move(edge: .top).combined(with: .opacity)))
+            VStack(alignment: .leading, spacing: 8) {
+                FilterChips(all: model.progressExercises, layout: layout, selection: $filters)
+                ClassChips(groups: model.classGroups) { classGroup = $0 }
+            }
+            .padding(.bottom, 5)
+            .transition(Theme.transition(.move(edge: .top).combined(with: .opacity)))
         } else if hasFilters {
             HStack {
                 Text(filterSummary)
@@ -396,7 +411,8 @@ struct ProgressScreen: View {
         return row {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").foregroundStyle(Theme.mid)
-                TextField("Search exercises", text: $query)
+                // The narrow column beside the chart has room for "Search" only; the full prompt was cut with "…".
+                TextField("Search exercises", text: $query, prompt: Text(splits ? "Search" : "Search exercises"))
                     .autocorrectionDisabled()
                     .textInputAutocapitalization(.never)
                     .focused($searching)
@@ -570,7 +586,7 @@ struct ProgressScreen: View {
                                     if goals.goals[item.key] != nil { Spacer(minLength: 0); GoalTarget() }
                                 }
                                 if let set = item.latest?.best ?? item.latestSets.last {
-                                    Text(Format.set(model.scale(for: item.key).set(set), units: model.unit(item.key)))
+                                    Text(Format.set(model.progressScale(for: item.key).set(set), units: model.progressUnit(item.key)))
                                         .font(.caption.monospacedDigit()).foregroundStyle(Theme.mid)
                                 }
                                 Spacer(minLength: 0)
@@ -788,7 +804,7 @@ struct ProgressScreen: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(item.name).font(.body.weight(.semibold))
                 if let set = item.latest?.best ?? item.latestSets.last {
-                    Text(Format.set(model.scale(for: item.key).set(set), units: model.unit(item.key)))
+                    Text(Format.set(model.progressScale(for: item.key).set(set), units: model.progressUnit(item.key)))
                         .font(.subheadline.monospacedDigit()).foregroundStyle(Theme.mid)
                 }
             }
@@ -1134,8 +1150,10 @@ private struct FilterChips: View {
 /// "↑ 18 lb since Sep", "↓ 5 lb since Sep", "Holding steady", or nil without a change.
 private func changeText(_ change: Double?, _ tail: String, units: String) -> String? {
     guard let change else { return nil }
-    if abs(change) < 1 { return "Holding steady" }
-    return "\(change > 0 ? "↑" : "↓") \(jsNumber(abs(change).rounded())) \(units) \(tail)"
+    // Up to two decimals, like every weight shown (10 lb is 4.54 kg, not 5).
+    let shown = (abs(change) * 100).rounded() / 100
+    if shown == 0 { return "Holding steady" }
+    return "\(change > 0 ? "↑" : "↓") \(jsNumber(shown)) \(units) \(tail)"
 }
 
 struct Sparkline: View {
@@ -1248,13 +1266,18 @@ struct ExerciseDetail: View {
 
     private var screen: ScreenSize { ScreenSize(horizontal: hSize, vertical: vSize) }
 
-    /// 250 pt on compact width; wide: 40% of the available height, at least 250.
+    /// Compact width: 250 pt, less on a short page (the iPhone Duo closed, an iPhone SE) so the period slider and
+    /// Set a goal are all on screen when the page opens instead of cut off at the bottom, never under 180. About
+    /// 340 pt of the page is everything but the plot: the switch row, the readout, the axis, the slider, the goal
+    /// button and the gaps between them. Wide: 40% of the available height, at least 250.
     private func chartHeight(_ available: CGFloat) -> CGFloat {
-        screen.wide ? max(250, available * 0.4) : 250
+        if screen.wide { return max(250, available * 0.4) }
+        guard available > 0 else { return 250 }
+        return min(250, max(180, (available - 340).rounded()))
     }
 
     private var now: Date { model.now }
-    private var units: String { model.unit(key) }
+    private var units: String { model.progressUnit(key) }
 
     /// Places this exercise was done at. The filter shows only when there are two or more.
     private var places: [Place] { model.places(for: key) }
@@ -1292,6 +1315,21 @@ struct ExerciseDetail: View {
             next.insert(place)
         }
         withAnimation(reduceMotion ? nil : Theme.snappy) { placeFilter = next }
+    }
+
+    /// Above the chart: the lb/kg switch (weighted exercises) on the left, the place filter on the right.
+    @ViewBuilder private var topRow: some View {
+        let filters = places.count > 1 && !basePoints.isEmpty
+        if !basePoints.isEmpty || filters {
+            HStack(alignment: .top, spacing: 8) {
+                if !basePoints.isEmpty {
+                    ProgressUnitSwitch(unit: units) { model.setProgressUnit($0) }
+                }
+                Spacer(minLength: 0)
+                if filters { placeFilterBar }
+            }
+            .zIndex(1)
+        }
     }
 
     /// A filter icon; tapping it pops out Gym, Apartment and Home, each turned on or off on its own, so any mix of
@@ -1356,8 +1394,8 @@ struct ExerciseDetail: View {
     private var goal: Goal? { goals.goals[key] }
     /// What the chart plots: the weight of the best set each session (reps, when there is no weight).
     private var displayedSeries: [ProgressPoint] {
-        let scale = model.scale(for: key)
-        guard model.unit(key) != model.prefs.logUnit else { return series }
+        let scale = model.progressScale(for: key)
+        guard model.progressUnit(key) != model.prefs.logUnit else { return series }
         return series.map {
             ProgressPoint(date: $0.date, oneRm: scale.shown($0.oneRm), best: scale.set($0.best),
                           setsText: $0.setsText, dayLabel: $0.dayLabel, sets: $0.sets.map(scale.set), place: $0.place)
@@ -1366,7 +1404,7 @@ struct ExerciseDetail: View {
 
     private var displayedGoal: Goal? {
         guard var value = goal else { return nil }
-        value.weight = model.scale(for: key).shown(value.weight)
+        value.weight = model.progressScale(for: key).shown(value.weight)
         return value
     }
 
@@ -1480,7 +1518,7 @@ struct ExerciseDetail: View {
                     .frame(maxHeight: .infinity)
                     .matchedTransitionSource(id: "chart", in: chartSpace)
                 VStack(alignment: .leading, spacing: Theme.group) {
-                    if places.count > 1, !basePoints.isEmpty { placeFilterBar }
+                    topRow
                     ScrollViewReader { proxy in
                         ScrollView {
                             VStack(alignment: .leading, spacing: Theme.group) {
@@ -1600,7 +1638,7 @@ struct ExerciseDetail: View {
 
     private func sections(available: CGFloat) -> some View {
                 VStack(alignment: .leading, spacing: Theme.section) {
-                    if places.count > 1, !basePoints.isEmpty { placeFilterBar }
+                    topRow
                     if !points.isEmpty {
                         TrendExplorer(name: name, units: units, series: displayedSeries, goal: displayedGoal,
                                       first: chartFirst, now: now,
@@ -1717,7 +1755,7 @@ struct ExerciseDetail: View {
         let base = series.first(where: { $0.date >= since }).map(setLoad) ?? series.first.map(setLoad) ?? latest
         let span = goalLoad(goal) - base
         let progress = status == .reached ? 1 : span > 0 ? min(1, max(0, (latest - base) / span)) : 0
-        let goalSet = SetInput(weight: .number(model.scale(for: key).shown(goal.weight)), reps: goal.reps)
+        let goalSet = SetInput(weight: .number(model.progressScale(for: key).shown(goal.weight)), reps: goal.reps)
         return VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .firstTextBaseline) {
                 Text("Goal: \(Format.set(goalSet, units: units))")
@@ -1774,7 +1812,7 @@ struct ExerciseDetail: View {
         case .reached: return "Reached."
         case .onPace: return "On pace."
         case let .behind(perWeek):
-            return "Behind, \(jsNumber(max(1, model.scale(for: key).shown(perWeek).rounded(.up)))) \(units) a week needed."
+            return "Behind, \(jsNumber(max(1, model.progressScale(for: key).shown(perWeek).rounded(.up)))) \(units) a week needed."
         case .noTrend: return "Not enough data yet."
         }
     }
@@ -1790,7 +1828,7 @@ struct ExerciseDetail: View {
         case .onPace:
             Text("On pace")
         case let .behind(perWeek):
-            Text("Behind · \(jsNumber(max(1, model.scale(for: key).shown(perWeek).rounded(.up)))) \(units) a week needed")
+            Text("Behind · \(jsNumber(max(1, model.progressScale(for: key).shown(perWeek).rounded(.up)))) \(units) a week needed")
         case .noTrend:
             Text("Not enough data yet")
         }
@@ -1847,11 +1885,11 @@ struct ExerciseDetail: View {
                 Button { openWorkout(entry: session.entryIndex) } label: {
                     VStack(alignment: .leading, spacing: 8) {
                         if session.sets.isEmpty { Text(session.dayLabel).font(.headline) }
-                        WarmupLines(name: key, sets: session.warmups)
+                        WarmupLines(name: key, sets: session.warmups, progress: true)
                         if !session.sets.isEmpty {
                             SetTable(title: session.dayLabel,
                                      detail: SetTable.detail(day: session.day, tags: session.tags),
-                                     sets: session.sets.map(model.scale(for: key).set), units: units,
+                                     sets: session.sets.map(model.progressScale(for: key).set), units: units,
                                      rpes: model.prefs.rpeOn ? model.rpes(entry: session.entryIndex, key) : [],
                                      showsOneRM: model.prefs.oneRMOn)
                         }
@@ -2671,11 +2709,69 @@ struct WarmupLines: View {
     @EnvironmentObject private var model: AppModel
     let name: String
     let sets: [SetInput]
+    /// On Progress: in the unit of Progress's lb/kg switch.
+    var progress = false
     var body: some View {
+        let scale = progress ? model.progressScale(for: name) : model.scale(for: name)
+        let units = progress ? model.progressUnit(name) : model.unit(name)
         ForEach(sets.indices, id: \.self) { index in
-            Text("Warm-up · \(Format.set(model.scale(for: name).set(sets[index]), units: model.unit(name)))")
+            Text("Warm-up · \(Format.set(scale.set(sets[index]), units: units))")
                 .font(.subheadline.monospacedDigit())
         }
+    }
+}
+
+/// Progress's lb/kg switch (list and charts): both units in one capsule, the shown one lit; the light slides
+/// across. Display only: the log keeps its own unit.
+struct ProgressUnitSwitch: View {
+    let unit: String
+    let choose: (String) -> Void
+    @Namespace private var space
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var scheme
+
+    private var other: String { unit == "kg" ? "lb" : "kg" }
+
+    private func pick(_ option: String) {
+        withAnimation(reduceMotion ? nil : Theme.snappy) { choose(option) }
+    }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(["lb", "kg"], id: \.self) { option in
+                let on = option == unit
+                Button { pick(option) } label: {
+                    Text(option)
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(on ? Color.black : Theme.text)
+                        .fixedSize()
+                        .frame(minWidth: 38, minHeight: 38)
+                        .background {
+                            if on {
+                                Capsule().fill(Color.white)
+                                    .overlay {
+                                        if scheme == .light { Capsule().strokeBorder(Color.black, lineWidth: 1.5) }
+                                    }
+                                    .matchedGeometryEffect(id: "lit", in: space)
+                            }
+                        }
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.fluid)
+            }
+        }
+        .padding(4)
+        .background(Theme.tile, in: Capsule())
+        .fixedSize()
+        .sensoryFeedback(.selection, trigger: unit)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Weight units")
+        .accessibilityValue(unit == "kg" ? "Kilograms" : "Pounds")
+        .accessibilityHint("Switches Progress to \(other == "kg" ? "kilograms" : "pounds")")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { pick(other) }
+        .accessibilityAdjustableAction { _ in pick(other) }
+        .accessibilityIdentifier("progress-unit-switch")
     }
 }
 

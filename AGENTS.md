@@ -1,5 +1,7 @@
 # Agent notes
 
+Working on iPhone Duo support? Start with "iPhone Duo: start here" at the top of `CODEX_HANDOFF.md`.
+
 Dossier is an iPhone app (SwiftUI, iOS 26). The web app was retired; it is in git history before this note.
 
 - `ios/DossierCore`: the pure logic (parse, history, suggestions, effort/tags, goals, export, import, set edits and renames, the exercise catalog). Foundation only, no UIKit or SwiftUI. Tested on Linux: `cd ios/DossierCore && swift test` (or the `swift:6.1-noble` Docker image).

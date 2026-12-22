@@ -8,6 +8,37 @@ import UIKit
 /// stops scrolling until release, the touch is cancelled for the views underneath (no tap after a reorder), and
 /// every move reports a location in `coordinateSpace`. Only the card being held is locked; scrolling is never
 /// disabled just because a row can be reordered.
+/// Turns a scroll view's scrolling off while any hold needs it still, and back on only when the last one lets go.
+/// Each holder saving and restoring `isScrollEnabled` itself broke when two holds overlapped (a row's hold while a
+/// number's hold was still ending, or a card moved into a superset mid-hold): the second saved "off", restored it
+/// last, and the page stayed stuck.
+@MainActor
+enum ScrollLock {
+    private static var holds: [ObjectIdentifier: (count: Int, enabled: Bool)] = [:]
+
+    static func lock(_ scroll: UIScrollView) {
+        let key = ObjectIdentifier(scroll)
+        if let held = holds[key] {
+            holds[key] = (held.count + 1, held.enabled)
+        } else {
+            holds[key] = (1, scroll.isScrollEnabled)
+            // Turning scrolling off cancels a pan that already began, so the page stops under the thumb.
+            scroll.isScrollEnabled = false
+        }
+    }
+
+    static func unlock(_ scroll: UIScrollView) {
+        let key = ObjectIdentifier(scroll)
+        guard let held = holds[key] else { return }
+        if held.count > 1 {
+            holds[key] = (held.count - 1, held.enabled)
+        } else {
+            holds[key] = nil
+            scroll.isScrollEnabled = held.enabled
+        }
+    }
+}
+
 struct HoldToDrag<Space: CoordinateSpaceProtocol>: UIGestureRecognizerRepresentable {
     var minimumDuration: TimeInterval = 0.25
     var allowableMovement: CGFloat = 9
@@ -19,7 +50,7 @@ struct HoldToDrag<Space: CoordinateSpaceProtocol>: UIGestureRecognizerRepresenta
 
     @MainActor final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         /// Every scroll view under the finger, with whether it could scroll before the hold took over.
-        private var locked: [(scroll: UIScrollView, enabled: Bool)] = []
+        private var locked: [UIScrollView] = []
         /// Scroll views whose pans are tracking this same touch (seen through simultaneous recognition).
         private let tracking = NSHashTable<UIScrollView>.weakObjects()
         /// Holds the tab pager off while this card owns the touch.
@@ -55,17 +86,16 @@ struct HoldToDrag<Space: CoordinateSpaceProtocol>: UIGestureRecognizerRepresenta
                 if let scroll = current as? UIScrollView { scrolls.append(scroll) }
                 view = current.superview
             }
-            for scroll in scrolls where !locked.contains(where: { $0.scroll === scroll }) {
-                locked.append((scroll, scroll.isScrollEnabled))
-                // Turning scrolling off cancels a pan that already began, so the page stops under the thumb.
-                scroll.isScrollEnabled = false
+            for scroll in scrolls where !locked.contains(where: { $0 === scroll }) {
+                locked.append(scroll)
+                ScrollLock.lock(scroll)
             }
         }
 
         func unlock() {
             if held { PageGesture.release() }
             held = false
-            for (scroll, enabled) in locked { scroll.isScrollEnabled = enabled }
+            for scroll in locked { ScrollLock.unlock(scroll) }
             locked.removeAll()
         }
 
@@ -73,7 +103,7 @@ struct HoldToDrag<Space: CoordinateSpaceProtocol>: UIGestureRecognizerRepresenta
             let locked = self.locked
             let wasHeld = held
             DispatchQueue.main.async {
-                for (scroll, enabled) in locked { scroll.isScrollEnabled = enabled }
+                for scroll in locked { ScrollLock.unlock(scroll) }
                 if wasHeld { PageGesture.release() }
             }
         }

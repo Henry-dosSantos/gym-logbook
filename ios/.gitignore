@@ -6,3 +6,6 @@ DossierCore/.swiftpm/
 DerivedData/
 xcuserdata/
 *.xcuserstate
+# tools/DuoQA/run.sh work files
+DossierTap/DuoQA/
+DossierTap/project-duoqa.yml

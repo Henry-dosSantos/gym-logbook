@@ -1,13 +1,15 @@
 import SwiftUI
+import UIKit
 
-/// The glass at the very top of a scrolling screen (Henry, build 23, after the Claude app): content that scrolls up
-/// under the status bar and the screen's top buttons blurs, so the time and battery stay readable, and the blur
-/// fades out in a gradient with no line where it ends.
+/// The blur at the very top of a scrolling screen, after the Claude app (Henry, build 24): content that scrolls up
+/// under the status bar and the screen's top buttons blurs and fades into the page color, more the higher it goes,
+/// and is sharp again just below the buttons. No line where it ends, and no darker band: the blur has no tint of its
+/// own, and the page-color wash never goes fully solid.
 ///
-/// SwiftUI has no public variable blur, and the system's soft scroll edge effect only sizes itself to real bars
-/// (and Xcode 27 turns it hard on `safeAreaBar`), so this stacks four blur layers that each reach a little less far
-/// down: the blur is strongest at the top edge and thins out step by step, and each step ends in its own gradient.
-/// Under the blur, a wash of the page color, also fading out, keeps the status bar readable over busy content.
+/// SwiftUI has no public variable blur and its materials always add a gray tint, which is what made the build 23
+/// glass read as a dark band. So this stacks four plain blur layers (UIKit blur with its tint views hidden), each
+/// reaching a little less far down: strongest at the top edge, thinning out step by step, each step ending in its
+/// own gradient.
 ///
 /// Place it as an overlay or background aligned to the top of anything at or below the status bar; it reaches up to
 /// the top of the screen on its own and draws past its own bottom.
@@ -15,22 +17,24 @@ import SwiftUI
 struct TopGlass: View {
     /// How much of it shows: 0 at the top of the page (nothing under the bar yet), 1 once content is under it.
     var amount: Double
-    /// Below the status bar, the height that stays fully under glass: the bar's row of buttons.
+    /// Below the status bar, the height of the bar's row of buttons: the blur thins out across it.
     var cover: CGFloat
-    /// Below that, how far the gradient runs out.
-    var fade: CGFloat = 44
+    /// Below that, how far the last of the blur runs out.
+    var fade: CGFloat = 28
 
-    private static let layers = 4
+    /// Where each blur layer ends, as a share of the whole height. The first reaches the bottom; together they make
+    /// the blur strongest under the status bar and lightest just under the buttons.
+    private static let reaches: [CGFloat] = [1, 0.78, 0.6, 0.45]
 
     var body: some View {
-        // Measures how far its own top is from the top of the screen and draws from there, so the glass always starts
-        // at the screen's top edge, under the status bar. (It used to rely on `ignoresSafeArea`, which does nothing
-        // inside a scroll view's overlay on a hosted tab page: the glass then began below the status bar, with a
-        // hard top edge.)
+        // Measures how far its own top is from the top of the screen and draws from there, so the blur always starts
+        // at the screen's top edge, under the status bar. (`ignoresSafeArea` does nothing inside a scroll view's
+        // overlay on a hosted tab page.)
         GeometryReader { proxy in
             let above = max(0, proxy.frame(in: .global).minY)
-            glass(solid: above / (above + cover + fade))
-                .frame(width: proxy.size.width, height: above + cover + fade)
+            let height = above + cover + fade
+            glass(bar: above / height, buttons: (above + cover) / height)
+                .frame(width: proxy.size.width, height: height)
                 .offset(y: -above)
         }
         .frame(height: 0, alignment: .top)
@@ -39,35 +43,66 @@ struct TopGlass: View {
         .accessibilityHidden(true)
     }
 
-    /// `solid` is the share of the height, from the top, that is the status bar.
-    private func glass(solid: CGFloat) -> some View {
+    /// `bar` and `buttons` are where the status bar and the row of buttons end, as shares of the height.
+    private func glass(bar: CGFloat, buttons: CGFloat) -> some View {
         ZStack(alignment: .top) {
-            ForEach(0..<Self.layers, id: \.self) { layer in
-                Rectangle()
-                    .fill(.ultraThinMaterial)
-                    .mask { mask(layer) }
+            ForEach(Self.reaches, id: \.self) { reach in
+                ClearBlur(solidTo: reach * 0.4, reach: reach)
             }
-            // The page color over the blur. It starts fully solid, because the page above this point is solid too
-            // (tab pages are clipped at the status bar, so nothing scrolls behind it): the glass grows out of the
-            // page color with no edge, in Dark and in Light, then thins out to nothing by the end of the fade.
+            // The page color over the blur, so the status bar stays readable: content under the clock is mostly
+            // faded out, under the buttons about half, and it is back to full strength just below them.
             LinearGradient(
-                stops: [.init(color: Theme.background, location: 0),
-                        .init(color: Theme.background, location: solid),
-                        .init(color: Theme.background.opacity(0.55), location: solid + (1 - solid) * 0.45),
+                stops: [.init(color: Theme.background.opacity(0.82), location: 0),
+                        .init(color: Theme.background.opacity(0.62), location: bar),
+                        .init(color: Theme.background.opacity(0.35), location: (bar + buttons) / 2),
+                        .init(color: Theme.background.opacity(0.12), location: buttons),
                         .init(color: Theme.background.opacity(0), location: 1)],
                 startPoint: .top, endPoint: .bottom)
         }
     }
+}
 
-    /// Layer 0 reaches the end of the fade; each layer after it stops a step higher, so the stack thins out.
-    private func mask(_ layer: Int) -> some View {
-        let step = fade / CGFloat(Self.layers)
-        let lost = step * CGFloat(layer)
-        return VStack(spacing: 0) {
-            Rectangle()
-            LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
-                .frame(height: fade - lost)
-            Color.clear.frame(height: lost)
+/// A plain blur of what is behind it, with no tint, solid down to `solidTo` and fading out by `reach` (both shares
+/// of its height).
+private struct ClearBlur: UIViewRepresentable {
+    var solidTo: CGFloat
+    var reach: CGFloat
+
+    func makeUIView(context: Context) -> BlurView { BlurView() }
+
+    func updateUIView(_ view: BlurView, context: Context) {
+        view.stops = (solidTo, reach)
+    }
+
+    final class BlurView: UIVisualEffectView {
+        private let fadeMask = CAGradientLayer()
+        var stops: (CGFloat, CGFloat) = (0, 1) { didSet { setNeedsLayout() } }
+
+        init() {
+            super.init(effect: UIBlurEffect(style: .systemUltraThinMaterial))
+            isUserInteractionEnabled = false
+            fadeMask.colors = [UIColor.black.cgColor, UIColor.black.cgColor, UIColor.clear.cgColor]
+            layer.mask = fadeMask
+        }
+
+        required init?(coder: NSCoder) { fatalError("not used") }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            // Only the blur: the material's tint and fill views are what darken (Dark) or gray (Light) it.
+            for view in subviews where !String(describing: type(of: view)).contains("Backdrop") {
+                view.isHidden = true
+            }
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            fadeMask.frame = bounds
+            fadeMask.locations = [0, NSNumber(value: Double(stops.0)), NSNumber(value: Double(stops.1))]
+            CATransaction.commit()
+        }
+
+        override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+            super.traitCollectionDidChange(previous)
+            setNeedsLayout()
         }
     }
 }
