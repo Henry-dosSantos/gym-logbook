@@ -15,6 +15,7 @@ extension LaunchTour {
         if part.isEmpty || part == "extras" { finalLists(); finalGroups() }
         if part.isEmpty || part == "extras" || part == "finish" { finalCardio(); finalNoSummary() }
         if part == "swipeback" { finalSwipeBack() }
+        if part == "plan" { finalPlan() }
         if part.isEmpty || part == "typing" { finalPageFields() }
     }
 

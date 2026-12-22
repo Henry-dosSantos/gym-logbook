@@ -520,11 +520,24 @@ struct DayEditor: View {
                 guard let id, lifted == nil else { return }
                 withAnimation(reduceMotion ? nil : Theme.snappy) { proxy.scrollTo(id) }
             }
+            #if DEBUG
+            // TEMPORARY: who scrolls the list as a number is tapped.
+            .onScrollGeometryChange(for: String.self) { g in
+                "offset \(g.contentOffset.y) insets \(g.contentInsets.top) \(g.contentInsets.bottom) page \(g.containerSize.height) content \(g.contentSize.height)"
+            } action: { _, now in NSLog("QA PLAN %.3f %@", CACurrentMediaTime(), now) }
+            .onChange(of: focused) { _, now in NSLog("QA PLAN %.3f focus %@", CACurrentMediaTime(), now == nil ? "none" : "a number") }
+            .onChange(of: padHeight) { _, now in
+                NSLog("QA PLAN %.3f keypad %.1f room %.1f strip %.1f bar %.1f", CACurrentMediaTime(), now, padRoom, strip, barHeight)
+            }
+            #endif
             .onChange(of: typed) { _, set in
                 guard let set else { return }
                 // On the next turn, when the room is there. Only as far as it takes to see the set, and not at all when
                 // it is in view.
                 DispatchQueue.main.async {
+                    #if DEBUG
+                    NSLog("QA PLAN %.3f scrolling to the set", CACurrentMediaTime())
+                    #endif
                     withAnimation(reduceMotion ? nil : CardMotion.keypad) { proxy.scrollTo(set) }
                 }
             }
