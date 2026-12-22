@@ -310,7 +310,6 @@ private struct CoachCard: View {
         .geometryGroup()
         .offset(y: tour.cardUp || reduceMotion ? 0 : height)
         .opacity(tour.cardUp || !reduceMotion ? 1 : 0)
-        .onAppear { tour.cardReady() }
     }
 
     @ViewBuilder private var content: some View {

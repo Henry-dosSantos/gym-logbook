@@ -196,6 +196,8 @@ final class WalkthroughTour: XCTestCase {
     }
 
     private func openFromSettings() {
+        // Run on its own, this is the phone's first launch: the walkthrough is already up.
+        if app.buttons["coach.start"].exists { tap(app.buttons["coach.skip"]); pause(1.5) }
         tap(app.buttons["tab.settings"])
         pause(1.2)
         let page = button("Help and tips")

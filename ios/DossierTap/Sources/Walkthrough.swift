@@ -215,6 +215,8 @@ struct CoachStep: Identifiable, Equatable {
     @ObservationIgnored private var before = Before()
     @ObservationIgnored private var signals: Set<CoachSignal> = []
     @ObservationIgnored private var ending = false
+    /// Frames until the card laid out below the edge comes up.
+    @ObservationIgnored private var rising = 0
 
     @ObservationIgnored private var edges = Glide()
     /// Where the highlight is headed: a control, or past the screen's edges (`open`).
@@ -255,6 +257,8 @@ struct CoachStep: Identifiable, Equatable {
         steps = []
         index = 0
         phase = .idle
+        now = 0
+        since = CACurrentMediaTime()
 
         let window = CoachWindow(windowScene: scene)
         window.windowLevel = .normal + 1
@@ -277,7 +281,8 @@ struct CoachStep: Identifiable, Equatable {
         link.add(to: .main, forMode: .common)
         self.link = link
 
-        raise(.welcome)
+        // Once the window is up.
+        DispatchQueue.main.async { self.raise(.welcome) }
     }
 
     /// Start on the first card: once it is out of the way, the app goes over to the sample under a picture of itself.
@@ -314,21 +319,21 @@ struct CoachStep: Identifiable, Equatable {
         }
     }
 
-    /// Slides a card up from the bottom edge.
+    /// Slides a card up from the bottom edge: a few frames laid out below it first, so it comes up as one piece.
     private func raise(_ next: Card) {
         unfade()
-        card = next
         cardUp = false
+        card = next
+        rising = 5
     }
 
-    /// The card is laid out below the edge.
-    func cardReady() {
-        DispatchQueue.main.async {
-            guard self.card != nil, !self.cardUp, !self.ending else { return }
-            withAnimation(Theme.motion(CardMotion.open)) {
-                self.cardUp = true
-                self.cardDim = true
-            }
+    private func rise() {
+        guard rising > 0 else { return }
+        rising -= 1
+        guard rising == 0, card != nil, !ending else { return }
+        withAnimation(Theme.motion(CardMotion.open)) {
+            cardUp = true
+            cardDim = true
         }
     }
 
@@ -543,7 +548,10 @@ struct CoachStep: Identifiable, Equatable {
         now = frame.targetTimestamp
         measure()
         switch phase {
-        case .idle: break
+        case .idle:
+            rise()
+            // Never a screen that takes no touches with nothing on it: whatever went wrong, the user gets the app back.
+            if cardUp || ending { since = now } else if now - since > 6 { ending = true; card = nil; leaveSample() }
         case .seeking: seek()
         case .showing: follow()
         case .leaving:
@@ -667,6 +675,7 @@ struct CoachStep: Identifiable, Equatable {
             index = earlier
         }
         phase = .idle
+        since = now
         fade()
         after(0.25) { if !self.ending { self.enter() } }
     }
