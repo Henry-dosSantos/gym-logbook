@@ -359,3 +359,27 @@ Power and load (EST)
        13.776 s). Reps 185, 155, 205 (11.756, 11.772, 11.788 s).
      Not done on bde51ad: logged set, note, open flat, numbers 3 to 7. They follow on 49c709e.
    Power 02:38:  80%; AC attached; not charging present: true, load { 3.71 38.36 60.22 }, no heat warning. Simulator shut down.
+
+   49c709e: compiles PASS, not run (replaced by 147e62c).
+   147e62c (compiles PASS), Dark, made-up log.
+   Plan editor (n1b-plan-editor.jpg): the hard lines at the top are gone. NEW FAULT: a gray band across the whole card there,
+     also over empty black. Closed: 0 to 40 at 84 pt, over at 113 pt; the exercise card is 43 to 48 there, 29 below.
+     Open flat: up to 21 on black, 57 in the set row. Above Save, closed: last card clear. Open flat (unfolded with the
+     editor open): 10 pt gap at the true end, a second long pull moved nothing; the last 13 pt are in the fade (29 to 12).
+   Workout page scrolled, closed: the same gray glow on black at the top, 11 at the edge, 33 at 44 pt, 0 at 76 pt.
+   Number 2, closed Duo (n2b-*): Weight, Reps, logged set, note.
+     FIXED since bde51ad: the plate sum stays in the card, the tabs stay put, the page dims evenly.
+     SERIOUS, every closing with Done, Save or X: in one frame the card drops 235 pt, stands still 45 to 80 ms, then slides
+       away (Weight 6.005 to 6.015 s, 10.265 to 10.272; set 3.965 to 3.974, 8.258 to 8.267; Reps 17.258 to 17.267; note
+       8.410 to 8.418, back in sight at 8.449).
+       CORRECTION: bde51ad has this too (4.860 to 4.878 s). "Done and X" under "Good" above speaks of the dimming only.
+     Dragged shut: one dip of 5 to 7 left (Weight 149, 142, 202; Reps 139, 134, 202; note 140, 135, 207), set card none.
+     First Weight opening after the start: card and dimming 100 ms after the keypad, later 35 to 45 ms. Seen once.
+     Not filmed on this build: Reps with X.
+   Number 2, open flat (n2b-*), Weight only. THREE SERIOUS FAULTS:
+     The number pad vanishes in one frame on closing (3.989 to 4.004 s, 8.369 to 8.379, 12.880 to 12.897).
+     The card drops about 186 pt in one frame first (3.980 to 3.989, 8.360 to 8.369); dragged, it is gone in one frame.
+     The page behind makes room for the number pad: the big numbers change size in one frame, the lines under them are cut
+       by Log set, and on closing the 265 hangs out of its box (3.989 to about 4.1 s).
+     Not filmed open flat: Reps, set, note (same code, will be done with the fix).
+   Power 02:54:  80%; AC attached; not charging present: true, load { 37.38 28.34 43.87 }, no heat warning. Simulator shut down.
