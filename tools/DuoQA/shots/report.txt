@@ -314,3 +314,16 @@ Power and load (EST)
        24/9 at 43, 21/0 at 53. Light: 249/244 and 247/251, barely visible.
      Seen open flat, not a fault of this change: with RDLs open on the closed phone and closed again, opening the phone
        shows Incline DB beside the list, although only Legs is unfolded.
+
+   G3 (codex7-closed/g3-*), closed Duo, Dark, during a workout, recorded and read frame by frame: pages PASS, Weight card TWO FAULTS.
+     Tap on each of the five tabs, three page swipes: PASS. Sideways only, slowing to the last 1 px, no late shift, bottom steady.
+     The same eight inputs within 2.4 s, on top of each other: ended on the right page, nothing stuck.
+     Chart from Progress, open and close: PASS. It slides in and out, the back button fades with it.
+     Scrolling Progress past the top and the end: PASS, springs back without a jump.
+     Weight card (hardware keyboard, so without the number pad):
+       FAULT 1, opening: the page behind goes dark in one frame, then the card fades in. Finish button brightness 249, next
+         frame 70. Two of two openings.
+       FAULT 2, closing by drag: the page brightens to 167, dips to 153, jumps to 226. One closing filmed.
+       A drag that is taken back, and Done: smooth.
+       Read in code only: both come from the backdrop in Sources/CardCover.swift, which every iPhone uses.
+   Power 02:20:  80%; AC attached; not charging present: true, load { 10.45 33.02 71.21 }, 1 = no heat warning. Simulator shut down.
