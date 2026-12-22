@@ -121,6 +121,7 @@ struct HistoryScreen: View {
                             monthCard(days, byDate: byDate, today: today, available: Fold.of(page).above ?? page.size.height)
                         }
                     }
+                    .softEdges()
                     .scrollBounceBehavior(.basedOnSize)
                     .returnToTop(on: .history)
                     .paneInset()
@@ -129,6 +130,7 @@ struct HistoryScreen: View {
                         selectedDay(byDate, today: today)
                             .scrollTargetLayout()
                     }
+                    .softEdges()
                     .scrollPosition($scrollPosition)
                     .onChange(of: selected) { _, _ in scrollPosition.scrollTo(edge: .top) }
                     .paneInset()

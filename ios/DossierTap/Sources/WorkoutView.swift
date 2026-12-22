@@ -282,13 +282,16 @@ struct WorkoutView: View {
                             lastTime
                         }
                         if !stacked {
-                            if !compact { Spacer(minLength: 0).frame(maxHeight: model.current == nil ? .infinity : 22) }
+                            // Straight under the steppers, so it stays where it is when Warm-up goes after the
+                            // first set. Nothing on screen yet: the button waits at the bottom.
+                            if model.current == nil { Spacer(minLength: 0) }
                             bottomArea
                         }
                     }
                 }
                 .frame(minHeight: room.size.height, alignment: .top)
             }
+            .softEdges()
             .scrollBounceBehavior(.basedOnSize)
             .scrollPosition($scrollPosition)
             .onScrollPhaseChange { _, phase in if phase != .idle { hideTrash() } }
@@ -316,6 +319,7 @@ struct WorkoutView: View {
                 if !model.upNextPlan.isEmpty { upNextCard }
             }
         }
+        .softEdges()
         .scrollBounceBehavior(.basedOnSize)
         .returnToTop(on: .workout)
     }
@@ -1250,6 +1254,8 @@ struct WorkoutView: View {
             let exercise = model.currentExercise
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
+                    // Beside the logging side it needs to say whose sets these are.
+                    if columns { Text(name).font(.headline).lineLimit(2).padding(.leading, 6) }
                     Spacer(minLength: 0)
                     if !sets.isEmpty || backUndo {
                         // A note on the exercise itself (sets get theirs from tapping the set).

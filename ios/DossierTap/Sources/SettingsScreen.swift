@@ -204,6 +204,7 @@ struct SettingsScreen: View {
                         VStack(spacing: 14) {
                             PageBar(title: "Settings", compact: false)
                             ScrollView { AnyView(quickSection) }
+                                .softEdges()
                                 .returnToTop(on: .settings)
                         }
                         .paneInset()
@@ -216,6 +217,7 @@ struct SettingsScreen: View {
                                 }
                                 .padding(.bottom, Theme.group)
                             }
+                            .softEdges()
                             .returnToTop(on: .settings)
                             .scrollDismissesKeyboard(.interactively)
                         }

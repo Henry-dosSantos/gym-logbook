@@ -185,7 +185,7 @@ struct ProgressScreen: View {
                     library(all, items: items)
                         .navigationSplitViewColumnWidth(min: 326, ideal: 354, max: 430)
                 } detail: {
-                    if let key = selection ?? items.first?.key { detail(key, all) }
+                    if let key = selection ?? firstShown(all, items) { detail(key, all) }
                 }
                 .navigationSplitViewStyle(.balanced)
             } else {
@@ -198,8 +198,18 @@ struct ProgressScreen: View {
         .onGeometryChange(for: Bool.self) { geo in
             geo.size.width >= 740 && !typeSize.isAccessibilitySize
         } action: { roomForSidebar = $0 }
-        .onChange(of: items.first?.key, initial: true) { _, key in firstKey = key }
+        .onChange(of: splits ? firstShown(all, items) : nil, initial: true) { _, key in firstKey = key }
     }
+
+    /// The chart to open with: the first exercise the list shows (a pin, or the top of the group that starts open).
+    private func firstShown(_ all: [ExerciseProgress], _ items: [ExerciseProgress]) -> String? {
+        guard !hasFilters, query.trimmingCharacters(in: .whitespaces).isEmpty else { return items.first?.key }
+        return layout.pins.first { key in all.contains { $0.key == key } }
+            ?? sections(all).first?.items.first?.key ?? items.first?.key
+    }
+
+    /// Its chart is the one beside the list.
+    private func isShown(_ item: ExerciseProgress) -> Bool { splits && (selection ?? firstKey) == item.key }
 
     /// The exercises left by the search and the chips. A search matches every word typed, anywhere in the name
     /// ("pull wide" finds "Wide weighted pull ups"); names that start with the search come first.
@@ -319,6 +329,7 @@ struct ProgressScreen: View {
             .returnToTop(on: .progress)
             .scrollDismissesKeyboard(.immediately)
             .scrollIndicators(.hidden)
+            .softEdges(splits, top: false)
             .overlay(alignment: .top) { dropBox }
             .pageBar { compact in
                 PageBar(title: "Progress", compact: compact,
@@ -613,6 +624,7 @@ struct ProgressScreen: View {
                             }
                             .frame(maxWidth: .infinity, minHeight: 96, alignment: .topLeading)
                             .padding(13)
+                            .background(isShown(item) ? Theme.text.opacity(0.1) : .clear, in: Theme.squircleSmall)
                             .background(Theme.tile, in: Theme.squircleSmall)
                         }
                         // Hold and drag a pin over another: they swap places live, and the order is kept.
@@ -641,13 +653,7 @@ struct ProgressScreen: View {
         if splits {
             Button { selection = item.key } label: { content() }
                 .buttonStyle(.fluid)
-                // Over the row, not behind it: a pinned tile has its own opaque fill.
-                .overlay {
-                    if (selection ?? firstKey) == item.key {
-                        Theme.squircleSmall.fill(Theme.text.opacity(0.1)).allowsHitTesting(false)
-                    }
-                }
-                .accessibilityAddTraits((selection ?? firstKey) == item.key ? .isSelected : [])
+                .accessibilityAddTraits(isShown(item) ? .isSelected : [])
         } else {
             NavigationLink(value: item.key) { content() }.buttonStyle(.fluid)
         }
@@ -749,7 +755,7 @@ struct ProgressScreen: View {
                             .transition(.opacity)
                     }
                 }
-                .background(open || hold?.item.key == item.key ? Theme.text.opacity(0.08) : .clear)
+                .background(open || hold?.item.key == item.key || isShown(item) ? Theme.text.opacity(0.08) : .clear)
                 .opacity(hold?.item.key == item.key && hold?.dragging == true ? 0.45 : 1)
             }
     }
@@ -2797,7 +2803,7 @@ struct ProgressUnitSwitch: View {
 }
 
 /// The empty Progress card's chart: a line that climbs with a few dips, as a log usually does.
-private struct SampleChartOutline: Shape {
+struct SampleChartOutline: Shape {
     func path(in rect: CGRect) -> Path {
         let points: [CGFloat] = [0.15, 0.3, 0.25, 0.45, 0.55, 0.5, 0.7, 0.85]
         var path = Path()

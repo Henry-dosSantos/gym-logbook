@@ -42,6 +42,11 @@ extension View {
         }
     }
 
+    /// A list that scrolls beside something still, or above a button: what runs past its top or bottom edge dissolves
+    /// into the page instead of being cut by a line through a row. An edge fades only while there is more behind it,
+    /// so nothing is faded at rest. Drawn over the list (not a mask), so the glass buttons in it are left as they are.
+    func softEdges(_ on: Bool = true, top: Bool = true) -> some View { modifier(SoftEdges(on: on, top: top)) }
+
     /// Makes this the content of a ScrollView exactly as tall as the space (or `minHeight` if that is more), so
     /// flexible children (`maxHeight: .infinity`, a Spacer) fill a tall screen and the whole thing scrolls on a
     /// short one.
@@ -50,6 +55,36 @@ extension View {
             self.frame(height: max(height, minHeight), alignment: .top)
         }
         .scrollBounceBehavior(.basedOnSize)
+    }
+}
+
+private struct SoftEdges: ViewModifier {
+    let on: Bool
+    /// False under a page bar, which has its own blur.
+    let top: Bool
+    @State private var more = More()
+
+    private struct More: Equatable { var above = 0.0, below = 0.0 }
+
+    func body(content: Content) -> some View {
+        content
+            .onScrollGeometryChange(for: More.self) { page in
+                /// Full strength 20 pt in; in steps, so a scroll redraws the fades a few times and no more.
+                func amount(_ hidden: CGFloat) -> Double { (Double(min(20, max(0, hidden))) / 2).rounded() / 10 }
+                let above = page.contentOffset.y + page.contentInsets.top
+                let below = page.contentSize.height + page.contentInsets.bottom - page.contentOffset.y - page.containerSize.height
+                return More(above: amount(above), below: amount(below))
+            } action: { _, now in more = now }
+            .overlay(alignment: .top) { fade(from: .top).opacity(on && top ? more.above : 0) }
+            .overlay(alignment: .bottom) { fade(from: .bottom).opacity(on ? more.below : 0) }
+    }
+
+    private func fade(from edge: UnitPoint) -> some View {
+        LinearGradient(colors: [Theme.background, Theme.background.opacity(0)], startPoint: edge,
+                       endPoint: edge == .top ? .bottom : .top)
+            .frame(height: 26)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }
 
