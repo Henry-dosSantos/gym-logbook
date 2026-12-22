@@ -1832,6 +1832,8 @@ struct ValueTile: View {
                         .contentTransition(.numericText(value: numeric))
                         .lineLimit(1)
                         .minimumScaleFactor(0.4)
+                        // 64.41 kg ran up against the tile's edge.
+                        .padding(.horizontal, 12)
                         .frame(width: geo.size.width, height: geo.size.height)
                         .contentShape(Rectangle())
                 }

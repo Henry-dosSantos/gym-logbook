@@ -215,6 +215,31 @@ struct ProgressScreen: View {
         } action: { roomForSidebar = $0 }
         .onGeometryChange(for: CGFloat?.self) { Fold.of($0).crease?.midX } action: { crease = $0 }
         .onChange(of: splits ? firstShown(all, items) : nil, initial: true) { _, key in firstKey = key }
+        // On the page as a whole, not on the list inside the navigation stack: there, the first pin taken in the Pin
+        // exercises card changed the list under it, and the card was taken down in one frame and rose again.
+        .cardCover(item: $classGroup, tall: true) { group in
+            ClassListCard(group: group)
+        }
+        .cardCover(isPresented: Binding(get: { resetGroup != nil }, set: { if !$0 { resetGroup = nil } })) {
+            ConfirmCard(title: "Reset \(resetGroup ?? "")?", message: "Restore default muscle groups. Your pins and workout log stay intact.",
+                        confirmTitle: "Reset", confirm: {
+                if let name = resetGroup {
+                    withAnimation(motion) { model.organizeProgress { $0.reset(name == "all groups" ? nil : name, in: all) } }
+                }
+                resetGroup = nil
+            }, cancel: { resetGroup = nil })
+        }
+        .cardCover(isPresented: $calculator, swipeAnywhere: false) {
+            OneRMCalculator().environmentObject(model)
+        }
+        .cardCover(item: $combine, tall: true) { target in
+            GroupSheet(name: target.name)
+                .environmentObject(model)
+        }
+        .cardCover(item: $panel, tall: true, swipeAnywhere: false) { route in
+            ProgressOrganizer(route: route, all: all)
+                .environmentObject(model)
+        }
     }
 
     /// The chart to open with: the first exercise the list shows (a pin, or the top of the group that starts open).
@@ -371,9 +396,6 @@ struct ProgressScreen: View {
                 }
             }
         }
-        .cardCover(item: $classGroup, tall: true) { group in
-            ClassListCard(group: group)
-        }
         .coordinateSpace(name: "progress")
         .overlay(alignment: .topLeading) { dragChip }
         .padding(.horizontal, listMargin)
@@ -390,26 +412,6 @@ struct ProgressScreen: View {
         .onDisappear { hold = nil }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .navigationBar)
-        .cardCover(isPresented: Binding(get: { resetGroup != nil }, set: { if !$0 { resetGroup = nil } })) {
-            ConfirmCard(title: "Reset \(resetGroup ?? "")?", message: "Restore default muscle groups. Your pins and workout log stay intact.",
-                        confirmTitle: "Reset", confirm: {
-                if let name = resetGroup {
-                    withAnimation(motion) { model.organizeProgress { $0.reset(name == "all groups" ? nil : name, in: all) } }
-                }
-                resetGroup = nil
-            }, cancel: { resetGroup = nil })
-        }
-        .cardCover(isPresented: $calculator, swipeAnywhere: false) {
-            OneRMCalculator().environmentObject(model)
-        }
-        .cardCover(item: $combine, tall: true) { target in
-            GroupSheet(name: target.name)
-                .environmentObject(model)
-        }
-        .cardCover(item: $panel, tall: true, swipeAnywhere: false) { route in
-            ProgressOrganizer(route: route, all: all)
-                .environmentObject(model)
-        }
     }
 
     /// The filter chips (opened from Filters) or, closed, what they are set to. At the top of the list, so they
@@ -556,11 +558,14 @@ struct ProgressScreen: View {
     private var dragChip: some View {
         if let hold, hold.dragging {
             Text(hold.item.name)
-                .font(.subheadline.bold()).lineLimit(1).minimumScaleFactor(0.8)
+                .font(.subheadline.bold()).lineLimit(3).minimumScaleFactor(0.8)
+                .multilineTextAlignment(.center)
                 .foregroundStyle(Theme.onText)
                 .padding(.horizontal, 16)
-                .frame(height: Theme.tap)
-                .background(Theme.ink, in: Capsule())
+                .padding(.vertical, 6)
+                .frame(minHeight: Theme.tap)
+                .background(Theme.ink, in: RoundedRectangle(cornerRadius: Theme.tap / 2, style: .continuous))
+                .frame(maxWidth: 260)
                 .shadow(color: .black.opacity(0.35), radius: 12, y: 6)
                 .scaleEffect(overPin && !reduceMotion ? 0.86 : 1)
                 .position(x: hold.point.x, y: hold.point.y - 48)

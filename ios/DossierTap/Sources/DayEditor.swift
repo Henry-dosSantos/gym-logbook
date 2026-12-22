@@ -1220,17 +1220,23 @@ private struct RepRangeSheet: View {
 
     /// The app's own short card with its big − / + rows (was a system sheet with stock steppers).
     var body: some View {
-        SheetCard(title: properName(name), onCancel: { dismiss() }, onConfirm: {
+        SheetCard(title: "Rep range", onCancel: { dismiss() }, onConfirm: {
             guard !saved else { return }
             saved = true
             onSave(low...max(low, high))
             dismiss()
         }) {
             VStack(alignment: .leading, spacing: Theme.group) {
-                Text("Reach the top of this range to increase the suggested weight.")
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.mid)
-                    .fixedSize(horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: 4) {
+                    // Under the card's title: beside Done a long name was cut off.
+                    Text(properName(name))
+                        .font(.headline)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text("Reach the top of this range to increase the suggested weight.")
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.mid)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 StepperRow(title: "From", value: "\(low) reps", canDecrease: low > 1, canIncrease: low < 30,
                            decrease: { low -= 1 },
                            increase: { low += 1; high = max(low, high) })

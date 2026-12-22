@@ -43,7 +43,10 @@ extension LaunchTour {
     func keys(_ name: String, _ text: String) {
         for (i, c) in text.enumerated() {
             let label = c == "<" ? "Delete" : String(c)
-            let k = app.keyboards.keys[label].firstMatch
+            // The first letter of a name: the keyboard shows capitals.
+            let capital = app.keyboards.keys[label.uppercased()].firstMatch
+            var k = app.keyboards.keys[label].firstMatch
+            if label.count == 1, !k.waitForExistence(timeout: 1), capital.exists { k = capital }
             guard k.waitForExistence(timeout: 3), k.isHittable else {
                 log("NOT FOUND key \(label) for \(name)"); dump("keypad \(name)"); return
             }
@@ -67,8 +70,10 @@ extension LaunchTour {
     }
 
     func field(_ label: String) -> XCUIElement? {
-        let f = app.textFields.matching(NSPredicate(format: "label BEGINSWITH[c] %@", label)).firstMatch
-        return f.waitForExistence(timeout: 2) && f.isHittable ? f : nil
+        // The page behind a card can have a field of the same name.
+        let all = app.textFields.matching(NSPredicate(format: "label BEGINSWITH[c] %@", label))
+        guard all.firstMatch.waitForExistence(timeout: 2) else { return nil }
+        return (0..<min(all.count, 6)).map { all.element(boundBy: $0) }.first { $0.isHittable }
     }
 
     /// Sideways over an element, slowly enough to be a drag.
@@ -156,7 +161,7 @@ extension LaunchTour {
             step("morph warm-up logged", ["Log warm-up", "Log set"])
             step("morph warm-up logged 2", ["Log warm-up", "Log set"])
             shot("warm-ups logged")
-            step("morph warm-up off", ["Done warming up"])
+            step("morph warm-up off", ["Done warming up"], scroll: true)
             let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Warm-up, '")).firstMatch
             if row.exists, row.isHittable {
                 sideways("warm-up row", row, by: -150)
@@ -455,8 +460,27 @@ extension LaunchTour {
             top(1)
             step("morph filters closed", ["Done"])
         }
-        if step("pins card", ["Pin exercises"]) { step("morph pinned", ["Pin "]); closeCard("pins card") }
-        guard step("exercise chart", ["Bench", "Squats", "RDLs"], scroll: true) else { return }
+        if step("pins card", ["Pin exercises"]) {
+            step("morph pinned", ["Pin "])
+            step("morph pinned another", ["Pin "])
+            shot("two pinned")
+            step("morph unpinned", ["Unpin "])
+            closeCard("pins card")
+            shot("pinned")
+        }
+        // An exercise held and carried up: its name rides over the finger into the box that opens.
+        let dots = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Actions for '"))
+        if let row = reachable(dots).last {
+            let y = row.frame.midY
+            mark("drag exercise to the pins")
+            point(app.frame.width * 0.35, y).press(forDuration: 0.8, thenDragTo: point(app.frame.width * 0.45, 190),
+                                                   withVelocity: .slow, thenHoldForDuration: 0.6)
+            mark("drop exercise to the pins")
+            pause(settle)
+            alive("exercise to the pins")
+            shot("pinned by hand")
+        } else { log("NOT FOUND a row to carry to the pins") }
+        guard step("exercise chart", ["Chest Supported Underhand", "Bench", "Squats", "RDLs"], scroll: true) else { return }
         shot("chart")
         // The period thumb glides to a finger that lands away from it.
         let period = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Period'")).firstMatch
@@ -607,6 +631,7 @@ extension LaunchTour {
         again("morph row actions open again")
         if step("combine card", ["Combine"]) {
             shot("combine card")
+            step("morph ungrouped", ["Ungroup"])
             let rows = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'curl' OR label CONTAINS[c] 'press' OR label CONTAINS[c] 'row'"))
             if let r = (0..<min(rows.count, 20)).map({ rows.element(boundBy: $0) }).last(where: { $0.isHittable }) {
                 tapMarked("morph combine picked", r)
@@ -644,9 +669,9 @@ extension LaunchTour {
         guard step("start workout", ["Start ", "Continue workout"], scroll: true) else { return }
         workoutTop()
         if step("exercise picker", ["Add exercise"], scroll: true) {
-            if let f = field("Search") { f.tap(); pause(1); app.typeText("treadmill") }
+            if let f = field("Search") { f.tap(); pause(1); app.typeText("indoor w") }
             pause(0.6)
-            step("cardio added", ["Treadmill", "Add treadmill", "Add Treadmill"])
+            step("cardio added", ["Indoor Walk"])
             recover("picker")
         }
         workoutTop()
@@ -660,7 +685,7 @@ extension LaunchTour {
         }
         if step("morph workout cardio logged", ["Log "]) {
             shot("workout cardio logged")
-            step("morph workout cardio undone", ["Undo last cardio", "Undo"])
+            step("morph workout cardio undone", ["Undo last cardio", "Undo"], scroll: true)
         }
         shot("workout cardio undone")
     }

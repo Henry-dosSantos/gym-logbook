@@ -19,6 +19,7 @@ a slide of that many points. The open has landed at its first stillness of 120 m
   frames inside 100 ms, so the card or page disappeared or jumped instead of sliding.
 - FAIL "cut" (names starting `morph`: something appears, goes or moves in place): the whole change took one or two
   frames inside 100 ms.
+- FAIL "went away and came back" (names starting `morph`): a card was taken down and opened again.
 - FAIL "came back up" (names starting `close_drag`): a card dragged shut moved up again before it was gone.
 - FAIL "dropped" (names starting `close`): a card fell in one frame, by the height of its number pad, before it slid away.
 - FAIL "the card vanished" (names starting `close`): a card was taken down where it stood instead of sliding off.
@@ -524,6 +525,22 @@ def gone_check(name, frames):
     return None
 
 
+AWAY = 12  # mean grey levels: the screen looking nothing like it did
+
+
+def away_check(frames):
+    """A change in place goes from one picture to the next. A card that was taken down and came up again leaves the screen
+    for a while and then looks nearly as it did before."""
+    if len(frames) < 3:
+        return None
+    first = frames[0][1][::2, ::2].astype(np.int16)
+    far = [float(np.abs(img[::2, ::2] - first).mean()) for _, img in frames]
+    k = int(np.argmax(far))
+    if far[k] >= AWAY and far[-1] < 0.2 * far[k]:
+        return f"the screen went away and came back (furthest off at +{int((frames[k][0] - frames[0][0]) * 1000)} ms)"
+    return None
+
+
 def dimming_check(name, frames):
     """The page behind a card dragged shut only gets lighter: measured above the card, where nothing else moves."""
     if name not in rects or len(frames) < 3:
@@ -687,6 +704,12 @@ for name, start, end, mark, frames, _ in windows:
         bad.append(went_back)
     if name.startswith("close") and (lost := drop_check(name, frames) or gone_check(name, frames)):
         bad.append(lost)
+    # From the last picture before it moved to the one it landed on. Not for coming back into the app.
+    if name.startswith("morph") and "back_into" not in name:
+        shown = [f for f in frames if f[0] <= landed]
+        begin = max((i for i, f in enumerate(shown) if f[0] < opening[0][0]), default=0)
+        if gone := away_check(shown[begin:]):
+            bad.append(gone)
     big = [st for st in opening if st[3] >= 2.0]
     # Slides anywhere in the window (the close ran, the clock just put the open on a later burst): not a vanish.
     slid_in_window = any(st[2] and max(abs(st[2][0]), abs(st[2][1])) >= 5 for st in steps)

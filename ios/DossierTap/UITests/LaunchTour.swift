@@ -264,8 +264,12 @@ final class LaunchTour: XCTestCase {
     }
 
     func tab(_ id: String) {
-        let t = app.buttons["tab.\(id)"]
-        guard t.waitForExistence(timeout: 4) else { XCTFail("MISSING: tab \(id)"); dump("tab \(id)"); return }
+        var t = app.buttons["tab.\(id)"]
+        // The Workout tab, added when a workout starts, sometimes has its name only.
+        if !t.waitForExistence(timeout: 4) {
+            t = app.buttons.matching(NSPredicate(format: "label ==[c] %@", id)).firstMatch
+        }
+        guard t.exists else { XCTFail("MISSING: tab \(id)"); dump("tab \(id)"); return }
         tapMarked("tab \(id)", t)
     }
 
