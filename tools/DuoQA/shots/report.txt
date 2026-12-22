@@ -35,3 +35,10 @@ NEW BUILD from here on: d617c77 with origin/claude/project-thread-1ilz7b (cf5ead
      The installed app is this build (same checksum) and the source has the fix (Theme.text named on each shape).
      Possible reason, not tested: Theme.text is Color.primary, which the surroundings can still dim; a fixed colour
      may be needed.
+
+5. book (hinge 120, build d617c77 + cf5eadc, testShots): PASS 569 s, 0 idle waits, 36 pictures, all looked at
+   The Workout page is complete, nothing runs into the fold.
+   Set card (24) with the on-screen keypad: Failure / Warm-up / Delete set fully above the keypad.
+   Note: the on-screen keypad was switched off in the simulator until after picture 23, so weight-card (23) and the
+     weight card in step 1 are without it; bar-loader (27) is the same Weight card with it, and fits.
+   No picture of the exercise picker (picker-add): the test did not find "Add exercise" on its way.
