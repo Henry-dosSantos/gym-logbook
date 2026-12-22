@@ -359,8 +359,6 @@ and shows a countdown after Log set. It ends on Finish.
 - **Workout** widget (small, medium, large, Lock Screen rectangular and inline): the next day and its plan with
   starting weights, or today's progress mid-workout, or "Done today"; the week as seven dots. Tapping starts or
   resumes the workout.
-- **This week** widget (small, Lock Screen circular and rectangular): workouts this week, streak, the week's dots.
-  Opens History.
 - The app writes `WidgetSnapshot` (`Sources/Live/Shared/`) to the App Group `group.com.henrydossantos.dossier.tap`
   a second after changes (`WidgetPublisher`) and reloads the widgets. Both targets carry the App Group entitlement
   (project.yml). Without it the widgets say "Open Dossier once to fill this in."

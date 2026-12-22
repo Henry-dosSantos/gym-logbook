@@ -9,7 +9,7 @@ struct CardioForm: View {
     let name: String
     /// The card's title when it differs from the activity: a class shows the user's own name ("Solid Core").
     let title: String?
-    /// A class logged right after it happened: shows its start time, and Cooldown beside Log class.
+    /// A class logged right after it happened: shows its start time, and Cooldown (when on) beside Log class.
     let onCooldown: ((CardioEntry) -> Void)?
     /// On its own card: the exercise name as the title, and a Close button.
     var standalone: Bool
@@ -126,7 +126,7 @@ struct CardioForm: View {
                 ForEach(shown) { field in tile(field) }
             }
             HStack(spacing: 10) {
-                if let onCooldown {
+                if let onCooldown, model.prefs.cooldownButton {
                     Button {
                         rememberClass()
                         onCooldown(entry)

@@ -306,6 +306,25 @@ final class LaunchTour: XCTestCase {
         log("opened \(opened) screens and cards")
     }
 
+    /// Opened cold with a workout under way (run-ci.sh seeds one with a set logged): straight back in it, ready to log.
+    func testMidWorkoutLaunch() {
+        let launched = Date()
+        app.launch()
+        if app.state == .notRunning { log("LAUNCH RETRY: mid-workout"); app.launch() }
+        // iOS may ask about notifications: rests are timed, and nobody was asked yet.
+        let ask = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow"]
+        let ready = app.buttons["Log set"]
+        let end = Date().addingTimeInterval(60)
+        while !ready.exists, Date() < end {
+            if ask.exists { ask.tap() }
+            pause(1)
+        }
+        shot("mid-workout launch")
+        alive("mid-workout launch")
+        XCTAssert(ready.exists, "LAUNCH: no Log set 60 s after opening mid-workout")
+        log(String(format: "mid-workout launch: Log set after %.1f s", Date().timeIntervalSince(launched)))
+    }
+
     func tabs() {
         for id in ["history", "progress", "settings", "today"] { tab(id) }
     }

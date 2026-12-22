@@ -9,3 +9,9 @@ xcuserdata/
 # tools/DuoQA/run.sh work files
 DossierTap/DuoQA/
 DossierTap/project-duoqa.yml
+# tools/StoreShots/run.sh and tools/release.sh work files
+DossierTap/WatchShots/
+DossierTap/UITests/StoreShots.swift
+DossierTap/project-storeshots.yml
+DossierTap/project-release.yml
+DossierTap/build/

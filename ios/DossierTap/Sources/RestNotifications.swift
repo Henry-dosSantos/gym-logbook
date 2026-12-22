@@ -69,7 +69,15 @@ enum RestNotifications {
     /// Asked when the rest timer is switched on.
     static func requestPermission() {
         service.async {
-            UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+            UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { allowed, _ in
+                guard allowed else { return }
+                // iOS drops a notification handed over before its question is answered: the very first rest, whose set
+                // brought the question up, ended without a sound. Hand that rest over again.
+                Task { @MainActor in
+                    guard let waiting = pending, waiting.end.timeIntervalSinceNow > 1 else { return }
+                    schedule(at: waiting.end, body: waiting.body)
+                }
+            }
         }
     }
 

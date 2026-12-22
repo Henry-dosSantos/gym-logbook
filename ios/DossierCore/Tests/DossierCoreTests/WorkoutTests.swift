@@ -780,6 +780,27 @@ final class EntryYearTests: XCTestCase {
         XCTAssertNil(todayEntry(parseDoc("12/2/25\nPush\n"), early))
     }
 
+    /// Finished last night: the new day starts at midnight. Still underway: it goes on until 4 am.
+    func testAFinishedWorkoutEndsAtMidnight() {
+        let text = "12/2/26\nLegs\nSquats-275-5/\n"
+        let early = local(2026, 12, 3, 0)
+        var doc = parseDoc(text)
+        XCTAssertTrue(todayState(doc, s, early).started)
+        doc.finished = "12/2"
+        XCTAssertFalse(todayState(doc, s, early).started)
+        XCTAssertTrue(todayState(doc, s, local(2026, 12, 2, 23)).started, "the rest of its own day it is today's")
+        doc.finished = "12/1"
+        XCTAssertTrue(todayState(doc, s, early).started, "an older finish says nothing about this one")
+
+        XCTAssertEqual(startDay(text, "Push", early), text)
+        XCTAssertEqual(startDay(text, "Push", early, finished: "12/2"), text + "\n12/3/26\nPush\n")
+        let bout = CardioEntry(activity: .walk, place: .indoor, minutes: 20)
+        XCTAssertTrue(logCardio(text, bout, early, finished: "12/2").contains("\n\n12/3/26\nCardio\n{cardio}"))
+        XCTAssertFalse(logCardio(text, bout, early).contains("12/3/26"))
+        let core = CardioEntry(activity: .solidCore, place: .indoor, minutes: 50)
+        XCTAssertTrue(logClass(text, core, day: "Solid Core", early, finished: "12/2").contains("\n\n12/3/26\nSolid Core\n"))
+    }
+
     func testEditsKeepWorkingOnADatedEntry() {
         var text = startDay(log, "Push", now)
         text = logSet(text, "Bench", SetInput(weight: .number(290), reps: 4), s, now)

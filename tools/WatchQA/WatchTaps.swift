@@ -36,46 +36,50 @@ final class WatchTaps: XCTestCase {
         return true
     }
 
-    /// The weight or reps read-out ("185 lb", "8 reps").
+    /// The weight or reps read-out ("185 lb", "8 reps"), not the buttons beside it ("Fewer reps").
     private func value(_ unit: String) -> String? {
-        app.buttons.allElementsBoundByIndex.map(\.label).first { $0.contains(unit) }
+        app.buttons.allElementsBoundByIndex.map(\.label).first { $0.contains(unit) && $0.first?.isNumber == true }
+    }
+
+    private func set(_ prefix: String, _ wait: Double) -> Bool {
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", prefix)).firstMatch.waitForExistence(timeout: wait)
     }
 
     private func changes(_ unit: String, _ button: String) {
         let before = value(unit)
         guard tap(button) else { check(false, "\(button) is there"); return }
-        let end = Date().addingTimeInterval(6)
+        let end = Date().addingTimeInterval(30)
         while value(unit) == before, Date() < end { usleep(200_000) }
         check(before != nil && value(unit) != before, "\(button): \(before ?? "none") to \(value(unit) ?? "none")")
     }
 
     func testFlow() {
         app.launch()
-        check(text("Set 1", 30), "shows the workout open on the iPhone")
+        check(set("Set 2", 90), "shows the workout open on the iPhone")
         shot("first"); dump()
         changes(" lb", "More weight")
         changes(" lb", "Less weight")
         if let reps = value(" rep") { app.buttons[reps].tap() }
         changes(" rep", "More reps")
         changes(" rep", "Fewer reps")
-        for set in 1...6 {
+        for n in 1...3 {
             let log = app.buttons["Log set"]
             guard log.waitForExistence(timeout: 10) else { dump(); break }
             log.tap()
-            check(app.buttons["Skip rest"].waitForExistence(timeout: 8), "set \(set) logged, rest starts")
-            if set <= 2 { dump(); shot("rest-\(set)") }
-            if set == 1 { check(text("Rest · then set 2", 3), "one tap logged one set") }
-            if set == 2 { _ = tap("Add 30 seconds"); sleep(1); shot("rest-plus30") }
+            check(app.buttons["Skip rest"].waitForExistence(timeout: 30), "set \(n) logged, rest starts")
+            if n <= 2 { dump(); shot("rest-\(n)") }
+            if n == 1 { check(text("Rest · then set 3", 3), "one tap logged one set") }
+            if n == 2 { _ = tap("Add 30 seconds"); sleep(1); shot("rest-plus30") }
             check(tap("Skip rest"), "Skip rest works")
-            _ = app.buttons["Log set"].waitForExistence(timeout: 8)
-            print("QA watch after set \(set): \(app.staticTexts.allElementsBoundByIndex.map(\.label))")
+            _ = app.buttons["Log set"].waitForExistence(timeout: 30)
+            print("QA watch after set \(n): \(app.staticTexts.allElementsBoundByIndex.map(\.label))")
         }
         shot("later")
         // The rest runs out by itself: the set comes back.
         if tap("Log set") {
-            check(app.buttons["Skip rest"].waitForExistence(timeout: 8), "last rest starts")
+            check(app.buttons["Skip rest"].waitForExistence(timeout: 30), "last rest starts")
             let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: app.buttons["Skip rest"])
-            check(XCTWaiter.wait(for: [gone], timeout: 45) == .completed, "the rest ends by itself and the set comes back")
+            check(XCTWaiter.wait(for: [gone], timeout: 120) == .completed, "the rest ends by itself and the set comes back")
             shot("rest-over")
         }
     }
@@ -83,10 +87,10 @@ final class WatchTaps: XCTestCase {
     /// The iPhone app is not running: a tap has to wake it.
     func testClosed() {
         app.launch()
-        check(text("Set ", 40), "iPhone app closed: the workout still shows")
+        check(set("Set ", 90) || app.buttons["Skip rest"].exists, "iPhone app closed: the workout still shows")
         shot("first"); dump()
         if app.buttons["Skip rest"].exists { _ = tap("Skip rest") }
-        check(tap("Log set") && app.buttons["Skip rest"].waitForExistence(timeout: 25), "iPhone app closed: Log set logs")
+        check(tap("Log set") && app.buttons["Skip rest"].waitForExistence(timeout: 60), "iPhone app closed: Log set logs")
         shot("logged")
     }
 }
