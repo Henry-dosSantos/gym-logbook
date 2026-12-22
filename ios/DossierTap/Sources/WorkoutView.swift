@@ -151,7 +151,7 @@ struct WorkoutView: View {
             } else {
                 // Today's date in the corner the rest timer uses, while no rest runs.
                 ToolbarItem(placement: .topBarLeading) {
-                    Text(model.todayDate.date().formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))
+                    Text(model.sessionDate.date().formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(Theme.mid)
                         .fixedSize()
@@ -684,8 +684,8 @@ struct WorkoutView: View {
             .accessibilityValue("\(RestFormat.spoken(model.restRemaining)) left")
             .accessibilityHint("Opens the timer")
         } else {
-            let date = model.todayDate.date()
-            (barCompact ? ordinalDay(model.todayDate.day)
+            let date = model.sessionDate.date()
+            (barCompact ? ordinalDay(model.sessionDate.day)
                         : Text(date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())))
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(Theme.text)
@@ -994,7 +994,7 @@ struct WorkoutView: View {
 
     /// "Bench deleted" with Undo, along the bottom for a few seconds after a delete.
     @ViewBuilder private var deleteUndo: some View {
-        if let deleted = deletedExercise {
+        if let deleted = deletedExercise, model.canUndoDelete(deleted) {
             HStack(spacing: 12) {
                 Label {
                     Text("\(deleted.name) deleted")
@@ -1267,7 +1267,7 @@ struct WorkoutView: View {
         let sets = model.currentSets
         let warmups = warmupRows
         let undoable = (deletedWarmup != nil && deletedWarmup?.name == model.current)
-            || (filledRamp != nil && filledRamp?.name == model.current)
+            || shownRamp != nil
         // A superset just moved here: Undo takes back the set logged on the exercise before.
         let backUndo = model.arrivedFrom != nil
         if !sets.isEmpty || !warmups.isEmpty || undoable || backUndo, let name = model.current {
@@ -1391,7 +1391,7 @@ struct WorkoutView: View {
                 .transition(.opacity)
                 .accessibilityElement(children: .contain)
             }
-            if let filled = filledRamp, filled.name == model.current {
+            if let filled = shownRamp {
                 // Where the ramp came from, so the learning is plain: change a warm-up and next time follows it.
                 HStack(alignment: .firstTextBaseline) {
                     Text(filled.message)
@@ -1409,7 +1409,7 @@ struct WorkoutView: View {
         }
         .animation(reduceMotion ? nil : Theme.snappy, value: rows.map(\.set))
         .animation(reduceMotion ? nil : Theme.snappy, value: deletedWarmup?.id)
-        .animation(reduceMotion ? nil : Theme.snappy, value: filledRamp?.id)
+        .animation(reduceMotion ? nil : Theme.snappy, value: shownRamp?.id)
         // By item, so the card keeps its warm-up while it slides away (after a delete the row is already gone).
         .cardCover(item: Binding<WarmupPick?>(get: {
             warmupOptions.flatMap { i in rows.first { $0.index == i }.map { WarmupPick(index: i, set: $0.set) } }
@@ -1510,7 +1510,7 @@ struct WorkoutView: View {
         let added = withAnimation(reduceMotion ? nil : Theme.spring) { model.fillRamp() }
         guard added > 0 else { return }
         openWarmup = nil
-        let filled = FilledRamp(name: name, count: added, source: ramp.source)
+        let filled = FilledRamp(name: name, count: added, source: ramp.source, warmups: model.currentWarmups)
         withAnimation(reduceMotion ? nil : Theme.spring) {
             deletedWarmup = nil
             filledRamp = filled
@@ -1522,8 +1522,13 @@ struct WorkoutView: View {
         }
     }
 
+    /// The ramp just filled in, while its Undo would take back exactly that: any other warm-up change ends it.
+    private var shownRamp: FilledRamp? {
+        filledRamp.flatMap { $0.name == model.current && $0.warmups == model.currentWarmups ? $0 : nil }
+    }
+
     private func undoFillRamp() {
-        guard let filled = filledRamp else { return }
+        guard let filled = shownRamp else { return }
         withAnimation(reduceMotion ? nil : Theme.spring) {
             filledRamp = nil
             model.unfillRamp(filled.count)
@@ -2545,6 +2550,8 @@ struct FilledRamp: Equatable {
     let name: String
     let count: Int
     let source: WarmupRamp.Source
+    /// The exercise's warm-ups right after the fill.
+    let warmups: [SetInput]
 
     /// Where the ramp came from, in a line.
     var message: String {

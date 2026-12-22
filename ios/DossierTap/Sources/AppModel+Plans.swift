@@ -8,7 +8,8 @@ extension AppModel {
 
     /// The plan for today, while it still fits: before starting, or once started on the planned day type.
     var todayPlan: PlannedWorkout? {
-        guard let planned = PlanStore.shared.plan(on: todayDate), !planned.exercises.isEmpty || isActivityDay(planned.dayName) else { return nil }
+        guard let planned = PlanStore.shared.plan(on: today.started ? sessionDate : todayDate),
+              !planned.exercises.isEmpty || isActivityDay(planned.dayName) else { return nil }
         if today.started, let day = today.day,
            normalizeDay(day).key != normalizeDay(planned.dayName).key { return nil }
         return planned

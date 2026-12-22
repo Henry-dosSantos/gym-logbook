@@ -964,7 +964,7 @@ public func deleteWarmup(_ text: String, entry entryIndex: Int, _ name: String, 
         if kept.isEmpty {
             let from = line.from > 0 ? line.from - 1 : line.from
             let to = line.from > 0 ? line.to : min(line.to + 1, text.jsLength)
-            return replace(text, from, to, "")
+            return dropEmptyHeaders(replace(text, from, to, ""), entry: entryIndex)
         }
         let new = (line.name ?? cleanExerciseName(name)) + " (warm-up)-" + kept.map(\.logText).joined(separator: "/") + "/"
         return replace(text, line.from, line.to, new)
