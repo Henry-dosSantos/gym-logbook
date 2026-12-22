@@ -437,11 +437,15 @@ extension LaunchTour {
     func finalPlan() {
         tab("history")
         top()
-        backToToday()
         let upcoming = app.buttons.matching(NSPredicate(format: "(label CONTAINS[c] 'suggested' OR label CONTAINS[c] 'planned') AND NOT (label CONTAINS ', Today')"))
         guard upcoming.count > 0, upcoming.element(boundBy: 0).isHittable else { log("NOT FOUND an upcoming day"); return }
         tapMarked("morph upcoming day", upcoming.element(boundBy: 0))
         shot("upcoming day")
+        // The calendar's Today button is there once another day is picked: back, and to that day again.
+        backToToday()
+        if upcoming.count > 0, upcoming.element(boundBy: 0).isHittable {
+            tapMarked("morph upcoming day again", upcoming.element(boundBy: 0))
+        }
         // Another workout for the day: its rows change.
         let names = app.buttons.matching(NSPredicate(format: "label == 'Push' OR label == 'Pull' OR label == 'Legs'"))
         if names.count > 0, names.element(boundBy: 0).isHittable {
@@ -454,6 +458,9 @@ extension LaunchTour {
         }
         guard step("plan card opens", ["Plan day", "Edit plan"]) else { return }
         shot("plan card")
+        // The first exercise opens with the card and fills a small screen: closed, the next ones are in reach.
+        let first = app.buttons.matching(NSPredicate(format: "value == 'Expanded'")).firstMatch
+        if first.exists, first.isHittable { tapMarked("morph plan row closes", first); shot("plan rows") }
         let handles = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Move '"))
         if handles.count > 2, handles.element(boundBy: 2).isHittable {
             reorder("plan row past the next", handles.element(boundBy: 1).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)),
@@ -541,6 +548,14 @@ extension LaunchTour {
             step("morph goal actual", ["Actual lift"])
             step("close goal saved", ["Save"])
             shot("goal on chart")
+            // More reps than any set has: the chart says so instead of standing empty.
+            if step("goal card for reps", ["Goal:", "Edit the goal"]) {
+                if let more = exact("More reps") { for _ in 0..<14 { more.tap() }; pause(0.6) }
+                step("close goal of many reps", ["Save"])
+                recover("goal of many reps")
+                shot("goal no set reaches")
+                if find(["No sets of"], wait: 1) == nil { log("NOT FOUND No sets of N reps yet"); dump("goal no set reaches") }
+            }
             if step("goal card again", ["Goal:", "Edit the goal"]) {
                 step("morph goal remove armed", ["Remove goal"], scroll: true)
                 step("close goal removed", ["Tap again to remove"])

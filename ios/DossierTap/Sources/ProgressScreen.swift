@@ -491,8 +491,9 @@ struct ProgressScreen: View {
         }
     }
 
-    /// Top right. A tap opens the list of exercises to pin. While an exercise is being dragged it widens into
-    /// the place to drop it: it sits above the list, so it is in reach however far the list is scrolled.
+    /// Top right. A tap opens the list of exercises to pin. While an exercise is being dragged it is a place to drop
+    /// it too, dashed like the box at the top of the list: it is in reach however far the list is scrolled. It keeps
+    /// its size: the box has the words, and with them here as well the title was cut to "Progr…".
     private var pinButton: some View {
         let dragged = hold.flatMap { $0.dragging ? $0.item : nil }
         let unpin = dragged.map { layout.pins.contains($0.key) } ?? false
@@ -500,22 +501,18 @@ struct ProgressScreen: View {
             searching = false
             panel = .pins
         } label: {
-            HStack(spacing: 6) {
-                Image(systemName: dragged == nil ? "pin" : unpin ? "pin.slash.fill" : "pin.fill")
-                    .contentTransition(.symbolEffect(.replace))
-                if dragged != nil {
-                    Text(unpin ? "Drop to unpin" : "Drop to pin")
-                        .lineLimit(1).fixedSize()
-                        .transition(.opacity)
+            Image(systemName: dragged == nil ? "pin" : unpin ? "pin.slash.fill" : "pin.fill")
+                .contentTransition(.symbolEffect(.replace))
+                .font(.subheadline.weight(.semibold))
+                .frame(minWidth: 46, minHeight: 46)
+                .modifier(ChipStyle(active: overButton))
+                .overlay {
+                    Capsule().strokeBorder(Theme.text, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
+                        .opacity(dragged != nil && !overButton ? 1 : 0)
                 }
-            }
-            .font(.subheadline.weight(.semibold))
-            .padding(.horizontal, dragged == nil ? 0 : 16)
-            .frame(minWidth: 46, minHeight: 46)
-            .modifier(ChipStyle(active: overButton))
         }
         .buttonStyle(.fluid)
-        .scaleEffect(overButton && !reduceMotion ? 1.1 : 1, anchor: .trailing)
+        .scaleEffect(overButton && !reduceMotion ? 1.2 : 1)
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("progress")) } action: { pinFrame = $0 }
         .accessibilityLabel("Pin exercises")
     }
