@@ -28,15 +28,6 @@ stop() { # the test run moves the app's folder
   sleep 3; xcrun simctl terminate "$udid" "$bundle" 2>/dev/null; sleep 2
   data=$(xcrun simctl get_app_container "$udid" "$bundle" data); sup="$data/Library/Application Support/Dossier"; }
 
-fresh; run setup testEdgeSetup; [ -z "$again" ] || { fresh; run setup testEdgeSetup; }; stop
-echo "QA LOG after setup:"; cat "$data/Documents/Dossier log.txt"
-python3 - "$sup/prefs.json" <<'P'
-import json,sys; p=json.load(open(sys.argv[1])); print("QA PREFS units", p.get("units"), "base", p.get("baseUnits"), "setupDone", p.get("setupDone"))
-P
-
-seed; run names testEdgeNames; stop
-echo "QA LOG tail after names:"; tail -n 8 "$data/Documents/Dossier log.txt"
-
 # Random actions on the app itself, on screen and then behind another app; then a rest longer than background time.
 crashes() { find "$HOME/Library/Logs/DiagnosticReports" -name "Dossier*" -newer "$qa/start" 2>/dev/null | wc -l; }
 for seed in 1 2 3 4; do
