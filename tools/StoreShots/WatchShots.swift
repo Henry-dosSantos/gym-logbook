@@ -13,7 +13,7 @@ final class WatchShots: XCTestCase {
     func testWatch() {
         continueAfterFailure = true
         app.launch()
-        let set = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Set 2'")).firstMatch
+        let set = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Set 2'")).firstMatch
         let up = set.waitForExistence(timeout: 120)
         print("QA \(up ? "PASS" : "FAIL") watch: shows the workout open on the iPhone")
         sleep(2); shot("weight")
