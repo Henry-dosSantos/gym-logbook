@@ -155,7 +155,7 @@ final class WalkthroughTour: XCTestCase {
     /// A new phone: setup tapped through with Continue, its last page starts the walkthrough, over an empty app.
     func test5FromSetup() {
         app.terminate()
-        guard let home = home() else { return fail("found none of the app's files") }
+        guard let home = self.home() else { return fail("found none of the app's files") }
         let fm = FileManager.default
         for folder in ["Documents", "Library/Application Support/Dossier"] {
             let at = home.appendingPathComponent(folder)
@@ -365,7 +365,7 @@ final class WalkthroughTour: XCTestCase {
     /// Every file the app keeps, and the copy it hands its widgets. The simulator's apps share one folder on the Mac, so
     /// the test can read them straight from the disk.
     private func files(_ known: URL? = nil) -> [String: Data] {
-        guard let home = known ?? home() else { return [:] }
+        guard let home = known ?? self.home() else { return [:] }
         let fm = FileManager.default
         let apps = home.deletingLastPathComponent()
         var out: [String: Data] = [:]
@@ -397,7 +397,7 @@ final class WalkthroughTour: XCTestCase {
         for name in Set(before.keys).union(now.keys).sorted() where before[name] != now[name] {
             if name.hasSuffix("prefs.json"), let was = entries(before[name]), let new = entries(now[name]) {
                 // The app writes every setting; the seeded file names a few. None that was there may differ.
-                let changed = was.keys.filter { $0 != "tutorialSeen" && was[$0] as? NSObject != new[$0] as? NSObject }
+                let changed = was.keys.filter { $0 != "tutorialSeen" && (was[$0] as? NSObject) != (new[$0] as? NSObject) }
                 if !changed.isEmpty { XCTFail("\(after) changed the settings \(changed.sorted())") }
                 continue
             }
