@@ -19,8 +19,11 @@ extension AppModel {
     /// preset steps aside. Nil for Learn from my log and Custom.
     func starterNames(_ dayName: String?) -> [String]? {
         guard let dayName else { return nil }
-        return starterExercises(doc, dayKey: normalizeDay(dayName).key, split: prefs.split)
+        return starterExercises(doc, dayKey: normalizeDay(dayName).key, split: starterSplit)
     }
+
+    /// The preset the starting exercises come from: the chosen one, or the one a renamed day made custom.
+    private var starterSplit: SplitPreset { prefs.split == .custom ? prefs.starterSplit ?? .custom : prefs.split }
 
     /// The sets planned today for `name`, in order; nil when it is not in today's plan.
     func plannedSets(_ name: String) -> [SetInput]? {
@@ -207,7 +210,7 @@ extension AppModel {
     /// exercise).
     func starterSets(_ name: String) -> [SetInput] {
         var sets: [SetInput] = []
-        for _ in 0..<PresetProgram.sets(prefs.split) {
+        for _ in 0..<PresetProgram.sets(starterSplit) {
             sets.append(prefill(doc, settings, name, today: sets, now, effort: effort, place: place,
                                 units: prefs.logUnit))
         }

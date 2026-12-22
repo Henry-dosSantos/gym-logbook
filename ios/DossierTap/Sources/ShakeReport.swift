@@ -325,6 +325,7 @@ struct ShakeReportSheet: View {
                 }
             }, copy: {
                 UIPasteboard.general.string = shareText
+                saveCopy()
                 sending = false
             }, cancel: { sending = false })
         }

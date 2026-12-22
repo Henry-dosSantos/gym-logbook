@@ -55,6 +55,17 @@ final class DayNamesTests: XCTestCase {
         XCTAssertEqual(try! JSONDecoder().decode(DayMerge.self, from: data), merge)
     }
 
+    func testSplitFollowsARename() {
+        let split = ["Push", "Pull", "Legs"]
+        XCTAssertEqual(renamedDays(split, from: "push", to: "Chest", once: true), ["Chest", "Pull", "Legs"])
+        XCTAssertEqual(renamedDays(split, from: "Push", to: "Pull", once: true), ["Pull", "Legs"])
+        XCTAssertEqual(renamedDays(split, from: "Upper", to: "Push", once: true), split)
+        // A weekly schedule keeps its seven days.
+        let week = ["Rest", "Push", "Pull", "Rest", "Push", "Pull", "Rest"]
+        XCTAssertEqual(renamedDays(week, from: "Pull", to: "Push", once: false),
+                       ["Rest", "Push", "Push", "Rest", "Push", "Push", "Rest"])
+    }
+
     func testNothingToMerge() {
         XCTAssertNil(mergeDays(log, from: "Push", into: "push", Date()).merge)
         XCTAssertNil(mergeDays(log, from: "Legs", into: "Push", Date()).merge)
