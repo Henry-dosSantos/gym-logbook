@@ -19,6 +19,8 @@ struct PageBar<Buttons: View, Search: View>: View {
     @ViewBuilder var search: () -> Search
     /// How far the page is scrolled down (set by `.pageBar`): the title moves up by as much, fading as it goes.
     @Environment(\.pageScroll) private var scrolled
+    /// The title's width at the top of the page.
+    @State private var titleWidth: CGFloat?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -31,9 +33,16 @@ struct PageBar<Buttons: View, Search: View>: View {
                         // Only on the narrowest phones with every button showing; it never shrinks on scroll.
                         .minimumScaleFactor(0.7)
                         .frame(minHeight: 52)
-                        // Scrolls away with the page, like the content under it.
+                        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+                            if !compact { titleWidth = width.rounded(.up) }
+                        }
+                        // Compact, the magnifying glass takes its room: it keeps the width it had at the top and leaves
+                        // the row, or Progress was cut to "Progr..." on its way out.
+                        .frame(width: compact ? titleWidth : nil, alignment: .leading)
+                        .frame(width: compact ? 0 : nil, alignment: .leading)
+                        // Scrolls away with the page, like the content under it, and is gone before the status bar.
                         .offset(y: -max(0, scrolled))
-                        .opacity(Double(max(0, 1 - scrolled / 48)))
+                        .opacity(Double(max(0, 1 - scrolled / 36)))
                         .accessibilityAddTraits(.isHeader)
                     Spacer(minLength: 8)
                     buttons()
@@ -45,7 +54,7 @@ struct PageBar<Buttons: View, Search: View>: View {
                                 .frame(width: 52, height: 52)
                                 .overlay(alignment: .topTrailing) {
                                     if searching {
-                                        Circle().fill(Theme.text).frame(width: 7, height: 7).offset(x: -11, y: 11)
+                                        Circle().fill(Theme.ink).frame(width: 7, height: 7).offset(x: -11, y: 11)
                                     }
                                 }
                                 .contentShape(Circle())

@@ -3,7 +3,7 @@ import SwiftUI
 /// Where a half-folded iPhone Duo's crease runs through a view. Fully open, the crease is flat and content may
 /// cross it, so only an active division counts (Apple's ReservedRegion, iOS 27.1). Every other device, and every
 /// earlier iOS, reads `.none`.
-enum Fold {
+enum Fold: Equatable {
     case none
     /// Book pose: the crease runs top to bottom, at this frame in the view's own coordinates.
     case vertical(CGRect)
@@ -23,6 +23,12 @@ enum Fold {
     var above: CGFloat? {
         if case .horizontal(let crease) = self { return crease.minY }
         return nil
+    }
+
+    /// Stood on a table: the height the crease itself takes.
+    var gap: CGFloat {
+        if case .horizontal(let crease) = self { return crease.height }
+        return 0
     }
 
     /// Half open as a book: the crease's frame.

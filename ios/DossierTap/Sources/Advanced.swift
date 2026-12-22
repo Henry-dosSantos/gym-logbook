@@ -181,7 +181,7 @@ struct RepRangeList: View {
 // MARK: - 1RM calculator
 
 /// The 1RM calculator's button face: a small calculator, a screen over a three by three grid of keys. Drawn here
-/// because SF Symbols has no calculator. Takes the foreground style around it.
+/// because SF Symbols has no calculator.
 struct CalculatorGlyph: View {
     var height: CGFloat = 19
 
@@ -191,15 +191,16 @@ struct CalculatorGlyph: View {
         let gap = height * 0.07
         ZStack {
             RoundedRectangle(cornerRadius: height * 0.2, style: .continuous)
-                .strokeBorder(lineWidth: line)
+                .strokeBorder(Theme.ink, lineWidth: line)
             VStack(spacing: gap * 1.5) {
                 RoundedRectangle(cornerRadius: height * 0.05, style: .continuous)
+                    .fill(Theme.ink)
                     .frame(height: height * 0.18)
                 VStack(spacing: gap) {
                     ForEach(0..<3, id: \.self) { _ in
                         HStack(spacing: gap) {
                             ForEach(0..<3, id: \.self) { _ in
-                                Circle().frame(maxWidth: .infinity, maxHeight: .infinity)
+                                Circle().fill(Theme.ink).frame(maxWidth: .infinity, maxHeight: .infinity)
                             }
                         }
                     }

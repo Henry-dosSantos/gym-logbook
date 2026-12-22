@@ -155,6 +155,8 @@ struct ProgressScreen: View {
     @State private var roomForSidebar = false
     /// Where a book fold's crease runs down the page.
     @State private var crease: CGFloat?
+    /// Beside the chart: the list's end is on screen.
+    @State private var listEnds = false
     /// The exercise whose chart shows beside the list until one is picked (the list marks it).
     @State private var firstKey: String?
     private var splits: Bool { screen.wide && !screen.short && roomForSidebar && !model.progressExercises.isEmpty }
@@ -336,13 +338,15 @@ struct ProgressScreen: View {
                             }
                         }
                     }
+                    if splits { ScrollEnd(shown: $listEnds) }
                 }
-                .padding(.bottom, 12)
+                // With the end mark and the gap over it, the same 12.
+                .padding(.bottom, splits ? 2 : 12)
             }
             .returnToTop(on: .progress)
             .scrollDismissesKeyboard(.immediately)
             .scrollIndicators(.hidden)
-            .softEdges(splits, top: false)
+            .softBottom(splits, ended: listEnds)
             .overlay(alignment: .top) { dropBox }
             .pageBar { compact in
                 PageBar(title: "Progress", compact: compact,
@@ -555,7 +559,7 @@ struct ProgressScreen: View {
                 .foregroundStyle(Theme.onText)
                 .padding(.horizontal, 16)
                 .frame(height: Theme.tap)
-                .background(Theme.text, in: Capsule())
+                .background(Theme.ink, in: Capsule())
                 .shadow(color: .black.opacity(0.35), radius: 12, y: 6)
                 .scaleEffect(overPin && !reduceMotion ? 0.86 : 1)
                 .position(x: hold.point.x, y: hold.point.y - 48)
@@ -1294,6 +1298,8 @@ struct ExerciseDetail: View {
     @Namespace private var chartSpace
     /// Scrolled well past the chart: the back-to-top button shows.
     @State private var scrolledDown = false
+    /// Beside the exercise list: the end of the page is on screen.
+    @State private var ends = false
     private static let topID = "exercise-top"
 
     init(key: String, name: String, points: [ProgressPoint], recent: [RecentSession], reps: [RepsPoint] = [],
@@ -1621,8 +1627,9 @@ struct ExerciseDetail: View {
                         ScrollView {
                             Color.clear.frame(height: 0).id(Self.topID)
                             sections(available: geo.size.height, width: geo.size.width)
+                                .background(alignment: .bottom) { if beside { ScrollEnd(shown: $ends) } }
                         }
-                            .softEdges(beside, top: false)
+                            .softBottom(beside, ended: ends)
                             // The app hides scroll bars; this list can run to hundreds of sessions, so its bar shows
                             // (hold it to drag through the list fast).
                             .scrollIndicators(.visible, axes: .vertical)

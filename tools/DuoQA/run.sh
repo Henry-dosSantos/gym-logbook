@@ -13,6 +13,7 @@
 #   QA_TEST=testProgressList ... shots <prefix>    the exercise list beside its chart, down to its end
 #   QA_TEST=testFoldLive QA_FOLDS=5 ... shots <prefix>   opening and folding mid-workout: the test writes ready-N in
 #                                            the pictures folder, set the next pose, then create go-N there
+#   QA_TEST=testFoldTabs ... shots <prefix>        the same with each tab showing in turn, ten changes
 #   bash tools/DuoQA/run.sh pose             sets QA_HINGE (degrees) / QA_ORIENT through XCUIDevice, nothing else
 #
 # The pose (closed, open, turned) is whatever the simulator is in: set it first (Device Hub, or an iOS Simulator tool). Work files go to

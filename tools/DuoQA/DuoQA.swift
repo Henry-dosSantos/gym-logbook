@@ -78,7 +78,8 @@ final class DuoQA: XCTestCase {
             let all = app.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] %@ OR identifier == %@", label, label))
             _ = all.firstMatch.waitForExistence(timeout: wait)
             // Skip the whole-window dimming layer behind a sheet (it is also a "Close" button; its centre is the sheet).
-            if let b = all.allElementsBoundByIndex.first(where: { $0.isHittable && $0.frame != app.frame }) {
+            // On the open Duo the app's frame is on its side, so only the window's own frame gives that layer away.
+            if let b = all.allElementsBoundByIndex.first(where: { $0.isHittable && $0.frame != app.frame && $0.frame != page.frame }) {
                 b.tap(); sleep(2); return true
             }
         }
@@ -499,13 +500,18 @@ extension DuoQA {
             shot("full-picker")
             let field = app.textFields.firstMatch
             if field.waitForExistence(timeout: 2) {
-                field.tap(); sleep(1); field.typeText("cur"); sleep(1); shot("full-picker-search"); frames("full-picker-search")
+                field.tap(); sleep(1); field.typeText("cur"); sleep(1); shot("full-picker-search")
             }
             tapFirst(["Close", "Cancel", "Back"])
+            XCTAssertFalse(app.buttons["Catalog"].firstMatch.exists, "The exercise picker is still open")
         }
         let finish = app.buttons["Finish workout"].firstMatch
         XCTAssertTrue(finish.waitForExistence(timeout: 3))
-        finish.tap(); sleep(4); shot("full-summary")
+        print("QA finish \(finish.frame) hittable \(finish.isHittable) picker \(app.buttons["Catalog"].firstMatch.exists)")
+        finish.tap(); sleep(4)
+        let done = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Workout complete'")).firstMatch
+        XCTAssertTrue(done.exists, "Finish did not open the summary")
+        shot("full-summary")
         closeSummary()
         tab("today"); shot("full-today-after")
         tab("history"); shot("full-history-after")
@@ -532,6 +538,8 @@ extension DuoQA {
             let now = state()
             print("QA fold \(i) window \(page.frame) \(now == before ? "kept" : "CHANGED") \(now)")
             shotAll("fold-\(i)")
+            let log = app.buttons["Log set"].firstMatch
+            XCTAssertTrue(log.exists && log.isHittable, "The workout page is empty after change \(i)")
         }
         guard tapWeightTile() else { return }
         keypad(); app.typeText("123"); sleep(1)
@@ -542,6 +550,32 @@ extension DuoQA {
             guard changed(i) else { return }
             print("QA fold \(i) card window \(page.frame) field \(field.exists ? "\(field.value ?? "")" : "GONE") keypad \(app.keyboards.firstMatch.exists)")
             shotAll("fold-card-\(i)")
+        }
+    }
+
+    /// Opening and closing the phone with each tab showing in turn, a workout underway: ten changes (QA_FOLDS is not
+    /// used), closed and open one after the other. Fails when a page comes back empty.
+    func testFoldTabs() {
+        continueAfterFailure = true
+        app.launch()
+        XCTAssertTrue(app.buttons["tab.today"].waitForExistence(timeout: 90))
+        sleep(2)
+        XCTAssertTrue(tapFirst(["Start ", "Continue workout", "Back to workout"]))
+        XCTAssertTrue(tapFirst(["Log set"]))
+        let marks: [(tab: String, mark: XCUIElement)] = [
+            ("today", app.buttons["Back to workout"].firstMatch), ("workout", app.buttons["Log set"].firstMatch),
+            ("history", app.buttons["Previous month"].firstMatch), ("progress", app.buttons["1RM calculator"].firstMatch),
+            ("settings", app.staticTexts["Rest between sets"].firstMatch)]
+        var i = 0
+        for (name, mark) in marks {
+            tab(name); sleep(1)
+            for _ in 0..<2 {
+                i += 1
+                guard changed(i) else { return }
+                print("QA fold \(i) \(name) window \(page.frame) \(mark.exists && mark.isHittable ? "there" : "EMPTY")")
+                XCTAssertTrue(mark.exists && mark.isHittable, "\(name) is empty after change \(i)")
+                shotAll("fold-\(name)-\(i)")
+            }
         }
     }
 
@@ -582,7 +616,12 @@ extension DuoQA {
         XCTAssertTrue(tapFirst(["Start ", "Continue workout", "Back to workout"]))
         XCTAssertTrue(tapFirst(["Log set"]))
         tab("today")
-        func at() -> String { ["today", "workout", "history", "progress", "settings"].first { app.buttons["tab.\($0)"].isSelected } ?? "none" }
+        // The Workout tab, added later, can come without its identifier: its label says it.
+        func at() -> String {
+            let picked = selectedTab()
+            guard picked == "none" else { return picked }
+            return app.buttons.matching(NSPredicate(format: "label == 'Workout' AND isSelected == true")).firstMatch.exists ? "workout" : "none"
+        }
         func swipe(_ from: Double, _ to: Double) {
             // Low on the page, clear of the calendar's own swipe and the pinned tiles.
             let a = page.coordinate(withNormalizedOffset: CGVector(dx: from, dy: 0.12))
@@ -594,6 +633,7 @@ extension DuoQA {
         for _ in 0..<4 { swipe(0.7, 0.2); path.append(at()); shot("swiped-\(path.last!)") }
         for _ in 0..<4 { swipe(0.2, 0.7); path.append(at()) }
         print("QA swipes \(path.joined(separator: " > "))")
+        XCTAssertEqual(path, ["today", "workout", "history", "progress", "settings", "progress", "history", "workout", "today"])
     }
 
     /// Progress beside its chart: the list alone, at rest, moving and at its end, with where its rows really are.
