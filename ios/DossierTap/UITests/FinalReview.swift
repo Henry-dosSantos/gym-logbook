@@ -1,8 +1,8 @@
 import XCTest
 
 /// The movements no other film covers (typing on the number pad, warm-ups, rest buttons, month changes, plan editing,
-/// goals, import, cards interrupted while they move). Run alone with TOUR_ONLY=final and TOUR_PART=workout, history or
-/// settings; every step is marked, so the frames can be printed and read (TOUR_FILM). A control that is not found is
+/// goals, import, cards interrupted while they move). Run alone with TOUR_ONLY=final and TOUR_PART=workout, history,
+/// settings or extras; every step is marked, so the frames can be printed and read (TOUR_FILM). A control that is not found is
 /// logged with what is on screen, and the rest still runs.
 extension LaunchTour {
     func finalReview() {
@@ -10,6 +10,7 @@ extension LaunchTour {
         if part.isEmpty || part == "workout" { finalToday(); finalWorkout(); finalFinish() }
         if part.isEmpty || part == "history" { finalHistory(); finalPlan(); finalProgress() }
         if part.isEmpty || part == "settings" { finalSettings(); finalInterruptions() }
+        if part.isEmpty || part == "extras" { finalLists(); finalCardio(); finalNoSummary() }
     }
 
     // MARK: Helpers
@@ -478,7 +479,8 @@ extension LaunchTour {
         recover("colors page")
         if step("Settings Help", ["Help and tips"], scroll: true) {
             if step("tutorial opens", ["How Dossier works"]) {
-                for i in 1...4 { step("swipe tutorial \(i)", ["Next"]); shot("tutorial \(i)") }
+                shot("tutorial")
+                for i in 1...4 where exact("Next", wait: 1) != nil { step("swipe tutorial \(i)", ["Next"]); shot("tutorial \(i)") }
                 step("close tutorial", ["Start logging", "Skip"])
             }
             if step("beginner tips open", ["Lifting basics"]) { shot("beginner tips"); step("close beginner tips", ["Done"]) }
@@ -508,6 +510,102 @@ extension LaunchTour {
             back("Your log")
         }
         recover("log page")
+    }
+
+    // MARK: Progress lists, cardio in a workout, Finish without its summary
+
+    func finalLists() {
+        tab("progress")
+        top()
+        let dots = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Actions for '"))
+        guard let first = (0..<min(dots.count, 12)).map({ dots.element(boundBy: $0) }).first(where: { $0.isHittable && clear($0) }) else {
+            log("NOT FOUND a row's actions"); dump("progress actions"); return
+        }
+        let name = first.label
+        func again(_ step: String) {
+            if let e = button(name) as XCUIElement?, e.exists, e.isHittable { tapMarked(step, e) } else { log("NOT FOUND \(name) for \(step)") }
+        }
+        tapMarked("morph row actions open", first)
+        shot("row actions")
+        again("morph row actions closed")
+        again("morph row actions open again")
+        if step("combine card", ["Combine"]) {
+            shot("combine card")
+            let rows = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'curl' OR label CONTAINS[c] 'press' OR label CONTAINS[c] 'row'"))
+            if let r = (0..<min(rows.count, 20)).map({ rows.element(boundBy: $0) }).last(where: { $0.isHittable }) {
+                tapMarked("morph combine picked", r)
+                shot("combine picked")
+            }
+            step("close combine card", ["Close"])
+            recover("combine card")
+        }
+        again("morph row actions open 3")
+        if step("groups card", ["Groups"]) {
+            shot("groups card")
+            step("morph group toggled", ["Arms", "Chest", "Back"])
+            shot("group toggled")
+            closeCard("groups card")
+            recover("groups card")
+        }
+    }
+
+    func finalCardio() {
+        tab("today")
+        guard step("start workout", ["Start ", "Continue workout"], scroll: true) else { return }
+        workoutTop()
+        if step("exercise picker", ["Add exercise"], scroll: true) {
+            if let f = field("Search") { f.tap(); pause(1); app.typeText("treadmill") }
+            pause(0.6)
+            step("cardio added", ["Treadmill", "Add treadmill", "Add Treadmill"])
+            recover("picker")
+        }
+        workoutTop()
+        shot("cardio in the workout")
+        let minutes = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Minutes'")).firstMatch
+        if minutes.exists {
+            let f = minutes.frame
+            mark("minutes card opens"); point(f.midX, f.minY + f.height * 0.36).tap(); pause(settle)
+            keys("minutes", "25")
+            step("close minutes card", ["Save", "Done"])
+        }
+        if step("morph workout cardio logged", ["Log "]) {
+            shot("workout cardio logged")
+            step("morph workout cardio undone", ["Undo last cardio", "Undo"])
+        }
+        shot("workout cardio undone")
+    }
+
+    /// Settings > Finished workout > Summary after Finish off: Finish goes straight to Today.
+    func finalNoSummary() {
+        tab("settings")
+        top(2)
+        if step("Settings Finished workout", ["Finished workout"], scroll: true) {
+            let t = app.switches["Summary after Finish"].firstMatch
+            if t.exists {
+                mark("morph summary off")
+                t.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+                pause(settle)
+                shot("summary off")
+            } else { log("NOT FOUND Summary after Finish"); dump("summary switch") }
+            back("Finished workout")
+        }
+        recover("finished workout page")
+        tab("workout")
+        workoutTop()
+        // Back to an exercise with sets, then one set, so there is something to finish.
+        let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'workoutRow.'"))
+        if let row = (0..<rows.count).map({ rows.element(boundBy: $0) }).first(where: { $0.exists && $0.isHittable && clear($0) }) {
+            tapMarked("morph exercise picked from the list", row)
+        }
+        workoutTop()
+        if step("morph log set", ["Log set"]), !tabBarReady { closeCard("weight before log") }
+        workoutTop()
+        if step("finish question", ["Finish workout"]), let yes = find(["Finish"], wait: 2) {
+            tapMarked("finish without summary", yes)
+        }
+        pause(1)
+        shot("finished without summary")
+        if selectedTab != "tab.today" { broken("Finish without the summary ended on \(selectedTab)", "finish without summary") }
     }
 
     // MARK: Interrupted movements
