@@ -21,6 +21,9 @@ struct TopGlass: View {
     var cover: CGFloat
     /// Below that, how far the last of the blur runs out.
     var fade: CGFloat = 28
+    /// Placed under a navigation bar instead of under the status bar: how much of the room above it is that bar's
+    /// row of buttons.
+    var buttonsAbove: CGFloat = 0
 
     /// Where each blur layer ends, as a share of the whole height. The first reaches the bottom; together they make
     /// the blur strongest under the status bar and lightest just under the buttons.
@@ -35,7 +38,8 @@ struct TopGlass: View {
             let height = above + cover + fade
             // A closed iPhone Duo has its clock at the side and nothing above the buttons: the page color then holds
             // most of the way down them, or the blur shows as a gray block at the edge of the screen.
-            let bar = above > 0 ? above : cover * 0.6
+            let status = above - buttonsAbove
+            let bar = status > 0 ? status : (cover + buttonsAbove) * 0.6
             // Under the clock at the side as well: ending where the page does, it drew an upright line there.
             let sides = proxy.safeAreaInsets
             glass(bar: bar / height, buttons: (above + cover) / height)

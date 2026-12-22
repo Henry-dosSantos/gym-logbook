@@ -86,6 +86,7 @@ struct SetupFlow: View {
                         .transition(reduceMotion ? AnyTransition.opacity : AnyTransition.push(from: forward ? .trailing : .leading))
                 }
                 .scrollBounceBehavior(.basedOnSize)
+                .softEdges()
                 .clipped()
             }
         }
@@ -461,10 +462,16 @@ struct SetupChoiceRow: View {
                         .frame(width: 28)
                 }
                 VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 8) {
-                        Text(title)
-                            .font(.headline)
-                        if suggested { SuggestedTag() }
+                    // The tag goes under a name it does not fit beside (long names, large text sizes).
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) {
+                            Text(title).font(.headline).lineLimit(1)
+                            if suggested { SuggestedTag() }
+                        }
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(title).font(.headline).multilineTextAlignment(.leading)
+                            if suggested { SuggestedTag() }
+                        }
                     }
                     if let detail {
                         Text(detail)
@@ -507,6 +514,7 @@ struct SuggestedTag: View {
             .padding(.vertical, 3)
             .background(Theme.accent, in: Capsule())
             .fixedSize()
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
     }
 }
 

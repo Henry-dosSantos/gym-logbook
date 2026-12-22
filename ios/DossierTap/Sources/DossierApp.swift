@@ -302,6 +302,28 @@ private struct ClearOfTabBar: ViewModifier {
     }
 }
 
+/// Every page is cut where the home indicator's strip begins, below the floating tab bar: a list scrolling there
+/// ended in a hard line through a row. It dissolves into the page over the last points above that cut instead.
+private struct SoftPageEnd: ViewModifier {
+    private let height: CGFloat = 28
+
+    func body(content: Content) -> some View {
+        content.overlay(alignment: .bottom) {
+            // The overlay's own bottom is the safe area's (the tab bar's top): reach down to the page's real end.
+            GeometryReader { proxy in
+                LinearGradient(colors: [Theme.background.opacity(0), Theme.background], startPoint: .top, endPoint: .bottom)
+                    .frame(width: proxy.size.width, height: height)
+                    .offset(y: proxy.safeAreaInsets.bottom - height)
+                    // An open Duo's tabs stand at the side: its page ends just under the buttons, which stay clear.
+                    .opacity(proxy.safeAreaInsets.bottom > 0 ? 1 : 0)
+            }
+            .frame(height: 0)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+    }
+}
+
 /// A controller entering from offscreen temporarily loses its side safe area.
 /// Hold that space during the slide so the page doesn't reflow on landing.
 private protocol SteadySides: UIViewController {
@@ -337,6 +359,7 @@ private struct PhonePages<Today: View, Workout: View>: UIViewControllerRepresent
             .tint(Theme.text).scrollIndicators(.hidden, axes: .vertical)
             // No dark band at the top of any page: bars float as glass items over the content.
             .scrollEdgeEffectHidden(true, for: .top)
+            .modifier(SoftPageEnd())
             .modifier(ClearOfTabBar()))
         page.tabBarItem = UITabBarItem(title: title, image: UIImage(systemName: icon), tag: 0)
         page.tabBarItem.accessibilityIdentifier = "tab.\(tab.rawValue)"
