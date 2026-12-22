@@ -80,3 +80,38 @@ Clean-up: both simulators shut down. The caffeinate (PID 30897) is the earlier s
 10. upper (table, hinge 110, upright, build f1c1968 + cf5eadc, by hand, workout running): PASS
    Today: one drag up in the upper half brings up DB Lat Raises and Tricep Pushdowns, then Trend (upper-today).
    Settings: one drag up brings up Exercise order and all four switches (upper-settings).
+
+10b. closed (build f1c1968 + cf5eadc), stopped early for the new build
+   testLoggingLayout PASS 43 s. testFullWorkout PASS 129 s, 13 sets, 3 exercises. 0 idle waits.
+   testTabSwipes FAIL twice, same step: ... history > workout > workout, the last swipe should land on Today.
+     Likely the test, not the app (read in the code, not yet confirmed by hand): on the closed Duo the swipe starts at
+     about (93, 81) pt, on the exercise name, and a swipe on the name changes the exercise by design (pageSwipe).
+   No pictures: the test shot the inner screen, which is off. Needs QA_SCREEN=main.
+
+11. side (build 487e86d, build PASS, closed Duo, by hand, pictures codex4-side). Points; screen 466 pt wide.
+   Numbers      before (f1c1968)          now (487e86d)
+     row top    timer y 6.2               date/timer/place y 6.2, at rest and scrolled. No empty bar above it (0 pt extra).
+     Note       in the row                x 399, y 179, 38 x 38
+     Finish     in the row                x 399, y 239, 38 x 38
+     tabs       Today y 360 ... Settings  same five, same positions
+     Both are in the strip, below the clock, above the first tab. No "..." menu.
+   Taps PASS: timer (at rest, scrolled), workout name (at rest, scrolled), place icon, Note, Finish.
+     The date does nothing when no rest runs: plain text in the code, before this change too.
+   Cards PASS: Weight, Note, timer, options. With the keyboard up the tabs shrink to one icon, back to five after.
+   Small: with the place choices open, a sliver of the title "Bench" shows beside "Gym" (side-tap-place.jpg).
+   Leaving and coming back, by tab and by swipe PASS: buttons come and go in the strip only, the row does not jump.
+   First frames, every recorded frame read (made smaller, so a shift of a point or two would not show):
+     (a) Start on Today          frames 42-65    pencil/flag never in the row; in the strip from the first moving frame
+     (b) Workout tab from Today  frames 112-147  same, in the strip from frame 128, before the page slides in
+     (c) launch, workout running frames 152-179  the app opens on Workout by itself; it fades in with them in the strip
+         then Today and back     frames 308-342  same as (b)
+     No sideways or downward shift of the row after it lands. Nothing to show, so no side-first pictures.
+   Folds: closed, open flat, closed, open upright, closed. Each button once and in the right place, Set 1 kept. BUT:
+   FAIL, NOT from this change: closing from UPRIGHT leaves the closed Workout page with NO TAB BAR.
+     Steps: closed, Start Push, open flat, turn upright, close. 1 of 1 from a fresh start on 487e86d, and 1 of 1 the
+     same way on f1c1968. In the longer fold run above the tabs were already missing while upright.
+     It stays that way. Seen once: a swipe to Today did nothing either. Cards still open.
+     Opening flat again in landscape brings the tabs back.
+     Tree: the tab bar's container is there, its five buttons are not, and an extra empty full-screen layer is last.
+     Pictures: side-fold3/4, side-notabs-new-*, side-notabs-old-*. Not tried: other tabs, no workout running.
+   Launch with the made-up log (debug build): black for about 4 s before the mark, once 7 s. Not compared with before.
