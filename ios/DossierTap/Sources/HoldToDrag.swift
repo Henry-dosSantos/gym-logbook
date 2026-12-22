@@ -42,6 +42,9 @@ enum ScrollLock {
 struct HoldToDrag<Space: CoordinateSpaceProtocol>: UIGestureRecognizerRepresentable {
     var minimumDuration: TimeInterval = 0.25
     var allowableMovement: CGFloat = 9
+    /// Carrying a row to the top or bottom edge of the page scrolls it, while the finger is on this stretch of the
+    /// list (up and down, in `coordinateSpace`). Nil: the page stays still.
+    var scrollsOver: ClosedRange<CGFloat>?
     let coordinateSpace: Space
     let began: (CGPoint) -> Void
     let changed: (CGPoint) -> Void
@@ -55,6 +58,8 @@ struct HoldToDrag<Space: CoordinateSpaceProtocol>: UIGestureRecognizerRepresenta
         private let tracking = NSHashTable<UIScrollView>.weakObjects()
         /// Holds the tab pager off while this card owns the touch.
         private var held = false
+        /// Scrolls the page under a row carried to its edge.
+        private var edges: EdgeScroll?
 
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
                                shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
@@ -92,7 +97,22 @@ struct HoldToDrag<Space: CoordinateSpaceProtocol>: UIGestureRecognizerRepresenta
             }
         }
 
+        /// The page starts to follow a carried row (see `scrollsOver`).
+        func follow(_ hold: UIGestureRecognizer, from point: CGPoint) {
+            guard let window = hold.view?.window, let page = locked.first(where: EdgeScroll.fits) else { return }
+            edges = EdgeScroll(page, finger: hold.location(in: window).y, point: point)
+        }
+
+        /// Where the finger is in the list now, the page's own scrolling included; `point` when the page stays still.
+        func carry(_ hold: UIGestureRecognizer, to point: CGPoint, over range: ClosedRange<CGFloat>?,
+                   moved: @escaping (CGPoint) -> Void) -> CGPoint {
+            guard let edges, let range, let window = hold.view?.window else { return point }
+            return edges.carry(to: hold.location(in: window).y, over: range, moved: moved)
+        }
+
         func unlock() {
+            edges?.stop()
+            edges = nil
             if held { PageGesture.release() }
             held = false
             for scroll in locked { ScrollLock.unlock(scroll) }
@@ -102,7 +122,9 @@ struct HoldToDrag<Space: CoordinateSpaceProtocol>: UIGestureRecognizerRepresenta
         deinit {
             let locked = self.locked
             let wasHeld = held
+            let edges = self.edges
             DispatchQueue.main.async {
+                edges?.stop()
                 for scroll in locked { ScrollLock.unlock(scroll) }
                 if wasHeld { PageGesture.release() }
             }
@@ -130,9 +152,10 @@ struct HoldToDrag<Space: CoordinateSpaceProtocol>: UIGestureRecognizerRepresenta
         switch hold.state {
         case .began:
             context.coordinator.lock(hold)
+            if scrollsOver != nil { context.coordinator.follow(hold, from: point) }
             began(point)
         case .changed:
-            changed(point)
+            changed(context.coordinator.carry(hold, to: point, over: scrollsOver, moved: changed))
         case .ended:
             context.coordinator.unlock()
             ended(false)
@@ -142,6 +165,91 @@ struct HoldToDrag<Space: CoordinateSpaceProtocol>: UIGestureRecognizerRepresenta
         default:
             break
         }
+    }
+}
+
+/// Scrolls a page while a row is carried near its top or bottom edge, faster the nearer it gets, and keeps the row under
+/// the finger meanwhile: every step moves the page and the row in the same frame. Scrolled with an animation instead, the
+/// row went off with the page and was put back at the finger's next move, so it shook.
+@MainActor private final class EdgeScroll: NSObject {
+    private weak var page: UIScrollView?
+    private let startFinger: CGFloat
+    private let startPoint: CGPoint
+    private let startOffset: CGFloat
+    private var finger: CGFloat
+    private var range: ClosedRange<CGFloat> = 0...0
+    private var moved: ((CGPoint) -> Void)?
+    private var link: CADisplayLink?
+    /// Points a second with the finger at the very edge.
+    private let topSpeed: CGFloat = 620
+
+    /// A page with something to scroll to, not a row of chips or a small box in it.
+    static func fits(_ page: UIScrollView) -> Bool {
+        page.bounds.height > 200 && limits(page).upperBound > limits(page).lowerBound
+    }
+
+    private static func limits(_ page: UIScrollView) -> ClosedRange<CGFloat> {
+        let inset = page.adjustedContentInset
+        return -inset.top...max(-inset.top, page.contentSize.height + inset.bottom - page.bounds.height)
+    }
+
+    /// `finger`: down the window; `point`: the same spot in the list.
+    init(_ page: UIScrollView, finger: CGFloat, point: CGPoint) {
+        self.page = page
+        self.finger = finger
+        startFinger = finger
+        startPoint = point
+        startOffset = page.contentOffset.y
+    }
+
+    private var point: CGPoint {
+        let scrolled = (page?.contentOffset.y ?? startOffset) - startOffset
+        return CGPoint(x: startPoint.x, y: startPoint.y + finger - startFinger + scrolled)
+    }
+
+    func carry(to finger: CGFloat, over range: ClosedRange<CGFloat>, moved: @escaping (CGPoint) -> Void) -> CGPoint {
+        self.finger = finger
+        self.range = range
+        self.moved = moved
+        if speed == 0 { stop() } else if link == nil {
+            let link = CADisplayLink(target: self, selector: #selector(step(_:)))
+            link.add(to: .main, forMode: .common)
+            self.link = link
+        }
+        return point
+    }
+
+    func stop() {
+        link?.invalidate()
+        link = nil
+    }
+
+    /// Down is above 0. Only toward an edge the row was carried to: a row picked up beside one stays where it is.
+    private var speed: CGFloat {
+        guard let page else { return 0 }
+        let frame = page.convert(page.bounds, to: nil), inset = page.adjustedContentInset
+        let top = frame.minY + inset.top, bottom = frame.maxY - inset.bottom
+        let zone = min(90, (bottom - top) * 0.2)
+        guard zone > 0 else { return 0 }
+        if finger > startFinger + 8, point.y < range.upperBound {
+            let near = min(1, max(0, (finger - bottom + zone) / zone))
+            return near * near * topSpeed
+        }
+        if finger < startFinger - 8, point.y > range.lowerBound {
+            let near = min(1, max(0, (top + zone - finger) / zone))
+            return -near * near * topSpeed
+        }
+        return 0
+    }
+
+    @objc private func step(_ link: CADisplayLink) {
+        guard let page else { return stop() }
+        let limits = Self.limits(page), now = page.contentOffset.y
+        let time = min(link.targetTimestamp - link.timestamp, 1 / 30)
+        let next = min(limits.upperBound, max(limits.lowerBound, now + speed * time))
+        guard next != now else { return stop() }
+        page.contentOffset.y = next
+        moved?(point)
     }
 }
 

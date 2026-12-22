@@ -120,7 +120,8 @@ struct DayEditor: View {
     /// Counts saved drops: each one is drawn with no animation.
     @State private var landed = 0
     @State private var rowFrames: [UUID: CGRect] = [:]
-    @State private var scrollProxy: ScrollViewProxy?
+    /// A short phone (iPhone SE): over the keypad, the big Done stood on the set being typed.
+    @State private var lowPage = false
     /// The plan row whose Remove is showing (one at a time).
     @State private var swipeOpen: UUID?
     /// The row held to show its trash button, and the row whose trash was tapped (asked about first).
@@ -211,6 +212,9 @@ struct DayEditor: View {
                 }
             }
             .readableColumn()
+            .onGeometryChange(for: Bool.self) { page in
+                page.size.height + page.safeAreaInsets.top + page.safeAreaInsets.bottom < 700
+            } action: { lowPage = $0 }
             .scrollDismissesKeyboard(.interactively)
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 saveActions.readableColumn()
@@ -476,7 +480,6 @@ struct DayEditor: View {
                 guard let id, lifted == nil else { return }
                 withAnimation(reduceMotion ? nil : Theme.snappy) { proxy.scrollTo(id) }
             }
-            .onAppear { scrollProxy = proxy }
         }
         .onGeometryChange(for: Bool.self) { geo in
             geo.size.width >= 600 && !typeSize.isAccessibilitySize && !resting && !exercises.isEmpty
@@ -497,6 +500,13 @@ struct DayEditor: View {
         return 0
     }
 
+    /// From the first row to the last: how far carrying one scrolls the page.
+    private var rowSpan: ClosedRange<CGFloat>? {
+        let shown = exercises.compactMap { rowFrames[$0.id] }
+        guard let top = shown.map(\.minY).min(), let bottom = shown.map(\.maxY).max() else { return nil }
+        return top...bottom
+    }
+
     /// The handle owns the touch from the moment it lands: no hold, and the card itself never starts a drag.
     private func beginDrag(_ id: UUID, _ ids: [UUID], at y: CGFloat) {
         guard lifted == nil, let from = ids.firstIndex(of: id) else { return }
@@ -515,10 +525,7 @@ struct DayEditor: View {
         guard mids.allSatisfy(\.isFinite) else { return }
         let next = reorderDestination(mids: mids, from: from, current: dropIndex, center: Double(frame.midY + dragTranslation))
         if next != dropIndex {
-            withAnimation(reduceMotion ? nil : Theme.snappy) {
-                dropIndex = next
-                scrollProxy?.scrollTo(ids[next])
-            }
+            withAnimation(reduceMotion ? nil : Theme.snappy) { dropIndex = next }
         }
     }
 
@@ -630,7 +637,9 @@ struct DayEditor: View {
                     .font(.subheadline.weight(.semibold))
                     .padding(.vertical, 8)
             }
-            if planning && focused != nil {
+            if typing && lowPage {
+                // No room for it over the keypad: the checkmark beside the set does the same.
+            } else if typing {
                 // Typing a weight or reps: this keeps the number and stays here. Save plan comes back after.
                 Button("Done", systemImage: "checkmark") { finishTyping() }
                     .buttonStyle(.primary)
@@ -646,9 +655,12 @@ struct DayEditor: View {
         .padding(.horizontal, Theme.margin)
         .background(Theme.background)
         // With nothing pinned there is nothing to end at.
-        .fadesListAbove(canSave || saveFailed || (planning && focused != nil) || (removed != nil && !resting))
+        .fadesListAbove((typing ? !lowPage : canSave) || saveFailed || (removed != nil && !resting))
         .animation(reduceMotion ? nil : Theme.quick, value: focused == nil)
     }
+
+    /// A plan's weight or reps is being typed.
+    private var typing: Bool { planning && focused != nil }
 
     /// Closes the keypad and keeps what was typed (valid input is already in the draft). Stays on the screen.
     private func finishTyping() {
@@ -832,7 +844,7 @@ struct DayEditor: View {
                 Image(systemName: "line.3.horizontal").font(.title3)
                     .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                     .frame(width: Theme.tap, height: Theme.tap).contentShape(Rectangle())
-                    .gesture(HoldToDrag(minimumDuration: 0.15, coordinateSpace: .named("planRows"),
+                    .gesture(HoldToDrag(minimumDuration: 0.15, scrollsOver: rowSpan, coordinateSpace: .named("planRows"),
                                         began: { beginDrag(exercise.id, ids, at: $0.y) },
                                         changed: { moveDrag(exercise.id, ids, to: $0.y) },
                                         ended: { endDrag(exercise.id, ids, cancelled: $0) }))

@@ -1775,8 +1775,7 @@ struct WorkoutList: View {
         let plan = model.choices.first { $0.key == normalizeDay(model.today.day ?? "").key }.map { model.plan(for: $0) } ?? []
         let keys = steps.map { model.key($0.name) }
         let groups = model.supersets.map { $0.map(model.key) }
-        ScrollViewReader { scroll in
-          VStack(spacing: 0) {
+        VStack(spacing: 0) {
             VStack(spacing: 10) {
                 ForEach(steps, id: \.name) { step in
                     let key = model.key(step.name)
@@ -1865,9 +1864,9 @@ struct WorkoutList: View {
                     }
                     .contentShape(Rectangle())
                     // UIKit long press: a drag that starts on the card scrolls; only a still hold lifts it.
-                    .gesture(HoldToDrag(coordinateSpace: .named("workoutRows"),
+                    .gesture(HoldToDrag(scrollsOver: rowSpan(keys), coordinateSpace: .named("workoutRows"),
                                         began: { beginReorder(key, keys, at: $0.y) },
-                                        changed: { moveReorder(key, keys, to: $0.y, scroll) },
+                                        changed: { moveReorder(key, keys, to: $0.y) },
                                         ended: { endReorder(key, steps, groups, cancelled: $0) }))
                     .offset(y: offset(key, keys))
                     // Read after the offset: the reorder maths were tuned on these frames (read before it, drops
@@ -1897,7 +1896,6 @@ struct WorkoutList: View {
                 saveDrop()
                 if lifted != nil { lifted = nil; joinTarget = nil; drawnGroups = nil; stamp = nil; model.endReorder() }
             }
-          }
         }
     }
 
@@ -1940,6 +1938,13 @@ struct WorkoutList: View {
         return 0
     }
 
+    /// From the first card to the last: how far carrying one scrolls the page.
+    private func rowSpan(_ keys: [String]) -> ClosedRange<CGFloat>? {
+        let shown = keys.compactMap { frames[$0] }
+        guard let top = shown.map(\.minY).min(), let bottom = shown.map(\.maxY).max() else { return nil }
+        return top...bottom
+    }
+
     private func beginReorder(_ key: String, _ keys: [String], at y: CGFloat) {
         guard lifted == nil, let from = keys.firstIndex(of: key) else { return }
         consumedPress = true
@@ -1952,7 +1957,7 @@ struct WorkoutList: View {
         landedHeights = nil
     }
 
-    private func moveReorder(_ key: String, _ keys: [String], to y: CGFloat, _ scroll: ScrollViewProxy) {
+    private func moveReorder(_ key: String, _ keys: [String], to y: CGFloat) {
         guard lifted == key, drop == nil, let from = keys.firstIndex(of: key), let frame = frames[key] else { return }
         translation = y - holdStart
         // Over the middle of another card: it outlines, and the others hold still until the card moves on.
@@ -1967,10 +1972,7 @@ struct WorkoutList: View {
         guard mids.allSatisfy(\.isFinite) else { return }
         let next = reorderDestination(mids: mids, from: from, current: destination, center: Double(frame.midY + translation))
         if next != destination {
-            withAnimation(reduceMotion ? nil : Theme.snappy) {
-                destination = next
-                scroll.scrollTo(keys[next])
-            }
+            withAnimation(reduceMotion ? nil : Theme.snappy) { destination = next }
         }
     }
 

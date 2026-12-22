@@ -108,6 +108,19 @@ extension LaunchTour {
         drag("drag \(name)", from: start, to: start.withOffset(CGVector(dx: dx, dy: 0)), velocity: velocity)
     }
 
+    /// Holds a row, carries it to a height of the screen and keeps it there: at the page's edge the page must scroll
+    /// under it while the row stays with the finger.
+    func carry(_ name: String, _ e: XCUIElement, downTo y: CGFloat) {
+        let grip = e.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let x = grip.screenPoint.x
+        mark("drag \(name)")
+        grip.press(forDuration: 0.6, thenDragTo: point(x, y), withVelocity: .slow, thenHoldForDuration: 1.5)
+        mark("drop \(name)")
+        pause(settle)
+        alive(name)
+        shot(name)
+    }
+
     /// Holds a row, carries it past the next one below and lets go: it must glide into place from where it is let go.
     func reorder(_ name: String, _ from: XCUICoordinate, past to: XCUICoordinate) {
         mark("drag \(name)")
@@ -310,6 +323,10 @@ extension LaunchTour {
         }) {
             reorder("workout row past the next", a.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)),
                     past: b.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))
+            let bar = app.buttons["tab.today"].frame
+            if let c = shown.first(where: { $0.exists && $0.isHittable && $0.frame.minY > 90 && clear($0) }), bar.minY > 0 {
+                carry("workout row to the edge", c, downTo: bar.minY - 12)
+            }
         } else { log("NOT FOUND two plain rows to reorder"); dump("reorder") }
         supersetDrags()
         workoutTop()
@@ -463,6 +480,10 @@ extension LaunchTour {
         if first.exists, first.isHittable { tapMarked("morph plan row closes", first); shot("plan rows") }
         let handles = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Move '"))
         if handles.count > 2, handles.element(boundBy: 2).isHittable {
+            // Down to the edge and held there: the page scrolls under the row, which stays with the finger.
+            let foot = app.buttons["Save changes"].exists ? app.buttons["Save changes"].frame.minY : app.frame.height - 60
+            carry("plan row to the edge", handles.element(boundBy: 0), downTo: foot - 12)
+            reveal("the first plan row", handles.element(boundBy: 0))
             reorder("plan row past the next", handles.element(boundBy: 1).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)),
                     past: handles.element(boundBy: 2).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))
         } else { log("NOT FOUND plan rows to reorder") }
@@ -475,7 +496,12 @@ extension LaunchTour {
                 tapMarked("morph plan cell", w)
                 keys("plan weight", "165")
                 shot("plan weight typed")
-                if step("morph plan next", ["Next"]) { keys("plan reps", "9") }
+                // By its whole name: "Next month" stands on the calendar behind the card.
+                if let next = exact("Next") {
+                    tapMarked("morph plan next", next)
+                    keys("plan reps", "9")
+                    shot("plan reps typed")
+                } else { log("NOT FOUND Next over the keypad"); dump("plan next") }
                 step("morph plan done typing", ["Done"])
             } else { log("NOT FOUND plan cell"); dump("plan cell") }
             step("morph plan set added", ["Add set"])
