@@ -8,12 +8,13 @@
 #                                            (QA_TEST=testSwipeBack: History to Today; testTabTaps: tab bar taps)
 #   QA_TEST=testFinish bash tools/DuoQA/run.sh shots <prefix>   only the Plates card, finishing, summary, Today after
 #   QA_TEST=testLoggingLayout ... shots <prefix>   passes or fails: Log set under the steppers and on screen
+#   QA_TEST=testFullWorkout ... shots <prefix>     every set of the day, the picker, Finish, summary, Today, History
 #   QA_TEST=testTabSwipes ... shots <prefix>       swipes through every tab and back
 #   QA_TEST=testFoldLive QA_FOLDS=5 ... shots <prefix>   opening and folding mid-workout: the test writes ready-N in
 #                                            the pictures folder, set the next pose, then create go-N there
 #   bash tools/DuoQA/run.sh pose             sets QA_HINGE (degrees) / QA_ORIENT through XCUIDevice, nothing else
 #
-# The pose (closed, open, turned) is whatever the simulator is in: set it in Device Hub first. Work files go to
+# The pose (closed, open, turned) is whatever the simulator is in: set it first (Device Hub, or an iOS Simulator tool). Work files go to
 # $QA_DIR (default /tmp/duoqa), pictures to $QA_DIR/shots. QA_UDID=<udid> picks another simulator (e.g. a second
 # Duo left closed). Not run by CI.
 set -uo pipefail

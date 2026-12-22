@@ -455,6 +455,47 @@ extension DuoQA {
         shot("layout-logged"); check("after a set")
     }
 
+    /// The whole workout: every set of every exercise of the day, then the exercise picker, Finish, the summary, Today
+    /// and History after it. The screens a one-set tour leaves nearly empty.
+    func testFullWorkout() {
+        continueAfterFailure = true
+        app.launch()
+        XCTAssertTrue(app.buttons["tab.today"].waitForExistence(timeout: 90))
+        sleep(2)
+        XCTAssertTrue(tapFirst(["Start ", "Continue workout", "Back to workout"]))
+        var sets = 0, exercises = 1
+        while sets < 60 {
+            let next = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Next: '")).firstMatch
+            let log = app.buttons["Log set"].firstMatch
+            if next.exists, next.isHittable {
+                if exercises == 1 { shot("full-exercise-done") }
+                next.tap(); sleep(1); exercises += 1
+            } else if log.exists, log.isHittable {
+                log.tap(); usleep(700_000); sets += 1
+                if sets == 1 { shot("full-first-set") }
+                // An exercise with no weight yet asks for one first.
+                if app.keyboards.firstMatch.exists { app.typeText("20"); tapFirst(["Log set"]) }
+            } else { break }
+        }
+        print("QA full workout \(sets) sets, \(exercises) exercises")
+        shot("full-all-done"); scrolled("full-all-done")
+        for _ in 0..<6 where !app.buttons["Add exercise"].firstMatch.isHittable { page.swipeUp(velocity: .slow) }
+        if tapFirst(["Add exercise"]) {
+            shot("full-picker")
+            let field = app.textFields.firstMatch
+            if field.waitForExistence(timeout: 2) {
+                field.tap(); sleep(1); field.typeText("cur"); sleep(1); shot("full-picker-search"); frames("full-picker-search")
+            }
+            tapFirst(["Close", "Cancel", "Back"])
+        }
+        let finish = app.buttons["Finish workout"].firstMatch
+        XCTAssertTrue(finish.waitForExistence(timeout: 3))
+        finish.tap(); sleep(4); shot("full-summary")
+        closeSummary()
+        tab("today"); shot("full-today-after")
+        tab("history"); shot("full-history-after")
+    }
+
     /// Opening, turning and folding the phone in the middle of a workout. The test cannot move the hinge, so it asks:
     /// it writes `ready-N` in the pictures folder and waits up to two minutes for `go-N`, which whoever sets the pose
     /// creates once it is set. Every screen is shot after each change, with the numbers that must survive it.

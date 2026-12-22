@@ -215,8 +215,8 @@ Black and white only, Dark Mode only (like Apple's Fitness app). SF Pro Rounded 
   the camera on the Duo outer display and in open landscape. The inner display in portrait uses bottom tabs.
   Keep the side insets steady while a tab slides into place. On iOS 27.1 and later, `PairedPanes` uses
   `ArrangementView` to follow an active fold. Earlier systems use proportional columns.
-  - **Today** keeps the plan, active workout or recap together. On the wide Duo screen the week and previous
-    lifts scroll above the pinned actions in the other pane. Larger tablets retain the dashboard.
+  - **Today** has the workout and its list on the left. On the right are the goal, the trend lines, the week and,
+    at the bottom in reach, the buttons. In tabletop mode the lists stand on the upper half.
   - **Workout** puts weight, reps and Log set together, with the session list scrolling independently.
     In tabletop mode the controls move onto the lower surface. In a narrow window the screen uses the
     phone sequence.
