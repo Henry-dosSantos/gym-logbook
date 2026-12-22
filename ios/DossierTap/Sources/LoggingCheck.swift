@@ -23,7 +23,7 @@ enum LoggingCheck {
     Cable Flys-30-12/30-11/
     """
 
-    static func run() {
+    static func run() async {
         let m = AppModel.shared
         func fresh() {
             AppModel.qaNow = at(15, 18, 0)
@@ -154,6 +154,15 @@ enum LoggingCheck {
         _ = m.finish()
         ok("cardio: Health workout runs to the end", finished?.end == at(15, 18, 55), "\(String(describing: finished))")
         m.onFinished = hook
+
+        // A Start link in the middle of a workout with nothing logged.
+        fresh()
+        AppRoute.shared.startWorkout()
+        try? await Task.sleep(for: .milliseconds(1500))
+        ok("start link keeps an empty workout", m.sessionProvisional && AppRoute.shared.tab == .workout, "\(m.today.started) \(AppRoute.shared.tab)")
+        AppRoute.shared.tab = .today
+        try? await Task.sleep(for: .milliseconds(1500))
+        ok("leaving the tab still ends it", !m.today.started)
 
         let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         try? (out + ["QA DONE"]).joined(separator: "\n").write(to: dir.appendingPathComponent("logging-check.txt"), atomically: true, encoding: .utf8)

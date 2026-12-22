@@ -171,7 +171,7 @@ struct RootView: View {
         .task {
             guard ProcessInfo.processInfo.arguments.contains("-qaLogging") else { return }
             try? await Task.sleep(for: .seconds(2))
-            LoggingCheck.run()
+            await LoggingCheck.run()
         }
         // Simulator QA (tools/SummaryQA): opens the finish summary for today's logged workout, already settled.
         .task {
