@@ -527,6 +527,24 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
             return
         }
         pendingWorkout = nil
+        // The Workout page is the one going (Finish, Discard): Today slides in first, as if its tab was tapped, and the
+        // item leaves on the next pass. Taken out while selected, it left the selection on History, which moved into
+        // its place, and the bar's other items jumped in one frame.
+        if !active, let workoutPage, selectedViewController === workoutPage, let today = page(for: .today),
+           viewIfLoaded?.window != nil {
+            pendingWorkout = false
+            // Nothing may bring the old page back in between.
+            barChanging = true
+            slide(to: today)
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.barChanging = false
+                // The session ended while Workout showed: Today is where it lands (the summary covers it).
+                if self.pendingWorkout == false || self.workoutPage == nil, self.route.tab == .workout { self.route.tab = .today }
+                if let pending = self.pendingWorkout { self.setWorkout(pending) }
+            }
+            return
+        }
         let selected = selectedViewController
         if active {
             guard let page = makeWorkout?() else { return }
@@ -538,18 +556,11 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         if let workoutPage { list.insert(workoutPage, at: 1) }
         let keeps = selected.map { page in list.contains { $0 === page } } ?? false
         // The Workout item grows into the bar and shrinks out of it with the system's own item animation while the
-        // page on screen stays. When that page is the one going (Finish, Discard), Today slides in over a picture of it.
+        // page on screen stays.
         let animated = keeps && viewIfLoaded?.window != nil && !UIAccessibility.isReduceMotionEnabled
-        var leaving: (picture: UIView, frame: CGRect)?
         var staging: UIView?
         if active, keeps, route.tab == .workout, let workoutPage, viewIfLoaded?.window != nil {
             staging = stage(workoutPage)
-        }
-        if !keeps, let old = selected?.viewIfLoaded, old.window != nil {
-            landTapSlide()
-            if let picture = old.snapshotView(afterScreenUpdates: false) {
-                leaving = (picture, old.convert(old.bounds, to: view))
-            }
         }
         setViewControllers(list, animated: animated)
         updateTabTraits()
@@ -558,10 +569,6 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
             selectedViewController = selected
         } else {
             selectedIndex = 0
-            if let leaving, let today = selectedViewController {
-                view.layoutIfNeeded()
-                glide(today, over: leaving.picture, at: leaving.frame, forward: false)
-            }
             if route.tab == .workout {
                 // The session ended while Workout showed: Today is where it lands (the summary covers it).
                 DispatchQueue.main.async { [weak self] in

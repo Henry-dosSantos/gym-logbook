@@ -81,6 +81,12 @@ extension LaunchTour {
         return nil
     }
 
+    /// iOS asks about notifications at the first rest. Left standing, its question covers the next steps.
+    func allowNotifications() {
+        let ask = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow"]
+        if ask.waitForExistence(timeout: 4) { ask.tap(); pause(1) }
+    }
+
     /// Pulls the page, slowly and in the left margin, until all of `e` stands between the top bar and the tab bar.
     func reveal(_ name: String, _ e: XCUIElement) {
         let y = app.frame.height * 0.5
@@ -246,6 +252,7 @@ extension LaunchTour {
         guard step("start workout", ["Start ", "Continue workout"], scroll: true) else { return }
         workoutTop()
         for i in 1...2 { if step("morph log set \(i)", ["Log set"]), !tabBarReady { closeCard("weight before log") } }
+        allowNotifications()
         // The row of the exercise with sets: only a row with sets swipes aside, over the others a swipe turns the page.
         let logged = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'workoutRow.' AND selected == true"))
             .firstMatch.identifier
@@ -713,6 +720,8 @@ extension LaunchTour {
             step("close minutes card", ["Save", "Done"])
         }
         // Its whole name: "Log set" is there when the cardio was not added.
+        let logButton = app.buttons.matching(NSPredicate(format: "label ==[c] 'Log'")).firstMatch
+        if logButton.exists { reveal("the cardio's Log button", logButton) }
         if let logIt = exact("Log") {
             tapMarked("morph workout cardio logged", logIt)
             shot("workout cardio logged")
@@ -747,9 +756,10 @@ extension LaunchTour {
         }
         workoutTop()
         if step("morph log set", ["Log set"]), !tabBarReady { closeCard("weight before log") }
+        allowNotifications()
         workoutTop()
-        if step("finish question", ["Finish workout"]), let yes = find(["Finish"], wait: 2) {
-            tapMarked("finish without summary", yes)
+        if step("finish without summary", ["Finish workout"]), let yes = exact("Finish", wait: 1) {
+            tapMarked("finish without summary answered", yes)
         }
         pause(1)
         shot("finished without summary")
