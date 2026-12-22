@@ -1,5 +1,6 @@
 import Combine
 import Foundation
+import UIKit
 import UserNotifications
 
 /// One local notification for the end of a rest, so the phone buzzes with the screen off. AppModel never touches
@@ -9,6 +10,9 @@ import UserNotifications
 enum RestNotifications {
     private static let identifier = "dossier.rest"
     private static var watching: AnyCancellable?
+    private static var watchingText: AnyCancellable?
+    /// The end and text of the notification that is waiting, nil when none is.
+    private static var pending: (end: Date, body: String)?
 
     /// Idempotent. Follows the rest's end, and the Settings switch for these notifications.
     static func observe(_ model: AppModel) {
@@ -18,11 +22,42 @@ enum RestNotifications {
             .sink { [weak model] end, notify in
                 guard let model else { return }
                 if notify, let end, end.timeIntervalSinceNow > 1 {
-                    schedule(at: end, body: "Rest done \u{00B7} " + (model.restNextText ?? "next set"))
+                    let body = text(model)
+                    pending = (end, body)
+                    schedule(at: end, body: body)
+                } else if notify, end == nil, let due = pending?.end, due.timeIntervalSinceNow <= 0,
+                          UIApplication.shared.applicationState != .active {
+                    // The rest ran out by itself with the phone locked: this is the moment the notification is for.
+                    // Cancelling it here could beat it, or take it off the Lock Screen as it arrived.
+                    pending = nil
                 } else {
+                    pending = nil
                     cancel()
                 }
             }
+        // The next set can change during the rest (another exercise, other numbers): the text follows.
+        watchingText = model.objectWillChange
+            .debounce(for: .milliseconds(400), scheduler: DispatchQueue.main)
+            .sink { [weak model] _ in
+                guard let model, let waiting = pending, waiting.end.timeIntervalSinceNow > 1.5 else { return }
+                let body = text(model)
+                guard body != waiting.body else { return }
+                pending = (waiting.end, body)
+                schedule(at: waiting.end, body: body)
+            }
+    }
+
+    private static func text(_ model: AppModel) -> String {
+        "Rest done \u{00B7} " + (model.restNextText ?? "next set")
+    }
+
+    /// The app is on screen: "Rest done" on the Lock Screen has done its job. A workout whose sets were all logged on
+    /// the watch has not asked for notifications yet, so it asks now (iOS shows the question once, ever).
+    static func appOpened(_ model: AppModel) {
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [identifier])
+        if model.sessionActive, model.today.setCount > 0, model.prefs.restTimer, model.prefs.restNotify {
+            requestPermission()
+        }
     }
 
     /// Asked when the rest timer is switched on.

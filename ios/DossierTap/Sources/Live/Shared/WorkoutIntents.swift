@@ -31,7 +31,7 @@ struct LogSetIntent: LiveActivityIntent {
     init() {}
     func perform() async throws -> some IntentResult {
         #if !LIVE_EXTENSION
-        await LiveWorkoutController.run { $0.logDraft() }
+        await LiveWorkoutController.run { $0.logRemotely(advancing: false) }
         #endif
         return .result()
     }
