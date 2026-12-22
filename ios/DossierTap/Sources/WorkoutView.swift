@@ -51,6 +51,8 @@ struct WorkoutView: View {
     @State private var barWidth: CGFloat = ScreenPicture.window?.bounds.width ?? 0
     /// The page is regular but too narrow for two columns, and not creased (see `columns`).
     @State private var slim = false
+    /// A short phone (iPhone SE): a cardio's tiles are lower, so Log stands above the tab bar.
+    @State private var lowPage = false
     @State private var bookFold: BookFold?
     @State private var titleWidth: CGFloat = 0
     /// Content is under the top bar: `TopGlass` shows behind it.
@@ -113,6 +115,9 @@ struct WorkoutView: View {
         .onGeometryChange(for: Bool.self) { page in
             !screen.pairs(in: page)
         } action: { slim = $0 }
+        .onGeometryChange(for: Bool.self) { page in
+            page.size.height + page.safeAreaInsets.top + page.safeAreaInsets.bottom < 700
+        } action: { lowPage = $0 }
         .onGeometryChange(for: BookFold?.self) { page in
             Fold.of(page).crease.map { BookFold(crease: $0.minX, center: page.size.width / 2) }
         } action: { bookFold = $0 }
@@ -805,7 +810,7 @@ struct WorkoutView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .transition(.opacity)
             }
-            CardioForm(name: name, standalone: false, logged: !logged.isEmpty) { entry in
+            CardioForm(name: name, standalone: false, logged: !logged.isEmpty, tight: lowPage) { entry in
                 withAnimation(Theme.spring) { model.logCardio(entry) }
             }
         }
