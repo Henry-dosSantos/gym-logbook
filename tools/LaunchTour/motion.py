@@ -24,7 +24,8 @@ a slide of that many points. The open has landed at its first stillness of 120 m
 - FAIL "dropped" (names starting `close`): a card fell in one frame, by the height of its number pad, before it slid away.
 - FAIL "the card vanished" (names starting `close`): a card was taken down where it stood instead of sliding off.
 - FAIL "dimmed again" (steps starting `close_drag`): the page behind that card went lighter, then darker again.
-- FAIL "cut ... brightness": the page went dark (behind a card) or light in a single frame instead of fading.
+- FAIL "cut ... brightness": the page went dark (behind a card) or light in a single frame instead of fading. Judged
+  where the page shows the same things before and after, so a card or a scroll passing over it doesn't count.
 - Steps named `drag...` follow a finger that may go both ways, so the backward rule is skipped for them.
 
 Changes that are not slides (a number rolling, a fade, a cursor) are listed but never fail.
@@ -251,14 +252,53 @@ def slide(a, b, hint=(0, 0)):
     return tuple(out) if out != [0, 0] else None
 
 
+TILE = 24         # pt: the page's brightness is followed in squares of this size
+
+
+def tiles(img):
+    """The picture in squares of TILE pt, as (rows, columns, pixels)."""
+    h, w = img.shape[0] // TILE, img.shape[1] // TILE
+    return img[:h * TILE, :w * TILE].reshape(h, TILE, w, TILE).swapaxes(1, 2).reshape(h, w, -1).astype(np.float32)
+
+
+def alike(a, b):
+    """Which squares show the same thing in both pictures, however bright (or with dark and light swapped)."""
+    da, db = a - a.mean(axis=2, keepdims=True), b - b.mean(axis=2, keepdims=True)
+    size = np.sqrt((da * da).sum(axis=2) * (db * db).sum(axis=2))
+    return np.abs((da * db).sum(axis=2)) >= 0.9 * np.maximum(size, 1)
+
+
 def dimmed_at_once(frames, start):
-    """A page going dark (or light) in a single frame: the average brightness drops or rises by a
-    third or more between two frames and is then steady in a frame recorded right after (within 50 ms), so the
-    recorder was running and no fade was under way. Returns the time, or None. Every dimming should fade."""
-    level = [(t, float(img[::4, ::4].mean())) for t, img in frames]
-    for (t0, a), (t1, b), (t2, c) in zip(level, level[1:], level[2:]):
-        jump = abs(b - a)
-        if t1 >= start and jump > 4 and jump > 0.33 * max(a, b) and t2 - t1 < 0.05 and abs(c - b) < 0.12 * jump:
+    """A page going dark (or light) in a single frame. Every dimming should fade.
+
+    Followed in the squares of the page that show the same thing throughout: a card, a white button or a scrolled list
+    passing over a square changes its brightness too, and says nothing about the page behind. A square was cut when it
+    changed by a third or more between two frames and by next to nothing in the frames around them. A fade that lost
+    frames to a busy Mac still shows its first or last steps, and a frame the recorder wrote twice is not a stop.
+    Returns the time, or None."""
+    level = [(t, img[: img.shape[0] // TILE * TILE, : img.shape[1] // TILE * TILE]
+              .reshape(img.shape[0] // TILE, TILE, -1, TILE).mean(axis=(1, 3))) for t, img in frames]
+    for i in range(1, len(frames)):
+        (t0, a), (t1, b) = level[i - 1], level[i]
+        jump = np.abs(b - a)
+        cut = (jump > 4) & (jump > 0.33 * np.maximum(a, b))
+        if t1 < start or cut.sum() < 10:
+            continue
+        before, after = tiles(frames[i - 1][1]), tiles(frames[i][1])
+        drawn = before.std(axis=2) > 3
+        cut &= drawn & (after.std(axis=2) > 1) & alike(before, after)
+        for side, near, still in ((range(i - 2, -1, -1), before, a), (range(i + 1, len(frames)), after, b)):
+            seen = cut.copy()
+            for j in side:
+                if abs(level[j][0] - (t0 if j < i else t1)) > 0.25 or cut.sum() < 10:
+                    break
+                same = alike(near, tiles(frames[j][1]))
+                # Covered or uncovered in the very next frame: nobody knows what the page was doing there.
+                if abs(j - (i - 1 if j < i else i)) == 1:
+                    cut &= same
+                seen &= same
+                cut &= ~seen | (np.abs(level[j][1] - still) < 0.08 * jump)
+        if cut.sum() >= max(10, 0.2 * drawn.sum()):
             return t1
     return None
 
@@ -439,7 +479,7 @@ def glass_check(name, frames):
     for t, img in frames[1:]:
         band = img[:, x0:x1].astype(np.int16)
         best = min(float(np.abs(band[top:top + th] - template).mean())
-                   for top in range(0, band.shape[0] - th, 2))
+                   for top in range(0, band.shape[0] - th))
         if best > worst:
             worst, at = best, t - frames[0][0]
     print(f"QA GLASS {name}: worst match {worst:.1f} at +{int(at * 1000)} ms (fails at {GLASS_CHANGE})")
@@ -507,19 +547,62 @@ def drop_check(name, frames):
     return None
 
 
+def part_gone(w):
+    """How much of its way a card has gone, `w` being the time since it left in units of the spring of
+    CardMotion.close (smooth, 0.26 s)."""
+    return 1 - (1 + w) * np.exp(-w)
+
+
+WAY_TIMES = np.linspace(0, 12, 1201)
+
+
+def page_shows(frames, i, top):
+    """Whether frame `i` shows the page behind from `top` down, where the card should be: the same things as once the
+    card is gone. None when the page is too plain there to say. False: the card, or the number pad it slid behind."""
+    t, img = frames[i]
+    top = min(top, img.shape[0] - 2 * TILE)
+    later = [f for f in frames[i + 1:] if f[0] <= t + 0.6]
+    if not later:
+        return None
+    page, now = tiles(later[-1][1][top:top + 5 * TILE]), tiles(img[top:top + 5 * TILE])
+    drawn = page.std(axis=2) > 3
+    return bool(alike(page, now)[drawn].mean() > 0.5) if drawn.sum() >= 5 else None
+
+
 def gone_check(name, frames):
     """A card leaves by sliding off the screen. Taken down where it stood (a slide that never ran, or was cut off), it is
     there in one frame, at rest or under a slow finger, and nowhere in the next."""
     path = card_path(name, frames)
-    height = frames[0][1].shape[0] if frames else 0
-    for (t0, a), (t1, b), (t2, c) in zip(path, path[1:], path[2:]):
+    if not path:
+        return None
+    height, rest = frames[0][1].shape[0], path[0][1]
+    for k in range(1, len(path)):
+        (t1, b), (t2, c) = path[k - 1], path[k]
         if c < height or b >= height - 60:
             continue
-        # How far the slide away (CardMotion.close, 0.26 s) gets from a standing start in the time between the two
-        # frames, and what the finger's own speed adds.
-        speed, w = (b - a) / max(t1 - t0, 0.008), 24 * (t2 - t1)
-        reach = (height - b + 60) * (1 - (1 + w) * np.exp(-w)) + max(speed, 0) * (t2 - t1)
-        if speed < 1000 and t2 - t1 <= 0.1 and height - b > 1.15 * reach:
+        # Since when it was there. The recorder writes some frames twice: a card seen twice in one place is still
+        # moving, one that stays there longer stands.
+        i = k - 1
+        while i > 0 and abs(path[i - 1][1] - b) < 4:
+            i -= 1
+        since = path[i][0]
+        stands = i == 0 or t1 - since >= 0.04
+        speed = 0 if stands else (b - path[i - 1][1]) / max(since - path[i - 1][0], 0.008)
+        if t2 - t1 > 0.1 or (speed >= 1000 and since == t1):
+            return None
+        ran = t2 - (t1 if stands else since)
+        if stands or name.startswith("close_drag"):
+            # How far the slide away gets from a standing start in the time between the two frames, and what the
+            # finger's own speed adds.
+            reach = (height - b + 60) * part_gone(24 * ran) + max(speed, 0) * ran
+        else:
+            # Caught on its way after a button closed it: that slide goes the whole screen's height and 60 pt more,
+            # however low the card stood.
+            way = height + BAR + 60
+            gone = float(np.interp((b - rest) / way, part_gone(WAY_TIMES), WAY_TIMES))
+            reach = way * (part_gone(gone + 24 * ran) - part_gone(gone))
+        at = next(j for j, f in enumerate(frames) if f[0] == t2)
+        if height - b > 1.15 * reach and (stands or page_shows(frames, at, int(b + 1.15 * reach)) is not False):
             return f"the card vanished with {height - b} pt of it still on screen (at +{int((t2 - frames[0][0]) * 1000)} ms)"
         return None
     return None
@@ -763,6 +846,10 @@ for name, start, end, mark, frames, _ in windows:
         for st in steps:
             if st[1]:
                 print(f"QA TRACE {name} {int((st[0] - mark) * 1000):+6d} ms  change {st[3]:5.1f}  slide {st[2]}")
+        # And every frame, moving or not, as numbers: how bright the page is, and where the closing card's title is.
+        tops = dict(card_path(name, frames)) if name.startswith("close") else {}
+        print(f"QA FRAMES {name} " + " ".join(f"{int((t - mark) * 1000):+d}:{img[::4, ::4].mean():.1f}" +
+              (f"@{tops[t]}" if t in tops else "") for t, img in frames))
         line = "FAIL " + line + " | " + "; ".join(bad)
         # A strip of what moved, printed into the log as a PNG (the job log is what can be read from outside).
         film = [img for t, img in frames if opening[0][0] - 0.05 <= t <= landed + 0.8]
