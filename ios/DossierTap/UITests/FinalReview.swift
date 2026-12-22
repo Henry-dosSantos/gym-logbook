@@ -14,6 +14,31 @@ extension LaunchTour {
         if part.isEmpty || part == "settings" { finalSettings(); finalInterruptions() }
         if part.isEmpty || part == "extras" { finalLists(); finalGroups() }
         if part.isEmpty || part == "extras" || part == "finish" { finalCardio(); finalNoSummary() }
+        if part == "swipeback" { finalSwipeBack() }
+    }
+
+    /// The first swipe back from a Settings page after a launch once slid open again: launched afresh each time.
+    func finalSwipeBack() {
+        var stayed = 0
+        for (i, from) in [0.3, 0.15, 0.3, 0.15, 0.3, 0.15].enumerated() {
+            app.terminate()
+            app.launch()
+            guard app.buttons["tab.settings"].waitForExistence(timeout: 30) else { log("NOT FOUND the tabs after launch \(i)"); return }
+            pause(2.5)
+            tab("settings")
+            for (j, speed) in [900.0, 900, 1500].enumerated() {
+                guard open("Settings Schedule", ["Schedule"], scroll: true) else { return }
+                let y = app.frame.height * 0.5, w = app.frame.width, step = "close swipe back \(i) \(j)"
+                mark(step)
+                point(w * from, y).press(forDuration: 0.03, thenDragTo: point(w * 0.96, y),
+                                         withVelocity: XCUIGestureVelocity(rawValue: speed), thenHoldForDuration: 0)
+                pause(closing)
+                let still = texts("How your days repeat").exists
+                log("\(step) from \(from) at \(speed): \(still ? "SLID BACK OPEN" : "closed")")
+                if still { stayed += 1; back("Schedule") }
+            }
+        }
+        log("SWIPE BACK: \(stayed) of 18 slid back open")
     }
 
     // MARK: Helpers
