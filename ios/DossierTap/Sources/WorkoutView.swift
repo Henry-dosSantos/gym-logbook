@@ -47,6 +47,8 @@ struct WorkoutView: View {
     @State private var placeOpen = false
     /// Scrolled down past the logging area: the top bar's items morph small and glide to the left.
     @State private var barCompact = false
+    /// The top bar's width: a small iPhone (375 pt) has room for a shorter workout name than the others.
+    @State private var barWidth: CGFloat = ScreenPicture.window?.bounds.width ?? 0
     /// The page is regular but too narrow for two columns, and not creased (see `columns`).
     @State private var slim = false
     @State private var bookFold: BookFold?
@@ -645,6 +647,7 @@ struct WorkoutView: View {
         .dynamicTypeSize(...DynamicTypeSize.large)
         .padding(.horizontal, screen.margin)
         .padding(.vertical, 6)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { barWidth = $0 }
         // A rest that runs out ends on its own, with no tap to animate it: the timer morphs back into the date.
         .animation(Theme.spring, value: model.restEnds == nil)
     }
@@ -722,7 +725,7 @@ struct WorkoutView: View {
 
     /// A workout name that needs more room in the top bar than "Push" or "Full body" does. The closed iPhone Duo has
     /// that room: its buttons stand at the side.
-    private var longTitle: Bool { titleText.count > 9 && !screen.wide && !buttonsOnSide }
+    private var longTitle: Bool { titleText.count > (barWidth < 380 ? 9 : 18) && !screen.wide && !buttonsOnSide }
 
     /// "20th": the day, its st/nd/rd/th raised small beside it.
     private func ordinalDay(_ day: Int) -> Text {
