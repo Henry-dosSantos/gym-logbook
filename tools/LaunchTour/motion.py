@@ -19,6 +19,7 @@ a slide of that many points. The open has landed at its first stillness of 120 m
   frames inside 100 ms, so the card or page disappeared or jumped instead of sliding.
 - FAIL "cut" (names starting `morph`: something appears, goes or moves in place): the whole change took one or two
   frames inside 100 ms.
+- FAIL "came back up" (names starting `close_drag`): a card dragged shut moved up again before it was gone.
 - Steps named `drag...` follow a finger that may go both ways, so the backward rule is skipped for them.
 
 Changes that are not slides (a number rolling, a fade, a cursor) are listed but never fail.
@@ -430,6 +431,42 @@ def glass_check(name, frames):
     return None
 
 
+CARD_BACK_PT = 8  # a card dragged shut that comes back up this far
+
+
+def card_check(name, frames):
+    """A card dragged shut only ever goes down: under the finger, then on off the screen. The strip of the card under
+    its grabber (from the step's QA RECT line) is followed from frame to frame; the page behind, brightening as the
+    card leaves, hides such a move from the whole-screen slides."""
+    if name not in rects or len(frames) < 3:
+        return None
+    x, y, w, h = rects[name]
+    top, wide = max(0, y + h + 4), frames[0][1].shape[1]
+    x0, x1 = int(wide * 0.12), int(wide * 0.88)
+    strip = frames[0][1][top:top + 70, x0:x1].astype(np.int16)
+    if strip.shape[0] < 70 or strip.std() < 5:
+        return None
+    # Near the bottom only the top of the strip is on screen: enough, as soon as it reaches the card's title.
+    least = next(n for n in range(30, 71) if strip[:n].std() >= 5)
+    first, lowest, back, at = max(0, top - 40), top, 0, 0.0
+    for t, img in frames[1:]:
+        band = img[:, x0:x1].astype(np.int16)
+        errs = [float(np.abs(band[r:r + 70] - strip[:band.shape[0] - r]).mean())
+                for r in range(first, band.shape[0] - least, 2)]
+        k = int(np.argmin(errs))
+        here = first + 2 * k
+        if errs[k] > 10 and lowest > top + 60:
+            here = band.shape[0]  # on its way out and no longer on screen: seen again after this, it came back
+        elif errs[k] > 4:
+            continue
+        if lowest - here > back:
+            back, at = lowest - here, t - frames[0][0]
+        lowest = max(lowest, here)
+    if back >= CARD_BACK_PT:
+        return f"the card came back up {back} pt on its way out (at +{int(at * 1000)} ms)"
+    return None
+
+
 def film(name, start, mark, frames, cols=12, most=24):
     """The changed frames of a step as one JPEG in the log, each with its time from the mark in ms."""
     import io
@@ -572,6 +609,8 @@ for name, start, end, mark, frames, _ in windows:
     desc = (f"opened {abs(main)} pt {word[axis][0] if main > 0 else word[axis][1]} in "
             f"{landed - opening[0][0] + 1 / 60:.2f} s, {int((opening[0][0] - mark) * 1000)} ms after the mark")
     bad = []
+    if name.startswith("close_drag") and (went_back := card_check(name, frames)):
+        bad.append(went_back)
     big = [st for st in opening if st[3] >= 2.0]
     # Slides anywhere in the window (the close ran, the clock just put the open on a later burst): not a vanish.
     slid_in_window = any(st[2] and max(abs(st[2][0]), abs(st[2][1])) >= 5 for st in steps)

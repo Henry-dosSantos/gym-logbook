@@ -188,7 +188,7 @@ final class LaunchTour: XCTestCase {
         let grabber = app.buttons["Dismiss"]
         if grabber.exists && grabber.isHittable {
             let start = grabStart(grabber)
-            mark("close drag \(name)")
+            markDragShut(name, grabber)
             start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: reach(grabber, 600))))
             pause(closing); alive("close \(name)"); return
         }
@@ -196,6 +196,13 @@ final class LaunchTour: XCTestCase {
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.07)).tap()
         pause(closing)
         alive("close \(name)")
+    }
+
+    /// The mark for dragging a card shut, with where its grabber is: the motion check follows the card by it.
+    func markDragShut(_ name: String, _ grabber: XCUIElement) {
+        let f = grabber.frame, step = "close drag \(name)"
+        log("RECT \(step.replacingOccurrences(of: " ", with: "_")) \(Int(f.minX)) \(Int(f.minY)) \(Int(f.width)) \(Int(f.height))")
+        mark(step)
     }
 
     /// A point on the grabber's band a little below the grabber itself: a tall card's grabber sits right under the
@@ -432,7 +439,7 @@ final class LaunchTour: XCTestCase {
             return
         }
         func pullDown() {
-            mark("close drag \(name)")
+            markDragShut(name, grabber)
             start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: reach(grabber, 420))),
                         withVelocity: XCUIGestureVelocity(rawValue: 1200), thenHoldForDuration: 0)
             pause(closing)

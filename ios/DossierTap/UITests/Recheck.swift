@@ -79,7 +79,7 @@ extension LaunchTour {
         let grabber = app.buttons["Dismiss"]
         guard grabber.exists, grabber.isHittable else { broken("no grabber on the \(name)", name); closeCard(name); return }
         let start = grabStart(grabber)
-        mark("close drag \(name)")
+        markDragShut(name, grabber)
         start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: reach(grabber, 420))),
                     withVelocity: XCUIGestureVelocity(rawValue: 1200), thenHoldForDuration: 0)
         pause(closing)
