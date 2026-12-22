@@ -1758,7 +1758,7 @@ struct ExerciseDetail: View {
                 if let latest, let first, reps.count > 1 {
                     let delta = latest.reps - first.reps
                     Text(delta == 0 ? "Holding steady"
-                         : "\(delta > 0 ? "↑" : "↓") \(jsNumber(abs(delta))) since \(first.dayLabel)")
+                         : "\(delta > 0 ? "↑" : "↓") \(jsNumber(abs(delta))) since \(first.date.dayAndYear)")
                         .font(.headline)
                 }
             }
@@ -1788,8 +1788,8 @@ struct ExerciseDetail: View {
 
     private var repsSummary: String {
         guard let first = reps.first, let last = reps.last else { return "" }
-        let sessions = reps.count == 1 ? "1 session on \(first.dayLabel)"
-            : "\(reps.count) sessions from \(first.dayLabel) to \(last.dayLabel)"
+        let sessions = reps.count == 1 ? "1 session on \(first.date.dayAndYear)"
+            : "\(reps.count) sessions from \(first.date.dayAndYear) to \(last.dayLabel)"
         return "\(name) best reps chart, \(sessions). Latest \(jsNumber(last.reps)) reps"
     }
 
@@ -1901,10 +1901,10 @@ struct ExerciseDetail: View {
         let series = displayedSeries
         if let best = series.max(by: { $0.oneRm < $1.oneRm }) {
             let single = series.flatMap { point in
-                point.sets.filter { $0.count == 1 }.compactMap { set in set.weight?.value.map { (weight: $0, label: point.dayLabel) } }
+                point.sets.filter { $0.count == 1 }.compactMap { set in set.weight?.value.map { (weight: $0, label: point.date.dayAndYear) } }
             }.max { $0.weight < $1.weight }
             HStack(alignment: .top, spacing: Theme.group) {
-                oneRMTile("Best est. 1RM", "\(jsNumber(best.oneRm.rounded())) \(units)", best.dayLabel)
+                oneRMTile("Best est. 1RM", "\(jsNumber(best.oneRm.rounded())) \(units)", best.date.dayAndYear)
                 if let single {
                     oneRMTile("Heaviest single", "\(jsNumber(single.weight)) \(units)", single.label)
                 }
@@ -2560,8 +2560,16 @@ private struct TrendExplorer: View {
         if zoom != nil { return "\(points.count) \(points.count == 1 ? "session" : "sessions") in view" }
         let change = shown.load - first.load
         let current = scale?.stops.contains { $0.period == period } == false ? .all : period
-        let tail = current == .all ? "since \(first.dayLabel)" : current.phrase
+        let tail = current == .all ? "since \(first.date.dayAndYear)" : current.phrase
         return changeText(change, tail, units: units) ?? ""
+    }
+}
+
+private extension Date {
+    /// "Jul 11", with the year when it isn't this one: "since Jul 11" on a chart of four years named the wrong summer.
+    var dayAndYear: String {
+        let day = Date.FormatStyle.dateTime.month(.abbreviated).day()
+        return formatted(Calendar.current.isDate(self, equalTo: Date(), toGranularity: .year) ? day : day.year())
     }
 }
 

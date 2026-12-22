@@ -116,6 +116,12 @@ final class LookQA: XCTestCase {
         if !app.buttons["tab.today"].isHittable {
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.05)).tap(); usleep(1_300_000)
         }
+        // The timer has no button and reaches the status bar: drag it shut by its grabber.
+        if !app.buttons["tab.today"].isHittable {
+            app.buttons["Dismiss"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9)))
+            usleep(1_300_000)
+        }
     }
 
     private func back() {
@@ -191,9 +197,9 @@ final class LookQA: XCTestCase {
         let set = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Set 1,'")).firstMatch
         if set.exists, set.isHittable { set.tap(); sleep(2); shot("set-card"); close() } else if reach(["Set 1,"], swipes: 2) { shot("set-card"); close() }
         tab("workout")
-        if tap(["Rest timer"]) { shot("rest-card"); close() }
         if tap(["Workout options"]) { shot("options"); close() }
         if tap(["1RM calculator"]) { shot("one-rm"); close() }
+        if tap(["Rest timer"]) { shot("rest-card"); close() }
         if tap(["Add note", "Edit note"]) { shot("note"); close() }
         if reach(["Add exercise"], swipes: 6) { shot("picker"); close() }
         tab("workout")

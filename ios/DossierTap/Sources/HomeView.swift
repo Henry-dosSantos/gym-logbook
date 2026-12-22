@@ -2525,7 +2525,9 @@ private struct WeekCell: View {
         let color = tint(name)
         return Text(name.split(separator: " ").first.map(String.init) ?? name)
             .lineLimit(1)
-            .minimumScaleFactor(0.7)
+            // "Upper" and "Shoulders" stay whole in a small iPhone's narrow tile.
+            .minimumScaleFactor(0.5)
+            .dynamicTypeSize(...DynamicTypeSize.large)
             .foregroundStyle(color ?? (done || day.isToday ? ink : Theme.mid))
             .padding(.horizontal, 5)
             .padding(.vertical, 2)

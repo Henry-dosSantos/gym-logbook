@@ -139,18 +139,23 @@ The Apple Watch app needs the iPhone app nearby; it shows the rest timer and log
 Shake to report (Settings > Feedback, on by default): shaking the phone opens a report sheet with a picture of the
 current screen. Nothing is sent unless the user taps Submit and then sends the email.
 
+Where a law requires it, the app asks for the Declared Age Range at launch. The app is the same at every age, so the
+answer changes nothing and is not kept.
+
 The app makes no network requests of its own. The Import screen offers a prompt the user can copy into any
 chatbot; the app does not send anything to one.
 
 ## Before submitting
 
-- [ ] Paid team: `bash tools/release.sh TEAMID --upload` sets it, turns iCloud backup on, checks the build and sends it.
+- [ ] Paid team: `bash tools/release.sh TEAMID --upload` sets it, turns iCloud backup and the age check on, checks the build and sends it.
       The bundle id cannot change after the first upload. Test one iCloud restore in TestFlight. If iCloud is left out of 1.0, take the iCloud lines out of the description and `privacy.html`.
 - [ ] Both URLs above open and show the current pages.
 - [ ] App Privacy: "Data Not Collected". Age rating and regulated medical device answered as in the table above.
 - [ ] Screenshots: both iPhone sizes and the Apple Watch set, as above. Made-up log only.
 - [ ] Store name "Dossier: Gym Log" accepted when the record is created; the Home Screen stays "Dossier".
 - [ ] Release build tested on a real iPhone: fresh install, Health denied, notifications denied, airplane mode, no watch.
+- [ ] Age check (`AgeCheck.swift`) tried with a sandbox age range on a real iPhone, once the paid team is set: the app
+      opens as usual for an adult and for someone under 13. Required in Texas now and in California from 2027-01-01.
 - [ ] Opened once on an iPad: iPhone-only apps still run there, and App Review may use one.
 - [ ] If the upload is refused for a missing `NSHealthShareUsageDescription` (ITMS-90683), add the string; the app
       still reads nothing from Health.
