@@ -1,3 +1,3 @@
-# run 6: the last cut-off words on a small iPhone, on the combined build
+# run 7: the options card and the 1RM card at the largest standard text size, on the combined build
 LOOK_SKIP_OPENING=1
-LOOK_RUNS="se:se-xxxl:dark:extra-extra-extra-large:testWorkout:short-long se:se-long:light:large:testWorkout:short-long"
+LOOK_RUNS="se:se-xxxl:dark:extra-extra-extra-large:testWorkout:short-long"
