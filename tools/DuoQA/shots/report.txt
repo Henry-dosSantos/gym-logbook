@@ -291,3 +291,8 @@ Power and load (EST)
      page only the date/timer and a clock time differ (0.5% of pixels). A tap on it opens the options card.
      Compared with 00cc0b0 only in Dark.
    Power 02:02:  80%; AC attached; not charging present: true, load { 9.92 62.19 120.90 }
+
+   G3. on 86dcc11, closed, Dark, recorded: only the first part, the rest is done on c59728a (section 19).
+     Tab taps (Progress, Settings, Today, Workout, History) and swipes History > Progress > Settings > Progress: PASS.
+     Measured in every frame against the resting picture: the page comes in sideways only, slowing evenly to 0 px, never
+     up or down, and nothing moves after it lands.
