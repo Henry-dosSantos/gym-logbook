@@ -104,15 +104,17 @@ private struct NextWorkoutView: View {
                         .lineLimit(1)
                         .minimumScaleFactor(0.75)
                 }
-                Text(summary(s, now: entry.date)).lineLimit(1).minimumScaleFactor(0.75)
+                if let line = summary(s) { Text(line).lineLimit(1).minimumScaleFactor(0.75) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         case .systemSmall:
             VStack(alignment: .leading, spacing: 4) {
                 Header(s: s)
                 Spacer(minLength: 0)
-                Text(summary(s, now: entry.date))
-                    .font(.system(.footnote, design: .rounded, weight: .semibold))
+                // Before a workout the header already counts the plan.
+                if s.phase != .next, let line = summary(s) {
+                    Text(line).font(.system(.footnote, design: .rounded, weight: .semibold))
+                }
                 WeekDots(s: s, now: entry.date, labels: false)
             }
             .foregroundStyle(.primary)
@@ -136,8 +138,9 @@ private struct NextWorkoutView: View {
                 HStack(alignment: .bottom) {
                     WeekDots(s: s, now: entry.date, labels: true)
                     Spacer(minLength: 8)
-                    Text(summary(s, now: entry.date))
-                        .font(.system(.footnote, design: .rounded, weight: .semibold))
+                    if s.phase != .next, let line = summary(s) {
+                        Text(line).font(.system(.footnote, design: .rounded, weight: .semibold))
+                    }
                 }
             }
             .foregroundStyle(.primary)
@@ -154,17 +157,14 @@ private struct NextWorkoutView: View {
     }
 
     private func inlineText(_ s: WidgetSnapshot) -> String {
-        "\(headline(s)) \u{00B7} \(s.workoutsThisWeek(entry.date)) this week"
+        summary(s).map { "\(headline(s)) \u{00B7} \($0)" } ?? headline(s)
     }
 
-    /// The second line: how big the plan is, or how far today got.
-    private func summary(_ s: WidgetSnapshot, now: Date) -> String {
-        switch s.phase {
-        case .next:
-            return "\(s.workoutsThisWeek(now)) this week"
-        case .inWorkout, .finished:
-            return s.exercisesToday == 1 ? "1 exercise" : "\(s.exercisesToday) exercises"
-        }
+    /// How big the plan is, or how far today got. Nil with nothing to count (a class, an empty log).
+    private func summary(_ s: WidgetSnapshot) -> String? {
+        let count = s.phase == .next ? s.items.count : s.exercisesToday
+        guard count > 0 else { return nil }
+        return count == 1 ? "1 exercise" : "\(count) exercises"
     }
 }
 
