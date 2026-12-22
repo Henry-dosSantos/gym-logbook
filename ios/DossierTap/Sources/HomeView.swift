@@ -1180,6 +1180,7 @@ struct HomeView: View {
                 Spacer(minLength: 8)
                 if let note {
                     Text(note).font(.callout.weight(.semibold)).foregroundStyle(Theme.mid).lineLimit(1)
+                        .minimumScaleFactor(0.7)
                 }
             }
             .padding(.bottom, 10)

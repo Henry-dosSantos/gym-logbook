@@ -22,7 +22,8 @@ a slide of that many points. The open has landed at its first stillness of 120 m
 - Steps named `drag...` follow a finger that may go both ways, so the backward rule is skipped for them.
 
 Changes that are not slides (a number rolling, a fade, a cursor) are listed but never fail.
-Needs numpy and av (PyAV).
+TOUR_FILM=<regex> also prints the frames of the steps whose names match, side by side with their times, to look at.
+Needs numpy, av (PyAV) and pillow.
 """
 import base64, re, sys, os, struct, zlib
 import numpy as np
@@ -427,6 +428,37 @@ def glass_check(name, frames):
         return f"the control changed shape or brightness under a scroll touch (off by {worst:.1f} at +{int(at * 1000)} ms)"
     return None
 
+
+def film(name, start, mark, frames, cols=12, most=24):
+    """The changed frames of a step as one JPEG in the log, each with its time from the mark in ms."""
+    import io
+    from PIL import Image, ImageDraw
+    kept = [frames[0]] if frames else []
+    for f in frames[1:]:
+        if f[0] >= start and np.abs(f[1][::2, ::2].astype(np.int16) - kept[-1][1][::2, ::2]).mean() > 0.08:
+            kept.append(f)
+    if len(kept) > most:
+        kept = [kept[round(i * (len(kept) - 1) / (most - 1))] for i in range(most)]
+    if not kept:
+        return
+    h, w = kept[0][1][::2, ::2].shape
+    sheet = Image.new("L", (cols * (w + 3), -(-len(kept) // cols) * (h + 14)), 128)
+    draw = ImageDraw.Draw(sheet)
+    for i, (t, img) in enumerate(kept):
+        x, y = i % cols * (w + 3), i // cols * (h + 14)
+        draw.text((x + 2, y + 1), f"{int((t - mark) * 1000):+d}", fill=0)
+        sheet.paste(Image.fromarray(img).resize((w, h)), (x, y + 13))
+    out = io.BytesIO()
+    sheet.save(out, "JPEG", quality=45)
+    print(f"QA IMG film-{name}.jpg BEGIN")
+    print(base64.b64encode(out.getvalue()).decode())
+    print(f"QA IMG film-{name}.jpg END")
+
+
+if os.environ.get("TOUR_FILM"):
+    for name, start, end, mark, frames, _ in windows:
+        if re.search(os.environ["TOUR_FILM"], name):
+            film(name, start, mark, frames)
 
 failures, report, inconclusive = [], [], []
 for name, start, end, mark, frames, _ in windows:

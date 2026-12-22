@@ -1,0 +1,48 @@
+# TEMPORARY, never merged: the movements of UITests/Recheck.swift on the smallest and the largest iPhone, filmed. Runs
+# only when tools/LaunchTour/recheck-run.txt changes.
+name: Recheck (temporary)
+
+on:
+  push:
+    branches: [claude/project-thread-endyj0]
+    paths: [tools/LaunchTour/recheck-run.txt]
+
+concurrency:
+  group: recheck-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  recheck:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { look: dark, device: "iPhone SE (3rd generation)", before: "yes" }
+          - { look: light, device: "iPhone 18 Pro Max", before: "" }
+    name: Recheck (${{ matrix.look }}, ${{ matrix.device }})
+    runs-on: xcode-27
+    timeout-minutes: 100
+    env:
+      TOUR_ONLY: recheck
+      TOUR_LOOK: ${{ matrix.look }}
+      TOUR_DEVICE: ${{ matrix.device }}
+      TOUR_FILM: "^(?!tab_)"
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - run: brew install xcodegen
+      - id: build
+        run: bash tools/LaunchTour/run-ci.sh build
+      - run: bash tools/LaunchTour/run-ci.sh tour
+      - if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: bash tools/LaunchTour/run-ci.sh motion
+      - name: The two glass buttons before the fix
+        if: ${{ !cancelled() && matrix.before == 'yes' && steps.build.outcome == 'success' }}
+        run: |
+          git checkout fb5ce64 -- ios/DossierTap/Sources
+          export QA_DIR=/tmp/before TOUR_PART=glass TOUR_FILM=glass
+          xcrun simctl shutdown all
+          bash tools/LaunchTour/run-ci.sh all || true
