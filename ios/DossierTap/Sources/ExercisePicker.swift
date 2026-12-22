@@ -13,6 +13,8 @@ struct ExercisePicker: View {
     var excludedKeys: Set<String> = []
     /// Off when the screen that opened the picker closes it itself (it may show more on the same card).
     var dismissesOnPick = true
+    /// Just before a pick changes the workout screen.
+    var willPick: ((String) -> Void)? = nil
     @EnvironmentObject private var model: AppModel
     @CloseCard private var dismiss
     @State private var search = ""
@@ -27,6 +29,11 @@ struct ExercisePicker: View {
     /// to the pick under the finger, and names wrapped anew and rows moved as the card left.
     @State private var atClose: Shown?
     @FocusState private var searching: Bool
+    @Environment(\.horizontalSizeClass) private var hSize
+    @Environment(\.verticalSizeClass) private var vSize
+
+    /// On an open Duo the card floats, with the page around it in view.
+    private var seenBehind: Bool { hSize == .regular && vSize == .regular }
 
     private struct Merge {
         let from: String
@@ -484,7 +491,12 @@ struct ExercisePicker: View {
             if dismissesOnPick { dismiss() }
         } else {
             atClose = Shown(now: model.current, next: model.next)
-            withAnimation(Theme.spring) { model.select(pick) }
+            willPick?(pick)
+            // The workout screen changes in one go, unseen behind the card, and stands still as the card goes down. With
+            // both at once a large iPhone could not keep up: the card stood still, then left in a few steps.
+            var change = Transaction(animation: seenBehind ? Theme.spring : nil)
+            change.disablesAnimations = !seenBehind
+            withTransaction(change) { model.select(pick) }
             dismiss()
         }
     }

@@ -68,6 +68,8 @@ struct WorkoutView: View {
     @State private var sessionName = ""
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var scrollPosition = ScrollPosition()
+    /// The exercise is about to change behind the picker's card: at once, with the page at its top.
+    @State private var pickedBehindCard = false
     /// The warm-up row whose Delete is showing (one at a time).
     @State private var openWarmup: Int?
     /// The warm-up whose options card is up (opened by holding its row).
@@ -280,7 +282,8 @@ struct WorkoutView: View {
             }
         }
         .onChange(of: model.current) { _, _ in
-            withAnimation(reduceMotion ? nil : Theme.snappy) { scrollPosition.scrollTo(edge: .top) }
+            withAnimation(reduceMotion || pickedBehindCard ? nil : Theme.snappy) { scrollPosition.scrollTo(edge: .top) }
+            pickedBehindCard = false
         }
         .onReceive(NotificationCenter.default.publisher(for: .repeatTab)) { event in
             guard event.object as? String == AppTab.workout.rawValue else { return }
@@ -543,7 +546,7 @@ struct WorkoutView: View {
             WorkoutOptionsSheet(cover: $cover, newDay: $newDay, sessionName: $sessionName)
                 .environmentObject(model)
         case .picker:
-            ExercisePicker().environmentObject(model)
+            ExercisePicker(willPick: { pickedBehindCard = $0 != model.current }).environmentObject(model)
         case .edit(let edit):
             SetEditSheet(index: edit.index, original: model.displaySet(edit.set), allowsBodyweight: model.bodyweightOK, displayUnit: model.liftUnit,
                          allowsMax: model.current.map(offersMax) ?? true,
