@@ -21,7 +21,7 @@ public func epley1RM(_ weight: Double, _ reps: Double) -> Double? {
 /// The one insight for the session `now` lands in (the latest entry that day). `planned` is the exercise names
 /// the day was supposed to include; pass none when there is no plan.
 public func workoutInsight(_ doc: Doc, _ settings: Settings, _ now: Date, planned: [String] = [],
-                           calendar: Calendar = .current,
+                           calendar: Calendar = .log,
                            formatSet: (String, Double, Int) -> String = { _, weight, reps in
                                "\(jsNumber(weight))x\(reps)"
                            }) -> WorkoutInsight {

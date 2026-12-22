@@ -19,7 +19,9 @@ public struct SpellingIndex {
     public var recent: [String] { order.reversed() }
 }
 
-private let localBad: Set<LintCode> = [.noName, .dayAsName, .missingDash]
+/// Lines left out of history. A name that is also a workout's ("Deadlift" on a Deadlift day) is only a hint in the
+/// import review: left out here, every set of it vanished once two workouts had that name.
+private let localBad: Set<LintCode> = [.noName, .missingDash]
 
 public func normName(_ s: String) -> String { s.lowercased().jsTrim().collapsingJSSpaces() }
 
@@ -33,18 +35,24 @@ final class AliasIndex: @unchecked Sendable {
         var members: [String: String] = [:]
         for group in aliases {
             for member in group {
-                let m = normName(member)
-                if members[m] == nil { members[m] = normName(group[0]) }
+                let m = Self.normalized(member)
+                if members[m] == nil { members[m] = Self.normalized(group[0]) }
             }
         }
         self.members = members
+    }
+
+    /// A name as its key reads it. Brackets hold notes in the log, so "Curl (cable)" is written "Curl cable" and has to
+    /// be found again under it.
+    private static func normalized(_ name: String) -> String {
+        normName(name.utf8.contains(0x28) || name.utf8.contains(0x29) ? cleanExerciseName(name) : name)
     }
 
     func key(_ name: String) -> String {
         lock.lock()
         defer { lock.unlock() }
         if let key = names[name] { return key }
-        let n = normName(name)
+        let n = Self.normalized(name)
         let key = members[n] ?? n
         names[name] = key
         return key
@@ -89,7 +97,7 @@ public func isWarmupLine(_ line: Line) -> Bool {
 }
 
 public func isUsable(_ line: Line) -> Bool {
-    countsForHistory(line) && line.shorthand == nil && line.flags.isEmpty
+    countsForHistory(line) && line.shorthand == nil && line.flags.allSatisfy { $0 == .dayAsName }
 }
 
 public func countingLines(_ entry: Entry) -> [Line] {
@@ -258,7 +266,7 @@ public func nextInRotation(_ doc: Doc, _ beforeEntry: Int, _ prefix: String) -> 
 }
 
 /// The text of the entry dated today, else of the last entry, without trailing blank lines.
-public func todayText(_ doc: Doc, _ today: Date, calendar: Calendar = .current) -> String? {
+public func todayText(_ doc: Doc, _ today: Date, calendar: Calendar = .log) -> String? {
     guard var entry = doc.entries.last else { return nil }
     for e in doc.entries.reversed() where e.isOn(today, calendar) {
         entry = e

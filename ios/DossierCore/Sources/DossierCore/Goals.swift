@@ -112,7 +112,7 @@ private func bestEstimate(_ sets: [SetEntry]) -> (set: SetInput, oneRm: Double)?
 /// there are any (so a light day never looks like a step back), else every session. With `place`, the same rule
 /// within that place's sessions only: full-effort ones there if any, else all of them.
 public func progressPoints(_ doc: Doc, _ settings: Settings, _ key: String, _ now: Date,
-                           place: Place? = nil, calendar: Calendar = .current) -> [ProgressPoint] {
+                           place: Place? = nil, calendar: Calendar = .log) -> [ProgressPoint] {
     var sessions = sessionsOf(doc, key, doc.entries.count, settings.aliases, true)
     if let place { sessions = sessions.filter { tagsOf($0.entry).place == place } }
     guard !sessions.isEmpty else { return [] }
@@ -163,7 +163,7 @@ public struct RepsPoint: Equatable, Sendable {
 /// For exercises with no estimated 1RM (pull ups, dips): one point per session with a bodyweight set, the most
 /// reps in a single bodyweight set, oldest first. Every session counts, whatever its effort or place.
 public func repsPoints(_ doc: Doc, _ settings: Settings, _ key: String, _ now: Date,
-                       calendar: Calendar = .current) -> [RepsPoint] {
+                       calendar: Calendar = .log) -> [RepsPoint] {
     let sessions = sessionsOf(doc, key, doc.entries.count, settings.aliases, true)
     guard !sessions.isEmpty else { return [] }
     let dates = entryDates(doc, now, calendar: calendar)
@@ -262,7 +262,7 @@ public func firstReached(_ goal: Goal, _ points: [ProgressPoint]) -> Date? {
 
 /// Whether the session that reached a stamped goal still reaches it: a session on `goal.reachedOn`'s day at or
 /// past the target. False once that workout is edited below the goal (or removed).
-public func stillReached(_ goal: Goal, _ points: [ProgressPoint], calendar: Calendar = .current) -> Bool {
+public func stillReached(_ goal: Goal, _ points: [ProgressPoint], calendar: Calendar = .log) -> Bool {
     guard let day = goal.reachedOn else { return false }
     return points.contains { calendar.isDate($0.date, inSameDayAs: day) && $0.oneRm >= goal.target }
 }
@@ -271,7 +271,7 @@ public func stillReached(_ goal: Goal, _ points: [ProgressPoint], calendar: Cale
 /// was reached; a reached goal whose workout was edited so it no longer reaches it opens again (nil), unless the
 /// log reaches it some other way. A later lighter session never opens a goal: the workout that reached it still does.
 public func reachedChanges(_ doc: Doc, _ settings: Settings, _ goals: [String: Goal], _ now: Date,
-                           calendar: Calendar = .current) -> [String: Date?] {
+                           calendar: Calendar = .log) -> [String: Date?] {
     var out: [String: Date?] = [:]
     for (key, goal) in goals {
         let points = goalPoints(progressPoints(doc, settings, key, now, calendar: calendar), goal)
@@ -321,7 +321,7 @@ public struct ExerciseProgress: Equatable, Sendable {
 
 /// Every exercise with at least one session, most sessions first.
 public func progressList(_ doc: Doc, _ settings: Settings, _ now: Date,
-                         calendar: Calendar = .current) -> [ExerciseProgress] {
+                         calendar: Calendar = .log) -> [ExerciseProgress] {
     let dates = entryDates(doc, now, calendar: calendar)
     let label = dayFormatter(calendar)
     return exerciseList(doc, settings.aliases).map { ex in
@@ -339,7 +339,7 @@ public func progressList(_ doc: Doc, _ settings: Settings, _ now: Date,
 /// `sessions` workouts (whichever reaches further back, so a break never empties the list), most recently done
 /// first. Spelling variants are one exercise, as in `progressList` (same keys, same aliases).
 public func recentProgress(_ list: [ExerciseProgress], _ doc: Doc, _ settings: Settings, _ now: Date,
-                           days: Int = 30, sessions: Int = 12, calendar: Calendar = .current) -> [ExerciseProgress] {
+                           days: Int = 30, sessions: Int = 12, calendar: Calendar = .log) -> [ExerciseProgress] {
     var keys = Set<String>()
     for e in doc.entries.filter({ !countingLines($0).isEmpty }).suffix(sessions) {
         for l in countingLines(e) { keys.insert(exerciseKey(l.name!, settings.aliases)) }
@@ -371,7 +371,7 @@ public struct RecentSession: Equatable, Sendable {
 
 /// The last `limit` sessions of an exercise (every one, whatever its effort), newest first.
 public func recentSessions(_ doc: Doc, _ settings: Settings, _ key: String, _ now: Date, limit: Int = 3,
-                           calendar: Calendar = .current) -> [RecentSession] {
+                           calendar: Calendar = .log) -> [RecentSession] {
     let dates = entryDates(doc, now, calendar: calendar)
     let label = dayFormatter(calendar)
     return sessionsOf(doc, key, doc.entries.count, settings.aliases, true).suffix(limit).reversed().map {
@@ -382,7 +382,7 @@ public func recentSessions(_ doc: Doc, _ settings: Settings, _ key: String, _ no
 
 /// Keep repeated dates separate. Warm-ups are independent of the statistics series.
 public func exerciseHistory(_ doc: Doc, _ settings: Settings, _ key: String, _ now: Date,
-                            calendar: Calendar = .current) -> [RecentSession] {
+                            calendar: Calendar = .log) -> [RecentSession] {
     let dates = entryDates(doc, now, calendar: calendar)
     let label = dayFormatter(calendar)
     label.setLocalizedDateFormatFromTemplate("MMMdyyyy")
@@ -420,7 +420,7 @@ public struct ReachedGoal: Equatable, Sendable {
 /// The exercises done today whose goal is reached by today's session: the latest point of the exercise is today's
 /// and `goalStatus` is `.reached`. In the order they were done today. `skipping` holds the keys already celebrated.
 public func goalsReachedToday(_ doc: Doc, _ settings: Settings, _ goals: [String: Goal], _ now: Date,
-                              skipping: Set<String> = [], calendar: Calendar = .current) -> [ReachedGoal] {
+                              skipping: Set<String> = [], calendar: Calendar = .log) -> [ReachedGoal] {
     guard !goals.isEmpty, let today = todayEntry(doc, now, calendar: calendar) else { return [] }
     let dates = entryDates(doc, now, calendar: calendar)
     guard dates.indices.contains(today.index) else { return [] }

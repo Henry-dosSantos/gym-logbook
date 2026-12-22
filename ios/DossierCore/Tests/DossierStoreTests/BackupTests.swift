@@ -73,6 +73,29 @@ final class BackupTests: XCTestCase {
         }
     }
 
+    func testBackupsDatedInTheFutureDoNotBlockAnImport() throws {
+        let store = TextStore(directory: root)
+        let backups = BackupStore(directory: root.appendingPathComponent("Backups"), keepDaily: 2, keepBefore: 2)
+        for d in 20...24 {
+            try backups.snapshotBefore("import", "later \(d)", day(d), calendar: utc)
+            try backups.snapshotBeforeFirstChangeToday("later \(d)", day(d), calendar: utc)
+        }
+        try BackupStore.replaceLog(in: store, backups: backups, current: "old", replacement: "new", reason: "import", now: day(1))
+        XCTAssertEqual(try store.load(logFileName), "new")
+        XCTAssertNotNil(try backups.snapshotBeforeFirstChangeToday("old", day(1), calendar: utc))
+        XCTAssertEqual(try backups.list(calendar: utc).filter { $0.date <= day(2) }.map { try backups.read($0) }, ["old", "old"])
+    }
+
+    func testAFileThatCannotBeOpenedIsLockedAndAMissingOneIsNot() throws {
+        let store = TextStore(directory: root)
+        XCTAssertFalse(store.isLocked("prefs"))
+        try store.saveJSON("prefs", ["a": 1])
+        XCTAssertFalse(store.isLocked("prefs"))
+        // A folder in its place exists and can't be read as a file.
+        try FileManager.default.createDirectory(at: store.url(for: "goals", ext: "json"), withIntermediateDirectories: true)
+        XCTAssertTrue(store.isLocked("goals"))
+    }
+
     func testTwoReplacementsInOneSecondKeepBothVersions() throws {
         let store = TextStore(directory: root)
         let backups = BackupStore(directory: root.appendingPathComponent("Backups"))
