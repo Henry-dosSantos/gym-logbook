@@ -147,9 +147,31 @@ extension View {
         modifier(PageBarScroll(bar: bar))
     }
 
-    /// A pushed page or sheet: the title in a glass border of its own, and no dark fade behind the top bar.
-    func pageTitle(_ title: String) -> some View {
-        navigationTitle(title)
+    /// A pushed page or sheet: the title in a glass border of its own, and no dark fade behind the top bar. What
+    /// scrolls up under the bar blurs and fades like on the tab pages (`TopGlass`). `blurs`: false when only part of
+    /// the page scrolls, so the still part is left alone.
+    func pageTitle(_ title: String, blurs: Bool = true) -> some View {
+        modifier(PageTitle(title: title, blurs: blurs))
+    }
+}
+
+private struct PageTitle: ViewModifier {
+    let title: String
+    let blurs: Bool
+    /// How much of the blur shows, in steps, so a scroll redraws it a few times and no more.
+    @State private var amount = 0.0
+
+    func body(content: Content) -> some View {
+        content
+            .onScrollGeometryChange(for: Double.self) {
+                (min(1, max(0, Double($0.contentOffset.y + $0.contentInsets.top) / 24)) * 12).rounded() / 12
+            } action: { _, now in
+                amount = now
+            }
+            .overlay(alignment: .top) {
+                TopGlass(amount: blurs ? amount : 0, cover: 0, buttonsAbove: 54)
+            }
+            .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .scrollEdgeEffectHidden(true, for: .top)
             .toolbar {

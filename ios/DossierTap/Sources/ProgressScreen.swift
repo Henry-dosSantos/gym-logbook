@@ -1671,7 +1671,7 @@ struct ExerciseDetail: View {
             }
         }
         .background(Theme.background)
-        .pageTitle(name)
+        .pageTitle(name, blurs: !sideBySide)
         // The list hides its bar and this page shows one. Said outright, the push brings the bar in with the
         // page; left automatic, it appeared after the slide and shoved the chart down (the "opens, then jumps").
         .toolbarVisibility(.visible, for: .navigationBar)
@@ -2659,6 +2659,7 @@ private struct TrendPlot: View, Animatable {
 
             // Look B (Henry's pick, Dec 2026): three faint weight guides, a soft fade under the line, no dot on every
             // session (only the one held or stopped on).
+            var labels: [(text: GraphicsContext.ResolvedText, y: Double)] = []
             let lowShown = high + pad - (size.height - inset) * (high - low + pad * 2) / height
             for guide in Self.guides(from: lowShown, to: high + pad) {
                 let gy = y(guide)
@@ -2667,8 +2668,8 @@ private struct TrendPlot: View, Animatable {
                 rule.move(to: CGPoint(x: 0, y: gy))
                 rule.addLine(to: CGPoint(x: size.width, y: gy))
                 context.stroke(rule, with: .color(Theme.text.opacity(0.12)), lineWidth: 1)
-                context.draw(Text(jsNumber(guide)).font(.caption2.weight(.semibold)).foregroundStyle(Theme.text),
-                             at: CGPoint(x: 2, y: gy - 3), anchor: .bottomLeading)
+                labels.append((context.resolve(Text(jsNumber(guide)).font(.caption2.weight(.semibold)).foregroundStyle(Theme.text)),
+                               gy - 3))
             }
 
             var path = Path()
@@ -2702,6 +2703,17 @@ private struct TrendPlot: View, Animatable {
                 dot(previous, 4, Theme.text)
             }
             context.stroke(path, with: .color(Theme.text), style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
+            // The weights go over the line, which parts softly around them: a flat stretch at a guide's height ran
+            // straight through its number.
+            for label in labels {
+                let room = label.text.measure(in: size)
+                let box = CGRect(x: 2, y: label.y - room.height, width: room.width, height: room.height)
+                context.drawLayer { layer in
+                    layer.addFilter(.blur(radius: 2))
+                    layer.fill(Path(roundedRect: box.insetBy(dx: -3, dy: 0), cornerRadius: 4), with: .color(Theme.background))
+                }
+                context.draw(label.text, at: CGPoint(x: 2, y: label.y), anchor: .bottomLeading)
+            }
             if let target, let previous {
                 let endPoint = CGPoint(x: width + 10, y: y(target))
                 var rule = Path()

@@ -21,6 +21,9 @@ struct TopGlass: View {
     var cover: CGFloat
     /// Below that, how far the last of the blur runs out.
     var fade: CGFloat = 28
+    /// Placed under a navigation bar instead of under the status bar: how much of the room above it is that bar's
+    /// row of buttons.
+    var buttonsAbove: CGFloat = 0
 
     /// Where each blur layer ends, as a share of the whole height. The first reaches the bottom; together they make
     /// the blur strongest under the status bar and lightest just under the buttons.
@@ -33,7 +36,7 @@ struct TopGlass: View {
         GeometryReader { proxy in
             let above = max(0, proxy.frame(in: .global).minY)
             let height = above + cover + fade
-            glass(bar: above / height, buttons: (above + cover) / height)
+            glass(bar: max(0, above - buttonsAbove) / height, buttons: (above + cover) / height)
                 .frame(width: proxy.size.width, height: height)
                 .offset(y: -above)
         }
