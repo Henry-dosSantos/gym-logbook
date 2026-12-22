@@ -2432,6 +2432,9 @@ private struct PlanTargets: View {
         let scale = model.scale(for: name)
         let unit = model.unit(name)
         let top = topWeight
+        // A new lifter's bench has no weight yet; only a lift done without weight says so.
+        let noWeight = sets.contains { $0.weight == nil } && bodyweightPossible(model.doc, model.settings, name)
+            ? "Bodyweight" : nil
         VStack(alignment: .trailing, spacing: 6) {
             if sets.isEmpty {
                 Text("No sets yet").font(.subheadline)
@@ -2443,7 +2446,7 @@ private struct PlanTargets: View {
                 let isTop = top != nil && planned.weight?.value == top
                 HStack(spacing: 8) {
                     // Each piece keeps its one-line size, so a long name squeezes the name, never the numbers.
-                    Text([isTop ? "Top" : nil, Format.weight(set, units: unit) ?? "Bodyweight"]
+                    Text([isTop ? "Top" : nil, Format.weight(set, units: unit) ?? noWeight]
                         .compactMap { $0 }.joined(separator: " · "))
                         .font(.subheadline.weight(.semibold))
                         .lineLimit(1)
