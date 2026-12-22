@@ -31,7 +31,8 @@ sim() {  # name, type, runtime
 boot() {
   xcrun simctl boot "$1" 2>/dev/null; xcrun simctl bootstatus "$1" -b > /dev/null 2>&1
   xcrun simctl ui "$1" appearance dark 2>/dev/null
-  xcrun simctl status_bar "$1" override --time 9:41 --batteryState discharging --batteryLevel 100 --cellularBars 4 \
+  local z; z=$(date +%z)   # a full date, or the Lock Screen says January 1
+  xcrun simctl status_bar "$1" override --time "$(date +%Y-%m-%d)T09:41:00.000${z:0:3}:${z:3}" --batteryState discharging --batteryLevel 100 --cellularBars 4 \
     --wifiBars 3 --dataNetwork wifi --cellularMode active --operatorName "" 2>/dev/null
 }
 build() {  # scheme, destination, derived data

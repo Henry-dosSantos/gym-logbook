@@ -4,7 +4,7 @@ repository and the pictures are public, so no real person's log goes in either. 
 
     python3 make-log.py DATA_CONTAINER [--mid | --done]
 
-Writes the log, a Bench Press goal and settled first-run prefs. --mid adds today's workout with its first set logged,
+Writes the log, a Bench Press goal, rep ranges and settled first-run prefs. --mid adds today's workout with its first set logged,
 --done with every exercise logged (ready for Finish).
 """
 import datetime, json, math, os, random, sys, time
@@ -53,6 +53,10 @@ for back in range(1, int(SPAN)):
             entry.append(f"{row[0]} (warm-up)-{int(top * .5 / 5) * 5}-8/{int(top * .75 / 5) * 5}-4/")
         entry.append(sets(row, back))
     entries.append(entry + [""])
+# The last two Push days reached every rep, so today's plan puts 5 lb on the bar.
+for n, entry in enumerate([e for e in entries if e[1] == "Push"][:2]):
+    at = next(k for k, line in enumerate(entry) if line.startswith("Bench Press-"))
+    entry[at] = "Bench Press-" + "200-6/" * 4
 for entry in reversed(entries): lines += entry
 if mode:
     lines += [stamp(today), "Push", "Bench Press (warm-up)-105-8/155-4/"]
@@ -72,4 +76,8 @@ json.dump({"goals": {"bench press": {"weight": 225, "reps": 5, "date": by, "mode
           open(os.path.join(support, "goals.json"), "w"))
 json.dump({"onboarded": True, "setupDone": True, "tutorialSeen": True, "beginnerTipsSeen": True, "seenDayHint": True,
            "restSeconds": 150}, open(os.path.join(support, "prefs.json"), "w"))
+ranges = {"bench press": (4, 6), "overhead press": (5, 7), "lateral raises": (12, 15), "tricep pushdowns": (10, 13),
+          "incline dumbbell press": (8, 10)}
+json.dump({"aliases": [], "exercises": {k: {"repLow": a, "repHigh": b} for k, (a, b) in ranges.items()}},
+          open(os.path.join(support, "settings.json"), "w"))
 print(f"QA log: {len(lines)} lines, {len(entries)} workouts, today {stamp(today)} {mode}")

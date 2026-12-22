@@ -71,11 +71,22 @@ final class StoreShots: XCTestCase {
         if b.waitForExistence(timeout: 6) { b.tap(); wait(1); print("QA notifications: \(answer)") }
     }
 
-    private func scroll(_ from: Double, _ to: Double) {
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: from))
-            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: to)),
-                   withVelocity: .default, thenHoldForDuration: 0.2)
-        wait(1)
+    /// iOS asks about the Lock Screen timer the first time it shows there.
+    private func liveActivities() {
+        let b = home.buttons["Allow"]
+        if b.waitForExistence(timeout: 4) { b.tap(); wait(1.5); print("QA live activity: Allow") }
+    }
+
+    /// Closes the card on top: its own button, else a pull on the bar at its top.
+    private func closeCard() {
+        if tap(["Close", "Cancel", "Done"], 1, required: false) { return }
+        let bar = app.buttons["Dismiss"]
+        guard check(bar.exists, "a way to close the card") else { return }
+        let start = app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: bar.frame.midX, dy: bar.frame.midY + 15))
+        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 600)))
+        wait(1.6)
+        check(!app.buttons["Dismiss"].exists, "the card closes")
     }
 
     /// Today, a workout with its rest, the Lock Screen, the plates, Progress with a goal, History.
@@ -88,16 +99,16 @@ final class StoreShots: XCTestCase {
         tap(["Log set"]); notifications("Allow")
         check(button(["Rest timer"], 6) != nil, "a set starts the rest")
         shot("workout")
-        XCUIDevice.shared.press(.home); wait(2); shot("island")
+        XCUIDevice.shared.press(.home); wait(2)
         home.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.005))
             .press(forDuration: 0.1, thenDragTo: home.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.85)))
-        wait(3); shot("lockscreen")
-        XCUIDevice.shared.press(.home); wait(1); app.activate(); wait(3)
+        wait(3); liveActivities(); shot("lockscreen")
+        XCUIDevice.shared.press(.home); wait(2); shot("island"); app.activate(); wait(3)
         check(button(["Log set"], 10) != nil, "comes back to the workout")
         tap(["Log set"])
         shot("workout-2")
-        if tap(["Rest timer"], required: false) { shot("rest"); tap(["Close", "Done", "Cancel"], required: false) }
-        if tap(["Plates"], required: false) { shot("plates"); tap(["Close", "Cancel", "Done"], required: false) }
+        if tap(["Rest timer"], required: false) { shot("rest"); closeCard() }
+        if tap(["Plates"], required: false) { shot("plates"); closeCard() }
         tab("today"); shot("today-during")
         tab("progress"); shot("progress")
         if tap(["Bench Press"], 2, required: false) || (tap(["Chest"]) && tap(["Bench Press"])) {
@@ -116,6 +127,7 @@ final class StoreShots: XCTestCase {
     /// Every exercise already logged: Finish, the summary, and Today afterwards.
     func testDone() {
         guard launch() else { return }
+        notifications("Allow")
         shot("today-all-logged")
         if button(["Finish workout"], 2) == nil { tap(["Continue workout", "Back to workout", "tab.workout"]) }
         shot("workout-all-logged")
