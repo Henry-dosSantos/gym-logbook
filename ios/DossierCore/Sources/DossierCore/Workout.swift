@@ -254,11 +254,13 @@ extension Entry {
     }
 }
 
-/// The entry being logged today: the last entry, when it is dated today (or yesterday, before 4 am).
+/// The entry being logged today: the last entry, when it is dated today (or yesterday, before 4 am, unless that one was
+/// finished: then the new day has started).
 public func todayEntry(_ doc: Doc, _ now: Date, calendar: Calendar = .current) -> Entry? {
     guard let last = doc.entries.last else { return nil }
     if last.isOn(now, calendar) { return last }
-    if calendar.component(.hour, from: now) < 4, let y = calendar.date(byAdding: .day, value: -1, to: now),
+    if doc.finished != "\(last.month)/\(last.day)",
+       calendar.component(.hour, from: now) < 4, let y = calendar.date(byAdding: .day, value: -1, to: now),
        last.isOn(y, calendar) {
         return last
     }
@@ -828,12 +830,18 @@ private func replace(_ text: String, _ from: Int, _ to: Int, _ with: String) -> 
 }
 
 /// Starts today's entry, dated with its year ("12/2/26"), with `day` as its day type, tagged "(light)", "(maintain)" and/or the place ("(apartment)", "(home)") in one
-/// group. Does nothing when today's entry already exists.
+/// group. Does nothing when today's entry already exists. `finished`: see `Doc.finished`.
 public func startDay(_ text: String, _ day: String, _ now: Date, effort: Effort = .full, place: Place = .gym,
-                     calendar: Calendar = .current) -> String {
-    let doc = parseDoc(text)
+                     finished: String? = nil, calendar: Calendar = .current) -> String {
+    let doc = parseDoc(text, finished: finished)
     if todayEntry(doc, now, calendar: calendar) != nil { return text }
     return appendSession(text, day, now, 1, effort, place, calendar)
+}
+
+private func parseDoc(_ text: String, finished: String?) -> Doc {
+    var doc = parseDoc(text)
+    doc.finished = finished
+    return doc
 }
 
 /// A new workout always starts on the calendar date, even while the previous workout can still be resumed.
@@ -877,13 +885,15 @@ public func logSet(_ text: String, _ name: String, _ set: SetInput, _ settings: 
 
 /// Writes one cardio bout onto today. Starts a Cardio day when today has no entry yet. The line is not an
 /// exercise, so it does not count as a set.
-public func logCardio(_ text: String, _ entry: CardioEntry, _ now: Date, calendar: Calendar = .current) -> String {
+public func logCardio(_ text: String, _ entry: CardioEntry, _ now: Date, finished: String? = nil,
+                      calendar: Calendar = .current) -> String {
     var text = text
-    if todayEntry(parseDoc(text), now, calendar: calendar) == nil {
+    if todayEntry(parseDoc(text, finished: finished), now, calendar: calendar) == nil {
         // A class names its own workout; any other bout makes it a Cardio day.
-        text = startDay(text, entry.activity.isClass ? entry.activity.title : "Cardio", now, calendar: calendar)
+        text = startDay(text, entry.activity.isClass ? entry.activity.title : "Cardio", now, finished: finished,
+                        calendar: calendar)
     }
-    guard let day = todayEntry(parseDoc(text), now, calendar: calendar) else { return text }
+    guard let day = todayEntry(parseDoc(text, finished: finished), now, calendar: calendar) else { return text }
     let end = day.lines.last(where: { $0.kind != .blank }) ?? day.dateLine
     return replace(text, end.to, end.to, "\n" + entry.logText)
 }
@@ -892,17 +902,17 @@ public func logCardio(_ text: String, _ entry: CardioEntry, _ now: Date, calenda
 /// entry yet gets a new day; a class day started but still empty takes the line; after any other workout today it
 /// becomes the next session ("12/21/26 #2"), so a class never lands inside a lifting day.
 public func logClass(_ text: String, _ entry: CardioEntry, day: String, _ now: Date,
-                     calendar: Calendar = .current) -> String {
+                     finished: String? = nil, calendar: Calendar = .current) -> String {
     var text = text
     let name = day.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? entry.activity.title : day
-    if let today = todayEntry(parseDoc(text), now, calendar: calendar) {
+    if let today = todayEntry(parseDoc(text, finished: finished), now, calendar: calendar) {
         let emptyClass = classActivity(today.dayRaw) != nil
             && !today.lines.contains { $0.kind == .exercise || $0.kind == .superset || $0.kind == .cardio }
         if !emptyClass { text = startSession(text, name, now, calendar: calendar) }
     } else {
-        text = startDay(text, name, now, calendar: calendar)
+        text = startDay(text, name, now, finished: finished, calendar: calendar)
     }
-    guard let today = todayEntry(parseDoc(text), now, calendar: calendar) else { return text }
+    guard let today = todayEntry(parseDoc(text, finished: finished), now, calendar: calendar) else { return text }
     let end = today.lines.last(where: { $0.kind != .blank }) ?? today.dayLine ?? today.dateLine
     return replace(text, end.to, end.to, "\n" + entry.logText)
 }

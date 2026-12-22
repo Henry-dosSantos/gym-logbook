@@ -169,8 +169,8 @@ struct Prefs: Codable, Equatable {
     var watchLayout = WatchLayout.one
     /// The summary card that opens after Finish. On by default; off, Finish lands straight on Today.
     var showSummary = true
-    /// The small Cooldown button after a workout (Summary and Today). On by default.
-    var cooldownButton = true
+    /// The Cooldown button after a workout or a class (Summary, Today, the class card). Off unless turned on.
+    var cooldownButton = false
     /// The lb/kg switch on Progress (list and charts). Nil: each exercise in its own unit, as on the logging screen.
     /// Display only: the log, goals and plans keep their stored unit.
     var progressUnit: String?
@@ -252,7 +252,7 @@ struct Prefs: Codable, Equatable {
         beginnerTipsSeen = try c.decodeIfPresent(Bool.self, forKey: .beginnerTipsSeen) ?? false
         watchLayout = try c.decodeIfPresent(String.self, forKey: .watchLayout) ?? WatchLayout.one
         showSummary = try c.decodeIfPresent(Bool.self, forKey: .showSummary) ?? true
-        cooldownButton = try c.decodeIfPresent(Bool.self, forKey: .cooldownButton) ?? true
+        cooldownButton = try c.decodeIfPresent(Bool.self, forKey: .cooldownButton) ?? false
         progressUnit = try c.decodeIfPresent(String.self, forKey: .progressUnit).flatMap { ["lb", "kg"].contains($0) ? $0 : nil }
     }
 
@@ -260,7 +260,9 @@ struct Prefs: Codable, Equatable {
         case finished, exerciseUnits, additionalTraining, units, baseUnits, effort, lightPromptDismissed, sportName, sportDays, sportEffort, apartmentDate, apartmentUnavailable
         case split, customSplit, starterSplit, lockScreen, island, restTimer, restSeconds, restNotify, onboarded, setupDone, hiddenExercises, appearance, tutorialSeen
         case workoutOrder, workoutOrderDate, warmupSeconds, powerlifter, automaticOrder, completedKeys, selectedLift, shakeToReport, schedule, seenDayHint, organization
-        case speedUnit, weekColors, colorPalette, dayColors, finishedLayout, watchLayout, showSummary, cooldownButton, progressUnit
+        case speedUnit, weekColors, colorPalette, dayColors, finishedLayout, watchLayout, showSummary, progressUnit
+        // A new key: files from when it was on by default hold `true` without anyone having picked it.
+        case cooldownButton = "cooldownChosen"
         case placeChoice, homeUnavailable, showRPE, showOneRM, dayMerges, hiddenDays
         case pinnedKeys, lastActivity, activityDate, sessionStart, sessionStartDate, supersets, supersetDate, removedKeys, removedDate
         case beginnerTips, beginnerTipsSeen
@@ -366,7 +368,7 @@ final class AppModel: ObservableObject {
     /// was changed by hand.
     private var filled: SetInput?
 
-    private(set) var doc: Doc { didSet { progressCache = nil; historyCache = nil; chartCache.removeAll(); entryCache = nil; rampCache.removeAll() } }
+    private(set) var doc: Doc { didSet { syncFinished(); progressCache = nil; historyCache = nil; chartCache.removeAll(); entryCache = nil; rampCache.removeAll() } }
 
     // A query, filter change or tab swipe should never rescan all sessions.
     private var progressCache: (day: DayDate, items: [ExerciseProgress])?
@@ -456,6 +458,7 @@ final class AppModel: ObservableObject {
         self.settings = settings
         self.prefs = prefs
         doc = parseDoc(text)
+        doc.finished = prefs.finished
         today = todayState(doc, settings, Date())
         let starting = prefs.initialEffort(doc, on: Date())
         effort = starting.effort
@@ -839,7 +842,7 @@ final class AppModel: ObservableObject {
         let current: String?
         let newSession: Bool
     }
-    private var opening: Opening?
+    private var opening: Opening? { didSet { syncFinished() } }
     // A new, empty workout is provisional. Its manual order must not overwrite a previous session.
     private var stagedOrder: [String] = []
     /// Exercises dragged while the new workout is still provisional.
@@ -917,7 +920,7 @@ final class AppModel: ObservableObject {
 
     func start(_ day: String) {
         guard !today.started else { return }
-        enter(startDay(text, day, now, effort: effort, place: place), newSession: true)
+        enter(startDay(text, day, now, effort: effort, place: place, finished: doc.finished), newSession: true)
     }
 
     func startSession(_ day: String) {
@@ -1701,7 +1704,7 @@ final class AppModel: ObservableObject {
         let stayHome = !inWorkout
         let timestamp = now
         let standalone = !today.started || (isActivityDay(today.day) && today.exercises.isEmpty)
-        let revised = DossierCore.logCardio(text, entry, timestamp)
+        let revised = DossierCore.logCardio(text, entry, timestamp, finished: doc.finished)
         guard revised != text else {
             saveError = "Couldn’t log this activity. Please try again."
             return
@@ -1743,7 +1746,7 @@ final class AppModel: ObservableObject {
     func logClass(_ entry: CardioEntry, name: String) {
         // Mid-workout it joins that workout, like any other bout, so the open session is not cut off.
         if sessionActive { logCardio(entry); return }
-        let revised = DossierCore.logClass(text, entry, day: name, now)
+        let revised = DossierCore.logClass(text, entry, day: name, now, finished: doc.finished)
         guard revised != text else {
             saveError = "Couldn’t log this class. Please try again."
             return
@@ -2267,6 +2270,7 @@ final class AppModel: ObservableObject {
         let finished = finishedWorkout()
         undoOrigin = nil
         skipRest()
+        finishedLate = sessionDate == todayDate ? nil : now
         setPrefs { $0.finished = today.date }
         if let finished { onFinished?(finished) }
         // The Workout tab goes away; Today shows the completed day under the summary.
@@ -2572,6 +2576,11 @@ final class AppModel: ObservableObject {
     func wake() {
         // A log that was only locked (the phone had not been unlocked yet) loads now.
         if logProblem != nil { retryLog() }
+        // Finished past midnight a while ago: on to the new day.
+        if let late = finishedLate, now.timeIntervalSince(late) > 10 * 60 {
+            finishedLate = nil
+            syncFinished()
+        }
         // Nothing logged and its day is over (4 am, as for a logged one): it quietly ends.
         if opening != nil, todayEntry(doc, now) == nil { leaveWorkout() }
         onWake?()
@@ -2776,8 +2785,19 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// When Finish was tapped, if that was already past midnight. The workout then stays on Today, with Continue
+    /// workout, until the app is opened again later; finished before midnight, it goes with its day.
+    private var finishedLate: Date?
+
+    /// Tells the log which workout is finished, so the new day starts at midnight after it (`Doc.finished`).
+    private func syncFinished() {
+        let day = opening == nil && finishedLate == nil ? prefs.finished : nil
+        if doc.finished != day { doc.finished = day }
+    }
+
     private func setPrefs(_ change: (inout Prefs) -> Void) {
         change(&prefs)
+        syncFinished()
         cachedPreview = nil
         cachedWeek = nil
         planCache.removeAll()
