@@ -115,7 +115,7 @@ struct WorkoutView: View {
         } action: { bookFold = $0 }
         .overlay(alignment: .top) { placeDrop }
         .overlay(alignment: .bottom) { deleteUndo }
-        .animation(reduceMotion ? nil : Theme.spring, value: deletedExercise?.id)
+        .animation(reduceMotion ? nil : Theme.spring, value: shownDelete?.id)
         // iPhone: the app's own top bar, so its items can morph and glide as the screen scrolls (see `morphBar`).
         // No band behind it: the glass items float over the content, and once content scrolls under them,
         // `TopGlass` blurs it in a gradient under the status bar and the bar (Henry, build 23).
@@ -992,14 +992,19 @@ struct WorkoutView: View {
         cover = .deleteExercise(ExerciseRef(name: name, sets: model.currentSets.count))
     }
 
+    /// The exercise just deleted, while its Undo would still put it back: any other change to the log ends it.
+    private var shownDelete: DeletedExercise? { deletedExercise.flatMap { model.canUndoDelete($0) ? $0 : nil } }
+
     /// "Bench deleted" with Undo, along the bottom for a few seconds after a delete.
     @ViewBuilder private var deleteUndo: some View {
-        if let deleted = deletedExercise, model.canUndoDelete(deleted) {
+        if let deleted = shownDelete {
             HStack(spacing: 12) {
                 Label {
                     Text("\(deleted.name) deleted")
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
+                        // Another one deleted before this is gone: its name fades in.
+                        .contentTransition(.opacity)
                 } icon: {
                     Image(systemName: "trash")
                 }
