@@ -24,7 +24,13 @@ extension Notification.Name {
 /// After a report opens, shakes are ignored for two seconds.
 @MainActor
 enum ShakeCapture {
-    static var enabled = true
+    /// The Settings switch. Off stops the sensor too: the privacy policy says motion is watched only while this is on.
+    static var enabled = true {
+        didSet {
+            guard installed else { return }
+            if enabled { start() } else { motion.stopDeviceMotionUpdates() }
+        }
+    }
     /// Peak user acceleration, in g, that counts as one jolt.
     static let threshold = 2.0
     /// Jolts needed inside `window` seconds.
@@ -41,7 +47,11 @@ enum ShakeCapture {
     static func install() {
         guard !installed else { return }
         installed = true
-        guard motion.isDeviceMotionAvailable else { return }
+        if enabled { start() }
+    }
+
+    private static func start() {
+        guard motion.isDeviceMotionAvailable, !motion.isDeviceMotionActive else { return }
         motion.deviceMotionUpdateInterval = 1.0 / 50.0
         motion.startDeviceMotionUpdates(to: .main) { data, _ in
             guard let a = data?.userAcceleration else { return }
