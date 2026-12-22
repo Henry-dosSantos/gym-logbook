@@ -56,3 +56,8 @@ NEW BUILD from here on: f1c1968 with origin/claude/project-thread-1ilz7b (cf5ead
 7. flat3 (open flat, testProgressList): PASS 37 s, 0 idle waits
    Calculator icon: PASS. Keys and display are white like the outline (icon-zoom.png). Theme.ink works; the
      strokeBorder alternative was not needed and not tried.
+
+8. reopen (by hand, build f1c1968 + cf5eadc): workout running, closed, opened flat, then History and Progress tapped, screen recorded
+   Nothing late or half drawn. A frame every 0.1 s: both pages slide in whole, at rest about 0.4 s after the tab bar
+     reacts, and nothing changes after that (Progress watched for 29 s).
+   So the "animations complete" waits of step 2 have no visible effect here. XCUITest was not running in this check.
