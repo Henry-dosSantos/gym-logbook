@@ -16,6 +16,7 @@ struct GoalSheet: View {
 
     @State private var weight: Double = 0
     @State private var weightText = ""
+    @State private var weightSelection: TextSelection?
     @State private var reps = 5
     @State private var date = Date()
     @State private var mode: GoalMode = .estimated
@@ -128,12 +129,18 @@ struct GoalSheet: View {
     private var numbers: some View {
         HStack(spacing: Theme.group) {
             VStack(spacing: 8) {
-                TextField("Weight", text: $weightText)
+                TextField("Weight", text: $weightText, selection: $weightSelection, prompt: Text(verbatim: " "))
                     .keyboardType(.decimalPad)
                     .focused($typing)
                     .font(Theme.number(44))
                     .monospacedDigit()
                     .multilineTextAlignment(.center)
+                    .modifier(RollingDigits(text: weightText, font: Theme.number(44), alignment: .center,
+                                            placeholder: jsNumber(weight)))
+                    .onChange(of: typing) { _, now in
+                        // The whole number is selected, so the first key replaces it.
+                        weightSelection = now ? TextSelection(range: weightText.startIndex..<weightText.endIndex) : nil
+                    }
                     .onChange(of: weightText) { _, new in
                         let typed = new.replacingOccurrences(of: ",", with: ".")
                         if let w = Double(typed), w.isFinite, w >= 0 { weight = min(w, 2000) }

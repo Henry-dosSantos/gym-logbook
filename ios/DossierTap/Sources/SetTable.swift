@@ -86,7 +86,10 @@ struct SetRows: View {
         let best = bestIndex
         // Rows are 44 pt (tap a set to fix it), so no extra spacing between them.
         VStack(alignment: .leading, spacing: 0) {
-            ForEach(Array(sets.enumerated()), id: \.offset) { i, set in
+            // By what the set is, not its place: deleting set 2 slides set 3 up instead of rewriting every row.
+            ForEach(numbered(sets, by: { "\($0)" })) { numbered in
+                let i = numbered.index
+                let set = numbered.value
                 if let onTap {
                     Button { onTap(i) } label: { row(i, set, best: best).contentShape(Rectangle()) }
                         .buttonStyle(.fluid)
@@ -138,6 +141,7 @@ struct SetRows: View {
             Text("\(i + 1)")
                 .font(.footnote.bold())
                 .monospacedDigit()
+                .contentTransition(.numericText())
                 .foregroundStyle(Theme.text)
                 .frame(width: circle, height: circle)
                 .background(Theme.text.opacity(0.12), in: Circle())

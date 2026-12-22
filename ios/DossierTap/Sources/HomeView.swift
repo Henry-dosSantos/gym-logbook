@@ -775,7 +775,8 @@ struct HomeView: View {
                      : isCardioDay(plan.dayName) ? "Choose the activity and duration when you train." : "Add exercises in Edit plan.")
                     .font(.subheadline).padding(.bottom, 10)
             }
-            ForEach(Array(exercises.enumerated()), id: \.offset) { _, exercise in
+            ForEach(numbered(exercises, by: { $0.name })) { row in
+                let exercise = row.value
                 Divider()
                 // Tap an exercise to edit it directly: the plan editor opens with it expanded.
                 Button { if editable { editPlan(plan, focus: exercise.name) } } label: {

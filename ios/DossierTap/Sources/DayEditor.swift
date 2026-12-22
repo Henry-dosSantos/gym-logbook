@@ -127,11 +127,24 @@ struct DayEditor: View {
     private struct DraftExercise: Identifiable {
         let id = UUID()
         let name: String
-        var sets: [SetInput]
+        var sets: [SetInput] {
+            didSet {
+                guard sets.count != oldValue.count else { return }
+                if sets.count > oldValue.count {
+                    setIDs += (oldValue.count..<sets.count).map { _ in UUID() }
+                } else {
+                    let gone = zip(oldValue, sets).prefix { $0 == $1 }.count
+                    setIDs.removeSubrange(gone..<(gone + oldValue.count - sets.count))
+                }
+            }
+        }
+        /// One for each set, kept with it: a removed set's own row leaves, and the ones after it slide up.
+        private(set) var setIDs: [UUID]
 
         init(_ exercise: PlannedExercise) {
             name = exercise.name
             sets = exercise.sets
+            setIDs = exercise.sets.map { _ in UUID() }
         }
     }
 
@@ -555,6 +568,7 @@ struct DayEditor: View {
                     HStack(spacing: 8) {
                         Text(resting ? "Rest day" : dayName.isEmpty ? "Workout" : dayName)
                             .font(.largeTitle.bold()).fontDesign(.rounded)
+                            .contentTransition(.opacity)
                         Image(systemName: "chevron.down").font(.headline)
                     }
                     .frame(minHeight: Theme.tap)
@@ -873,13 +887,13 @@ struct DayEditor: View {
                 Color.clear.frame(width: Theme.tap, height: 1)
             }
             .font(.subheadline.weight(.medium))
-            ForEach(row.sets.indices, id: \.self) { index in
+            ForEach(Array(row.setIDs.enumerated()), id: \.element) { index, _ in
                 let set = row.sets[index]
                 let weightField = PlanField(row: row.id, index: index, weight: true)
                 let repsField = PlanField(row: row.id, index: index, weight: false)
                 let weight = set.weight == nil && !allowsBW ? "–" : Format.weight(scale.weight(set.weight))
                 HStack(spacing: 6) {
-                    Text("\(index + 1)").frame(width: 38)
+                    Text("\(index + 1)").contentTransition(.numericText()).frame(width: 38)
                     PlanNumberField(value: weight, field: weightField, focus: $focused) { text in
                         guard let w = NumberField.typedWeight(text), w != nil || allowsBW else { return false }
                         changeSet(weightField) { $0.weight = scale.input(w, original: $0.weight) }
@@ -1136,6 +1150,7 @@ private struct PlanNumberField: View {
 
     var body: some View {
         let active = focus.wrappedValue == field
+        let font = Font.body.weight(.semibold)
         TextField("", text: Binding(get: { active ? buffer ?? value : value }, set: { text in
             let number = text.replacingOccurrences(of: ",", with: ".")
             if text.isEmpty || apply(text) || (field.weight && ["0", ".", "0."].contains(number)) {
@@ -1146,8 +1161,9 @@ private struct PlanNumberField: View {
         .keyboardType(field.weight ? .decimalPad : .numberPad)
         .submitLabel(.done)
         .onSubmit { focus.wrappedValue = nil }
-        .font(.body.weight(.semibold)).monospacedDigit()
+        .font(font).monospacedDigit()
         .multilineTextAlignment(.center)
+        .modifier(RollingDigits(text: active ? buffer ?? value : value, font: font, alignment: .center, placeholder: value))
         .frame(maxWidth: .infinity, minHeight: Theme.tap)
         .background(Color(uiColor: .tertiarySystemBackground), in: RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous))
         .overlay { if active { RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous).stroke(Theme.text, lineWidth: 1.5) } }

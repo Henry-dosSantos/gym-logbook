@@ -736,6 +736,11 @@ struct WorkoutView: View {
                     .foregroundStyle(Theme.text)
                     .lineLimit(barHoldsTools ? 2 : 1)
                     .minimumScaleFactor(barHoldsTools ? 0.75 : 0.8)
+                    // The bar's whole height takes the tap, and compact the whole pill: only the letters did.
+                    .padding(.leading, barCompact ? 14 : 0)
+                    .padding(.trailing, barHoldsTools ? 14 : 0)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.press)
             .accessibilityLabel("Workout options")
@@ -745,8 +750,6 @@ struct WorkoutView: View {
                 placeMenu.transition(Theme.transition(.scale(scale: 0.5).combined(with: .opacity)))
             }
         }
-        .padding(.leading, barCompact ? 14 : 0)
-        .padding(.trailing, barHoldsTools ? 14 : 0)
         .frame(minHeight: 44)
         .glassEffect(barCompact ? .regular.interactive() : .identity, in: Capsule())
     }
@@ -1867,35 +1870,65 @@ enum WheelTarget: String, Identifiable {
     var id: String { rawValue }
 }
 
-/// A big number field for the number pad. It opens showing `start`; the first key replaces it, as if it were
-/// selected, and Delete clears it, so a new number is typed straight in. The digits scale with Dynamic Type.
+/// A big number field for the number pad. It opens showing `start`, highlighted; the first key replaces it, as if
+/// it were selected, and Delete clears it, so a new number is typed straight in. Coming back to the field highlights
+/// the number again. The digits roll in and out as they are typed (`RollingDigits`) and scale with Dynamic Type.
 struct NumberField: View {
     let label: String
     @Binding var text: String
-    /// The value the field opens with.
+    /// The value the field opens with. Left empty it shows dimmed: nothing typed keeps it.
     let start: String
     var decimal = true
+    /// Another keyboard than the number pad, for a pace ("8:30").
+    var keyboard: UIKeyboardType? = nil
     var size: CGFloat = 48
     var onSubmit: () -> Void = {}
+    /// The next key replaces the number.
     @State private var fresh = true
+    /// Something was typed or deleted.
+    @State private var touched = false
+    /// The digits on screen. Follows `text` once a replaced number has been dropped, so the old and the new number
+    /// never show joined together.
+    @State private var drawn: String?
+    @FocusState private var focused: Bool
     @ScaledMetric(relativeTo: .largeTitle) private var scale: CGFloat = 1
 
     var body: some View {
-        TextField(label, text: $text)
-            .keyboardType(decimal ? .decimalPad : .numberPad)
-            .font(Theme.number(size * min(scale, 1.6)))
+        let font = Theme.number(size * min(scale, 1.6))
+        TextField(label, text: $text, prompt: Text(verbatim: " "))
+            .keyboardType(keyboard ?? (decimal ? .decimalPad : .numberPad))
+            .font(font)
             .monospacedDigit()
             .multilineTextAlignment(.trailing)
             .minimumScaleFactor(0.5)
+            .focused($focused)
             .onSubmit(onSubmit)
+            .modifier(RollingDigits(text: drawn ?? start, font: font, placeholder: start.isEmpty ? "0" : start,
+                                    selected: fresh && focused))
             .onAppear { if text.isEmpty { text = start } }
+            .onChange(of: focused) { _, now in
+                if now, touched { fresh = !text.isEmpty }
+            }
             .onChange(of: text) { old, new in
-                // The first change is filling in `start`; the one after it is the user.
-                guard fresh, old == start else { return }
-                fresh = false
-                text = new.hasPrefix(old) && new.count > old.count ? String(new.dropFirst(old.count)) : ""
+                // The first change is filling in `start`; the ones after it are the user.
+                if !touched, old.isEmpty, new == start { return }
+                touched = true
+                var result = new
+                if fresh {
+                    fresh = false
+                    if !old.isEmpty { result = Self.inserted(new, into: old) }
+                }
+                if result != new { text = result }
+                drawn = result
             }
             .accessibilityLabel(label)
+    }
+
+    /// What was typed into `old` to make `new`, wherever the cursor was; empty when something was deleted.
+    static func inserted(_ new: String, into old: String) -> String {
+        guard new.count > old.count else { return "" }
+        let head = zip(old, new).prefix { $0 == $1 }.count
+        return String(new.dropFirst(head).prefix(new.count - old.count))
     }
 
     /// "135" for a weight field: "Max", or "0" for bodyweight.
@@ -2233,6 +2266,8 @@ struct SetEditSheet: View {
             rpeValue = rpe
             field = .weight
         }
+        // Opens the keypad as it appears: rises on it, like the weight and reps cards.
+        .ridesKeyboard()
     }
 
     private var kind: String { isWarmup ? "Warm-up" : "Set" }
@@ -2284,6 +2319,7 @@ struct SetEditSheet: View {
         .padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .trailing)
         .background(Theme.tile, in: Theme.squircleSmall)
+        .modifier(TypingRing(on: field == focus))
         .contentShape(Theme.squircleSmall)
         .onTapGesture { field = focus }
     }

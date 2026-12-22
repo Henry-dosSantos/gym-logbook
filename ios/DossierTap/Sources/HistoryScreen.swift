@@ -11,6 +11,8 @@ struct HistoryScreen: View {
     @State private var month = 0
     @State private var selected: DayDate?
     @State private var weekOnly = false
+    /// How far new days slide in from the side as the month changes: right for a later one, left for an earlier one.
+    @State private var slide: CGFloat = 0
     /// The month title was tapped: years and months show in place of the days, to jump far back fast.
     @State private var jumping = false
     @State private var jumpYear = 0
@@ -250,6 +252,7 @@ struct HistoryScreen: View {
 
     private func goToday() {
         let today = model.todayDate
+        slideToward(today.year * 12 + today.month - 1)
         withAnimation(Theme.snappy) {
             year = today.year
             month = today.month
@@ -266,6 +269,10 @@ struct HistoryScreen: View {
     // MARK: Month
 
     private var monthIndex: Int { year * 12 + (month - 1) }
+
+    private func slideToward(_ index: Int) {
+        slide = index == monthIndex ? 0 : index > monthIndex ? 22 : -22
+    }
 
     /// From the first logged month (or this one) to two years from now.
     private func bounds(_ days: [WorkoutDay]) -> ClosedRange<Int> {
@@ -334,6 +341,7 @@ struct HistoryScreen: View {
         }
         if weekOnly, let next = selected?.adding(days: by * 7) {
             guard canMove(by, range) else { return }
+            slide = by > 0 ? 22 : -22
             withAnimation(Theme.snappy) {
                 year = next.year
                 month = next.month
@@ -343,6 +351,7 @@ struct HistoryScreen: View {
         }
         let index = monthIndex + by
         guard range.contains(index) else { return }
+        slideToward(index)
         withAnimation(Theme.snappy) {
             year = index / 12
             month = index % 12 + 1
@@ -355,6 +364,7 @@ struct HistoryScreen: View {
     /// Swipe up on the days: just the selected week. Swipe down: the whole month.
     private func setWeek(_ week: Bool) {
         guard week != weekOnly else { return }
+        slide = 0
         withAnimation(reduceMotion ? nil : Theme.snappy) { weekOnly = week }
     }
 
@@ -504,13 +514,20 @@ struct HistoryScreen: View {
                 let stride = (proxy.size.width + 4) / 7
                 let rowHeight = proxy.size.height / CGFloat((cells.count + 6) / 7)
                 LazyVGrid(columns: columns, spacing: 0) {
-                    ForEach(cells.indices, id: \.self) { cell in
-                        if let d = cells[cell] {
-                            cellView(d, mark: mark(d, byDate, today: today), isToday: d == today,
-                                     isSelected: d == selected, workouts: byDate[d] ?? [], dayHeight: dayHeight)
-                        } else {
-                            Color.clear.frame(height: dayHeight)
+                    // By day, not by place: going to one week, its days move up as the others fade, and a new month
+                    // fades in over the old one. By place, every number changed where it stood in one frame.
+                    ForEach(cells.indices.map { GridDay(index: $0, day: cells[$0]) }) { cell in
+                        Group {
+                            if let d = cell.day {
+                                cellView(d, mark: mark(d, byDate, today: today), isToday: d == today,
+                                         isSelected: d == selected, workouts: byDate[d] ?? [], dayHeight: dayHeight)
+                            } else {
+                                Color.clear.frame(height: dayHeight)
+                            }
                         }
+                        .transition(reduceMotion ? .opacity : .asymmetric(
+                            insertion: .opacity.combined(with: .offset(x: slide)),
+                            removal: .opacity))
                     }
                 }
                 .contentShape(Rectangle())
@@ -697,6 +714,7 @@ struct HistoryScreen: View {
                         withAnimation(Theme.spring) { switchingName = switchingName == day ? nil : day }
                     } label: {
                         Text(rest ? "Rest day" : name).font(.title2.bold()).fontDesign(.rounded)
+                            .contentTransition(.opacity)
                             .accessibilityAddTraits(.isHeader)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .contentShape(Rectangle())
@@ -708,6 +726,7 @@ struct HistoryScreen: View {
                             planShortcut(day)
                         }
                         Text(saved == nil ? "Suggested" : "Planned")
+                            .contentTransition(.opacity)
                             .font(.subheadline.weight(.medium)).foregroundStyle(Theme.mid)
                     }
                 }
@@ -717,7 +736,8 @@ struct HistoryScreen: View {
                         .transition(Theme.transition(.scale(scale: 0.9, anchor: .top).combined(with: .opacity)))
                 }
                 if let workout, !rest {
-                    ForEach(Array(workout.exercises.enumerated()), id: \.offset) { _, exercise in
+                    ForEach(numbered(workout.exercises, by: { $0.name })) { row in
+                        let exercise = row.value
                         // Tap an exercise to edit it directly: the editor opens with it expanded.
                         Button { planTarget = PlanTarget(date: day, focus: exercise.name) } label: {
                             compactRow(properName(exercise.name), detail: setDescription(exercise.sets, exercise.name))
@@ -848,6 +868,13 @@ struct HistoryScreen: View {
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
+}
+
+/// One place in the month: a day, or an empty place before the 1st.
+private struct GridDay: Identifiable {
+    let index: Int
+    let day: DayDate?
+    var id: String { day.map { "\($0.year)-\($0.month)-\($0.day)" } ?? "blank-\(index)" }
 }
 
 /// A set in a past workout, tapped to fix.

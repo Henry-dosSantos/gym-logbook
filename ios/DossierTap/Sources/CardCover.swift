@@ -36,6 +36,8 @@ struct CardStage<Card: View>: View {
     @State private var leaving = false
     /// Where a drag let go of the card when that drag closes it: the slide away starts from there.
     @State private var released: CGFloat = 0
+    /// Where the finger was when the card began to follow it.
+    @State private var grip = CardGrip()
     /// The card's say on a drag or a tap outside closing it (`cardCloseGuard`): a card with unsaved edits asks first.
     @State private var closeGuard = CardCloseGuard()
     @GestureState(resetTransaction: Transaction(animation: .smooth(duration: 0.24))) private var pull: CGFloat = 0
@@ -208,15 +210,12 @@ struct CardStage<Card: View>: View {
 
     private var dismissDrag: some Gesture {
         DragGesture(minimumDistance: 8, coordinateSpace: .global)
-            .updating($pull) { value, offset, _ in
-                // Follow the finger only on a downward drag, so a sideways one (a text cursor) leaves the card be.
-                let down = value.translation.height
-                offset = down > abs(value.translation.width) ? max(0, down) : 0
-            }
+            .updating($pull) { value, offset, _ in offset = grip.follow(value) }
             .onEnded { value in
-                let distance = value.translation.height
-                let flick = distance >= 38 && value.velocity.height > 520
-                guard !closing, distance > abs(value.translation.width), distance >= 84 || flick else { return }
+                let distance = grip.follow(value)
+                let travel = value.translation.height
+                let flick = travel >= 38 && value.velocity.height > 520
+                guard !closing, grip.holds, travel >= 84 || flick else { return }
                 // Unsaved edits: the card springs back and asks (its Discard changes? card) instead of closing.
                 guard closeGuard.allows() else { return }
                 // The drag's own offset springs back to 0 as it ends, in its own transaction. Closing in that same
@@ -225,9 +224,35 @@ struct CardStage<Card: View>: View {
                 // pass, so the slide away carries on from there and off the screen.
                 var still = Transaction()
                 still.disablesAnimations = true
-                withTransaction(still) { released = max(0, distance) }
+                withTransaction(still) { released = distance }
                 DispatchQueue.main.async { onDismiss() }
             }
+    }
+}
+
+/// How far a drag has pulled the card down.
+///
+/// The card follows only once the drag goes more down than sideways (a sideways one is a text cursor), and from
+/// there it keeps following: a thumb swings in an arc, and a drag that turned a little sideways used to drop the
+/// card back to the top in one frame. The pull counts from that point, so the card never jumps to the finger.
+private final class CardGrip {
+    private var start = CGPoint.zero
+    /// The finger's travel when the card took hold; nil while it hasn't. A new touch starts over, so a drag the
+    /// system cancelled leaves nothing behind.
+    private var from: CGFloat?
+    var holds: Bool { from != nil }
+
+    func follow(_ drag: DragGesture.Value) -> CGFloat {
+        if drag.startLocation != start {
+            start = drag.startLocation
+            from = nil
+        }
+        let down = drag.translation.height
+        if from == nil {
+            guard down > abs(drag.translation.width) else { return 0 }
+            from = down
+        }
+        return max(0, down - (from ?? 0))
     }
 }
 
@@ -653,6 +678,9 @@ struct PromptCard: View {
     let cancel: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    /// Nothing typed yet: the button waits, dimmed.
+    private var empty: Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(title)
@@ -692,8 +720,11 @@ struct PromptCard: View {
             }
             Button(actionTitle, action: action)
                 .buttonStyle(.primary)
-                .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .disabled(empty)
+                .opacity(empty ? 0.4 : 1)
+                .animation(Theme.quick, value: empty)
             Button("Cancel", action: cancel)
+                .buttonStyle(.press)
                 .font(.body.weight(.semibold))
                 .frame(maxWidth: .infinity, minHeight: Theme.tap)
         }

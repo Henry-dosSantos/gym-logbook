@@ -175,6 +175,7 @@ struct ImportFlow: View {
                 Text(s.workouts == 1 ? "1 workout" : "\(s.workouts) workouts")
                     .font(.largeTitle.bold())
                     .fontDesign(.rounded)
+                    .contentTransition(.numericText())
                 VStack(alignment: .leading, spacing: 8) {
                     if let first = s.first, let last = s.last {
                         Text("\(Self.day(first)) \u{2013} \(Self.day(last))")

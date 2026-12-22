@@ -71,8 +71,10 @@ struct SettingsScreen: View {
                 .onSubmit { searchFocused = false }
             if !search.isEmpty {
                 Button("Clear", systemImage: "xmark.circle.fill") { search = "" }.labelStyle(.iconOnly)
+                    .transition(Theme.transition(.scale.combined(with: .opacity)))
             }
         }
+        .animation(Theme.quick, value: search.isEmpty)
         .padding(.horizontal, 16).frame(minHeight: 48).background(Theme.tile, in: Capsule())
     }
 
@@ -1206,6 +1208,7 @@ extension SettingsScreen {
             }
         }
         .animation(Theme.snappy, value: health.status)
+        .animation(Theme.snappy, value: healthOn)
         .animation(Theme.snappy, value: health.lastError)
         .onAppear { health.refreshStatus() }
     }
@@ -1439,6 +1442,9 @@ struct WarmupDuration: View {
             .keyboardType(.numbersAndPunctuation)
             .multilineTextAlignment(.center)
             .font(.headline.monospacedDigit()).fontDesign(.rounded)
+            .modifier(RollingDigits(text: editing ?? (seconds == 0 ? "Off" : RestFormat.clock(seconds)),
+                                    font: .headline.monospacedDigit(), alignment: .center))
+            .fontDesign(.rounded)
             .frame(width: 66, height: 44)
             .focused($focused)
             .onSubmit { focused = false }

@@ -2190,10 +2190,12 @@ private struct TrendExplorer: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(readout)
                             .font(Theme.number(regular ? 40 : 30)).monospacedDigit()
+                            .contentTransition(.numericText())
                             .foregroundStyle(held == nil && !onGoal ? Theme.text : Theme.accent)
                             .lineLimit(1).minimumScaleFactor(0.46)
                         Text(readoutSubtitle)
                             .font(regular ? .headline : .subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
+                            .contentTransition(.opacity)
                             .foregroundStyle(Theme.text)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -2201,7 +2203,10 @@ private struct TrendExplorer: View {
                 }
                 .buttonStyle(.press)
                 .accessibilityHint(held == nil ? "" : "Opens this workout")
-                .transaction { $0.animation = nil }
+                // Under a finger the numbers keep up with it; any other change (Today, a period, lb or kg) rolls.
+                .animation(reduceMotion ? nil : Theme.snappy, value: readout)
+                .animation(reduceMotion ? nil : Theme.snappy, value: readoutSubtitle)
+                .transaction { if inspection != nil || position != nil { $0.animation = nil } }
                 // Full screen has the width for the periods beside the readout.
                 if layout == .full, stops.count > 1 {
                     PeriodPills(stops: stops, selected: current) { period = $0 }

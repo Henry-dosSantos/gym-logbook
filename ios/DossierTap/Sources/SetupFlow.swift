@@ -82,12 +82,14 @@ struct SetupFlow: View {
                         .padding(.horizontal, margin)
                         .padding(.vertical, Theme.section)
                         .frame(maxWidth: .infinity, minHeight: pair ? room.size.height : nil)
-                        .id(step)
-                        .transition(reduceMotion ? AnyTransition.opacity : AnyTransition.push(from: forward ? .trailing : .leading))
                 }
                 .scrollBounceBehavior(.basedOnSize)
-                .clipped()
+                // The whole scroll view changes, so every page comes in at its top. Sharing one, a page left
+                // scrolled down handed its position to the next, which came in partway and then slid.
+                .id(step)
+                .transition(reduceMotion ? AnyTransition.opacity : AnyTransition.push(from: forward ? .trailing : .leading))
             }
+            .clipped()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .safeAreaInset(edge: .bottom) {
