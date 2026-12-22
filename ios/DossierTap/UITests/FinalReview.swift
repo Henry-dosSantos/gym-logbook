@@ -2,7 +2,7 @@ import XCTest
 
 /// The movements no other film covers (typing on the number pad, warm-ups, rest buttons, month changes, plan editing,
 /// goals, import, cards interrupted while they move). Run alone with TOUR_ONLY=final and TOUR_PART=workout, rows,
-/// history, progress, settings or extras; every step is marked, so the frames can be printed and read (TOUR_FILM). A control that is not found is
+/// history, progress, settings, extras or finish; every step is marked, so the frames can be printed and read (TOUR_FILM). A control that is not found is
 /// logged with what is on screen, and the rest still runs.
 extension LaunchTour {
     func finalReview() {
@@ -12,7 +12,8 @@ extension LaunchTour {
         if part.isEmpty || part == "history" { finalHistory() }
         if part.isEmpty || part == "progress" { finalPlan(); finalProgress() }
         if part.isEmpty || part == "settings" { finalSettings(); finalInterruptions() }
-        if part.isEmpty || part == "extras" { finalLists(); finalGroups(); finalCardio(); finalNoSummary() }
+        if part.isEmpty || part == "extras" { finalLists(); finalGroups(); finalCardio() }
+        if part.isEmpty || part == "extras" || part == "finish" { finalNoSummary() }
     }
 
     // MARK: Helpers
@@ -705,7 +706,9 @@ extension LaunchTour {
             back("Finished workout")
         }
         recover("finished workout page")
-        tab("workout")
+        // A workout with nothing logged ended when its tab was left, so there may be none to go back to.
+        tab("today")
+        guard step("start workout again", ["Start ", "Continue workout", "Back to workout"], scroll: true) else { return }
         workoutTop()
         // Back to an exercise with sets, then one set, so there is something to finish.
         let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'workoutRow.'"))
