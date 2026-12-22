@@ -49,6 +49,10 @@ struct CardStage<Card: View>: View {
     @GestureState private var dragging = false
     /// The drag that just ended closes the card.
     @State private var letGo = false
+    /// How fast the finger was going then, points a second.
+    @State private var speed: CGFloat = 0
+    /// The whole screen's height, a keypad included.
+    @State private var screenHeight: CGFloat = 700
     /// How far above the bottom of the screen the card stands: on the keypad, on the crease of a half-open Duo, or on
     /// the home indicator's strip.
     @State private var stands: CGFloat = 0
@@ -197,6 +201,9 @@ struct CardStage<Card: View>: View {
         .onGeometryChange(for: CGFloat.self) { geo in
             geo.safeAreaInsets.bottom + cardInsets(geo).bottom
         } action: { stands = $0 }
+        .onGeometryChange(for: CGFloat.self) { geo in
+            geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom
+        } action: { screenHeight = $0 }
         .onChange(of: closing, initial: true) { _, now in
             if now {
                 guard held == nil else { return }
@@ -211,6 +218,7 @@ struct CardStage<Card: View>: View {
             } else if held != nil {
                 // Reopened while sliding away: back where it belongs.
                 letGo = false
+                speed = 0
                 withAnimation(reduceMotion ? .easeOut(duration: 0.15) : CardMotion.open) {
                     leaving = false
                     held = nil
@@ -253,7 +261,8 @@ struct CardStage<Card: View>: View {
         // Put the keypad away as the slide starts, so it slides down with the card. Left up, it stayed until the cover
         // came down and then vanished in one frame.
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-        withAnimation(reduceMotion ? .easeOut(duration: 0.15) : CardMotion.close) {
+        withAnimation(reduceMotion ? .easeOut(duration: 0.15)
+                                   : CardMotion.close(at: speed, over: screenHeight + 60 - pull)) {
             leaving = true
         } completion: {
             if leaving { onClosed() }
@@ -280,10 +289,7 @@ struct CardStage<Card: View>: View {
             .updating($dragging) { _, on, _ in on = true }
             .onChanged { value in
                 guard !letGo else { return }
-                // The slide away, or back, goes on at the finger's speed.
-                var tracked = Transaction()
-                tracked.tracksVelocity = true
-                withTransaction(tracked) { pull = grip.follow(value) }
+                pull = grip.follow(value)
             }
             .onEnded { value in
                 guard !letGo else { return }
@@ -292,6 +298,7 @@ struct CardStage<Card: View>: View {
                 // Unsaved edits: the card springs back and asks (its Discard changes? card) instead of closing.
                 guard !closing, grip.holds, travel >= 84 || flick, closeGuard.allows() else { return springBack() }
                 letGo = true
+                speed = value.velocity.height
                 onDismiss()
             }
     }
@@ -449,6 +456,13 @@ enum CardMotion {
     /// The keypad's own curve.
     static let keypad = Animation.smooth(duration: 0.34)
     static let close = Animation.smooth(duration: 0.26)
+
+    /// `close` for a card let go at `speed` with `distance` still to go. The speed is the gesture's own, and capped:
+    /// tracked by the system from one touch to the next, a quick flick threw the card off the screen in one frame.
+    static func close(at speed: CGFloat, over distance: CGFloat) -> Animation {
+        guard speed > 0 else { return close }
+        return .interpolatingSpring(duration: 0.26, bounce: 0, initialVelocity: min(speed, 1500) / max(distance, 200))
+    }
 }
 
 /// Presents a card and owns its closing. The cover itself appears and disappears without the system's
