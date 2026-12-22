@@ -61,3 +61,19 @@ NEW BUILD from here on: f1c1968 with origin/claude/project-thread-1ilz7b (cf5ead
    Nothing late or half drawn. A frame every 0.1 s: both pages slide in whole, at rest about 0.4 s after the tab bar
      reacts, and nothing changes after that (Progress watched for 29 s).
    So the "animations complete" waits of step 2 have no visible effect here. XCUITest was not running in this check.
+
+9. iPhone 17 Pro (new simulator duoqa-17pro, iOS 27.2), testShots, same test and same made-up log for both
+   new = f1c1968 + cf5eadc merged: PASS 524 s, 0 idle waits, 36 pictures
+   old = bfa383d: PASS 464 s, 0 idle waits, 36 pictures (tools/DuoQA from f1c1968; make-log.py from the merge, since
+     f1c1968's own differs from the one the new build used)
+   Compared pixel by pixel in colour: 19 of 36 identical, no missing button or picture, no layout change except the first item:
+   - DIFFERENT, not on your expected list: the chart page's session cards (10-12). Old: warm-up lines ABOVE the date.
+     New: date first, warm-ups under it, cards about 3 pt taller. Looks like an improvement. Only seen on sessions with warm-ups.
+   - Expected: Progress scrolled (08, 09): "Progr..." is gone.
+   - Icon: in the Workout page's scrolled top bar (20, 21, 25, 26) the calculator's keys were dim on the regular iPhone too, now white.
+   - "260 x 6" under the weight (18-21, 25): the x sits about a pixel differently, not visible to the eye.
+   - The rest is clock time: rest timer, start time, minutes (22, 23, 25-30).
+   On the Weight card (27) the bar behind it differs only because one rest timer had run out.
+
+Clean-up: both simulators shut down. The caffeinate (PID 30897) is the earlier session's and still runs; none was started here.
+DONE
