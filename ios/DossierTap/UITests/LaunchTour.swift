@@ -643,16 +643,37 @@ final class LaunchTour: XCTestCase {
             dump("hold to delete")
             return
         }
-        name.press(forDuration: 0.8)
-        pause(0.6)
-        shot("trash after hold")
-        guard trash.waitForExistence(timeout: 2) else {
-            XCTFail("HOLD: no trash after holding the exercise name")
+        // The trash leaves by itself after 5 s untouched, and a crawling CI Mac can take longer than that to answer, so
+        // its place is read in one go and touched at once. If it left all the same, the name is held again.
+        var asked: XCUIElement?
+        for attempt in 1...3 where asked == nil {
+            name.press(forDuration: 0.8)
+            guard trash.waitForExistence(timeout: 2) else {
+                XCTFail("HOLD: no trash after holding the exercise name")
+                dump("hold to delete")
+                return
+            }
+            guard let place = (try? trash.snapshot())?.frame else {
+                log("the trash left before the tap (hold \(attempt))")
+                continue
+            }
+            mark("delete exercise card")
+            point(place.midX, place.midY).tap()
+            opened += 1
+            pause(settle)
+            alive("open delete exercise card")
+            asked = find(["Yes, delete"], wait: 2)
+            if asked == nil {
+                log("no delete question (hold \(attempt))")
+                closeCard("delete exercise card")
+                workoutTop()
+            }
+        }
+        guard let yes = asked else {
+            XCTFail("HOLD: the trash never asked before deleting")
             dump("hold to delete")
             return
         }
-        tapMarked("delete exercise card", trash)
-        guard let yes = find(["Yes, delete"], wait: 2) else { closeCard("delete exercise card"); return }
         yes.tap()
         pause(1)
         shot("deleted with undo")
@@ -684,6 +705,8 @@ final class LaunchTour: XCTestCase {
         }
         alive("workout")
         shot("workout")
+        // Finding Add exercise left the page scrolled to its end on a day with many planned exercises.
+        workoutTop()
         // By the tile, not the word: on a day that starts with Weighted Chin Ups, "Weight" opened the exercise list.
         for tile in ["Weight", "Reps"] {
             guard let e = numberTile(tile) else { XCTFail("MISSING: the \(tile) number"); dump("\(tile) number"); continue }
@@ -821,8 +844,26 @@ final class LaunchTour: XCTestCase {
             // At least 40 points, or the page takes it for a tap; at most a third of a small screen at a time.
             let half = (distance < 0 ? -1 : 1) * min(120, max(20, abs(distance) / 2)), y = app.frame.height * 0.5
             point(6, y + half).press(forDuration: 0.02, thenDragTo: point(6, y - half),
-                                     withVelocity: XCUIGestureVelocity(rawValue: 500), thenHoldForDuration: 0.3)
-            pause(0.6)
+                                     withVelocity: XCUIGestureVelocity(rawValue: 250), thenHoldForDuration: 0.6)
+            pause(0.8)
+        }
+        /// Pulls until both cards of the pair stand between the top row and the tab bar. The page glides on after the
+        /// finger lifts, by more on a fast Mac than on a slow one, so each pull learns from how far the last one went.
+        func bring(_ a: XCUIElement, _ b: XCUIElement) {
+            var glide: CGFloat = 0
+            for _ in 0..<16 where !(visible(a) && visible(b)) {
+                let was = a.frame.minY
+                let target = 90 + max(4, (bottom - 90 - (b.frame.maxY - was)) / 2)
+                var want = was - target
+                // Closer than the shortest pull goes: step away first, to come back from a distance that can be hit.
+                if abs(want) < 40 + glide { want = (want < 0 ? 1 : -1) * (120 + glide) }
+                let finger = min(240, max(40, abs(want) - glide))
+                pull(want < 0 ? -finger : finger)
+                let went = abs(was - a.frame.minY)
+                log(String(format: "superset scroll: card at %.0f, wanted %.0f, finger %.0f, page went %.0f", was, target, finger, went))
+                // The page's end stops a pull short: that says nothing about the glide.
+                if went > finger * 0.5 { glide = min(250, max(0, went - finger)) }
+            }
         }
         // The first two plain cards in a row that fit the screen together, wherever the page is now.
         func plainPair() -> (XCUIElement, XCUIElement)? {
@@ -835,7 +876,7 @@ final class LaunchTour: XCTestCase {
         guard let pair = plainPair() else {
             log("skipped superset drags: no two plain cards that fit the screen"); dump("superset drags"); return
         }
-        for _ in 0..<12 where !(visible(pair.0) && visible(pair.1)) { pull(pair.0.frame.minY - 110) }
+        bring(pair.0, pair.1)
         guard visible(pair.0), visible(pair.1) else {
             broken("the page did not scroll to two plain cards", "superset drags"); return
         }
