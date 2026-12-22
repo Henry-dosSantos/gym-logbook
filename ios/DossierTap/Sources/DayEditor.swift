@@ -637,9 +637,7 @@ struct DayEditor: View {
                     .font(.subheadline.weight(.semibold))
                     .padding(.vertical, 8)
             }
-            if typing && lowPage {
-                // No room for it over the keypad: the checkmark beside the set does the same.
-            } else if typing {
+            if typing && !lowPage {
                 // Typing a weight or reps: this keeps the number and stays here. Save plan comes back after.
                 Button("Done", systemImage: "checkmark") { finishTyping() }
                     .buttonStyle(.primary)
@@ -655,7 +653,12 @@ struct DayEditor: View {
         .padding(.horizontal, Theme.margin)
         .background(Theme.background)
         // With nothing pinned there is nothing to end at.
-        .fadesListAbove((typing ? !lowPage : canSave) || saveFailed || (removed != nil && !resting))
+        .fadesListAbove(canSave || saveFailed || typing || (removed != nil && !resting))
+        // A short phone has no room for a button over the keypad: the checkmark beside the set does the same. The bar only
+        // fades, and keeps its place: taken out as the keypad came up, the page jumped.
+        .opacity(typing && lowPage ? 0 : 1)
+        .allowsHitTesting(!(typing && lowPage))
+        .accessibilityHidden(typing && lowPage)
         .animation(reduceMotion ? nil : Theme.quick, value: focused == nil)
     }
 
