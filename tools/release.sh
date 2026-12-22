@@ -6,7 +6,7 @@
 #   bash tools/release.sh --check           no account needed: an unsigned archive and the same checks (CI, or a dry run)
 #
 # Before the first --upload: Xcode > Settings > Accounts is signed in to the paid account, and the app record exists in
-# App Store Connect. The team and the iCloud entitlement go into a copy of project.yml, so the file itself is unchanged
+# App Store Connect. The team and the entitlements only a paid team gets go into a copy of project.yml, so the file itself is unchanged
 # and tools/install-build.sh keeps working with the free team. Every upload needs a new CURRENT_PROJECT_VERSION.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -26,12 +26,12 @@ cd "$root/ios/DossierTap"
 out="$root/ios/DossierTap/build/release"; archive="$out/Dossier.xcarchive"
 rm -rf "$out"; mkdir -p "$out"
 
-step "Project with the paid team and iCloud backup on"
+step "Project with the paid team, iCloud backup and the age check on"
 python3 - "$team" <<'PY' || fail "project.yml no longer has the lines this script changes"
 import re, sys
 s = open("project.yml").read()
-s, icloud = re.subn(r"(?m)^(\s*)# (com\.apple\.developer\.(?:icloud-|ubiquity-).*)$", r"\1\2", s)
-if icloud != 3: sys.exit(1)
+s, paid = re.subn(r"(?m)^(\s*)# (com\.apple\.developer\.(?:icloud-|ubiquity-|declared-age-).*)$", r"\1\2", s)
+if paid != 4: sys.exit(1)
 if sys.argv[1] != "--check":
     s, n = re.subn(r"DEVELOPMENT_TEAM: \w+", "DEVELOPMENT_TEAM: " + sys.argv[1], s)
     if n != 1: sys.exit(1)
@@ -75,8 +75,11 @@ ok "$(key "$app" UIBackgroundModes)" missing "background modes"
 echo "      built with $(key "$app" DTXcode) / $(key "$app" DTSDKName), needs iOS $(key "$app" MinimumOSVersion)"
 if strings "$app/Dossier" | grep -qE -- '^-qa(Summary|PlanIcon|Cooldown)$'; then echo "WRONG test switches are in the release build"; bad=1; fi
 if [ "$team" != --check ]; then
-  codesign -d --entitlements - --xml "$app" 2>/dev/null | plutil -convert xml1 -o - - | grep -q iCloud."$id" \
+  signed="$(codesign -d --entitlements - --xml "$app" 2>/dev/null | plutil -convert xml1 -o - -)"
+  grep -q iCloud."$id" <<< "$signed" \
     && echo "ok    iCloud backup is signed in" || { echo "WRONG the iCloud entitlement is missing"; bad=1; }
+  grep -q com.apple.developer.declared-age-range <<< "$signed" \
+    && echo "ok    age check is signed in" || { echo "WRONG the age range entitlement is missing"; bad=1; }
 fi
 [ $bad = 0 ] || fail "fix the WRONG lines above; nothing was uploaded"
 if [ "$team" = --check ]; then printf '\nDONE: the archive is in order (version %s, build %s). Unsigned, for checking only.\n' "$version" "$number"; exit 0; fi
