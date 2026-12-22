@@ -1,0 +1,30 @@
+# TEMPORARY, removed before merge. The Apple Watch app paired with the iPhone app, and what the iPhone app shows outside
+# itself (tools/WatchQA/pair.sh). Runs only when tools/WatchQA/ci-run.txt changes.
+name: PairQA (temporary)
+on:
+  push:
+    branches: [claude/project-thread-2efzm9]
+    paths: [tools/WatchQA/ci-run.txt]
+concurrency:
+  group: pairqa-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  pair:
+    name: Watch and iPhone together
+    runs-on: xcode-27
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen
+      - run: bash tools/WatchQA/pair.sh
+      - name: Print pictures
+        if: always()
+        run: |
+          cd /tmp/pairqa/shots || exit 0
+          for f in *.png; do
+            [ -f "$f" ] || continue
+            sips -Z 760 -s format jpeg -s formatOptions 45 "$f" --out "${f%.png}.jpg" > /dev/null 2>&1 || continue
+            echo "QA IMG ${f%.png}.jpg BEGIN"; base64 -i "${f%.png}.jpg" | tr -d '\n'; echo; echo "QA IMG ${f%.png}.jpg END"
+          done
