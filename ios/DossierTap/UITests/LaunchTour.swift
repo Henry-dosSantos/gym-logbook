@@ -36,7 +36,11 @@ final class LaunchTour: XCTestCase {
     }
 
     func button(_ label: String) -> XCUIElement {
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] %@ OR identifier == %@", label, label)).firstMatch
+        let all = app.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] %@ OR identifier == %@", label, label))
+        // The dimmed page behind a card is a button called "Close" too, over the whole screen: its middle is the card.
+        guard label == "Close" else { return all.firstMatch }
+        let up = all.allElementsBoundByIndex.filter { $0.frame.height < app.frame.height * 0.8 }
+        return up.last ?? all.firstMatch
     }
 
     func find(_ labels: [String], wait: Double) -> XCUIElement? {
@@ -57,10 +61,12 @@ final class LaunchTour: XCTestCase {
     /// On screen and not under the floating tab bar (a touch there lands on a tab) or the status bar.
     func clear(_ e: XCUIElement) -> Bool {
         let f = e.frame, h = app.frame.height
-        let bar = app.buttons["tab.today"]
-        let bottom = bar.exists ? bar.frame.minY - 8 : h * 0.86
+        let bar = app.buttons["tab.today"], up = bar.exists
+        let bottom = up ? bar.frame.minY - 8 : h * 0.86
         let mid = f.midY
-        return mid > 40 && mid < bottom && f.minY < h
+        guard mid > 40, f.minY < h else { return false }
+        // Under a card the tabs can't be touched: a button at the card's foot is free.
+        return mid < bottom || (up && mid < h - 8 && !bar.isHittable)
     }
 
     /// Its middle is above or below the screen, inside a scrolling page: XCTest's own tap scrolls it into view first
@@ -111,7 +117,17 @@ final class LaunchTour: XCTestCase {
     /// `QA MARK <name> <unix time>`: the motion check reads the recording around it. Names starting `close` and
     /// `swipe_tab` must animate out (no one-frame vanish), `morph` must change over several frames; `drag` follows the finger, so it may move both ways.
     func mark(_ name: String) {
+        if name.hasPrefix("close"), !name.hasPrefix("close drag") { logCard(name) }
         log(String(format: "MARK %@ %.3f", name.replacingOccurrences(of: " ", with: "_"), Date().timeIntervalSince1970))
+    }
+
+    /// Where the grabber of the card on top is: the motion check follows a closing card by it.
+    private func logCard(_ name: String) {
+        let grabbers = app.buttons.matching(NSPredicate(format: "label == 'Dismiss'"))
+        let up = grabbers.count
+        guard up > 0 else { return }
+        let f = grabbers.element(boundBy: up - 1).frame
+        log("RECT \(name.replacingOccurrences(of: " ", with: "_")) \(Int(f.minX)) \(Int(f.minY)) \(Int(f.width)) \(Int(f.height))")
     }
 
     /// A finger gesture as a marked step: hold, drag to `to` at `velocity` points a second, let go.

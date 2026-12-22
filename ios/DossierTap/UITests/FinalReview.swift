@@ -1,14 +1,16 @@
 import XCTest
 
 /// The movements no other film covers (typing on the number pad, warm-ups, rest buttons, month changes, plan editing,
-/// goals, import, cards interrupted while they move). Run alone with TOUR_ONLY=final and TOUR_PART=workout, history,
-/// settings or extras; every step is marked, so the frames can be printed and read (TOUR_FILM). A control that is not found is
+/// goals, import, cards interrupted while they move). Run alone with TOUR_ONLY=final and TOUR_PART=workout, rows,
+/// history, progress, settings or extras; every step is marked, so the frames can be printed and read (TOUR_FILM). A control that is not found is
 /// logged with what is on screen, and the rest still runs.
 extension LaunchTour {
     func finalReview() {
         let part = ProcessInfo.processInfo.environment["TOUR_PART"] ?? ""
-        if part.isEmpty || part == "workout" { finalToday(); finalWorkout(); finalFinish() }
-        if part.isEmpty || part == "history" { finalHistory(); finalPlan(); finalProgress() }
+        if part.isEmpty || part == "workout" { finalToday(); finalWorkout() }
+        if part.isEmpty || part == "rows" { finalRows(); finalFinish() }
+        if part.isEmpty || part == "history" { finalHistory() }
+        if part.isEmpty || part == "progress" { finalPlan(); finalProgress() }
         if part.isEmpty || part == "settings" { finalSettings(); finalInterruptions() }
         if part.isEmpty || part == "extras" { finalLists(); finalCardio(); finalNoSummary() }
     }
@@ -18,6 +20,8 @@ extension LaunchTour {
     /// A marked tap on the first of `labels` in reach. Not found: logged, and false.
     @discardableResult
     func step(_ name: String, _ labels: [String], scroll: Bool = false, wait: Double = 2.5) -> Bool {
+        // The tour's own scrolling is not the last step's movement.
+        if scroll, find(labels, wait: 1) == nil { mark("scroll to \(name)") }
         guard let e = scroll ? findScrolling(labels) : find(labels, wait: wait) else {
             log("NOT FOUND \(labels) for \(name)")
             dump(name)
@@ -74,6 +78,7 @@ extension LaunchTour {
     }
 
     func top(_ swipes: Int = 3) {
+        mark("scroll to the top")
         for _ in 0..<swipes { app.swipeDown(velocity: .fast) }
         pause(1)
     }
@@ -176,7 +181,7 @@ extension LaunchTour {
             keys("set weight", "95")
             if let r = field("Reps") { tapMarked("morph set next box", r); keys("set reps", "7") }
             shot("set card typed")
-            step("morph set card saved", ["Save"])
+            step("close set card saved", ["Save"])
             shot("set saved")
             if set1.exists, set1.isHittable {
                 tapMarked("set card opens again", set1)
@@ -197,9 +202,18 @@ extension LaunchTour {
             step("morph range more", ["More"])
             step("morph range close", ["Rep range, "])
         }
+        workoutTop()
+    }
+
+    /// The second half of the workout page: note, picker, options, the list's rows, supersets.
+    func finalRows() {
+        tab("today")
+        guard step("start workout", ["Start ", "Continue workout"], scroll: true) else { return }
+        workoutTop()
+        for i in 1...2 { if step("morph log set \(i)", ["Log set"]), !tabBarReady { closeCard("weight before log") } }
         if step("exercise note card", ["Add a note to", "Edit the note on"]) {
             app.typeText("Pause at the bottom")
-            step("morph note saved", ["Done"])
+            step("close note saved", ["Done"])
             shot("exercise note")
         }
         // The picker: search, pick a new one.
@@ -342,7 +356,7 @@ extension LaunchTour {
                 tapMarked("edit set card opens", set)
                 keys("edit set weight", "150")
                 shot("edit set typed")
-                step("morph edit set saved", ["Save"])
+                step("close edit set saved", ["Save"])
             }
             step("morph edit set added", ["Add set"])
             shot("edit set added")
@@ -451,7 +465,7 @@ extension LaunchTour {
             }
             step("morph goal more reps", ["More reps"])
             step("morph goal actual", ["Actual lift"])
-            step("morph goal saved", ["Save"])
+            step("close goal saved", ["Save"])
             shot("goal on chart")
             if step("goal card again", ["Goal:", "Edit the goal"]) {
                 step("morph goal remove armed", ["Remove goal"], scroll: true)
@@ -495,7 +509,8 @@ extension LaunchTour {
         }
         recover("rest timer page")
         if step("Settings Schedule", ["Schedule"], scroll: true) {
-            step("morph weekly", ["Weekly"], scroll: true)
+            marginDrag("scroll down the schedule", up: 260)
+            step("morph weekly", ["Weekly"])
             shot("weekly")
             if step("weekday card", ["Monday", "Tuesday"]) { shot("weekday card"); closeCard("weekday card") }
             step("morph rotation", ["Rotation"])
@@ -651,7 +666,7 @@ extension LaunchTour {
         guard let log = findScrolling(["Log cardio"]) else { self.log("NOT FOUND Log cardio"); return }
         let at = log.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         _ = at.screenPoint
-        let above = point(app.frame.midX, 30)
+        let above = point(app.frame.midX, 12)
         _ = above.screenPoint
         // Closed again while it rises.
         mark("drag card opened and closed at once"); at.tap(); above.tap(); pause(settle)
@@ -663,10 +678,22 @@ extension LaunchTour {
             if g.exists {
                 let s = grabStart(g)
                 drag("drag card slanted back", from: s, to: s.withOffset(CGVector(dx: 90, dy: 70)), velocity: 250)
-                drag("drag card slanted shut", from: s, to: s.withOffset(CGVector(dx: 120, dy: reach(g, 360))), velocity: 700)
+                let f = g.frame
+                self.log("RECT close_drag_card_slanted_shut \(Int(f.minX)) \(Int(f.minY)) \(Int(f.width)) \(Int(f.height))")
+                drag("close drag card slanted shut", from: s, to: s.withOffset(CGVector(dx: 120, dy: reach(g, 360))), velocity: 700)
             }
         }
         recover("slanted drags")
+        // Flicked shut: a short, quick pull lets the card go on by itself.
+        if step("card to flick shut", ["Log cardio"], scroll: true) {
+            let g = app.buttons["Dismiss"]
+            if g.exists {
+                let s = grabStart(g), f = g.frame
+                self.log("RECT close_drag_card_flicked_shut \(Int(f.minX)) \(Int(f.minY)) \(Int(f.width)) \(Int(f.height))")
+                drag("close drag card flicked shut", from: s, to: s.withOffset(CGVector(dx: 0, dy: 120)), velocity: 1800)
+            }
+        }
+        recover("flicked card")
         // Tabs tapped faster than the pages slide.
         let ids = ["history", "progress", "settings", "today", "settings", "history", "today"]
         let tabs = ids.map { app.buttons["tab.\($0)"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)) }
