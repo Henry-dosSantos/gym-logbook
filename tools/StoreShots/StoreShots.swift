@@ -141,6 +141,7 @@ final class StoreShots: XCTestCase {
     /// A brand new phone that says no to everything: setup, then a first set, with notifications denied.
     func testFresh() {
         app.launch()
+        wait(20)  // the first launch on a new simulator is slow, and a question asked too early times out
         guard check(app.buttons["Continue"].waitForExistence(timeout: 150), "setup opens on a new phone") else { return }
         wait(3); shot("setup")
         for _ in 0..<12 where !app.buttons["tab.today"].isHittable {
@@ -156,7 +157,7 @@ final class StoreShots: XCTestCase {
         if app.textFields.firstMatch.waitForExistence(timeout: 2) {
             app.textFields.firstMatch.tap(); app.textFields.firstMatch.typeText("Push"); tap(["Start"], required: false)
         }
-        if tap(["Choose exercise", "Add exercise"], 2, required: false) {
+        if button(["Log set"], 2) == nil, tap(["Choose exercise", "Add exercise"], 2, required: false) {
             shot("picker"); tap(["Bench"]); wait(1)
         }
         shot("new-workout")
