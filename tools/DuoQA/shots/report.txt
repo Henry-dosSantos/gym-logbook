@@ -76,4 +76,7 @@ NEW BUILD from here on: f1c1968 with origin/claude/project-thread-1ilz7b (cf5ead
    On the Weight card (27) the bar behind it differs only because one rest timer had run out.
 
 Clean-up: both simulators shut down. The caffeinate (PID 30897) is the earlier session's and still runs; none was started here.
-DONE
+
+10. upper (table, hinge 110, upright, build f1c1968 + cf5eadc, by hand, workout running): PASS
+   Today: one drag up in the upper half brings up DB Lat Raises and Tricep Pushdowns, then Trend (upper-today).
+   Settings: one drag up brings up Exercise order and all four switches (upper-settings).
