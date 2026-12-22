@@ -552,7 +552,7 @@ struct ProgressScreen: View {
                 .foregroundStyle(Theme.onText)
                 .padding(.horizontal, 16)
                 .frame(height: Theme.tap)
-                .background(Theme.text, in: Capsule())
+                .background(Theme.ink, in: Capsule())
                 .shadow(color: .black.opacity(0.35), radius: 12, y: 6)
                 .scaleEffect(overPin && !reduceMotion ? 0.86 : 1)
                 .position(x: hold.point.x, y: hold.point.y - 48)

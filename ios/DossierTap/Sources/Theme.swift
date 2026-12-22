@@ -8,6 +8,9 @@ import UIKit
 enum Theme {
     static let background = Color(uiColor: .systemBackground)
     static let text = Color.primary
+    /// The same color for a filled shape in a split view's list column (Progress beside its chart, an open Duo): there
+    /// the system greys out shapes filled with `Color.primary`, though text, symbols and outlines stay bright.
+    static let ink = Color(uiColor: .label)
     /// The label on something filled with `text` (a selected chip, the primary button): black in Dark Mode,
     /// white in Light Mode.
     static let onText = Color(uiColor: .systemBackground)

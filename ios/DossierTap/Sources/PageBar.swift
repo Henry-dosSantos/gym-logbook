@@ -54,7 +54,7 @@ struct PageBar<Buttons: View, Search: View>: View {
                                 .frame(width: 52, height: 52)
                                 .overlay(alignment: .topTrailing) {
                                     if searching {
-                                        Circle().fill(Theme.text).frame(width: 7, height: 7).offset(x: -11, y: 11)
+                                        Circle().fill(Theme.ink).frame(width: 7, height: 7).offset(x: -11, y: 11)
                                     }
                                 }
                                 .contentShape(Circle())
