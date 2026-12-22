@@ -16,6 +16,7 @@ struct GoalSheet: View {
 
     @State private var weight: Double = 0
     @State private var weightText = ""
+    @State private var weightSelection: TextSelection?
     @State private var reps = 5
     @State private var date = Date()
     @State private var mode: GoalMode = .estimated
@@ -128,12 +129,18 @@ struct GoalSheet: View {
     private var numbers: some View {
         HStack(spacing: Theme.group) {
             VStack(spacing: 8) {
-                TextField("Weight", text: $weightText)
+                TextField("Weight", text: $weightText, selection: $weightSelection, prompt: Text(verbatim: " "))
                     .keyboardType(.decimalPad)
                     .focused($typing)
                     .font(Theme.number(44))
                     .monospacedDigit()
                     .multilineTextAlignment(.center)
+                    .modifier(RollingDigits(text: weightText, font: Theme.number(44), alignment: .center,
+                                            placeholder: jsNumber(weight)))
+                    .onChange(of: typing) { _, now in
+                        // The whole number is selected, so the first key replaces it.
+                        weightSelection = now ? TextSelection(range: weightText.startIndex..<weightText.endIndex) : nil
+                    }
                     .onChange(of: weightText) { _, new in
                         let typed = new.replacingOccurrences(of: ",", with: ".")
                         if let w = Double(typed), w.isFinite, w >= 0 { weight = min(w, 2000) }
@@ -312,6 +319,8 @@ struct MonthGrid: View {
     let earliest: Date
     let onPick: (Date) -> Void
 
+    @State private var way = PageWay()
+
     private var calendar: Calendar { .current }
 
     private var monthStart: Date {
@@ -351,19 +360,31 @@ struct MonthGrid: View {
                     .accessibilityLabel("Next month")
             }
             let symbols = weekdaySymbols
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 7), spacing: 6) {
-                ForEach(Array(symbols.enumerated()), id: \.offset) { _, s in
-                    Text(s).font(.caption.weight(.bold))
-                }
-                ForEach(Array(cells.enumerated()), id: \.offset) { _, day in
-                    if let day {
-                        dayCell(day)
-                    } else {
-                        Color.clear.frame(height: Theme.tap)
+            let columns = Array(repeating: GridItem(.flexible(), spacing: 4), count: 7)
+            VStack(spacing: 6) {
+                LazyVGrid(columns: columns) {
+                    ForEach(Array(symbols.enumerated()), id: \.offset) { _, s in
+                        Text(s).font(.caption.weight(.bold))
                     }
                 }
+                let rows = CGFloat((cells.count + 6) / 7)
+                ZStack(alignment: .top) {
+                    LazyVGrid(columns: columns, spacing: 6) {
+                        ForEach(Array(cells.enumerated()), id: \.offset) { _, day in
+                            if let day {
+                                dayCell(day)
+                            } else {
+                                Color.clear.frame(height: Theme.tap)
+                            }
+                        }
+                    }
+                    .turnsPage(way.turned(to: calendar.dateComponents([.month], from: .distantPast, to: monthStart).month ?? 0), way)
+                }
+                .frame(height: rows * Theme.tap + (rows - 1) * 6, alignment: .top)
+                .holdsPages(way, margin: 16)
             }
         }
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
 
     private var weekdaySymbols: [String] {

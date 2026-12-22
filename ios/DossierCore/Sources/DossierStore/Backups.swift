@@ -100,7 +100,7 @@ public struct BackupStore: Sendable {
         let url = directory.appendingPathComponent(name).appendingPathExtension("txt")
         if FileManager.default.fileExists(atPath: url.path) { return nil }
         let written = try write(previous, name: name)
-        try prune()
+        try prune(now, calendar: calendar)
         return written
     }
 
@@ -119,7 +119,7 @@ public struct BackupStore: Sendable {
             candidate = "\(name) (\(count))"
         }
         let written = try write(text, name: candidate)
-        try prune(calendar: calendar)
+        try prune(now, calendar: calendar)
         // Check the actual file after retention, before the caller replaces the live log.
         guard try Data(contentsOf: written) == Data(text.utf8) else { throw CocoaError(.fileReadCorruptFile) }
         return written
@@ -163,9 +163,12 @@ public struct BackupStore: Sendable {
         String(decoding: try Data(contentsOf: snapshot.url), as: UTF8.self)
     }
 
-    /// Keeps the newest `keepDaily` daily and `keepBefore` labelled snapshots.
-    public func prune(calendar: Calendar = .current) throws {
-        let all = list(calendar: calendar)
+    /// Keeps the newest `keepDaily` daily and `keepBefore` labelled snapshots. Ones dated after `now` (the clock
+    /// was ahead once) go first: they used to push out the one just written, and every import failed.
+    public func prune(_ now: Date, calendar: Calendar = .current) throws {
+        let snapshots = list(calendar: calendar)
+        let limit = now.addingTimeInterval(24 * 60 * 60)
+        let all = snapshots.filter { $0.date <= limit } + snapshots.filter { $0.date > limit }
         let extra = all.filter { $0.kind == .daily }.dropFirst(keepDaily)
             + all.filter { $0.kind == .before }.dropFirst(keepBefore)
         for s in extra { try? FileManager.default.removeItem(at: s.url) }

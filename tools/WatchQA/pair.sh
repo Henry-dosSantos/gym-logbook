@@ -4,7 +4,7 @@
 #
 #   bash tools/WatchQA/pair.sh
 #
-# Made-up log, 25 second rests. Prints QA PASS / QA FAIL lines; pictures go to $QA_DIR/shots (default /tmp/pairqa).
+# Made-up log, short rests. Prints QA PASS / QA FAIL lines; pictures go to $QA_DIR/shots (default /tmp/pairqa).
 set -uo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 qa="${QA_DIR:-/tmp/pairqa}"
@@ -57,6 +57,7 @@ if [ -z "${wrt:-}" ]; then
   read -r wtype wrt <<< "$(pick watchOS '46mm')"
 fi
 echo "QA phone $ptype on $prt, watch ${wtype:-none} on ${wrt:-none}"
+for name in pairqa-phone pairqa-watch; do xcrun simctl shutdown $name; xcrun simctl delete $name; done 2>/dev/null
 phone=$(xcrun simctl create pairqa-phone "$ptype" "$prt") || exit 1
 xcrun simctl boot "$phone"; xcrun simctl bootstatus "$phone" -b > /dev/null 2>&1
 
@@ -76,6 +77,67 @@ seed() {
   echo '{"onboarded":true,"setupDone":true,"tutorialSeen":true,"beginnerTipsSeen":true,"restSeconds":25}' \
     > "$data/Library/Application Support/Dossier/prefs.json"
 }
+# Opens the app with simctl and waits until something other than black is on screen; if it stays black, prints what the
+# main thread is doing. $1: label.
+cold() {
+  local began=$SECONDS pid light at next=30
+  xcrun simctl terminate "$phone" "$bundle" 2>/dev/null; sleep 2
+  xcrun simctl launch "$phone" "$bundle" > /dev/null
+  while :; do
+    sleep 3
+    xcrun simctl io "$phone" screenshot "$qa/shots/$1.png" > /dev/null 2>&1
+    # The brightest pixel below the status bar of a tiny copy.
+    sips -z 40 20 -s format bmp "$qa/shots/$1.png" --out "$qa/tiny.bmp" > /dev/null 2>&1
+    light=$(python3 - "$qa/tiny.bmp" <<'PY'
+import struct, sys
+b = open(sys.argv[1], "rb").read()
+at = struct.unpack("<I", b[10:14])[0]
+w, h = struct.unpack("<ii", b[18:26])
+n = struct.unpack("<H", b[28:30])[0] // 8
+row, up, h = (w * n + 3) // 4 * 4, h > 0, abs(h)
+print(max(max(b[at + y * row + x * n:at + y * row + x * n + 3]) for y in range(h) for x in range(w)
+          if 4 <= (h - 1 - y if up else y) <= h - 3))
+PY
+)
+    at=$((SECONDS - began))
+    if [ "${light:-0}" -gt 110 ]; then echo "QA PASS phone: $1 drawn after $at s"; return; fi
+    if [ $at -ge $next ]; then
+      next=$((next + 40)); pid=$(pgrep -f "iphonesimulator.*Dossier.app/Dossier|Bundle/Application/.*/Dossier.app/Dossier" | head -1)
+      echo "QA $1: black after $at s, pid ${pid:-none}, light ${light:-?}"
+      uptime | sed 's/^/QA   /'
+      if [ -n "$pid" ]; then
+        sample "$pid" 1 -mayDie -file "$qa/sample.txt" 2>&1 | tail -2 | sed 's/^/QA   sample: /'
+        grep -n -m1 -A90 "main-thread" "$qa/sample.txt" | cut -c1-200 | sed 's/^/QA   /'
+      fi
+    fi
+    if [ $at -gt 160 ]; then echo "QA FAIL phone: $1 still black after $at s"; return; fi
+  done
+}
+
+# Crash reports since the last call, with the crashed thread.
+crashes() {
+  find "$HOME/Library/Logs/DiagnosticReports" -name "Dossier*" -newer "$qa/since" 2>/dev/null | while read -r f; do
+    echo "QA CRASH REPORT $f"
+    python3 - "$f" <<'PY' || head -c 6000 "$f"
+import json, sys
+r = json.loads(open(sys.argv[1]).read().partition("\n")[2])
+print("QA  ", *(r.get(k) for k in ("procPath", "procLaunch", "captureTime", "exception", "termination", "asi")))
+images = r.get("usedImages", [])
+def show(frames):
+    for f in frames[:45]:
+        img = images[f.get("imageIndex", 0)].get("name", "?") if images else "?"
+        print("QA    ", img, f.get("symbol", hex(f.get("imageOffset", 0))), f.get("sourceFile", ""), f.get("sourceLine", ""))
+if r.get("lastExceptionBacktrace"):
+    print("QA   exception thrown at")
+    show(r["lastExceptionBacktrace"])
+for t in r.get("threads", []):
+    if t.get("triggered"):
+        print("QA   crashed thread", t.get("queue"), t.get("name"))
+        show(t.get("frames", []))
+PY
+  done
+  touch "$qa/since"
+}
 results() { grep -E "QA |error:|Executed" "$1" | cut -c1-900 | head -n 150; }
 export TEST_RUNNER_QA_SHOTS="$qa/shots"
 
@@ -90,25 +152,33 @@ if [ -n "${wrt:-}" ]; then
     > "$qa/buildw.log" 2>&1 || { grep -E "error:|error :" "$qa/buildw.log" | sort -u | head -40; tail -20 "$qa/buildw.log"; }
   xcrun simctl install "$watch" "$app/Watch/Dossier.app"
   seed
-  xcrun simctl launch "$phone" "$bundle"; sleep 25
-  xcrun simctl openurl "$phone" dossier://start; sleep 5
-  xcrun simctl io "$phone" screenshot "$qa/shots/pair-phone-started.png" > /dev/null 2>&1
-  for t in testFlow testClosed; do
+  # A workout under way: today's entry with its first set logged (a dossier:// link would stop at "Open in Dossier?").
+  printf '%s\nPull\nWeighted Chin Ups-345-6/\n' "$(date +%-m/%-d/%y)" >> "$data/Documents/Dossier log.txt"
+  # Rests longer than a slow simulator takes to answer a tap.
+  sed -i '' 's/"restSeconds":25/"restSeconds":75/' "$data/Library/Application Support/Dossier/prefs.json"
+  touch "$qa/since"
+  cold "cold-start-mid-workout"
+  cold "second-start-mid-workout"
+  crashes
+  # testClosed three times: one early run left a crash report there.
+  for t in testFlow testClosed testClosed testClosed; do
     if [ $t = testClosed ]; then sleep 2; xcrun simctl terminate "$phone" "$bundle"; sleep 2; fi
     echo "QA == $t"
     xcodebuild -scheme WatchTaps -destination "platform=watchOS Simulator,id=$watch" -derivedDataPath "$qa/ddw" \
       test-without-building -only-testing:"WatchTaps/WatchTaps/$t" > "$qa/$t.log" 2>&1
     results "$qa/$t.log"; grep -q "QA " "$qa/$t.log" || tail -30 "$qa/$t.log"
     xcrun simctl io "$phone" screenshot "$qa/shots/pair-phone-after-$t.png" > /dev/null 2>&1
-    echo "QA the iPhone's log now ends:"; tail -12 "$data/Documents/Dossier log.txt" | sed 's/^/QA log| /'
+    echo "QA the iPhone's log now ends:"; tail -3 "$data/Documents/Dossier log.txt" | sed 's/^/QA log| /'
+    crashes
   done
   xcrun simctl shutdown "$watch"
 fi
 
+[ "${QA_ONLY:-}" = none ] && exit 0
 echo "QA == iPhone"
 seed
 xcodebuild -scheme DossierTap -destination "platform=iOS Simulator,id=$phone" -parallel-testing-enabled NO -derivedDataPath "$qa/dd" \
-  test-without-building -only-testing:SystemQA > "$qa/system.log" 2>&1
+  test-without-building ${QA_ONLY:--only-testing:SystemQA} > "$qa/system.log" 2>&1
 results "$qa/system.log"; grep -q "QA " "$qa/system.log" || tail -30 "$qa/system.log"
-find "$HOME/Library/Logs/DiagnosticReports" -name "Dossier*" -newer "$qa/build.log" 2>/dev/null | sed 's/^/QA CRASH REPORT /'
+crashes
 exit 0

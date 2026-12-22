@@ -74,7 +74,9 @@ struct ChoiceBar<Value: Hashable>: View {
                             .fontDesign(.rounded)
                             .foregroundStyle(on ? Theme.onText : Theme.text)
                             .lineLimit(1)
-                            .minimumScaleFactor(0.8)
+                            // "Apartment" beside two others on a small iPhone, at the largest standard text size.
+                            .minimumScaleFactor(0.6)
+                            .padding(.horizontal, 4)
                             .frame(maxWidth: .infinity, minHeight: Theme.tap)
                             .contentShape(Capsule())
                             // The lighter tinted glass for the selected choice; a solid fill under plain glass read
@@ -150,6 +152,69 @@ struct EffortDial: View {
         .frame(width: size, height: size)
         .animation(reduceMotion ? nil : Theme.spring, value: effort)
         .accessibilityHidden(true)
+    }
+}
+
+// MARK: - Typed numbers
+
+/// A number field whose digits move as they are typed: a new digit rolls in, a deleted one rolls out and the others
+/// slide over, the way the weight and reps numbers move everywhere else. A system field swaps its text in one frame.
+///
+/// The system field stays underneath (keypad, cursor, VoiceOver); only its text is drawn here instead, so give it
+/// the same font and alignment.
+struct RollingDigits: ViewModifier {
+    let text: String
+    let font: Font
+    var alignment: Alignment = .trailing
+    /// Shown dimmed while the field is empty: the value it keeps when nothing is typed.
+    var placeholder = ""
+    /// The next key replaces the number: it sits on a highlight, like selected text, and the cursor is hidden.
+    var selected = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// Quick enough to keep up with typing, long enough to be seen.
+    static let roll = Animation.snappy(duration: 0.2)
+
+    func body(content: Content) -> some View {
+        content
+            .foregroundStyle(.clear)
+            .tint(selected ? Color.clear : Theme.text)
+            .overlay(alignment: alignment) {
+                Text(text.isEmpty ? placeholder : text)
+                    .font(font)
+                    .monospacedDigit()
+                    .contentTransition(.numericText())
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
+                    .foregroundStyle(Theme.text.opacity(text.isEmpty ? 0.35 : 1))
+                    .background {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(Theme.text.opacity(selected && !text.isEmpty ? 0.2 : 0))
+                            .padding(.horizontal, -5)
+                    }
+                    // Room for the cursor after the last digit.
+                    .padding(.trailing, alignment == .trailing ? 3 : 0)
+                    .animation(reduceMotion ? Theme.fade : Self.roll, value: text)
+                    .animation(reduceMotion ? Theme.fade : Self.roll, value: selected)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+    }
+}
+
+/// The outline of the number box being typed in; it fades from one box to the other as Next moves on.
+struct TypingRing: ViewModifier {
+    let on: Bool
+
+    func body(content: Content) -> some View {
+        content.overlay {
+            Theme.squircleSmall
+                .strokeBorder(Theme.text, lineWidth: 1.5)
+                .opacity(on ? 1 : 0)
+                .animation(Theme.snappy, value: on)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
     }
 }
 
@@ -241,6 +306,8 @@ struct SettingsCard<Content: View>: View {
             }
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
+            // Rows on their way out are cut off at the closing card's edge: they faded over the text below it.
+            .clipped()
             .background(Theme.tile, in: Theme.squircle)
             if let explain {
                 Text(explain)
@@ -248,6 +315,8 @@ struct SettingsCard<Content: View>: View {
                     .foregroundStyle(Theme.text)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 4)
+                    // Some lines follow the choice above them.
+                    .contentTransition(.opacity)
             }
         }
     }
@@ -306,6 +375,7 @@ struct SettingsListRow: View {
         HStack(spacing: 12) {
             Image(systemName: systemImage)
                 .font(.subheadline.weight(.semibold))
+                .dynamicTypeSize(...DynamicTypeSize.xxLarge)
                 .frame(width: 32, height: 32)
                 .background(Color.primary.opacity(0.1), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             // Side by side when both fit on one line; otherwise the value goes under the name and both wrap, so

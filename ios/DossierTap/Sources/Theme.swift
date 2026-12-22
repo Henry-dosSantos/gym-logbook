@@ -69,6 +69,14 @@ enum Theme {
         reduceMotion ? .opacity : transition
     }
 
+    /// What unfolds under a row's title: it fades in just below it as the row makes room, and is gone before the row
+    /// has closed over it.
+    static var unfold: AnyTransition {
+        reduceMotion ? .opacity
+            : .asymmetric(insertion: .opacity.combined(with: .offset(y: -10)),
+                          removal: .opacity.animation(.easeOut(duration: 0.12)))
+    }
+
     /// iOS's spring-like curve, cubic-bezier(0.32, 0.72, 0, 1), for the intro fade.
     static func ease(_ duration: Double) -> Animation { .timingCurve(0.32, 0.72, 0, 1, duration: duration) }
 
@@ -80,6 +88,57 @@ enum Theme {
     static let section: CGFloat = 24
     static let group: CGFloat = 12
     static let tap: CGFloat = 44
+}
+
+// MARK: - Turning pages
+
+/// Which way a calendar's page last turned, and how far a page travels. A class: a page on its way out reads the
+/// direction as it leaves. Held as a value it would keep the one it came in with, and leave by the wrong side after a
+/// change of direction.
+@MainActor final class PageWay {
+    var forward = true
+    var width: CGFloat = 400
+    private var last: Int?
+
+    /// The page numbered by its place (a month's index): the direction follows from where the last one was, however
+    /// the change came about.
+    func turned(to place: Int) -> Int {
+        if let last, last != place { forward = place > last }
+        last = place
+        return place
+    }
+}
+
+/// A month in a calendar, turned like a page: the new one comes in from the side it lies on as the old one leaves by
+/// the other. Faded in place, two months' numbers were drawn over each other.
+private struct PageTurn: Transition {
+    let way: PageWay
+
+    func body(content: Content, phase: TransitionPhase) -> some View {
+        content.offset(x: phase.value * (way.forward ? -1 : 1) * way.width)
+    }
+}
+
+extension View {
+    /// This view is page number `page`: a new number, set with an animation, turns to it.
+    func turnsPage(_ page: Int, _ way: PageWay) -> some View {
+        id(page).transition(Theme.transition(AnyTransition(PageTurn(way: way))))
+    }
+
+    /// A card in a list that opens and closes: what unfolds is cut off at its edge and travels with it. When one card
+    /// opened as another closed above it, the new rows stood in their final place at once and the card's own title
+    /// slid through them.
+    func unfolds(in shape: RoundedRectangle) -> some View {
+        clipShape(shape).geometryGroup()
+    }
+
+    /// Around the pages: cuts them off at its own edges, `margin` further out at the sides.
+    func holdsPages(_ way: PageWay, margin: CGFloat = 0) -> some View {
+        padding(.horizontal, margin)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { way.width = $0 }
+            .clipped()
+            .padding(.horizontal, -margin)
+    }
 }
 
 // MARK: - Glass
@@ -101,7 +160,7 @@ extension Glass {
 /// back when the page took the touch (build 24: Settings' Rest between sets and Units tiles "bounce, then glitch
 /// back" when scrolling up to the top; reproduced in the CI tour's "glass drag settings" strip). A button's press
 /// state waits while the scroll view decides and is cancelled by a scroll, so this only ever shows on a real tap.
-/// Bars and controls pinned outside scrolling content keep `.interactive()`.
+/// Only the buttons of the top bars keep `.interactive()`; tools/UICheck/rules.py fails CI on any other use.
 struct GlassPress: ViewModifier {
     let isPressed: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -158,8 +217,8 @@ private struct PressHaptic: ViewModifier {
     }
 }
 
-/// The main action: interactive Liquid Glass tinted solid in the text colour (white in Dark Mode) with a black
-/// label. Being interactive glass, it stretches toward the finger and bounces back natively.
+/// The main action: Liquid Glass tinted solid in the text colour (white in Dark Mode) with a black label. Plain glass
+/// with a press, like every other button: Log set stands where a thumb starts a scroll (see `GlassPress`).
 struct PrimaryButtonStyle: ButtonStyle {
     var height: CGFloat = Theme.actionHeight
     var haptic: SensoryFeedback? = .impact(weight: .medium)
@@ -183,7 +242,8 @@ struct PrimaryButtonStyle: ButtonStyle {
             .padding(.vertical, 8)
             .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: height)
             .contentShape(shape)
-            .glassEffect(.regular.tint(tint).interactive(), in: shape)
+            .glassEffect(.regular.tint(tint), in: shape)
+            .modifier(GlassPress(isPressed: configuration.isPressed))
             .modifier(PressHaptic(feedback: haptic, isPressed: configuration.isPressed))
     }
 }
@@ -279,10 +339,13 @@ struct StillButtonStyle: ButtonStyle {
 struct FluidButtonStyle: ButtonStyle {
     /// False where the button's action already gives its own haptic (or none is wanted): the press still gives.
     var haptic = true
+    /// True for a bare word in a bar: see `wordReach`.
+    var word = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
+            .wordReach(word)
             .scaleEffect(configuration.isPressed && !reduceMotion ? 0.965 : 1)
             .animation(configuration.isPressed ? .spring(duration: 0.18, bounce: 0)
                                                : .spring(response: 0.38, dampingFraction: 0.5),
@@ -296,6 +359,21 @@ extension ButtonStyle where Self == FluidButtonStyle {
     /// The fluid press without a haptic: used in place of `.plain`, so every text, row and icon button visibly
     /// gives under the finger.
     static var press: FluidButtonStyle { FluidButtonStyle(haptic: false) }
+}
+
+extension View {
+    /// A button that is only a word in a bar ("Pull") answers a full 44-point touch around it, not just its letters.
+    /// It takes no more room across: the reach goes over the gaps beside it.
+    @ViewBuilder func wordReach(_ on: Bool = true) -> some View {
+        if on {
+            frame(minHeight: Theme.tap)
+                .padding(.horizontal, 12)
+                .contentShape(Rectangle())
+                .padding(.horizontal, -12)
+        } else {
+            self
+        }
+    }
 }
 
 extension Place {
@@ -315,10 +393,7 @@ extension Place {
 /// while the new look is applied underneath, then fades out. Touches pass through it.
 enum AppearanceFade {
     @MainActor static func run(duration: TimeInterval = 0.35, _ change: () -> Void) {
-        let window = UIApplication.shared.connectedScenes
-            .compactMap { ($0 as? UIWindowScene)?.keyWindow }
-            .first
-        guard let window, let picture = window.snapshotView(afterScreenUpdates: false) else {
+        guard let window = ScreenPicture.window, let picture = ScreenPicture.take() else {
             change()
             return
         }
@@ -330,5 +405,21 @@ enum AppearanceFade {
         } completion: { _ in
             picture.removeFromSuperview()
         }
+    }
+}
+
+/// The screen as it was at one moment, to keep in view while something changes underneath.
+struct ScreenPicture: UIViewRepresentable {
+    let picture: UIView
+
+    @MainActor static var window: UIWindow? {
+        UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
+    }
+    @MainActor static func take() -> UIView? { window?.snapshotView(afterScreenUpdates: false) }
+
+    func makeUIView(context: Context) -> UIView { picture }
+    func updateUIView(_ view: UIView, context: Context) {}
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UIView, context: Context) -> CGSize? {
+        proposal.replacingUnspecifiedDimensions(by: uiView.bounds.size)
     }
 }

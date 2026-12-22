@@ -115,6 +115,10 @@ struct DayEditor: View {
     @State private var dropIndex = 0
     @State private var dragStart: CGFloat = 0
     @State private var dragTranslation: CGFloat = 0
+    /// Saves the new order, once the row let go has glided to its place (`ReorderDrop`).
+    @State private var drop: (() -> Void)?
+    /// Counts saved drops: each one is drawn with no animation.
+    @State private var landed = 0
     @State private var rowFrames: [UUID: CGRect] = [:]
     @State private var scrollProxy: ScrollViewProxy?
     /// The plan row whose Remove is showing (one at a time).
@@ -127,11 +131,24 @@ struct DayEditor: View {
     private struct DraftExercise: Identifiable {
         let id = UUID()
         let name: String
-        var sets: [SetInput]
+        var sets: [SetInput] {
+            didSet {
+                guard sets.count != oldValue.count else { return }
+                if sets.count > oldValue.count {
+                    setIDs += (oldValue.count..<sets.count).map { _ in UUID() }
+                } else {
+                    let gone = zip(oldValue, sets).prefix { $0 == $1 }.count
+                    setIDs.removeSubrange(gone..<(gone + oldValue.count - sets.count))
+                }
+            }
+        }
+        /// One for each set, kept with it: a removed set's own row leaves, and the ones after it slide up.
+        private(set) var setIDs: [UUID]
 
         init(_ exercise: PlannedExercise) {
             name = exercise.name
             sets = exercise.sets
+            setIDs = exercise.sets.map { _ in UUID() }
         }
     }
 
@@ -400,7 +417,6 @@ struct DayEditor: View {
     }
 
     @Environment(\.dynamicTypeSize) private var typeSize
-    @Environment(\.horizontalSizeClass) private var hSize
 
     private var planList: some View {
         ScrollViewReader { proxy in
@@ -425,16 +441,18 @@ struct DayEditor: View {
                                     trashAsk = exercise
                                 }
                                 .offset(y: dragOffset(exercise.id, ids))
-                                .zIndex(lifted == exercise.id ? 1 : 0)
-                                .scaleEffect(lifted == exercise.id ? 1.02 : 1)
-                                .shadow(color: .black.opacity(lifted == exercise.id ? 0.25 : 0), radius: 12, y: 4)
+                                .scaleEffect(lifted == exercise.id && drop == nil ? 1.02 : 1)
+                                .shadow(color: .black.opacity(lifted == exercise.id && drop == nil ? 0.25 : 0), radius: 12, y: 4)
                                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("planRows")) } action: {
                                     rowFrames[exercise.id] = $0
                                 }
                                 .id(exercise.id)
+                                // Outermost, or the row goes under the ones it passes.
+                                .zIndex(lifted == exercise.id ? 1 : 0)
                             }
                         }
                     }
+                    .transaction(value: landed) { $0.animation = nil }
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, Theme.section)
@@ -443,7 +461,6 @@ struct DayEditor: View {
                 // A tap anywhere else puts a held row's trash away.
                 .simultaneousGesture(TapGesture().onEnded { hideTrash() }, isEnabled: trashShown != nil)
             }
-            .softEdges(hSize == .regular)
             .onScrollPhaseChange { _, phase in if phase != .idle { hideTrash() } }
             .onChange(of: lifted) { _, now in if now != nil { hideTrash() } }
             .cardCover(item: $trashAsk) { row in
@@ -492,7 +509,7 @@ struct DayEditor: View {
     }
 
     private func moveDrag(_ id: UUID, _ ids: [UUID], to y: CGFloat) {
-        guard lifted == id, let from = ids.firstIndex(of: id), let frame = rowFrames[id] else { return }
+        guard lifted == id, drop == nil, let from = ids.firstIndex(of: id), let frame = rowFrames[id] else { return }
         dragTranslation = y - dragStart
         let mids = ids.map { Double(rowFrames[$0]?.midY ?? .infinity) }
         guard mids.allSatisfy(\.isFinite) else { return }
@@ -506,15 +523,29 @@ struct DayEditor: View {
     }
 
     private func endDrag(_ id: UUID, _ ids: [UUID], cancelled: Bool) {
-        guard lifted == id, let from = ids.firstIndex(of: id) else { return }
-        withAnimation(reduceMotion ? nil : Theme.snappy) {
-            if !cancelled && dropIndex != from {
-                let row = exercises.remove(at: from)
-                exercises.insert(row, at: min(dropIndex, exercises.count))
+        guard lifted == id, drop == nil, let from = ids.firstIndex(of: id) else { return }
+        let place = cancelled ? from : dropIndex
+        withAnimation(ReorderDrop.glide) {
+            drop = {
+                if place != from, let i = exercises.firstIndex(where: { $0.id == id }) {
+                    let row = exercises.remove(at: i)
+                    exercises.insert(row, at: min(place, exercises.count))
+                }
+                lifted = nil
+                dragTranslation = 0
+                landed += 1
             }
-            lifted = nil
-            dragTranslation = 0
+            dropIndex = place
+            dragTranslation = ReorderDrop.pull(from: from, to: place, heights: ids.map { rowFrames[$0]?.height ?? 0 }, spacing: 10)
+        } completion: {
+            saveDrop()
         }
+    }
+
+    private func saveDrop() {
+        guard let save = drop else { return }
+        save()
+        drop = nil
     }
 
     private var planHeader: some View {
@@ -555,6 +586,7 @@ struct DayEditor: View {
                     HStack(spacing: 8) {
                         Text(resting ? "Rest day" : dayName.isEmpty ? "Workout" : dayName)
                             .font(.largeTitle.bold()).fontDesign(.rounded)
+                            .contentTransition(.opacity)
                         Image(systemName: "chevron.down").font(.headline)
                     }
                     .frame(minHeight: Theme.tap)
@@ -613,6 +645,8 @@ struct DayEditor: View {
         }
         .padding(.horizontal, Theme.margin)
         .background(Theme.background)
+        // With nothing pinned there is nothing to end at.
+        .fadesListAbove(canSave || saveFailed || (planning && focused != nil) || (removed != nil && !resting))
         .animation(reduceMotion ? nil : Theme.quick, value: focused == nil)
     }
 
@@ -796,6 +830,7 @@ struct DayEditor: View {
                 // The handle drags after a very short touch-down (0.15 s): a finger already moving up or down on it
                 // scrolls the list instead. The card around it only scrolls and opens.
                 Image(systemName: "line.3.horizontal").font(.title3)
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                     .frame(width: Theme.tap, height: Theme.tap).contentShape(Rectangle())
                     .gesture(HoldToDrag(minimumDuration: 0.15, coordinateSpace: .named("planRows"),
                                         began: { beginDrag(exercise.id, ids, at: $0.y) },
@@ -818,6 +853,7 @@ struct DayEditor: View {
                             if !open {
                                 Text(planSummary(exercise)).font(.subheadline).monospacedDigit()
                                     .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                                    .transition(Theme.unfold)
                             }
                         }
                         Spacer(minLength: 0)
@@ -835,10 +871,12 @@ struct DayEditor: View {
             if open {
                 inlineSets(exercise)
                     .padding(.horizontal, 8).padding(.bottom, 10)
+                    .transition(Theme.unfold)
             }
         }
         .padding(.horizontal, 4)
         .background(Theme.tile, in: Theme.squircleSmall)
+        .unfolds(in: Theme.squircleSmall)
     }
 
     private func planSummary(_ exercise: DraftExercise) -> String {
@@ -873,13 +911,13 @@ struct DayEditor: View {
                 Color.clear.frame(width: Theme.tap, height: 1)
             }
             .font(.subheadline.weight(.medium))
-            ForEach(row.sets.indices, id: \.self) { index in
+            ForEach(Array(row.setIDs.enumerated()), id: \.element) { index, _ in
                 let set = row.sets[index]
                 let weightField = PlanField(row: row.id, index: index, weight: true)
                 let repsField = PlanField(row: row.id, index: index, weight: false)
                 let weight = set.weight == nil && !allowsBW ? "–" : Format.weight(scale.weight(set.weight))
                 HStack(spacing: 6) {
-                    Text("\(index + 1)").frame(width: 38)
+                    Text("\(index + 1)").contentTransition(.numericText()).frame(width: 38)
                     PlanNumberField(value: weight, field: weightField, focus: $focused) { text in
                         guard let w = NumberField.typedWeight(text), w != nil || allowsBW else { return false }
                         changeSet(weightField) { $0.weight = scale.input(w, original: $0.weight) }
@@ -928,6 +966,8 @@ struct DayEditor: View {
             .font(.subheadline.weight(.semibold))
             .buttonStyle(.glassCapsule)
         }
+        // A table of numbers in columns: larger than this "Set" broke into letters and the buttons were cut short.
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
     }
 
     private func changeSet(_ field: PlanField, _ mutate: (inout SetInput) -> Void) {
@@ -1083,6 +1123,7 @@ struct DayEditor: View {
     }
 
     private func save() {
+        saveDrop()
         let kept = exercises.filter { !$0.sets.isEmpty }.map { PlannedExercise(name: $0.name, sets: $0.sets) }
         let name = dayName.trimmingCharacters(in: .whitespacesAndNewlines)
         switch target.mode {
@@ -1136,6 +1177,7 @@ private struct PlanNumberField: View {
 
     var body: some View {
         let active = focus.wrappedValue == field
+        let font = Font.body.weight(.semibold)
         TextField("", text: Binding(get: { active ? buffer ?? value : value }, set: { text in
             let number = text.replacingOccurrences(of: ",", with: ".")
             if text.isEmpty || apply(text) || (field.weight && ["0", ".", "0."].contains(number)) {
@@ -1146,8 +1188,9 @@ private struct PlanNumberField: View {
         .keyboardType(field.weight ? .decimalPad : .numberPad)
         .submitLabel(.done)
         .onSubmit { focus.wrappedValue = nil }
-        .font(.body.weight(.semibold)).monospacedDigit()
+        .font(font).monospacedDigit()
         .multilineTextAlignment(.center)
+        .modifier(RollingDigits(text: active ? buffer ?? value : value, font: font, alignment: .center, placeholder: value))
         .frame(maxWidth: .infinity, minHeight: Theme.tap)
         .background(Color(uiColor: .tertiarySystemBackground), in: RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous))
         .overlay { if active { RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous).stroke(Theme.text, lineWidth: 1.5) } }

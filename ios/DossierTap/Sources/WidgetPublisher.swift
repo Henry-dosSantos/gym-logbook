@@ -73,11 +73,14 @@ final class WidgetPublisher {
             }
         }
         if s.phase != .next {
-            // Today's workout stays today's until 4 AM (the log's own rule). What the widgets show from then on, if
-            // the app is not opened before that.
+            // The log's own rule: a finished workout ends with its day, one still going at 4 AM. Finished past
+            // midnight, it stays a few minutes (`finishedLate`). What the widgets show from then on, if the app is
+            // not opened before that.
             let start = Calendar.current.startOfDay(for: .now)
             let sameDay = model.today.date == "\(model.todayDate.month)/\(model.todayDate.day)"
-            s.until = Calendar.current.date(byAdding: DateComponents(day: sameDay ? 1 : 0, hour: 4), to: start)
+            let hour = s.phase == .finished ? 0 : 4
+            s.until = !sameDay && s.phase == .finished ? Date.now.addingTimeInterval(10 * 60)
+                : Calendar.current.date(byAdding: DateComponents(day: sameDay ? 1 : 0, hour: hour), to: start)
             if s.phase == .finished, let day = model.selectedChoice {
                 s.nextDay = day.name
                 s.nextItems = Array(plan(for: day, model).prefix(14))
@@ -85,7 +88,7 @@ final class WidgetPublisher {
         }
         s.items = Array(s.items.prefix(14)) // the extra large widget shows up to 14
 
-        let calendar = Calendar.current
+        let calendar = Calendar.log
         // Carry future dates across midnight even when the app is closed.
         let today = model.todayDate
         let suggestions = model.suggestedDayTypes(through: today.adding(days: 31))

@@ -15,7 +15,7 @@ import Foundation
 /// The header year is not used: the walk already puts the newest entry in the latest year that is not in the
 /// future, so anchoring the oldest run to a header year could only move entries later, into the future, or (when
 /// the header is stale) to a wrong earlier year.
-public func entryDates(_ doc: Doc, _ now: Date, calendar: Calendar = .current) -> [Date] {
+public func entryDates(_ doc: Doc, _ now: Date, calendar: Calendar = .log) -> [Date] {
     let entries = doc.entries
     guard let newest = entries.last else { return [] }
     let today = calendar.startOfDay(for: now)
@@ -123,7 +123,7 @@ private func tagWords(_ tags: DayTags) -> [String] {
 /// The log as Markdown: a header, how to read it, progress per exercise, then every workout, newest first.
 /// `units` specifies the display unit for a readable copy.
 public func readableExport(_ doc: Doc, _ settings: Settings, _ now: Date, units: String = "lb",
-                           calendar: Calendar = .current, from storedUnit: String? = nil) -> String {
+                           calendar: Calendar = .log, from storedUnit: String? = nil) -> String {
     let scale = WeightScale(from: storedUnit ?? units, to: units)
     let long = formatter("EEE, MMM d, yyyy", calendar)
     let short = formatter("MMM d", calendar)

@@ -172,6 +172,7 @@ struct WorkoutColorPicker: View {
                     Text(name).foregroundStyle(Theme.text)
                     Spacer(minLength: 8)
                     Text(isOpen ? "Done" : "Change").font(.subheadline).foregroundStyle(Theme.text)
+                        .contentTransition(.opacity)
                 }
                 .frame(minHeight: Theme.tap)
                 .contentShape(Rectangle())
@@ -196,8 +197,10 @@ struct WorkoutColorPicker: View {
                         .accessibilityAddTraits(picked ? .isSelected : [])
                     }
                 }
-                .transition(Theme.transition(.opacity.combined(with: .move(edge: .top))))
+                .transition(Theme.unfold)
             }
         }
+        // The colors travel with their workout when another one's close above it.
+        .geometryGroup()
     }
 }

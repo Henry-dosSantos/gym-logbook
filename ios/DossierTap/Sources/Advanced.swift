@@ -163,11 +163,12 @@ struct RepRangeList: View {
                         if isOpen {
                             RepRangeSteppers(name: name)
                                 .padding(.bottom, 8)
-                                .transition(Theme.transition(.opacity.combined(with: .move(edge: .top))))
+                                .transition(Theme.unfold)
                         }
                     }
                     .padding(.horizontal, 16)
                     .background(Theme.tile, in: Theme.squircleSmall)
+                    .unfolds(in: Theme.squircleSmall)
                 }
             }
             if names.isEmpty {
@@ -327,7 +328,7 @@ struct OneRMCalculator: View {
                 Label(formulaTitle, systemImage: "arrow.triangle.2.circlepath")
                     .font(.subheadline.weight(.semibold))
                     .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                    .minimumScaleFactor(0.55)
                     .padding(.horizontal, 14)
                     .frame(minHeight: Theme.tap)
                     .background(Theme.tile, in: Capsule())
@@ -469,6 +470,7 @@ struct OneRMCalculator: View {
         .padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .trailing)
         .background(Theme.tile, in: Theme.squircleSmall)
+        .modifier(TypingRing(on: field == focus))
         .contentShape(Theme.squircleSmall)
         .onTapGesture { field = focus }
     }

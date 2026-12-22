@@ -120,8 +120,10 @@ private struct TutorialPageView: View {
     var body: some View {
         GeometryReader { room in
             let pair = room.size.width >= 640 && !typeSize.isAccessibilitySize
+            // A small iPhone: the longest page still shows whole, with no scrolling.
+            let small = room.size.height < 560
             let layout = pair ? AnyLayout(HStackLayout(spacing: Theme.section))
-                              : AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.section))
+                              : AnyLayout(VStackLayout(alignment: .leading, spacing: small ? Theme.group : Theme.section))
             ScrollView {
                 layout {
                     TutorialMockView(mock: page.mock)
@@ -129,10 +131,10 @@ private struct TutorialPageView: View {
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 8) {
                         Text(page.title)
-                            .font(.largeTitle.bold())
+                            .font(small ? .title.bold() : .largeTitle.bold())
                             .fontDesign(.rounded)
                         Text(page.body)
-                            .font(.title3.weight(.semibold))
+                            .font(small ? .body.weight(.semibold) : .title3.weight(.semibold))
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .fixedSize(horizontal: false, vertical: true)
@@ -141,6 +143,7 @@ private struct TutorialPageView: View {
                 .frame(minHeight: room.size.height)
             }
             .scrollBounceBehavior(.basedOnSize)
+            .softEdges()
         }
     }
 }
@@ -166,6 +169,8 @@ private struct TutorialMockView: View {
         .padding(16)
         .frame(maxWidth: 360)
         .background(Theme.tile, in: Theme.squircleLarge)
+        // A picture of a screen: larger text would no longer fit it. The words below it grow.
+        .dynamicTypeSize(...DynamicTypeSize.large)
         .allowsHitTesting(false)
     }
 

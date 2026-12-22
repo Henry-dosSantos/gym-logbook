@@ -19,10 +19,17 @@ a slide of that many points. The open has landed at its first stillness of 120 m
   frames inside 100 ms, so the card or page disappeared or jumped instead of sliding.
 - FAIL "cut" (names starting `morph`: something appears, goes or moves in place): the whole change took one or two
   frames inside 100 ms.
+- FAIL "came back up" (names starting `close_drag`): a card dragged shut moved up again before it was gone.
+- FAIL "dropped" (names starting `close`): a card fell in one frame, by the height of its number pad, before it slid away.
+- FAIL "the card vanished" (names starting `close`): a card was taken down where it stood instead of sliding off.
+- FAIL "dimmed again" (steps starting `close_drag`): the page behind that card went lighter, then darker again.
+- FAIL "cut ... brightness": the page went dark (behind a card) or light in a single frame instead of fading.
 - Steps named `drag...` follow a finger that may go both ways, so the backward rule is skipped for them.
 
 Changes that are not slides (a number rolling, a fade, a cursor) are listed but never fail.
-Needs numpy and av (PyAV).
+TOUR_FILM=<regex> also prints the frames of the steps whose names match, side by side with their times, to look at.
+TOUR_FILM_BIG=<regex>: those of them printed at one pixel a point instead of half (small moves, like digits rolling).
+Needs numpy, av (PyAV) and pillow.
 """
 import base64, re, sys, os, struct, zlib
 import numpy as np
@@ -243,6 +250,18 @@ def slide(a, b, hint=(0, 0)):
     return tuple(out) if out != [0, 0] else None
 
 
+def dimmed_at_once(frames, start):
+    """A page going dark (or light) in a single frame: the average brightness drops or rises by a
+    third or more between two frames and is then steady in a frame recorded right after (within 50 ms), so the
+    recorder was running and no fade was under way. Returns the time, or None. Every dimming should fade."""
+    level = [(t, float(img[::4, ::4].mean())) for t, img in frames]
+    for (t0, a), (t1, b), (t2, c) in zip(level, level[1:], level[2:]):
+        jump = abs(b - a)
+        if t1 >= start and jump > 4 and jump > 0.33 * max(a, b) and t2 - t1 < 0.05 and abs(c - b) < 0.12 * jump:
+            return t1
+    return None
+
+
 def carried_on(before, still, after):
     """True when everything that slid up or down between `still` and `after` had been sliding the same way between
     `before` and `still` (row profiles). Judged in 48 pt pieces of the page; a piece with no clear match has no say."""
@@ -428,6 +447,136 @@ def glass_check(name, frames):
     return None
 
 
+CARD_BACK_PT = 8  # a card dragged shut that comes back up this far
+
+
+def card_path(name, frames):
+    """Where the top of a closing card is in each frame it can be found in, as [(time, y)]. The strip of the card under
+    its grabber (from the step's QA RECT line) is followed from frame to frame; the page behind, brightening as the
+    card leaves, hides its moves from the whole-screen slides. The bottom of the picture: it is gone."""
+    if name not in rects or len(frames) < 3:
+        return []
+    x, y, w, h = rects[name]
+    top, wide = max(0, y + h + 4), frames[0][1].shape[1]
+    x0, x1 = int(wide * 0.12), int(wide * 0.88)
+    strip = frames[0][1][top:top + 70, x0:x1].astype(np.int16)
+    if strip.shape[0] < 70 or strip.std() < 5:
+        return []
+    # The title is little ink on a plain card: any plain part of the screen is nearly as close as a blurred copy of the
+    # strip itself. A place counts only when it is clearly closer than plain card would be.
+    plain = float(np.abs(strip - np.median(strip)).mean())
+    # Near the bottom only the top of the strip is on screen: enough, as soon as it reaches the card's title.
+    least = next(n for n in range(30, 71) if strip[:n].std() >= 5)
+    first, lowest = max(0, top - 40), top
+    path = [(frames[0][0], top)]
+    for t, img in frames[1:]:
+        band = img[:, x0:x1].astype(np.int16)
+        errs = [float(np.abs(band[r:r + 70] - strip[:band.shape[0] - r]).mean())
+                for r in range(first, band.shape[0] - least, 2)]
+        k = int(np.argmin(errs))
+        here = first + 2 * k
+        if errs[k] > max(10, plain) and lowest > top + 60:
+            here = band.shape[0]  # on its way out and no longer on screen: seen again after this, it came back
+        elif errs[k] > min(7, 0.6 * plain):
+            continue
+        path.append((t, here))
+        lowest = max(lowest, here)
+    return path
+
+
+def card_check(name, frames):
+    """A card dragged shut only ever goes down: under the finger, then on off the screen."""
+    lowest, back, at = 0, 0, 0.0
+    for t, here in card_path(name, frames):
+        if lowest - here > back:
+            back, at = lowest - here, t - frames[0][0]
+        lowest = max(lowest, here)
+    if back >= CARD_BACK_PT:
+        return f"the card came back up {back} pt on its way out (at +{int(at * 1000)} ms)"
+    return None
+
+
+def drop_check(name, frames):
+    """A card closed with a button leaves in one slide. Losing the room its number pad held, it dropped by the pad's
+    height in one frame and stood there, behind the pad, before it slid away."""
+    path = card_path(name, frames)
+    for (t0, a), (t1, b), (t2, c) in zip(path, path[1:], path[2:]):
+        if abs(a - path[0][1]) < 4 and b - a >= 100 and abs(c - b) < 4 and t2 - t1 >= 0.03 and b < path[-1][1] - 40:
+            return f"the card dropped {b - a} pt in one frame, then stood still before it left"
+    return None
+
+
+def gone_check(name, frames):
+    """A card leaves by sliding off the screen. Taken down where it stood (a slide that never ran, or was cut off), it is
+    there in one frame, at rest or under a slow finger, and nowhere in the next."""
+    path = card_path(name, frames)
+    height = frames[0][1].shape[0] if frames else 0
+    for (t0, a), (t1, b), (t2, c) in zip(path, path[1:], path[2:]):
+        if c < height or b >= height - 60:
+            continue
+        # How far the slide away (CardMotion.close, 0.26 s) gets from a standing start in the time between the two
+        # frames, and what the finger's own speed adds.
+        speed, w = (b - a) / max(t1 - t0, 0.008), 24 * (t2 - t1)
+        reach = (height - b + 60) * (1 - (1 + w) * np.exp(-w)) + max(speed, 0) * (t2 - t1)
+        if speed < 1000 and t2 - t1 <= 0.1 and height - b > 1.15 * reach:
+            return f"the card vanished with {height - b} pt of it still on screen (at +{int((t2 - frames[0][0]) * 1000)} ms)"
+        return None
+    return None
+
+
+def dimming_check(name, frames):
+    """The page behind a card dragged shut only gets lighter: measured above the card, where nothing else moves."""
+    if name not in rects or len(frames) < 3:
+        return None
+    above = int(rects[name][1]) - 24
+    if above < 16:
+        return None
+    level = [(t, float(img[:above, ::2].mean())) for t, img in frames]
+    room = max(v for _, v in level) - level[0][1]
+    highest = level[0][1]
+    for t, v in level[1:]:
+        if highest - v > max(3, 0.03 * room):
+            return f"the page behind dimmed again as the card left (at +{int((t - frames[0][0]) * 1000)} ms)"
+        highest = max(highest, v)
+    return None
+
+
+def film(name, start, mark, frames, cols=12, most=24):
+    """The changed frames of a step as one JPEG in the log, each with its time from the mark in ms."""
+    import io
+    from PIL import Image, ImageDraw
+    kept = [frames[0]] if frames else []
+    for f in frames[1:]:
+        if f[0] >= start and np.abs(f[1][::2, ::2].astype(np.int16) - kept[-1][1][::2, ::2]).mean() > 0.08:
+            kept.append(f)
+    if len(kept) > most:
+        kept = [kept[round(i * (len(kept) - 1) / (most - 1))] for i in range(most)]
+    if not kept:
+        return
+    big = os.environ.get("TOUR_FILM_BIG")
+    if big and re.search(big, name):
+        kept, cols, half = kept[:16], 8, 1
+    else:
+        half = 2
+    h, w = kept[0][1][::half, ::half].shape
+    sheet = Image.new("L", (cols * (w + 3), -(-len(kept) // cols) * (h + 14)), 128)
+    draw = ImageDraw.Draw(sheet)
+    for i, (t, img) in enumerate(kept):
+        x, y = i % cols * (w + 3), i // cols * (h + 14)
+        draw.text((x + 2, y + 1), f"{int((t - mark) * 1000):+d}", fill=0)
+        sheet.paste(Image.fromarray(img).resize((w, h)), (x, y + 13))
+    out = io.BytesIO()
+    sheet.save(out, "JPEG", quality=45)
+    print(f"QA IMG film-{name}.jpg BEGIN")
+    print(base64.b64encode(out.getvalue()).decode())
+    print(f"QA IMG film-{name}.jpg END")
+
+
+if os.environ.get("TOUR_FILM"):
+    for name, start, end, mark, frames, _ in windows:
+        if re.search(os.environ["TOUR_FILM"], name):
+            film(name, start, mark, frames)
+
 failures, report, inconclusive = [], [], []
 for name, start, end, mark, frames, _ in windows:
     if name.startswith("glass_"):
@@ -534,6 +683,10 @@ for name, start, end, mark, frames, _ in windows:
     desc = (f"opened {abs(main)} pt {word[axis][0] if main > 0 else word[axis][1]} in "
             f"{landed - opening[0][0] + 1 / 60:.2f} s, {int((opening[0][0] - mark) * 1000)} ms after the mark")
     bad = []
+    if name.startswith("close_drag") and (went_back := card_check(name, frames) or dimming_check(name, frames)):
+        bad.append(went_back)
+    if name.startswith("close") and (lost := drop_check(name, frames) or gone_check(name, frames)):
+        bad.append(lost)
     big = [st for st in opening if st[3] >= 2.0]
     # Slides anywhere in the window (the close ran, the clock just put the open on a later burst): not a vanish.
     slid_in_window = any(st[2] and max(abs(st[2][0]), abs(st[2][1])) >= 5 for st in steps)
@@ -548,6 +701,9 @@ for name, start, end, mark, frames, _ in windows:
             else:
                 inconclusive.append(f"{name}: changed in {len(big)} frame(s) but the recorder had dropped frames "
                                     f"({int((big[0][0] - (before[-1] if before else start)) * 1000)} ms gap)")
+    dark = None if name.startswith(("tab", "swipe_tab", "drag", "drop")) else dimmed_at_once(frames, start)
+    if dark is not None:
+        bad.append(f"cut: the page changed brightness in one frame at {int((dark - mark) * 1000):+d} ms")
     # In place, a change has no travel of its own: a row gone in one frame reads as a one-frame slide of the rows
     # under it. So only the number of frames counts.
     if name.startswith("morph") and big and len(opening) <= 2 and opening[-1][0] - opening[0][0] + 1 / 60 < 0.1:

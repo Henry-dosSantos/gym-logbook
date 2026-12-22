@@ -9,7 +9,7 @@ struct CardioForm: View {
     let name: String
     /// The card's title when it differs from the activity: a class shows the user's own name ("Solid Core").
     let title: String?
-    /// A class logged right after it happened: shows its start time, and Cooldown beside Log class.
+    /// A class logged right after it happened: shows its start time, and Cooldown (when on) beside Log class.
     let onCooldown: ((CardioEntry) -> Void)?
     /// On its own card: the exercise name as the title, and a Close button.
     var standalone: Bool
@@ -126,7 +126,7 @@ struct CardioForm: View {
                 ForEach(shown) { field in tile(field) }
             }
             HStack(spacing: 10) {
-                if let onCooldown {
+                if let onCooldown, model.prefs.cooldownButton {
                     Button {
                         rememberClass()
                         onCooldown(entry)
@@ -479,7 +479,8 @@ struct CardioForm: View {
     }
 
     private func typeCard(_ field: Field) -> some View {
-        TypeValueCard(title: label(field), text: valueText(field)) { raw in
+        TypeValueCard(title: label(field), start: valueText(field),
+                      keyboard: field == .minutes ? .decimalPad : .numbersAndPunctuation) { raw in
             if field == .minutes {
                 if let n = Double(raw.replacingOccurrences(of: ",", with: ".")), n.isFinite, n > 0 { withAnimation(Theme.quick) { set(.minutes, n) } }
             } else if let seconds = CardioForm.parsePace(raw, max: field == .pace ? 600 : 3600) {
@@ -556,40 +557,30 @@ private struct CardioSlider: View {
     }
 }
 
-/// A number typed on the app's own card.
+/// A number typed on the app's own card, the same card as a set's weight: it opens on the keypad with the number
+/// highlighted, and the first key replaces it.
 private struct TypeValueCard: View {
     let title: String
-    @State private var text: String
+    /// The value it opens with.
+    let start: String
+    var keyboard: UIKeyboardType = .decimalPad
     let save: (String) -> Void
     let cancel: () -> Void
-
-    init(title: String, text: String, save: @escaping (String) -> Void, cancel: @escaping () -> Void) {
-        self.title = title
-        _text = State(initialValue: text)
-        self.save = save
-        self.cancel = cancel
-    }
+    @State private var text = ""
+    @FocusState private var focused: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(title)
-                .font(.title2.bold())
-                .fontDesign(.rounded)
-            TextField(title, text: $text)
-                .font(.title.weight(.semibold))
-                .fontDesign(.rounded)
-                .keyboardType(.numbersAndPunctuation)
-                .padding(16)
+        SheetCard(title: title, confirmTitle: "Save", onCancel: cancel, onConfirm: { save(text) }) {
+            NumberField(label: title, text: $text, start: start, keyboard: keyboard, size: 56, onSubmit: { save(text) })
+                .focused($focused)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 6)
                 .background(Theme.tile, in: Theme.squircleSmall)
-            Button("Save") { save(text) }
-                .buttonStyle(.primary)
-            Button("Cancel", action: cancel)
-                .buttonStyle(GlassCapsuleStyle(fullWidth: true))
+                .contentShape(Theme.squircleSmall)
+                .onTapGesture { focused = true }
         }
-        .padding(20)
-        .padding(.top, 4)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .cardSurface()
+        .onAppear { focused = true }
+        .ridesKeyboard()
     }
 }
 

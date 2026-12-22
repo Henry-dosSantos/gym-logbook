@@ -76,7 +76,7 @@ private func dayNameRange(_ entry: Entry) -> (from: Int, to: Int)? {
 /// name. `only`, when given, limits it to those workouts. Returns the new text and the workouts changed.
 public func renameDay(_ text: String, from: String, to: String,
                       only: [RenamedWorkout]? = nil) -> (text: String, changed: [RenamedWorkout]) {
-    let name = to.trimmingCharacters(in: .whitespacesAndNewlines)
+    let name = writtenDay(to)
     guard let fromKey = normalizeDay(from).key, !name.isEmpty else { return (text, []) }
     let doc = parseDoc(text)
     var targets: [Entry]

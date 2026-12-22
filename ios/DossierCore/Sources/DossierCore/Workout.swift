@@ -16,7 +16,7 @@ public struct SetInput: Equatable, Hashable, Sendable {
     /// The whole reps of `count` (8 for 8.5). Setting it sets a whole count, so the +/- buttons, the keypad and
     /// every other whole-rep edit clear a half rep.
     public var reps: Int {
-        get { Int(count) }
+        get { count.isFinite ? Int(min(max(count, 0), 1_000_000)) : 0 }
         set { count = Double(newValue) }
     }
     /// Taken to failure without a count: written "failure" in the reps slot ("95-failure", "failure" for
@@ -254,18 +254,20 @@ extension Entry {
     }
 }
 
-/// The entry being logged today: the last entry, when it is dated today (or yesterday, before 4 am).
-public func todayEntry(_ doc: Doc, _ now: Date, calendar: Calendar = .current) -> Entry? {
+/// The entry being logged today: the last entry, when it is dated today (or yesterday, before 4 am, unless that one was
+/// finished: then the new day has started).
+public func todayEntry(_ doc: Doc, _ now: Date, calendar: Calendar = .log) -> Entry? {
     guard let last = doc.entries.last else { return nil }
     if last.isOn(now, calendar) { return last }
-    if calendar.component(.hour, from: now) < 4, let y = calendar.date(byAdding: .day, value: -1, to: now),
+    if doc.finished != "\(last.month)/\(last.day)",
+       calendar.component(.hour, from: now) < 4, let y = calendar.date(byAdding: .day, value: -1, to: now),
        last.isOn(y, calendar) {
         return last
     }
     return nil
 }
 
-public func todayState(_ doc: Doc, _ settings: Settings, _ now: Date, calendar: Calendar = .current) -> TodayState {
+public func todayState(_ doc: Doc, _ settings: Settings, _ now: Date, calendar: Calendar = .log) -> TodayState {
     let (month, day) = calendar.monthDay(now)
     guard let entry = todayEntry(doc, now, calendar: calendar) else {
         return TodayState(started: false, day: nil, date: "\(month)/\(day)", exercises: [])
@@ -295,7 +297,7 @@ public struct LastSessionSummary: Equatable, Sendable {
 /// The latest entry before today with `dayKey`: its date and, in order, one item per exercise (aliases merged)
 /// with the first set it had. Nil when that day type was never done (or the entry has no exercises).
 public func lastSessionSummary(_ doc: Doc, _ settings: Settings, dayKey: String, _ now: Date,
-                               calendar: Calendar = .current) -> LastSessionSummary? {
+                               calendar: Calendar = .log) -> LastSessionSummary? {
     guard let entry = latestEntryWithDayKey(doc, beforeIndex(doc, now, calendar), dayKey) else { return nil }
     var order: [String] = []
     var names: [String: String] = [:]
@@ -456,7 +458,7 @@ public func fitsWorkoutDay(_ name: String, dayKey: String?, allowUnsorted: Bool 
 /// gym `unavailable` is ignored.
 public func upNext(_ doc: Doc, _ settings: Settings, _ now: Date, current: String? = nil, dayKey: String? = nil,
                    place: Place = .gym, unavailable: Set<String> = [], limit: Int = 8,
-                   calendar: Calendar = .current) -> [String] {
+                   calendar: Calendar = .log) -> [String] {
     let today = todayEntry(doc, now, calendar: calendar)
     let before = today?.index ?? doc.entries.count
     let aliases = settings.aliases
@@ -513,7 +515,7 @@ public func upNext(_ doc: Doc, _ settings: Settings, _ now: Date, current: Strin
 /// How many exercises a session of this day type usually has: the middle value of its last five sessions before
 /// today (never fewer than 3, never more than 8). 4 when the day was never done. Home plans this many exercises, not
 /// every exercise that was ever done on the day.
-public func typicalSessionSize(_ doc: Doc, _ now: Date, dayKey: String, calendar: Calendar = .current) -> Int {
+public func typicalSessionSize(_ doc: Doc, _ now: Date, dayKey: String, calendar: Calendar = .log) -> Int {
     let before = beforeIndex(doc, now, calendar)
     let sizes = doc.entries.prefix(before)
         .filter { $0.dayKey == dayKey }
@@ -530,7 +532,7 @@ public func typicalSessionSize(_ doc: Doc, _ now: Date, dayKey: String, calendar
 /// shown in `upNext`'s order. Everything else `upNext` would offer (rarely done variants, exercises borrowed from
 /// other day names) stays available as Up next during the workout and in the exercise picker.
 public func usualExercises(_ doc: Doc, _ settings: Settings, _ now: Date, dayKey: String, place: Place = .gym,
-                           unavailable: Set<String> = [], calendar: Calendar = .current) -> [String] {
+                           unavailable: Set<String> = [], calendar: Calendar = .log) -> [String] {
     let size = typicalSessionSize(doc, now, dayKey: dayKey, calendar: calendar)
     let ordered = upNext(doc, settings, now, dayKey: dayKey, place: place, unavailable: unavailable,
                          limit: 50, calendar: calendar)
@@ -590,7 +592,7 @@ public struct LastTime: Equatable, Sendable {
 /// The last two reference sessions of `name`, oldest first, as logged sets. Light days are left out, the same
 /// way `lastTime` chooses a session, so an easy day does not move the next target.
 func recentReferenceSets(_ doc: Doc, _ settings: Settings, _ name: String, _ now: Date, place: Place = .gym,
-                         calendar: Calendar = .current) -> [[SetInput]] {
+                         calendar: Calendar = .log) -> [[SetInput]] {
     let key = exerciseKey(name, settings.aliases)
     let sessions = referenceSessions(doc, key, beforeIndex(doc, now, calendar), settings.aliases, place: place)
     return sessions.suffix(2).map { counted($0.sets.compactMap(SetInput.init)) }.filter { !$0.isEmpty }
@@ -598,7 +600,7 @@ func recentReferenceSets(_ doc: Doc, _ settings: Settings, _ name: String, _ now
 
 /// The last session of `name` before today.
 public func lastTime(_ doc: Doc, _ settings: Settings, _ name: String, _ now: Date, place: Place = .gym,
-                     calendar: Calendar = .current) -> LastTime? {
+                     calendar: Calendar = .log) -> LastTime? {
     let key = exerciseKey(name, settings.aliases)
     guard let s = referenceSessions(doc, key, beforeIndex(doc, now, calendar), settings.aliases,
                                     place: place).last else {
@@ -631,7 +633,7 @@ private func parseWeight(_ s: String) -> (Weight, Bool)? {
 /// previous set drops the next weight by one step.
 public func prefill(_ doc: Doc, _ settings: Settings, _ name: String, today: [SetInput], _ now: Date,
                     fallback: SetInput = SetInput(weight: nil, reps: 8), effort: Effort = .full,
-                    place: Place = .gym, units: String = "lb", calendar: Calendar = .current) -> SetInput {
+                    place: Place = .gym, units: String = "lb", calendar: Calendar = .log) -> SetInput {
     let key = exerciseKey(name, settings.aliases)
     let sessions = referenceSessions(doc, key, beforeIndex(doc, now, calendar), settings.aliases,
                                      place: place)
@@ -696,7 +698,7 @@ private func lighter(_ weight: Weight?, _ step: Double) -> Weight? {
 
 /// How many sets `name` usually gets: the reference session's count, else 3. One fewer on Maintain and Light days.
 public func targetSets(_ doc: Doc, _ settings: Settings, _ name: String, _ now: Date, effort: Effort = .full,
-                       place: Place = .gym, calendar: Calendar = .current) -> Int {
+                       place: Place = .gym, calendar: Calendar = .log) -> Int {
     let usual = lastTime(doc, settings, name, now, place: place, calendar: calendar)?.sets.count ?? 3
     return effort == .full ? usual : max(1, usual - 1)
 }
@@ -718,7 +720,7 @@ public func missedBadly(suggested: SetInput, logged: SetInput) -> Bool {
 
 /// Whole days from the last entry before today to today. An entry without a written year is placed in the current
 /// year, or the one before when that would be in the future. Nil with no earlier entry.
-public func daysOff(_ doc: Doc, _ now: Date, calendar: Calendar = .current) -> Int? {
+public func daysOff(_ doc: Doc, _ now: Date, calendar: Calendar = .log) -> Int? {
     let before = beforeIndex(doc, now, calendar)
     guard before > 0, before <= doc.entries.count else { return nil }
     let last = doc.entries[before - 1]
@@ -740,7 +742,7 @@ public func daysOff(_ doc: Doc, _ now: Date, calendar: Calendar = .current) -> I
 /// `sportName` is the user's own word for it ("BJJ", "Soccer"); "Training" when empty.
 public func startingEffort(_ doc: Doc, remembered: Effort, _ now: Date, bjjDays: Set<Int> = [],
                            bjjEffort: Effort = .maintain, sportName: String = "",
-                           calendar: Calendar = .current) -> (effort: Effort, reason: String?) {
+                           calendar: Calendar = .log) -> (effort: Effort, reason: String?) {
     if let n = daysOff(doc, now, calendar: calendar), n >= 14 {
         return (.light, "\(n) days off. Easing back in.")
     }
@@ -794,7 +796,7 @@ public struct Best: Equatable, Sendable {
 
 /// Exercises where today's best estimated 1RM beats every earlier session. Uses the same record rule as the
 /// stars on sets (recordStars).
-public func newBests(_ doc: Doc, _ settings: Settings, _ now: Date, calendar: Calendar = .current) -> [Best] {
+public func newBests(_ doc: Doc, _ settings: Settings, _ now: Date, calendar: Calendar = .log) -> [Best] {
     guard let today = todayEntry(doc, now, calendar: calendar) else { return [] }
     let stars = recordStars(doc, settings)
     var out: [Best] = []
@@ -808,19 +810,62 @@ public func newBests(_ doc: Doc, _ settings: Settings, _ now: Date, calendar: Ca
 
 // MARK: - Edits
 
-/// A name safe to write as an exercise: no dashes or slashes (they split sets), no trailing digit (it reads as a
-/// missing dash), single spaces. Empty when nothing usable is left.
+/// A name safe to write as an exercise: no dashes or slashes (they split sets), no brackets (they hold notes, so
+/// "Curl (cable)" was read back as Curl), no trailing digit (it reads as a missing dash), single spaces. A name that
+/// reads as a set by itself ("21s") gets a word after it. Empty when nothing usable is left.
 public func cleanExerciseName(_ raw: String) -> String {
-    var s = raw.replacingOccurrences(of: "-", with: " ")
-        .replacingOccurrences(of: "/", with: " ")
-        .replacingOccurrences(of: "\n", with: " ")
-        .replacingOccurrences(of: ":", with: " ")
+    var s = String(String.UnicodeScalarView(normalizeDashes(raw).unicodeScalars.map { u in
+        "-/\n:()".unicodeScalars.contains(u) || u.value < 0x20 ? " " : u
+    }))
     s = s.trimmingCharacters(in: .whitespaces).collapsingJSSpaces()
     while let last = s.unicodeScalars.last, CharacterSet.decimalDigits.contains(last) || last == " " {
         s = String(s.unicodeScalars.dropLast())
     }
     guard let first = s.first else { return "" }
-    return first.uppercased() + s.dropFirst()
+    let name = first.uppercased() + s.dropFirst()
+    return readsAsExercise(name) ? name : name + " exercise"
+}
+
+/// Whether a line written for `name` is read back as that exercise.
+private func readsAsExercise(_ name: String) -> Bool {
+    findExercise(name + "-1-1/")?.name == name && findExercise(name + "-1/")?.name == name
+}
+
+/// `name` as a new line writes it: as it is when it reads back the same ("Pull-ups" from an older log stays one
+/// exercise), else cleaned.
+func writtenName(_ name: String) -> String {
+    let plain = normalizeDashes(name).jsTrim().collapsingJSSpaces()
+    guard let first = plain.first, let last = plain.unicodeScalars.last, !CharacterSet.decimalDigits.contains(last),
+          !plain.contains(where: { "/:()".contains($0) || $0.isNewline }), readsAsExercise(plain) else {
+        return cleanExerciseName(name)
+    }
+    return first.uppercased() + plain.dropFirst()
+}
+
+/// A workout name safe to write under a date. Most are kept as typed; one the log would read as something else (a date
+/// "12/22", sets "Push - 2" or "A-5x5", a "Superset:" line) loses the marks that make it so. Empty when nothing
+/// usable is left.
+public func cleanDayName(_ raw: String) -> String {
+    let typed = raw.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+    if typed.isEmpty || readsAsDay(typed) { return typed }
+    let plain = normalizeDashes(typed).map { "-/:().,".contains($0) ? " " : String($0) }.joined()
+        .split(separator: " ").joined(separator: " ")
+    return plain.isEmpty || readsAsDay(plain) ? plain : ""
+}
+
+/// Whether `name` on the line under a date is read back as the workout's name.
+private func readsAsDay(_ name: String) -> Bool {
+    let doc = parseDoc("1/1/26\n" + name + "\nBench-1-1/")
+    return doc.entries.count == 1 && doc.lines[1].kind == .day && doc.entries[0].dayKey != nil
+}
+
+/// `day` as it is written in the log: as typed when that reads back, else the part that names it ("Push" of a split's
+/// "Push - 2", so it stays that day), else cleaned.
+func writtenDay(_ day: String) -> String {
+    let typed = day.split(whereSeparator: { $0.isNewline }).joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+    if typed.isEmpty || readsAsDay(typed) { return typed }
+    if let raw = normalizeDay(typed).raw, readsAsDay(raw) { return raw }
+    return cleanDayName(typed)
 }
 
 private func replace(_ text: String, _ from: Int, _ to: Int, _ with: String) -> String {
@@ -828,17 +873,23 @@ private func replace(_ text: String, _ from: Int, _ to: Int, _ with: String) -> 
 }
 
 /// Starts today's entry, dated with its year ("12/2/26"), with `day` as its day type, tagged "(light)", "(maintain)" and/or the place ("(apartment)", "(home)") in one
-/// group. Does nothing when today's entry already exists.
+/// group. Does nothing when today's entry already exists. `finished`: see `Doc.finished`.
 public func startDay(_ text: String, _ day: String, _ now: Date, effort: Effort = .full, place: Place = .gym,
-                     calendar: Calendar = .current) -> String {
-    let doc = parseDoc(text)
+                     finished: String? = nil, calendar: Calendar = .log) -> String {
+    let doc = parseDoc(text, finished: finished)
     if todayEntry(doc, now, calendar: calendar) != nil { return text }
     return appendSession(text, day, now, 1, effort, place, calendar)
 }
 
+private func parseDoc(_ text: String, finished: String?) -> Doc {
+    var doc = parseDoc(text)
+    doc.finished = finished
+    return doc
+}
+
 /// A new workout always starts on the calendar date, even while the previous workout can still be resumed.
 public func startSession(_ text: String, _ day: String, _ now: Date, effort: Effort = .full, place: Place = .gym,
-                         calendar: Calendar = .current) -> String {
+                         calendar: Calendar = .log) -> String {
     let same = parseDoc(text).entries.filter { $0.isOn(now, calendar) }
     let next = (same.map(\.session).max() ?? 0) + 1
     return appendSession(text, day, now, next, effort, place, calendar)
@@ -851,7 +902,7 @@ private func appendSession(_ text: String, _ day: String, _ now: Date, _ session
     let date = "\(c.month ?? 0)/\(c.day ?? 0)/" + (yy < 10 ? "0\(yy)" : "\(yy)")
         + (session > 1 ? " #\(session)" : "")
     let body = text.jsTrimEnd()
-    let name = day.trimmingCharacters(in: .whitespacesAndNewlines)
+    let name = writtenDay(day)
     let dayLine = name.isEmpty ? "" : "\n" + name + tagText(DayTags(effort: effort, place: place))
     return (body.isEmpty ? "" : body + "\n\n") + date + dayLine + "\n"
 }
@@ -861,7 +912,7 @@ private func appendSession(_ text: String, _ day: String, _ now: Date, _ session
 /// `rpe` is written in brackets after the set ("290-3 (@8)/"), which the parser ignores.
 /// `superset`: the exercises it is done with today (itself included), so its first line goes into their block.
 public func logSet(_ text: String, _ name: String, _ set: SetInput, _ settings: Settings, _ now: Date,
-                   rpe: Double? = nil, superset: [String] = [], calendar: Calendar = .current) -> String {
+                   rpe: Double? = nil, superset: [String] = [], calendar: Calendar = .log) -> String {
     let doc = parseDoc(text)
     guard let entry = todayEntry(doc, now, calendar: calendar) else { return text }
     let key = exerciseKey(name, settings.aliases)
@@ -871,19 +922,21 @@ public func logSet(_ text: String, _ name: String, _ set: SetInput, _ settings: 
         let trimmed = line.text.jsTrimEnd()
         return replace(text, line.from, line.to, trimmed + written)
     }
-    let newLine = cleanExerciseName(name) + "-" + written
+    let newLine = writtenName(name) + "-" + written
     return insertLine(text, entry, name, newLine, group: superset, settings.aliases)
 }
 
 /// Writes one cardio bout onto today. Starts a Cardio day when today has no entry yet. The line is not an
 /// exercise, so it does not count as a set.
-public func logCardio(_ text: String, _ entry: CardioEntry, _ now: Date, calendar: Calendar = .current) -> String {
+public func logCardio(_ text: String, _ entry: CardioEntry, _ now: Date, finished: String? = nil,
+                      calendar: Calendar = .log) -> String {
     var text = text
-    if todayEntry(parseDoc(text), now, calendar: calendar) == nil {
+    if todayEntry(parseDoc(text, finished: finished), now, calendar: calendar) == nil {
         // A class names its own workout; any other bout makes it a Cardio day.
-        text = startDay(text, entry.activity.isClass ? entry.activity.title : "Cardio", now, calendar: calendar)
+        text = startDay(text, entry.activity.isClass ? entry.activity.title : "Cardio", now, finished: finished,
+                        calendar: calendar)
     }
-    guard let day = todayEntry(parseDoc(text), now, calendar: calendar) else { return text }
+    guard let day = todayEntry(parseDoc(text, finished: finished), now, calendar: calendar) else { return text }
     let end = day.lines.last(where: { $0.kind != .blank }) ?? day.dateLine
     return replace(text, end.to, end.to, "\n" + entry.logText)
 }
@@ -892,17 +945,17 @@ public func logCardio(_ text: String, _ entry: CardioEntry, _ now: Date, calenda
 /// entry yet gets a new day; a class day started but still empty takes the line; after any other workout today it
 /// becomes the next session ("12/21/26 #2"), so a class never lands inside a lifting day.
 public func logClass(_ text: String, _ entry: CardioEntry, day: String, _ now: Date,
-                     calendar: Calendar = .current) -> String {
+                     finished: String? = nil, calendar: Calendar = .log) -> String {
     var text = text
     let name = day.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? entry.activity.title : day
-    if let today = todayEntry(parseDoc(text), now, calendar: calendar) {
+    if let today = todayEntry(parseDoc(text, finished: finished), now, calendar: calendar) {
         let emptyClass = classActivity(today.dayRaw) != nil
             && !today.lines.contains { $0.kind == .exercise || $0.kind == .superset || $0.kind == .cardio }
         if !emptyClass { text = startSession(text, name, now, calendar: calendar) }
     } else {
-        text = startDay(text, name, now, calendar: calendar)
+        text = startDay(text, name, now, finished: finished, calendar: calendar)
     }
-    guard let today = todayEntry(parseDoc(text), now, calendar: calendar) else { return text }
+    guard let today = todayEntry(parseDoc(text, finished: finished), now, calendar: calendar) else { return text }
     let end = today.lines.last(where: { $0.kind != .blank }) ?? today.dayLine ?? today.dateLine
     return replace(text, end.to, end.to, "\n" + entry.logText)
 }
@@ -917,7 +970,7 @@ public func warmups(_ entry: Entry, _ name: String, _ settings: Settings) -> [Se
 
 /// Today's warm-up sets of `name`.
 public func todayWarmups(_ doc: Doc, _ settings: Settings, _ name: String, _ now: Date,
-                         calendar: Calendar = .current) -> [SetInput] {
+                         calendar: Calendar = .log) -> [SetInput] {
     guard let entry = todayEntry(doc, now, calendar: calendar) else { return [] }
     return warmups(entry, name, settings)
 }
@@ -932,7 +985,7 @@ func warmupLines(_ entry: Entry, _ key: String, _ settings: Settings) -> [Line] 
 /// Logs a warm-up set of `name` today: onto its warm-up line when that ends in a slash, else on a new
 /// "Name (warm-up)-95-10/" line at the end of the entry. Warm-ups never count as sets.
 public func logWarmup(_ text: String, _ name: String, _ set: SetInput, _ settings: Settings, _ now: Date,
-                      calendar: Calendar = .current) -> String {
+                      calendar: Calendar = .log) -> String {
     let doc = parseDoc(text)
     guard let entry = todayEntry(doc, now, calendar: calendar) else { return text }
     let key = exerciseKey(name, settings.aliases)
@@ -940,7 +993,7 @@ public func logWarmup(_ text: String, _ name: String, _ set: SetInput, _ setting
         let trimmed = line.text.jsTrimEnd()
         return replace(text, line.from, line.to, trimmed + set.logText + "/")
     }
-    let newLine = cleanExerciseName(name) + " (warm-up)-" + set.logText + "/"
+    let newLine = writtenName(name) + " (warm-up)-" + set.logText + "/"
     return insertLine(text, entry, name, newLine, group: [], settings.aliases)
 }
 
@@ -966,7 +1019,7 @@ public func deleteWarmup(_ text: String, entry entryIndex: Int, _ name: String, 
             let to = line.from > 0 ? line.to : min(line.to + 1, text.jsLength)
             return dropEmptyHeaders(replace(text, from, to, ""), entry: entryIndex)
         }
-        let new = (line.name ?? cleanExerciseName(name)) + " (warm-up)-" + kept.map(\.logText).joined(separator: "/") + "/"
+        guard let new = rewrittenWarmups(line, name, at: index - start, { $0.remove(at: index - start) }) else { return text }
         return replace(text, line.from, line.to, new)
     }
     return text
@@ -987,10 +1040,7 @@ public func editWarmup(_ text: String, entry entryIndex: Int, _ name: String, _ 
             start += sets.count
             continue
         }
-        guard sets.count == line.sets?.count else { return text }
-        var revised = sets
-        revised[index - start] = set
-        let new = (line.name ?? cleanExerciseName(name)) + " (warm-up)-" + revised.map(\.logText).joined(separator: "/") + "/"
+        guard let new = rewrittenWarmups(line, name, at: index - start, { $0[index - start] = set }) else { return text }
         return replace(text, line.from, line.to, new)
     }
     return text
@@ -1010,21 +1060,23 @@ public func insertWarmup(_ text: String, entry entryIndex: Int, _ name: String, 
         let sets = (line.sets ?? []).compactMap(SetInput.init)
         guard sets.count == line.sets?.count else { return text }
         if index <= start + sets.count && (index < start + sets.count || n == lines.count - 1) {
-            var revised = sets
-            revised.insert(set, at: index - start)
-            let new = (line.name ?? cleanExerciseName(name)) + " (warm-up)-" + revised.map(\.logText).joined(separator: "/") + "/"
+            guard let new = rewrittenWarmups(line, name, at: index - start, { $0.insert(set, at: index - start) }) else {
+                return text
+            }
             return replace(text, line.from, line.to, new)
         }
         start += sets.count
     }
     guard lines.isEmpty else { return text }
-    let newLine = cleanExerciseName(name) + " (warm-up)-" + set.logText + "/"
+    let newLine = writtenName(name) + " (warm-up)-" + set.logText + "/"
     return insertLine(text, entry, name, newLine, group: [], settings.aliases)
 }
 
+private let bracketed = Re(#"\([^)]*\)"#)
+
 /// Takes back the last set of `name` logged today; removes the line when it was the only set on it.
 public func undoSet(_ text: String, _ name: String, _ settings: Settings, _ now: Date,
-                    calendar: Calendar = .current) -> String {
+                    calendar: Calendar = .log) -> String {
     let doc = parseDoc(text)
     guard let entry = todayEntry(doc, now, calendar: calendar) else { return text }
     let key = exerciseKey(name, settings.aliases)
@@ -1032,7 +1084,8 @@ public func undoSet(_ text: String, _ name: String, _ settings: Settings, _ now:
           line.shorthand == nil, let sets = line.sets, !sets.isEmpty else { return text }
     let trimmed = line.text.jsTrimEnd()
     let body = trimmed.hasSuffixUnit(0x2F) ? trimmed.jsSlice(0, -1) : trimmed
-    let cut = body.jsLastIndexOf("/")
+    // The slash before the last set, never one inside a note ("(felt 3/10)").
+    let cut = bracketed.replace(body, all: true) { String(repeating: "_", count: ($0[0] ?? "").jsLength) }.jsLastIndexOf("/")
     if sets.count == 1 || cut < 0 {
         let from = line.from > 0 ? line.from - 1 : line.from
         let to = line.from > 0 ? line.to : min(line.to + 1, text.jsLength)
@@ -1042,10 +1095,12 @@ public func undoSet(_ text: String, _ name: String, _ settings: Settings, _ now:
 }
 
 /// Renames today's day type (or adds one when the entry has none). An effort tag stays.
-public func setDay(_ text: String, _ day: String, _ now: Date, calendar: Calendar = .current) -> String {
+public func setDay(_ text: String, _ day: String, _ now: Date, calendar: Calendar = .log) -> String {
     let doc = parseDoc(text)
     guard let entry = todayEntry(doc, now, calendar: calendar) else { return text }
-    let name = day.trimmingCharacters(in: .whitespacesAndNewlines) + tagText(tagsOf(entry))
+    let day = writtenDay(day)
+    guard !day.isEmpty else { return text }
+    let name = day + tagText(tagsOf(entry))
     if let line = entry.dayLine, line !== entry.dateLine { return replace(text, line.from, line.to, name) }
     if entry.dayLine === entry.dateLine {
         // The date as written, with its year when it has one.
@@ -1058,7 +1113,7 @@ public func setDay(_ text: String, _ day: String, _ now: Date, calendar: Calenda
 
 /// Sets today's tags: adds, replaces or removes the tag group ("(light, apartment)") on the day line, leaving the
 /// day name and any other parenthetical as they are. Does nothing without an entry today or a day to tag.
-public func setTags(_ text: String, _ tags: DayTags, _ now: Date, calendar: Calendar = .current) -> String {
+public func setTags(_ text: String, _ tags: DayTags, _ now: Date, calendar: Calendar = .log) -> String {
     let doc = parseDoc(text)
     guard let entry = todayEntry(doc, now, calendar: calendar), let line = entry.dayLine else { return text }
     let new = strippingTags(line.text.jsTrimEnd()) + tagText(tags)
@@ -1066,7 +1121,7 @@ public func setTags(_ text: String, _ tags: DayTags, _ now: Date, calendar: Cale
 }
 
 /// Sets today's effort and keeps the place as it is.
-public func setEffort(_ text: String, _ effort: Effort, _ now: Date, calendar: Calendar = .current) -> String {
+public func setEffort(_ text: String, _ effort: Effort, _ now: Date, calendar: Calendar = .log) -> String {
     let doc = parseDoc(text)
     guard let entry = todayEntry(doc, now, calendar: calendar) else { return text }
     return setTags(text, DayTags(effort: effort, place: tagsOf(entry).place), now, calendar: calendar)
@@ -1081,7 +1136,7 @@ private func isNoteLine(_ line: Line) -> Bool {
 }
 
 /// Today's note: the text after "Note: " on a note line of today's entry (the last one if there are several).
-public func workoutNote(_ doc: Doc, _ now: Date, calendar: Calendar = .current) -> String? {
+public func workoutNote(_ doc: Doc, _ now: Date, calendar: Calendar = .log) -> String? {
     guard let entry = todayEntry(doc, now, calendar: calendar),
           let line = entry.lines.last(where: isNoteLine) else { return nil }
     let trimmed = line.text.trimmingCharacters(in: .whitespaces)
@@ -1092,7 +1147,7 @@ public func workoutNote(_ doc: Doc, _ now: Date, calendar: Calendar = .current) 
 /// Writes today's note as a single line `Note: ...` at the end of today's entry, replacing an existing note line;
 /// an empty note removes it. Newlines become spaces. The line must still parse as a note (not a date, exercise,
 /// superset or day line), so if the text trips the parser the separators `- – — / :` are softened to commas.
-public func setWorkoutNote(_ text: String, _ note: String, _ now: Date, calendar: Calendar = .current) -> String {
+public func setWorkoutNote(_ text: String, _ note: String, _ now: Date, calendar: Calendar = .log) -> String {
     let doc = parseDoc(text)
     guard let entry = todayEntry(doc, now, calendar: calendar) else { return text }
     var base = text

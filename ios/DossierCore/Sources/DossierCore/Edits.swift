@@ -11,7 +11,7 @@ private func splice(_ text: String, _ from: Int, _ to: Int, _ with: String) -> S
 /// unchanged when there is no such set, or when the line is shorthand ("3x8") or has a set the buttons cannot
 /// show (no reps), since rewriting it would lose what was written.
 public func editSet(_ text: String, _ name: String, _ index: Int, _ set: SetInput?, _ settings: Settings,
-                    _ now: Date, calendar: Calendar = .current) -> String {
+                    _ now: Date, calendar: Calendar = .log) -> String {
     guard let entry = todayEntry(parseDoc(text), now, calendar: calendar) else { return text }
     return editSet(text, entry: entry.index, name, index, set, settings)
 }
@@ -47,12 +47,42 @@ func rewriteSetNote(_ text: String, entry entryIndex: Int, _ name: String, _ ind
 }
 
 /// An exercise line as the buttons write it: "Name (note)-135-8 (paused)/135-8/".
-private func writeLine(_ name: String, note: String?, _ sets: [SetInput], _ notes: [String?]) -> String {
+private func writeLine(_ name: String, note: String?, _ sets: [String], _ notes: [String?]) -> String {
     let head = name + (note.map { " (\($0))" } ?? "")
     let body = sets.enumerated().map { i, set in
-        set.logText + ((i < notes.count ? notes[i] : nil).map { " (\($0))" } ?? "")
+        set + ((i < notes.count ? notes[i] : nil).map { " (\($0))" } ?? "")
     }
     return head + "-" + body.joined(separator: "/") + "/"
+}
+
+/// The sets of `line` as they stand in the log, after `change` turned `old` into `new` at `index` (replaced, removed or
+/// put in). Only the set that changed is written again: the others keep their own words, some of which the buttons
+/// have no value for ("light-15", "135-8-2").
+private func setTexts(_ line: Line, _ old: [SetInput], _ new: [SetInput], at index: Int) -> [String] {
+    var raw = (line.setsText ?? "").jsSplit("/")
+    guard raw.count == old.count else { return new.map(\.logText) }
+    if new.count < old.count { raw.remove(at: index) }
+    if new.count > old.count { raw.insert("", at: index) }
+    return new.indices.map { i in
+        i == index && (new.count > old.count || (new.count == old.count && new[i] != old[i])) ? new[i].logText : raw[i]
+    }
+}
+
+/// Rewrites a warm-up line after `change`: its other sets, their notes and the line's own note stay. Nil when a set on
+/// it can't be read.
+func rewrittenWarmups(_ line: Line, _ name: String, at index: Int, _ change: (inout [SetInput]) -> Void) -> String? {
+    let sets = (line.sets ?? []).compactMap(SetInput.init)
+    guard sets.count == line.sets?.count else { return nil }
+    var edited = sets
+    change(&edited)
+    let read = lineNotes(line.text) ?? LineNotes()
+    var notes = read.sets.count == sets.count ? read.sets : Array(repeating: nil, count: sets.count)
+    if edited.count < sets.count { notes.remove(at: index) }
+    if edited.count > sets.count { notes.insert(nil, at: index) }
+    let own = read.exercise.filter { !["warm-up", "warmup", "warm up"].contains($0.lowercased()) }
+    return writeLine((line.name ?? cleanExerciseName(name)) + " (warm-up)",
+                     note: own.isEmpty ? nil : own.joined(separator: "; "),
+                     setTexts(line, sets, edited, at: index), notes)
 }
 
 /// Finds the line holding set `index` of `name` in an entry and rewrites it after `change` (which gets the line's
@@ -84,7 +114,8 @@ private func rewriteSet(_ text: String, _ entryIndex: Int, _ name: String, _ ind
         }
         let written = line.name!.isEmpty ? cleanExerciseName(name) : line.name!
         let own = read.exercise.isEmpty ? nil : read.exercise.joined(separator: "; ")
-        return splice(text, line.from, line.to, writeLine(written, note: own, edited, notes))
+        return splice(text, line.from, line.to, writeLine(written, note: own,
+                                                       setTexts(line, sets, edited, at: index - start), notes))
     }
     return text
 }
@@ -115,7 +146,8 @@ public func setExerciseNote(_ text: String, entry entryIndex: Int, _ name: Strin
         }
         if !isFirst && read.exercise.isEmpty { continue }
         let notes = read.sets.count == sets.count ? read.sets : Array(repeating: nil, count: sets.count)
-        let new = writeLine(line.name!, note: isFirst && !clean.isEmpty ? clean : nil, sets, notes)
+        let new = writeLine(line.name!, note: isFirst && !clean.isEmpty ? clean : nil,
+                            setTexts(line, sets, sets, at: 0), notes)
         if new != line.text { out = splice(out, line.from, line.to, new) }
     }
     return out
@@ -197,7 +229,7 @@ public struct WorkoutDay: Equatable, Sendable {
 /// Every workout with a working set or a cardio entry, oldest first. A date written without a year ("12/2") takes the year of
 /// the workout after it, one less when it falls later in the year than that one (the log runs oldest first); the
 /// last one takes `now`'s year, or the one before if it would be in the future.
-public func workoutDays(_ doc: Doc, _ settings: Settings, _ now: Date, calendar: Calendar = .current) -> [WorkoutDay] {
+public func workoutDays(_ doc: Doc, _ settings: Settings, _ now: Date, calendar: Calendar = .log) -> [WorkoutDay] {
     let today = calendar.dateComponents([.year, .month, .day], from: now)
     var later = (year: today.year ?? 2026, month: today.month ?? 12, day: today.day ?? 31)
     var out: [WorkoutDay] = []
@@ -290,7 +322,7 @@ public func makeWarmup(_ text: String, entry entryIndex: Int, _ name: String, _ 
         let revised = insertWarmup(removed, entry: entryIndex, name, at: count, set, settings)
         return revised == removed ? text : revised
     }
-    let written = cleanExerciseName(entry.lines.first(where: {
+    let written = writtenName(entry.lines.first(where: {
         countsForHistory($0) && exerciseKey($0.name!, settings.aliases) == key
     })?.name ?? name)
     let newLine = written + " (warm-up)-" + set.logText + "/"
@@ -324,7 +356,7 @@ public func makeWorkingSet(_ text: String, entry entryIndex: Int, _ name: String
         return revised == added ? text : revised
     }
     guard let lastLine = warmupLines(entry, key, settings).last else { return text }
-    let newLine = cleanExerciseName(lastLine.name ?? name) + "-" + set.logText + "/"
+    let newLine = writtenName(lastLine.name ?? name) + "-" + set.logText + "/"
     // Just below the warm-ups; `deleteWarmup` parses the text again, so the shifted offsets don't matter.
     let added = splice(text, lastLine.to, lastLine.to, "\n" + newLine)
     let revised = deleteWarmup(added, entry: entryIndex, name, index, settings)

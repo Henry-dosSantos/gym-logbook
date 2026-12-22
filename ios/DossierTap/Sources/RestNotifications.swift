@@ -8,7 +8,11 @@ import UserNotifications
 /// view's onChange, so a rest started or stretched from the Live Activity (app in the background) is covered too.
 @MainActor
 enum RestNotifications {
-    private static let identifier = "dossier.rest"
+    private nonisolated static let identifier = "dossier.rest"
+    /// Every call to iOS's notification service goes through here, in order and off the main thread. Such a call can
+    /// wait for the service to answer. Made on the main thread at launch, it held the screen black for as long as the
+    /// service took: 48 seconds in a simulator that had just started.
+    private static let service = DispatchQueue(label: "dossier.notifications", qos: .userInitiated)
     private static var watching: AnyCancellable?
     private static var watchingText: AnyCancellable?
     /// The end and text of the notification that is waiting, nil when none is.
@@ -54,36 +58,52 @@ enum RestNotifications {
     /// The app is on screen: "Rest done" on the Lock Screen has done its job. A workout whose sets were all logged on
     /// the watch has not asked for notifications yet, so it asks now (iOS shows the question once, ever).
     static func appOpened(_ model: AppModel) {
-        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [identifier])
-        if model.sessionActive, model.today.setCount > 0, model.prefs.restTimer, model.prefs.restNotify {
-            requestPermission()
+        service.async {
+            UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [identifier])
         }
+        guard model.sessionActive, model.today.setCount > 0, model.prefs.restTimer, model.prefs.restNotify else { return }
+        // After the launch intro: iOS's question makes the app inactive, and the intro waits, black, for active.
+        LaunchGate.afterIntro { requestPermission() }
     }
 
     /// Asked when the rest timer is switched on.
     static func requestPermission() {
-        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+        service.async {
+            UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { allowed, _ in
+                guard allowed else { return }
+                // iOS drops a notification handed over before its question is answered: the very first rest, whose set
+                // brought the question up, ended without a sound. Hand that rest over again.
+                Task { @MainActor in
+                    guard let waiting = pending, waiting.end.timeIntervalSinceNow > 1 else { return }
+                    schedule(at: waiting.end, body: waiting.body)
+                }
+            }
+        }
     }
 
     /// Replaces any pending rest notification (same identifier) with one at `date`.
     static func schedule(at date: Date, body: String) {
-        let seconds = date.timeIntervalSinceNow
-        guard seconds >= 1 else {
+        guard date.timeIntervalSinceNow >= 1 else {
             cancel()
             return
         }
-        let content = UNMutableNotificationContent()
-        content.title = "Dossier"
-        content.body = body
-        content.sound = .default
-        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: seconds, repeats: false)
-        let request = UNNotificationRequest(identifier: identifier, content: content, trigger: trigger)
-        UNUserNotificationCenter.current().add(request)
+        service.async {
+            let content = UNMutableNotificationContent()
+            content.title = "Dossier"
+            content.body = body
+            content.sound = .default
+            // Counted from here, so a wait for the service does not move the end of the rest.
+            let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(1, date.timeIntervalSinceNow), repeats: false)
+            let request = UNNotificationRequest(identifier: identifier, content: content, trigger: trigger)
+            UNUserNotificationCenter.current().add(request)
+        }
     }
 
     static func cancel() {
-        let center = UNUserNotificationCenter.current()
-        center.removePendingNotificationRequests(withIdentifiers: [identifier])
-        center.removeDeliveredNotifications(withIdentifiers: [identifier])
+        service.async {
+            let center = UNUserNotificationCenter.current()
+            center.removePendingNotificationRequests(withIdentifiers: [identifier])
+            center.removeDeliveredNotifications(withIdentifiers: [identifier])
+        }
     }
 }

@@ -14,6 +14,8 @@ struct DossierApp: App {
     @StateObject private var model = AppModel.shared
     private let route = AppRoute.shared
     @Environment(\.scenePhase) private var scenePhase
+    /// The app has been on screen since it launched.
+    @State private var opened = false
 
     private var scheme: ColorScheme? {
         switch model.prefs.appearance {
@@ -48,7 +50,10 @@ struct DossierApp: App {
                 WidgetPublisher.shared.publish(model)
             }
             if phase == .active {
-                model.wake()
+                // Back in the app on a new day: the old one gives way to it, never swapped in one frame. Not on
+                // launch, where there is nothing on screen to change.
+                withAnimation(opened ? Theme.spring : nil) { model.wake() }
+                opened = true
                 RestNotifications.appOpened(model)
             }
         }
@@ -62,7 +67,11 @@ struct RootView: View {
     @Environment(\.colorScheme) private var colorScheme
     @State private var showSummary = false
     @State private var celebrateSummary = true
+    /// The workout as it looked when Finish was tapped.
+    @State private var finishedScreen: UIView?
     @State private var shakeDraft: ShakeDraft?
+    /// A closed iPhone Duo: the tabs stand beside the page, so nothing floats over its bottom edge.
+    @State private var tabsBeside = false
 
     var body: some View {
         ZStack {
@@ -78,12 +87,23 @@ struct RootView: View {
                     // landed: one frame drawn 62 pt too high, then settled 10 pt lower than it slid in (build 23,
                     // measured frame by frame). Include the side safe areas too. UIKit can then place the tabs
                     // beside the camera when the window has vertical controls and inset the pages itself.
+                    // With no tab bar under them, the pages run to the bottom of the screen too: cut at the home
+                    // indicator's strip, a list ended in a line through a row above an empty black band.
                     .ignoresSafeArea(.container, edges: [.top, .horizontal])
+                    // The pages make their own room for the keypad. Making it here too shortened the whole tab
+                    // controller in one frame: the tab bar jumped to mid-screen behind every card with a number pad.
+                    // Both together at the bottom: taken one by one, a keypad put the home indicator's strip back
+                    // and the tabs beside the page rose with it.
+                    .ignoresSafeArea(tabsBeside ? .all : .keyboard, edges: .bottom)
             }
 
-            // Finish switches tabs immediately. Cover Today while the summary comes up.
-            if showSummary && celebrateSummary {
-                Theme.background.ignoresSafeArea()
+            // Finish switches tabs at once: the workout stays in view until the summary has slid over it.
+            if let finishedScreen {
+                ScreenPicture(picture: finishedScreen)
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                    .transition(.opacity)
             }
 
             if showIntro {
@@ -92,6 +112,10 @@ struct RootView: View {
                     .allowsHitTesting(false)
             }
         }
+        // Only the narrow outer screen: open, the two halves of a page fade out at their own bottom edges.
+        .onGeometryChange(for: Bool.self) {
+            $0.safeAreaInsets.leading + $0.safeAreaInsets.trailing > 0 && $0.size.width < 500
+        } action: { tabsBeside = $0 }
         .animation(Theme.spring, value: model.showWelcome)
         // The chart of the exercise on screen, over the whole app like every other card.
         .cardCover(item: Binding(get: { route.progressExercise.map(ProgressCardTarget.init) },
@@ -113,10 +137,15 @@ struct RootView: View {
         ), tall: true) {
             BeginnerTipsView(doneTitle: "Start lifting", onDone: { model.finishBeginnerIntro() })
         }
-        .cardCover(isPresented: $showSummary, tall: true, backdropOpacity: colorScheme == .dark ? 1 : 0.12) {
+        .cardCover(isPresented: $showSummary, tall: true, backdropOpacity: colorScheme == .dark ? 1 : 0.12,
+                   // The summary covers the workout's picture now, and closing the summary shows Today. By a clock
+                   // from the tap, a slow phone took the picture away first and showed Today before the summary.
+                   onOpened: { withAnimation(Theme.fade) { finishedScreen = nil } }) {
             SummarySheet(celebrate: celebrateSummary)
                 .environmentObject(model)
         }
+        // Closed straight away: Today shows behind it, never the workout again.
+        .onChange(of: showSummary) { _, up in if !up { finishedScreen = nil } }
         .overlay(alignment: .top) {
             if let error = model.saveError ?? model.storageNote {
                 Text(error)
@@ -151,7 +180,7 @@ struct RootView: View {
         }
         // The date can change with the app open (midnight, a new time zone): pick up the new day straight away.
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
-            model.wake()
+            withAnimation(Theme.spring) { model.wake() }
         }
         // Setup and the tutorial are laid out for portrait only: the phone holds portrait while one is up.
         .onChange(of: holdsPortrait, initial: true) { _, hold in OrientationLock.set(portraitOnly: hold) }
@@ -197,17 +226,16 @@ struct RootView: View {
     private func finishWorkout() {
         // Settings > Finished workout > Summary after Finish. Off: Finish lands straight on Today.
         guard model.prefs.showSummary else { return }
-        // The workout fades out under the summary; without this its screen went in one frame.
-        AppearanceFade.run(duration: 0.25) {
-            celebrateSummary = true
-            showSummary = true
-        }
+        finishedScreen = ScreenPicture.take()
+        celebrateSummary = true
+        showSummary = true
     }
 
     /// Today tab: always Home. During a session Home shows what is in progress and Back to workout.
     private var phoneToday: some View {
         NavigationStack {
             HomeView()
+                .staysPutBehindCards()
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 .background(Theme.background)
         }
@@ -218,6 +246,7 @@ struct RootView: View {
         NavigationStack {
             WorkoutView(onFinish: finishWorkout)
                 .readsSideBars()
+                .staysPutBehindCards()
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 .background(Theme.background)
         }
@@ -259,7 +288,9 @@ private struct ReservedDrag: UIViewRepresentable {
 extension View {
     func reservesHorizontalDrag() -> some View { background { ReservedDrag() } }
     /// Keeps leftward drags from the tab pager; a drag to the right still changes tabs.
-    func reservesLeftwardDrag() -> some View { background { ReservedDrag(leftwardOnly: true) } }
+    func reservesLeftwardDrag(_ on: Bool = true) -> some View {
+        background { if on { ReservedDrag(leftwardOnly: true) } }
+    }
 }
 
 /// Re-renders its page when the session starts or ends, without rebuilding the hosting controller.
@@ -290,6 +321,28 @@ private struct ClearOfTabBar: ViewModifier {
             let far: CGFloat = 4000
             return Path(CGRect(x: rect.minX - far, y: rect.minY - far, width: rect.width + far * 2,
                                height: rect.height + far + (on ? 0 : far)))
+        }
+    }
+}
+
+/// Every page is cut where the home indicator's strip begins, below the floating tab bar: a list scrolling there
+/// ended in a hard line through a row. It dissolves into the page over the last points above that cut instead.
+private struct SoftPageEnd: ViewModifier {
+    private let height: CGFloat = 28
+
+    func body(content: Content) -> some View {
+        content.overlay(alignment: .bottom) {
+            // The overlay's own bottom is the safe area's (the tab bar's top): reach down to the page's real end.
+            GeometryReader { proxy in
+                LinearGradient(colors: [Theme.background.opacity(0), Theme.background], startPoint: .top, endPoint: .bottom)
+                    .frame(width: proxy.size.width, height: height)
+                    .offset(y: proxy.safeAreaInsets.bottom - height)
+                    // An open Duo's tabs stand at the side: its page ends just under the buttons, which stay clear.
+                    .opacity(proxy.safeAreaInsets.bottom > 0 ? 1 : 0)
+            }
+            .frame(height: 0)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
         }
     }
 }
@@ -329,6 +382,7 @@ private struct PhonePages<Today: View, Workout: View>: UIViewControllerRepresent
             .tint(Theme.text).scrollIndicators(.hidden, axes: .vertical)
             // No dark band at the top of any page: bars float as glass items over the content.
             .scrollEdgeEffectHidden(true, for: .top)
+            .modifier(SoftPageEnd())
             .modifier(ClearOfTabBar()))
         page.tabBarItem = UITabBarItem(title: title, image: UIImage(systemName: icon), tag: 0)
         page.tabBarItem.accessibilityIdentifier = "tab.\(tab.rawValue)"

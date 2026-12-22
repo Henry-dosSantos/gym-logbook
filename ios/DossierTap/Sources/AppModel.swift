@@ -169,8 +169,8 @@ struct Prefs: Codable, Equatable {
     var watchLayout = WatchLayout.one
     /// The summary card that opens after Finish. On by default; off, Finish lands straight on Today.
     var showSummary = true
-    /// The small Cooldown button after a workout (Summary and Today). On by default.
-    var cooldownButton = true
+    /// The Cooldown button after a workout or a class (Summary, Today, the class card). Off unless turned on.
+    var cooldownButton = false
     /// The lb/kg switch on Progress (list and charts). Nil: each exercise in its own unit, as on the logging screen.
     /// Display only: the log, goals and plans keep their stored unit.
     var progressUnit: String?
@@ -252,7 +252,7 @@ struct Prefs: Codable, Equatable {
         beginnerTipsSeen = try c.decodeIfPresent(Bool.self, forKey: .beginnerTipsSeen) ?? false
         watchLayout = try c.decodeIfPresent(String.self, forKey: .watchLayout) ?? WatchLayout.one
         showSummary = try c.decodeIfPresent(Bool.self, forKey: .showSummary) ?? true
-        cooldownButton = try c.decodeIfPresent(Bool.self, forKey: .cooldownButton) ?? true
+        cooldownButton = try c.decodeIfPresent(Bool.self, forKey: .cooldownButton) ?? false
         progressUnit = try c.decodeIfPresent(String.self, forKey: .progressUnit).flatMap { ["lb", "kg"].contains($0) ? $0 : nil }
     }
 
@@ -260,7 +260,9 @@ struct Prefs: Codable, Equatable {
         case finished, exerciseUnits, additionalTraining, units, baseUnits, effort, lightPromptDismissed, sportName, sportDays, sportEffort, apartmentDate, apartmentUnavailable
         case split, customSplit, starterSplit, lockScreen, island, restTimer, restSeconds, restNotify, onboarded, setupDone, hiddenExercises, appearance, tutorialSeen
         case workoutOrder, workoutOrderDate, warmupSeconds, powerlifter, automaticOrder, completedKeys, selectedLift, shakeToReport, schedule, seenDayHint, organization
-        case speedUnit, weekColors, colorPalette, dayColors, finishedLayout, watchLayout, showSummary, cooldownButton, progressUnit
+        case speedUnit, weekColors, colorPalette, dayColors, finishedLayout, watchLayout, showSummary, progressUnit
+        // A new key: files from when it was on by default hold `true` without anyone having picked it.
+        case cooldownButton = "cooldownChosen"
         case placeChoice, homeUnavailable, showRPE, showOneRM, dayMerges, hiddenDays
         case pinnedKeys, lastActivity, activityDate, sessionStart, sessionStartDate, supersets, supersetDate, removedKeys, removedDate
         case beginnerTips, beginnerTipsSeen
@@ -366,7 +368,7 @@ final class AppModel: ObservableObject {
     /// was changed by hand.
     private var filled: SetInput?
 
-    private(set) var doc: Doc { didSet { progressCache = nil; historyCache = nil; chartCache.removeAll(); entryCache = nil; rampCache.removeAll() } }
+    private(set) var doc: Doc { didSet { syncFinished(); progressCache = nil; historyCache = nil; chartCache.removeAll(); entryCache = nil; rampCache.removeAll() } }
 
     // A query, filter change or tab swipe should never rescan all sessions.
     private var progressCache: (day: DayDate, items: [ExerciseProgress])?
@@ -416,6 +418,10 @@ final class AppModel: ObservableObject {
     /// Dated copies of the log in Documents/Backups.
     let backups: BackupStore?
     private var saveTask: Task<Void, Never>?
+    /// Settings files that were there but still locked when the app opened.
+    private var lockedFiles: Set<String> = []
+    /// The log came back from iCloud during setup. Its unit was in the settings, which did not come back with it.
+    private(set) var restoredUnitUnknown = false
 
     /// Set by the iCloud Drive mirror (CloudSync, app layer): called with the text after every local save.
     var onSaved: ((String) -> Void)?
@@ -436,14 +442,18 @@ final class AppModel: ObservableObject {
         var logFile = logStore.map { LogFile(store: $0, legacy: store) }
         let text = logFile?.load() ?? ((try? store?.load("text")) ?? nil) ?? ""
         self.logFile = logFile
+        // Opened by the watch or a widget before the iPhone's first unlock, nothing can be read yet. Those files are
+        // read again on waking (`readLockedFiles`), and nothing is saved over them until then.
+        let locked = Set(["settings", "prefs"].filter { store?.isLocked($0) == true })
+        lockedFiles = locked
         var settings = defaultSettings
         // A file that is there but does not decode is set aside before defaults can be saved over it.
-        if let found = store?.loadJSON("settings", as: Settings.self) {
+        if !locked.contains("settings"), let found = store?.loadJSON("settings", as: Settings.self) {
             if let saved = found.value { settings = saved }
             if case .unreadable(let kept) = found { StorageProblem.unreadable("Your settings", kept: kept != nil) }
         }
         var prefs = Prefs()
-        if let found = store?.loadJSON("prefs", as: Prefs.self) {
+        if !locked.contains("prefs"), let found = store?.loadJSON("prefs", as: Prefs.self) {
             if let saved = found.value { prefs = saved }
             if case .unreadable(let kept) = found { StorageProblem.unreadable("Your preferences", kept: kept != nil) }
         }
@@ -456,6 +466,7 @@ final class AppModel: ObservableObject {
         self.settings = settings
         self.prefs = prefs
         doc = parseDoc(text)
+        doc.finished = prefs.finished
         today = todayState(doc, settings, Date())
         let starting = prefs.initialEffort(doc, on: Date())
         effort = starting.effort
@@ -531,7 +542,7 @@ final class AppModel: ObservableObject {
     /// The entries a chart point's date belongs to, oldest first.
     func entries(on date: Date) -> [Int] {
         let dates = entryLookup.dates
-        return dates.indices.filter { Calendar.current.isDate(dates[$0], inSameDayAs: date) }
+        return dates.indices.filter { Calendar.log.isDate(dates[$0], inSameDayAs: date) }
     }
 
     /// Entry `index`'s date as the chart dates it, so a session card and its chart point agree on a period.
@@ -839,7 +850,7 @@ final class AppModel: ObservableObject {
         let current: String?
         let newSession: Bool
     }
-    private var opening: Opening?
+    private var opening: Opening? { didSet { syncFinished() } }
     // A new, empty workout is provisional. Its manual order must not overwrite a previous session.
     private var stagedOrder: [String] = []
     /// Exercises dragged while the new workout is still provisional.
@@ -915,9 +926,16 @@ final class AppModel: ObservableObject {
         atHome = false
     }
 
+    /// A typed workout name as the log can hold it. A name already in use stays exactly as it is.
+    private func dayName(_ typed: String) -> String {
+        if choices.contains(where: { $0.name == typed }) { return typed }
+        let name = cleanDayName(typed)
+        return name.isEmpty ? "Workout" : name
+    }
+
     func start(_ day: String) {
         guard !today.started else { return }
-        enter(startDay(text, day, now, effort: effort, place: place), newSession: true)
+        enter(startDay(text, day, now, effort: effort, place: place, finished: doc.finished), newSession: true)
     }
 
     func startSession(_ day: String) {
@@ -1133,7 +1151,7 @@ final class AppModel: ObservableObject {
     /// Renames a workout everywhere in the log (tags and notes on the day line stay). Renaming to a name already in
     /// use merges the two, so it can be unmerged later.
     func renameDayName(_ old: String, to new: String) {
-        let name = new.trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = cleanDayName(new)
         guard !name.isEmpty, normalizeDay(old).key != normalizeDay(name).key else { return }
         if isDayName(name) {
             _ = mergeDayName(old, into: name)
@@ -1146,13 +1164,13 @@ final class AppModel: ObservableObject {
 
     /// Whether a workout goes by `name` already: in the log, or one of the days offered.
     func isDayName(_ name: String) -> Bool {
-        guard let key = normalizeDay(name).key else { return false }
+        guard let key = normalizeDay(cleanDayName(name)).key else { return false }
         return choices.contains { $0.key == key } || doc.entries.contains { $0.dayKey == key }
     }
 
     /// Renames one logged workout (History's Edit workout); other workouts with that name keep it.
     func renameWorkout(entry: Int, to new: String) {
-        let name = new.trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = cleanDayName(new)
         guard !name.isEmpty else { return }
         let next = DossierCore.renameWorkout(text, entry: entry, to: name)
         guard next != text else { return }
@@ -1249,7 +1267,9 @@ final class AppModel: ObservableObject {
     }
 
     func setCustomSplit(_ days: [String]) {
-        setPrefs { $0.customSplit = days }
+        let known = prefs.customSplit
+        let safe = days.map { known.contains($0) ? $0 : cleanDayName($0) }.filter { !$0.isEmpty }
+        setPrefs { $0.customSplit = safe }
         refresh()
     }
 
@@ -1701,7 +1721,7 @@ final class AppModel: ObservableObject {
         let stayHome = !inWorkout
         let timestamp = now
         let standalone = !today.started || (isActivityDay(today.day) && today.exercises.isEmpty)
-        let revised = DossierCore.logCardio(text, entry, timestamp)
+        let revised = DossierCore.logCardio(text, entry, timestamp, finished: doc.finished)
         guard revised != text else {
             saveError = "Couldn’t log this activity. Please try again."
             return
@@ -1722,7 +1742,8 @@ final class AppModel: ObservableObject {
     /// it is logged after it happens, on its class card, so it opens that card instead of a workout. Anything else
     /// is a normal workout. Every Start path goes through here, so a class typed into New workout or picked from a
     /// suggestion never becomes a lifting day with sets.
-    func begin(_ name: String, newSession: Bool = false) {
+    func begin(_ typed: String, newSession: Bool = false) {
+        let name = dayName(typed)
         if classActivity(name) != nil, !hasPlannedExercises(name) {
             AppRoute.shared.tab = .today
             classToLog = name
@@ -1743,7 +1764,7 @@ final class AppModel: ObservableObject {
     func logClass(_ entry: CardioEntry, name: String) {
         // Mid-workout it joins that workout, like any other bout, so the open session is not cut off.
         if sessionActive { logCardio(entry); return }
-        let revised = DossierCore.logClass(text, entry, day: name, now)
+        let revised = DossierCore.logClass(text, entry, day: name, now, finished: doc.finished)
         guard revised != text else {
             saveError = "Couldn’t log this class. Please try again."
             return
@@ -2248,7 +2269,7 @@ final class AppModel: ObservableObject {
         select(result.order[result.index].name)
     }
 
-    func rename(_ day: String) { changeHeader(setDay(text, day, now)) }
+    func rename(_ day: String) { changeHeader(setDay(text, dayName(day), now)) }
 
     private func changeHeader(_ new: String) {
         guard opening?.newSession == true else { apply(new); return }
@@ -2267,6 +2288,7 @@ final class AppModel: ObservableObject {
         let finished = finishedWorkout()
         undoOrigin = nil
         skipRest()
+        finishedLate = sessionDate == todayDate ? nil : now
         setPrefs { $0.finished = today.date }
         if let finished { onFinished?(finished) }
         // The Workout tab goes away; Today shows the completed day under the summary.
@@ -2403,8 +2425,28 @@ final class AppModel: ObservableObject {
         refreshAll()
     }
 
+    /// Something could not be read when the app opened and has not been read since.
+    var hasUnreadFiles: Bool { !lockedFiles.isEmpty || logProblem != nil }
+
+    /// Reads what was locked when the app opened, before anything is written.
+    private func readLockedFiles() {
+        GoalStore.shared.readIfLocked()
+        PlanStore.shared.readIfLocked()
+        guard let store else { return }
+        for name in lockedFiles where !store.isLocked(name) {
+            lockedFiles.remove(name)
+            if name == "settings", let saved = store.loadJSON(name, as: Settings.self).value { settings = saved }
+            if name == "prefs", let saved = store.loadJSON(name, as: Prefs.self).value {
+                prefs = saved
+                syncFinished()
+            }
+        }
+    }
+
     /// Writes settings or prefs beside the log. A failure is shown, never dropped.
     private func persist<Value: Encodable>(_ name: String, _ value: Value) {
+        // Not read yet: these are defaults, and the real ones are still in the file.
+        guard !lockedFiles.contains(name) else { return }
         do {
             guard let store else { throw CocoaError(.fileWriteUnknown) }
             try store.saveJSON(name, value)
@@ -2480,6 +2522,7 @@ final class AppModel: ObservableObject {
     }
 
     func useImportedUnit(_ unit: String) {
+        restoredUnitUnknown = false
         setPrefs { $0.units = unit; $0.baseUnits = nil }
         refreshAll()
     }
@@ -2546,7 +2589,7 @@ final class AppModel: ObservableObject {
         guard end > start else { return nil }
         let cardio = todayCardio
         let cardioOnly = today.exercises.isEmpty && !cardio.isEmpty
-        let year = Calendar.current.component(.year, from: start)
+        let year = Calendar.log.component(.year, from: start)
         return FinishedWorkout(id: "\(year)-\(sessionID)", start: start, end: end, day: today.day,
                                setCount: today.setCount,
                                cardio: cardioOnly ? cardio.first?.activity : nil,
@@ -2556,7 +2599,9 @@ final class AppModel: ObservableObject {
     func adoptFromCloud(_ cloudText: String) -> Bool {
         guard cloudText != text else { return true }
         do {
+            let restoring = text.isEmpty && !prefs.setupDone && prefs.units == "lb"
             try replaceLog(cloudText, reason: "icloud", mirror: false)
+            restoredUnitUnknown = restoring
             setPrefs { $0.onboarded = true }
             return true
         } catch {
@@ -2570,8 +2615,14 @@ final class AppModel: ObservableObject {
 
     /// The day may have changed while the app was away.
     func wake() {
+        readLockedFiles()
         // A log that was only locked (the phone had not been unlocked yet) loads now.
         if logProblem != nil { retryLog() }
+        // Finished past midnight a while ago: on to the new day.
+        if let late = finishedLate, now.timeIntervalSince(late) > 10 * 60 {
+            finishedLate = nil
+            syncFinished()
+        }
         // Nothing logged and its day is over (4 am, as for a logged one): it quietly ends.
         if opening != nil, todayEntry(doc, now) == nil { leaveWorkout() }
         onWake?()
@@ -2776,8 +2827,19 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// When Finish was tapped, if that was already past midnight. The workout then stays on Today, with Continue
+    /// workout, until the app is opened again later; finished before midnight, it goes with its day.
+    private var finishedLate: Date?
+
+    /// Tells the log which workout is finished, so the new day starts at midnight after it (`Doc.finished`).
+    private func syncFinished() {
+        let day = opening == nil && finishedLate == nil ? prefs.finished : nil
+        if doc.finished != day { doc.finished = day }
+    }
+
     private func setPrefs(_ change: (inout Prefs) -> Void) {
         change(&prefs)
+        syncFinished()
         cachedPreview = nil
         cachedWeek = nil
         planCache.removeAll()

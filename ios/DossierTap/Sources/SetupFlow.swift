@@ -22,9 +22,9 @@ struct SetupFlow: View {
     /// The import screens, over the setup pages, while an import is under way.
     @State private var importing: ImportFlow.Start?
     @State private var units = "lb"
-    /// The log came from an import that didn't say its unit: the units page asks which one it is in, and nothing
+    /// The log came from an import (or back from iCloud) that didn't say its unit: the units page asks which one it is in, and nothing
     /// is converted.
-    @State private var unitUnknown = false
+    @State private var importUnitUnknown = false
     /// Whether there was a log when the choices were last suggested; nil before the first time.
     @State private var suggestedWithLog: Bool?
     @State private var split = SplitPreset.pushPullLegs
@@ -42,13 +42,14 @@ struct SetupFlow: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     private var motion: Animation? { reduceMotion ? nil : Theme.spring }
     private var hasLog: Bool { !model.text.isEmpty }
+    private var unitUnknown: Bool { importUnitUnknown || model.restoredUnitUnknown }
 
     var body: some View {
         ZStack {
             if let importing {
                 ImportFlow(onCancel: { withAnimation(motion) { self.importing = nil } },
                            onImported: { unknown in
-                               if unknown { unitUnknown = true }
+                               if unknown { importUnitUnknown = true }
                                withAnimation(motion) { self.importing = nil }
                                go(to: .units)
                            },
@@ -82,12 +83,15 @@ struct SetupFlow: View {
                         .padding(.horizontal, margin)
                         .padding(.vertical, Theme.section)
                         .frame(maxWidth: .infinity, minHeight: pair ? room.size.height : nil)
-                        .id(step)
-                        .transition(reduceMotion ? AnyTransition.opacity : AnyTransition.push(from: forward ? .trailing : .leading))
                 }
                 .scrollBounceBehavior(.basedOnSize)
-                .clipped()
+                .softEdges()
+                // The whole scroll view changes, so every page comes in at its top. Sharing one, a page left
+                // scrolled down handed its position to the next, which came in partway and then slid.
+                .id(step)
+                .transition(reduceMotion ? AnyTransition.opacity : AnyTransition.push(from: forward ? .trailing : .leading))
             }
+            .clipped()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .safeAreaInset(edge: .bottom) {
@@ -317,7 +321,13 @@ struct SetupFlow: View {
             case .fresh: go(to: .units)
             }
         case .units:
-            if unitUnknown { model.useImportedUnit(units) } else { model.setUnits(units) }
+            if unitUnknown {
+                // Kept for Back: the unit can still be corrected without converting anything.
+                importUnitUnknown = true
+                model.useImportedUnit(units)
+            } else {
+                model.setUnits(units)
+            }
             go(to: .split)
         case .split:
             model.setSplit(split)
@@ -452,19 +462,28 @@ struct SetupChoiceRow: View {
     var accessory: AnyView?
     let action: () -> Void
 
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     var body: some View {
         Button(action: action) {
             HStack(alignment: .center, spacing: 14) {
-                if let symbol {
+                // At the largest text sizes the words need the picture's room.
+                if let symbol, !typeSize.isAccessibilitySize {
                     Image(systemName: symbol)
                         .font(.title3.weight(.semibold))
                         .frame(width: 28)
                 }
                 VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 8) {
-                        Text(title)
-                            .font(.headline)
-                        if suggested { SuggestedTag() }
+                    // The tag goes under a name it does not fit beside (long names, large text sizes).
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) {
+                            Text(title).font(.headline).lineLimit(1)
+                            if suggested { SuggestedTag() }
+                        }
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(title).font(.headline).multilineTextAlignment(.leading)
+                            if suggested { SuggestedTag() }
+                        }
                     }
                     if let detail {
                         Text(detail)
@@ -507,6 +526,7 @@ struct SuggestedTag: View {
             .padding(.vertical, 3)
             .background(Theme.accent, in: Capsule())
             .fixedSize()
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
     }
 }
 
@@ -538,6 +558,9 @@ private struct WeekPreview: View {
                 .frame(height: 22)
                 .overlay { Capsule().strokeBorder(style: StrokeStyle(lineWidth: 1.5, dash: [3, 2])) }
         }
+        .lineLimit(1)
+        .minimumScaleFactor(0.6)
+        .dynamicTypeSize(...DynamicTypeSize.large)
         .accessibilityHidden(true)
     }
 }

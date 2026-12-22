@@ -642,7 +642,7 @@ private struct SummarySwipeDelete: ViewModifier {
             .simultaneousGesture(DragGesture(minimumDistance: 30)
                 .updating($offset) { value, offset, _ in
                     let d = value.translation
-                    if -d.width > abs(d.height) * 4 { offset = max(-78, d.width) }
+                    if -d.width > abs(d.height) * 4 { offset = max(-78, RowSwipe.follow(d.width)) }
                 }
                 .onEnded { value in
                     let d = value.translation
