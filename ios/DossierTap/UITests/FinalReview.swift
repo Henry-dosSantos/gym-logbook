@@ -15,6 +15,30 @@ extension LaunchTour {
         if part.isEmpty || part == "extras" { finalLists(); finalGroups() }
         if part.isEmpty || part == "extras" || part == "finish" { finalCardio(); finalNoSummary() }
         if part == "swipeback" { finalSwipeBack() }
+        if part.isEmpty || part == "typing" { finalPageFields() }
+    }
+
+    /// Fields on a Settings page, tapped low on the screen: the page must glide up for the keyboard and back down.
+    func finalPageFields() {
+        tab("settings")
+        for (page, label) in [("Rest timer", "phrase"), ("Schedule", "sport")] {
+            guard step("Settings \(page)", [page], scroll: true) else { continue }
+            let foot = app.frame.height - 100
+            let low = NSPredicate(format: page == "Schedule" ? "label BEGINSWITH 'Sport' OR placeholderValue BEGINSWITH 'Sport'"
+                                                              : "NOT (label BEGINSWITH 'Warm-up')")
+            let f = app.textFields.matching(low).firstMatch
+            for _ in 0..<8 where !(f.exists && f.isHittable && f.frame.maxY < foot) { marginDrag("scroll to the \(label) field", up: 120) }
+            guard f.exists, f.isHittable else { log("NOT FOUND the \(label) field"); dump("\(label) field"); back(page); continue }
+            log("the \(label) field at y \(Int(f.frame.minY)) to \(Int(f.frame.maxY))")
+            tapMarked("morph \(label) field", f)
+            pause(1)
+            shot("\(label) field typing")
+            mark("morph \(label) field done")
+            f.typeText("\n")
+            pause(settle)
+            back(page)
+            recover("\(page) page")
+        }
     }
 
     /// The first swipe back from a Settings page after a launch once slid open again: launched afresh each time.
