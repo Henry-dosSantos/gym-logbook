@@ -373,6 +373,7 @@ extension SettingsScreen {
             }
             .animation(Theme.quick, value: seconds)
             .opacity(model.prefs.restTimer ? 1 : 0.45)
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         }
         let unitsTile = QuickTile(title: "Units") {
             ChoiceBar(options: [("lb", "lb"), ("kg", "kg")],
@@ -1033,6 +1034,8 @@ extension SettingsScreen {
                                 .contentTransition(.symbolEffect(.replace))
                                 .accessibilityHidden(true)
                         }
+                        // A one-line field: at the largest text sizes the phrase was cut with dots.
+                        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
                         .padding(.horizontal, 14)
                         .frame(minHeight: Theme.tap)
                         .background(Theme.text.opacity(0.06), in: RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous))

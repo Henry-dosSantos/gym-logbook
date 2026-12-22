@@ -558,6 +558,8 @@ struct HomeView: View {
         .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, y in
             nameMenuScroll = y
         }
+        // Rows of one height (the slide over them counts on it), so the text stops growing where it fits them.
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .frame(width: 260, height: min(CGFloat(rows.count + extras + (showSetAside ? setAsideCount : 0)) * 48 + 12, 396))
         .background(raisedFill, in: Theme.squircle)
         .overlay(Theme.squircle.strokeBorder(Theme.text.opacity(0.14), lineWidth: 1))
@@ -783,7 +785,7 @@ struct HomeView: View {
                     layout {
                         VStack(alignment: .leading, spacing: 3) {
                             Text(properName(exercise.name)).font(big ? .title3.weight(.semibold) : .body.weight(.medium))
-                                .lineLimit(2)
+                                .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
                                 .multilineTextAlignment(.leading)
                             if let last = latest[model.key(exercise.name)] {
                                 // Wraps beside wide targets in a narrow column; never cut with "…".
@@ -2438,6 +2440,9 @@ private struct PlanTargets: View {
         }
         .monospacedDigit()
         .fixedSize()
+        // At the largest text sizes one line was wider than the screen and pushed the whole page, Start included,
+        // off its right edge.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(sets.map { (top != nil && $0.weight?.value == top ? "top set " : "target ") + Format.set(scale.set($0), units: unit) }.joined(separator: ", "))
     }

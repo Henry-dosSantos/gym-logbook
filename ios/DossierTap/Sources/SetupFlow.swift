@@ -84,6 +84,7 @@ struct SetupFlow: View {
                         .frame(maxWidth: .infinity, minHeight: pair ? room.size.height : nil)
                 }
                 .scrollBounceBehavior(.basedOnSize)
+                .softEdges()
                 // The whole scroll view changes, so every page comes in at its top. Sharing one, a page left
                 // scrolled down handed its position to the next, which came in partway and then slid.
                 .id(step)
@@ -463,10 +464,16 @@ struct SetupChoiceRow: View {
                         .frame(width: 28)
                 }
                 VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 8) {
-                        Text(title)
-                            .font(.headline)
-                        if suggested { SuggestedTag() }
+                    // The tag goes under a name it does not fit beside (long names, large text sizes).
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) {
+                            Text(title).font(.headline).lineLimit(1)
+                            if suggested { SuggestedTag() }
+                        }
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(title).font(.headline).multilineTextAlignment(.leading)
+                            if suggested { SuggestedTag() }
+                        }
                     }
                     if let detail {
                         Text(detail)
@@ -509,6 +516,7 @@ struct SuggestedTag: View {
             .padding(.vertical, 3)
             .background(Theme.accent, in: Capsule())
             .fixedSize()
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
     }
 }
 

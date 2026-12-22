@@ -1,0 +1,241 @@
+import XCTest
+
+/// Pictures of every screen for a person to look at (tools/LookQA/run-ci.sh), in whatever look, text size and iPhone
+/// the simulator is set to. Not a pass/fail check. After each picture it prints the texts that lie over each other or
+/// stick out of the screen, as hints of where to look.
+final class LookQA: XCTestCase {
+    private let app = XCUIApplication()
+    private var n = 0
+    private var env: [String: String] { ProcessInfo.processInfo.environment }
+    private var prefix: String { env["LOOK_PREFIX"] ?? "look" }
+    private var folder: String { env["LOOK_SHOTS"] ?? "/tmp/lookqa/shots" }
+
+    override func setUp() { continueAfterFailure = true }
+
+    private func shot(_ name: String) {
+        let file = "\(prefix)-\(String(format: "%02d", n))-\(name)"
+        n += 1
+        try? FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "\(folder)/\(file).png"))
+        hints(file)
+    }
+
+    private func hints(_ file: String) {
+        guard let tree = try? app.snapshot() else { print("QA \(file) no snapshot"); return }
+        let screen = tree.frame
+        var texts: [(String, CGRect)] = []
+        func walk(_ e: XCUIElementSnapshot) {
+            if e.elementType == .staticText, !e.label.isEmpty, !e.frame.isEmpty, e.frame.intersects(screen) {
+                texts.append((e.label, e.frame))
+            }
+            e.children.forEach(walk)
+        }
+        walk(tree)
+        for (label, f) in texts where f.minX < -1 || f.maxX > screen.maxX + 1 {
+            print("QA HINT \(file) outside \"\(label.prefix(50))\" \(f)")
+        }
+        for i in texts.indices {
+            for j in texts.indices where j > i && texts[i].0 != texts[j].0 {
+                let both = texts[i].1.intersection(texts[j].1)
+                guard !both.isNull else { continue }
+                let small = min(texts[i].1.width * texts[i].1.height, texts[j].1.width * texts[j].1.height)
+                if both.width * both.height > small * 0.25 {
+                    print("QA HINT \(file) overlap \"\(texts[i].0.prefix(40))\" \(texts[i].1) with \"\(texts[j].0.prefix(40))\" \(texts[j].1)")
+                }
+            }
+        }
+    }
+
+    @discardableResult
+    private func tap(_ labels: [String], wait: Double = 2) -> Bool {
+        for label in labels {
+            let all = app.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] %@ OR identifier == %@", label, label))
+            guard all.firstMatch.waitForExistence(timeout: wait) else { continue }
+            // Not the dimming layer behind a card, which is a whole-screen "Close".
+            if let b = all.allElementsBoundByIndex.first(where: { $0.isHittable && $0.frame.height < app.frame.height * 0.8 }) {
+                b.tap(); usleep(1_300_000); return true
+            }
+        }
+        print("QA \(prefix) none of \(labels)")
+        return false
+    }
+
+    /// Scrolls until one of `labels` can be tapped clear of the tab bar.
+    @discardableResult
+    private func reach(_ labels: [String], swipes: Int = 8) -> Bool {
+        for _ in 0..<swipes {
+            for label in labels {
+                let all = app.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] %@", label))
+                if let b = all.allElementsBoundByIndex.first(where: {
+                    $0.isHittable && $0.frame.midY > 70 && $0.frame.midY < app.frame.height - 100 }) {
+                    b.tap(); usleep(1_300_000); return true
+                }
+            }
+            scroll(up: true)
+        }
+        print("QA \(prefix) did not reach \(labels)")
+        return false
+    }
+
+    private func scroll(up: Bool, fast: Bool = false) {
+        let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.04, dy: up ? 0.78 : 0.3))
+        let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.04, dy: up ? 0.35 : 0.85))
+        from.press(forDuration: 0.02, thenDragTo: to, withVelocity: fast ? .fast : .default, thenHoldForDuration: fast ? 0 : 0.1)
+        usleep(600_000)
+    }
+
+    /// The page part way down (content under the top bar) and further on, then back at its top.
+    private func scrolled(_ name: String, pages: Int = 2) {
+        for i in 1...pages { scroll(up: true); shot("\(name)-down\(i)") }
+        for _ in 0..<(pages + 1) { scroll(up: false, fast: true) }
+    }
+
+    private func tab(_ id: String) {
+        var t = app.buttons["tab.\(id)"]
+        // The Workout tab is added when a workout starts and may come without its identifier.
+        if id == "workout", !t.exists {
+            let named = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Workout'")).allElementsBoundByIndex
+            guard let bar = named.first(where: { $0.frame.minY > app.frame.height * 0.8 && $0.frame.height < 100 }) else {
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.335, dy: 0))
+                    .withOffset(CGVector(dx: 0, dy: app.buttons["tab.today"].frame.midY)).tap()
+                usleep(1_500_000); return
+            }
+            t = bar
+        }
+        if t.waitForExistence(timeout: 5) { t.tap(); usleep(1_500_000) } else { print("QA \(prefix) no tab \(id)") }
+    }
+
+    private func close() {
+        for label in ["Close", "Cancel", "Done", "Discard"] {
+            let all = app.buttons.matching(NSPredicate(format: "label ==[c] %@", label))
+            if let b = all.allElementsBoundByIndex.first(where: { $0.isHittable && $0.frame.height < app.frame.height * 0.8 }) {
+                b.tap(); usleep(1_300_000)
+                if app.buttons["tab.today"].isHittable { return }
+            }
+        }
+        if !app.buttons["tab.today"].isHittable {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.05)).tap(); usleep(1_300_000)
+        }
+    }
+
+    private func back() {
+        let b = app.navigationBars.buttons.firstMatch
+        if b.exists, b.isHittable { b.tap() } else {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)))
+        }
+        usleep(1_300_000)
+    }
+
+    private func start() {
+        app.launch()
+        _ = app.buttons["tab.today"].waitForExistence(timeout: 120)
+        sleep(3)
+        let alert = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Allow"]
+        if alert.exists { alert.tap(); sleep(1) }
+    }
+
+    /// Today, History, Progress and Settings with the cards they open.
+    func testPages() {
+        start()
+        shot("today"); scrolled("today", pages: 1)
+        if tap(["Change workout"]) { shot("today-names"); app.buttons["tab.today"].tap(); sleep(1) }
+        if reach(["Log cardio"], swipes: 3) { shot("cardio"); close() }
+
+        tab("history"); shot("history"); scrolled("history")
+        if tap(["Plan day", "Edit plan"]) { shot("plan-editor"); scroll(up: true); shot("plan-editor-down1"); close() }
+        let days = app.buttons.matching(NSPredicate(format:
+            "(label CONTAINS ', Push' OR label CONTAINS ', Pull' OR label CONTAINS ', Legs') AND NOT (label CONTAINS 'Planned') AND NOT (label CONTAINS 'Suggested')"))
+        if let day = days.allElementsBoundByIndex.last(where: { $0.isHittable }) {
+            day.tap(); sleep(1); shot("history-day"); scrolled("history-day", pages: 1)
+            if reach(["Edit workout"], swipes: 5) {
+                shot("edit-workout"); scroll(up: true); shot("edit-workout-down1"); close()
+            }
+        }
+
+        tab("progress"); shot("progress"); scrolled("progress", pages: 1)
+        if tap(["Filters"]) { shot("filters"); close() }
+        if reach(["Bench", "Incline DB"], swipes: 3) {
+            shot("chart"); scrolled("chart")
+            if reach(["Set a goal", "Edit the goal"], swipes: 3) { shot("goal"); scroll(up: true); shot("goal-down1"); close() }
+            back()
+        }
+
+        tab("settings"); shot("settings"); scrolled("settings", pages: 3)
+        for page in env["LOOK_SHORT"] == "1" ? ["Rest timer"] : ["Schedule", "Progression", "Rep ranges", "Rest timer", "Units", "Workout colors", "Finished workout",
+                     "Live Activity", "Apple Watch", "Apple Health", "Your log", "Backups", "Help and tips", "Feedback"] {
+            tab("settings")
+            for _ in 0..<5 { scroll(up: false, fast: true) }
+            guard reach([page]) else { continue }
+            let name = page.replacingOccurrences(of: " ", with: "-").lowercased()
+            shot("set-\(name)"); scroll(up: true); shot("set-\(name)-down1")
+            back()
+        }
+    }
+
+    /// A workout from Start to Today afterwards, with its cards.
+    func testWorkout() {
+        start()
+        guard tap(["Start ", "Continue workout", "Back to workout", "Train anyway"]) else { shot("no-start"); return }
+        shot("workout")
+        // A little way down: the solid Log set button right under the top bar.
+        let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.7))
+        from.press(forDuration: 0.02, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -90)), withVelocity: .slow, thenHoldForDuration: 0.2)
+        shot("workout-nudged")
+        scrolled("workout")
+        tab("workout")
+        if tap(["Warm-up"]) { shot("warmup-mode"); tap(["Warm-up", "Working"]) }
+        if tap(["Plates"]) { shot("weight-card"); close() }
+        if tap(["Fill warm-up ramp"]) { shot("ramp") }
+        if tap(["Log set"]) { shot("logged") }
+        let set = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Set 1,'")).firstMatch
+        if set.exists, set.isHittable { set.tap(); sleep(2); shot("set-card"); close() } else if reach(["Set 1,"], swipes: 2) { shot("set-card"); close() }
+        tab("workout")
+        if tap(["Rest timer"]) { shot("rest-card"); close() }
+        if tap(["Workout options"]) { shot("options"); close() }
+        if tap(["1RM calculator"]) { shot("one-rm"); close() }
+        if tap(["Add note", "Edit note"]) { shot("note"); close() }
+        if reach(["Add exercise"], swipes: 6) { shot("picker"); close() }
+        tab("workout")
+        for _ in 0..<2 { _ = tap(["Log set"]) }
+        tab("today"); shot("today-during"); scrolled("today-during", pages: 1)
+        tab("workout")
+        if tap(["Finish workout"]) {
+            sleep(3); shot("summary"); scroll(up: true); shot("summary-down1")
+            if tap(["Cooldown"]) { shot("cooldown"); close() }
+            if !app.buttons["tab.today"].isHittable { close() }
+        }
+        tab("today"); shot("today-after"); scrolled("today-after", pages: 1)
+        tab("history"); shot("history-after")
+    }
+
+    /// A brand new phone: setup page by page, then the tutorial.
+    func testSetup() {
+        app.launch()
+        _ = app.buttons["Continue"].waitForExistence(timeout: 120)
+        sleep(3)
+        for i in 1...8 {
+            shot("setup-\(i)")
+            scroll(up: true); shot("setup-\(i)-down1")
+            if app.buttons["Start"].exists, app.buttons["Start"].isHittable, !app.buttons["Continue"].exists { break }
+            // Past the import page: the choice that goes on through setup.
+            if i == 2, app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Start fresh'")).firstMatch.exists {
+                for _ in 0..<4 {
+                    let fresh = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Start fresh'")).firstMatch
+                    if fresh.isHittable { fresh.tap(); usleep(500_000); break }
+                    scroll(up: true)
+                }
+                shot("setup-2-fresh")
+            }
+            app.buttons["Continue"].tap(); sleep(1)
+        }
+        app.buttons["Start"].tap(); sleep(3)
+        for i in 1...16 {
+            shot("tutorial-\(i)")
+            if app.buttons["Start logging"].exists { app.buttons["Start logging"].tap(); break }
+            guard app.buttons["Next"].exists else { break }
+            app.buttons["Next"].tap(); usleep(900_000)
+        }
+        sleep(2); shot("new-today")
+    }
+}

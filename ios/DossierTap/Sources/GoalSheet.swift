@@ -371,6 +371,7 @@ struct MonthGrid: View {
                 }
             }
         }
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
 
     private var weekdaySymbols: [String] {

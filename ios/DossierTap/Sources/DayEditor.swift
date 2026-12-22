@@ -830,6 +830,7 @@ struct DayEditor: View {
                 // The handle drags after a very short touch-down (0.15 s): a finger already moving up or down on it
                 // scrolls the list instead. The card around it only scrolls and opens.
                 Image(systemName: "line.3.horizontal").font(.title3)
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                     .frame(width: Theme.tap, height: Theme.tap).contentShape(Rectangle())
                     .gesture(HoldToDrag(minimumDuration: 0.15, coordinateSpace: .named("planRows"),
                                         began: { beginDrag(exercise.id, ids, at: $0.y) },
@@ -962,6 +963,8 @@ struct DayEditor: View {
             .font(.subheadline.weight(.semibold))
             .buttonStyle(.glassCapsule)
         }
+        // A table of numbers in columns: larger than this "Set" broke into letters and the buttons were cut short.
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
     }
 
     private func changeSet(_ field: PlanField, _ mutate: (inout SetInput) -> Void) {

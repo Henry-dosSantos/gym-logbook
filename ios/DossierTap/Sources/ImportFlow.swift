@@ -411,6 +411,7 @@ struct ImportFlow: View {
                 .font(.subheadline.bold())
                 .monospacedDigit()
                 .foregroundStyle(Theme.onText)
+                .dynamicTypeSize(...DynamicTypeSize.xLarge)
                 .frame(width: 24, height: 24)
                 .background(Theme.text, in: Circle())
             Text(text)

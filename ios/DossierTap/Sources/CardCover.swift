@@ -9,7 +9,10 @@ import UIKit
 /// keeps the cover up until the slide has finished.
 struct CardStage<Card: View>: View {
     var tall = false
-    var backdropOpacity = 0.72
+    /// How dark the screen behind gets. Nil: 0.72 in Dark; lighter in Light, where the clock above a tall card is
+    /// black and could hardly be read on the dark gray.
+    var backdropOpacity: Double?
+    @Environment(\.colorScheme) private var scheme
     /// The owner is closing the card: slide it away.
     var closing = false
     /// False for a card with its own scrolling or scrubbing: only its top edge drags it away then.
@@ -93,7 +96,7 @@ struct CardStage<Card: View>: View {
             let width = geo.size.width - insets.leading - insets.trailing
             let short = height < 700
             ZStack(alignment: floats ? .center : .bottom) {
-                Color.black.opacity(shown ? backdropOpacity * (1 - min(0.7, pull / max(geo.size.height, 1))) : 0)
+                Color.black.opacity(shown ? (backdropOpacity ?? (scheme == .dark ? 0.72 : 0.4)) * (1 - min(0.7, pull / max(geo.size.height, 1))) : 0)
                     .ignoresSafeArea()
                     .onTapGesture { if dragToClose, closeGuard.allows() { onDismiss() } }
                     .accessibilityLabel("Close")
@@ -392,7 +395,7 @@ private struct CardCoverModifier<Item, Card: View>: ViewModifier {
     let item: Item?
     let id: AnyHashable?
     let tall: (Item) -> Bool
-    var backdropOpacity = 0.72
+    var backdropOpacity: Double?
     /// False for a card that scrolls: only its top edge drags it away.
     var swipeAnywhere: (Item) -> Bool = { _ in true }
     var dragToClose = true
@@ -475,7 +478,7 @@ private struct CardCoverModifier<Item, Card: View>: ViewModifier {
 
 extension View {
     /// Presents `card` in the app's own bottom card.
-    func cardCover<Card: View>(isPresented: Binding<Bool>, tall: Bool = false, backdropOpacity: Double = 0.72,
+    func cardCover<Card: View>(isPresented: Binding<Bool>, tall: Bool = false, backdropOpacity: Double? = nil,
                                swipeAnywhere: Bool = true,
                                @ViewBuilder card: @escaping () -> Card) -> some View {
         modifier(CardCoverModifier<Bool, Card>(item: isPresented.wrappedValue ? true : nil,

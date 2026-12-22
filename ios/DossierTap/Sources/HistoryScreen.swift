@@ -180,6 +180,8 @@ struct HistoryScreen: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
+        // Seven days share the width: larger than this the dates turned into dots.
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .background(Theme.tile, in: Theme.squircle)
         .accessibilityAction(named: weekOnly ? "Show month" : "Show week") { setWeek(!weekOnly) }
     }
@@ -729,6 +731,8 @@ struct HistoryScreen: View {
                             .contentTransition(.opacity)
                             .font(.subheadline.weight(.medium)).foregroundStyle(Theme.mid)
                     }
+                    .fixedSize()
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 }
                 .padding(.bottom, 6)
                 if switchingName == day {
