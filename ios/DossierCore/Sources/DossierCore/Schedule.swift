@@ -344,7 +344,6 @@ public func exerciseSummaryLine(_ names: [String], maxChars: Int = 34) -> String
 // MARK: - Double progression
 
 /// The rep range an exercise is worked in, 6 to 10 unless the user set another.
-/// Plain bench (not incline, not a dumbbell) defaults to a top of 4 when nothing is saved. That default is not written.
 public func repRange(_ settings: Settings, _ name: String) -> ClosedRange<Int> {
     let key = exerciseKey(name, settings.aliases)
     let rule = settings.exercises[key]
@@ -353,8 +352,19 @@ public func repRange(_ settings: Settings, _ name: String) -> ClosedRange<Int> {
         let high = rule?.repHigh ?? 10
         return min(low, high)...max(low, high)
     }
-    if key == "bench" || key == "bench press" { return 1...4 }
     return 6...10
+}
+
+/// Plain bench used to have a range of 1 to 4 when nothing was saved. For a log that already has bench in it, that
+/// range is written down, so its suggestions stay as they were; every new log starts at 6 to 10.
+public func keepingOldBenchRange(_ settings: Settings, _ doc: Doc) -> Settings {
+    var out = settings
+    let logged = Set(doc.entries.flatMap(countingLines).compactMap { $0.name.map { exerciseKey($0, settings.aliases) } })
+    for key in ["bench", "bench press"] where logged.contains(key) {
+        let rule = settings.exercises[key]
+        if rule?.repLow == nil, rule?.repHigh == nil { out = settingRepRange(out, key, 1...4) }
+    }
+    return out
 }
 
 /// `settings` with the rep range of `name` set (the default range clears it).
