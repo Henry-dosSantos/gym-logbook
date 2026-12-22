@@ -1,0 +1,10 @@
+iPhone Duo checks, simulator "Dossier Layout QA" (iPhone Duo, iOS 27.2), made-up log only
+Commit: bff0cf9 with origin/claude/project-thread-1ilz7b (fff7f65) merged locally, never pushed. Build: PASS
+
+1. folds (testFoldLive, QA_FOLDS=5): PASS, 151 s
+   Poses: open flat > closed > open > book 120 > closed > open, then the same again with the weight card open.
+   QA fold 1-5: kept  Weight 275 lb | Reps 4 reps | Set 1, 265 lb for 3 reps
+   QA fold 6-10 card: field 123, keypad true (every time)
+   Pictures looked at: the Workout page is complete after each reopening, not empty.
+   Looks wrong: closed, "Set 2 - to beat" reads "260 x 4"; open it reads "260 lb for 4 reps" (the AGENTS.md rule).
+   Not shown: the on-screen keypad is in no picture, though the test finds it.
