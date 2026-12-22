@@ -7,9 +7,9 @@ cd "$root/ios/DossierTap"
 xcrun simctl boot "$udid" 2>/dev/null; xcrun simctl bootstatus "$udid" -b > /dev/null 2>&1
 date +%s > "$qa/start"; rm -rf "$qa/shots"; mkdir -p "$qa/shots"
 run() { # name, test
-  echo "QA RUN $1"
+  again=; echo "QA RUN $1"
   xcodebuild -scheme DossierTap -configuration Release -destination "platform=iOS Simulator,id=$udid" -derivedDataPath "$qa/dd" \
-    test-without-building "-only-testing:LaunchTour/LaunchTour/$2" > "$qa/$1.log" 2>&1 || { status=1; echo "QA FAILED $1"; }
+    test-without-building "-only-testing:LaunchTour/LaunchTour/$2" > "$qa/$1.log" 2>&1 || { status=1; echo "QA FAILED $1"; tail -n 25 "$qa/$1.log" | cut -c1-220; grep -q "Test Case" "$qa/$1.log" || again=yes; }
   grep -E "QA |error:|failed|CRASH|MISSING" "$qa/$1.log" | cut -c1-220 | head -n 120
   mkdir -p "$qa/shots/$1"; mv "$qa/shots/"*.png "$qa/shots/$1/" 2>/dev/null
 }
@@ -28,7 +28,7 @@ stop() { # the test run moves the app's folder
   sleep 3; xcrun simctl terminate "$udid" "$bundle" 2>/dev/null; sleep 2
   data=$(xcrun simctl get_app_container "$udid" "$bundle" data); sup="$data/Library/Application Support/Dossier"; }
 
-fresh; run setup testEdgeSetup; stop
+fresh; run setup testEdgeSetup; [ -z "$again" ] || { fresh; run setup testEdgeSetup; }; stop
 echo "QA LOG after setup:"; cat "$data/Documents/Dossier log.txt"
 python3 - "$sup/prefs.json" <<'P'
 import json,sys; p=json.load(open(sys.argv[1])); print("QA PREFS units", p.get("units"), "base", p.get("baseUnits"), "setupDone", p.get("setupDone"))

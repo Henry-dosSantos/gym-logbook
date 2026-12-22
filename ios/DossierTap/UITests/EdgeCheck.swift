@@ -75,14 +75,28 @@ extension LaunchTour {
         shot("workout name typed")
         guard press(["Start"], "start") else { return }
         shot("workout started")
-        guard press(["Add exercise"], "add exercise") else { return }
-        guard type("21s", into: app.textFields.firstMatch, "exercise name") else { return }
+        // Add exercise starts under the floating tab bar.
+        guard open("add exercise", ["Add exercise"], scroll: true) else { shot("no add exercise"); return }
+        guard type("21s", into: app.textFields.firstMatch, "exercise name") else { shot("no search field"); return }
         shot("exercise typed")
         guard press(["Add 21s"], "add") else { return }
         shot("exercise added")
-        _ = press(["Log set"], "log set")
+        workoutTop()
+        guard press(["Log set"], "log set") else { return }
+        if app.keyboards.firstMatch.waitForExistence(timeout: 3) {
+            // A new exercise asks for its weight first.
+            app.typeText("55")
+            pause(0.5)
+            shot("weight typed")
+            guard press(["Log set"], "log set from the card") else { return }
+        }
         shot("after log set")
         dump("after log set")
+        let ask = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow"]
+        if ask.waitForExistence(timeout: 3) { ask.tap(); pause(1) }
+        tab("history")
+        shot("history")
+        dump("history")
     }
 
     /// A picture of Today, History and Progress as they are, with nothing touched but the tabs.
