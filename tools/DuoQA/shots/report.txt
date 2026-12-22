@@ -347,3 +347,15 @@ Power and load (EST)
      Not in Light for the editors. Faults 1 and 2 were not compared with an older build, so they may not be new.
      Tool note: my evenly fast swipes (500 units in 0.25 s) did not scroll the editors; a flick shaped like a thumb's did.
    Power 02:35:  80%; AC attached; not charging present: true, load { 9.60 69.34 74.41 }, no heat warning
+
+   Number 2, first part (codex8-closed/n2-*): Weight and Reps with the number pad, closed Duo, Dark, during a workout. THREE FAULTS.
+     Good: the page dims evenly (249 to 70 in about 0.4 s), no dark frame at once. Done and X: the page only gets brighter.
+       The card never came back up. Card and number pad rise and sink together.
+     FAULT 1, SERIOUS, Weight, 3 of 3 openings: "45 + 45 + 10 + 10 / 265 lb = 120.2 kg" is drawn loose on the page, ahead of the
+       card, over Log set and the set rows (film 2.865, 7.19, 11.51 s and on), and is under the plates only as the card lands.
+       The gray selection box behind the number does the same: Weight 1 of 3, Reps 2 of 2 (5.20 to 5.33 s, 9.53 to 9.66 s).
+     FAULT 2, both cards: the five tabs rise 34 pt with the number pad and sink back on closing.
+     FAULT 3, both cards dragged shut: the page dims once more after the finger lifts. Weight 209, 181, 224 (13.755, 13.762,
+       13.776 s). Reps 185, 155, 205 (11.756, 11.772, 11.788 s).
+     Not done on bde51ad: logged set, note, open flat, numbers 3 to 7. They follow on 49c709e.
+   Power 02:38:  80%; AC attached; not charging present: true, load { 3.71 38.36 60.22 }, no heat warning. Simulator shut down.
