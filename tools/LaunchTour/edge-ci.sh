@@ -37,6 +37,21 @@ P
 seed; run names testEdgeNames; stop
 echo "QA LOG tail after names:"; tail -n 8 "$data/Documents/Dossier log.txt"
 
+# Random actions on the app itself, on screen and then behind another app; then a rest longer than background time.
+crashes() { find "$HOME/Library/Logs/DiagnosticReports" -name "Dossier*" -newer "$qa/start" 2>/dev/null | wc -l; }
+for seed in 1 2 3 4; do
+  seed; f="$data/Documents/monkey.txt"
+  xcrun simctl launch "$udid" "$bundle" -qaMonkey 2500 $seed > /dev/null
+  [ $seed = 4 ] && { sleep 12; xcrun simctl launch "$udid" com.apple.Preferences > /dev/null; }
+  for _ in $(seq 1 24); do sleep 5; grep -q "MONKEY done" "$f" 2>/dev/null && break; done
+  [ $seed = 4 ] && { xcrun simctl launch "$udid" "$bundle" > /dev/null; sleep 40; }
+  echo "QA MONKEY seed $seed crashes $(crashes)"; grep PROBLEM "$f" | head; tail -n 2 "$f"; stop
+done
+seed; f="$data/Documents/monkey.txt"
+xcrun simctl launch "$udid" "$bundle" -qaMonkey rest 1 > /dev/null; sleep 9
+xcrun simctl launch "$udid" com.apple.Preferences > /dev/null; sleep 130
+echo "QA REST crashes $(crashes), app running: $(xcrun simctl spawn "$udid" launchctl list | grep -c "$bundle")"; awk 'NR%8==1' "$f" | head -30; tail -n 2 "$f"; stop
+
 find "$qa/shots" -name '*.png' | sort | while read -r f; do
   j="${f%.png}.jpg"; sips -Z 1000 -s format jpeg -s formatOptions 45 "$f" --out "$j" > /dev/null 2>&1 || continue
   n=$(echo "${j#$qa/shots/}" | tr / _); echo "QA IMG $n BEGIN"; base64 -i "$j" | tr -d '\n'; echo; echo "QA IMG $n END"
