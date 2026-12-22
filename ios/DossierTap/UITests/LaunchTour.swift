@@ -201,12 +201,18 @@ final class LaunchTour: XCTestCase {
     /// A point on the grabber's band a little below the grabber itself: a tall card's grabber sits right under the
     /// status bar, and a drag from there pulls down Notification Center in the simulator.
     private func grabStart(_ grabber: XCUIElement) -> XCUICoordinate {
-        point(grabber.frame.midX, max(grabber.frame.midY, 34) + 10)
+        point(grabber.frame.midX, max(grabber.frame.midY, 34) + 15)
+    }
+
+    /// True when Notification Center covers the app: it alone shows the date (the status bar shows only the time).
+    private var notificationCenterDown: Bool {
+        XCUIApplication(bundleIdentifier: "com.apple.springboard").descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS 'Jan 1' OR label CONTAINS 'January 1'")).firstMatch.exists
     }
 
     /// How far down a drag from the grabber can go without leaving the screen (a touch that leaves is cancelled).
     private func reach(_ grabber: XCUIElement, _ want: CGFloat) -> CGFloat {
-        min(want, app.frame.height - 30 - (max(grabber.frame.midY, 34) + 10))
+        min(want, app.frame.height - 30 - (max(grabber.frame.midY, 34) + 15))
     }
 
     /// Back from a pushed page: the bar's back button, else an edge swipe.
@@ -415,11 +421,22 @@ final class LaunchTour: XCTestCase {
             broken("a 50 pt drag on the \(name)'s grabber closed it (it should spring back)", "drag \(name) a little")
             return
         }
-        mark("close drag \(name)")
-        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: reach(grabber, 420))),
-                    withVelocity: XCUIGestureVelocity(rawValue: 1200), thenHoldForDuration: 0)
-        pause(closing)
-        alive("close drag \(name)")
+        func pullDown() {
+            mark("close drag \(name)")
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: reach(grabber, 420))),
+                        withVelocity: XCUIGestureVelocity(rawValue: 1200), thenHoldForDuration: 0)
+            pause(closing)
+            alive("close drag \(name)")
+        }
+        pullDown()
+        // Now and then the slow simulator hands the drag to Notification Center, so the card never got it. Only then
+        // is it done again: a card that got the drag and stayed open still fails.
+        if !tabBarReady, notificationCenterDown {
+            log("Notification Center took the drag on the \(name)'s grabber: closing it and dragging again")
+            app.activate()
+            pause(settle)
+            pullDown()
+        }
         if !tabBarReady { broken("dragging the \(name)'s grabber down did not close it", "close drag \(name)") }
     }
 
