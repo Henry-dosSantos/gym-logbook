@@ -102,6 +102,8 @@ struct HomeView: View {
         // Finishing (with the summary off), starting and discarding a workout fade Today from one state to the next.
         .animation(Theme.spring, value: model.workoutFinished)
         .animation(Theme.spring, value: showsActiveWorkout)
+        // A new day coming up with the app open: its plan and the week strip change over, never in one frame.
+        .animation(Theme.spring, value: model.todayDate)
         .background(Theme.background)
         .toolbar(.hidden, for: .navigationBar)
         .cardCover(isPresented: $trainAnyway, tall: true) {
