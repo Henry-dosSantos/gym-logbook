@@ -42,11 +42,15 @@ Build with Xcode 27.1 or later (the Duo simulator and the hinge API need the iOS
   gives each page its real width class back. `PageController.holdSides()` keeps a page's side margins steady while it slides.
 - `HomeView.swift`: `widePage`. `WorkoutView.swift`: `twoColumns`, `loggingPane`, `sessionPane`. `HistoryScreen.swift`:
   calendar beside the day. `ProgressScreen.swift`: list beside the chart. `CardCover.swift`: where cards sit.
+- Beside the chart the system greys out shapes filled with `Color.primary` (`Theme.text`) in the list's column. Fill them
+  with `Theme.ink`; text, symbols and outlines are fine as they are.
 
 ### Checking it
 
 - `tools/DuoQA/run.sh` (its header lists the tests) runs the app with the made-up log in whatever pose the simulator is
   in and saves pictures. The inner screen is display 3 and its pictures come out rotated.
+- `testFoldLive` and `testFoldTabs` need someone to change the pose: they wait for a file after each change. With the phone
+  open flat, `XCUIApplication.frame` is on its side; compare with the window's frame.
 - CI runs the core tests, the app build, and a tour of every screen on the smallest iPhone, which also fails on
   motion after landing. CI has no Duo tour. Keep all three green.
 - Nothing here has run on a real Duo.
