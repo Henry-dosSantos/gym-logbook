@@ -401,7 +401,6 @@ struct ExercisePicker: View {
     }
 
     @Environment(\.dynamicTypeSize) private var typeSize
-    @Environment(\.horizontalSizeClass) private var hSize
 
     /// Preserve reading order and give long names one column as text grows.
     @ViewBuilder
