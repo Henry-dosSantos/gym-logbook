@@ -114,10 +114,10 @@ struct WatchRoot: View {
             guard let end = state.restEnd, end.timeIntervalSinceNow > 0 else { return }
             try? await Task.sleep(for: .seconds(end.timeIntervalSinceNow))
             guard !Task.isCancelled else { return }
-            // Only on time. With the wrist down watchOS suspends the app, and this sleep returns when the wrist
-            // comes back up, long after the rest ended: a tap then would be late and for nothing (the iPhone's
-            // "Rest done" notification is what reaches a lowered wrist).
-            if Date().timeIntervalSince(end) < 3 { WKInterfaceDevice.current().play(.notification) }
+            // Only on time. With the wrist down watchOS can suspend the app, and this sleep then returns when the
+            // wrist comes back up, long after the rest ended: a tap then would be late and for nothing (the iPhone's
+            // "Rest done" notification is what reaches a lowered wrist, see PhoneLink).
+            if Date().timeIntervalSince(end) < 3 { link.tapRestOver() }
             restOver += 1
         }
     }

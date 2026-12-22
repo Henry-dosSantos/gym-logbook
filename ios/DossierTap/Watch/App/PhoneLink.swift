@@ -1,4 +1,5 @@
 import Foundation
+import UserNotifications
 import WatchConnectivity
 import WatchKit
 
@@ -15,6 +16,7 @@ final class PhoneLink: NSObject, ObservableObject {
     /// When the phone made `state` (seconds since 1970).
     private var stamp = 0.0
     private var logTap = 0
+    private var restTapped = Date.distantPast
     /// A workout state older than this is from another day, not from the workout going on now.
     private static let tooOld: TimeInterval = 8 * 3600
 
@@ -27,6 +29,7 @@ final class PhoneLink: NSObject, ObservableObject {
             return
         }
         #endif
+        UNUserNotificationCenter.current().delegate = self
         guard WCSession.isSupported() else { return }
         let session = WCSession.default
         session.delegate = self
@@ -81,6 +84,13 @@ final class PhoneLink: NSObject, ObservableObject {
         WKInterfaceDevice.current().play(logged ? .success : .failure)
     }
 
+    /// The rest is over: one tap on the wrist, whichever of the app's own timer and the iPhone's notification is first.
+    func tapRestOver() {
+        guard Date().timeIntervalSince(restTapped) > 5 else { return }
+        restTapped = Date()
+        WKInterfaceDevice.current().play(.notification)
+    }
+
     /// The app came on screen: drop a workout left from another day, and ask the phone for now.
     func woke() {
         if state.active, stamp > 0, Date().timeIntervalSince1970 - stamp > Self.tooOld { state = .idle }
@@ -97,6 +107,16 @@ final class PhoneLink: NSObject, ObservableObject {
         if made < self.stamp, self.stamp - made < 60 { return }
         self.stamp = made
         self.state = state.active && Date().timeIntervalSince1970 - made > Self.tooOld ? .idle : state
+    }
+}
+
+/// With the wrist down, this app stays the frontmost one for two minutes, longer than most rests, and watchOS hands it
+/// the iPhone's "Rest done" instead of showing it. With nobody listening the end of a rest was silent.
+extension PhoneLink: UNUserNotificationCenterDelegate {
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                            withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        Task { @MainActor in self.tapRestOver() }
+        completionHandler([])
     }
 }
 
