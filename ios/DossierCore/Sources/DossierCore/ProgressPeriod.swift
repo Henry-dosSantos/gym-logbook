@@ -81,7 +81,7 @@ public enum ProgressPeriod: String, CaseIterable, Hashable, Sendable {
 }
 
 /// Where the period starts. All starts at `first` (the first workout in the whole log), so it really is all of it.
-public func periodStart(_ period: ProgressPeriod, now: Date, first: Date?, calendar: Calendar = .current) -> Date {
+public func periodStart(_ period: ProgressPeriod, now: Date, first: Date?, calendar: Calendar = .log) -> Date {
     if let months = period.months {
         return calendar.date(byAdding: .month, value: -months, to: now) ?? now
     }
@@ -110,7 +110,7 @@ public struct PeriodStop: Equatable, Sendable {
 /// past it with room to spare (it must be at most 85% of the whole log), so the longest stop is never a near copy
 /// of All, and no stop shows empty time before the first workout. Week stops are offered only for logs under a
 /// year, so a long log's slider is not crowded. Without `first`: 1M to 3Y, as before.
-public func availablePeriods(now: Date, first: Date?, calendar: Calendar = .current) -> [ProgressPeriod] {
+public func availablePeriods(now: Date, first: Date?, calendar: Calendar = .log) -> [ProgressPeriod] {
     guard let first else {
         return [.oneMonth, .threeMonths, .sixMonths, .ytd, .nineMonths, .oneYear, .twoYears, .threeYears, .all]
     }
@@ -136,7 +136,7 @@ public func availablePeriods(now: Date, first: Date?, calendar: Calendar = .curr
 /// falls (on Dec 14 it is 11.4 months, so it sits most of the way from 9M to 1Y; in mid-January it sits before
 /// 1M). All is the right end, and is the whole log, however long. With `first`, only the periods the log goes back
 /// past are stops (see `availablePeriods`): three months of log gives 1W, 2W, 1M and All.
-public func periodStops(now: Date, first: Date? = nil, calendar: Calendar = .current) -> [PeriodStop] {
+public func periodStops(now: Date, first: Date? = nil, calendar: Calendar = .log) -> [PeriodStop] {
     let periods = availablePeriods(now: now, first: first, calendar: calendar)
     let fixed = periods.filter { $0 != .ytd && $0 != .all }
     func length(_ period: ProgressPeriod) -> Double {
@@ -176,7 +176,7 @@ public func periodStops(now: Date, first: Date? = nil, calendar: Calendar = .cur
 
 /// How long the log runs, down to the day: "2 years, 3 months, 5 days", "3 months", "12 days", "1 day". Counts
 /// calendar days from the day of `from` to the day of `to`, so a log started this morning is "Today".
-public func spanText(from: Date, to: Date, calendar: Calendar = .current) -> String {
+public func spanText(from: Date, to: Date, calendar: Calendar = .log) -> String {
     let start = calendar.startOfDay(for: min(from, to))
     let end = calendar.startOfDay(for: max(from, to))
     let parts = calendar.dateComponents([.year, .month, .day], from: start, to: end)
@@ -200,7 +200,7 @@ public struct PeriodScale: Sendable {
     private let starts: [Date]
     private let now: Date
 
-    public init(now: Date, first: Date?, calendar: Calendar = .current) {
+    public init(now: Date, first: Date?, calendar: Calendar = .log) {
         self.now = now
         stops = periodStops(now: now, first: first, calendar: calendar)
         starts = stops.map { periodStart($0.period, now: now, first: first, calendar: calendar) }

@@ -418,6 +418,10 @@ final class AppModel: ObservableObject {
     /// Dated copies of the log in Documents/Backups.
     let backups: BackupStore?
     private var saveTask: Task<Void, Never>?
+    /// Settings files that were there but still locked when the app opened.
+    private var lockedFiles: Set<String> = []
+    /// The log came back from iCloud during setup. Its unit was in the settings, which did not come back with it.
+    private(set) var restoredUnitUnknown = false
 
     /// Set by the iCloud Drive mirror (CloudSync, app layer): called with the text after every local save.
     var onSaved: ((String) -> Void)?
@@ -438,14 +442,18 @@ final class AppModel: ObservableObject {
         var logFile = logStore.map { LogFile(store: $0, legacy: store) }
         let text = logFile?.load() ?? ((try? store?.load("text")) ?? nil) ?? ""
         self.logFile = logFile
+        // Opened by the watch or a widget before the iPhone's first unlock, nothing can be read yet. Those files are
+        // read again on waking (`readLockedFiles`), and nothing is saved over them until then.
+        let locked = Set(["settings", "prefs"].filter { store?.isLocked($0) == true })
+        lockedFiles = locked
         var settings = defaultSettings
         // A file that is there but does not decode is set aside before defaults can be saved over it.
-        if let found = store?.loadJSON("settings", as: Settings.self) {
+        if !locked.contains("settings"), let found = store?.loadJSON("settings", as: Settings.self) {
             if let saved = found.value { settings = saved }
             if case .unreadable(let kept) = found { StorageProblem.unreadable("Your settings", kept: kept != nil) }
         }
         var prefs = Prefs()
-        if let found = store?.loadJSON("prefs", as: Prefs.self) {
+        if !locked.contains("prefs"), let found = store?.loadJSON("prefs", as: Prefs.self) {
             if let saved = found.value { prefs = saved }
             if case .unreadable(let kept) = found { StorageProblem.unreadable("Your preferences", kept: kept != nil) }
         }
@@ -534,7 +542,7 @@ final class AppModel: ObservableObject {
     /// The entries a chart point's date belongs to, oldest first.
     func entries(on date: Date) -> [Int] {
         let dates = entryLookup.dates
-        return dates.indices.filter { Calendar.current.isDate(dates[$0], inSameDayAs: date) }
+        return dates.indices.filter { Calendar.log.isDate(dates[$0], inSameDayAs: date) }
     }
 
     /// Entry `index`'s date as the chart dates it, so a session card and its chart point agree on a period.
@@ -918,6 +926,13 @@ final class AppModel: ObservableObject {
         atHome = false
     }
 
+    /// A typed workout name as the log can hold it. A name already in use stays exactly as it is.
+    private func dayName(_ typed: String) -> String {
+        if choices.contains(where: { $0.name == typed }) { return typed }
+        let name = cleanDayName(typed)
+        return name.isEmpty ? "Workout" : name
+    }
+
     func start(_ day: String) {
         guard !today.started else { return }
         enter(startDay(text, day, now, effort: effort, place: place, finished: doc.finished), newSession: true)
@@ -1136,7 +1151,7 @@ final class AppModel: ObservableObject {
     /// Renames a workout everywhere in the log (tags and notes on the day line stay). Renaming to a name already in
     /// use merges the two, so it can be unmerged later.
     func renameDayName(_ old: String, to new: String) {
-        let name = new.trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = cleanDayName(new)
         guard !name.isEmpty, normalizeDay(old).key != normalizeDay(name).key else { return }
         if isDayName(name) {
             _ = mergeDayName(old, into: name)
@@ -1149,13 +1164,13 @@ final class AppModel: ObservableObject {
 
     /// Whether a workout goes by `name` already: in the log, or one of the days offered.
     func isDayName(_ name: String) -> Bool {
-        guard let key = normalizeDay(name).key else { return false }
+        guard let key = normalizeDay(cleanDayName(name)).key else { return false }
         return choices.contains { $0.key == key } || doc.entries.contains { $0.dayKey == key }
     }
 
     /// Renames one logged workout (History's Edit workout); other workouts with that name keep it.
     func renameWorkout(entry: Int, to new: String) {
-        let name = new.trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = cleanDayName(new)
         guard !name.isEmpty else { return }
         let next = DossierCore.renameWorkout(text, entry: entry, to: name)
         guard next != text else { return }
@@ -1252,7 +1267,9 @@ final class AppModel: ObservableObject {
     }
 
     func setCustomSplit(_ days: [String]) {
-        setPrefs { $0.customSplit = days }
+        let known = prefs.customSplit
+        let safe = days.map { known.contains($0) ? $0 : cleanDayName($0) }.filter { !$0.isEmpty }
+        setPrefs { $0.customSplit = safe }
         refresh()
     }
 
@@ -1725,7 +1742,8 @@ final class AppModel: ObservableObject {
     /// it is logged after it happens, on its class card, so it opens that card instead of a workout. Anything else
     /// is a normal workout. Every Start path goes through here, so a class typed into New workout or picked from a
     /// suggestion never becomes a lifting day with sets.
-    func begin(_ name: String, newSession: Bool = false) {
+    func begin(_ typed: String, newSession: Bool = false) {
+        let name = dayName(typed)
         if classActivity(name) != nil, !hasPlannedExercises(name) {
             AppRoute.shared.tab = .today
             classToLog = name
@@ -2251,7 +2269,7 @@ final class AppModel: ObservableObject {
         select(result.order[result.index].name)
     }
 
-    func rename(_ day: String) { changeHeader(setDay(text, day, now)) }
+    func rename(_ day: String) { changeHeader(setDay(text, dayName(day), now)) }
 
     private func changeHeader(_ new: String) {
         guard opening?.newSession == true else { apply(new); return }
@@ -2407,8 +2425,28 @@ final class AppModel: ObservableObject {
         refreshAll()
     }
 
+    /// Something could not be read when the app opened and has not been read since.
+    var hasUnreadFiles: Bool { !lockedFiles.isEmpty || logProblem != nil }
+
+    /// Reads what was locked when the app opened, before anything is written.
+    private func readLockedFiles() {
+        GoalStore.shared.readIfLocked()
+        PlanStore.shared.readIfLocked()
+        guard let store else { return }
+        for name in lockedFiles where !store.isLocked(name) {
+            lockedFiles.remove(name)
+            if name == "settings", let saved = store.loadJSON(name, as: Settings.self).value { settings = saved }
+            if name == "prefs", let saved = store.loadJSON(name, as: Prefs.self).value {
+                prefs = saved
+                syncFinished()
+            }
+        }
+    }
+
     /// Writes settings or prefs beside the log. A failure is shown, never dropped.
     private func persist<Value: Encodable>(_ name: String, _ value: Value) {
+        // Not read yet: these are defaults, and the real ones are still in the file.
+        guard !lockedFiles.contains(name) else { return }
         do {
             guard let store else { throw CocoaError(.fileWriteUnknown) }
             try store.saveJSON(name, value)
@@ -2484,6 +2522,7 @@ final class AppModel: ObservableObject {
     }
 
     func useImportedUnit(_ unit: String) {
+        restoredUnitUnknown = false
         setPrefs { $0.units = unit; $0.baseUnits = nil }
         refreshAll()
     }
@@ -2550,7 +2589,7 @@ final class AppModel: ObservableObject {
         guard end > start else { return nil }
         let cardio = todayCardio
         let cardioOnly = today.exercises.isEmpty && !cardio.isEmpty
-        let year = Calendar.current.component(.year, from: start)
+        let year = Calendar.log.component(.year, from: start)
         return FinishedWorkout(id: "\(year)-\(sessionID)", start: start, end: end, day: today.day,
                                setCount: today.setCount,
                                cardio: cardioOnly ? cardio.first?.activity : nil,
@@ -2560,7 +2599,9 @@ final class AppModel: ObservableObject {
     func adoptFromCloud(_ cloudText: String) -> Bool {
         guard cloudText != text else { return true }
         do {
+            let restoring = text.isEmpty && !prefs.setupDone && prefs.units == "lb"
             try replaceLog(cloudText, reason: "icloud", mirror: false)
+            restoredUnitUnknown = restoring
             setPrefs { $0.onboarded = true }
             return true
         } catch {
@@ -2574,6 +2615,7 @@ final class AppModel: ObservableObject {
 
     /// The day may have changed while the app was away.
     func wake() {
+        readLockedFiles()
         // A log that was only locked (the phone had not been unlocked yet) loads now.
         if logProblem != nil { retryLog() }
         // Finished past midnight a while ago: on to the new day.

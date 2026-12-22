@@ -17,22 +17,22 @@ public struct DayDate: Hashable, Comparable, Codable, Sendable {
         self.day = day
     }
 
-    public init(_ date: Date, calendar: Calendar = .current) {
+    public init(_ date: Date, calendar: Calendar = .log) {
         let c = calendar.dateComponents([.year, .month, .day], from: date)
         self.init(year: c.year ?? 2026, month: c.month ?? 1, day: c.day ?? 1)
     }
 
     /// Noon on the day, so a daylight saving change never moves it to another date.
-    public func date(_ calendar: Calendar = .current) -> Date {
+    public func date(_ calendar: Calendar = .log) -> Date {
         calendar.date(from: DateComponents(year: year, month: month, day: day, hour: 12)) ?? Date()
     }
 
-    public func adding(days: Int, _ calendar: Calendar = .current) -> DayDate {
+    public func adding(days: Int, _ calendar: Calendar = .log) -> DayDate {
         DayDate(calendar.date(byAdding: .day, value: days, to: date(calendar)) ?? date(calendar), calendar: calendar)
     }
 
     /// 1 Sunday ... 7 Saturday.
-    public func weekday(_ calendar: Calendar = .current) -> Int { calendar.component(.weekday, from: date(calendar)) }
+    public func weekday(_ calendar: Calendar = .log) -> Int { calendar.component(.weekday, from: date(calendar)) }
 
     /// "12/2/26", the way the log writes a date with its year.
     public var logText: String {
@@ -113,7 +113,7 @@ public struct PlannedWorkout: Codable, Equatable, Hashable, Sendable {
 // MARK: - Logging a past day
 
 /// The date of every entry (written or worked out, as `workoutDays` does), in log order, empty entries included.
-func entryDays(_ doc: Doc, _ now: Date, calendar: Calendar = .current) -> [DayDate] {
+func entryDays(_ doc: Doc, _ now: Date, calendar: Calendar = .log) -> [DayDate] {
     let today = calendar.dateComponents([.year, .month, .day], from: now)
     var later = (year: today.year ?? 2026, month: today.month ?? 12, day: today.day ?? 31)
     var out: [DayDate] = []
@@ -132,7 +132,7 @@ func entryDays(_ doc: Doc, _ now: Date, calendar: Calendar = .current) -> [DayDa
 
 private func lines(_ exercises: [PlannedExercise]) -> [String] {
     exercises.compactMap { ex in
-        let name = cleanExerciseName(ex.name)
+        let name = writtenName(ex.name)
         guard !name.isEmpty, !ex.sets.isEmpty else { return nil }
         return name + "-" + ex.sets.map(\.logText).joined(separator: "/") + "/"
     }
@@ -143,7 +143,7 @@ private func lines(_ exercises: [PlannedExercise]) -> [String] {
 /// day type stays as written). Exercises without sets or a usable name are left out; with none left, the text is
 /// unchanged. The date is written with its year ("12/2/26").
 public func insertWorkout(_ text: String, on date: DayDate, dayName: String, _ exercises: [PlannedExercise],
-                          _ now: Date, calendar: Calendar = .current, cardio: [CardioEntry] = []) -> String {
+                          _ now: Date, calendar: Calendar = .log, cardio: [CardioEntry] = []) -> String {
     let body = lines(exercises) + cardio.map(\.logText)
     guard !body.isEmpty else { return text }
     let doc = parseDoc(text)
@@ -151,7 +151,7 @@ public func insertWorkout(_ text: String, on date: DayDate, dayName: String, _ e
     if let i = dates.lastIndex(of: date) {
         return addExercises(text, entry: i, exercises, cardio: cardio)
     }
-    let name = dayName.trimmingCharacters(in: .whitespacesAndNewlines)
+    let name = writtenDay(dayName)
     let block = ([date.logText] + (name.isEmpty ? [] : [name]) + body).joined(separator: "\n")
     if let next = dates.firstIndex(where: { $0 > date }) {
         let at = doc.entries[next].dateLine.from
@@ -193,7 +193,7 @@ public struct TrainingPattern: Equatable, Sendable {
 /// types, if they chose one; otherwise the rotation is learned: the day types done at least twice in the last
 /// twelve workouts, least recently done first.
 public func trainingPattern(_ doc: Doc, _ settings: Settings, _ now: Date, split: [String]? = nil,
-                            calendar: Calendar = .current) -> TrainingPattern? {
+                            calendar: Calendar = .log) -> TrainingPattern? {
     let dates = entryDays(doc, now, calendar: calendar)
     let today = DayDate(now, calendar: calendar)
     var done: [(date: DayDate, entry: Entry)] = []
@@ -263,7 +263,7 @@ public func trainingPattern(_ doc: Doc, _ settings: Settings, _ now: Date, split
 /// moves on one step per suggested day, so a planned or logged day in between does not shift it (the plan is a
 /// suggestion of the usual rhythm, worked out again after every workout).
 public func suggestedDays(_ pattern: TrainingPattern, through: DayDate,
-                          calendar: Calendar = .current) -> [DayDate: String] {
+                          calendar: Calendar = .log) -> [DayDate: String] {
     var out: [DayDate: String] = [:]
     var day = pattern.from
     var i = 0
@@ -289,7 +289,7 @@ public func suggestedDays(_ pattern: TrainingPattern, through: DayDate,
 /// prefill it at full effort.
 public func suggestedWorkout(_ doc: Doc, _ settings: Settings, dayName: String, on date: DayDate, _ now: Date,
                              effort: Effort = .full, place: Place = .gym, units: String = "lb",
-                             calendar: Calendar = .current) -> PlannedWorkout {
+                             calendar: Calendar = .log) -> PlannedWorkout {
     let key = normalizeDay(dayName).key
     let latest = key.flatMap { k in doc.entries.last(where: { $0.dayKey == k && !countingLines($0).isEmpty }) }
     // The last session of this day type, exercise by exercise in its own order (a repeated exercise once).
@@ -314,7 +314,7 @@ public func suggestedWorkout(_ doc: Doc, _ settings: Settings, dayName: String, 
 /// rule, set by set), or, with nothing to go on, `count` (else the usual number of) prefilled sets.
 public func plannedSuggestion(_ doc: Doc, _ settings: Settings, _ name: String, _ now: Date, count: Int? = nil,
                               effort: Effort = .full, place: Place = .gym, units: String = "lb",
-                              calendar: Calendar = .current) -> [SetInput] {
+                              calendar: Calendar = .log) -> [SetInput] {
     if let predicted = predictedSets(doc, settings, name, now, effort: effort, place: place,
                                      units: units, calendar: calendar) {
         return predicted
@@ -338,7 +338,7 @@ public func plannedSuggestion(_ doc: Doc, _ settings: Settings, _ name: String, 
 /// that weekday in Settings); `before` and `after` can then be the same log.
 public func refreshedPlan(_ plan: PlannedWorkout, before: Doc, after: Doc, _ settings: Settings, _ now: Date,
                           effort: Effort = .full, beforeEffort: Effort? = nil, place: Place = .gym,
-                          units: String = "lb", calendar: Calendar = .current) -> PlannedWorkout? {
+                          units: String = "lb", calendar: Calendar = .log) -> PlannedWorkout? {
     var out = plan
     for i in out.exercises.indices {
         let ex = out.exercises[i]

@@ -52,7 +52,7 @@ extension AppModel {
     /// in memory: pick up the new day first, by the log's own rule (a session past midnight goes on until 4 AM).
     func wakeIfDayChanged() {
         let fresh = todayState(doc, settings, now)
-        if fresh.date != today.date || fresh.started != today.started { wake() }
+        if fresh.date != today.date || fresh.started != today.started || hasUnreadFiles { wake() }
     }
 
     func goPrevious() {
