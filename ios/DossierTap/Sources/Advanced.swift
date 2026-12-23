@@ -31,9 +31,8 @@ struct RPEStrip: View {
                             .monospacedDigit()
                             .lineLimit(1)
                             .minimumScaleFactor(0.7)
-                            .foregroundStyle(on ? Theme.onText : Theme.text)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .background(on ? Theme.text : Theme.tile, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .picked(on, in: RoundedRectangle(cornerRadius: 10, style: .continuous), off: Theme.tile)
                             .scaleEffect(on && startValue != nil ? 1.08 : 1)
                     }
                 }
@@ -134,6 +133,10 @@ struct RepRangeList: View {
             HStack {
                 Image(systemName: "magnifyingglass")
                 TextField("Search exercises", text: $search).autocorrectionDisabled()
+                if !search.isEmpty {
+                    Button("Clear search", systemImage: "xmark.circle.fill") { search = "" }.labelStyle(.iconOnly)
+                        .transition(Theme.transition(.scale))
+                }
             }
             .padding(.horizontal, 16).frame(minHeight: 48).background(Theme.tile, in: Capsule())
             LazyVStack(spacing: 8) {
@@ -168,10 +171,13 @@ struct RepRangeList: View {
                     .padding(.horizontal, 16)
                     .background(Theme.tile, in: Theme.squircleSmall)
                     .unfolds(in: Theme.squircleSmall)
+                    .slidesOver(gap: 8)
                 }
             }
+            .clipped()
             if names.isEmpty {
                 Text(search.isEmpty ? "Log an exercise and it shows up here." : "No matching exercises")
+                    .slidesOver(gap: Theme.group)
             }
         }
         .animation(reduceMotion ? nil : Theme.snappy, value: search)
@@ -410,7 +416,7 @@ struct OneRMCalculator: View {
             .background(Theme.tile, in: Theme.squircleSmall)
             .animation(reduceMotion ? nil : Theme.quick, value: oneRM)
             .animation(reduceMotion ? nil : Theme.pop, value: typedReps)
-            .transition(.opacity)
+            .transition(Theme.sweep)
         } else {
             Text("Type a weight and reps to see the weight for 1 to 15 reps.")
                 .font(.footnote)
@@ -419,7 +425,7 @@ struct OneRMCalculator: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(14)
                 .background(Theme.tile, in: Theme.squircleSmall)
-                .transition(.opacity)
+                .transition(Theme.sweep)
         }
     }
 

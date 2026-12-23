@@ -48,10 +48,13 @@ public struct Snapshot: Equatable, Sendable {
     public let kind: Kind
     /// For `.before`: what was about to happen ("import", "restore", "icloud").
     public let reason: String?
+    /// The plans, goals and settings saved with it. Nil for a copy of the log alone (made by an earlier version).
+    public let setup: URL?
 }
 
 /// Dated copies of the log in Documents/Backups. File names carry the date, so the folder reads well in the Files
-/// app: "Dossier log 2026-12-02.txt", "Dossier log 2026-12-02 18.04.11 before import.txt".
+/// app: "Dossier log 2026-12-02.txt", "Dossier log 2026-12-02 18.04.11 before import.txt". The plans, goals and
+/// settings of that moment are beside each: "Dossier setup 2026-12-02.json".
 public struct BackupStore: Sendable {
     public let directory: URL
     public let keepDaily: Int
@@ -82,9 +85,11 @@ public struct BackupStore: Sendable {
         return f.string(from: date)
     }
 
-    private func write(_ text: String, name: String) throws -> URL {
+    private func write(_ text: String, _ setup: Data?, name: String) throws -> URL {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let url = directory.appendingPathComponent(name).appendingPathExtension("txt")
+        // First, so a listed copy never lacks the setup it was made with.
+        try setup?.write(to: setupURL(besideLog: url), options: .atomic)
         try Data(text.utf8).write(to: url, options: .atomic)
         return url
     }
@@ -93,20 +98,20 @@ public struct BackupStore: Sendable {
     /// a given day, so each day keeps the state the day started with; later calls that day do nothing. Empty logs
     /// are not snapshotted. Returns the file when it wrote one.
     @discardableResult
-    public func snapshotBeforeFirstChangeToday(_ previous: String, _ now: Date,
+    public func snapshotBeforeFirstChangeToday(_ previous: String, setup: @autoclosure () -> Data? = nil, _ now: Date,
                                                calendar: Calendar = .current) throws -> URL? {
         guard !previous.isEmpty else { return nil }
         let name = "\(logFileName) \(dayString(now, calendar))"
         let url = directory.appendingPathComponent(name).appendingPathExtension("txt")
         if FileManager.default.fileExists(atPath: url.path) { return nil }
-        let written = try write(previous, name: name)
+        let written = try write(previous, setup(), name: name)
         try prune(now, calendar: calendar)
         return written
     }
 
     /// Always writes a snapshot of `text`, labelled with what is about to replace it.
     @discardableResult
-    public func snapshotBefore(_ reason: String, _ text: String, _ now: Date,
+    public func snapshotBefore(_ reason: String, _ text: String, setup: Data? = nil, _ now: Date,
                                calendar: Calendar = .current) throws -> URL? {
         guard !text.isEmpty else { return nil }
         let f = Self.formatter("yyyy-MM-dd HH.mm.ss")
@@ -118,19 +123,22 @@ public struct BackupStore: Sendable {
             count += 1
             candidate = "\(name) (\(count))"
         }
-        let written = try write(text, name: candidate)
+        let written = try write(text, setup, name: candidate)
         try prune(now, calendar: calendar)
         // Check the actual file after retention, before the caller replaces the live log.
         guard try Data(contentsOf: written) == Data(text.utf8) else { throw CocoaError(.fileReadCorruptFile) }
+        if let setup, try Data(contentsOf: setupURL(besideLog: written)) != setup {
+            throw CocoaError(.fileReadCorruptFile)
+        }
         return written
     }
 
     /// Leave the live log untouched if its recovery copy cannot be written and read back.
-    public static func replaceLog(in store: TextStore, backups: BackupStore?, current: String,
+    public static func replaceLog(in store: TextStore, backups: BackupStore?, current: String, setup: Data? = nil,
                                   replacement: String, reason: String, now: Date) throws {
         if !current.isEmpty {
             guard let backups else { throw CocoaError(.fileWriteUnknown) }
-            try backups.snapshotBefore(reason, current, now)
+            try backups.snapshotBefore(reason, current, setup: setup, now)
         }
         try store.save(logFileName, replacement)
     }
@@ -143,16 +151,20 @@ public struct BackupStore: Sendable {
         day.timeZone = calendar.timeZone
         stamp.timeZone = calendar.timeZone
         let prefix = logFileName + " "
+        let setups = Set(files.filter { $0.pathExtension == "json" }.map(\.lastPathComponent))
         var out: [Snapshot] = []
         for url in files where url.pathExtension == "txt" {
             let base = url.deletingPathExtension().lastPathComponent
             guard base.hasPrefix(prefix) else { continue }
             let rest = String(base.dropFirst(prefix.count))
+            let beside = setupURL(besideLog: url)
+            let setup = setups.contains(beside.lastPathComponent) ? beside : nil
             if let range = rest.range(of: " before ") {
                 guard let date = stamp.date(from: String(rest[..<range.lowerBound])) else { continue }
-                out.append(Snapshot(url: url, date: date, kind: .before, reason: String(rest[range.upperBound...])))
+                out.append(Snapshot(url: url, date: date, kind: .before, reason: String(rest[range.upperBound...]),
+                                    setup: setup))
             } else if let date = day.date(from: rest) {
-                out.append(Snapshot(url: url, date: date, kind: .daily, reason: nil))
+                out.append(Snapshot(url: url, date: date, kind: .daily, reason: nil, setup: setup))
             }
         }
         return out.sorted { $0.date > $1.date }
@@ -163,6 +175,11 @@ public struct BackupStore: Sendable {
         String(decoding: try Data(contentsOf: snapshot.url), as: UTF8.self)
     }
 
+    /// The plans, goals and settings saved with it; nil when it is a copy of the log alone.
+    public func readSetup(_ snapshot: Snapshot) throws -> Data? {
+        try snapshot.setup.map { try Data(contentsOf: $0) }
+    }
+
     /// Keeps the newest `keepDaily` daily and `keepBefore` labelled snapshots. Ones dated after `now` (the clock
     /// was ahead once) go first: they used to push out the one just written, and every import failed.
     public func prune(_ now: Date, calendar: Calendar = .current) throws {
@@ -171,6 +188,9 @@ public struct BackupStore: Sendable {
         let all = snapshots.filter { $0.date <= limit } + snapshots.filter { $0.date > limit }
         let extra = all.filter { $0.kind == .daily }.dropFirst(keepDaily)
             + all.filter { $0.kind == .before }.dropFirst(keepBefore)
-        for s in extra { try? FileManager.default.removeItem(at: s.url) }
+        for s in extra {
+            try? FileManager.default.removeItem(at: s.url)
+            if let setup = s.setup { try? FileManager.default.removeItem(at: setup) }
+        }
     }
 }

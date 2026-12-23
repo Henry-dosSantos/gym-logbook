@@ -71,7 +71,7 @@ private func setTexts(_ line: Line, _ old: [SetInput], _ new: [SetInput], at ind
 /// Rewrites a warm-up line after `change`: its other sets, their notes and the line's own note stay. Nil when a set on
 /// it can't be read.
 func rewrittenWarmups(_ line: Line, _ name: String, at index: Int, _ change: (inout [SetInput]) -> Void) -> String? {
-    let sets = (line.sets ?? []).compactMap(SetInput.init)
+    let sets = (line.sets ?? []).compactMap(SetInput.logged)
     guard sets.count == line.sets?.count else { return nil }
     var edited = sets
     change(&edited)
@@ -97,7 +97,7 @@ private func rewriteSet(_ text: String, _ entryIndex: Int, _ name: String, _ ind
     let key = exerciseKey(name, settings.aliases)
     var start = 0
     for line in countingLines(entry) where exerciseKey(line.name!, settings.aliases) == key {
-        let sets = (line.sets ?? []).compactMap(SetInput.init)
+        let sets = (line.sets ?? []).compactMap(SetInput.logged)
         guard index < start + sets.count else {
             start += sets.count
             continue
@@ -135,7 +135,7 @@ public func setExerciseNote(_ text: String, entry entryIndex: Int, _ name: Strin
     var out = text
     // Bottom up, so the offsets of the lines above stay right.
     for line in lines.reversed() {
-        let sets = (line.sets ?? []).compactMap(SetInput.init)
+        let sets = (line.sets ?? []).compactMap(SetInput.logged)
         let rewritable = line.shorthand == nil && sets.count == line.sets?.count && !sets.isEmpty
         let read = lineNotes(line.text) ?? LineNotes()
         let isFirst = line === first
@@ -264,12 +264,12 @@ public func exercisesOf(_ entry: Entry, _ settings: Settings, includeWarmups: Bo
             names[key] = line.name!
         }
         let raw = line.sets ?? []
-        sets[key, default: []] += raw.compactMap(SetInput.init)
+        sets[key, default: []] += raw.compactMap(SetInput.logged)
         // Only lines with brackets carry notes; the rest skip the second read.
         let read = line.text.utf16.contains(0x28) ? lineNotes(line.text) : nil
         notes[key, default: []] += read?.exercise ?? []
         let own = read?.sets ?? []
-        for (i, set) in raw.enumerated() where SetInput(set) != nil {
+        for (i, set) in raw.enumerated() where SetInput.logged(set) != nil {
             let split = RPE.split(i < own.count ? own[i] : nil)
             setNotes[key, default: []].append(split.note)
             rpes[key, default: []].append(split.rpe)

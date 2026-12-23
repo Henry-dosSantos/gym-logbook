@@ -76,6 +76,14 @@ final class PlanCodingTests: XCTestCase {
         let data = try JSONEncoder().encode([plan])
         XCTAssertEqual(try JSONDecoder().decode([PlannedWorkout].self, from: data), [plan])
     }
+
+    func testSupersetsRoundTripAndOlderPlansHaveNone() throws {
+        let day = DayDate(year: 2027, month: 1, day: 4)
+        let pair = PlannedWorkout(date: day, dayName: "Push", exercises: [], supersets: [["Bench", "Dips"]])
+        XCTAssertEqual(try JSONDecoder().decode(PlannedWorkout.self, from: JSONEncoder().encode(pair)), pair)
+        let old = try JSONEncoder().encode(PlannedWorkout(date: day, dayName: "Push", exercises: []))
+        XCTAssertNil(try JSONDecoder().decode(PlannedWorkout.self, from: old).supersets)
+    }
 }
 
 /// Mon Push, Wed Pull, Fri Legs for `weeks` weeks ending the week before Dec 14 2026 (a Monday).

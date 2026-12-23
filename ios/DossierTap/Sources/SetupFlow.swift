@@ -54,10 +54,10 @@ struct SetupFlow: View {
                                go(to: .units)
                            },
                            start: importing)
-                    .transition(Theme.transition(.move(edge: .trailing).combined(with: .opacity)))
+                    .transition(Theme.slide(.trailing))
             } else {
                 pages
-                    .transition(Theme.transition(.move(edge: .leading).combined(with: .opacity)))
+                    .transition(Theme.slide(.leading))
             }
         }
         .background(Theme.background)
@@ -66,6 +66,12 @@ struct SetupFlow: View {
         .task { await CloudSync.shared.attach(model) }
         .onAppear {
             rerun = model.prefs.onboarded
+            suggest()
+        }
+        // The settings came back with the log, on whichever page this is: every page now starts on them.
+        .onChange(of: model.setupRestores) {
+            rerun = true
+            importUnitUnknown = false
             suggest()
         }
     }
@@ -95,7 +101,9 @@ struct SetupFlow: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .safeAreaInset(edge: .bottom) {
             // Always here, always the same size: tapping it again and again walks the whole setup.
-            Button(step == .tour ? "Start" : "Continue", action: next)
+            Button(action: next) {
+                Text(step == .tour ? "Start" : "Continue").rolls(step == .tour, alignment: .center)
+            }
                 .buttonStyle(.primary)
                 .frame(maxWidth: columnWidth)
                 .padding(.horizontal, margin)
@@ -103,7 +111,6 @@ struct SetupFlow: View {
                 .padding(.bottom, 8)
                 .frame(maxWidth: .infinity)
                 .background(Theme.background.ignoresSafeArea(edges: .bottom))
-                .contentTransition(.opacity)
         }
         .sensoryFeedback(.selection, trigger: step)
     }
@@ -113,7 +120,7 @@ struct SetupFlow: View {
             if step != .welcome {
                 Button("Back") { back() }
                     .buttonStyle(GlassCapsuleStyle())
-                    .transition(Theme.transition(.scale.combined(with: .opacity)))
+                    .transition(Theme.grow(.leading))
             }
             Spacer()
             HStack(spacing: 6) {
@@ -242,7 +249,7 @@ struct SetupFlow: View {
                         .font(.headline)
                         .padding(.top, Theme.section)
                     WorkoutColorPicker()
-                        .transition(.opacity)
+                        .transition(Theme.unfold)
                 }
             }
         case .tour:
@@ -314,6 +321,7 @@ struct SetupFlow: View {
         // Colored is suggested; a rerun from Settings starts on what is set now.
         colors = rerun ? model.prefs.weekColors : true
         history = .fresh
+        tour = !model.prefs.tutorialSeen
     }
 
     // MARK: Moving
@@ -501,14 +509,16 @@ struct SetupChoiceRow: View {
                     if let accessory { accessory.padding(.top, 4) }
                 }
                 Spacer(minLength: 8)
-                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                    .font(.title2)
-                    .contentTransition(.symbolEffect(.replace))
+                ZStack {
+                    Image(systemName: "circle")
+                    Image(systemName: "checkmark.circle.fill").grown(selected)
+                }
+                .font(.title2)
             }
-            .foregroundStyle(selected ? Theme.onText : Theme.text)
             .padding(16)
             .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
-            .background(selected ? Theme.text : Theme.tile, in: Theme.squircle)
+            // Out of the circle that is ticked, across the card.
+            .picked(selected, in: Theme.squircle, off: Theme.tile, from: UnitPoint(x: 0.92, y: 0.5))
             .overlay {
                 if suggested {
                     Theme.squircle.strokeBorder(Theme.accent, lineWidth: 3)

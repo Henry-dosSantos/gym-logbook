@@ -257,7 +257,8 @@ struct SwipeToDelete<ID: Hashable, Content: View>: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(deleteLabel)
-                .transition(.asymmetric(insertion: .identity, removal: .opacity))
+                // The drag uncovers it; the row coming back covers it again.
+                .transition(.asymmetric(insertion: .identity, removal: Theme.uncover(.trailing)))
             }
             Group {
                 if let onTap {
@@ -340,7 +341,7 @@ struct NameSwipeAction {
     let perform: () -> Void
 }
 
-/// Swipe left to reveal a few actions (the workout name list's Rename, Merge and Hide). Tap one to do it; swipe
+/// Swipe left to reveal a few actions (the workout name list's Rename, Merge and Remove). Tap one to do it; swipe
 /// back or tap another row to close. The row's own button keeps working. One row open at a time (`open`).
 struct NameSwipeRow<ID: Hashable, Content: View>: View {
     let id: ID
@@ -402,6 +403,7 @@ struct NameSwipeRow<ID: Hashable, Content: View>: View {
     }
 
     private func track(_ dx: CGFloat) {
+        guard !actions.isEmpty else { return }
         if open != nil, open != id { open = nil }
         if !swiped { swiped = true }
         let base = dragBase ?? (offset <= -reveal + 1 ? -reveal : 0)
@@ -412,6 +414,7 @@ struct NameSwipeRow<ID: Hashable, Content: View>: View {
 
     private func release(_ dx: CGFloat, _ velocity: CGFloat) {
         dragBase = nil
+        guard !actions.isEmpty else { return }
         if offset < -reveal * 0.4 || velocity < -400 {
             withAnimation(settle) { offset = -reveal }
             open = id
@@ -461,7 +464,7 @@ private struct HoldForTrash<ID: Hashable>: ViewModifier {
                     }
                     .buttonStyle(.press)
                     .offset(x: 8, y: -16)
-                    .transition(Theme.transition(.scale(scale: 0.2, anchor: .bottomLeading).combined(with: .opacity)))
+                    .transition(Theme.grow(.bottomLeading))
                     .accessibilityLabel(label)
                 }
             }

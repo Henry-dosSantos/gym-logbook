@@ -15,7 +15,7 @@ settings:
   base:
     SWIFT_VERSION: "5.0"
     MARKETING_VERSION: "1.0.0"
-    CURRENT_PROJECT_VERSION: "27" # build 27 (last device install: build 26)
+    CURRENT_PROJECT_VERSION: "28" # build 27 (last device install: build 26)
     DEVELOPMENT_TEAM: R723VG82L9 # Personal Team (free Apple ID); change to the paid team id after enrolling
 targets:
   DossierTap:
@@ -24,10 +24,11 @@ targets:
     sources:
       - path: Sources
       - path: Resources
-      - path: Watch/Shared # the messages the Apple Watch app sends and reads (WatchLink)
     dependencies:
       - package: DossierCore
         product: DossierCore
+      - package: DossierCore
+        product: DossierLink # the messages the Apple Watch app sends and reads (WatchLink)
       - package: DossierCore
         product: DossierStore
       - sdk: Charts.framework
@@ -138,8 +139,10 @@ targets:
     deploymentTarget: "10.0"
     sources:
       - path: Watch/App
-      - path: Watch/Shared
       - path: Watch/Resources
+    dependencies:
+      - package: DossierCore
+        product: DossierLink
     info:
       path: Watch/Info.plist
       properties:

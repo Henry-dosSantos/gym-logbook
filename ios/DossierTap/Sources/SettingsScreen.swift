@@ -1,4 +1,5 @@
 import DossierCore
+import DossierLink
 import DossierStore
 import SwiftUI
 
@@ -15,6 +16,7 @@ struct SettingsScreen: View {
     @State private var search = ""
     @State private var exportURL: URL?
     @State private var addingDay = false
+    @State private var editingList = false
     @State private var newDay = ""
     @State private var beginnerTips = false
     /// Units tapped in the picker, waiting for the confirm (switching only relabels the numbers).
@@ -64,7 +66,7 @@ struct SettingsScreen: View {
     /// In the page's bar, under the title; scrolled down it folds into the magnifying glass.
     private var searchField: some View {
         HStack {
-            Image(systemName: "magnifyingglass")
+            Image(systemName: "magnifyingglass").fontWeight(.semibold)
             TextField("Search settings", text: $search)
                 .autocorrectionDisabled()
                 .focused($searchFocused)
@@ -72,15 +74,25 @@ struct SettingsScreen: View {
                 .onSubmit { searchFocused = false }
             if !search.isEmpty {
                 Button("Clear", systemImage: "xmark.circle.fill") { search = "" }.labelStyle(.iconOnly)
-                    .transition(Theme.transition(.scale.combined(with: .opacity)))
+                    .transition(Theme.transition(.scale))
             }
         }
-        .animation(Theme.quick, value: search.isEmpty)
-        .padding(.horizontal, 16).frame(minHeight: 48).background(Theme.tile, in: Capsule())
+        .animation(Theme.snappy, value: search.isEmpty)
+        .padding(.horizontal, 14).frame(minHeight: 48)
+        .foldingSearch()
     }
 
-    @ViewBuilder private var settingsIndex: some View {
-        let schedule = matches("training schedule other training sport BJJ split days repeat rotation weekly beginner brand new lifter preset")
+    private var settingsIndex: some View {
+        VStack(alignment: .leading, spacing: Theme.section) {
+            Group { matchingCards }.slidesOver(gap: Theme.section)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .clipped()
+        .risesOver()
+    }
+
+    @ViewBuilder private var matchingCards: some View {
+        let schedule = matches("training schedule other training sport BJJ split days list names remove add rename order repeat rotation weekly beginner brand new lifter preset")
         let progression = matches("training progression weight reps")
         let live = matches("live activity activities lock screen lockscreen dynamic island timer workout")
         let timer = matches("training rest timer notifications voice speak")
@@ -95,7 +107,7 @@ struct SettingsScreen: View {
         let beginner = matches("beginner tips brand new lifter lifting basics help")
         if schedule {
             SettingsCard(title: "Workout setup") {
-                destination("Schedule", "calendar", blurb: "Your workout days, rest days and other training.") { splitCard; scheduleCard; sportCard }
+                destination("Schedule", "calendar", blurb: "Your workout days, rest days and other training.") { dayListCard; splitCard; scheduleCard; sportCard }
             }
         }
         if units { unitsCard }
@@ -168,8 +180,8 @@ struct SettingsScreen: View {
                 if searching {
                     settingsIndex
                 } else {
-                    AnyView(quickSection)
-                    settingsGroups
+                    AnyView(quickSection).staysUnderResults()
+                    Group { settingsGroups }.staysUnderResults()
                 }
             }
             .animation(Theme.snappy, value: search)
@@ -179,7 +191,8 @@ struct SettingsScreen: View {
             .frame(maxWidth: .infinity)
         }
         .returnToTop(on: .settings)
-        .scrollDismissesKeyboard(.interactively)
+        // At once, not with the finger: the field folds away as the page scrolls.
+        .scrollDismissesKeyboard(.immediately)
         // The app's own bar: the title gets a glass border and the search folds into a magnifying glass on
         // scroll, everything gliding left. The title keeps its size.
         .pageBar { compact in
@@ -209,7 +222,7 @@ struct SettingsScreen: View {
                             searchField.frame(minHeight: 52)
                             ScrollView {
                                 VStack(alignment: .leading, spacing: Theme.section) {
-                                    if searching { settingsIndex } else { settingsGroups }
+                                    if searching { settingsIndex } else { Group { settingsGroups }.staysUnderResults() }
                                 }
                                 .animation(Theme.snappy, value: search)
                                 .padding(.bottom, Theme.group)
@@ -236,6 +249,7 @@ struct SettingsScreen: View {
             .cardCover(isPresented: $beginnerTips, tall: true) {
                 BeginnerTipsView(onDone: { beginnerTips = false })
             }
+            .cardCover(isPresented: $editingList, tall: true) { DayListCard().environmentObject(model) }
             .cardCover(isPresented: $addingDay) {
                 PromptCard(title: "New day", placeholder: "Name", text: $newDay, actionTitle: "Add",
                            suggestions: model.workoutNames.filter { name in
@@ -292,7 +306,7 @@ extension SettingsScreen {
     /// row per subject, showing its current value, opening its own page.
     @ViewBuilder private var settingsGroups: some View {
         SettingsGroup(title: "Training") {
-            destination("Schedule", "calendar", blurb: "Your workout days, rest days and other training.", value: scheduleValue) { splitCard; scheduleCard; sportCard }
+            destination("Schedule", "calendar", blurb: "Your workout days, rest days and other training.", value: scheduleValue) { dayListCard; splitCard; scheduleCard; sportCard }
             rowDivider()
             destination("Progression", "chart.line.uptrend.xyaxis", blurb: "When the suggested reps and weight go up.", value: progressionValue) { progressionCard; advancedCard }
             rowDivider()
@@ -318,7 +332,7 @@ extension SettingsScreen {
         SettingsGroup(title: "Data and help") {
             destination("Your log", "doc.text", blurb: "Import, export or read your whole log.") { logExportCard }
             rowDivider()
-            destination("Backups", "icloud", blurb: "Put your log back as it was on an earlier day.", value: cloud.status == .on ? "iCloud" : "Daily") { backupCard }
+            destination("Backups", "icloud", blurb: "Put everything back as it was on an earlier day.", value: cloud.status == .on ? "iCloud" : "Daily") { backupCard }
             rowDivider()
             destination("Help and tips", "questionmark.circle", blurb: "The tour, the first setup and the lifting basics.") { tutorialRow; beginnerCard }
             rowDivider()
@@ -383,6 +397,7 @@ extension SettingsScreen {
             ChoiceBar(options: [("Dark", "dark"), ("Light", "light"), ("Auto", "system")],
                       selection: Binding(get: { model.prefs.appearance },
                                          set: { value in AppearanceFade.run { model.setAppearance(value) } }))
+                .appearanceOrigin()
         }
         let orderTile = QuickTile(title: "Exercise order", blurb: Self.orderExplain) {
             orderChoice
@@ -630,6 +645,7 @@ extension SettingsScreen {
             ChoiceBar(options: [("Dark", "dark"), ("Light", "light"), ("System", "system")],
                       selection: Binding(get: { model.prefs.appearance },
                                          set: { value in AppearanceFade.run { model.setAppearance(value) } }))
+                .appearanceOrigin()
         }
         colorsCard
         finishedCard
@@ -642,9 +658,12 @@ extension SettingsScreen {
                       selection: Binding(get: { model.prefs.weekColors ? "color" : "plain" },
                                          set: { value in withAnimation(Theme.snappy) { model.setWeekColors(value == "color") } }))
             if model.prefs.weekColors {
-                Divider()
-                choiceTitle("Palette", "Pick a set of colors, then tap a workout to change its own. Picking a color another workout has swaps the two.")
-                WorkoutColorPicker()
+                VStack(alignment: .leading, spacing: Theme.group) {
+                    Divider()
+                    choiceTitle("Palette", "Pick a set of colors, then tap a workout to change its own. Picking a color another workout has swaps the two.")
+                    WorkoutColorPicker()
+                }
+                .transition(Theme.unfold)
             }
         }
     }
@@ -767,7 +786,7 @@ extension SettingsScreen {
                            canDecrease: every > 1, canIncrease: every < 7,
                            decrease: { setRestEvery(model.schedule.restEvery - 1) },
                            increase: { setRestEvery(model.schedule.restEvery + 1) })
-                    .transition(Theme.swap)
+                    .transition(Theme.swap(.leading))
             } else {
                 let weekdays = Calendar.current.weekdaySymbols
                 ForEach(0..<7, id: \.self) { i in
@@ -781,11 +800,11 @@ extension SettingsScreen {
                             withAnimation(Theme.snappy) { model.setSchedule(next) }
                         }
                     }
-                    .transition(Theme.swap)
+                    .transition(Theme.swap(.trailing))
                 }
             }
             if schedule.guessed {
-                SettingBlurb("Guessed from your history until you change it.").transition(Theme.transition(.opacity))
+                SettingBlurb("Guessed from your history until you change it.").transition(Theme.unfold)
             }
         }
     }
@@ -796,18 +815,20 @@ extension SettingsScreen {
         withAnimation(Theme.quick) { model.setSchedule(next) }
     }
 
-    /// A weekday's day type in Schedule: tapping it opens the app's own options card (was a system menu).
+    /// A weekday's day type in Schedule: tapping it opens the choices beside it (`optionsMenu`).
     fileprivate struct WeekdayDayPicker: View {
         let weekday: String
         let current: String
         let options: [String]
         let pick: (String) -> Void
-        @State private var open = false
+        private struct Choosing: Identifiable { let id: String }
+        @State private var choosing: Choosing?
+        @State private var sources = MenuSources()
 
         var body: some View {
-            Button { open = true } label: {
+            Button { choosing = Choosing(id: weekday) } label: {
                 HStack(spacing: 4) {
-                    Text(current).contentTransition(.opacity)
+                    Text(current).rolls(current)
                     Image(systemName: "chevron.up.chevron.down").font(.caption.weight(.bold))
                 }
                 .font(.body.weight(.semibold))
@@ -817,24 +838,44 @@ extension SettingsScreen {
             }
             .buttonStyle(.press)
             .accessibilityLabel("\(weekday): \(current)")
-            .cardCover(isPresented: $open) {
-                OptionsCard(title: weekday, options: options.map { name in
-                    OptionsCard.Option(title: name, selected: name == current) {
-                        pick(name)
-                        open = false
-                    }
-                }, cancel: { open = false })
+            .menuSource(weekday, in: sources)
+            .optionsMenu(item: $choosing, sources: sources) { _ in
+                OptionsMenu(title: weekday, options: options.map { name in
+                    MenuOption(title: name, selected: name == current) { pick(name) }
+                })
             }
         }
     }
 
-    /// The day types a weekday can be set to: the ones in use, Push, Pull and Legs, then Rest.
+    /// The day types a weekday can be set to: the ones on Today's list, Push, Pull and Legs unless taken off it, then Rest.
     private func scheduleDayOptions(including current: String) -> [String] {
         var names: [String] = []
-        for name in model.choices.map(\.name) + ["Push", "Pull", "Legs", "Cardio", current] where !isRestDay(name) {
+        let usual = ["Push", "Pull", "Legs", "Cardio"].filter { !model.isDayRemoved($0) }
+        for name in model.workoutNames + usual + [current] where !isRestDay(name) {
             if !names.contains(where: { normalizeDay($0).key == normalizeDay(name).key }) { names.append(name) }
         }
         return names + [restDayName]
+    }
+
+    /// Which workouts Today offers, edited on its own card (also opened from the name list on Today).
+    fileprivate var dayListCard: some View {
+        SettingsCard(title: "Your workouts",
+                     explain: "What you swipe through on Today. Removing one keeps its workouts in History.") {
+            Button { editingList = true } label: {
+                HStack(spacing: 12) {
+                    Text(model.workoutNames.joined(separator: ", ")).font(.body.weight(.semibold))
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Image(systemName: "pencil").font(.body.weight(.semibold))
+                }
+                .foregroundStyle(Theme.text)
+                .frame(minHeight: Theme.tap)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.press)
+            .accessibilityLabel("Edit your workouts")
+        }
     }
 
     @ViewBuilder
@@ -854,7 +895,7 @@ extension SettingsScreen {
                             }
                             .padding(.vertical, 6)
                             Spacer()
-                            if on { Image(systemName: "checkmark").font(.body.weight(.bold)) }
+                            if on { Image(systemName: "checkmark").font(.body.weight(.bold)).transition(Theme.grow()) }
                         }
                         .foregroundStyle(Theme.text)
                         .frame(minHeight: Theme.tap)
@@ -867,8 +908,11 @@ extension SettingsScreen {
             .sensoryFeedback(.selection, trigger: model.prefs.split)
 
             if model.prefs.split == .custom {
-                Divider()
-                customDays
+                VStack(alignment: .leading, spacing: 0) {
+                    Divider()
+                    customDays
+                }
+                .transition(Theme.unfold)
             }
         }
     }
@@ -1008,69 +1052,75 @@ extension SettingsScreen {
                 }
             ))
             if model.prefs.restTimer {
-                SettingToggle("Notify when rest ends", "A notification with your next set when you are out of the app or the screen is off.", isOn: Binding(
-                    get: { model.prefs.restNotify },
-                    set: { on in
-                        if on { RestNotifications.requestPermission() }
-                        model.setRestNotify(on)
-                    }
-                ))
-                SettingToggle("Speak when rest ends", "Says a phrase out loud when the timer ends, while Dossier is on screen.", isOn: Binding(
-                    get: { speakWhenRestEnds },
-                    set: { on in
-                        withAnimation(Theme.spring) { speakWhenRestEnds = on }
-                        if on, model.restEnds != nil {
-                            RestSpeaker.shared.beginRest()
-                        } else if !on {
-                            RestSpeaker.shared.cancel()
+                VStack(alignment: .leading, spacing: Theme.group) {
+                    SettingToggle("Notify when rest ends", "A notification with your next set when you are out of the app or the screen is off.", isOn: Binding(
+                        get: { model.prefs.restNotify },
+                        set: { on in
+                            if on { RestNotifications.requestPermission() }
+                            model.setRestNotify(on)
                         }
-                    }
-                ))
-                if speakWhenRestEnds {
-                    // A labeled, outlined field with a pencil, so it reads as something to type in.
-                    VStack(alignment: .leading, spacing: 6) {
-                        choiceTitle("What it says", "Tap the words to change them.")
-                        HStack(spacing: 10) {
-                            TextField(RestSpeech.defaultPhrase, text: $restPhrase)
-                                .font(.body.weight(.semibold))
-                                .textInputAutocapitalization(.sentences)
-                                .submitLabel(.done)
-                                .focused($phraseFocused)
-                                .onSubmit(commitPhrase)
-                                .onChange(of: phraseFocused) { _, focused in
-                                    if !focused { commitPhrase() }
+                    ))
+                    SettingToggle("Speak when rest ends", "Says a phrase out loud when the timer ends, while Dossier is on screen.", isOn: Binding(
+                        get: { speakWhenRestEnds },
+                        set: { on in
+                            withAnimation(Theme.spring) { speakWhenRestEnds = on }
+                            if on, model.restEnds != nil {
+                                RestSpeaker.shared.beginRest()
+                            } else if !on {
+                                RestSpeaker.shared.cancel()
+                            }
+                        }
+                    ))
+                    if speakWhenRestEnds {
+                        VStack(alignment: .leading, spacing: Theme.group) {
+                            // A labeled, outlined field with a pencil, so it reads as something to type in.
+                            VStack(alignment: .leading, spacing: 6) {
+                                choiceTitle("What it says", "Tap the words to change them.")
+                                HStack(spacing: 10) {
+                                    TextField(RestSpeech.defaultPhrase, text: $restPhrase)
+                                        .font(.body.weight(.semibold))
+                                        .textInputAutocapitalization(.sentences)
+                                        .submitLabel(.done)
+                                        .focused($phraseFocused)
+                                        .onSubmit(commitPhrase)
+                                        .onChange(of: phraseFocused) { _, focused in
+                                            if !focused { commitPhrase() }
+                                        }
+                                    Image(systemName: phraseFocused ? "checkmark" : "pencil")
+                                        .font(.body.weight(.semibold))
+                                        .contentTransition(.symbolEffect(.replace))
+                                        .accessibilityHidden(true)
                                 }
-                            Image(systemName: phraseFocused ? "checkmark" : "pencil")
-                                .font(.body.weight(.semibold))
-                                .contentTransition(.symbolEffect(.replace))
-                                .accessibilityHidden(true)
+                                // A one-line field: at the largest text sizes the phrase was cut with dots.
+                                .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+                                .padding(.horizontal, 14)
+                                .frame(minHeight: Theme.tap)
+                                .background(Theme.text.opacity(0.06), in: RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous))
+                                .overlay {
+                                    RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous)
+                                        .strokeBorder(phraseFocused ? Theme.accent : Theme.text.opacity(0.35), lineWidth: phraseFocused ? 2 : 1)
+                                }
+                                .contentShape(Rectangle())
+                                .onTapGesture { phraseFocused = true }
+                                .animation(Theme.snappy, value: phraseFocused)
+                            }
+                            RestVoicePicker(commit: commitPhrase)
+                            Button("Test") {
+                                commitPhrase()
+                                RestSpeaker.shared.test()
+                            }
+                            .buttonStyle(GlassCapsuleStyle())
+                            .accessibilityHint("Speaks the phrase")
                         }
-                        // A one-line field: at the largest text sizes the phrase was cut with dots.
-                        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-                        .padding(.horizontal, 14)
-                        .frame(minHeight: Theme.tap)
-                        .background(Theme.text.opacity(0.06), in: RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous))
-                        .overlay {
-                            RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous)
-                                .strokeBorder(phraseFocused ? Theme.accent : Theme.text.opacity(0.35), lineWidth: phraseFocused ? 2 : 1)
-                        }
-                        .contentShape(Rectangle())
-                        .onTapGesture { phraseFocused = true }
-                        .animation(Theme.snappy, value: phraseFocused)
+                        .transition(Theme.unfold)
                     }
-                    RestVoicePicker(commit: commitPhrase)
-                    Button("Test") {
-                        commitPhrase()
-                        RestSpeaker.shared.test()
-                    }
-                    .buttonStyle(GlassCapsuleStyle())
-                    .accessibilityHint("Speaks the phrase")
+                    Divider()
+                    StepperRow(title: "Rest between sets", blurb: "How long the timer runs.", value: RestFormat.clock(seconds),
+                               canDecrease: index > 0, canIncrease: index < choices.count - 1,
+                               decrease: { model.setRestSeconds(choices[max(0, index - 1)]) },
+                               increase: { model.setRestSeconds(choices[min(choices.count - 1, index + 1)]) })
                 }
-                Divider()
-                StepperRow(title: "Rest between sets", blurb: "How long the timer runs.", value: RestFormat.clock(seconds),
-                           canDecrease: index > 0, canIncrease: index < choices.count - 1,
-                           decrease: { model.setRestSeconds(choices[max(0, index - 1)]) },
-                           increase: { model.setRestSeconds(choices[min(choices.count - 1, index + 1)]) })
+                .transition(Theme.unfold)
             }
         }
     }
@@ -1126,7 +1176,7 @@ extension SettingsScreen {
                      explain: "Your original log is stored on this phone.") {
             Button { importing = true } label: {
                 SettingsRowLabel(title: "Import", systemImage: "square.and.arrow.down",
-                                 detail: "Review a file or pasted log before replacing your data.")
+                                 detail: "Add workouts from a file or a chatbot. You review them first.")
             }
             .buttonStyle(.press)
             Divider()
@@ -1136,12 +1186,15 @@ extension SettingsScreen {
             }
             .buttonStyle(.press)
             if let exportURL {
-                Divider()
-                ShareLink(item: exportURL) {
-                    SettingsRowLabel(title: "Export for AI", systemImage: "sparkles",
-                                     detail: "Share a readable training summary.")
+                VStack(alignment: .leading, spacing: Theme.group) {
+                    Divider()
+                    ShareLink(item: exportURL) {
+                        SettingsRowLabel(title: "Export for AI", systemImage: "sparkles",
+                                         detail: "Share a readable training summary.")
+                    }
+                    .buttonStyle(.press)
                 }
-                .buttonStyle(.press)
+                .transition(Theme.unfold)
             }
             Divider()
             NavigationLink {
@@ -1164,36 +1217,42 @@ extension SettingsScreen {
                 if cloud.status != .notInBuild {
                     Divider()
                     Label("iCloud", systemImage: "icloud").font(.headline)
-                    switch cloud.status {
-                    case .starting: Text("Checking iCloud…")
-                    case .on:
-                        Text("On. Your log is copied to iCloud Drive after every change, with a copy for each of the last \(CloudSync.keepDays) days. A new device gets it back on first launch.")
-                        if let last = cloud.lastBackup {
-                            Text("Last backup \(last.formatted(date: .omitted, time: .shortened)).")
+                    VStack(alignment: .leading, spacing: 8) {
+                        switch cloud.status {
+                        case .starting: Text("Checking iCloud…")
+                        case .on:
+                            Text("On. Your workouts, plans, goals and settings are copied to iCloud Drive after every change, with a copy for each of the last \(CloudSync.keepDays) days. A new device gets them back on first launch.")
+                            if let last = cloud.lastBackup {
+                                Text("Last backup \(last.formatted(date: .omitted, time: .shortened)).")
+                            }
+                        case .signedOut: Text("Off. Sign in to iCloud and turn on iCloud Drive in the Settings app.")
+                        case .notInBuild: EmptyView()
                         }
-                    case .signedOut: Text("Off. Sign in to iCloud and turn on iCloud Drive in the Settings app.")
-                    case .notInBuild: EmptyView()
                     }
+                    .transition(Theme.unfold)
                 }
             }
             .font(.subheadline)
             .animation(Theme.snappy, value: cloud.status)
             if cloud.status == .on {
-                Divider()
-                NavigationLink {
-                    CloudCopyList()
-                } label: {
-                    SettingsRowLabel(title: "iCloud copies", systemImage: "icloud.and.arrow.down",
-                                     detail: "Put back the log from an earlier day's iCloud copy.")
+                VStack(alignment: .leading, spacing: Theme.group) {
+                    Divider()
+                    NavigationLink {
+                        CloudCopyList()
+                    } label: {
+                        SettingsRowLabel(title: "iCloud copies", systemImage: "icloud.and.arrow.down",
+                                         detail: "Put back an earlier day's iCloud copy.")
+                    }
+                    .buttonStyle(.press)
                 }
-                .buttonStyle(.press)
+                .transition(Theme.unfold)
             }
             Divider()
             NavigationLink {
                 SnapshotList()
             } label: {
                 SettingsRowLabel(title: "Earlier versions", systemImage: "clock.arrow.circlepath",
-                                 detail: "Put back the log as it was on an earlier day.")
+                                 detail: "Put everything back as it was on an earlier day.")
             }
             .buttonStyle(.press)
         }
@@ -1211,13 +1270,14 @@ extension SettingsScreen {
             ))
             .disabled(health.status == .unavailable)
             switch health.status {
-            case .unavailable: Text("Health isn’t available on this device.").font(.subheadline)
-            case .denied: Text("Health access is off. Turn it on in the Health app: Profile, Apps, Dossier.").font(.subheadline)
+            case .unavailable: Text("Health isn’t available on this device.").font(.subheadline).transition(Theme.unfold)
+            case .denied: Text("Health access is off. Turn it on in the Health app: Profile, Apps, Dossier.").font(.subheadline).transition(Theme.unfold)
             case .on, .off:
                 if let error = health.lastError {
-                    Text(error).font(.subheadline)
+                    Text(error).rolls(error).font(.subheadline).transition(Theme.unfold)
                 } else if healthOn, let saved = health.lastSaved {
                     Text("Last saved \(saved.formatted(date: .omitted, time: .shortened)).").font(.subheadline)
+                        .transition(Theme.unfold)
                 }
             }
         }
@@ -1228,11 +1288,21 @@ extension SettingsScreen {
     }
 }
 
+/// What putting a copy back changes, for the card that asks. Copies from before plans, goals and settings were in them
+/// hold the log alone.
+private func restoreMessage(withSetup: Bool) -> String {
+    (withSetup ? "Your workouts, plans, goals and settings go back to how they were then."
+               : "This copy has only your workouts. Your plans, goals and settings stay as they are.")
+        + " What you have now is saved in Earlier versions first, so you can undo this."
+}
+
 /// The daily iCloud copies, newest first; tapping one offers to put it back.
 private struct CloudCopyList: View {
     @EnvironmentObject private var model: AppModel
     @State private var copies: [CloudSync.DailyCopy]?
     @State private var picked: CloudSync.DailyCopy?
+    /// Set as the card opens, so its words don't change while it closes.
+    @State private var pickedSetup = false
     @State private var restored = false
     @State private var restoreFailed = false
     @State private var working = false
@@ -1247,6 +1317,7 @@ private struct CloudCopyList: View {
                     ForEach(Array(copies.enumerated()), id: \.element.id) { i, copy in
                         if i > 0 { Divider() }
                         Button {
+                            pickedSetup = copy.setup != nil
                             picked = copy
                         } label: {
                             Text(copy.date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day().year()))
@@ -1276,19 +1347,19 @@ private struct CloudCopyList: View {
         .cardCover(isPresented: Binding(get: { picked != nil }, set: { if !$0 { picked = nil } })) {
             ConfirmCard(title: restoreFailed ? "Restore paused" : "Put this copy back?",
                         message: restoreFailed
-                            ? "Couldn’t download, back up or save the log. Your current workouts are unchanged."
-                            : "Your current log is saved in Earlier versions first, so you can undo this.",
+                            ? "Couldn’t download, back up or save the copy. Nothing was changed."
+                            : restoreMessage(withSetup: pickedSetup),
                         confirmTitle: restoreFailed ? "Try again" : "Restore", confirm: {
                 guard let picked, !working else { return }
                 working = true
                 Task {
                     defer { working = false }
-                    guard let text = await CloudSync.shared.read(picked), !text.isEmpty else {
+                    guard let copy = await CloudSync.shared.read(picked), !copy.log.isEmpty else {
                         withAnimation(Theme.quick) { restoreFailed = true }
                         return
                     }
                     do {
-                        try model.restoreCloudCopy(text)
+                        try model.restoreCloudCopy(copy.log, setup: copy.setup)
                         self.picked = nil
                         restored.toggle()
                     } catch {
@@ -1311,11 +1382,10 @@ private struct DayToggleStyle: ButtonStyle {
         configuration.label
             .font(.subheadline.bold())
             .fontDesign(.rounded)
-            .foregroundStyle(selected ? Theme.onText : Theme.text)
             // 44 pt tall to tap; as wide as seven fit across the row (up to 44), the glass a circle inside.
             .frame(minWidth: 32, maxWidth: Theme.tap, minHeight: Theme.tap)
             .contentShape(Rectangle())
-            .glassEffect(.choice(selected: selected), in: Circle())
+            .picked(selected, in: Circle())
             .modifier(GlassPress(isPressed: configuration.isPressed))
     }
 }
@@ -1340,6 +1410,8 @@ private struct LogText: View {
 private struct SnapshotList: View {
     @EnvironmentObject private var model: AppModel
     @State private var picked: Snapshot?
+    /// Set as the card opens, so its words don't change while it closes.
+    @State private var pickedSetup = false
     @State private var restored = false
     @State private var restoreFailed = false
 
@@ -1354,12 +1426,22 @@ private struct SnapshotList: View {
                 ForEach(Array(snapshots.enumerated()), id: \.element.url) { i, snapshot in
                     if i > 0 { Divider() }
                     Button {
+                        pickedSetup = snapshot.setup != nil
                         picked = snapshot
                     } label: {
-                        HStack {
-                            Text(title(snapshot)).font(.body.weight(.semibold))
-                            Spacer()
-                            Text(detail(snapshot)).font(.body)
+                        // On the smallest iPhone the date and a long reason don't fit beside each other.
+                        ViewThatFits(in: .horizontal) {
+                            HStack {
+                                Text(title(snapshot)).font(.body.weight(.semibold)).fixedSize()
+                                Spacer()
+                                Text(detail(snapshot)).font(.body).fixedSize()
+                            }
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(title(snapshot)).font(.body.weight(.semibold))
+                                Text(detail(snapshot)).font(.body)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.vertical, 8)
                         }
                         .foregroundStyle(Theme.text)
                         .frame(minHeight: Theme.tap)
@@ -1378,8 +1460,8 @@ private struct SnapshotList: View {
         .cardCover(isPresented: Binding(get: { picked != nil }, set: { if !$0 { picked = nil } })) {
             ConfirmCard(title: restoreFailed ? "Restore paused" : "Put this version back?",
                         message: restoreFailed
-                            ? "Couldn’t read, back up or save the log. Your current workouts are unchanged."
-                            : "Your current log is saved as a backup first, so you can undo this.",
+                            ? "Couldn’t read, back up or save this version. Nothing was changed."
+                            : restoreMessage(withSetup: pickedSetup),
                         confirmTitle: restoreFailed ? "Try again" : "Restore", confirm: {
                 guard let picked else { return }
                 do {

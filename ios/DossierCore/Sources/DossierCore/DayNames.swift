@@ -28,6 +28,8 @@ public struct DayMerge: Codable, Equatable, Hashable, Identifiable, Sendable {
     /// The user's own split and weekly schedule as they were before the merge, when it changed them.
     public var split: [String]?
     public var weekly: [String]?
+    /// The user's own list of workouts (`DayList`) before the merge, when it changed it.
+    public var listed: [String]?
 
     public init(from: String, into: String, workouts: [RenamedWorkout], date: Date) {
         self.from = from

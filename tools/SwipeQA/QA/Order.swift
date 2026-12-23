@@ -6,15 +6,8 @@ final class Order:XCTestCase {
  func p(_ x:Double,_ y:Double)->XCUICoordinate {a.coordinate(withNormalizedOffset:.init(dx:x,dy:y))}
  a.launchArguments=["evidence"];a.launch();sleep(2)
  a.buttons["Edit plan"].firstMatch.tap()
- sleep(1); if a.buttons["lb"].firstMatch.exists {p(0.37,0.43).tap()};snap("units")
- p(0.72,0.55).tap();snap("range")
- if a.buttons["Done"].firstMatch.exists {
- a.steppers.firstMatch.buttons["Increment"].firstMatch.tap()
- a.buttons["Done"].firstMatch.tap();sleep(1)
- p(0.72,0.55).tap();snap("rangeAgain")
- a.buttons["Cancel"].firstMatch.tap()
- }
- a.buttons["Save plan"].firstMatch.tap();sleep(2)
+ sleep(1);a.buttons["Set 1 weight"].firstMatch.tap();snap("units")
+ a.buttons["Done"].firstMatch.tap();sleep(2)
  p(0.5,0.83).tap();sleep(1);snap("logger")
  a.swipeUp();snap("rows")
  let curl=a.buttons.containing(NSPredicate(format:"label BEGINSWITH[c] 'Leg Curls'")).firstMatch

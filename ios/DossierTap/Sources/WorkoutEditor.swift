@@ -29,6 +29,7 @@ struct WorkoutEditor: View {
     @FocusState private var nameFocused: Bool
     /// The log as it was when the screen opened, put back by X.
     @State private var original: String?
+    @State private var opened = Date()
     @State private var discarding = false
     /// The card swiped open to show Delete: "ex-<key>" or "bout-<n>".
     @State private var swipeOpen: String?
@@ -96,7 +97,7 @@ struct WorkoutEditor: View {
                                       label: "Delete \(properName(exercise.name))") {
                             trashAsk = TrashAsk(name: exercise.name, bout: nil, sets: exercise.sets.count)
                         }
-                        .transition(Theme.transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .top))))
+                        .transition(Theme.unfold)
                     }
                     ForEach(numbered(bouts, by: { "\($0)" })) { row in
                         let index = row.index
@@ -111,10 +112,11 @@ struct WorkoutEditor: View {
                         .holdForTrash(id: "bout-\(index)", shown: $trashShown, label: "Delete \(bout.name)") {
                             trashAsk = TrashAsk(name: bout.name, bout: index, sets: 0)
                         }
-                        .transition(Theme.transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .top))))
+                        .transition(Theme.unfold)
                     }
                     if workout == nil {
                         Text("Nothing logged on this day now.").font(.body).foregroundStyle(Theme.mid)
+                            .transition(Theme.unfold)
                     }
                     Button("Add exercise", systemImage: "plus") { picking = true }
                         .buttonStyle(.glassSquircle)
@@ -174,7 +176,7 @@ struct WorkoutEditor: View {
                 ConfirmCard(title: "Discard changes?", confirmTitle: "Discard changes",
                             confirm: { discarding = false; discard() }, cancel: { discarding = false })
             }
-            .onAppear { if original == nil { original = model.text } }
+            .onAppear { if original == nil { (original, opened) = (model.text, Date()) } }
             .cardCover(isPresented: $picking, tall: true, pageStays: true) {
                 ZStack {
                     if let cardioPick {
@@ -182,10 +184,10 @@ struct WorkoutEditor: View {
                             withAnimation(animation) { model.addToWorkout(entry: target.entry, [], cardio: [entry]) }
                             picking = false
                         }
-                        .transition(Theme.transition(.move(edge: .trailing).combined(with: .opacity)))
+                        .transition(Theme.slide(.trailing))
                     } else {
                         ExercisePicker(onPick: add, dismissesOnPick: false)
-                            .transition(Theme.transition(.move(edge: .leading).combined(with: .opacity)))
+                            .transition(Theme.slide(.leading))
                     }
                 }
                 .animation(reduceMotion ? nil : Theme.snappy, value: cardioPick)
@@ -234,7 +236,7 @@ struct WorkoutEditor: View {
     private func discard() {
         renaming = false
         nameFocused = false
-        if let original { withAnimation(animation) { model.revertLog(to: original) } }
+        if let original { withAnimation(animation) { model.revertLog(to: original, since: opened) } }
         dismiss()
     }
 
@@ -260,7 +262,7 @@ struct WorkoutEditor: View {
                         }
                     }
                     .scrollIndicators(.hidden)
-                    .transition(Theme.transition(.opacity.combined(with: .move(edge: .top))))
+                    .transition(Theme.unfold)
                 }
             } else {
                 // Tap the name to change just this workout's name.
@@ -327,15 +329,16 @@ struct WorkoutEditor: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.fluid)
+                .transition(Theme.unfold)
                 .accessibilityHint("Edit this warm-up or make it a regular set")
             }
             if exercise.sets.isEmpty {
-                Text("No working sets").font(.subheadline)
+                Text("No working sets").font(.subheadline).transition(Theme.unfold)
             } else {
                 SetRows(sets: exercise.sets.map(scale.set), units: unit, onTap: { index in
                     editing = LoggedSet(name: exercise.name, index: index, set: exercise.sets[index])
                 }, recordIndex: recordIndex(exercise),
-                   rpes: model.prefs.rpeOn ? exercise.rpes : [], showsOneRM: model.prefs.oneRMOn)
+                   rpes: model.prefs.rpeOn ? exercise.rpes : [], showsOneRM: model.showsOneRM(exercise.name))
             }
             Button("Add set", systemImage: "plus") {
                 let next = exercise.sets.last ?? model.suggestedSets(exercise.name).first ?? SetInput(weight: nil, reps: 8)
@@ -383,10 +386,10 @@ struct WorkoutEditor: View {
                     Text("Delete").font(.subheadline.weight(.bold)).foregroundStyle(.white)
                         .padding(.horizontal, 14).frame(minHeight: Theme.tap)
                         .background(Color.red, in: Capsule())
-                        .transition(Theme.transition(.scale(scale: 0.8).combined(with: .opacity)))
+                        .transition(Theme.grow())
                 } else {
                     Image(systemName: "minus.circle").font(.title3)
-                        .transition(Theme.transition(.scale(scale: 0.8).combined(with: .opacity)))
+                        .transition(Theme.grow())
                 }
             }
             .frame(minWidth: Theme.tap, minHeight: Theme.tap)
@@ -416,9 +419,9 @@ struct WorkoutEditor: View {
         } label: {
             Label(on ? "Tap again to delete this workout" : "Delete workout", systemImage: "trash")
                 .font(.body.weight(.semibold))
-                .foregroundStyle(on ? Color.white : Color.red)
+                .rolls(on, alignment: .center)
                 .frame(maxWidth: .infinity, minHeight: 52)
-                .background(on ? Color.red : Color.red.opacity(0.12), in: Theme.squircleSmall)
+                .picked(on, in: Theme.squircleSmall, off: Color.red.opacity(0.12), offInk: .red, fill: .red, ink: .white)
                 .contentShape(Theme.squircleSmall)
         }
         .buttonStyle(.fluid)
