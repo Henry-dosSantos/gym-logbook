@@ -2624,6 +2624,17 @@ struct WeekCell: View {
         }
     }
 
+    private var isDone: Bool { if case .done = state { true } else { false } }
+
+    /// What the chip says.
+    private var word: String {
+        switch state {
+        case let .done(name), let .planned(name): name
+        case .rest: "Rest"
+        case .none: ""
+        }
+    }
+
     /// The tile under the chip.
     private var ground: Color { day.isToday ? Theme.ink : Theme.tile }
 
@@ -2658,14 +2669,15 @@ struct WeekCell: View {
             Text(day.date.date().formatted(.dateTime.weekday(big ? .abbreviated : .narrow)))
                 .font(big ? .subheadline.weight(.semibold) : .caption.weight(.medium))
             Text("\(day.date.day)").font(big ? .title.bold() : .body.bold()).fontDesign(.rounded)
-            Group {
+            // One chip for a planned and a done day, so its outline fills up (`DayMark`). Another word rolls in.
+            ZStack {
                 switch state {
-                case let .done(name): chip(name, done: true)
-                case let .planned(name): chip(name, done: false)
+                case let .done(name), let .planned(name): chip(name, done: isDone)
                 case .rest: Text("Rest").foregroundStyle(day.isToday ? Theme.onText : Theme.mid).padding(.vertical, 2)
                 case .none: Text(" ").padding(.vertical, 2)
                 }
             }
+            .rolls(word, alignment: .center)
             .font(big ? .subheadline.weight(.semibold) : .caption2.weight(.semibold))
         }
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)

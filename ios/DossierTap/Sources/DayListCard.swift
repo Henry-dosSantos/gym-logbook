@@ -145,10 +145,10 @@ struct DayListCard: View {
             Button { renaming = row } label: {
                 HStack(spacing: 8) {
                     Text(row.name).font(.body.weight(.semibold))
-                        .contentTransition(.numericText())
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
-                    if row.listed { Image(systemName: "pencil").font(.footnote.weight(.semibold)) }
+                        .rolls(row.name)
+                    if row.listed { Image(systemName: "pencil").font(.footnote.weight(.semibold)).transition(Theme.grow()) }
                     Spacer(minLength: 0)
                 }
                 .foregroundStyle(Theme.text)

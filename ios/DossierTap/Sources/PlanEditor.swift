@@ -683,6 +683,7 @@ struct PlanEditor: View {
             }
             if row.sets.isEmpty {
                 Button("Add set", systemImage: "plus") { addSet(row.id) }.buttonStyle(.glassSquircle)
+                    .transition(Theme.unfold)
             }
         }
         .padding(.horizontal, 10)
@@ -702,9 +703,8 @@ struct PlanEditor: View {
                     .font(.subheadline.weight(.bold))
                     .monospacedDigit()
                     .contentTransition(.numericText())
-                    .foregroundStyle(picked ? Theme.onText : Theme.text)
                     .frame(width: 30, height: 30)
-                    .background(picked ? Theme.text : pillFill, in: Circle())
+                    .picked(picked, in: Circle(), off: pillFill)
                     .frame(width: 36, height: Theme.tap)
                     .contentShape(Rectangle())
             }
@@ -797,7 +797,7 @@ struct PlanEditor: View {
                         .rolls(row.id)
                         .font(.headline)
                         .fixedSize(horizontal: false, vertical: true)
-                    Text(label).contentTransition(.numericText()).font(.subheadline)
+                    Text(label).contentTransition(.numericText()).rolls(every).font(.subheadline)
                 }
                 Spacer(minLength: 0)
                 Button("Close", systemImage: "chevron.down") { withAnimation(glide) { self.pick = nil } }
@@ -871,13 +871,13 @@ struct PlanEditor: View {
                 Button {
                     withAnimation(glide) { self.pick?.set = every ? row.sets.first?.id : nil }
                 } label: {
-                    Text("All sets").foregroundStyle(every ? Theme.onText : Theme.text)
+                    Text("All sets")
                         .font(.subheadline.weight(.semibold))
                         .fontDesign(.rounded)
                         .padding(.horizontal, 16)
                         .frame(maxWidth: .infinity, minHeight: Theme.tap)
                         .contentShape(Capsule())
-                        .glassEffect(.choice(selected: every), in: Capsule())
+                        .picked(every, in: Capsule())
                 }
                 .buttonStyle(.glassPress)
                 .accessibilityAddTraits(every ? .isSelected : [])
@@ -892,6 +892,7 @@ struct PlanEditor: View {
             } label: {
                 Text(short ? "Remove" : last ? "Remove exercise" : "Remove set \((index ?? 0) + 1)")
                     .contentTransition(.numericText())
+                    .rolls(last, alignment: .center)
             }
             .buttonStyle(GlassCapsuleStyle(fullWidth: true))
             .accessibilityLabel(last ? "Remove exercise" : "Remove set \((index ?? 0) + 1)")
