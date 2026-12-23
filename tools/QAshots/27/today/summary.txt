@@ -1,0 +1,66 @@
+QA commit 211f53d Wed Dec 23 07:24:13 EST 2026
+QA iPhone SE (3rd generation) on com.apple.CoreSimulator.SimRuntime.iOS-27-2
+QA built after 338s
+QA FILM se-moves-film 27 movements
+QA == se-moves 145s
+QA row tap Underhand Rows, 3 sets · lb, top set 295 lb for 10 reps, top set 295 lb for 9 reps, target
+QA tap Cancel (20.0, 90.0, 36.0, 36.0)
+QA tap Change workout, Pull (20.0, 28.0, 82.0, 57.5)
+QA tap Push (20.0, 239.5, 260.0, 48.0)
+QA tap Settings (261.75, 588.0, 88.25, 54.0)
+QA tap Set by set (216.0, 130.5, 123.0, 185.0)
+QA tap Today (25.0, 588.0, 88.25, 54.0)
+QA tap Start Push (20.0, 500.0, 335.0, 74.0)
+QA tap Log set (20.0, 435.5, 335.0, 60.0)
+QA tap Log set (20.0, 435.5, 335.0, 79.65120315551758)
+QA tap Log set (20.0, 435.5, 335.0, 79.65120315551758)
+QA tap Finish workout (311.0, 26.0, 44.0, 44.0)
+QA tap Close (20.0, 603.0, 335.0, 56.0)
+QA tap Continue workout (20.0, 460.0, 335.0, 56.0)
+QA == se-light-line-post 48s
+QA row Single Arm Incline Dumbbell Rear Delt Rows, 3 sets · lb, 345 × 5, 345 × 5, 340 × 3 (38.0, 147.5, 299.0, 107.0)
+QA == se-ax-line-pre 41s
+QA row Underhand Rows, 3 sets · lb, top set 295 lb for 10 reps, top set 295 lb for 9 reps, target 290 lb for 7 reps (38.0, -315.0, 299.0, 453.5)
+QA row Hammer Curls, 3 sets · lb, top set 70 lb each for 9 reps, target 65 lb each for 10 reps, target 65 lb each for 9 reps (38.0, 139.5, 299.0, 453.5)
+QA row Single Arm Cable Rows, 2 sets · lb, target 120 lb for 9 reps, target 120 lb for 9 reps (38.0, 594.0, 299.0, 377.0)
+QA row Weighted Sit Ups, 2 sets · lb, target 50 lb for 9 reps, target 50 lb for 9 reps (38.0, 972.0, 299.0, 377.0)
+QA == se-ax-rows-pre 27s
+QA row Underhand Rows, 3 sets, top set 295 lb for 10 reps, top set 295 lb for 9 reps, target 290 lb for 7 reps (38.0, -315.0, 299.0, 593.5)
+QA row Hammer Curls, 3 sets, top set 70 lb each for 9 reps, target 65 lb each for 10 reps, target 65 lb each for 9 reps (38.0, 279.5, 299.0, 651.5)
+QA row Single Arm Cable Rows, 2 sets, target 120 lb for 9 reps, target 120 lb for 9 reps (38.0, 932.0, 299.0, 471.0)
+QA row Weighted Sit Ups, 2 sets, target 50 lb for 9 reps, target 50 lb for 9 reps (38.0, 1404.0, 299.0, 471.0)
+QA == se-settings 38s
+QA tap Settings (261.75, 588.0, 88.25, 54.0)
+QA tap Set by set (216.0, 130.5, 123.0, 185.0)
+QA iPhone 18 Pro Max on com.apple.CoreSimulator.SimRuntime.iOS-27-2
+QA == max-dark-line-pre 84s
+QA row Underhand Rows, 3 sets · lb, top set 295 lb for 10 reps, top set 295 lb for 9 reps, target 290 lb for 7 reps (38.0, 203.0, 364.0, 84.33333333333331)
+QA row Hammer Curls, 3 sets · lb, top set 70 lb each for 9 reps, target 65 lb each for 10 reps, target 65 lb each for 9 reps (38.0, 287.66666666666663, 364.0, 84.33333333333331)
+QA row Single Arm Cable Rows, 2 sets · lb, target 120 lb for 9 reps, target 120 lb for 9 reps (38.0, 372.3333333333333, 364.0, 84.33333333333337)
+QA row Weighted Sit Ups, 2 sets · lb, target 50 lb for 9 reps, target 50 lb for 9 reps (38.0, 457.0, 364.0, 84.33333333333326)
+QA == max-dark-line-post 38s
+QA row Single Arm Incline Dumbbell Rear Delt Rows, 3 sets · lb, 345 × 5, 345 × 5, 340 × 3 (38.0, 200.33333333333334, 364.0, 106.6666666666666)
+QA row Underhand Rows, 3 sets · lb, 295 × 9, 295 × 8, 290 × 6 (38.0, 307.0, 364.0, 84.66666666666669)
+QA row Hammer Curls, 3 sets · lb, 65s × 10, 65s × 10, 60s × 10 (38.0, 391.6666666666667, 364.0, 84.66666666666663)
+QA row Single Arm Cable Rows, 2 sets · lb, 115 × 11, 115 × 13 (38.0, 476.3333333333333, 364.0, 84.66666666666669)
+QA == max-light-rows-pre 41s
+QA row Underhand Rows, 3 sets, top set 295 lb for 10 reps, top set 295 lb for 9 reps, target 290 lb for 7 reps (38.0, 73.66666666666669, 364.0, 134.33333333333331)
+QA row Hammer Curls, 3 sets, top set 70 lb each for 9 reps, target 65 lb each for 10 reps, target 65 lb each for 9 reps (38.0, 208.33333333333334, 364.0, 134.33333333333334)
+QA row Single Arm Cable Rows, 2 sets, target 120 lb for 9 reps, target 120 lb for 9 reps (38.0, 343.0, 364.0, 106.33333333333331)
+QA row Weighted Sit Ups, 2 sets, target 50 lb for 9 reps, target 50 lb for 9 reps (38.0, 449.6666666666667, 364.0, 106.33333333333331)
+QA == max-light-rows-post 35s
+QA row Single Arm Incline Dumbbell Rear Delt Rows, 3 sets, 1, 345 lb for 5 reps, 2, 345 lb for 5 reps, 3, 340 lb for 3 reps (38.0, 200.33333333333334, 364.0, 126.6666666666666)
+QA row Underhand Rows, 3 sets, 1, 295 lb for 9 reps, 2, 295 lb for 8 reps, 3, 290 lb for 6 reps (38.0, 327.0, 364.0, 122.33333333333331)
+QA row Hammer Curls, 3 sets, 1, 65 lb each for 10 reps, 2, 65 lb each for 10 reps (38.0, 449.3333333333333, 364.0, 94.33333333333331)
+QA iPad mini (A17 Pro) on com.apple.CoreSimulator.SimRuntime.iOS-27-2
+QA == pad-line-pre 93s
+QA row Underhand Rows, 3 sets · lb, Last best 295 lb for 9 reps, top set 295 lb for 10 reps, top set 295 lb for 9 reps, target 290 lb for 7 reps (38.0, 126.5, 523.0, 126.5)
+QA row Hammer Curls, 3 sets · lb, Last best 65 lb each for 10 reps, top set 70 lb each for 9 reps, target 65 lb each for 10 reps, target 65 lb each for 9 reps (38.0, 253.5, 523.0, 126.5)
+QA row Single Arm Cable Rows, 2 sets · lb, Last best 115 lb for 13 reps, target 120 lb for 9 reps, target 120 lb for 9 reps (38.0, 380.5, 523.0, 126.5)
+QA row Weighted Sit Ups, 2 sets · lb, Last best 45 lb for 11 reps, target 50 lb for 9 reps, target 50 lb for 9 reps (38.0, 507.5, 523.0, 126.5)
+QA == pad-rows-pre 46s
+QA row Underhand Rows, 3 sets, Last best 295 lb for 9 reps, top set 295 lb for 10 reps, top set 295 lb for 9 reps, target 290 lb for 7 reps (38.0, 16.5, 523.0, 168.0)
+QA row Hammer Curls, 3 sets, Last best 65 lb each for 10 reps, top set 70 lb each for 9 reps, target 65 lb each for 10 reps, target 65 lb each for 9 reps (38.0, 185.0, 523.0, 168.0)
+QA row Single Arm Cable Rows, 2 sets, Last best 115 lb for 13 reps, target 120 lb for 9 reps, target 120 lb for 9 reps (38.0, 353.5, 523.0, 140.0)
+QA row Weighted Sit Ups, 2 sets, Last best 45 lb for 11 reps, target 50 lb for 9 reps, target 50 lb for 9 reps (38.0, 494.0, 523.0, 140.0)
+QA finished after 1053s
