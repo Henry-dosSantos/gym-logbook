@@ -1844,7 +1844,8 @@ struct WorkoutList: View {
                             Capsule()
                                 .fill(Theme.text)
                                 .frame(width: 4)
-                                .padding(.bottom, last ? 0 : -10)
+                                // Past the gap and under the next one's round end, or the two ends left a notch.
+                                .padding(.bottom, last ? 0 : -14)
                                 .grown(!pulled, .top)
                                 .transition(Theme.uncover(.top))
                                 .accessibilityHidden(true)
