@@ -331,6 +331,9 @@ extension LaunchTour {
         }
         // The bar while scrolled down: its name must take a tap anywhere in its pill.
         marginDrag("scroll down for options", up: 260)
+        if let o = button("Workout options") as XCUIElement?, !(o.exists && o.isHittable) {
+            marginDrag("scroll further down for options", up: 200)
+        }
         if let o = button("Workout options") as XCUIElement?, o.exists {
             log("RECT bar_title \(Int(o.frame.minX)) \(Int(o.frame.minY)) \(Int(o.frame.width)) \(Int(o.frame.height))")
             if o.isHittable {
@@ -537,7 +540,7 @@ extension LaunchTour {
             log("the first cell at y \(Int(top.frame.minY)) to \(Int(top.frame.maxY))")
             tapMarked("morph plan top cell", top)
             // Another one while the keypad is up: Done over the keypad must not take the list's touches.
-            let below = app.textFields["Set 2 weight"].firstMatch
+            let below = app.textFields["Set 1 reps"].firstMatch
             if below.exists, below.isHittable {
                 tapMarked("morph plan next cell", below)
                 let typed = app.textFields.matching(NSPredicate(format: "hasKeyboardFocus == true")).firstMatch
@@ -580,6 +583,13 @@ extension LaunchTour {
                     log("the low cell is now at y \(Int(low.frame.minY)) to \(Int(low.frame.maxY))")
                     shot("plan low cell")
                     step("morph plan low cell done", ["Done"])
+                }
+                // The keypad pulled down by the finger: Done goes down on it.
+                if w.exists, w.isHittable {
+                    tapMarked("morph plan cell again", w)
+                    drag("drag plan keypad away", from: point(40, w.frame.midY), to: point(40, app.frame.height - 40), velocity: 500)
+                    shot("plan keypad pulled away")
+                    if app.keyboards.firstMatch.exists { step("morph plan cell again done", ["Done"]) }
                 }
             } else { log("NOT FOUND plan cell"); dump("plan cell") }
             step("morph plan set added", ["Add set"])

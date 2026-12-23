@@ -523,21 +523,6 @@ struct DayEditor: View {
                 guard let id, lifted == nil else { return }
                 withAnimation(reduceMotion ? nil : Theme.snappy) { proxy.scrollTo(id) }
             }
-            #if DEBUG
-            // TEMPORARY: who scrolls the list as a number is tapped.
-            .onScrollGeometryChange(for: String.self) { g in
-                "offset \(g.contentOffset.y) insets \(g.contentInsets.top) \(g.contentInsets.bottom) page \(g.containerSize.height) content \(g.contentSize.height)"
-            } action: { _, now in NSLog("QA PLAN %.3f %@", CACurrentMediaTime(), now) }
-            .onChange(of: focused) { _, now in NSLog("QA PLAN %.3f focus %@", CACurrentMediaTime(), now == nil ? "none" : "a number") }
-            .onChange(of: padRoom) { _, now in
-                NSLog("QA PLAN %.3f room %.1f strip %.1f bar %.1f", CACurrentMediaTime(), now, strip, barHeight)
-            }
-            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
-                NSLog("QA PLAN %.3f keypad takes %@ curve %@", CACurrentMediaTime(),
-                      "\(note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] ?? "?")",
-                      "\(note.userInfo?[UIResponder.keyboardAnimationCurveUserInfoKey] ?? "?")")
-            }
-            #endif
             .onChange(of: typed) { _, set in
                 guard let set else { return }
                 // On the next turn, when the room is there.
@@ -562,9 +547,6 @@ struct DayEditor: View {
         let clear = page.containerSize.height - covered(by: padRoom) - frame.height
         let top = frame.minY - page.contentOffset.y - page.contentInsets.top
         let place = min(max(0, top), clear)
-        #if DEBUG
-        NSLog("QA PLAN %.3f the set is at %.1f, goes to %.1f", CACurrentMediaTime(), top, place)
-        #endif
         guard clear > 0, abs(place - top) > 1 else { return }
         withAnimation(reduceMotion ? nil : Keypad.motion) {
             proxy.scrollTo(set, anchor: UnitPoint(x: 0.5, y: place / (page.containerSize.height - frame.height)))
@@ -1400,9 +1382,6 @@ private final class KeypadRider: UIView {
         let shows = note.name == UIResponder.keyboardWillShowNotification && frame.height > 0 && on
         let next = shows ? max(0, foot - convert(frame, from: window.screen.coordinateSpace).minY) : 0
         guard next != lift else { return }
-        #if DEBUG
-        NSLog("QA PLAN %.3f Done goes from %.1f to %.1f", CACurrentMediaTime(), lift, next)
-        #endif
         lift = next
         stands = false
         face.typing = shows
@@ -1423,9 +1402,6 @@ private final class KeypadRider: UIView {
         }
         // Now, before the page is laid out for the typing: the keypad doesn't wait for that either.
         CATransaction.flush()
-        #if DEBUG
-        NSLog("QA PLAN %.3f Done is on its way", CACurrentMediaTime())
-        #endif
     }
 }
 
