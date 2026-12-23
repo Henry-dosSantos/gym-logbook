@@ -204,6 +204,10 @@ final class WalkthroughTour: XCTestCase {
                 app.swipeUp(velocity: .slow)
                 pause(0.4)
             }
+            for _ in 0..<4 where !["Continue", "Start", "Back"].contains(label) && button(label).frame.minY < 70 {
+                app.swipeDown(velocity: .slow)
+                pause(0.4)
+            }
             mark("setup \(step)")
             tap(button(label))
             pause(1.2)
@@ -228,6 +232,8 @@ final class WalkthroughTour: XCTestCase {
         press("Add RPE", "picks RPE")
         press("Continue", "to look")
         press("Light", "picks light")
+        press("Plain", "picks plain in light")
+        press("Colored", "picks colored in light")
         press("Dark", "picks dark")
         press("Plain", "picks plain")
         press("Colored", "picks colored")
@@ -237,6 +243,21 @@ final class WalkthroughTour: XCTestCase {
         press("Skip the tour", "skips the tour")
         press("Start", "ends")
         XCTAssertTrue(app.buttons["tab.today"].waitForExistence(timeout: 10), "setup did not end on Today")
+        pause(2)
+        app.terminate()
+
+        // The other way out: the suggested answers, then the walkthrough.
+        empty(home)
+        app.launch()
+        guard app.buttons["Continue"].waitForExistence(timeout: 30) else { return fail("no setup the second time") }
+        pause(2)
+        for _ in 0..<8 where app.buttons["Continue"].exists {
+            tap(button("Continue"))
+            pause(1)
+        }
+        press("Start", "ends in the walkthrough")
+        XCTAssertTrue(app.buttons["coach.start"].waitForExistence(timeout: 10), "the walkthrough did not start after setup")
+        pause(2)
         app.terminate()
     }
 

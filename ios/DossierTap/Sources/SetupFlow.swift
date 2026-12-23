@@ -357,7 +357,8 @@ struct SetupFlow: View {
             go(to: .tour)
         case .tour:
             Haptics.success()
-            AppearanceFade.toNewScreen { model.finishSetup(tour: tour) }
+            LaunchGate.hold()
+            AppearanceFade.toNewScreen { model.finishSetup(tour: tour) } then: { LaunchGate.open() }
         }
     }
 

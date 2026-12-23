@@ -441,24 +441,27 @@ enum AppearanceFade {
 
     /// The same for a new screen: it is built under the picture, standing still, and shows once it is drawn. Faded in by
     /// SwiftUI, Today came in one step after setup: building it held up the frames of its own fade.
-    @MainActor static func toNewScreen(_ change: () -> Void) {
+    @MainActor static func toNewScreen(_ change: () -> Void, then: @escaping @MainActor () -> Void) {
         var still = Transaction()
         still.disablesAnimations = true
         guard let window = ScreenPicture.window, let picture = ScreenPicture.take() else {
             withTransaction(still) { change() }
+            then()
             return
         }
         picture.isUserInteractionEnabled = false
         window.addSubview(picture)
         withTransaction(still) { change() }
-        CalmFrame.run { fade(picture, 0.35) }
+        CalmFrame.run { fade(picture, 0.35, then: then) }
     }
 
-    @MainActor private static func fade(_ picture: UIView, _ duration: TimeInterval) {
+    @MainActor private static func fade(_ picture: UIView, _ duration: TimeInterval,
+                                        then: @escaping @MainActor () -> Void = {}) {
         UIView.animate(withDuration: duration, delay: 0, options: [.curveEaseInOut, .allowUserInteraction]) {
             picture.alpha = 0
         } completion: { _ in
             picture.removeFromSuperview()
+            then()
         }
     }
 

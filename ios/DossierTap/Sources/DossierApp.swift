@@ -146,15 +146,17 @@ struct RootView: View {
         // The guided walkthrough, once, over the app it is about.
         .task(id: tourIsDue) {
             guard tourIsDue else { return }
-            // Setup fades out to the app first.
-            try? await Task.sleep(for: .milliseconds(600))
+            // Today stands for a moment once setup has faded out to it.
+            await LaunchGate.opened()
+            try? await Task.sleep(for: .milliseconds(300))
             if !Task.isCancelled { Walkthrough.shared.begin(model) }
         }
         // Brand new lifters: the lifting basics once, right after the walkthrough, or once setup has faded out.
         .task(id: basicsAreDue) {
             basicsReady = false
             guard basicsAreDue else { return }
-            try? await Task.sleep(for: .milliseconds(600))
+            await LaunchGate.opened()
+            try? await Task.sleep(for: .milliseconds(300))
             if !Task.isCancelled { basicsReady = true }
         }
         .cardCover(isPresented: Binding(
@@ -788,7 +790,9 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         // thread for a moment. Done during the launch intro it froze the mark mid-glide, so it waits until the
         // intro has gone, then goes one piece per run-loop turn so a first scroll or tap is never held up long.
         LaunchGate.afterIntro { [weak self] in
-            self?.prepareInTurns([.history, .progress, .settings], content: true)
+            DispatchQueue.main.asyncAfter(deadline: .now() + LaunchGate.calm) {
+                self?.prepareInTurns([.history, .progress, .settings], content: true)
+            }
         }
     }
 
