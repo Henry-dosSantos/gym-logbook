@@ -1176,7 +1176,7 @@ extension SettingsScreen {
                      explain: "Your original log is stored on this phone.") {
             Button { importing = true } label: {
                 SettingsRowLabel(title: "Import", systemImage: "square.and.arrow.down",
-                                 detail: "Review a file or pasted log before replacing your data.")
+                                 detail: "Add workouts from a file or a chatbot. You review them first.")
             }
             .buttonStyle(.press)
             Divider()

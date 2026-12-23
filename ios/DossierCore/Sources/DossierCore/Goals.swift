@@ -100,6 +100,11 @@ public func setInputs(_ sets: [SetEntry]) -> [SetInput] {
     }
 }
 
+/// The same with the timed and measured sets in their places, for a list of what was done.
+private func shownSets(_ sets: [SetEntry]) -> [SetInput] {
+    sets.flatMap { set in set.measure == nil ? setInputs([set]) : [SetInput.logged(set)].compactMap { $0 } }
+}
+
 /// The set with the highest estimated 1RM (ties: heavier), or nil when no set can be estimated.
 private func bestEstimate(_ sets: [SetEntry]) -> (set: SetInput, oneRm: Double)? {
     var best: (SetEntry, Double, Double)?
@@ -406,7 +411,7 @@ public func recentSessions(_ doc: Doc, _ settings: Settings, _ key: String, _ no
     let label = dayFormatter(calendar)
     return sessionsOf(doc, key, doc.entries.count, settings.aliases, true).suffix(limit).reversed().map {
         RecentSession(dayLabel: dates.indices.contains($0.entry.index) ? label.string(from: dates[$0.entry.index]) : "",
-                      sets: setInputs($0.sets), day: $0.entry.dayRaw, tags: tagsOf($0.entry))
+                      sets: shownSets($0.sets), day: $0.entry.dayRaw, tags: tagsOf($0.entry))
     }
 }
 
@@ -418,7 +423,7 @@ public func exerciseHistory(_ doc: Doc, _ settings: Settings, _ key: String, _ n
     label.setLocalizedDateFormatFromTemplate("MMMdyyyy")
     let sessions = sessionsOf(doc, key, doc.entries.count, settings.aliases, true)
     var working: [Int: [SetInput]] = [:]
-    for session in sessions { working[session.entry.index, default: []] += setInputs(session.sets) }
+    for session in sessions { working[session.entry.index, default: []] += shownSets(session.sets) }
     return doc.entries.reversed().compactMap { entry in
         let warm = warmups(entry, key, settings)
         let sets = working[entry.index] ?? []

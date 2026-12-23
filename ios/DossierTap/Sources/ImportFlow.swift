@@ -5,12 +5,12 @@ import UniformTypeIdentifiers
 
 /// Bring a history in: any log converted by a chatbot (the suggested way), or a file (a CSV from Strong or Hevy, an
 /// Excel file, a Dossier backup). See what is in it, then import. One view for setup and for Settings (as a sheet).
-/// Importing over a log that already has workouts asks first.
+/// An import adds to the log that is there, and asks first; it never replaces it.
 struct ImportFlow: View {
     @EnvironmentObject private var model: AppModel
     /// Leave without importing (the "Back" on the first step).
     let onCancel: () -> Void
-    /// The log was replaced. True when it started from this import and nothing said whether its weights are in
+    /// The log was imported. True when it started from this import and nothing said whether its weights are in
     /// pounds or kilograms (a CSV says).
     let onImported: (_ unitUnknown: Bool) -> Void
     /// Where it opens: the choice of AI or file (Settings), or straight into one of them (setup already asked).
@@ -23,6 +23,8 @@ struct ImportFlow: View {
         let source: String
         let skipped: Int
         let noReps: Int
+        /// The unit its distances were read in when the file doesn't say, spelled out ("miles").
+        let assumedDistance: String?
         let units: String
         let unitKnown: Bool
 
@@ -50,7 +52,14 @@ struct ImportFlow: View {
     /// The pick on the first step: AI is suggested and picked to begin with.
     @State private var choice = Start.ai
     @State private var copied = false
-    @State private var mergeOnImport = false
+    /// The text came from a chatbot rather than a file.
+    @State private var fromAI = false
+    /// The unit the weights are in, when the file doesn't say and this screen asks.
+    @State private var unit = "lb"
+    /// The CSV as it came in, converted again when the unit is picked.
+    @State private var csvText: String?
+    /// How much of it the log doesn't have yet; nil into an empty log, where all of it is new.
+    @State private var counts: ImportCounts?
     /// The import review: per flagged line, the text the user is approving (the proposed fix or their own edit),
     /// whether it is approved, and what is still wrong with it. Only approved lines change.
     @State private var drafts: [Int: String] = [:]
@@ -59,6 +68,10 @@ struct ImportFlow: View {
     /// The summary of the text as it would be imported, approved fixes included.
     @State private var fixedSummary: LogSummary?
     @FocusState private var editingLine: Int?
+    /// Typing in the chatbot's box. See `keyboardAway`.
+    @FocusState private var pasting: Bool
+    /// The keyboard is on its way out and the page turns next.
+    @State private var leaving = false
     /// Why the chosen file gave nothing to import, when it is a file Dossier can't read (an old .xls).
     @State private var emptyReason: String?
     @State private var way = PageWay()
@@ -109,7 +122,7 @@ struct ImportFlow: View {
             guard stage == .source else { return }
             switch start {
             case .ai:
-                mergeOnImport = true
+                fromAI = true
                 // The card opens on this step; it isn't a step taken, so it doesn't fade in over the first page.
                 var still = Transaction()
                 still.disablesAnimations = true
@@ -142,11 +155,9 @@ struct ImportFlow: View {
                             confirm: { commit() },
                             cancel: { importFailed = false })
             } else {
-                ConfirmCard(title: mergeOnImport ? "Add these sessions?" : "Replace your log?",
-                            message: mergeOnImport
-                                ? "Sessions already in your log stay as they are. A backup is saved first."
-                                : "Your current log is saved as a backup first.",
-                            confirmTitle: mergeOnImport ? "Import" : "Replace log",
+                ConfirmCard(title: "Add these workouts?",
+                            message: "Workouts already in your log stay as they are. A backup is saved first.",
+                            confirmTitle: "Import",
                             confirm: { commit() },
                             cancel: { confirming = false })
             }
@@ -188,11 +199,26 @@ struct ImportFlow: View {
                         }
                         if csv.noReps > 0 {
                             Text(csv.noReps == 1
-                                 ? "1 row left out: it has no reps (a plank or a run, for example)."
-                                 : "\(csv.noReps) rows left out: they have no reps (planks and runs, for example).")
+                                 ? "1 row left out: it has no reps, time or distance."
+                                 : "\(csv.noReps) rows left out: they have no reps, time or distance.")
                                 .font(.subheadline.weight(.semibold))
                                 .fixedSize(horizontal: false, vertical: true)
                         }
+                        if let distance = csv.assumedDistance {
+                            Text("Distances have no unit in the file, so they were read as \(distance).")
+                                // The unit picked below changes the word at once: "miles" was drawn over "kilometers".
+                                .contentTransition(.identity)
+                                .font(.subheadline.weight(.semibold))
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+                if asksUnit(csv) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Are its weights in pounds or kilograms?")
+                            .font(.headline)
+                            .fixedSize(horizontal: false, vertical: true)
+                        ChoiceBar(options: [("lb", "lb"), ("kg", "kg")], selection: Binding(get: { unit }, set: { pickUnit($0) }))
                     }
                 }
                 Text(s.workouts == 1 ? "1 workout" : "\(s.workouts) workouts")
@@ -206,11 +232,12 @@ struct ImportFlow: View {
                     }
                     Text(s.exercises == 1 ? "1 exercise" : "\(s.exercises) exercises")
                         .font(.headline)
-                    if mergeOnImport, let text = importText {
-                        let counts = importCounts(model.text, text, Date())
-                        Text(counts.newSessions == 1 ? "1 new session" : "\(counts.newSessions) new sessions")
+                    if let counts {
+                        let known = counts.sessions - counts.newSessions
+                        Text("\(counts.newSessions) new" + (known > 0 ? ", \(known) already in your log" : ""))
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(Theme.mid)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                     // The exercises done most often in the file, so it is easy to tell it is the right log.
                     if !s.top.isEmpty {
@@ -380,8 +407,17 @@ struct ImportFlow: View {
     private func refreshSummary() {
         guard let text = importText else { return }
         let edits = approvedEdits
-        let summary = edits.isEmpty ? nil : summarize(applyLineEdits(text, edits), Date())
-        withAnimation(Theme.quick) { fixedSummary = summary }
+        let edited = applyLineEdits(text, edits)
+        let summary = edits.isEmpty ? nil : summarize(edited, Date())
+        let fresh = added(edited)
+        withAnimation(Theme.quick) {
+            fixedSummary = summary
+            counts = fresh
+        }
+    }
+
+    private func added(_ text: String) -> ImportCounts? {
+        model.text.isEmpty ? nil : importCounts(model.text, text, Date())
     }
 
     private func resetReview() {
@@ -412,6 +448,7 @@ struct ImportFlow: View {
                 .buttonStyle(.glassSquircle)
                 .padding(.top, 4)
                 TextEditor(text: $aiText)
+                    .focused($pasting)
                     .font(.system(.footnote, design: .monospaced))
                     .scrollContentBackground(.hidden)
                     .autocorrectionDisabled()
@@ -451,7 +488,7 @@ struct ImportFlow: View {
             Text(emptyReason ?? "No workouts found in that.")
                 .font(.title3.weight(.semibold))
                 .fixedSize(horizontal: false, vertical: true)
-            Text(mergeOnImport
+            Text(fromAI
                  ? "Check that you pasted the log the chatbot sent back after you approved its changes, not its list of suggestions."
                  : "Try Import with AI instead: it reads logs in any layout.")
                 .font(.body)
@@ -467,14 +504,14 @@ struct ImportFlow: View {
         case .source:
             return ("Continue", {
                 if choice == .ai {
-                    mergeOnImport = true
+                    fromAI = true
                     withAnimation(Theme.spring) { stage = .ask }
                 } else {
                     choosing = true
                 }
             })
         case .ask:
-            return asksForPaste ? nil : ("Review", { show(normalizeImportedText(aiText), merge: true) })
+            return asksForPaste ? nil : ("Review", { keyboardAway { show(normalizeImportedText(aiText), ai: true) } })
         case .preview:
             if editingLine != nil { return ("Done", { editingLine = nil }) }
             return ("Import", { if model.text.isEmpty { commit() } else { confirming = true } })
@@ -539,39 +576,78 @@ struct ImportFlow: View {
 
     /// Where Back goes from the preview: the AI step, or the first step (out of the flow when it skipped that).
     private var backStep: Stage? {
-        if mergeOnImport { return .ask }
+        if fromAI { return .ask }
         return start == .choose ? .source : nil
+    }
+
+    /// The keyboard slides away first, then the page turns. Taken off the screen along with its box it was gone from one
+    /// frame to the next, and leaving during the turn it made the old page jump.
+    private func keyboardAway(then turn: @escaping () -> Void) {
+        guard !leaving else { return }
+        guard pasting else { return turn() }
+        leaving = true
+        pasting = false
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(250))
+            leaving = false
+            turn()
+        }
     }
 
     /// A small glass capsule: one step back, or out of the flow when `step` is nil.
     private func back(_ title: String, to step: Stage?) -> some View {
         Button(title) {
-            if let step { withAnimation(Theme.spring) { stage = step } } else { onCancel() }
+            keyboardAway {
+                if let step { withAnimation(Theme.spring) { stage = step } } else { onCancel() }
+            }
         }
         .buttonStyle(GlassCapsuleStyle())
     }
 
     /// A CSV (its first line is a header with an exercise column) is converted to a log first; anything else is
     /// taken as a Dossier log.
-    private func show(_ text: String, merge: Bool = false) {
-        mergeOnImport = merge
+    private func show(_ text: String, ai: Bool = false) {
+        fromAI = ai
+        unit = model.prefs.units
+        csvText = nil
+        read(text)
+    }
+
+    private func read(_ text: String) {
         resetReview()
         emptyReason = nil
-        if let csv = convertCSV(text, units: model.prefs.units, storeIn: model.text.isEmpty ? nil : model.prefs.logUnit) {
+        if let csv = convertCSV(text, units: unit, storeIn: model.text.isEmpty ? nil : model.prefs.logUnit) {
+            csvText = text
             let summary = summarize(csv.log, Date())
+            counts = added(csv.log)
+            let distance = csv.assumedDistanceUnit.map { ["mi": "miles", "km": "kilometers"][$0] ?? "meters" }
             withAnimation(Theme.spring) {
                 stage = csv.workouts == 0
                     ? .empty
                     : .preview(csv.log, summary, CSVInfo(source: csv.source, skipped: csv.skippedRows, noReps: csv.noRepsRows,
-                                                            units: csv.units, unitKnown: csv.unitKnown),
+                                                            assumedDistance: distance, units: csv.units, unitKnown: csv.unitKnown),
                                importReview(csv.log))
             }
             return
         }
         let summary = summarize(text, Date())
+        counts = added(text)
         withAnimation(Theme.spring) {
             stage = summary.workouts == 0 ? .empty : .preview(text, summary, nil, importReview(text))
         }
+    }
+
+    /// Whether to ask here which unit the weights are in: the file doesn't say, and either there is no log yet to take
+    /// it from or the weights have to be converted to the log's own. Setup asks on its next page about a new log.
+    private func asksUnit(_ csv: CSVInfo?) -> Bool {
+        if model.text.isEmpty { return start == .choose && csv?.unitKnown != true }
+        return csv?.unitKnown == false
+    }
+
+    private func pickUnit(_ picked: String) {
+        guard picked != unit else { return }
+        unit = picked
+        if let csvText { read(csvText) }
     }
 
     /// Imports the text with the approved fixes in it. When any line changed, the text as it came in is kept too.
@@ -582,10 +658,16 @@ struct ImportFlow: View {
         var unitUnknown = false
         do {
             let empty = model.text.isEmpty
-            try model.importLog(text, merge: mergeOnImport, original: edits.isEmpty ? nil : original)
+            // A file into an empty log is kept exactly as it is; a chatbot's answer is put in date order.
+            try model.importLog(text, merge: fromAI || !empty, original: edits.isEmpty ? nil : original)
             if empty, case let .preview(_, _, csv, _) = stage {
-                if let csv { model.useImportedUnit(csv.units) }
-                unitUnknown = csv?.unitKnown != true
+                if start == .choose {
+                    // Asked on the preview when the file didn't say.
+                    model.useImportedUnit(csv?.units ?? unit)
+                } else {
+                    if let csv { model.useImportedUnit(csv.units) }
+                    unitUnknown = csv?.unitKnown != true
+                }
             }
         } catch {
             importFailed = true
@@ -638,7 +720,8 @@ struct ImportFlow: View {
 
     /// "Mar 3, 2025".
     private static func day(_ date: Date) -> String {
-        date.formatted(.dateTime.month(.abbreviated).day().year())
+        // Wraps between two dates, never inside one.
+        date.formatted(.dateTime.month(.abbreviated).day().year()).replacingOccurrences(of: " ", with: "\u{A0}")
     }
 }
 

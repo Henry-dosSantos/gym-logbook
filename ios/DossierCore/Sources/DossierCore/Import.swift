@@ -122,19 +122,22 @@ public struct CSVImport: Equatable, Sendable {
     /// Rows left out because their date could not be read. Rows with no exercise are left out too, but they are not
     /// mistakes, so they are not counted.
     public let skippedRows: Int
-    /// Rows left out because they have no reps the log can hold (planks, carries, runs).
+    /// Rows left out because they have no reps, no time and no distance.
     public let noRepsRows: Int
+    /// "mi", "km" or "m" when the file has distances without a unit and this one was assumed; nil otherwise.
+    public let assumedDistanceUnit: String?
     /// "Strong", "Hevy" or "CSV".
     public let source: String
 
     public init(log: String, units: String, unitKnown: Bool, workouts: Int, skippedRows: Int, noRepsRows: Int,
-                source: String) {
+                assumedDistanceUnit: String? = nil, source: String) {
         self.log = log
         self.units = units
         self.unitKnown = unitKnown
         self.workouts = workouts
         self.skippedRows = skippedRows
         self.noRepsRows = noRepsRows
+        self.assumedDistanceUnit = assumedDistanceUnit
         self.source = source
     }
 }
@@ -144,7 +147,12 @@ private let csvWorkoutAliases = ["workout name", "title", "workout", "routine"]
 private let csvExerciseAliases = ["exercise name", "exercise_title", "exercise"]
 private let csvWeightAliases = ["weight", "weight_lbs", "weight (lbs)", "weight_lb", "weight (lb)", "weight_kg",
                                 "weight (kg)"]
+private let csvWeightUnitAliases = ["weight unit", "weight_unit"]
 private let csvRepsAliases = ["reps"]
+private let csvSecondsAliases = ["seconds", "duration_seconds"]
+private let csvDistanceAliases = ["distance", "distance_km", "distance_miles", "distance_meters", "distance (meters)",
+                                  "distance (m)", "distance (km)", "distance (miles)", "distance (mi)"]
+private let csvDistanceUnitAliases = ["distance unit", "distance_unit"]
 private let csvOrderAliases = ["set order", "set_index", "set"]
 private let csvTypeAliases = ["set_type", "set type"]
 private let csvNotesAliases = ["workout notes", "description", "workout_notes"]
@@ -321,7 +329,8 @@ private struct CSVWorkout {
     let order: Int
     let name: String
     var note: String?
-    var exercises: [(name: String, sets: [SetInput])] = []
+    /// Each set as the log writes it, any note on it included; a cardio bout is its whole line and has no sets.
+    var exercises: [(name: String, sets: [String], cardio: String?)] = []
     var positions: [String: Int] = [:]
 }
 
@@ -331,8 +340,10 @@ private struct CSVWorkout {
 /// above). Rows become workouts by calendar day and workout name, oldest first; each workout is a dated line (with
 /// the year), the workout name as the day, one line per exercise in the order first seen with its sets as
 /// `weight-reps/`, and the workout notes as a last `Note:` line. A weight of 0 with reps is a bodyweight set (reps
-/// only). Warm-ups retain their own tagged lines. Rows without exercise or reps are skipped. Bad dates are
-/// counted in `skippedRows`.
+/// only). Warm-ups retain their own tagged lines. A row with a time or a distance in place of reps is a set that says so
+/// ("Plank-60s/", "Farmers Walk-70-40m/"), or a cardio line when it is a run, a bike and the like. Rows without an
+/// exercise are skipped, and those with nothing done are counted in `noRepsRows`. Bad dates are counted in
+/// `skippedRows`.
 ///
 /// Exercise names take their equipment into the name ("Bench Press (Barbell)" becomes "Barbell Bench Press"), so
 /// barbell and dumbbell variants stay separate exercises (see `csvExerciseName`). A workout named like one of its exercises gets " day"
@@ -355,7 +366,11 @@ public func convertCSV(_ text: String, units: String, storeIn: String? = nil) ->
     let dateColumn = find(csvDateAliases)
     let workoutColumn = find(csvWorkoutAliases)
     let weightColumn = find(csvWeightAliases)
+    let weightUnitColumn = find(csvWeightUnitAliases)
     let repsColumn = find(csvRepsAliases)
+    let secondsColumn = find(csvSecondsAliases)
+    let distanceColumn = find(csvDistanceAliases)
+    let distanceUnitColumn = find(csvDistanceUnitAliases)
     let orderColumn = find(csvOrderAliases)
     let typeColumn = find(csvTypeAliases)
     let notesColumn = find(csvNotesAliases)
@@ -377,20 +392,41 @@ public func convertCSV(_ text: String, units: String, storeIn: String? = nil) ->
         return row[column].trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    let rows = csvRows(clean, delimiter: delimiter).dropFirst()
+    /// The unit a row's own "Weight Unit" column gives.
+    func rowUnit(_ row: [String]) -> String? {
+        let word = cell(row, weightUnitColumn).lowercased()
+        return word.hasPrefix("kg") || word.hasPrefix("kilo") ? "kg"
+            : word.hasPrefix("lb") || word.hasPrefix("pound") ? "lb" : nil
+    }
+    if !unitKnown, let unit = rows.lazy.compactMap(rowUnit).first { (outUnits, unitKnown) = (unit, true) }
+    let metric = outUnits == "kg"
+    let headerDistanceUnit = distanceColumn.flatMap { column in
+        ImportedDistance.unit(names[column].replacingOccurrences(of: "distance", with: ""))
+    }
+    var assumedDistanceUnit: String?
+
     var workouts: [CSVWorkout] = []
     var byKey: [String: Int] = [:]
     var skipped = 0
     var noReps = 0
-    for row in csvRows(clean, delimiter: delimiter).dropFirst() {
+    for row in rows {
         if row.allSatisfy({ $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) { continue }
         let name = csvExerciseName(cell(row, exerciseColumn))
         if name.isEmpty { continue }
         let warm = csvWarmups.contains(cell(row, typeColumn).lowercased()) || cell(row, orderColumn).lowercased() == "w"
         let exercise = warm ? name + " (warm-up)" : name
-        // A set needs reps; no weight, or 0, is a bodyweight set.
-        guard let reps = csvNumber(cell(row, repsColumn)), reps >= 0.5, reps < 1_000_000 else {
-            // Strong writes its rest timers and notes as rows of their own; those are not sets.
-            if !["rest timer", "note"].contains(cell(row, orderColumn).lowercased()) { noReps += 1 }
+        // Strong writes its rest timers and notes as rows of their own; those are not sets.
+        if ["rest timer", "note"].contains(cell(row, orderColumn).lowercased()) { continue }
+        func amount(_ column: Int?) -> Double? {
+            csvNumber(cell(row, column)).flatMap { $0 > 0 && $0 < 1_000_000 ? $0 : nil }
+        }
+        // A set needs reps, else a time or a distance; no weight, or 0, is a bodyweight set.
+        let reps = amount(repsColumn).flatMap { $0 >= 0.5 ? $0 : nil }
+        let seconds = amount(secondsColumn)
+        let distance = amount(distanceColumn)
+        if reps == nil, seconds == nil, distance == nil {
+            noReps += 1
             continue
         }
         let weight = csvNumber(cell(row, weightColumn)).flatMap { $0 < 1_000_000 ? $0 : nil } ?? 0
@@ -409,14 +445,44 @@ public func convertCSV(_ text: String, units: String, storeIn: String? = nil) ->
                                        order: workouts.count, name: day))
         }
         let i = index!
-        let scale = WeightScale(from: storeIn ?? outUnits, to: outUnits)
-        let set = SetInput(weight: weight > 0 ? .number(scale.stored(weight)) : nil, reps: Int(reps.rounded()))
+        let scale = WeightScale(from: storeIn ?? outUnits, to: rowUnit(row) ?? outUnits)
+        let load: Weight? = weight > 0 ? .number(scale.stored(weight)) : nil
+        var went = distance.map { value -> ImportedDistance in
+            if let unit = ImportedDistance.unit(cell(row, distanceUnitColumn)) ?? headerDistanceUnit {
+                return ImportedDistance(value: value, unit: unit)
+            }
+            // No unit anywhere: a big number is meters, a small one goes with the weights (miles with pounds).
+            return ImportedDistance(value: value, unit: value >= 100 ? "m" : metric ? "km" : "mi")
+        }
+        var written = ""
+        if let reps {
+            written = SetInput(weight: load, reps: Int(reps.rounded())).logText
+        } else {
+            let cardio = importedCardio(cell(row, exerciseColumn), seconds: seconds ?? 0, weighted: load != nil,
+                                        distance: went, metric: metric)
+            let guessed = ImportedDistance.unit(cell(row, distanceUnitColumn)) == nil && headerDistanceUnit == nil
+            // Nobody carries a weight for 40 miles.
+            if cardio == nil, guessed, seconds != nil || load != nil, let value = distance, value >= 5 {
+                went = ImportedDistance(value: value, unit: "m")
+            }
+            if guessed, let went, assumedDistanceUnit == nil || went.unit != "m" { assumedDistanceUnit = went.unit }
+            if let cardio {
+                workouts[i].exercises.append((exercise, [], cardio.logText))
+            } else if let seconds {
+                written = SetInput(weight: load, measure: .seconds((seconds * 10).rounded() / 10)).logText
+                    + (went.map { " (\($0.setMeasure.phrase))" } ?? "")
+            } else if let went {
+                written = SetInput(weight: load, measure: went.setMeasure).logText
+            }
+        }
         let exerciseKey = exercise.lowercased()
-        if let position = workouts[i].positions[exerciseKey] {
-            workouts[i].exercises[position].sets.append(set)
+        if written.isEmpty {
+            // A cardio line, already in place.
+        } else if let position = workouts[i].positions[exerciseKey] {
+            workouts[i].exercises[position].sets.append(written)
         } else {
             workouts[i].positions[exerciseKey] = workouts[i].exercises.count
-            workouts[i].exercises.append((exercise, [set]))
+            workouts[i].exercises.append((exercise, [written], nil))
         }
         if workouts[i].note == nil {
             let note = csvNote(cell(row, notesColumn))
@@ -428,25 +494,27 @@ public func convertCSV(_ text: String, units: String, storeIn: String? = nil) ->
         ($0.year, $0.month, $0.day, $0.minutes, $0.order) < ($1.year, $1.month, $1.day, $1.minutes, $1.order)
     }
     var exerciseNames = Set<String>()
-    for workout in workouts { for exercise in workout.exercises { exerciseNames.insert(csvBareName(exercise.name)) } }
+    for workout in workouts { for exercise in workout.exercises where exercise.cardio == nil { exerciseNames.insert(csvBareName(exercise.name)) } }
 
     var blocks: [String] = []
     for workout in workouts {
         let yy = workout.year % 100
         let year = (2000..<2100).contains(workout.year) ? (yy < 10 ? "0\(yy)" : "\(yy)") : "\(workout.year)"
         var lines = ["\(workout.month)/\(workout.day)/\(year)"]
-        if !workout.name.isEmpty {
+        if workout.name.isEmpty, workout.exercises.allSatisfy({ $0.cardio != nil }) {
+            lines.append("Cardio")
+        } else if !workout.name.isEmpty {
             lines.append(exerciseNames.contains(workout.name.lowercased()) ? workout.name + " day" : workout.name)
         }
         for exercise in workout.exercises {
-            lines.append(exercise.name + "-" + exercise.sets.map { $0.logText + "/" }.joined())
+            lines.append(exercise.cardio ?? exercise.name + "-" + exercise.sets.map { $0 + "/" }.joined())
         }
         if let note = workout.note { lines.append("Note: " + note) }
         blocks.append(lines.joined(separator: "\n"))
     }
     let log = blocks.isEmpty ? "" : blocks.joined(separator: "\n\n") + "\n"
     return CSVImport(log: log, units: storeIn ?? outUnits, unitKnown: unitKnown, workouts: workouts.count,
-                     skippedRows: skipped, noRepsRows: noReps, source: source)
+                     skippedRows: skipped, noRepsRows: noReps, assumedDistanceUnit: assumedDistanceUnit, source: source)
 }
 
 // MARK: - Merging a converted log
@@ -517,6 +585,7 @@ Sessions
 Exercises
 - One exercise per line: Name-weight-reps/weight-reps/
 - Weight is a number in lb or kg, whichever the log uses. A dumbbell pair ends in s (60s). Bodyweight leaves the weight out (Chin ups-8/8/). The whole stack is max (Leg press-max-10/). A set taken to failure with no rep count is failure (Dips-failure/, Curls-35-failure/).
+- A set held for time has the seconds in place of reps, with an s: Plank-60s/45s/ or with a weight Plank-25-60s/. A carry or sled measured by distance has the distance: Farmers walk-70-40m/ or 50yd.
 - Every exercise line starts with its name. If the log puts the name on one line and the sets on the next, join them. Write out set counts: 3x8 at 135 is 135-8/135-8/135-8/.
 - An exercise name is the movement only. Use one spelling for each exercise across the whole log (RDLs, never RDLS or Rdls in other sessions). Keep words that make it a different movement: Neutral pull ups and Pull ups are two exercises.
 - A remark about the whole exercise goes in parentheses right after the name: Bench (felt heavy)-225-5/225-4/. A remark about one set goes in parentheses right after that set, before its slash: RDLs-315-5 (grip gave out)/295-6/. Parentheses inside a remark become square brackets.
@@ -535,7 +604,7 @@ Step 2, convert. Write the log in the format above, using one spelling per name.
 Step 3, lint. Check every line of your draft against this list and write down each line that fails:
 - Each date line is month/day/year and nothing else (apart from #2 or #3). Dates never go backwards. No two sessions share a date unless the later one has #2.
 - The line after each date is a workout name of one to three words from your list. It holds no feelings, sleep, people, times or places other than the (light) and (home) tags.
-- Every exercise line is Name-weight-reps/ with a dash after the name and a slash after every set. The name never ends in a number. No set has more than one weight and one reps value. Weights are numbers, Ns, max, or left out for bodyweight; reps are whole numbers or failure.
+- Every exercise line is Name-weight-reps/ with a dash after the name and a slash after every set. The name never ends in a number. No set has more than one weight and one reps value. Weights are numbers, Ns, max, or left out for bodyweight; reps are whole numbers, failure, a time (60s) or a distance (40m).
 - No exercise is named after a workout day (Legs, Push, Pull) and no workout is named after an exercise.
 - Every exercise name is spelled the same as in your list.
 - Count the sets of each exercise in the original and in your draft. They must match, except warm-ups, which are on their own (warm-up) line.
@@ -582,7 +651,7 @@ public struct ImportCounts: Equatable, Sendable {
     public var sessions: Int
     public var exercises: Int
     public var sets: Int
-    /// Sessions whose date is not already in `existing`.
+    /// Sessions `mergeLogs` would add: those that are not already in `existing`.
     public var newSessions: Int
 
     public init(sessions: Int, exercises: Int, sets: Int, newSessions: Int) {
@@ -596,13 +665,7 @@ public struct ImportCounts: Equatable, Sendable {
 /// Counts working sets (warm-ups are left out) and how many sessions would be added.
 public func importCounts(_ existing: String, _ incoming: String, _ now: Date, calendar: Calendar = .log) -> ImportCounts {
     let extra = parseDoc(normalizeImportedText(incoming))
-    let have = sessionKeys(parseDoc(normalizeImportedText(existing)), now, calendar: calendar)
-    let dates = entryDates(extra, now, calendar: calendar)
-    var fresh = 0
-    for (entry, date) in zip(extra.entries, dates) {
-        let key = SessionKey(day: calendar.startOfDay(for: date), session: entry.session)
-        if !have.contains(key) { fresh += 1 }
-    }
+    let fresh = newSessions(parseDoc(normalizeImportedText(existing)), extra, now, calendar: calendar).count
     let sets = extra.entries.reduce(0) { total, entry in
         total + entry.lines.filter(countsForHistory).reduce(0) { $0 + ($1.sets?.count ?? 0) }
     }
@@ -612,23 +675,15 @@ public func importCounts(_ existing: String, _ incoming: String, _ now: Date, ca
 
 /// Adds the sessions of `incoming` that are not already in `existing`, each in its place by date: the log runs oldest
 /// first, and what is newest (the next workout, today's sets) is read from its end, so older history must not land
-/// after newer workouts. A session is the date plus its number ("11/21/26" is 1, "11/21/26 #2" is 2), so a second
-/// workout on a logged day is kept and the first is not replaced. What `existing` holds is not reordered.
+/// after newer workouts. On a day that is already logged, a session that is the same workout as one of that day's (see
+/// `WorkoutShape.match`) stays out, and any other is added as that day's next one ("11/21/26 #2"), so importing the same file
+/// twice adds nothing and a second workout is not lost. What `existing` holds is not changed or reordered.
 public func mergeLogs(_ existing: String, _ incoming: String, _ now: Date, calendar: Calendar = .log) -> String {
     let base = normalizeImportedText(existing)
     let extra = parseDoc(normalizeImportedText(incoming))
     let doc = parseDoc(base)
-    let have = sessionKeys(doc, now, calendar: calendar)
-    var seen = have
-    var fresh: [(key: SessionKey, entry: Entry)] = []
-    for (entry, date) in zip(extra.entries, entryDates(extra, now, calendar: calendar)) {
-        let key = SessionKey(day: calendar.startOfDay(for: date), session: entry.session)
-        // Two workouts on one date without a "#2" are two workouts: both come in, or the second was lost.
-        if !have.contains(key) {
-            seen.insert(key)
-            fresh.append((key, entry))
-        }
-    }
+    let fresh = newSessions(doc, extra, now, calendar: calendar)
+    let expected = sessionKeys(doc, now, calendar: calendar).union(fresh.map(\.key))
     guard !fresh.isEmpty else { return base }
     let sorted = fresh.enumerated().sorted {
         $0.element.key == $1.element.key ? $0.offset < $1.offset : $0.element.key < $1.element.key
@@ -638,26 +693,30 @@ public func mergeLogs(_ existing: String, _ incoming: String, _ now: Date, calen
     let inOrder = empty && sorted.map(\.entry.index) == fresh.map(\.entry.index)
     let chunks = sorted.map { item in
         let last = item.entry.lines.last(where: { $0.kind != .blank }) ?? item.entry.dateLine
-        let text = extra.text.jsSlice(item.entry.dateLine.from, last.to)
+        let date = item.entry.dateLine
+        let text = item.key.session == item.entry.session ? extra.text.jsSlice(date.from, last.to)
+            : withSession(date.text, item.key.session) + extra.text.jsSlice(date.to, last.to)
         return (key: item.key, text: inOrder || item.entry.year != nil ? text : withYear(text, item.key.day, calendar))
     }
     if empty { return chunks.map(\.text).joined(separator: "\n\n") + "\n" }
 
-    let merged = placing(chunks, in: doc, now, calendar: calendar)
+    // The workout being logged is the last one in the log, so what is added on its day goes before it.
+    let open = todayEntry(doc, now, calendar: calendar).map { calendar.startOfDay(for: entryDates(doc, now, calendar: calendar)[$0.index]) }
+    let merged = placing(chunks, in: doc, open: open, now, calendar: calendar)
     guard doc.entries.contains(where: { $0.year == nil }) else { return merged }
     // The same for the log's own dates: when a new neighbor would change the year one of them reads as, write it.
-    let expected = seen
     if sessionKeys(parseDoc(merged), now, calendar: calendar) == expected { return merged }
     var dated = base
     for (entry, date) in zip(doc.entries, entryDates(doc, now, calendar: calendar)).reversed() where entry.year == nil {
         let line = entry.dateLine
         dated = dated.jsSlice(0, line.from) + withYear(line.text, date, calendar) + dated.jsSlice(line.to)
     }
-    return placing(chunks, in: parseDoc(dated), now, calendar: calendar)
+    return placing(chunks, in: parseDoc(dated), open: open, now, calendar: calendar)
 }
 
-/// `chunks` (oldest first) written into the log, each before the first workout that is later than it.
-private func placing(_ chunks: [(key: SessionKey, text: String)], in doc: Doc, _ now: Date, calendar: Calendar) -> String {
+/// `chunks` (oldest first) written into the log, each before the first workout that is later than it, or before the
+/// first one of its day when that day is `open`.
+private func placing(_ chunks: [(key: SessionKey, text: String)], in doc: Doc, open: Date?, _ now: Date, calendar: Calendar) -> String {
     let keys = zip(doc.entries, entryDates(doc, now, calendar: calendar)).map { entry, date in
         SessionKey(day: calendar.startOfDay(for: date), session: entry.session)
     }
@@ -665,7 +724,7 @@ private func placing(_ chunks: [(key: SessionKey, text: String)], in doc: Doc, _
     var from = 0
     var after: [String] = []
     for chunk in chunks {
-        guard let next = keys.firstIndex(where: { chunk.key < $0 }) else {
+        guard let next = keys.firstIndex(where: { chunk.key < $0 || (chunk.key.day == open && $0.day == open) }) else {
             after.append(chunk.text)
             continue
         }
@@ -680,6 +739,104 @@ private func placing(_ chunks: [(key: SessionKey, text: String)], in doc: Doc, _
     guard !after.isEmpty else { return out }
     let gap = out.hasSuffix("\n\n") ? "" : (out.hasSuffix("\n") ? "\n" : "\n\n")
     return out + gap + after.joined(separator: "\n\n") + "\n"
+}
+
+/// "11/21/26 Push" as "11/21/26 Push #2", in place of any number it has.
+private func withSession(_ dateLine: String, _ session: Int) -> String {
+    let line = dateLine.jsTrimEnd()
+    let bare = line.range(of: "\\s#[0-9]+$", options: .regularExpression).map { String(line[..<$0.lowerBound]) } ?? line
+    return bare.jsTrimEnd() + " #\(session)"
+}
+
+/// The sessions of `extra` that `doc` does not have, in the order written, each with the day and number it gets.
+private func newSessions(_ doc: Doc, _ extra: Doc, _ now: Date, calendar: Calendar) -> [(key: SessionKey, entry: Entry)] {
+    var logged: [Date: [Entry]] = [:]
+    for (entry, date) in zip(doc.entries, entryDates(doc, now, calendar: calendar)) {
+        logged[calendar.startOfDay(for: date), default: []].append(entry)
+    }
+    let incoming = zip(extra.entries, entryDates(extra, now, calendar: calendar)).map { (entry: $0, day: calendar.startOfDay(for: $1)) }
+    // Each logged workout stands for one incoming session at most, the closest one.
+    var known = Set<Int>()
+    for (day, sessions) in Dictionary(grouping: incoming, by: \.day) {
+        guard let mine = logged[day]?.map(WorkoutShape.init) else { continue }
+        var pairs: [(match: Double, mine: Int, theirs: Int)] = []
+        for session in sessions {
+            let shape = WorkoutShape(session.entry)
+            for (i, own) in mine.enumerated() {
+                if let match = own.match(shape) { pairs.append((match, i, session.entry.index)) }
+            }
+        }
+        var used = Set<Int>()
+        for pair in pairs.sorted(by: { ($1.match, $0.theirs, $0.mine) < ($0.match, $1.theirs, $1.mine) })
+        where !used.contains(pair.mine) && !known.contains(pair.theirs) {
+            used.insert(pair.mine)
+            known.insert(pair.theirs)
+        }
+    }
+    var taken = logged.mapValues { Set($0.map(\.session)) }
+    var out: [(key: SessionKey, entry: Entry)] = []
+    for (entry, day) in incoming where !known.contains(entry.index) {
+        var session = entry.session
+        // Two workouts on one new date without a "#2" both come in as they are written. On a day already logged the
+        // number has to be free.
+        if let count = logged[day]?.count, let used = taken[day], used.contains(session) || session <= count {
+            session = max(count, used.max() ?? 1) + 1
+        }
+        taken[day, default: []].insert(session)
+        out.append((SessionKey(day: day, session: session), entry))
+    }
+    return out
+}
+
+/// What a workout holds, for telling whether two on the same day are one workout logged in two places.
+private struct WorkoutShape {
+    let name: String?
+    /// How often each set was done, by its numbers alone and with its exercise.
+    var sets: [String: Int] = [:]
+    var lifts: [String: Int] = [:]
+    var exercises = Set<String>()
+    var count = 0
+
+    init(_ entry: Entry) {
+        // "Push Day" in one app is "Push" in the other.
+        name = entry.dayKey.map { $0.hasSuffix(" day") ? String($0.dropLast(4)) : $0 }
+        func add(_ exercise: String, _ set: String) {
+            sets[set, default: 0] += 1
+            lifts[exercise + "|" + set, default: 0] += 1
+            exercises.insert(exercise)
+            count += 1
+        }
+        for line in entry.lines {
+            if let cardio = line.cardio {
+                add(cardio.classType ?? cardio.activity.rawValue, "cardio \(Int(cardio.minutes.rounded()))")
+            } else if countsForHistory(line), let name = line.name {
+                let key = exerciseKey(name, defaultSettings.aliases)
+                exercises.insert(key)
+                for set in line.sets ?? [] {
+                    // To a tenth, so a weight changed from pounds to kilograms and back is still the same.
+                    let weight = set.weight.map { $0.value.map { jsNumber(($0 * 10).rounded() / 10) } ?? "max" } ?? ""
+                    add(key, weight + "-" + (set.measure?.logText ?? (set.failure ? "failure" : jsNumber(set.reps ?? 0))))
+                }
+            }
+        }
+    }
+
+    /// How alike the two are, or nil when they are two workouts. The same name needs one exercise or set in common.
+    /// Without it, half of the smaller one's sets have to be in the other and be a quarter of the bigger one (a walk
+    /// on its own is not the lifting day that ended with one), or (exercises go by other names in another app) half of
+    /// the bigger one's numbers, and at least three.
+    func match(_ other: WorkoutShape) -> Double? {
+        func common(_ a: [String: Int], _ b: [String: Int]) -> Int { a.reduce(0) { $0 + min($1.value, b[$1.key] ?? 0) } }
+        let same = common(lifts, other.lifts)
+        let numbers = common(sets, other.sets)
+        let score = Double(same * 2 + numbers) / Double(max(1, max(count, other.count)))
+        if name == other.name, name != nil || (count == 0 && other.count == 0) {
+            let empty = exercises.isEmpty || other.exercises.isEmpty
+            if empty || numbers > 0 || !exercises.isDisjoint(with: other.exercises) { return 1 + score }
+        }
+        if same > 0, same * 2 >= min(count, other.count), same * 4 >= max(count, other.count) { return score }
+        return numbers >= 3 && numbers * 2 >= max(count, other.count) ? score : nil
+    }
 }
 
 /// "12/5 Push" as "12/5/26 Push": the year written after the month and day the text starts with.
