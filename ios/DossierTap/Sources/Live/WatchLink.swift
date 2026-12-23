@@ -16,7 +16,7 @@ final class WatchLink: NSObject {
 
     /// Idempotent. Called at launch next to the Live Activity.
     func attach(_ model: AppModel) {
-        guard WCSession.isSupported(), self.model !== model else { return }
+        guard WCSession.isSupported(), self.model !== model, !model.isSample else { return }
         self.model = model
         let session = WCSession.default
         session.delegate = self

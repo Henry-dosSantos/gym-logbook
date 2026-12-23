@@ -6,21 +6,17 @@ struct HistoryScreen: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @EnvironmentObject private var model: AppModel
     @Environment(AppRoute.self) private var route
-    @ObservedObject private var plans = PlanStore.shared
+    private var plans: PlanStore { model.plans }
     @State private var year = 0
     @State private var month = 0
     @State private var selected: DayDate?
-    @State private var weekOnly = false
-    /// The month (or week) on screen as a page of the calendar: a later one comes in from the right, an earlier one
+    /// The month on screen as a page of the calendar: a later one comes in from the right, an earlier one
     /// from the left.
     @State private var page = 0
     @State private var way = PageWay()
     /// The month title was tapped: years and months show in place of the days, to jump far back fast.
     @State private var jumping = false
     @State private var jumpYear = 0
-    /// The day selected when a drag on the days began, put back if the drag turns out to be a swipe up or down.
-    /// Keyed by where the drag started, so a drag the system cancelled (no end) never leaves a stale one.
-    @State private var scrubOrigin: (start: CGPoint, day: DayDate?)?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var scrollPosition = ScrollPosition(idType: DayDate.self)
     @State private var editing: PastEdit?
@@ -28,7 +24,11 @@ struct HistoryScreen: View {
     @State private var planTarget: PlanTarget?
     /// The upcoming day whose workout-name list is open under its title.
     @State private var switchingName: DayDate?
-    /// Compute only through the displayed month, including trailing days in week view.
+    @State private var spots = SwitcherSpots()
+    /// Room under the page while the workout list opens or closes. Opening: the page can scroll at once, not only when
+    /// the list has unfolded. Closing: the shorter page can't drop in one frame.
+    @State private var switcherRoom: CGFloat = 0
+    /// Compute only through the displayed month.
     @State private var suggestions: [DayDate: String] = [:]
     @State private var expandedExercise: String?
     @State private var editingWorkout: WorkoutEditTarget?
@@ -62,6 +62,7 @@ struct HistoryScreen: View {
         let today = model.todayDate
         return NavigationStack {
             page(days: days, byDate: byDate, today: today)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { spots.clear = $0 }
             .staysPutBehindCards()
             .onReceive(NotificationCenter.default.publisher(for: .repeatTab)) { event in
                 if event.object as? String == AppTab.history.rawValue {
@@ -84,6 +85,7 @@ struct HistoryScreen: View {
             .onChange(of: model.prefs.schedule) { _, _ in refreshSuggestions() }
             .onChange(of: plans.plans) { _, _ in refreshSuggestions() }
             .onChange(of: selected) { _, day in
+                Walkthrough.shared.note(.pickedDay)
                 if day != route.historyDay && route.historyExercise == nil { expandedExercise = nil }
             }
             .onChange(of: today) { old, new in
@@ -138,10 +140,12 @@ struct HistoryScreen: View {
                 } secondary: {
                     ScrollView {
                         selectedDay(byDate, today: today)
+                            .padding(.bottom, switcherRoom)
                             .scrollTargetLayout()
                     }
                     .softEdges()
                     .scrollPosition($scrollPosition)
+                    .modifier(ScrollWatch(spots: spots))
                     .onChange(of: selected) { _, _ in
                         withAnimation(reduceMotion ? nil : Theme.snappy) { scrollPosition.scrollTo(edge: .top) }
                     }
@@ -154,10 +158,12 @@ struct HistoryScreen: View {
                         monthCard(days, byDate: byDate, today: today)
                         selectedDay(byDate, today: today)
                     }
+                    .padding(.bottom, switcherRoom)
                     .scrollTargetLayout()
                     .padding(.horizontal, screen.margin)
                 }
                 .scrollPosition($scrollPosition)
+                .modifier(ScrollWatch(spots: spots))
                 .pageBar { compact in
                     PageBar(title: "History", compact: compact)
                         .padding(.horizontal, screen.margin)
@@ -186,7 +192,6 @@ struct HistoryScreen: View {
         // Seven days share the width: larger than this the dates turned into dots.
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .background(Theme.tile, in: Theme.squircle)
-        .accessibilityAction(named: weekOnly ? "Show month" : "Show week") { setWeek(!weekOnly) }
     }
 
     /// The small Plan day / Edit plan button on an upcoming day's title row, above Planned or Suggested, so the plan
@@ -198,7 +203,7 @@ struct HistoryScreen: View {
                 .fontDesign(.rounded)
                 .foregroundStyle(Theme.text)
                 .padding(.horizontal, 10)
-                .frame(height: 28)
+                .frame(height: 32)
                 .glassEffect(.regular, in: Capsule())
                 .padding(.vertical, 8)
                 .contentShape(Rectangle())
@@ -258,7 +263,7 @@ struct HistoryScreen: View {
     private func goToday() {
         let today = model.todayDate
         let shown = selected ?? DayDate(year: year, month: month, day: 1)
-        let turns = weekOnly ? weekStart(shown) != weekStart(today) : today.year != year || today.month != month
+        let turns = today.year != year || today.month != month
         way.forward = today > shown
         withAnimation(Theme.snappy) {
             if turns { page += 1 }
@@ -278,10 +283,6 @@ struct HistoryScreen: View {
 
     private var monthIndex: Int { year * 12 + (month - 1) }
 
-    private func weekStart(_ day: DayDate) -> DayDate {
-        day.adding(days: -((day.weekday(calendar) - calendar.firstWeekday + 7) % 7), calendar)
-    }
-
     /// From the first logged month (or this one) to two years from now.
     private func bounds(_ days: [WorkoutDay]) -> ClosedRange<Int> {
         let now = model.todayDate
@@ -297,7 +298,7 @@ struct HistoryScreen: View {
                 Image(systemName: "chevron.left").frame(width: Theme.tap, height: Theme.tap)
             }
             .disabled(!canMove(-1, range))
-            .accessibilityLabel(jumping ? "Previous year" : weekOnly ? "Previous week" : "Previous month")
+            .accessibilityLabel(jumping ? "Previous year" : "Previous month")
             Spacer()
             Button {
                 withAnimation(Theme.snappy) {
@@ -321,7 +322,7 @@ struct HistoryScreen: View {
                 Image(systemName: "chevron.right").frame(width: Theme.tap, height: Theme.tap)
             }
             .disabled(!canMove(1, range))
-            .accessibilityLabel(jumping ? "Next year" : weekOnly ? "Next week" : "Next month")
+            .accessibilityLabel(jumping ? "Next year" : "Next month")
         }
         .buttonStyle(.press)
         .font(.body.weight(.semibold))
@@ -335,9 +336,6 @@ struct HistoryScreen: View {
 
     private func canMove(_ by: Int, _ range: ClosedRange<Int>) -> Bool {
         if jumping { return (range.lowerBound / 12...range.upperBound / 12).contains(jumpYear + by) }
-        if weekOnly, let next = selected?.adding(days: by * 7) {
-            return range.contains(next.year * 12 + next.month - 1)
-        }
         return range.contains(monthIndex + by)
     }
 
@@ -345,17 +343,6 @@ struct HistoryScreen: View {
         if jumping {
             guard canMove(by, range) else { return }
             withAnimation(Theme.snappy) { jumpYear += by }
-            return
-        }
-        if weekOnly, let next = selected?.adding(days: by * 7) {
-            guard canMove(by, range) else { return }
-            way.forward = by > 0
-            withAnimation(Theme.snappy) {
-                page += 1
-                year = next.year
-                month = next.month
-                selected = next
-            }
             return
         }
         let index = monthIndex + by
@@ -369,12 +356,6 @@ struct HistoryScreen: View {
             selected = year == today.year && month == today.month
                 ? today : DayDate(year: year, month: month, day: 1)
         }
-    }
-
-    /// Swipe up on the days: just the selected week. Swipe down: the whole month.
-    private func setWeek(_ week: Bool) {
-        guard week != weekOnly else { return }
-        withAnimation(reduceMotion ? nil : Theme.snappy) { weekOnly = week }
     }
 
     // MARK: Jump
@@ -491,16 +472,10 @@ struct HistoryScreen: View {
         let ordered = Array(symbols[(calendar.firstWeekday - 1)...] + symbols[..<(calendar.firstWeekday - 1)])
         let columns = Array(repeating: GridItem(.flexible(), spacing: 4), count: 7)
 
-        let cells: [DayDate?]
-        if weekOnly, let selected {
-            let offset = (selected.weekday(calendar) - calendar.firstWeekday + 7) % 7
-            cells = (0..<7).map { selected.adding(days: $0 - offset, calendar) }
-        } else {
-            cells = Array(repeating: nil, count: lead) + (1...count).map { DayDate(year: year, month: month, day: $0) }
-        }
+        let cells: [DayDate?] = Array(repeating: nil, count: lead) + (1...count).map { DayDate(year: year, month: month, day: $0) }
 
         // Today lives inside the calendar, in the cells the month leaves empty: after the last day when two or more
-        // are free, else before the first day. A full grid (or the week view) gets it on a line under the days.
+        // are free, else before the first day. A full grid gets it on a line under the days.
         let rows = (cells.count + 6) / 7
         // Keep six-week months on screen with room for both headers.
         let dayHeight = !screen.wide ? Theme.tap : available > 0 ? min(74, max(leastRow, (available - 210) / CGFloat(rows))) : 54
@@ -508,7 +483,7 @@ struct HistoryScreen: View {
         // At accessibility text sizes the capsule is wider than two cells and would cover a date: it gets its own line.
         let spot: Alignment? = typeSize.isAccessibilitySize ? nil
             : rows * 7 - cells.count >= 2 ? .bottomTrailing
-            : !weekOnly && lead >= 2 ? .topLeading : nil
+            : lead >= 2 ? .topLeading : nil
 
         return VStack(spacing: 2) {
             HStack(spacing: 4) {
@@ -523,11 +498,18 @@ struct HistoryScreen: View {
                 let stride = (proxy.size.width + 4) / 7
                 // The height itself is still on its way when a month has more or fewer weeks than the last.
                 let rowHeight = dayHeight
+                let pick = { (point: CGPoint) in
+                    guard stride > 0, rowHeight > 0 else { return }
+                    let x = min(6, max(0, Int((point.x + 2) / stride)))
+                    let y = max(0, Int(point.y / rowHeight))
+                    let i = 7 * y + x
+                    guard cells.indices.contains(i), let date = cells[i], selected != date else { return }
+                    // The details crossfade while the ring glides, instead of snapping on every day crossed.
+                    withAnimation(reduceMotion ? nil : Self.scrub) { selected = date }
+                }
                 // The ring goes with its month. It glides only from day to day within one.
                 ZStack(alignment: .topLeading) {
                     LazyVGrid(columns: columns, spacing: 0) {
-                        // By day, not by place: going to one week, its days move up as the others fade. By place, every
-                        // number changed where it stood in one frame.
                         ForEach(cells.indices.map { GridDay(index: $0, day: cells[$0]) }) { cell in
                             Group {
                                 if let d = cell.day {
@@ -541,27 +523,10 @@ struct HistoryScreen: View {
                         }
                     }
                     .contentShape(Rectangle())
-                    .highPriorityGesture(DragGesture(minimumDistance: 7).onChanged { value in
-                        guard stride > 0, rowHeight > 0 else { return }
-                        if scrubOrigin?.start != value.startLocation { scrubOrigin = (value.startLocation, selected) }
-                        // A quick flick up or down is a swipe (week or month), not a scrub across the days.
-                        if isSwipe(value.translation, value.velocity) { return }
-                        let x = min(6, max(0, Int((value.location.x + 2) / stride)))
-                        let y = max(0, Int(value.location.y / rowHeight))
-                        let i = 7 * y + x
-                        guard cells.indices.contains(i), let date = cells[i], selected != date else { return }
-                        // The details crossfade while the ring glides, instead of snapping on every day crossed.
-                        withAnimation(reduceMotion ? nil : Self.scrub) { selected = date }
-                    }.onEnded { value in
-                        let origin = scrubOrigin?.start == value.startLocation ? scrubOrigin?.day : nil
-                        scrubOrigin = nil
-                        guard isSwipe(value.predictedEndTranslation, value.velocity) else { return }
-                        // The days the finger crossed on the way do not count.
-                        if let origin, selected != origin {
-                            withAnimation(reduceMotion ? nil : Self.scrub) { selected = origin }
-                        }
-                        setWeek(value.predictedEndTranslation.height < 0)
-                    })
+                    // A finger that moves right away scrolls the page. Held still for a moment, it slides over the days
+                    // instead. The days used to take every drag: with the page at rest, a scroll that began on the
+                    // calendar did nothing.
+                    .gesture(HoldToDrag(coordinateSpace: .local, began: { pick($0) }, changed: { pick($0) }, ended: { _ in }))
                     if let selected, let i = cells.firstIndex(of: selected) {
                         Circle().strokeBorder(Theme.text, lineWidth: 2.5)
                             .frame(width: min(stride - 1, min(cellSize, 36) + 7),
@@ -590,12 +555,7 @@ struct HistoryScreen: View {
                 .transition(.opacity)
             }
         }
-    }
-
-    /// Mostly vertical and fast.
-    private func isSwipe(_ translation: CGSize, _ velocity: CGSize) -> Bool {
-        abs(velocity.height) > 450 && abs(translation.height) > abs(translation.width) * 1.6
-            && abs(velocity.height) > abs(velocity.width) * 1.6
+        .coachMark(.days)
     }
 
     /// Each corner has its own: moved from one to the other, it flew across the days.
@@ -719,7 +679,7 @@ struct HistoryScreen: View {
     }
 
     private func upcoming(_ day: DayDate) -> some View {
-        let saved = plans.plan(on: day)
+        let saved = model.savedPlan(on: day)
         let name = saved?.dayName ?? suggestions[day]
         let rest = isRestDay(name)
         let workout = saved ?? name.flatMap { rest ? nil : model.suggestedPlan($0, on: day) }
@@ -728,7 +688,8 @@ struct HistoryScreen: View {
                 // The name switches the workout; the exercises below and Edit plan open the editor.
                 HStack(alignment: .lastTextBaseline, spacing: 8) {
                     Button {
-                        withAnimation(Theme.spring) { switchingName = switchingName == day ? nil : day }
+                        if switchingName == day { closeSwitcher { switchingName = nil } }
+                        else { openSwitcher(day) }
                     } label: {
                         Text(rest ? "Rest day" : name).font(.title2.bold()).fontDesign(.rounded)
                             .contentTransition(.opacity)
@@ -750,9 +711,13 @@ struct HistoryScreen: View {
                     .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 }
                 .padding(.bottom, 6)
+                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { spots.titles[day] = $0 }
                 if switchingName == day {
                     nameSwitcher(day, current: rest ? restDayName : name)
-                        .transition(Theme.transition(.scale(scale: 0.9, anchor: .top).combined(with: .opacity)))
+                        // Uncovered at the pace the rows below make room: Edit plan slid down over the names.
+                        .transition(Theme.transition(.modifier(active: UncoveredDown(part: 0), identity: UncoveredDown(part: 1))))
+                        // Over the exercises under it: those of the workout just picked showed through it as it closed.
+                        .zIndex(1)
                 }
                 if let workout, !rest {
                     ForEach(numbered(workout.exercises, by: { $0.name })) { row in
@@ -775,16 +740,78 @@ struct HistoryScreen: View {
         }
     }
 
-    /// The workouts this day can be, one tap each. Picking one plans it with that workout's suggested exercises.
-    private func nameSwitcher(_ day: DayDate, current: String) -> some View {
+    /// The list of workouts opens whole: the page moves up just enough to clear the tab bar, as the list unfolds.
+    private func openSwitcher(_ day: DayDate) {
+        let start = max(0, spots.y)
+        spots.home = start
+        let shift = spots.shift(for: Self.switcherHeight(switcherNames.count), on: day)
+        guard shift > 0 else {
+            withAnimation(Theme.spring) { switchingName = day }
+            return
+        }
+        spots.turn += 1
+        let turn = spots.turn
+        // A page that all fits the screen can't scroll, and drops a scroll asked for while the list unfolds: on a tall
+        // phone it stayed where it was. So the room comes first, two frames ahead, and list and page move together.
+        switcherRoom = Self.switcherHeight(switcherNames.count) + spots.clear.height
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(34))
+            guard spots.turn == turn else { return }
+            withAnimation(Theme.spring) { switchingName = day }
+            withAnimation(reduceMotion ? nil : Theme.spring) { scrollPosition.scrollTo(y: start + shift) }
+            try? await Task.sleep(for: .milliseconds(700))
+            if spots.turn == turn { switcherRoom = 0 }
+        }
+    }
+
+    /// Closes the list, and the page glides back to where it was opened from.
+    private func closeSwitcher(_ change: () -> Void) {
+        guard let home = spots.home, spots.y > home + 1 else {
+            spots.home = nil
+            withAnimation(Theme.spring) { change() }
+            return
+        }
+        spots.home = nil
+        spots.turn += 1
+        let turn = spots.turn
+        let room = spots.y + spots.clear.height
+        switcherRoom = room
+        withAnimation(Theme.spring) { change() }
+        withAnimation(reduceMotion ? nil : Theme.spring) { scrollPosition.scrollTo(y: home) }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(40))
+            // The workout picked can be shorter than the page was: then to its end.
+            let end = max(0, spots.end - room)
+            if switchingName == nil, end < home {
+                withAnimation(reduceMotion ? nil : Theme.spring) { scrollPosition.scrollTo(y: end) }
+            }
+            try? await Task.sleep(for: .milliseconds(700))
+            if spots.turn == turn { switcherRoom = 0 }
+        }
+    }
+
+    private static let switcherRow: CGFloat = 48
+    private static let switcherInset: CGFloat = 6
+
+    /// The list's height with the space under it, known before it is laid out.
+    private static func switcherHeight(_ rows: Int) -> CGFloat {
+        CGFloat(rows) * switcherRow + 2 * switcherInset + Theme.group
+    }
+
+    private var switcherNames: [String] {
         var names = model.choices.map(\.name).filter { !isRestDay($0) }
         if !names.contains(where: { isCardioDay($0) }) { names.append("Cardio") }
         for activity in [CardioActivity.solidCore, .pilates] where !names.contains(where: { classActivity($0) == activity }) {
             names.append(activity.title)
         }
         names.append(restDayName)
-        return VStack(spacing: 0) {
-            ForEach(names, id: \.self) { name in
+        return names
+    }
+
+    /// The workouts this day can be, one tap each. Picking one plans it with that workout's suggested exercises.
+    private func nameSwitcher(_ day: DayDate, current: String) -> some View {
+        VStack(spacing: 0) {
+            ForEach(switcherNames, id: \.self) { name in
                 let on = normalizeDay(name).key == normalizeDay(current).key
                 Button { switchPlan(day, to: name, from: current) } label: {
                     HStack(spacing: 8) {
@@ -794,14 +821,14 @@ struct HistoryScreen: View {
                         else if isRestDay(name) { Image(systemName: "bed.double").font(.subheadline.weight(.semibold)) }
                     }
                     .padding(.horizontal, 18)
-                    .frame(height: 48)
+                    .frame(height: Self.switcherRow)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.fluid)
                 .accessibilityAddTraits(on ? .isSelected : [])
             }
         }
-        .padding(.vertical, 6)
+        .padding(.vertical, Self.switcherInset)
         .background(Color(uiColor: .tertiarySystemBackground), in: Theme.squircle)
         .overlay(Theme.squircle.strokeBorder(Theme.text.opacity(0.14), lineWidth: 1))
         .padding(.bottom, Theme.group)
@@ -809,12 +836,18 @@ struct HistoryScreen: View {
     }
 
     private func switchPlan(_ day: DayDate, to name: String, from current: String) {
-        withAnimation(Theme.spring) {
+        closeSwitcher {
             switchingName = nil
-            guard normalizeDay(name).key != normalizeDay(current).key || plans.plan(on: day) == nil else { return }
-            let plan = isRestDay(name) ? PlannedWorkout(date: day, dayName: restDayName, exercises: [])
-                : model.suggestedPlan(name, on: day)
-            do { try model.savePlan(plan) } catch { StorageProblem.saveFailed("plans", error) }
+            guard normalizeDay(name).key != normalizeDay(current).key else {
+                // The suggestion, tapped to keep it.
+                guard plans.plan(on: day) == nil else { return }
+                let plan = isRestDay(name) ? PlannedWorkout(date: day, dayName: restDayName, exercises: [])
+                    : model.suggestedPlan(name, on: day)
+                do { try model.savePlan(plan) } catch { StorageProblem.saveFailed("plans", error) }
+                return
+            }
+            if day == model.todayDate { model.selectDay(nil) }
+            model.pickWorkout(name, on: day)
         }
     }
 
@@ -903,4 +936,78 @@ private struct PastEdit: Identifiable {
     let index: Int
     let set: SetInput
     var id: String { "\(entry)-\(name)-\(index)" }
+}
+
+/// Where the workout list opens and the part of the screen clear of the bars, kept outside the view's state: they
+/// change with every frame of a scroll.
+private final class SwitcherSpots {
+    /// The page as laid out. It runs on under the tab bar.
+    var clear: CGRect = .zero
+    /// The bottom of each day's title, which the list opens under.
+    var titles: [DayDate: CGFloat] = [:]
+
+    /// How far the page is scrolled, and how far it can be.
+    var y: CGFloat = 0
+    var end: CGFloat = 0
+    /// Where the page was when the list opened.
+    var home: CGFloat?
+    /// Counts the list's openings and closings, so that one's late steps never touch the next one's.
+    var turn = 0
+
+    /// How far the page has to move up for a list this tall to stand clear of the tab bar.
+    @MainActor func shift(for height: CGFloat, on day: DayDate) -> CGFloat {
+        guard let top = titles[day] else { return 0 }
+        let over = top + height - min(clear.maxY, Self.barTop ?? clear.maxY)
+        // Too many workouts for the room under the page's bar: from the first one down.
+        return max(0, min(over, top - clear.minY - 64))
+    }
+
+    /// The top edge of the tab bar along the bottom of the screen; nil where the tabs stand at the side.
+    @MainActor private static var barTop: CGFloat? {
+        let windows = UIApplication.shared.connectedScenes.flatMap { ($0 as? UIWindowScene)?.windows ?? [] }
+        for window in windows {
+            guard let root = window.rootViewController, let bar = tabs(in: root)?.tabBar, bar.window != nil else { continue }
+            let top = bar.convert(bar.bounds, to: nil).minY
+            if top > window.bounds.midY { return top }
+        }
+        return nil
+    }
+
+    @MainActor private static func tabs(in controller: UIViewController) -> UITabBarController? {
+        if let found = controller as? UITabBarController { return found }
+        for child in controller.children { if let found = tabs(in: child) { return found } }
+        return nil
+    }
+}
+
+/// Notes how far a page is scrolled without redrawing it.
+private struct ScrollWatch: ViewModifier {
+    let spots: SwitcherSpots
+
+    func body(content: Content) -> some View {
+        content.onScrollGeometryChange(for: CGPoint.self) {
+            CGPoint(x: $0.contentOffset.y + $0.contentInsets.top,
+                    y: $0.contentSize.height + $0.contentInsets.top + $0.contentInsets.bottom - $0.bounds.height)
+        } action: { _, now in
+            spots.y = now.x
+            spots.end = now.y
+        }
+    }
+}
+
+/// The top part of a view, down to an edge that moves.
+private struct UncoveredDown: ViewModifier, Animatable {
+    var part: CGFloat
+    var animatableData: CGFloat {
+        get { part }
+        set { part = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        content.mask(alignment: .top) {
+            GeometryReader { room in
+                Rectangle().frame(height: room.size.height * min(1, max(0, part)))
+            }
+        }
+    }
 }

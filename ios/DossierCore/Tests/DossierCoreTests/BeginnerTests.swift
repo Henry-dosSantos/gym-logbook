@@ -31,6 +31,10 @@ final class BeginnerTests: XCTestCase {
         let done = parseDoc("12/1\nPush\nBench-135-8/\n")
         XCTAssertNil(starterExercises(done, dayKey: "push"))
         XCTAssertNotNil(starterExercises(done, dayKey: "legs"))
+        // The first Push workout keeps its plan after its own first set; an earlier Push day still ends it.
+        XCTAssertEqual(starterExercises(done, dayKey: "push", ignoring: 0), BeginnerProgram.exercises(for: "Push"))
+        let second = parseDoc("12/1\nPush\nBench-135-8/\n\n12/4\nPush\nBench-135-8/\n")
+        XCTAssertNil(starterExercises(second, dayKey: "push", ignoring: 1))
     }
 
     func testEveryTipIsKept() {

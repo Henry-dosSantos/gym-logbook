@@ -23,7 +23,7 @@ final class PredictedSetsTests: XCTestCase {
 
     func testTopOfRepRangeAddsWeightOnlyAfterTwoSessions() {
         let range = 6...10
-        XCTAssertEqual(repRange(defaultSettings, "Bench"), 1...4)
+        XCTAssertEqual(repRange(defaultSettings, "Bench"), 6...10)
         XCTAssertEqual(repRange(defaultSettings, "Incline Bench Press"), 6...10)
         XCTAssertEqual(repRange(defaultSettings, "DB Bench Press"), 6...10)
         XCTAssertNil(defaultSettings.exercises["bench"])
@@ -45,7 +45,8 @@ final class PredictedSetsTests: XCTestCase {
         Push
         Bench-290-3/
         """
-        XCTAssertEqual(predictedSets(parseDoc(miss), defaultSettings, "Bench", now)?.first, n(290, 4))
+        let old = keepingOldBenchRange(defaultSettings, parseDoc(miss))
+        XCTAssertEqual(predictedSets(parseDoc(miss), old, "Bench", now)?.first, n(290, 4))
         let both = """
         12/1/26
         Push
@@ -55,7 +56,23 @@ final class PredictedSetsTests: XCTestCase {
         Push
         Bench-290-4/
         """
-        XCTAssertEqual(predictedSets(parseDoc(both), defaultSettings, "Bench", now)?.first, n(295, 3))
+        XCTAssertEqual(predictedSets(parseDoc(both), old, "Bench", now)?.first, n(295, 3))
+    }
+
+    func testANewLiftersBenchIsNotSentToLowReps() {
+        let doc = parseDoc("12/8/26\nPush\nBench-135-8/\n")
+        XCTAssertEqual(predictedSets(doc, defaultSettings, "Bench", local(2026, 12, 15, 9)), [n(135, 9)])
+    }
+
+    /// The range bench had before is written down for a log that has bench, and nothing else is touched.
+    func testOldBenchRangeIsKeptForAnExistingLog() {
+        let logged = parseDoc("12/8/26\nPush\nBench-290-4/\nIncline Bench Press-185-8/\n")
+        let kept = keepingOldBenchRange(defaultSettings, logged)
+        XCTAssertEqual(repRange(kept, "Bench"), 1...4)
+        XCTAssertEqual(repRange(kept, "Incline Bench Press"), 6...10)
+        XCTAssertEqual(keepingOldBenchRange(defaultSettings, parseDoc("")), defaultSettings)
+        let own = settingRepRange(defaultSettings, "Bench", 4...6)
+        XCTAssertEqual(keepingOldBenchRange(own, logged), own)
     }
 
     func testAgreesWithTheTryHintOnTheTopSet() throws {
@@ -95,7 +112,7 @@ final class PredictedSetsTests: XCTestCase {
         """
         let doc = parseDoc(log)
         let now = local(2026, 12, 15, 9)
-        XCTAssertEqual(predictedSets(doc, defaultSettings, "Bench", now)?.first, n(225, 4))
-        XCTAssertEqual(predictedSets(doc, defaultSettings, "Bench", now, place: .apartment)?.first, n(135, 4))
+        XCTAssertEqual(predictedSets(doc, defaultSettings, "Bench", now)?.first, n(225, 6))
+        XCTAssertEqual(predictedSets(doc, defaultSettings, "Bench", now, place: .apartment)?.first, n(135, 9))
     }
 }

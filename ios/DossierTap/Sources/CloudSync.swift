@@ -51,7 +51,7 @@ final class CloudSync: ObservableObject {
 
     /// Called from the root views' `.task`; safe to call more than once.
     func attach(_ model: AppModel) async {
-        guard !attached else { return }
+        guard !attached, !model.isSample else { return }
         attached = true
         // Resolving the container can block (it may set the folder up), so never on the main thread.
         let container = await Task.detached(priority: .utility) {

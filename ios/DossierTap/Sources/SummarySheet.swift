@@ -47,6 +47,7 @@ struct SummarySheet: View {
                 }
                 Button("Close") { dismiss() }
                     .buttonStyle(PrimaryButtonStyle(height: 56, radius: 28))
+                    .coachMark(.closeSummary, radius: 28)
             }
         }
         .padding(.horizontal, hSize == .regular ? 28 : 20)
@@ -55,19 +56,22 @@ struct SummarySheet: View {
         // Large text is one column, which has to stay on one half.
         .spansFold(typeSize < .xxLarge)
         .cardCover(item: $remove) { ref in
-            ConfirmCard(title: "Delete \(ref.name)?", message: "Remove its sets, warm-ups and notes from this workout?",
-                        confirmTitle: "Delete", confirm: {
-                remove = nil
-                guard model.currentEntry == ref.entry else { return }
-                model.deleteExercise(ref.name)
-            }, cancel: { remove = nil })
+            ClosesCard { dismiss in
+                ConfirmCard(title: "Delete \(ref.name)?", message: "Remove its sets, warm-ups and notes from this workout?",
+                            confirmTitle: "Delete", confirm: {
+                    dismiss {
+                        guard model.currentEntry == ref.entry else { return }
+                        model.deleteExercise(ref.name)
+                    }
+                }, cancel: { dismiss() })
+            }
         }
         .cardCover(isPresented: $cooldown, tall: true) {
             CooldownCard().environmentObject(model)
         }
         .onChange(of: model.text, initial: true) { _, _ in
             // Scan history once per edit. Keep this presentation's goals after marking them celebrated.
-            let store = GoalStore.shared
+            let store = model.goals
             var skipped = celebrate ? Set(store.celebrated.filter { $0.value }.keys) : []
             if let recap { skipped.subtract(recap.goals.map(\.key)) }
             let goals = goalsReachedToday(model.doc, model.settings, store.goals, model.now, skipping: skipped)

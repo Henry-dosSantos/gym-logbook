@@ -42,6 +42,9 @@ enum ScrollLock {
 struct HoldToDrag<Space: CoordinateSpaceProtocol>: UIGestureRecognizerRepresentable {
     var minimumDuration: TimeInterval = 0.25
     var allowableMovement: CGFloat = 9
+    /// Carrying a row to the top or bottom edge of the page scrolls it, while the finger is on this stretch of the
+    /// list (up and down, in `coordinateSpace`). Nil: the page stays still.
+    var scrollsOver: ClosedRange<CGFloat>?
     let coordinateSpace: Space
     let began: (CGPoint) -> Void
     let changed: (CGPoint) -> Void
@@ -55,6 +58,8 @@ struct HoldToDrag<Space: CoordinateSpaceProtocol>: UIGestureRecognizerRepresenta
         private let tracking = NSHashTable<UIScrollView>.weakObjects()
         /// Holds the tab pager off while this card owns the touch.
         private var held = false
+        /// Scrolls the page under a row carried to its edge.
+        private var edges: EdgeScroll?
 
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
                                shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
@@ -71,6 +76,7 @@ struct HoldToDrag<Space: CoordinateSpaceProtocol>: UIGestureRecognizerRepresenta
 
         func lock(_ hold: UIGestureRecognizer) {
             PageGesture.hold()
+            HoldGate.began()
             held = true
             var scrolls = tracking.allObjects
             // Also every scroll view above the view under the finger, and above the recognizer's own view.
@@ -92,8 +98,26 @@ struct HoldToDrag<Space: CoordinateSpaceProtocol>: UIGestureRecognizerRepresenta
             }
         }
 
+        /// The page starts to follow a carried row (see `scrollsOver`).
+        func follow(_ hold: UIGestureRecognizer, from point: CGPoint) {
+            guard let window = hold.view?.window, let page = locked.first(where: EdgeScroll.fits) else { return }
+            edges = EdgeScroll(page, finger: hold.location(in: window).y, point: point)
+        }
+
+        /// Where the finger is in the list now, the page's own scrolling included; `point` when the page stays still.
+        func carry(_ hold: UIGestureRecognizer, to point: CGPoint, over range: ClosedRange<CGFloat>?,
+                   moved: @escaping (CGPoint) -> Void) -> CGPoint {
+            guard let edges, let range, let window = hold.view?.window else { return point }
+            return edges.carry(to: hold.location(in: window).y, over: range, moved: moved)
+        }
+
         func unlock() {
-            if held { PageGesture.release() }
+            edges?.stop()
+            edges = nil
+            if held {
+                PageGesture.release()
+                HoldGate.ended()
+            }
             held = false
             for scroll in locked { ScrollLock.unlock(scroll) }
             locked.removeAll()
@@ -102,9 +126,14 @@ struct HoldToDrag<Space: CoordinateSpaceProtocol>: UIGestureRecognizerRepresenta
         deinit {
             let locked = self.locked
             let wasHeld = held
+            let edges = self.edges
             DispatchQueue.main.async {
+                edges?.stop()
                 for scroll in locked { ScrollLock.unlock(scroll) }
-                if wasHeld { PageGesture.release() }
+                if wasHeld {
+                    PageGesture.release()
+                    HoldGate.ended()
+                }
             }
         }
     }
@@ -130,9 +159,10 @@ struct HoldToDrag<Space: CoordinateSpaceProtocol>: UIGestureRecognizerRepresenta
         switch hold.state {
         case .began:
             context.coordinator.lock(hold)
+            if scrollsOver != nil { context.coordinator.follow(hold, from: point) }
             began(point)
         case .changed:
-            changed(point)
+            changed(context.coordinator.carry(hold, to: point, over: scrollsOver, moved: changed))
         case .ended:
             context.coordinator.unlock()
             ended(false)
@@ -145,13 +175,104 @@ struct HoldToDrag<Space: CoordinateSpaceProtocol>: UIGestureRecognizerRepresenta
     }
 }
 
+/// Scrolls a page while a row is carried near its top or bottom edge, faster the nearer it gets, and keeps the row under
+/// the finger meanwhile: every step moves the page and the row in the same frame. Scrolled with an animation instead, the
+/// row went off with the page and was put back at the finger's next move, so it shook.
+@MainActor private final class EdgeScroll: NSObject {
+    private weak var page: UIScrollView?
+    private let startFinger: CGFloat
+    private let startPoint: CGPoint
+    private let startOffset: CGFloat
+    private var finger: CGFloat
+    private var range: ClosedRange<CGFloat> = 0...0
+    private var moved: ((CGPoint) -> Void)?
+    private var link: CADisplayLink?
+    /// Points a second with the finger at the very edge.
+    private let topSpeed: CGFloat = 620
+
+    /// A page with something to scroll to, not a row of chips or a small box in it.
+    static func fits(_ page: UIScrollView) -> Bool {
+        page.bounds.height > 200 && limits(page).upperBound > limits(page).lowerBound
+    }
+
+    private static func limits(_ page: UIScrollView) -> ClosedRange<CGFloat> {
+        let inset = page.adjustedContentInset
+        return -inset.top...max(-inset.top, page.contentSize.height + inset.bottom - page.bounds.height)
+    }
+
+    /// `finger`: down the window; `point`: the same spot in the list.
+    init(_ page: UIScrollView, finger: CGFloat, point: CGPoint) {
+        self.page = page
+        self.finger = finger
+        startFinger = finger
+        startPoint = point
+        startOffset = page.contentOffset.y
+    }
+
+    private var point: CGPoint {
+        let scrolled = (page?.contentOffset.y ?? startOffset) - startOffset
+        return CGPoint(x: startPoint.x, y: startPoint.y + finger - startFinger + scrolled)
+    }
+
+    func carry(to finger: CGFloat, over range: ClosedRange<CGFloat>, moved: @escaping (CGPoint) -> Void) -> CGPoint {
+        self.finger = finger
+        self.range = range
+        self.moved = moved
+        if speed == 0 { stop() } else if link == nil {
+            let link = CADisplayLink(target: self, selector: #selector(step(_:)))
+            link.add(to: .main, forMode: .common)
+            self.link = link
+        }
+        return point
+    }
+
+    func stop() {
+        link?.invalidate()
+        link = nil
+    }
+
+    /// Down is above 0. Only toward an edge the row was carried to: a row picked up beside one stays where it is.
+    private var speed: CGFloat {
+        guard let page else { return 0 }
+        let frame = page.convert(page.bounds, to: nil), inset = page.adjustedContentInset
+        let top = frame.minY + inset.top, bottom = frame.maxY - inset.bottom
+        let zone = min(90, (bottom - top) * 0.2)
+        guard zone > 0 else { return 0 }
+        if finger > startFinger + 8, point.y < range.upperBound {
+            let near = min(1, max(0, (finger - bottom + zone) / zone))
+            return near * near * topSpeed
+        }
+        if finger < startFinger - 8, point.y > range.lowerBound {
+            let near = min(1, max(0, (top + zone - finger) / zone))
+            return -near * near * topSpeed
+        }
+        return 0
+    }
+
+    @objc private func step(_ link: CADisplayLink) {
+        guard let page else { return stop() }
+        let limits = Self.limits(page), now = page.contentOffset.y
+        let time = min(link.targetTimestamp - link.timestamp, 1 / 30)
+        // Slower over the last stretch, of the page or of the list, so the page comes to rest instead of stopping dead.
+        let left = speed > 0 ? min(limits.upperBound - now, range.upperBound - point.y)
+                             : min(now - limits.lowerBound, point.y - range.lowerBound)
+        let pace = min(abs(speed), max(24, left * 9)) * (speed < 0 ? -1 : 1)
+        let next = min(limits.upperBound, max(limits.lowerBound, now + pace * time))
+        guard next != now else { return stop() }
+        page.contentOffset.y = next
+        moved?(point)
+    }
+}
+
 /// A reorder ends in two steps. First the row glides to the place it lands in and the others close up around it
 /// (`glide`, by `pull`), then the new order is saved with every row already there, drawn with no animation. Saved
 /// straight away, the row's pull went to nothing in one frame while its place moved over many: it jumped back to where
 /// the drag began and slid down from there.
 enum ReorderDrop {
-    /// It ends on time: a spring is still a point or two away when it says it is done.
-    static var glide: Animation? { Theme.reduceMotion ? nil : Theme.ease(0.3) }
+    /// It ends on time: a spring is still a point or two away when it says it is done. And it starts from rest, like the
+    /// row under the finger: laying out the page takes the first frames, and on a curve that starts at full speed the
+    /// row was already half way in the first one drawn.
+    static var glide: Animation? { Theme.reduceMotion ? nil : .timingCurve(0.42, 0, 0.3, 1, duration: 0.32) }
 
     /// How far a row moves to go from one place to another: past every row in between.
     static func pull(from: Int, to place: Int, heights: [CGFloat], spacing: CGFloat) -> CGFloat {
@@ -167,13 +288,13 @@ extension View {
     /// touch is cancelled for the view underneath, so letting go doesn't also tap it.
     func holdForOptions(_ open: @escaping () -> Void) -> some View {
         gesture(HoldToDrag(minimumDuration: 0.4, coordinateSpace: .local,
-                           began: { _ in HoldGate.began(); Haptics.lightTap(); open() },
-                           changed: { _ in }, ended: { _ in HoldGate.ended() }))
+                           began: { _ in Haptics.lightTap(); open() },
+                           changed: { _ in }, ended: { _ in }))
     }
 }
 
 /// A SwiftUI button under a hold still gets its tap when the finger lifts (the UIKit hold doesn't stop it), so a
-/// tap action that a hold can sit on checks `justHeld` first and does nothing for that lift.
+/// tap action that a hold can sit on checks `justHeld` first and does nothing for that lift. `HoldToDrag` says when.
 @MainActor
 enum HoldGate {
     private static var holding = false

@@ -21,6 +21,8 @@ RULES = [
      {"ShakeReport.swift": 1}),  # the mail composer
     ("nothing is cut off with \"...\": let text wrap, or shrink it with minimumScaleFactor",
      r"\.truncationMode", {}),
+    ("an exercise name does not fit a short card's title line beside its button: put it in the card, on lines of its own",
+     r"SheetCard\(title: (properName\(|[\w.]*[nN]ame\b)", {}),
     ("no disclosure arrows on things that open", r'"chevron\.(right|forward)"',
      {"HistoryScreen.swift": 1, "GoalSheet.swift": 1}),  # next month
 ]
@@ -32,6 +34,25 @@ for path in sorted(root.rglob("*.swift")):
         if len(hits) > allowed.get(path.name, 0):
             found.append(f"{path.name}:{','.join(map(str, hits))}: {len(hits)} found, "
                          f"{allowed.get(path.name, 0)} allowed: {why}")
+    # A lifted row's frame read inside its own scaleEffect comes out scaled: the rows made 3% too much room for it and
+    # moved again once the drop was saved.
+    for i, l in enumerate(lines):
+        if re.match(r"\s*\.onGeometryChange\(for: CGRect\.self\).*\.frame\(in: \.named", l):
+            indent = len(l) - len(l.lstrip())
+            for after in lines[i + 1:]:
+                if after.strip() and len(after) - len(after.lstrip()) < indent:
+                    break
+                if re.match(r"\s{%d}\.scaleEffect" % indent, after):
+                    found.append(f"{path.name}:{i + 1}: this frame is read inside the scaleEffect below it and grows "
+                                 "with it: read it after")
+                    break
+    # A page that fills the screen shares out its height, and a name with no height of its own is cut to one line.
+    for i, l in enumerate(lines):
+        if re.match(r"\s*nameLayout \{", l):
+            name = "\n".join(lines[i + 1:i + 6]).split("Spacer(")[0]
+            if "fixedSize(horizontal: false, vertical: true)" not in name:
+                found.append(f"{path.name}:{i + 1}: a long exercise name here can be cut off with \"...\": give it "
+                             ".fixedSize(horizontal: false, vertical: true)")
     # Small pictures of a layout in Settings: their text is drawn at 8 pt on purpose and never holds a real name.
     if path.name == "FinishedLayoutPreview.swift":
         continue

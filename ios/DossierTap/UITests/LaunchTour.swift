@@ -264,8 +264,12 @@ final class LaunchTour: XCTestCase {
     }
 
     func tab(_ id: String) {
-        let t = app.buttons["tab.\(id)"]
-        guard t.waitForExistence(timeout: 4) else { XCTFail("MISSING: tab \(id)"); dump("tab \(id)"); return }
+        var t = app.buttons["tab.\(id)"]
+        // The Workout tab, added when a workout starts, sometimes has its name only.
+        if !t.waitForExistence(timeout: 4) {
+            t = app.buttons.matching(NSPredicate(format: "label ==[c] %@", id)).firstMatch
+        }
+        guard t.exists else { XCTFail("MISSING: tab \(id)"); dump("tab \(id)"); return }
         tapMarked("tab \(id)", t)
     }
 
@@ -299,6 +303,11 @@ final class LaunchTour: XCTestCase {
 
         if ProcessInfo.processInfo.environment["TOUR_ONLY"] == "recheck" {
             recheck()
+            log("opened \(opened) screens and cards")
+            return
+        }
+        if ProcessInfo.processInfo.environment["TOUR_ONLY"] == "thumbs" {
+            thumbs()
             log("opened \(opened) screens and cards")
             return
         }
@@ -355,7 +364,7 @@ final class LaunchTour: XCTestCase {
         shot("top blur settings")
         app.swipeDown(velocity: .fast)
         pause(0.8)
-        let pages = ["Schedule", "Progression", "Rep ranges", "Rest timer", "Units", "Workout colors", "Finished workout",
+        let pages = ["Schedule", "Progression", "Rep ranges", "Rest timer", "Units", "Workout colors", "Today's workout",
                      "Live Activity", "Apple Watch", "Apple Health", "Your log", "Backups", "Help and tips", "Feedback"]
         for page in pages {
             if open("Settings \(page)", [page], scroll: true) {
@@ -510,6 +519,7 @@ final class LaunchTour: XCTestCase {
         // The way a thumb does it: tap the selected tab again and the page goes back to its top.
         let tab = app.buttons["tab.workout"]
         if name.exists, name.frame.minY < 70, tab.exists, tab.isSelected {
+            mark("scroll to the workout's top")
             tab.tap()
             pause(1)
         }

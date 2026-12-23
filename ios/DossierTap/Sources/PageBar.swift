@@ -211,10 +211,12 @@ private struct PageTitle: ViewModifier {
             .scrollEdgeEffectHidden(true, for: .top)
             .toolbar {
                 ToolbarItem(placement: .principal) {
+                    // A long exercise name takes two smaller lines: on one it was cut off.
                     Text(title)
-                        .font(.headline)
+                        .font(title.count > 24 ? .footnote.weight(.semibold) : .headline)
                         .foregroundStyle(Theme.text)
-                        .lineLimit(1)
+                        .multilineTextAlignment(.center)
+                        .lineLimit(title.count > 24 ? 2 : 1)
                         .minimumScaleFactor(0.8)
                         .padding(.horizontal, 16)
                         .frame(minHeight: 44)

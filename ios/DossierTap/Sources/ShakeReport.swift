@@ -74,7 +74,7 @@ enum ShakeCapture {
         NotificationCenter.default.post(name: .dossierShake, object: shot)
     }
 
-    private static func keyWindow() -> UIWindow? {
+    static func keyWindow() -> UIWindow? {
         let windows = UIApplication.shared.connectedScenes
             .compactMap { $0 as? UIWindowScene }
             .flatMap(\.windows)
@@ -124,7 +124,7 @@ enum ShakeContext {
 
     private static func screen(model: AppModel, route: AppRoute) -> String {
         if model.showWelcome { return "Welcome" }
-        if model.showTutorial { return "Tutorial" }
+        if model.showTutorial { return "Tour" }
         if model.inWorkout { return "Workout" }
         switch route.tab {
         case .today:
@@ -246,6 +246,7 @@ final class FeedbackLibrary: ObservableObject {
 struct ShakeReportSheet: View {
     @CloseCard private var dismiss
     let draft: ShakeDraft
+    @EnvironmentObject private var model: AppModel
     @ObservedObject private var library = FeedbackLibrary.shared
     @State private var note = ""
     @State private var zoom = false
@@ -256,43 +257,65 @@ struct ShakeReportSheet: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: Theme.section) {
-                    Button { zoom = true } label: {
-                        Image(uiImage: draft.image)
-                            .resizable()
-                            .scaledToFit()
-                            .frame(maxWidth: .infinity)
-                            .frame(maxHeight: 220)
-                            .clipShape(Theme.squircleSmall)
-                    }
-                    .buttonStyle(.press)
-                    .accessibilityLabel("Screenshot")
-                    .accessibilityHint("Shows it full size")
+            VStack(spacing: 0) {
+                // Stands still above the rest. In the scroll view, iOS moved it as the keyboard came up: behind Submit
+                // when it was last, behind the buttons at the top when it was first.
+                TextField("What happened?", text: $note, axis: .vertical)
+                    .font(.body.weight(.semibold))
+                    .lineLimit(3...6)
+                    .focused($noteFocused)
+                    .accessibilityIdentifier("report.note")
+                    .padding(12)
+                    .background(Theme.tile, in: Theme.squircleSmall)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 12)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: Theme.section) {
+                        Button { zoom = true } label: {
+                            Image(uiImage: draft.image)
+                                .resizable()
+                                .scaledToFit()
+                                .frame(maxWidth: .infinity)
+                                .frame(maxHeight: 220)
+                                .clipShape(Theme.squircleSmall)
+                        }
+                        .buttonStyle(.press)
+                        .accessibilityLabel("Screenshot")
+                        .accessibilityHint("Shows it full size")
 
-                    Text(draft.context)
+                        Text(draft.context)
+                            .font(.footnote)
+                            .foregroundStyle(Theme.mid)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .textSelection(.enabled)
+
+                        Label {
+                            Text("Your data is private. This report stays on your \(Device.name) until you tap Submit. Nothing is sent by itself: you choose where it goes.")
+                        } icon: {
+                            Image(systemName: "lock.fill")
+                        }
                         .font(.footnote)
-                        .foregroundStyle(Theme.mid)
+                        .foregroundStyle(Theme.text)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .textSelection(.enabled)
 
-                    TextField("What happened?", text: $note, axis: .vertical)
-                        .font(.body.weight(.semibold))
-                        .lineLimit(3...8)
-                        .focused($noteFocused)
-                        .padding(12)
-                        .background(Theme.tile, in: Theme.squircleSmall)
-
-                    Label {
-                        Text("Your data is private. This report stays on your \(Device.name) until you tap Submit. Nothing is sent by itself: you choose where it goes.")
-                    } icon: {
-                        Image(systemName: "lock.fill")
+                        // Always here, so tapping the button at the top moves nothing.
+                        Label {
+                            Text("Shaking the \(Device.name) opens this page. Turn that off or on with the button at the top, or in Settings, under Feedback.")
+                        } icon: {
+                            Image(systemName: "iphone.radiowaves.left.and.right")
+                        }
+                        .font(.footnote)
+                        .foregroundStyle(Theme.text)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    .font(.footnote)
-                    .foregroundStyle(Theme.text)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 12)
                 }
-                .padding(20)
+                .softEdges()
+                Button("Submit") { submit() }
+                    .buttonStyle(.primary)
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, 8)
             }
             .background(Theme.background)
             .pageTitle("Report")
@@ -300,12 +323,13 @@ struct ShakeReportSheet: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Close") { dismiss() }
                 }
-            }
-            .safeAreaInset(edge: .bottom) {
-                Button("Submit") { submit() }
-                    .buttonStyle(.primary)
-                    .padding(.horizontal, 20)
-                .padding(.bottom, 8)
+                // For someone who set this off by accident: off in one tap, and back on with the next.
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(model.prefs.shakeToReport ? "Turn off shake" : "Turn on shake") {
+                        Haptics.lightTap()
+                        model.setShakeToReport(!model.prefs.shakeToReport)
+                    }
+                }
             }
         }
         .onAppear {
@@ -408,12 +432,15 @@ private struct MailComposer: UIViewControllerRepresentable {
 }
 
 struct FeedbackList: View {
+    @EnvironmentObject private var model: AppModel
     @ObservedObject private var library = FeedbackLibrary.shared
 
     var body: some View {
         Group {
             if library.reports.isEmpty {
-                Text("Nothing saved yet. Shake the phone to write one.")
+                Text(model.prefs.shakeToReport
+                     ? "Nothing saved yet. Shake the phone to write one."
+                     : "Nothing saved yet. Turn on Shake to report, then shake the phone to write one.")
                     .font(.body.weight(.semibold))
                     .foregroundStyle(Theme.mid)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
