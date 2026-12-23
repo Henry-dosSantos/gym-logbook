@@ -68,7 +68,7 @@ extension LaunchTour {
         title.tap(); pause(1.4)
         if let legs = exact("Legs") {
             sideways("name row", legs, by: -170)
-            if step("morph name hidden", ["Hide"]) {
+            if step("morph name hidden", ["Hide", "Remove"]) {
                 shot("name hidden")
                 step("morph name hidden undo", ["Undo"])
             }
@@ -143,10 +143,19 @@ extension LaunchTour {
                 next.tap(); pause(1.4)
                 mark("morph row actions swapped to the one above"); at.tap(); pause(1.6)
                 shot("row actions swapped")
-                step("morph row pinned", ["Pin", "Unpin"])
-                shot("row pinned")
-                step("morph row unpinned open", ["Actions for "])
-                step("morph row unpinned", ["Unpin", "Pin"])
+                // By its whole name: "Pin exercises" at the top opens a card that covers all the rest.
+                if let pin = exact("Pin") {
+                    let on = middle(pin)
+                    mark("morph row pinned"); on.tap(); pause(1.8)
+                    shot("row pinned")
+                    step("morph row unpinned open", ["Actions for "])
+                    if let unpin = exact("Unpin") {
+                        let off = middle(unpin)
+                        mark("morph row unpinned"); off.tap(); pause(1.8)
+                        shot("row unpinned")
+                    } else { log("NOT FOUND Unpin"); dump("unpin") }
+                } else { log("NOT FOUND Pin"); dump("pin") }
+                recover("row actions")
             }
         } else { log("NOT FOUND a row's actions"); dump("row actions") }
         let groups = app.buttons.matching(NSPredicate(format: "value ENDSWITH 'collapsed' AND NOT (label BEGINSWITH 'Actions for ')"))

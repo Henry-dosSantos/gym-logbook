@@ -20,7 +20,7 @@ enum MenuMotion {
 
 /// Which menu of a page is open, and what a finger on it needs to know. A class of its own, read only by the menu and
 /// its button. Held in the page's own state, the name list's place on screen was written there on every frame of its
-/// opening, and each time all of Today was worked out and laid out again: that was the stutter.
+/// opening, and each time all of Today was worked out and laid out again.
 @MainActor @Observable final class MenuState<Key: Hashable> {
     var open: Key?
     /// The row under a held finger.
