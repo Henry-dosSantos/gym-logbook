@@ -789,10 +789,8 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         // Building the History, Progress and Settings pages (and the log indexes behind them) blocks the main
         // thread for a moment. Done during the launch intro it froze the mark mid-glide, so it waits until the
         // intro has gone, then goes one piece per run-loop turn so a first scroll or tap is never held up long.
-        LaunchGate.afterIntro { [weak self] in
-            DispatchQueue.main.asyncAfter(deadline: .now() + LaunchGate.calm) {
-                self?.prepareInTurns([.history, .progress, .settings], content: true)
-            }
+        LaunchGate.whenCalm { [weak self] in
+            self?.prepareInTurns([.history, .progress, .settings], content: true)
         }
     }
 

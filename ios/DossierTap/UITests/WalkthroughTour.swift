@@ -247,7 +247,9 @@ final class WalkthroughTour: XCTestCase {
         app.terminate()
 
         // The other way out: the suggested answers, then the walkthrough.
-        empty(home)
+        guard let used = self.home() else { return fail("found none of the app's files after setup") }
+        log("SETUP HOME \(used.lastPathComponent)\(used == home ? "" : ", first \(home.lastPathComponent)")")
+        empty(used)
         app.launch()
         guard app.buttons["Continue"].waitForExistence(timeout: 30) else { return fail("no setup the second time") }
         pause(2)
@@ -266,7 +268,12 @@ final class WalkthroughTour: XCTestCase {
         let fm = FileManager.default
         for folder in ["Documents", "Library/Application Support/Dossier"] {
             let at = home.appendingPathComponent(folder)
-            for item in (try? fm.contentsOfDirectory(at: at, includingPropertiesForKeys: nil)) ?? [] { try? fm.removeItem(at: item) }
+            guard fm.fileExists(atPath: at.path) else { continue }
+            do {
+                for item in try fm.contentsOfDirectory(at: at, includingPropertiesForKeys: nil) { try fm.removeItem(at: item) }
+            } catch {
+                fail("could not empty \(folder): \(error)")
+            }
         }
     }
 
@@ -453,10 +460,14 @@ final class WalkthroughTour: XCTestCase {
         let fm = FileManager.default
         let apps = URL(fileURLWithPath: NSHomeDirectory()).resolvingSymlinksInPath().deletingLastPathComponent()
         let all = (try? fm.contentsOfDirectory(at: apps, includingPropertiesForKeys: nil)) ?? []
-        for path in ["Documents/Dossier log.txt", "Library/Application Support/Dossier"] {
-            if let own = all.first(where: { fm.fileExists(atPath: $0.appendingPathComponent(path).path) }) { return own }
+        // The one written last: a simulator can still hold the folder of an app installed before.
+        let own = all.compactMap { home -> (URL, Date)? in
+            let written = ["Documents/Dossier log.txt", "Library/Application Support/Dossier"].compactMap {
+                (try? fm.attributesOfItem(atPath: home.appendingPathComponent($0).path))?[.modificationDate] as? Date
+            }
+            return written.max().map { (home, $0) }
         }
-        return nil
+        return own.max { $0.1 < $1.1 }?.0
     }
 
     /// Every file the app keeps, and the copy it hands its widgets. The simulator's apps share one folder on the Mac, so

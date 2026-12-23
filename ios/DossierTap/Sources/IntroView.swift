@@ -78,9 +78,9 @@ struct DossierPlate: View {
 enum LaunchGate {
     private static var isOpen = false
     private static var waiting: [() -> Void] = []
-    /// How long building the other pages waits once the gate opens. After setup a card comes up first: built before
-    /// it, they held up Start's answer by more than a second on a slow Mac, and the card came over the leaving setup.
-    private(set) static var calm: TimeInterval = 0
+    /// Setup is handing over to the app, and until when the screen moves after that (`CACurrentMediaTime`).
+    private static var held = false
+    private static var movesUntil: TimeInterval = 0
 
     static func afterIntro(_ work: @escaping () -> Void) {
         if isOpen { work() } else { waiting.append(work) }
@@ -91,18 +91,28 @@ enum LaunchGate {
         await withCheckedContinuation { go in afterIntro { go.resume() } }
     }
 
+    /// For work heavy enough to stop a slide. After setup Today fades in and a card comes up: the other pages, built
+    /// before that, held up Start's answer by more than a second on a slow Mac, and the widgets' file stopped the card.
+    static func whenCalm(_ work: @escaping () -> Void) {
+        afterIntro {
+            let wait = movesUntil - CACurrentMediaTime()
+            if wait > 0 { DispatchQueue.main.asyncAfter(deadline: .now() + wait, execute: work) } else { work() }
+        }
+    }
+
     /// Setup is about to fade out to the app: closed until `open`.
     static func hold() {
         isOpen = false
-        calm = 1.2
+        held = true
     }
 
     static func open() {
         guard !isOpen else { return }
         isOpen = true
+        if held { movesUntil = CACurrentMediaTime() + 1.4 }
+        held = false
         let queued = waiting
         waiting = []
         queued.forEach { $0() }
-        calm = 0
     }
 }
