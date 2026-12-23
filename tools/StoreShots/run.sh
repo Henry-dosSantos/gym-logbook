@@ -3,6 +3,9 @@
 #
 #   bash tools/StoreShots/run.sh phone     iPhone pictures at both sizes App Store Connect asks for
 #   bash tools/StoreShots/run.sh watch     Apple Watch pictures, with a paired iPhone simulator
+#   bash tools/StoreShots/run.sh duo closed|open   iPhone Duo pictures. The simulator has to be in that pose already (only
+#                                          Device Hub can open it). DUO_UDID=<udid> picks it; SKIP_BUILD=1 keeps the
+#                                          app the other pose built; earlier pictures stay
 #   bash tools/StoreShots/run.sh compat    a new phone that says no to everything, on iOS 26 and on an iPad
 #
 # Made-up log only (make-log.py). Pictures go to $QA_DIR/shots (default /tmp/storeshots). With PRINT=1 they are also
@@ -10,9 +13,10 @@
 set -uo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 qa="${QA_DIR:-/tmp/storeshots}"
+zone=""
 bundle=com.henrydossantos.dossier.tap
 here="$root/tools/StoreShots"
-rm -rf "$qa/shots"; mkdir -p "$qa/shots"
+[ "${1:-}" = duo ] || rm -rf "$qa/shots"; mkdir -p "$qa/shots"
 cd "$root/ios/DossierTap"
 export TEST_RUNNER_STORE_SHOTS="$qa/shots"
 
@@ -43,7 +47,7 @@ seed() {  # udid, app, [--mid|--done|none]
   xcrun simctl terminate "$1" "$bundle" 2>/dev/null; xcrun simctl uninstall "$1" "$bundle" 2>/dev/null
   xcrun simctl install "$1" "$2" || exit 1
   [ "${3:-}" = none ] && return
-  python3 "$here/make-log.py" "$(xcrun simctl get_app_container "$1" "$bundle" data)" ${3:-}
+  ${zone:+env TZ="$zone"} python3 "$here/make-log.py" "$(xcrun simctl get_app_container "$1" "$bundle" data)" ${3:-}
 }
 run() {  # udid, prefix, test
   echo "QA == $2 $3"
@@ -86,6 +90,29 @@ phone() {
     xcrun simctl shutdown "$2"
   done
   crashes; print full
+}
+
+duo() {  # closed | open
+  local u=${DUO_UDID:-} n
+  [ "$1" = closed ] || [ "$1" = open ] || { echo "usage: run.sh duo closed|open"; exit 2; }
+  [ -n "$u" ] || u=$(xcrun simctl list devices available | sed -n 's/^ *store-duo (\([0-9A-F-]*\)).*/\1/p' | head -1)
+  [ -n "$u" ] || u=$(sim store-duo $(pick iOS 'Duo')) || exit 1
+  if [ -n "${SKIP_BUILD:-}" ]; then
+    app=$(find "$qa/dd/Build/Products" -maxdepth 2 -name Dossier.app -path "*Release-iphonesimulator*" | head -1)
+    tests=$(find "$qa/dd/Build/Products" -maxdepth 1 -name '*.xctestrun' | head -1)
+  else
+    phone_build "$u"
+  fi
+  # 9 AM something in the app, whatever the time is on this Mac.
+  n=$(( 10#$(date -u +%H) - 9 )); [ $n -le 12 ] || n=$(( n - 24 ))
+  [ $n -ge 0 ] && zone="Etc/GMT+$n" || zone="Etc/GMT$n"
+  export TEST_RUNNER_STORE_TZ="$zone"
+  [ "$1" = closed ] || export TEST_RUNNER_STORE_SCREEN=largest
+  boot "$u"
+  seed "$u" "$app"; run "$u" "duo-$1" testDuo
+  seed "$u" "$app" --done; run "$u" "duo-$1" testDone
+  sips -g pixelWidth -g pixelHeight "$qa/shots/duo-$1-"*.png | sed 's/^/QA /'
+  crashes
 }
 
 compat() {
@@ -166,5 +193,6 @@ PY
 
 case "${1:-}" in
   phone|watch|compat) "$1" ;;
-  *) echo "usage: run.sh phone|watch|compat"; exit 2 ;;
+  duo) duo "${2:-}" ;;
+  *) echo "usage: run.sh phone|watch|duo closed|duo open|compat"; exit 2 ;;
 esac

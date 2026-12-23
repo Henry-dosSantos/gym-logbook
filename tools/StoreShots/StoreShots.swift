@@ -7,13 +7,27 @@ final class StoreShots: XCTestCase {
     private let home = XCUIApplication(bundleIdentifier: "com.apple.springboard")
     private var env: [String: String] { ProcessInfo.processInfo.environment }
 
-    override func setUp() { continueAfterFailure = true }
+    override func setUp() {
+        continueAfterFailure = true
+        // The clock the app shows times by, so a set logged in the afternoon says morning like the status bar.
+        if let zone = env["STORE_TZ"], !zone.isEmpty { app.launchEnvironment["TZ"] = zone }
+    }
+
+    /// The app's window. On the open iPhone Duo the app's own frame is that of the screen turned on its side.
+    private var page: XCUIElement { app.windows.firstMatch }
+
+    /// The open iPhone Duo shows the app on its inner display, which is not `XCUIScreen.main`: the largest one is it.
+    private lazy var screen: XCUIScreen = {
+        guard env["STORE_SCREEN"] == "largest" else { return .main }
+        func area(_ s: XCUIScreen) -> CGFloat { let z = s.screenshot().image.size; return z.width * z.height }
+        return XCUIScreen.screens.max { area($0) < area($1) } ?? .main
+    }()
 
     private func wait(_ s: Double) { Thread.sleep(forTimeInterval: s) }
 
     private func shot(_ name: String) {
         let dir = env["STORE_SHOTS"] ?? "/tmp/storeshots/shots"
-        try? XCUIScreen.main.screenshot().pngRepresentation
+        try? screen.screenshot().pngRepresentation
             .write(to: URL(fileURLWithPath: "\(dir)/\(env["STORE_PREFIX"] ?? "shot")-\(name).png"))
     }
 
@@ -30,11 +44,12 @@ final class StoreShots: XCTestCase {
     /// The first button starting with one of `labels` that a finger can reach (not the dimming layer behind a card).
     private func button(_ labels: [String], _ timeout: Double = 4) -> XCUIElement? {
         let end = Date().addingTimeInterval(timeout)
+        let tall = min(app.frame.height, page.frame.height) * 0.8
         repeat {
             for label in labels {
                 let all = app.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] %@ OR identifier == %@", label, label))
                 if let b = all.allElementsBoundByIndex.first(where: {
-                    $0.exists && $0.isHittable && $0.frame.height < app.frame.height * 0.8 }) { return b }
+                    $0.exists && $0.isHittable && $0.frame.height < tall }) { return b }
             }
             wait(0.3)
         } while Date() < end
@@ -60,7 +75,9 @@ final class StoreShots: XCTestCase {
 
     private func launch() -> Bool {
         app.launch()
-        let up = app.buttons["tab.today"].waitForExistence(timeout: 150)
+        // The side tabs of an iPhone Duo can come without their identifiers.
+        let up = app.buttons.matching(NSPredicate(format: "identifier == 'tab.today' OR label == 'Today'")).firstMatch
+            .waitForExistence(timeout: 150)
         wait(4)
         return check(up, "opens")
     }
@@ -82,7 +99,7 @@ final class StoreShots: XCTestCase {
         if tap(["Close", "Cancel", "Done"], 1, required: false) { return }
         let bar = app.buttons["Dismiss"]
         guard check(bar.exists, "a way to close the card") else { return }
-        let start = app.coordinate(withNormalizedOffset: .zero)
+        let start = page.coordinate(withNormalizedOffset: .zero)
             .withOffset(CGVector(dx: bar.frame.midX, dy: bar.frame.midY + 15))
         start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 600)))
         wait(1.6)
@@ -122,6 +139,28 @@ final class StoreShots: XCTestCase {
         let days = app.buttons.matching(NSPredicate(format: "label CONTAINS ', Legs' AND NOT (label CONTAINS 'Planned') AND NOT (label CONTAINS 'Suggested')"))
         if let day = days.allElementsBoundByIndex.last(where: { $0.isHittable }) { day.tap(); wait(2); shot("history-day") }
         tab("settings"); shot("settings")
+    }
+
+    /// The same screens on an iPhone Duo, in the pose it is in: no Lock Screen, which is pulled down differently there.
+    func testDuo() {
+        guard launch() else { return }
+        shot("today")
+        guard tap(["Start ", "Train anyway"]) else { return }
+        tap(["Log set"]); notifications("Allow")
+        check(button(["Rest timer"], 6) != nil, "a set starts the rest")
+        shot("workout")
+        if tap(["Plates"], required: false) { shot("plates"); closeCard() }
+        tab("progress"); shot("progress")
+        if tap(["Bench Press"], 2, required: false) || (tap(["Chest"]) && tap(["Bench Press"])) {
+            wait(2); shot("chart")
+            let period = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Period'")).firstMatch
+            if period.exists {
+                period.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap(); wait(2.5); shot("chart-all")
+            } else { print("QA no Period") }
+        }
+        tab("history"); shot("history")
+        let days = app.buttons.matching(NSPredicate(format: "label CONTAINS ', Legs' AND NOT (label CONTAINS 'Planned') AND NOT (label CONTAINS 'Suggested')"))
+        if let day = days.allElementsBoundByIndex.last(where: { $0.isHittable }) { day.tap(); wait(2); shot("history-day") }
     }
 
     /// Every exercise already logged: Finish, the summary, and Today afterwards.
