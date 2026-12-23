@@ -257,53 +257,65 @@ struct ShakeReportSheet: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: Theme.section) {
-                    Button { zoom = true } label: {
-                        Image(uiImage: draft.image)
-                            .resizable()
-                            .scaledToFit()
-                            .frame(maxWidth: .infinity)
-                            .frame(maxHeight: 220)
-                            .clipShape(Theme.squircleSmall)
-                    }
-                    .buttonStyle(.press)
-                    .accessibilityLabel("Screenshot")
-                    .accessibilityHint("Shows it full size")
+            VStack(spacing: 0) {
+                // Stands still above the rest. In the scroll view, iOS moved it as the keyboard came up: behind Submit
+                // when it was last, behind the buttons at the top when it was first.
+                TextField("What happened?", text: $note, axis: .vertical)
+                    .font(.body.weight(.semibold))
+                    .lineLimit(3...6)
+                    .focused($noteFocused)
+                    .accessibilityIdentifier("report.note")
+                    .padding(12)
+                    .background(Theme.tile, in: Theme.squircleSmall)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 12)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: Theme.section) {
+                        Button { zoom = true } label: {
+                            Image(uiImage: draft.image)
+                                .resizable()
+                                .scaledToFit()
+                                .frame(maxWidth: .infinity)
+                                .frame(maxHeight: 220)
+                                .clipShape(Theme.squircleSmall)
+                        }
+                        .buttonStyle(.press)
+                        .accessibilityLabel("Screenshot")
+                        .accessibilityHint("Shows it full size")
 
-                    Text(draft.context)
+                        Text(draft.context)
+                            .font(.footnote)
+                            .foregroundStyle(Theme.mid)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .textSelection(.enabled)
+
+                        Label {
+                            Text("Your data is private. This report stays on your \(Device.name) until you tap Submit. Nothing is sent by itself: you choose where it goes.")
+                        } icon: {
+                            Image(systemName: "lock.fill")
+                        }
                         .font(.footnote)
-                        .foregroundStyle(Theme.mid)
+                        .foregroundStyle(Theme.text)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .textSelection(.enabled)
 
-                    TextField("What happened?", text: $note, axis: .vertical)
-                        .font(.body.weight(.semibold))
-                        .lineLimit(3...8)
-                        .focused($noteFocused)
-                        .padding(12)
-                        .background(Theme.tile, in: Theme.squircleSmall)
-
-                    Label {
-                        Text("Your data is private. This report stays on your \(Device.name) until you tap Submit. Nothing is sent by itself: you choose where it goes.")
-                    } icon: {
-                        Image(systemName: "lock.fill")
+                        // Always here, so tapping the button at the top moves nothing.
+                        Label {
+                            Text("Shaking the \(Device.name) opens this page. Turn that off or on with the button at the top, or in Settings, under Feedback.")
+                        } icon: {
+                            Image(systemName: "iphone.radiowaves.left.and.right")
+                        }
+                        .font(.footnote)
+                        .foregroundStyle(Theme.text)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    .font(.footnote)
-                    .foregroundStyle(Theme.text)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-
-                    // Always here: a line that came with the button's tap pushed the note under Submit.
-                    Label {
-                        Text("Shaking the \(Device.name) opens this page. Turn that off or on with the button at the top, or in Settings, under Feedback.")
-                    } icon: {
-                        Image(systemName: "iphone.radiowaves.left.and.right")
-                    }
-                    .font(.footnote)
-                    .foregroundStyle(Theme.text)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 12)
                 }
-                .padding(20)
+                .softEdges()
+                Button("Submit") { submit() }
+                    .buttonStyle(.primary)
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, 8)
             }
             .background(Theme.background)
             .pageTitle("Report")
@@ -318,12 +330,6 @@ struct ShakeReportSheet: View {
                         model.setShakeToReport(!model.prefs.shakeToReport)
                     }
                 }
-            }
-            .safeAreaInset(edge: .bottom) {
-                Button("Submit") { submit() }
-                    .buttonStyle(.primary)
-                    .padding(.horizontal, 20)
-                .padding(.bottom, 8)
             }
         }
         .onAppear {
