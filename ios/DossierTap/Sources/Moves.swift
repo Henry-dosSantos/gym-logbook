@@ -30,6 +30,9 @@ extension Theme {
     /// ahead of it. They are never on top of each other.
     static var sweep: AnyTransition { transition(AnyTransition(Uncover(arrives: .leading, leaves: .trailing))) }
 
+    /// `sweep` the way a name was swiped (`NameSlide`): the line runs with the finger.
+    static func sweep(along way: SwipeWay) -> AnyTransition { transition(AnyTransition(SweepAlong(way: way))) }
+
     /// Rolls up and out as what replaces it comes up from under it. In something clipped to its own line.
     static var roll: AnyTransition { transition(AnyTransition(Roll())) }
 
@@ -187,6 +190,15 @@ private struct Uncover: Transition {
 
     func body(content: Content, phase: TransitionPhase) -> some View {
         content.clipShape(Uncovered(part: phase.isIdentity ? 1 : 0, edge: phase == .didDisappear ? leaves : arrives))
+    }
+}
+
+private struct SweepAlong: Transition {
+    let way: SwipeWay
+
+    func body(content: Content, phase: TransitionPhase) -> some View {
+        let new: Edge = way.forward ? .trailing : .leading, old: Edge = way.forward ? .leading : .trailing
+        content.clipShape(Uncovered(part: phase.isIdentity ? 1 : 0, edge: phase == .didDisappear ? old : new))
     }
 }
 
