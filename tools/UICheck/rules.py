@@ -52,6 +52,13 @@ for path in sorted(root.rglob("*.swift")):
                     found.append(f"{path.name}:{i + 1}: this frame is read inside the scaleEffect below it and grows "
                                  "with it: read it after")
                     break
+    # An `.animation(_, value:)` inside a `.transaction` that clears the animation overrules it: sliding the chart's
+    # period started a new roll for every date, all on top of each other.
+    for i, l in enumerate(lines):
+        if re.match(r"\s*\.transaction \{.*animation = nil", l) and re.match(
+                r"\s*\.animation\(", next((b for b in reversed(lines[:i]) if b.strip()), "")):
+            found.append(f"{path.name}:{i + 1}: this .transaction comes after an .animation, which overrules it: put it "
+                         "before")
     # A page that fills the screen shares out its height, and a name with no height of its own is cut to one line.
     for i, l in enumerate(lines):
         if re.match(r"\s*nameLayout \{", l):

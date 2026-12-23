@@ -57,6 +57,23 @@ final class ProgressOrganizeTests: XCTestCase {
         XCTAssertEqual(PeriodScale(now: now, first: nil).start(at: 1), now)
     }
 
+    func testAllEndsAtTheLastSessionCharted() {
+        let now = local(2026, 12, 16, 12)
+        let first = local(2022, 2, 3, 12)
+        for last in [first, local(2023, 5, 1, 12), local(2026, 12, 10, 12), local(2026, 12, 16, 18)] {
+            let scale = PeriodScale(now: now, first: first, last: last)
+            for stop in scale.stops {
+                XCTAssertEqual(scale.end(at: stop.position), stop.period == .all ? min(last, now) : now)
+            }
+            for step in 0...200 {
+                let at = Double(step) / 200
+                XCTAssertLessThanOrEqual(scale.start(at: at), scale.end(at: at))
+            }
+        }
+        XCTAssertEqual(PeriodScale(now: now, first: now, last: now).end(at: 1), now)
+        XCTAssertEqual(PeriodScale(now: now, first: first).end(at: 1), now)
+    }
+
     func testStopsInOrderWithYTDBetween9MAnd1YInMidDecember() {
         let stops = periodStops(now: local(2026, 12, 14))
         XCTAssertEqual(stops.map(\.period.title), ["1M", "3M", "6M", "9M", "YTD", "1Y", "2Y", "3Y", "All"])
