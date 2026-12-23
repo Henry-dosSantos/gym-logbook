@@ -777,30 +777,36 @@ struct HomeView: View {
                         Divider()
                         // Tap an exercise to edit it directly: the plan editor opens with it expanded.
                         Button { if editable { editPlan(plan, focus: exercise.name) } } label: {
-                            VStack(alignment: .leading, spacing: 0) {
-                                nameLayout {
-                                    Text(properName(exercise.name)).font(big ? .title3.weight(.semibold) : .body.weight(.medium))
-                                        .multilineTextAlignment(.leading)
-                                        // Its own height: the page's spare room is shared out, and a long name lost its
-                                        // end to it.
-                                        .fixedSize(horizontal: false, vertical: true)
-                                    Spacer(minLength: 8)
-                                    Text(verbatim: planCount(exercise.name, exercise.sets, byRow: byRow))
-                                        .font(.subheadline).foregroundStyle(Theme.mid)
-                                        .fixedSize()
+                            // Other sets for the same exercise (another effort): the whole row takes over from the old one, or the
+                            // two sets' numbers showed through each other and a name that breaks elsewhere flew apart.
+                            ZStack(alignment: .topLeading) {
+                                VStack(alignment: .leading, spacing: 0) {
+                                    nameLayout {
+                                        Text(properName(exercise.name)).font(big ? .title3.weight(.semibold) : .body.weight(.medium))
+                                            .multilineTextAlignment(.leading)
+                                            // Its own height: the page's spare room is shared out, and a long name lost its
+                                            // end to it.
+                                            .fixedSize(horizontal: false, vertical: true)
+                                        Spacer(minLength: 8)
+                                        Text(verbatim: planCount(exercise.name, exercise.sets, byRow: byRow))
+                                            .font(.subheadline).foregroundStyle(Theme.mid)
+                                            .fixedSize()
+                                    }
+                                    if let last = latest[model.key(exercise.name)] {
+                                        Text("Last best \(last)")
+                                            .font((narrow ? Font.footnote : Font.callout).weight(.medium).monospacedDigit())
+                                            .foregroundStyle(Theme.mid)
+                                            .multilineTextAlignment(.leading)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                            .padding(.top, 3)
+                                    }
+                                    if !exercise.sets.isEmpty {
+                                        PlanSets(name: exercise.name, sets: exercise.sets, byRow: byRow, roomy: big)
+                                            .padding(.top, big ? 13 : 9)
+                                    }
                                 }
-                                if let last = latest[model.key(exercise.name)] {
-                                    Text("Last best \(last)")
-                                        .font((narrow ? Font.footnote : Font.callout).weight(.medium).monospacedDigit())
-                                        .foregroundStyle(Theme.mid)
-                                        .multilineTextAlignment(.leading)
-                                        .fixedSize(horizontal: false, vertical: true)
-                                        .padding(.top, 3)
-                                }
-                                if !exercise.sets.isEmpty {
-                                    PlanSets(name: exercise.name, sets: exercise.sets, byRow: byRow, roomy: big)
-                                        .padding(.top, big ? 13 : 9)
-                                }
+                                    .id([AnyHashable(exercise.sets), AnyHashable(byRow), AnyHashable(model.unit(exercise.name))])
+                                    .transition(Theme.sweep)
                             }
                             .foregroundStyle(Theme.text)
                             // The Completed card's spacing: a numbered line ends in 6 pt of its own.
