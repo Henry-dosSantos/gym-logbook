@@ -119,9 +119,9 @@ extension LaunchTour {
     private func thumbsOnCardio() {
         tab("today")
         guard open("cardio list", ["Log cardio"], scroll: true), open("morph cardio form", ["Indoor Walk", "Indoor Cycling"]) else { return }
-        let tile = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Minutes'")).firstMatch
+        let tile = app.descendants(matching: .any).matching(NSPredicate(format: "label IN {'Speed', 'Incline'}")).firstMatch
         dump("cardio form")
-        guard tile.waitForExistence(timeout: 3), tile.exists else { return broken("no Minutes tile", "thumb cardio") }
+        guard tile.waitForExistence(timeout: 3), tile.exists else { return broken("no slider", "thumb cardio") }
         func value() -> String { tile.value as? String ?? "" }
         let track = CGPoint(x: tile.frame.midX, y: tile.frame.maxY - 24)
         let first = value()
@@ -132,7 +132,7 @@ extension LaunchTour {
         let up = value()
         point(tile.frame.minX + 60, track.y).tap(); pause(1)
         let tapped = value()
-        log("THUMB cardio minutes \(first), slid \(slid), up \(up), tapped \(tapped)")
+        log("THUMB cardio slider \(first), slid \(slid), up \(up), tapped \(tapped)")
         if slid == first || up != slid || tapped == up { broken("the cardio slider", "thumb cardio slider") }
         shot("cardio slider")
         closeCard("cardio form")
