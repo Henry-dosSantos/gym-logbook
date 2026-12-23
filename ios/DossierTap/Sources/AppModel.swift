@@ -66,7 +66,9 @@ struct Prefs: Codable, Equatable {
     var showRPE = false
     /// Workout names merged into another, newest last, so each can be undone later.
     var dayMerges: [DayMerge] = []
-    /// Workout names taken off Today's list (day keys). The workouts stay in the log.
+    /// The workouts Today offers, once the user changed the list. Nil: picked from the log.
+    var dayList: DayList?
+    /// Workout names taken off Today's list (day keys) before there was a `dayList`, which takes them over.
     var hiddenDays: [String] = []
     /// Show the estimated 1RM of the set being logged and of logged sets. Off by default.
     var showOneRM = false
@@ -216,6 +218,7 @@ struct Prefs: Codable, Equatable {
         showRPE = try c.decodeIfPresent(Bool.self, forKey: .showRPE) ?? false
         dayMerges = (try? c.decodeIfPresent([DayMerge].self, forKey: .dayMerges)) ?? []
         hiddenDays = try c.decodeIfPresent([String].self, forKey: .hiddenDays) ?? []
+        dayList = (try? c.decodeIfPresent(DayList.self, forKey: .dayList)) ?? nil
         showOneRM = try c.decodeIfPresent(Bool.self, forKey: .showOneRM) ?? false
         split = try c.decodeIfPresent(SplitPreset.self, forKey: .split) ?? .auto
         customSplit = try c.decodeIfPresent([String].self, forKey: .customSplit) ?? []
@@ -273,7 +276,7 @@ struct Prefs: Codable, Equatable {
         case speedUnit, weekColors, colorPalette, dayColors, finishedLayout, watchLayout, showSummary, progressUnit
         // A new key: files from when it was on by default hold `true` without anyone having picked it.
         case cooldownButton = "cooldownChosen"
-        case placeChoice, homeUnavailable, showRPE, showOneRM, dayMerges, hiddenDays
+        case placeChoice, homeUnavailable, showRPE, showOneRM, dayMerges, hiddenDays, dayList
         case pinnedKeys, lastActivity, activityDate, sessionStart, sessionStartDate, supersets, supersetDate, removedKeys, removedDate, keptList, keptSupersets, keptDate
         case beginnerTips, beginnerTipsSeen
     }
@@ -812,18 +815,14 @@ final class AppModel: ObservableObject {
 
     var allNames: [String] { allExercises(doc, settings).map(properName) }
 
-    /// Every workout name you have (newest first), then Cardio and the studio classes: what a name prompt
-    /// offers to pick from. Rest is left out.
-    var workoutNames: [String] {
-        var names = choices.map(\.name).filter { !isRestDay($0) }
-        for extra in ["Cardio", CardioActivity.solidCore.title, CardioActivity.pilates.title]
-        where !names.contains(where: {
-            normalizeDay($0).key == normalizeDay(extra).key || (classActivity(extra) != nil && classActivity($0) == classActivity(extra))
-        }) {
-            names.append(extra)
-        }
-        return names
+    /// The workouts Today's name list and its swipe go through, in order: the user's own list, or the ones picked from
+    /// the log with Cardio and the studio classes.
+    var offeredDays: [DayChoice] {
+        DossierCore.offeredDays(choices, list: prefs.dayList, hidden: prefs.hiddenDays)
     }
+
+    /// What a name prompt offers to pick from. Rest is left out.
+    var workoutNames: [String] { offeredDays.map(\.name) }
 
     /// Exercise keys today's place cannot do (none at the gym).
     var unavailable: Set<String> { Set(prefs.unavailable(at: place)) }
@@ -840,6 +839,11 @@ final class AppModel: ObservableObject {
         case .custom: return prefs.customSplit.isEmpty ? nil : prefs.customSplit
         default: return prefs.split.days
         }
+    }
+
+    /// The days the schedule goes round: `splitDays` without the ones taken off the list. Nil to learn them from the log.
+    var rotationDays: [String]? {
+        rotationWithout(doc, split: splitDays, list: prefs.dayList, hidden: prefs.hiddenDays) ?? splitDays
     }
 
     // MARK: Actions
@@ -1180,7 +1184,13 @@ final class AppModel: ObservableObject {
     }
 
     /// The schedule in force: the one the user chose, else the one guessed from the log.
-    var schedule: Schedule { prefs.schedule ?? inferredSchedule }
+    var schedule: Schedule {
+        if let chosen = prefs.schedule { return chosen }
+        // A guessed week never holds a workout the user took off the list.
+        var guess = inferredSchedule
+        guess.weekly = guess.weekly.map { isDayRemoved($0) ? restDayName : $0 }
+        return guess
+    }
 
     /// Saves the user's choice of schedule; from then on it is theirs, not a guess.
     func setSchedule(_ new: Schedule) {
@@ -1196,6 +1206,7 @@ final class AppModel: ObservableObject {
             // Picking the brand new lifter preset turns the lifting tips on (they can be turned off in Settings).
             if new == .beginner, $0.split != .beginner { $0.beginnerTips = true }
             $0.split = new
+            for day in new.days { $0.dayList?.add(day) }
         }
         refresh()
     }
@@ -1256,10 +1267,11 @@ final class AppModel: ObservableObject {
             }
             return nil
         }
-        let before = (split: splitDays, weekly: prefs.schedule?.weekly)
+        let before = (split: splitDays, weekly: prefs.schedule?.weekly, listed: prefs.dayList?.names)
         moveDayName(old, to: into)
         if splitDays != before.split { merge.split = before.split }
         if prefs.schedule?.weekly != before.weekly { merge.weekly = before.weekly }
+        if prefs.dayList?.names != before.listed { merge.listed = before.listed }
         apply(result.text)
         setPrefs { $0.dayMerges.append(merge) }
         refresh()
@@ -1281,17 +1293,68 @@ final class AppModel: ObservableObject {
                $0.schedule?.weekly == renamedDays(weekly, from: merge.from, to: merge.into, once: false) {
                 $0.schedule?.weekly = weekly
             }
+            // On the list in its old place, or at the end when the list was changed since.
+            if let listed = merge.listed, let list = $0.dayList {
+                if list.names == renamedDays(listed, from: merge.from, to: merge.into, once: true) {
+                    $0.dayList = DayList(names: listed, removed: list.removed, known: list.known)
+                } else {
+                    $0.dayList?.add(merge.from)
+                }
+            }
         }
         refresh()
     }
 
-    /// Takes a workout name off Today's list, or puts it back. Nothing in the log changes.
-    func setDayHidden(_ key: String, _ hidden: Bool) {
+    /// The list as it stands, for a change to it. The first change makes it the user's own.
+    var dayList: DayList {
+        var list = prefs.dayList ?? DayList(names: offeredDays.filter { !prefs.hiddenDays.contains($0.key) }.map(\.name),
+                                            removed: prefs.hiddenDays.reversed().map(properName))
+        // Workouts new since the last change are on it; today's plan of one taken off is not.
+        for day in offeredDays where !list.leavesOut(day.name) { list.add(day.name) }
+        return list
+    }
+
+    /// Changes which workouts Today offers and their order. Nothing in the log changes.
+    func setDayList(_ new: DayList) {
+        var list = new
+        list.learn(doc)
         setPrefs {
-            $0.hiddenDays.removeAll { $0 == key }
-            if hidden { $0.hiddenDays.append(key) }
+            $0.dayList = list
+            $0.hiddenDays = []
         }
+        if let key = selectedDayKey, !list.contains(key) { selectDay(nil) }
         refresh()
+    }
+
+    func changeDayList(_ change: (inout DayList) -> Void) {
+        var list = dayList
+        change(&list)
+        setDayList(list)
+    }
+
+    /// Whether the user took `name` off the list.
+    func isDayRemoved(_ name: String) -> Bool {
+        prefs.dayList?.leavesOut(name) ?? prefs.hiddenDays.contains(normalizeDay(name).key ?? "")
+    }
+
+    /// Workouts that could be put on the list: the ones taken off it, then every other one in the log, the latest
+    /// first, then Cardio and the classes.
+    var daysToAdd: [String] {
+        let list = dayList
+        var out = DayList(names: list.removed)
+        for day in dayChoices(doc, split: splitDays, limit: .max) { out.add(day.name) }
+        for name in ["Cardio", CardioActivity.solidCore.title, CardioActivity.pilates.title] { out.add(name) }
+        return out.names.filter { !list.contains($0) }
+    }
+
+    /// Renames a workout from the list, also one never logged (Cardio, a name just added). Returns the merge when the
+    /// new name was in use.
+    @discardableResult
+    func renameListedDay(_ old: String, to new: String) -> DayMerge? {
+        setDayList(dayList)
+        if isDayName(new) { return mergeDayName(old, into: cleanDayName(new)) }
+        renameDayName(old, to: new)
+        return nil
     }
 
     /// Everything that names a workout follows a rename or a merge: the split, the weekly schedule, its color and
@@ -1311,6 +1374,7 @@ final class AppModel: ObservableObject {
             }
             // Workouts moved to a hidden name would leave the list with it.
             $0.hiddenDays.removeAll { $0 == normalizeDay(new).key }
+            $0.dayList?.rename(old, to: new)
             if let weekly = $0.schedule?.weekly, names(weekly) {
                 $0.schedule?.weekly = renamedDays(weekly, from: old, to: new, once: false)
             }
@@ -1334,7 +1398,11 @@ final class AppModel: ObservableObject {
     func setCustomSplit(_ days: [String]) {
         let known = prefs.customSplit
         let safe = days.map { known.contains($0) ? $0 : cleanDayName($0) }.filter { !$0.isEmpty }
-        setPrefs { $0.customSplit = safe }
+        setPrefs {
+            $0.customSplit = safe
+            // A day added to the rotation is offered too.
+            for day in safe where !known.contains(day) { $0.dayList?.add(day) }
+        }
         refresh()
     }
 
@@ -2832,7 +2900,7 @@ final class AppModel: ObservableObject {
         todayEffort = tags?.effort ?? .full
         place = tags?.place ?? (prefs.apartmentDate == today.date ? prefs.placeChoice : .gym)
         note = workoutNote(doc, now)
-        choices = dayChoices(doc, split: splitDays).filter { !prefs.hiddenDays.contains($0.key) }
+        choices = listedChoices(doc, split: splitDays, list: prefs.dayList, hidden: prefs.hiddenDays)
         inferredSchedule = inferSchedule(doc, settings, now)
         let scheduled = today.started ? nil : suggestedDayTypes(through: todayDate)[todayDate]
         if today.started {

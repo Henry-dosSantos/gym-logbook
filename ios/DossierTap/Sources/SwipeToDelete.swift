@@ -220,7 +220,7 @@ struct NameSwipeAction {
     let perform: () -> Void
 }
 
-/// Swipe left to reveal a few actions (the workout name list's Rename, Merge and Hide). Tap one to do it; swipe
+/// Swipe left to reveal a few actions (the workout name list's Rename, Merge and Remove). Tap one to do it; swipe
 /// back or tap another row to close. The row's own button keeps working. One row open at a time (`open`).
 struct NameSwipeRow<ID: Hashable, Content: View>: View {
     let id: ID

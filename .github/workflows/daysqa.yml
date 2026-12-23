@@ -1,0 +1,28 @@
+name: Workout list films (temporary)
+on: { push: { branches: [claude/project-thread-88hrtk] } }
+concurrency: { group: daysqa, cancel-in-progress: true }
+permissions: { contents: read }
+jobs:
+  film:
+    runs-on: xcode-27
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { device: "iPhone SE (3rd generation)", look: dark, long: "yes" }
+          - { device: "iPhone 18 Pro Max", look: light, long: "yes" }
+    env:
+      TOUR_DEVICE: ${{ matrix.device }}
+      TOUR_LOOK: ${{ matrix.look }}
+      TOUR_LONG: ${{ matrix.long }}
+      TOUR_ONLY: final
+      TOUR_PART: days
+      TOUR_FILM: "morph|drag|drop|card|close"
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen
+      - run: bash tools/LaunchTour/run-ci.sh build
+      - run: bash tools/LaunchTour/run-ci.sh tour
+      - if: ${{ !cancelled() }}
+        run: bash tools/LaunchTour/run-ci.sh motion

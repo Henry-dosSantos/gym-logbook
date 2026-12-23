@@ -859,8 +859,10 @@ struct DayEditor: View {
     }
 
     private var dayTypes: [String] {
-        var names = [restDayName, "Cardio"]
-        for usual in model.choices.map(\.name) + ["Push", "Pull", "Legs"] where !names.contains(where: { normalizeDay($0).key == normalizeDay(usual).key }) {
+        // The user's own list has only what is on it, the built-in names included.
+        let usuals = model.workoutNames + ["Push", "Pull", "Legs"].filter { !model.isDayRemoved($0) }
+        var names = [restDayName] + usuals.filter { isCardioDay($0) }.prefix(1)
+        for usual in usuals where !names.contains(where: { normalizeDay($0).key == normalizeDay(usual).key }) {
             names.append(usual)
         }
         return names

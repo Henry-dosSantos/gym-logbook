@@ -121,29 +121,15 @@ extension AppModel {
     /// The day types the schedule suggests, with "Rest" on rest days, from today (tomorrow once today is trained)
     /// through `through`. Days with a plan are left out: the plan wins, and moves the rotation on.
     func suggestedDayTypes(through: DayDate) -> [DayDate: String] {
-        let split: [String]? = {
-            switch prefs.split {
-            case .auto: return nil
-            case .custom: return prefs.customSplit.isEmpty ? nil : prefs.customSplit
-            default: return prefs.split.days
-            }
-        }()
         let planned = plans.plans.mapValues(\.dayName)
-        return scheduleSuggestions(schedule, doc, settings, now, split: split, planned: planned, through: through)
+        return scheduleSuggestions(schedule, doc, settings, now, split: rotationDays, planned: planned, through: through)
     }
 
     /// This week as done, planned, rest or none for Home's strip (see `weekStrip`). Plans and the schedule fill the coming days.
     func weekStrip() -> [WeekDay] {
         if let week = cachedWeek, week.date == todayDate { return week.days }
-        let split: [String]? = {
-            switch prefs.split {
-            case .auto: return nil
-            case .custom: return prefs.customSplit.isEmpty ? nil : prefs.customSplit
-            default: return prefs.split.days
-            }
-        }()
         let planned = plans.plans.mapValues(\.dayName)
-        let days = DossierCore.weekStrip(doc, settings, schedule, now, split: split, planned: planned)
+        let days = DossierCore.weekStrip(doc, settings, schedule, now, split: rotationDays, planned: planned)
         cachedWeek = (todayDate, days)
         return days
     }
