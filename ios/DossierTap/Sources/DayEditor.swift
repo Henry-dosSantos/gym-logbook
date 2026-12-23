@@ -29,7 +29,7 @@ private struct PlanEditorPresentation: ViewModifier {
     private func start(_ target: PlanTarget) -> PlannedWorkout {
         if let preview = target.preview, preview.date == target.date { return preview }
         if let name = target.dayName, !name.isEmpty {
-            if let saved = model.plans.plan(on: target.date),
+            if let saved = model.savedPlan(on: target.date),
                normalizeDay(name).key == normalizeDay(saved.dayName).key {
                 return saved
             }

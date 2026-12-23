@@ -55,6 +55,12 @@ final class PlanStore: ObservableObject {
         try save(next)
     }
 
+    /// Every plan at once (plans moved to other days).
+    func replace(_ next: [DayDate: PlannedWorkout]) throws {
+        guard next != plans else { return }
+        try save(next)
+    }
+
     func remove(on day: DayDate) throws {
         try update(nil, on: day)
     }

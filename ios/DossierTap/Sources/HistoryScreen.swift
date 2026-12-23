@@ -721,7 +721,7 @@ struct HistoryScreen: View {
     }
 
     private func upcoming(_ day: DayDate) -> some View {
-        let saved = plans.plan(on: day)
+        let saved = model.savedPlan(on: day)
         let name = saved?.dayName ?? suggestions[day]
         let rest = isRestDay(name)
         let workout = saved ?? name.flatMap { rest ? nil : model.suggestedPlan($0, on: day) }
@@ -813,10 +813,16 @@ struct HistoryScreen: View {
     private func switchPlan(_ day: DayDate, to name: String, from current: String) {
         withAnimation(Theme.spring) {
             switchingName = nil
-            guard normalizeDay(name).key != normalizeDay(current).key || plans.plan(on: day) == nil else { return }
-            let plan = isRestDay(name) ? PlannedWorkout(date: day, dayName: restDayName, exercises: [])
-                : model.suggestedPlan(name, on: day)
-            do { try model.savePlan(plan) } catch { StorageProblem.saveFailed("plans", error) }
+            guard normalizeDay(name).key != normalizeDay(current).key else {
+                // The suggestion, tapped to keep it.
+                guard plans.plan(on: day) == nil else { return }
+                let plan = isRestDay(name) ? PlannedWorkout(date: day, dayName: restDayName, exercises: [])
+                    : model.suggestedPlan(name, on: day)
+                do { try model.savePlan(plan) } catch { StorageProblem.saveFailed("plans", error) }
+                return
+            }
+            if day == model.todayDate { model.selectDay(nil) }
+            model.pickWorkout(name, on: day)
         }
     }
 

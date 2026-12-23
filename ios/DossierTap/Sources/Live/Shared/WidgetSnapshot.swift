@@ -35,6 +35,9 @@ struct WidgetSnapshot: Codable, Equatable {
     var updated = Date.distantPast
     /// Optional so snapshots from earlier app versions still decode. Calendar keys survive time zone changes.
     var schedule: [String: String]?
+    /// The next days, each with what it and the day after it hold when the app was not opened (so nothing was logged)
+    /// before it. `schedule` takes every workout before a day as done.
+    var unopened: [String: [String]]?
     /// When `inWorkout` and `finished` stop being about today, and the workout to show after that.
     var until: Date?
     var nextDay: String?
@@ -59,8 +62,12 @@ struct WidgetSnapshot: Codable, Equatable {
         return s
     }
 
-    func workout(on date: Date) -> String {
-        schedule?[Self.dayKey(date)] ?? "Unplanned"
+    /// The workout on `date` as seen on `today`: the same day or the one after.
+    func workout(on date: Date, today: Date) -> String {
+        if let days = unopened?[Self.dayKey(today)], days.count == 2 {
+            return days[Calendar.current.isDate(date, inSameDayAs: today) ? 0 : 1]
+        }
+        return schedule?[Self.dayKey(date)] ?? "Unplanned"
     }
 
 
