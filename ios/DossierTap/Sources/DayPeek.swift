@@ -559,7 +559,7 @@ private struct PeekBox: View {
         let fit = PeekFit(week: week, index: box.index, height: box.height ?? 100, page: page.width)
         PeekPage(day: box.day, box: box, byRow: model.prefs.finishedLayout == FinishedLayout.rows,
                  tint: box.day.status == nil ? nil : model.dayColorsShown?.color(box.day.title),
-                 room: fit.room(under: week.roof)) { peek.measured(box, $0) } open: { openHistory() }
+                 under: fit.room(under: week.roof), room: fit.room()) { peek.measured(box, $0) } open: { openHistory() }
             .frame(width: fit.width)
             .modifier(PeekPiece(grown: box.grown, shift: box.shift, fit: fit))
             .opacity(box.shown)
@@ -625,14 +625,16 @@ struct PeekFit {
         self.week = frame
         tile = from...(from + max(1, one))
         radius = week.big ? Theme.radiusButton : Theme.radiusSmall
-        left = frame.minX - 5
-        width = frame.width + 10
+        // As wide as the week: above the first or the last day its side runs straight down into the day.
+        left = frame.minX - Self.ring
+        width = frame.width + 2 * Self.ring
         self.height = max(1, height)
         travel = max(left + width, page - left) + 2
     }
 
     /// The most a box may be tall: up to under the workout's name, and over it where a small screen leaves little.
-    func room(under roof: CGFloat) -> CGFloat {
+    /// With no `roof`, up to the top of the page.
+    func room(under roof: CGFloat = 0) -> CGFloat {
         let bottom = week.minY - Self.gap
         return bottom - max(8, min(roof, bottom - 300))
     }
@@ -731,19 +733,24 @@ private struct PeekPage: View {
     /// Settings > Finished workout: a line per set, or the sets of an exercise in one line of pills.
     let byRow: Bool
     let tint: Color?
+    /// How tall it may be with the workout's name on Today still showing, and how tall at most.
+    let under: CGFloat
     let room: CGFloat
     let measured: (CGFloat) -> Void
     let open: () -> Void
 
     var body: some View {
-        // Roomy, then closer together, then scrolling: always the whole workout.
+        // Roomy, then closer together, then over the name on Today, then scrolling: always the whole workout.
         ViewThatFits(in: .vertical) {
-            VStack(alignment: .leading, spacing: 0) { header(true); rows(true).padding(.bottom, 6) }
-            VStack(alignment: .leading, spacing: 0) { header(false); rows(false).padding(.bottom, 4) }
+            Within(most: under) { VStack(alignment: .leading, spacing: 0) { header(true); rows(true).padding(.bottom, 6) } }
+            Within(most: under) { close }
+            close
             VStack(alignment: .leading, spacing: 0) {
                 header(false)
+                // The line under the date stays while the workout goes up behind it.
+                Divider().padding(.horizontal, 18)
                 ScrollView {
-                    rows(false).padding(.bottom, 22)
+                    rows(false, line: false).padding(.bottom, 22)
                 }
                 .scrollBounceBehavior(.basedOnSize)
                 .scrollIndicators(.hidden)
@@ -756,6 +763,10 @@ private struct PeekPage: View {
         .onTapGesture { open() }
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { measured($0) }
         .frame(height: max(60, room), alignment: .top)
+    }
+
+    private var close: some View {
+        VStack(alignment: .leading, spacing: 0) { header(false); rows(false).padding(.bottom, 4) }
     }
 
     private func header(_ roomy: Bool) -> some View {
@@ -786,7 +797,8 @@ private struct PeekPage: View {
         .accessibilityAction { open() }
     }
 
-    private func rows(_ roomy: Bool) -> some View {
+    /// `line`: with the line over the first exercise.
+    private func rows(_ roomy: Bool, line: Bool = true) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             if let text = day.text {
                 VStack(alignment: .leading, spacing: 0) {
@@ -803,7 +815,7 @@ private struct PeekPage: View {
                             .padding(.top, 10).padding(.bottom, 6)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    Divider()
+                    if line || row.id != day.rows.first?.id { Divider() }
                     PeekRow(row: row, byRow: byRow, done: day.done, roomy: roomy)
                 }
                 .modifier(Trailing(box: box, place: row.id))
@@ -811,6 +823,20 @@ private struct PeekPage: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 18)
+    }
+}
+
+/// Never chosen by `ViewThatFits` when it is taller than `most`.
+private struct Within: Layout {
+    let most: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let size = subviews.first?.sizeThatFits(proposal) ?? .zero
+        return size.height > most ? CGSize(width: size.width, height: 100_000) : size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: proposal)
     }
 }
 

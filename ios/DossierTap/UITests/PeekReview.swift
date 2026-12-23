@@ -76,8 +76,10 @@ extension LaunchTour {
 
     /// The top of what covers the page's foot: the pinned button where there is one, or the tabs.
     private func weekFloor() -> CGFloat {
-        let pinned = ["Start ", "Train anyway", "Back to workout"].map { button($0) }.filter { $0.exists }.map(\.frame.minY)
-        return min(app.buttons["tab.today"].frame.minY - 6, pinned.min() ?? .infinity)
+        let labels = ["Start ", "Train anyway", "Back to workout"]
+        let pinned = app.buttons.matching(NSPredicate(format: labels.map { "label BEGINSWITH '\($0)'" }.joined(separator: " OR ")))
+            .firstMatch
+        return min(app.buttons["tab.today"].frame.minY - 6, pinned.exists ? pinned.frame.minY : .infinity)
     }
 
     private func peekInWorkout() {

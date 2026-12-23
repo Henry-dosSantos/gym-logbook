@@ -18,17 +18,25 @@ jobs:
       - uses: actions/checkout@v4
       - run: brew install xcodegen
       - run: TOUR_DEVICE="iPhone SE (3rd generation)" bash tools/LaunchTour/run-ci.sh build
-      - name: small light tour
-        run: TOUR_LOOK=light bash tools/LaunchTour/run-ci.sh tour
-      - name: small light films
+      - name: small dark tour
+        run: TOUR_LOOK=dark TOUR_LAYOUT=rows bash tools/LaunchTour/run-ci.sh tour
+      - name: small dark films
         if: ${{ !cancelled() }}
         run: bash tools/LaunchTour/run-ci.sh motion
-      - name: large dark tour
+      - name: large light tour
         if: ${{ !cancelled() }}
         run: |
           xcrun simctl shutdown all
           TOUR_DEVICE="iPhone 17 Pro Max" bash tools/LaunchTour/run-ci.sh sim
-          TOUR_LOOK=dark TOUR_LAYOUT=rows bash tools/LaunchTour/run-ci.sh tour
-      - name: large dark films
+          TOUR_LOOK=light bash tools/LaunchTour/run-ci.sh tour
+      - name: large light films
         if: ${{ !cancelled() }}
         run: bash tools/LaunchTour/run-ci.sh motion
+      - name: Reduce Motion tour
+        if: ${{ !cancelled() }}
+        run: |
+          xcrun simctl spawn booted defaults write com.apple.Accessibility ReduceMotionEnabled -bool true
+          TOUR_LOOK=dark bash tools/LaunchTour/run-ci.sh tour
+      - name: Reduce Motion films
+        if: ${{ !cancelled() }}
+        run: TOUR_FILM="day_2|slide_3|History" TOUR_FILM_BIG= bash tools/LaunchTour/run-ci.sh motion

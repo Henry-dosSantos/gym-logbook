@@ -858,7 +858,13 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         }
         // Workout asked for before its tab exists (or after it is gone) falls back to Today.
         let target = self.page(for: tab) ?? self.page(for: .today)
-        if let target, selectedViewController !== target { slide(to: target) }
+        if let target, selectedViewController !== target {
+            if tab == .history, route.historyDay != nil, target.viewIfLoaded?.window == nil, viewIfLoaded?.window != nil {
+                openDay(on: target)
+                return
+            }
+            slide(to: target)
+        }
         // The bar stays visible while logging; it hides only for the keyboard.
         // Typing on a card leaves it alone: the card is already over it.
         let hideBar = typing && presentedViewController == nil
@@ -932,6 +938,23 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         }
         catchUp = glide
         glide.startAnimation()
+    }
+
+    /// A day was asked for: History finds it behind the page on screen, then slides in with it. Asked as the slide
+    /// began, the page came in at its top and jumped to the day half way.
+    private func openDay(on history: UIViewController) {
+        barChanging = true
+        let staging = stage(history)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+            guard let self else { return }
+            self.barChanging = false
+            // Taken by now. Never waited for twice.
+            let day = self.route.historyDay
+            self.route.historyDay = nil
+            self.show(self.route.tab)
+            if let day { self.route.historyDay = day }
+            staging.removeFromSuperview()
+        }
     }
 
     /// Shows `target` at once (no UIKit transition, so touches keep working), then slides it in from its side over
