@@ -1,0 +1,58 @@
+QA iPhone SE (3rd generation) com.apple.CoreSimulator.SimRuntime.iOS-27-2
+QA iPhone 18 Pro Max com.apple.CoreSimulator.SimRuntime.iOS-27-2
+ShakeReport.swift:110:13: warning: variable 'lines' was never mutated; consider changing to 'let' constant [#VariableNeverMutated]
+QA seed log: 8843 lines, 1091 workouts, 2022-07-11 to 2026-12-22
+== sedark test1Settings
+Test Case '-[LaunchTour.TmpQA test1Settings]' started.
+QA NOTE opened (32.0, 150.0, 311.0, 64.5) SUBMIT (20.0, 339.0, 335.0, 60.0) CLOSE (0.0, 0.0, 375.0, 667.0)
+TmpQA.swift:54: error: -[LaunchTour.TmpQA test1Settings] : XCTAssertGreaterThan failed: ("150.0") is not greater than ("667.0") - note is behind the top buttons, opened
+QA NOTE typed (32.0, 150.0, 311.0, 64.5) SUBMIT (20.0, 339.0, 335.0, 60.0) CLOSE (0.0, 0.0, 375.0, 667.0)
+TmpQA.swift:54: error: -[LaunchTour.TmpQA test1Settings] : XCTAssertGreaterThan failed: ("150.0") is not greater than ("667.0") - note is behind the top buttons, typed
+QA NOTE scrolled (32.0, 150.0, 311.0, 64.5) SUBMIT (20.0, 339.0, 335.0, 60.0) CLOSE (0.0, 0.0, 375.0, 667.0)
+TmpQA.swift:54: error: -[LaunchTour.TmpQA test1Settings] : XCTAssertGreaterThan failed: ("150.0") is not greater than ("667.0") - note is behind the top buttons, scrolled
+QA ANSWER after 2.1656309366226196 s
+QA VOICE before: Samantha
+<unknown>:0: warning: -[LaunchTour.TmpQA test1Settings] : This method can lead to UI unresponsiveness if called on the main thread. Consider using the asynchronous activate/deactivate API instead for calls from the main thread.
+QA VOICE after: Daniel · UK
+Test Case '-[LaunchTour.TmpQA test1Settings]' failed (164.265 seconds).
+	 Executed 1 test, with 3 failures (0 unexpected) in 164.265 (164.344) seconds
+	 Executed 1 test, with 3 failures (0 unexpected) in 164.265 (164.346) seconds
+	 Executed 1 test, with 3 failures (0 unexpected) in 164.265 (164.347) seconds
+QA FILM film-sedark 43 movements
+QA seed log: 8843 lines, 1091 workouts, 2022-07-11 to 2026-12-22
+== maxlight test1Settings
+Test Case '-[LaunchTour.TmpQA test1Settings]' started.
+QA NOTE opened (32.0, 192.0, 376.0, 64.33333333333331) SUBMIT (20.0, 541.0, 400.0, 60.0) CLOSE (0.0, 0.0, 440.0, 956.0)
+TmpQA.swift:54: error: -[LaunchTour.TmpQA test1Settings] : XCTAssertGreaterThan failed: ("192.0") is not greater than ("956.0") - note is behind the top buttons, opened
+QA NOTE typed (32.0, 192.0, 376.0, 88.0) SUBMIT (20.0, 541.0, 400.0, 60.0) CLOSE (0.0, 0.0, 440.0, 956.0)
+TmpQA.swift:54: error: -[LaunchTour.TmpQA test1Settings] : XCTAssertGreaterThan failed: ("192.0") is not greater than ("956.0") - note is behind the top buttons, typed
+QA NOTE scrolled (32.0, 192.0, 376.0, 88.0) SUBMIT (20.0, 541.0, 400.0, 60.0) CLOSE (0.0, 0.0, 440.0, 956.0)
+TmpQA.swift:54: error: -[LaunchTour.TmpQA test1Settings] : XCTAssertGreaterThan failed: ("192.0") is not greater than ("956.0") - note is behind the top buttons, scrolled
+QA ANSWER after 1.8121039867401123 s
+QA VOICE before: Samantha
+<unknown>:0: warning: -[LaunchTour.TmpQA test1Settings] : This method can lead to UI unresponsiveness if called on the main thread. Consider using the asynchronous activate/deactivate API instead for calls from the main thread.
+QA VOICE after: Daniel · UK
+Test Case '-[LaunchTour.TmpQA test1Settings]' failed (134.971 seconds).
+	 Executed 1 test, with 3 failures (0 unexpected) in 134.971 (134.979) seconds
+	 Executed 1 test, with 3 failures (0 unexpected) in 134.971 (134.981) seconds
+	 Executed 1 test, with 3 failures (0 unexpected) in 134.971 (134.985) seconds
+QA FILM film-maxlight 22 movements
+QA seed log: 8843 lines, 1091 workouts, 2022-07-11 to 2026-12-22
+== sebig test1Settings
+Test Case '-[LaunchTour.TmpQA test1Settings]' started.
+QA NOTE opened (32.0, 150.0, 311.0, 85.5) SUBMIT (20.0, 339.0, 335.0, 60.0) CLOSE (0.0, 0.0, 375.0, 667.0)
+TmpQA.swift:54: error: -[LaunchTour.TmpQA test1Settings] : XCTAssertGreaterThan failed: ("150.0") is not greater than ("667.0") - note is behind the top buttons, opened
+QA NOTE typed (32.0, 150.0, 311.0, 85.5) SUBMIT (20.0, 339.0, 335.0, 60.0) CLOSE (0.0, 0.0, 375.0, 667.0)
+TmpQA.swift:54: error: -[LaunchTour.TmpQA test1Settings] : XCTAssertGreaterThan failed: ("150.0") is not greater than ("667.0") - note is behind the top buttons, typed
+QA NOTE scrolled (32.0, 150.0, 311.0, 85.5) SUBMIT (20.0, 339.0, 335.0, 60.0) CLOSE (0.0, 0.0, 375.0, 667.0)
+TmpQA.swift:54: error: -[LaunchTour.TmpQA test1Settings] : XCTAssertGreaterThan failed: ("150.0") is not greater than ("667.0") - note is behind the top buttons, scrolled
+QA ANSWER after 1.8618800640106201 s
+QA VOICE before: Samantha
+<unknown>:0: warning: -[LaunchTour.TmpQA test1Settings] : This method can lead to UI unresponsiveness if called on the main thread. Consider using the asynchronous activate/deactivate API instead for calls from the main thread.
+QA VOICE after: Daniel · UK
+Test Case '-[LaunchTour.TmpQA test1Settings]' failed (166.838 seconds).
+	 Executed 1 test, with 3 failures (0 unexpected) in 166.838 (166.858) seconds
+	 Executed 1 test, with 3 failures (0 unexpected) in 166.838 (166.860) seconds
+	 Executed 1 test, with 3 failures (0 unexpected) in 166.838 (166.864) seconds
+QA FILM film-sebig 43 movements
+exit 1
