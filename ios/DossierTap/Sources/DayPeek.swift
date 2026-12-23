@@ -653,7 +653,8 @@ struct PeekFit {
     func at(_ grown: CGFloat, _ shift: CGFloat) -> Moment {
         func mix(_ a: CGFloat, _ b: CGFloat, _ t: CGFloat) -> CGFloat { a + (b - a) * t }
         func unit(_ t: CGFloat) -> CGFloat { min(1, max(0, t)) }
-        let ring = Self.ring * unit(grown * 6)
+        // In its day it is a little narrower than the tile in front of it, so none of it shows past the round corners.
+        let ring = mix(-3, Self.ring, unit(grown * 6))
         let a = tile.lowerBound - ring, b = tile.upperBound + ring
         let small = (tile.upperBound - tile.lowerBound + 2 * Self.ring) / width
         // The top edge's whole way, and the part of it before the box may widen. One curve through both, so it never

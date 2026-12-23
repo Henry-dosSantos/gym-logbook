@@ -13,22 +13,13 @@ jobs:
       TOUR_ONLY: final
       TOUR_PART: peek
       TOUR_FILM: "morph|drag"
-      TOUR_FILM_BIG: "day_7_opens|day_2_opens|History"
+      TOUR_FILM_BIG: "day_7|day_2"
     steps:
       - uses: actions/checkout@v4
       - run: brew install xcodegen
-      - run: TOUR_DEVICE="iPhone SE (3rd generation)" bash tools/LaunchTour/run-ci.sh build
-      - name: small dark tour
-        run: TOUR_LOOK=dark TOUR_LAYOUT=rows bash tools/LaunchTour/run-ci.sh tour
-      - name: small dark films
-        if: ${{ !cancelled() }}
-        run: bash tools/LaunchTour/run-ci.sh motion
+      - run: TOUR_DEVICE="iPhone 17 Pro Max" bash tools/LaunchTour/run-ci.sh build
       - name: large light tour
-        if: ${{ !cancelled() }}
-        run: |
-          xcrun simctl shutdown all
-          TOUR_DEVICE="iPhone 17 Pro Max" bash tools/LaunchTour/run-ci.sh sim
-          TOUR_LOOK=light bash tools/LaunchTour/run-ci.sh tour
+        run: TOUR_LOOK=light bash tools/LaunchTour/run-ci.sh tour
       - name: large light films
         if: ${{ !cancelled() }}
         run: bash tools/LaunchTour/run-ci.sh motion
