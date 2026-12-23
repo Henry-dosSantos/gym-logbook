@@ -774,6 +774,8 @@ struct HomeView: View {
                         nameLayout {
                             Text(properName(exercise.name)).font(big ? .title3.weight(.semibold) : .body.weight(.medium))
                                 .multilineTextAlignment(.leading)
+                                // Its own height: the page's spare room is shared out, and a long name lost its end to it.
+                                .fixedSize(horizontal: false, vertical: true)
                             Spacer(minLength: 8)
                             Text(verbatim: planCount(exercise.name, exercise.sets, byRow: byRow))
                                 .font(.subheadline).foregroundStyle(Theme.mid)
@@ -1629,6 +1631,8 @@ struct HomeView: View {
                     Divider()
                     nameLayout {
                         Text(exercise.name).font(roomy ? .title3.weight(.medium) : .body.weight(.medium))
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 0)
                         Text(verbatim: exercise.sets.isEmpty ? "Warm-up" : Format.setCount(exercise.sets.count) + (weighed ? " · \(unit)" : ""))
                             .foregroundStyle(Theme.mid)
@@ -1719,6 +1723,7 @@ struct HomeView: View {
         Divider()
         nameLayout {
             Text(name).font(.body.weight(.medium))
+                .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
             Text(value).foregroundStyle(Theme.mid).multilineTextAlignment(.trailing)
         }
