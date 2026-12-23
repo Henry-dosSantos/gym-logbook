@@ -817,7 +817,8 @@ struct WorkoutView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .transition(Theme.unfold)
             }
-            CardioForm(name: name, standalone: false, logged: !logged.isEmpty, tight: lowPage) { entry in
+            CardioForm(name: name, standalone: false, logged: !logged.isEmpty, tight: lowPage,
+                       skipTo: model.workoutNextName, onSkip: { turnPage(forward: true) }) { entry in
                 withAnimation(Theme.spring) { model.logCardio(entry) }
             }
         }
@@ -1120,6 +1121,9 @@ struct WorkoutView: View {
         guard model.workoutSteps.count > 1, let i = model.workoutIndex else { return "" }
         return "\(i + 1) of \(model.workoutSteps.count)"
     }
+
+    /// There is an exercise after this one. The one skipped stays in the list, to come back to.
+    private var canSkip: Bool { model.current != nil && model.workoutNextName != nil }
 
     private func turnPage(forward: Bool) {
         way.forward = forward
@@ -1677,7 +1681,7 @@ struct WorkoutView: View {
     private func press(_ action: MainAction) {
         switch action {
         case .start(nil): cover = .picker
-        case .start, .next: withAnimation(Theme.spring) { model.goNext() }
+        case .start, .next: turnPage(forward: true)
         case .logWarmup: logWarmupFromTiles()
         // A lift with no weight yet: ask for it, then log the set as soon as it is typed.
         case .logSet: if model.needsWeight { cover = .wheel(.weightThenLog) } else { logSet() }
@@ -1701,16 +1705,24 @@ struct WorkoutView: View {
         // down into part of its room. The next exercise brings both back.
         let warming = model.currentSets.isEmpty
         return VStack(spacing: Theme.group) {
-            Button { press(main) } label: {
-                Text(words(main)).rolls(words(main), alignment: .center)
-            }
-            // No press tap on Log set: the saved set already plays the success haptic (one haptic per set).
-            .buttonStyle(PrimaryButtonStyle(height: logs && !warming && !snug ? Theme.actionHeight + 20 : Theme.actionHeight,
-                                            haptic: logs ? nil : .impact(weight: .medium),
-                                            tint: warmsUp ? Theme.warmup : Theme.text))
-            .coachMark(logs ? .logSet : nil, radius: Theme.radiusButton)
-            .accessibilityActions {
-                if logs { Button("Log as warm-up") { enterWarmupMode() } }
+            HStack(spacing: Theme.group) {
+                Button { press(main) } label: {
+                    Text(words(main)).rolls(words(main), alignment: .center)
+                }
+                // No press tap on Log set: the saved set already plays the success haptic (one haptic per set).
+                .buttonStyle(PrimaryButtonStyle(height: logs && !warming && !snug ? Theme.actionHeight + 20 : Theme.actionHeight,
+                                                haptic: logs ? nil : .impact(weight: .medium),
+                                                tint: warmsUp ? Theme.warmup : Theme.text))
+                .coachMark(logs ? .logSet : nil, radius: Theme.radiusButton)
+                .accessibilityActions {
+                    if logs { Button("Log as warm-up") { enterWarmupMode() } }
+                }
+                // Not beside "Next", which goes to the same place, or while a logged warm-up is being changed.
+                if canSkip, logs || main == .logWarmup(editing: false) {
+                    SkipExerciseButton(next: model.workoutNextName) { turnPage(forward: true) }
+                        // Draws in to its own edge as the main button takes its room, so the two never meet.
+                        .transition(Theme.grow(.trailing))
+                }
             }
             if warmsUp {
                 // Warm-up mode: the same two buttons in the same places, in the warm-up colour.
@@ -1757,6 +1769,22 @@ struct WorkoutView: View {
             }
         }
         .animation(reduceMotion ? nil : Theme.spring, value: model.currentSets.isEmpty)
+    }
+}
+
+/// The round button beside Log set: on to the next exercise without logging.
+struct SkipExerciseButton: View {
+    let next: String?
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "forward.end.fill").font(.title3.weight(.semibold))
+        }
+        .buttonStyle(GlassCircleStyle(size: Theme.actionHeight))
+        .accessibilityLabel("Skip exercise")
+        .accessibilityValue(next.map { "Next: \($0)" } ?? "")
+        .accessibilityIdentifier("workout.skip")
     }
 }
 
