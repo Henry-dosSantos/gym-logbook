@@ -49,11 +49,15 @@ extension LaunchTour {
         let y = first.frame.minY
         tapMarked("morph set 1 picked", first)
         shot("set 1 picked")
-        if abs(first.frame.minY - y) > 2 { broken("the list moved for a set that was in view", "set 1 picked") }
+        // A small phone glides up as far as it takes to show the next set too.
+        log("PLAN first set moved \(Int(first.frame.minY - y))")
+        if app.frame.height > 800, abs(first.frame.minY - y) > 2 { broken("the list moved for a set that was in view", "set 1 picked") }
         guard let weight = numberTile("Weight"), let reps = numberTile("Reps") else { return broken("no boxes", "boxes") }
         let second = app.buttons["Set 2 reps"].firstMatch
-        if second.exists, second.isHittable { tapMarked("morph set 2 picked", second); shot("set 2 picked") }
-        tapMarked("morph set 1 again", first)
+        if second.exists, second.frame.maxY < weight.frame.minY - 90 {
+            tapMarked("morph set 2 picked", second); shot("set 2 picked")
+            tapMarked("morph set 1 again", first)
+        } else { broken("the set after the picked one is under the boxes", "set 2 picked") }
 
         // Hold and slide: in the box, then in the list. Back to where it was takes the step of Undo away again.
         let was = value("Set 1 weight")
@@ -107,6 +111,7 @@ extension LaunchTour {
             tapMarked("morph low set picked", low)
             shot("low set picked")
             log("PLAN low set now at \(Int(low.frame.minY)) to \(Int(low.frame.maxY))")
+            if let box = numberTile("Weight"), low.frame.maxY > box.frame.minY - 90 { broken("the picked set is under the boxes", "low set picked") }
             step("morph boxes close", ["Close the boxes"])
         }
         planMoves()
@@ -122,14 +127,14 @@ extension LaunchTour {
         let grip = planRows.element(boundBy: 0), next = planRows.element(boundBy: 1)
         let from = grip.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.5))
         let card = next.frame.minY - grip.frame.minY
-        // Past the next one: 0.9 of its height is over its last quarter.
-        reorder("plan exercise past the next", from, past: from.withOffset(CGVector(dx: 0, dy: min(card * 0.98, app.frame.height * 0.55))))
+        // Past the last quarter of the next one, the outline over its middle on the way.
+        reorder("plan exercise past the next", from, past: from.withOffset(CGVector(dx: 0, dy: min(card * 1.4, app.frame.height * 0.62))))
         log("PLAN order \(before) -> \(planOrder)")
         if planOrder == before { broken("holding a name and moving it changed nothing", "plan move") }
         step("morph undo move", ["Undo"])
         if planOrder != before { broken("Undo did not put the exercise back", "plan move undone") }
         // Onto the middle of the next: a superset.
-        let height = min(card * 0.5, app.frame.height * 0.5)
+        let height = card * 0.95
         reorder("plan superset joined", grip.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.5)),
                 past: grip.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.5)).withOffset(CGVector(dx: 0, dy: height)))
         if step("morph superset split", ["Split superset"]) {
@@ -149,6 +154,7 @@ extension LaunchTour {
             shot("plan exercise removed")
             step("morph undo removed exercise", ["Undo"])
         } else { log("NOT FOUND an exercise to swipe") }
+        if let boxes = exact("Close the boxes") { tapMarked("morph boxes away before adding", boxes) }
         if step("add exercise card", ["Add exercise"], scroll: true) {
             shot("add exercise card")
             let choice = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Calf' OR label BEGINSWITH 'Leg' OR label BEGINSWITH 'Lat' OR label BEGINSWITH 'Face'")).allElementsBoundByIndex

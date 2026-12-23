@@ -148,6 +148,10 @@ private final class PlanMemo {
     var slides = 0
     /// The sets being slid, as they were when the hold began.
     var held: [UUID: SetInput] = [:]
+    /// Where the finger was when a number of the list was held, how many steps it has gone since, and the last tick felt.
+    var slideStart: CGFloat = 0
+    var slideStep = 0
+    var ticked = Date.distantPast
     /// Writes the plan to disk, a moment after the last change.
     var keeping: Task<Void, Never>?
     var kept = false
@@ -179,8 +183,11 @@ private struct PickedFrame: PreferenceKey {
     static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) { value = value ?? nextValue() }
 }
 
-/// A place in the list to scroll to.
-private struct PlanSpot: Hashable { let id: UUID }
+/// A number in the list.
+private struct PlanNumber: Equatable {
+    let set: UUID
+    let weight: Bool
+}
 
 // MARK: - The screen
 
@@ -208,6 +215,8 @@ struct PlanEditor: View {
     @State private var typing: Typing?
     @State private var rangeFor: RangeEdit?
     @State private var swipeOpen: UUID?
+    /// The number of the list a finger holds.
+    @State private var sliding: PlanNumber?
 
     /// The home indicator's strip, the boxes' height, and the room kept for them at the end of the list.
     @State private var strip: CGFloat = 0
@@ -324,6 +333,8 @@ struct PlanEditor: View {
                     .font(.subheadline.weight(.bold))
                     .buttonStyle(PrimaryButtonStyle(height: Theme.tap, fullWidth: false, radius: Theme.tap / 2))
             }
+            // Its own time: a number changes faster than the button can be seen to grow.
+            .animation(glide, value: steps.isEmpty)
         }
         // The title and its two buttons share one line.
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
@@ -376,12 +387,11 @@ struct PlanEditor: View {
             .onChange(of: pick) { _, now in
                 guard lifted == nil else { return }
                 makeRoom()
-                if now != nil { DispatchQueue.main.async { reveal() } }
+                if now != nil { revealSoon() }
             }
             .onChange(of: dockHeight) {
                 makeRoom()
-                // On the next turn, when the room is there.
-                DispatchQueue.main.async { reveal() }
+                revealSoon()
             }
         }
         .sensoryFeedback(.impact(weight: .medium), trigger: lifted) { _, new in new != nil }
@@ -412,25 +422,36 @@ struct PlanEditor: View {
                 return
             }
         }
-        withAnimation(justOpened ? nil : glide) { room = next }
+        // More room is under the page's end, where it is not seen. Growing over many frames, it came too late for the
+        // list to glide a low set up into it.
+        withAnimation(justOpened || lost <= 0 ? nil : glide) { room = next }
+    }
+
+    /// Once the room is there.
+    private func revealSoon() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { reveal() }
     }
 
     private static let end = "planEnd"
 
     private var justOpened: Bool { Date().timeIntervalSince(opened) < 0.25 }
 
-    /// Glides the list only as far as it takes to see the picked set over the boxes, and not at all when it is in view.
+    /// Glides the list only as far as it takes to see the picked set over the boxes, with the one after it (or all of
+    /// them, when all are picked), and not at all when they are in view.
     private func reveal() {
         guard let pick, let proxy = memo.proxy, lifted == nil, dockHeight > 0, let page = memo.page,
-              let id = pick.set ?? draft.rows.first(where: { $0.id == pick.row })?.sets.first?.id,
-              let frame = memo.spots[id] else { return }
-        let height = page.containerSize.height
-        let lowest = height - dockHeight - frame.height - 14
+              let sets = draft.rows.first(where: { $0.id == pick.row })?.sets,
+              let first = pick.set.map({ id in sets.firstIndex { $0.id == id } }) ?? 0, sets.indices.contains(first),
+              let frame = memo.spots[sets[first].id] else { return }
+        let last = pick.set == nil ? sets.count - 1 : min(first + 1, sets.count - 1)
+        let end = memo.spots[sets[last].id]?.maxY ?? frame.maxY
+        let height = page.containerSize.height, highest: CGFloat = 32
+        let lowest = max(highest, height - dockHeight - (end - frame.minY) - 14)
         let top = frame.minY - page.contentOffset.y
-        let place = min(max(14, top), lowest)
-        guard lowest > 0, height > frame.height, abs(place - top) > 1 else { return }
+        let place = min(max(highest, top), lowest)
+        guard height > frame.height, abs(place - top) > 1 else { return }
         withAnimation(justOpened ? nil : glide) {
-            proxy.scrollTo(PlanSpot(id: id), anchor: UnitPoint(x: 0.5, y: place / (height - frame.height)))
+            proxy.scrollTo(sets[first].id, anchor: UnitPoint(x: 0.5, y: place / (height - frame.height)))
         }
     }
 
@@ -558,6 +579,14 @@ struct PlanEditor: View {
                 .transition(Theme.unfold)
             }
         }
+        .contentShape(Rectangle())
+        // Around the swipe, not in it: a hold on the name or on a number kept the whole card from being swiped.
+        .gesture(HoldToDrag(scrollsOver: sliding == nil ? span : nil, coordinateSpace: .named("planRows"),
+                            began: { beginHold(row, ids, at: $0) },
+                            changed: { moveHold(row.id, ids, to: $0) },
+                            ended: { endHold(row.id, ids, cancelled: $0) }))
+        // A superset's title and bar come in where the exercise is on its way, not where it will land.
+        .geometryGroup()
         .offset(y: offset(row.id, ids))
         .scaleEffect(raised ? 1.02 : 1)
         .shadow(color: .black.opacity(raised ? 0.35 : 0), radius: 14, y: 6)
@@ -573,6 +602,7 @@ struct PlanEditor: View {
         return VStack(spacing: 6) {
             Button {
                 guard !HoldGate.justHeld else { return }
+                swipeOpen = nil
                 withAnimation(glide) { pick = open ? nil : row.sets.first.map { PlanPick(row: row.id, set: $0.id) } }
             } label: {
                 HStack(spacing: 8) {
@@ -592,10 +622,6 @@ struct PlanEditor: View {
             }
             // No press: a hold, to move the exercise, must not look like a tap.
             .buttonStyle(StillButtonStyle())
-            .gesture(HoldToDrag(scrollsOver: span, coordinateSpace: .named("planRows"),
-                                began: { beginMove(row.id, ids, at: $0.y) },
-                                changed: { move(row.id, ids, to: $0.y) },
-                                ended: { endMove(row.id, ids, cancelled: $0) }))
             .accessibilityLabel(name)
             .accessibilityValue(open ? "Open" : "Closed")
             .accessibilityHint("Shows its first set in the large boxes. Hold to move it.")
@@ -653,7 +679,6 @@ struct PlanEditor: View {
         .background {
             Color.clear
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("planRows")) } action: { memo.spots[set.id] = $0 }
-                .id(PlanSpot(id: set.id))
         }
         // Three columns on one line: larger than this the numbers would shrink again to fit.
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
@@ -661,7 +686,8 @@ struct PlanEditor: View {
 
     /// A number in the list: a tap brings its set into the boxes, a hold slides it right there.
     private func number(_ text: String, numeric: Double, label: String, _ one: PlanPick, weight: Bool) -> some View {
-        Button { if !DragAdjust.justHeld { choose(one) } } label: {
+        let held = sliding == PlanNumber(set: one.set ?? UUID(), weight: weight)
+        return Button { choose(one) } label: {
             Text(text)
                 .font(.title3.weight(.semibold))
                 .monospacedDigit()
@@ -674,7 +700,14 @@ struct PlanEditor: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.press)
-        .dragAdjust(begin: { hold(one, weight: weight) }, apply: { slide(one, weight: weight, steps: $0) })
+        // As the big numbers look while they are held (`DragAdjust`).
+        .scaleEffect(held && !reduceMotion ? 1.05 : 1)
+        .background {
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .fill(Theme.text.opacity(held ? 0.12 : 0))
+                .padding(-4)
+        }
+        .animation(reduceMotion ? nil : Theme.pop, value: held)
         .accessibilityLabel(label)
         .accessibilityValue(text)
         .accessibilityHint("Shows this set in the large boxes. Hold and slide to change it.")
@@ -688,6 +721,7 @@ struct PlanEditor: View {
     }
 
     private func choose(_ one: PlanPick) {
+        guard !HoldGate.justHeld else { return }
         withAnimation(glide) {
             swipeOpen = nil
             pick = pick == one ? nil : one
@@ -715,7 +749,7 @@ struct PlanEditor: View {
         let range = range(row.name)
         let weight = boxWeight(sets, row.name), reps = boxReps(sets)
         let label = every ? "All sets" : "Set \((index ?? 0) + 1)"
-        return VStack(spacing: 10) {
+        return VStack(spacing: lowPage ? 8 : 10) {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(properName(row.name))
@@ -769,7 +803,7 @@ struct PlanEditor: View {
             .dynamicTypeSize(...DynamicTypeSize.xLarge)
         }
         .padding(.horizontal, 16)
-        .padding(.top, 14)
+        .padding(.top, lowPage ? 8 : 14)
         .padding(.bottom, max(strip, 10) + 2)
         .readableColumn()
         .background {
@@ -955,6 +989,41 @@ struct PlanEditor: View {
         memo.held = Dictionary(held.map { ($0.id, $0.value) }, uniquingKeysWith: { a, _ in a })
         memo.slides += 1
         return true
+    }
+
+    /// A card held: one of its numbers slides, anywhere else the exercise is lifted.
+    private func beginHold(_ row: PlanRow, _ ids: [UUID], at point: CGPoint) {
+        guard swipeOpen != row.id else { return }
+        guard let set = row.sets.first(where: { memo.spots[$0.id]?.insetBy(dx: 0, dy: -3).contains(point) == true }),
+              let frame = memo.spots[set.id], point.x > frame.minX + 40
+        else { return beginMove(row.id, ids, at: point.y) }
+        let weight = point.x < frame.maxX - repsWidth - 4
+        guard sliding == nil, hold(PlanPick(row: row.id, set: set.id), weight: weight) else { return }
+        HoldGate.began()
+        swipeOpen = nil
+        memo.slideStart = point.y
+        memo.slideStep = 0
+        sliding = PlanNumber(set: set.id, weight: weight)
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+    }
+
+    private func moveHold(_ row: UUID, _ ids: [UUID], to point: CGPoint) {
+        guard let sliding else { return move(row, ids, to: point.y) }
+        let next = dragStep(travel: Double(memo.slideStart - point.y), current: memo.slideStep, pointsPerStep: 14)
+        guard next != memo.slideStep else { return }
+        memo.slideStep = next
+        slide(PlanPick(row: row, set: sliding.set), weight: sliding.weight, steps: next)
+        if Date().timeIntervalSince(memo.ticked) > 0.05 {
+            UISelectionFeedbackGenerator().selectionChanged()
+            memo.ticked = Date()
+        }
+    }
+
+    private func endHold(_ row: UUID, _ ids: [UUID], cancelled: Bool) {
+        guard let held = sliding else { return endMove(row, ids, cancelled: cancelled) }
+        if cancelled, memo.slideStep != 0 { slide(PlanPick(row: row, set: held.set), weight: held.weight, steps: 0) }
+        sliding = nil
+        HoldGate.ended()
     }
 
     /// Every held set `steps` steps from where it was when the hold began.
