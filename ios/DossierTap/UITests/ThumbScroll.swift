@@ -33,7 +33,9 @@ extension LaunchTour {
         trace(points, seconds: path.seconds)
     }
 
-    /// A finger through `points`, evenly over `seconds`.
+    /// A finger through `points`, evenly over `seconds`. XCTest fills in the way between the points it is given, and
+    /// plays them far too fast when they come close together (120 a second: a 0.35 s arc was over in 0.03 s). So it gets
+    /// only a few, each just before a frame of the screen: the first frame of the movement, then every fourth or more.
     func trace(_ points: [CGPoint], seconds: Double) {
         typealias Alloc = @convention(c) (AnyClass, Selector) -> Unmanaged<NSObject>
         typealias InitPath = @convention(c) (NSObject, Selector, CGPoint, Double) -> Unmanaged<NSObject>
@@ -54,15 +56,24 @@ extension LaunchTour {
             guard object.responds(to: selector) else { fatalError("THUMB: no \(name)") }
             return (unsafeBitCast(object.method(for: selector), to: type), selector)
         }
-        let landing = 0.02
+        let frame = 1.0 / 60, frames = max(2, Int(seconds / frame + 0.01))
+        // Points that stay where the finger landed are a hold: it lasts until the last of them.
+        let still = points.prefix { $0 == first }.count - 1
+        let held = min(frames - 1, Int((Double(still) / Double(points.count - 1) * Double(frames)).rounded()))
+        let step = max(4, Int((Double(frames - held) / 6).rounded(.up)))
+        var keys = held > 0 ? [held, held + 1] : [1]
+        while let last = keys.last, last + step < frames { keys.append(last + step) }
+        if keys.last != frames { keys.append(frames) }
+        func place(_ key: Int) -> CGPoint {
+            let at = Double(key) / Double(frames) * Double(points.count - 1), i = min(Int(at), points.count - 2), part = at - Double(i)
+            return CGPoint(x: points[i].x + (points[i + 1].x - points[i].x) * part, y: points[i].y + (points[i + 1].y - points[i].y) * part)
+        }
         let (start, startName) = call(alloc(pathClass), "initForTouchAtPoint:offset:", InitPath.self)
         let path = start(alloc(pathClass), startName, first, 0).takeUnretainedValue()
         let (move, moveName) = call(path, "moveToPoint:atOffset:", Move.self)
-        for (i, point) in points.enumerated().dropFirst() {
-            move(path, moveName, point, landing + seconds * Double(i) / Double(points.count - 1))
-        }
+        for key in keys { move(path, moveName, key == held ? first : place(key), Double(key) * frame - 0.002) }
         let (lift, liftName) = call(path, "liftUpAtOffset:", Lift.self)
-        lift(path, liftName, landing + seconds + 0.004)
+        lift(path, liftName, Double(frames) * frame - 0.001)
         let (make, makeName) = call(alloc(recordClass), "initWithName:interfaceOrientation:", InitRecord.self)
         let record = make(alloc(recordClass), makeName, "thumb", 1).takeUnretainedValue()
         let (add, addName) = call(record, "addPointerEventPath:", Add.self)
@@ -119,7 +130,7 @@ extension LaunchTour {
     private func thumbsOnCardio() {
         tab("today")
         guard open("cardio list", ["Log cardio"], scroll: true), open("morph cardio form", ["Indoor Walk", "Indoor Cycling"]) else { return }
-        let tile = app.descendants(matching: .any).matching(NSPredicate(format: "label IN {'Speed', 'Incline'}")).firstMatch
+        let tile = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Incline'")).firstMatch
         dump("cardio form")
         guard tile.waitForExistence(timeout: 3), tile.exists else { return broken("no slider", "thumb cardio") }
         func value() -> String { tile.value as? String ?? "" }
