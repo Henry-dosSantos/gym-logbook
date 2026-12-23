@@ -10,6 +10,7 @@ jobs:
     timeout-minutes: 170
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         include:
           - {device: "iPhone SE (3rd generation)", look: dark, parts: "workout settings"}
