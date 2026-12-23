@@ -95,6 +95,7 @@ public struct PlannedExercise: Codable, Equatable, Hashable, Sendable {
 public struct PlannedWorkout: Codable, Equatable, Hashable, Sendable {
     public var date: DayDate
     public var dayName: String
+    /// Empty when only the workout was picked: its exercises are then the suggested ones, worked out when shown.
     public var exercises: [PlannedExercise]
     /// The user picked this workout over the one the schedule had for the day, so it stays on its date. Otherwise
     /// the plan follows the order when a workout is skipped or swapped (`plansFollowingSchedule`). Nil in plans

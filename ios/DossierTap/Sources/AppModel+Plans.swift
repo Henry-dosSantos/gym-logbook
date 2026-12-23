@@ -6,6 +6,35 @@ import Foundation
 extension AppModel {
     var todayDate: DayDate { DayDate(now) }
 
+    /// The plan saved for `day`. One where only the workout was picked comes with the suggested exercises.
+    func savedPlan(on day: DayDate) -> PlannedWorkout? {
+        guard let plan = plans.plan(on: day) else { return nil }
+        guard plan.exercises.isEmpty, !plan.isRest else { return plan }
+        return suggestedPlan(plan.dayName, on: day)
+    }
+
+    /// Makes `name` (or Rest) the workout of a coming day, for Today, History, the widgets and what follows. Going
+    /// through several names one after the other counts from the plans before the first of them, so only the last one
+    /// is kept and going back to the first puts every plan back as it was.
+    func pickWorkout(_ name: String, on day: DayDate) {
+        let before: [DayDate: PlannedWorkout]
+        if let run = pickRun, run.day == day, run.after == plans.plans { before = run.before } else { before = plans.plans }
+        let next = pickingWorkout(name, on: day, before, schedule, doc, settings, now, split: splitDays)
+        do { try plans.replace(next) } catch { StorageProblem.saveFailed("plans", error) }
+        if day == todayDate { restOverride = nil }
+        refreshAll()
+        pickRun = (day, before, plans.plans)
+    }
+
+    /// Picks today's workout by its key on Today (nil for Rest). The list keeps its order while names are swiped
+    /// through.
+    func pickToday(_ key: String?) {
+        let lead = pickLead?.name ?? choices.first { !isRestDay($0.name) }?.name
+        guard let name = key == nil ? restDayName : offeredDays.first(where: { $0.key == key })?.name else { return }
+        pickLead = lead.map { (todayDate, $0) }
+        pickWorkout(name, on: todayDate)
+    }
+
     /// The plan for today, while it still fits: before starting, or once started on the planned day type.
     var todayPlan: PlannedWorkout? {
         guard let planned = plans.plan(on: today.started ? sessionDate : todayDate),
@@ -193,7 +222,7 @@ extension AppModel {
         let logged = history.filter { $0.date == date }
         if !logged.isEmpty { return .logged(logged) }
         if date < todayDate { return .missed }
-        if let plan = plans.plan(on: date) {
+        if let plan = savedPlan(on: date) {
             return plan.isRest ? .rest(planned: true) : .workout(plan, planned: true)
         }
         if let suggestion = suggestedDayTypes(through: date)[date] {

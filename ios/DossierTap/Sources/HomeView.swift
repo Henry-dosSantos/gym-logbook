@@ -255,7 +255,7 @@ struct HomeView: View {
         let suggestions = model.suggestedDayTypes(through: today.adding(days: 14))
         for offset in 1...14 {
             let day = today.adding(days: offset)
-            if let saved = plans.plan(on: day) {
+            if let saved = model.savedPlan(on: day) {
                 if !saved.isRest { return saved }
             } else if let name = suggestions[day], !isRestDay(name) {
                 return model.suggestedPlan(name, on: day)
@@ -263,7 +263,7 @@ struct HomeView: View {
         }
         // Even without a rotation there is a concrete day the user can plan.
         let tomorrow = today.adding(days: 1)
-        return plans.plan(on: tomorrow) ?? PlannedWorkout(date: tomorrow, dayName: suggestions[tomorrow] ?? "", exercises: [])
+        return model.savedPlan(on: tomorrow) ?? PlannedWorkout(date: tomorrow, dayName: suggestions[tomorrow] ?? "", exercises: [])
     }
 
     private func trainingPlan(_ choice: DayChoice?) -> PlannedWorkout {
@@ -273,18 +273,7 @@ struct HomeView: View {
     }
 
     private var trainingChoices: [DayChoice] {
-        var options = model.choices.filter { !isRestDay($0.name) }
-        // Cardio and the studio classes are always one tap away, unless hidden from the list.
-        if !options.contains(where: { isCardioDay($0.name) }), !model.prefs.hiddenDays.contains("cardio") {
-            options.append(DayChoice(key: "cardio", name: "Cardio", last: nil, exerciseCount: 0))
-        }
-        for activity in [CardioActivity.solidCore, .pilates] where !options.contains(where: { classActivity($0.name) == activity }) {
-            let key = normalizeDay(activity.title).key ?? activity.rawValue
-            if !model.prefs.hiddenDays.contains(key) {
-                options.append(DayChoice(key: key, name: activity.title, last: nil, exerciseCount: 0))
-            }
-        }
-        return options
+        model.offeredDays
     }
 
     private var currentChoice: DayChoice? {
@@ -726,8 +715,7 @@ struct HomeView: View {
         withAnimation(Theme.snappy) {
             if trainAnyway, let key { overrideKey = key; return }
             trainAnyway = false
-            model.restOverride = key == nil
-            model.selectDay(key)
+            model.pickToday(key)
         }
     }
 
