@@ -1,0 +1,15 @@
+QA iPhone SE (3rd generation) com.apple.CoreSimulator.SimRuntime.iOS-27-2
+QA iPhone 18 Pro Max com.apple.CoreSimulator.SimRuntime.iOS-27-2
+QA seed log: 8843 lines, 1091 workouts, 2022-07-11 to 2026-12-22
+QA NOTE (32.0, 150.0, 311.0, 64.5) CLOSE (20.0, 76.0, 68.5, 36.0) SUBMIT (20.0, 339.0, 335.0, 60.0)
+	 Executed 1 test, with 0 failures (0 unexpected) in 23.596 (23.612) seconds
+	 Executed 1 test, with 0 failures (0 unexpected) in 23.596 (23.613) seconds
+	 Executed 1 test, with 0 failures (0 unexpected) in 23.596 (23.615) seconds
+QA FILM film-sedark 5 movements
+QA seed log: 8843 lines, 1091 workouts, 2022-07-11 to 2026-12-22
+QA NOTE (32.0, 192.0, 376.0, 64.33333333333331) CLOSE (24.0, 118.0, 68.33333333333333, 36.0) SUBMIT (20.0, 541.0, 400.0, 60.0)
+	 Executed 1 test, with 0 failures (0 unexpected) in 32.832 (32.931) seconds
+	 Executed 1 test, with 0 failures (0 unexpected) in 32.832 (32.933) seconds
+	 Executed 1 test, with 0 failures (0 unexpected) in 32.832 (32.936) seconds
+QA FILM film-maxlight 3 movements
+exit 0
