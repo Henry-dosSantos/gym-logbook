@@ -1,7 +1,8 @@
-# 3: only films of the last two fixes: the first slide to Progress, and the finish card over the page's button
+# 4: why the first slide to Progress jumps (every frame logged), and the workout pages on a 13-inch
 LOOK_SKIP_OPENING=1
+LOOK_SLIDES=1
 LOOK_PIXELS=1100
 LOOK_STRIP=170
 LOOK_SMALL="iPad mini (A17 Pro)"
-LOOK_LARGE="iPad Pro 11-inch (M5)"
-LOOK_RUNS="max:air-up:light:large:testPages,testWorkout:short+film se:mini-side:dark:large:testPages:short+side+film"
+LOOK_LARGE="iPad Pro 13-inch (M5)"
+LOOK_RUNS="se:mini-up:light:large:testSlides:short+film max:pro-up:light:large:testSlides:short+film max:pro-up:light:large:testWorkout:short+long"

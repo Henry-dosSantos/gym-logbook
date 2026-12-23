@@ -27,6 +27,8 @@ se=$(make_sim look-small ${LOOK_SMALL:+"$LOOK_SMALL"} "iPhone SE (3rd generation
 max=$(make_sim look-large ${LOOK_LARGE:+"$LOOK_LARGE"} "iPhone 18 Pro Max" "iPhone 17 Pro Max" "iPhone 16 Pro Max") || exit 1
 
 cp "$root/tools/LookQA/LookQA.swift" UITests/
+# LOOK_SLIDES: log every frame of a tab's slide (temporary).
+[ -z "${LOOK_SLIDES:-}" ] || python3 "$root/tools/LookQA/slide-log.py" Sources/DossierApp.swift || exit 1
 xcodegen generate > /dev/null || exit 1
 # Release, like the phone, so the opening runs at its real speed.
 xcodebuild -scheme DossierTap -configuration Release -destination "platform=iOS Simulator,id=$max" \
@@ -126,6 +128,8 @@ look() {  # <udid> <prefix> <look> <text size> <tests>
       -only-testing:"LaunchTour/LookQA/$t" > "$qa/$name-$t.log" 2>&1
     echo "QA == $name $t $(date +%T)"
     grep -E "QA |error:|crashed|Executed" "$qa/$name-$t.log" | cut -c1-260 | sort -u | head -n 60
+    [ -z "${LOOK_SLIDES:-}" ] || xcrun simctl spawn "$u" log show --last 15m --style compact \
+      --predicate 'eventMessage CONTAINS "SLIDE"' | grep "SLIDE \[" | cut -c1-1800
     if [ -n "${LOOK_FILM:-}" ]; then
       kill -INT $film; wait $film 2>/dev/null
       "$qa/venv/bin/python" "$root/tools/LookQA/strips.py" "$qa/film.mp4" "$qa/shots/film-$name-${t#test}"

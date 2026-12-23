@@ -227,6 +227,16 @@ final class LookQA: XCTestCase {
         if tap(["Log set"]) { turn("logged") }
     }
 
+    /// Every tab opened for the first time, then again.
+    func testSlides() {
+        start()
+        sleep(4)
+        for page in ["history", "progress", "history", "progress", "settings", "progress", "today", "progress"] {
+            tab(page); sleep(1)
+        }
+        shot("slides")
+    }
+
     /// A brand new phone: setup page by page, then the tutorial.
     func testSetup() {
         app.launch()
