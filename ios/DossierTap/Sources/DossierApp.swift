@@ -1246,7 +1246,15 @@ private final class Slide: NSObject, UIViewControllerAnimatedTransitioning {
     func transitionDuration(using context: UIViewControllerContextTransitioning?) -> TimeInterval { Self.duration }
 
     func animateTransition(using context: UIViewControllerContextTransitioning) {
-        propertyAnimator(using: context).startAnimation()
+        let animator = propertyAnimator(using: context)
+        let page = context.containerView.bounds
+        guard min(page.width, page.height) >= 700, let toView else { return animator.startAnimation() }
+        // An iPad's page holds twice as much (Progress its list and its chart), and putting it on screen can take
+        // longer than the whole slide. It waits beside the page on screen until it is drawn, then the slide starts.
+        toView.layoutIfNeeded()
+        CalmFrame.run {
+            if animator.state == .inactive { animator.startAnimation() }
+        }
     }
 
     func interruptibleAnimator(using context: UIViewControllerContextTransitioning) -> UIViewImplicitlyAnimating {

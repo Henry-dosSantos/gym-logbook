@@ -1,8 +1,7 @@
-# 2: after the first round of fixes. Every screen, both ways up, Dark and Light, long names
+# 3: only films of the last two fixes: the first slide to Progress, and the finish card over the page's button
 LOOK_SKIP_OPENING=1
-LOOK_PIXELS=1300
+LOOK_PIXELS=1100
+LOOK_STRIP=170
 LOOK_SMALL="iPad mini (A17 Pro)"
-LOOK_LARGE="iPad Pro 13-inch (M5)"
-LOOK_RUNS="max:pro-up:light:large:testWorkout,testPages:short+long se:mini-side:dark:large:testWorkout,testPages:short+side+long se:mini-up:light:large:testWorkout,testPages:short max:pro-side:dark:large:testWorkout,testPages:short+side"
-LOOK_BEFORE=726866d338d158379ecdeb1772d49c2462b45937
-LOOK_BEFORE_RUNS="max:before-up:light:large:testWorkout,testPages:short+long"
+LOOK_LARGE="iPad Pro 11-inch (M5)"
+LOOK_RUNS="max:air-up:light:large:testPages,testWorkout:short+film se:mini-side:dark:large:testPages:short+side+film"

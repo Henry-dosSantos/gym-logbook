@@ -116,7 +116,7 @@ struct CardStage<Card: View>: View {
     private func floatLimit(_ height: CGFloat) -> CGFloat {
         switch height {
         case 1000..<1110: 840
-        case 1110..<1200: 784
+        case 1110..<1200: 756
         default: 900
         }
     }
@@ -331,7 +331,7 @@ struct CardStage<Card: View>: View {
 
 /// Runs something on the first frame that comes on time, so an animation doesn't start under work that holds up the
 /// frames after it. One or two frames on a phone with nothing to do; after a few late ones it goes ahead anyway.
-private final class CalmFrame: NSObject {
+final class CalmFrame: NSObject {
     private let then: () -> Void
     private var last = CACurrentMediaTime()
     private var late = 0
