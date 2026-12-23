@@ -255,7 +255,8 @@ struct NameSwipeRow<ID: Hashable, Content: View>: View {
                     }
                 }
                 .frame(width: max(reveal, -offset))
-                .transition(Theme.uncover(.trailing))
+                // Uncovered by the row as it slides aside.
+                .transition(.identity)
             }
             content()
                 .background(offset < 0 ? Color(uiColor: .tertiarySystemBackground) : Color.clear)
@@ -276,6 +277,7 @@ struct NameSwipeRow<ID: Hashable, Content: View>: View {
     }
 
     private func track(_ dx: CGFloat) {
+        guard !actions.isEmpty else { return }
         if open != id { open = id }
         let base = dragBase ?? (offset <= -reveal + 1 ? -reveal : 0)
         dragBase = base
@@ -285,6 +287,7 @@ struct NameSwipeRow<ID: Hashable, Content: View>: View {
 
     private func release(_ dx: CGFloat, _ velocity: CGFloat) {
         dragBase = nil
+        guard !actions.isEmpty else { return }
         if offset < -reveal * 0.4 || velocity < -400 {
             withAnimation(settle) { offset = -reveal }
             open = id

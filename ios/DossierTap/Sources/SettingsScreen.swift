@@ -397,7 +397,7 @@ extension SettingsScreen {
                 .font(.footnote)
                 .foregroundStyle(Theme.text)
                 .fixedSize(horizontal: false, vertical: true)
-                .contentTransition(.opacity)
+                .rolls(orderExplain)
         }
         return VStack(alignment: .leading, spacing: 10) {
             if typeSize.isAccessibilitySize {
@@ -810,18 +810,20 @@ extension SettingsScreen {
         withAnimation(Theme.quick) { model.setSchedule(next) }
     }
 
-    /// A weekday's day type in Schedule: tapping it opens the app's own options card (was a system menu).
+    /// A weekday's day type in Schedule: tapping it opens the choices beside it (`optionsMenu`).
     fileprivate struct WeekdayDayPicker: View {
         let weekday: String
         let current: String
         let options: [String]
         let pick: (String) -> Void
-        @State private var open = false
+        private struct Choosing: Identifiable { let id: String }
+        @State private var choosing: Choosing?
+        @State private var sources = MenuSources()
 
         var body: some View {
-            Button { open = true } label: {
+            Button { choosing = Choosing(id: weekday) } label: {
                 HStack(spacing: 4) {
-                    Text(current).contentTransition(.opacity)
+                    Text(current).rolls(current)
                     Image(systemName: "chevron.up.chevron.down").font(.caption.weight(.bold))
                 }
                 .font(.body.weight(.semibold))
@@ -831,13 +833,11 @@ extension SettingsScreen {
             }
             .buttonStyle(.press)
             .accessibilityLabel("\(weekday): \(current)")
-            .cardCover(isPresented: $open) {
-                OptionsCard(title: weekday, options: options.map { name in
-                    OptionsCard.Option(title: name, selected: name == current) {
-                        pick(name)
-                        open = false
-                    }
-                }, cancel: { open = false })
+            .menuSource(weekday, in: sources)
+            .optionsMenu(item: $choosing, sources: sources) { _ in
+                OptionsMenu(title: weekday, options: options.map { name in
+                    MenuOption(title: name, selected: name == current) { pick(name) }
+                })
             }
         }
     }

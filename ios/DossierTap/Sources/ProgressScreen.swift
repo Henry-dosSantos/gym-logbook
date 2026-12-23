@@ -322,7 +322,6 @@ struct ProgressScreen: View {
         VStack(alignment: .leading, spacing: 14) {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 9) {
-                    if !all.isEmpty { filterArea }
                     if all.isEmpty {
                         // Classes only, no lifts yet: the class lists are still a tap away.
                         ClassChips(groups: model.classGroups) { classGroup = $0 }
@@ -377,6 +376,7 @@ struct ProgressScreen: View {
                 }
                 // With the end mark and the gap over it, the same 12.
                 .padding(.bottom, splits ? 2 : 12)
+                .under { if !all.isEmpty { filterArea } }
             }
             .returnToTop(on: .progress)
             .scrollDismissesKeyboard(.immediately)
@@ -424,25 +424,30 @@ struct ProgressScreen: View {
     }
 
     /// The filter chips (opened from Filters) or, closed, what they are set to. At the top of the list, so they
-    /// scroll away under the bar with it.
-    @ViewBuilder private var filterArea: some View {
-        if filtersOpen {
-            VStack(alignment: .leading, spacing: 8) {
-                FilterChips(all: model.progressExercises, layout: layout, selection: $filters)
-                ClassChips(groups: model.classGroups) { classGroup = $0 }
+    /// scroll away under the bar with it. Both grow out of the corner under the Filters button and go back there. Closed
+    /// it takes no room; what opens brings the list's gap after it along.
+    private var filterArea: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            GrowingMenu(isOpen: filtersOpen, makesRoom: true) {
+                VStack(alignment: .leading, spacing: 8) {
+                    FilterChips(all: model.progressExercises, layout: layout, selection: $filters)
+                    ClassChips(groups: model.classGroups) { classGroup = $0 }
+                }
+                .padding(.bottom, 14)
+                .menuGrows(from: .topTrailing)
             }
-            .padding(.bottom, 5)
-            .transition(Theme.transition(.move(edge: .top).combined(with: .opacity)))
-        } else if hasFilters {
-            HStack {
-                Text(filterSummary)
-                    .font(.subheadline.weight(.semibold))
-                    .lineLimit(4).minimumScaleFactor(0.8)
-                Spacer()
-                Button("Clear filters") { withAnimation(motion) { filters = [] } }
-                    .font(.subheadline.bold()).frame(minHeight: Theme.tap)
+            GrowingMenu(isOpen: !filtersOpen && hasFilters, makesRoom: true) {
+                HStack {
+                    Text(filterSummary)
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(4).minimumScaleFactor(0.8)
+                    Spacer()
+                    Button("Clear filters") { withAnimation(motion) { filters = [] } }
+                        .font(.subheadline.bold()).frame(minHeight: Theme.tap)
+                }
+                .padding(.bottom, 9)
+                .menuGrows(from: .topTrailing)
             }
-            .transition(.opacity)
         }
     }
 
@@ -491,12 +496,16 @@ struct ProgressScreen: View {
                 searching = false
                 withAnimation(motion) { filtersOpen.toggle() }
             } label: {
-                Label(filtersOpen ? "Done" : hasFilters ? "Filters \(filters.count)" : "Filters",
-                      systemImage: filtersOpen ? "chevron.up" : "slider.horizontal.3")
-                    .font(.subheadline.weight(.semibold))
-                    .contentTransition(.numericText())
-                    .padding(.horizontal, 12).frame(minHeight: 46)
-                    .modifier(ChipStyle(active: hasFilters && !filtersOpen))
+                let words = filtersOpen ? "Done" : hasFilters ? "Filters \(filters.count)" : "Filters"
+                ZStack(alignment: .leading) {
+                    Label(words, systemImage: filtersOpen ? "chevron.up" : "slider.horizontal.3")
+                        .font(.subheadline.weight(.semibold))
+                        .id(words)
+                        .transition(Theme.transition(.menuWords))
+                }
+                .clipped()
+                .padding(.horizontal, 12).frame(minHeight: 46)
+                .modifier(ChipStyle(active: hasFilters && !filtersOpen))
             }
             .buttonStyle(.fluid)
             .fixedSize(horizontal: true, vertical: false)
@@ -710,39 +719,40 @@ struct ProgressScreen: View {
     private func groupView(_ group: ProgressSection, first: String?) -> some View {
         let open = (expanded ?? first) == group.id
         return VStack(spacing: 0) {
-            Button {
-                guard !HoldGate.justHeld else { return }
-                // One smooth, unbouncy glide: quick, but the rows unroll instead of popping in.
-                withAnimation(reduceMotion ? nil : Theme.move) {
-                    expanded = open ? "" : group.id
-                    groupMenu = nil
+            // Held, the header's actions come out of it.
+            ActionsRow(isOpen: groupMenu == group.id) {
+                Button {
+                    guard !HoldGate.justHeld else { return }
+                    // One smooth, unbouncy glide: quick, but the rows unroll instead of popping in.
+                    withAnimation(reduceMotion ? nil : Theme.move) {
+                        expanded = open ? "" : group.id
+                        groupMenu = nil
+                    }
+                } label: {
+                    HStack {
+                        Text(group.id).font(.body.weight(.semibold))
+                        Spacer()
+                        Text("\(group.items.count)").font(.subheadline).foregroundStyle(Theme.mid)
+                        Image(systemName: "chevron.down")
+                            .font(.footnote.bold()).foregroundStyle(Theme.mid)
+                            .rotationEffect(.degrees(open ? 180 : 0))
+                    }
+                    .padding(.horizontal, 16)
+                    .frame(minHeight: 52)
+                    .contentShape(Rectangle())
                 }
-            } label: {
-                HStack {
-                    Text(group.id).font(.body.weight(.semibold))
-                    Spacer()
-                    Text("\(group.items.count)").font(.subheadline).foregroundStyle(Theme.mid)
-                    Image(systemName: "chevron.down")
-                        .font(.footnote.bold()).foregroundStyle(Theme.mid)
-                        .rotationEffect(.degrees(open ? 180 : 0))
+                .buttonStyle(.press)
+                // Hold still: the group's actions open under its header, like an exercise row's (no system menu).
+                .holdForOptions {
+                    groupMenu = groupMenu == group.id ? nil : group.id
                 }
-                .padding(.horizontal, 16)
-                .frame(minHeight: 52)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.press)
-            // Hold still: the group's actions open under its header, like an exercise row's (no system menu).
-            .holdForOptions {
-                withAnimation(motion) { groupMenu = groupMenu == group.id ? nil : group.id }
-            }
-            .accessibilityLabel(group.id)
-            .accessibilityValue("\(group.items.count), \(open ? "expanded" : "collapsed")")
-            .accessibilityAction(named: "Add exercises") { panel = .group(group.id) }
-            .accessibilityAction(named: "Edit pins") { panel = .pins }
-            .accessibilityAction(named: "Reset \(group.id)") { resetGroup = GroupReset(id: group.id) }
-            if groupMenu == group.id {
-                groupActions(group.id)
-                    .transition(Theme.unfold)
+                .accessibilityLabel(group.id)
+                .accessibilityValue("\(group.items.count), \(open ? "expanded" : "collapsed")")
+                .accessibilityAction(named: "Add exercises") { panel = .group(group.id) }
+                .accessibilityAction(named: "Edit pins") { panel = .pins }
+                .accessibilityAction(named: "Reset \(group.id)") { resetGroup = GroupReset(id: group.id) }
+            } actions: { button in
+                groupActions(group.id, from: button)
             }
             if open {
                 // Not lazy here: a lazy stack inside the opening tile builds its rows mid-animation, which is
@@ -790,32 +800,32 @@ struct ProgressScreen: View {
                 let pinned = layout.pins.contains(item.key)
                 VStack(spacing: 0) {
                     if item.key != items.first?.key { Divider().padding(.leading, 16) }
-                    HStack(spacing: 0) {
-                        exerciseLink(item) { row(item) }
-                            // Hold still: the actions open under the row. Hold, then move: drag it to the pin.
-                            .gesture(HoldToDrag(coordinateSpace: .named("progress"),
-                                                began: { beginHold(item, at: $0) },
-                                                changed: { moveHold(to: $0) },
-                                                ended: { endHold(cancelled: $0) }))
-                            .accessibilityAction(named: "Combine") { combine = CombineTarget(name: item.name) }
-                            .accessibilityAction(named: pinned ? "Unpin" : "Pin") {
-                                model.organizeProgress { $0.togglePin(item.key) }
+                    ActionsRow(isOpen: open, button: Theme.tap / 2) {
+                        HStack(spacing: 0) {
+                            exerciseLink(item) { row(item) }
+                                // Hold still: the actions open under the row. Hold, then move: drag it to the pin.
+                                .gesture(HoldToDrag(coordinateSpace: .named("progress"),
+                                                    began: { beginHold(item, at: $0) },
+                                                    changed: { moveHold(to: $0) },
+                                                    ended: { endHold(cancelled: $0) }))
+                                .accessibilityAction(named: "Combine") { combine = CombineTarget(name: item.name) }
+                                .accessibilityAction(named: pinned ? "Unpin" : "Pin") {
+                                    model.organizeProgress { $0.togglePin(item.key) }
+                                }
+                            Button {
+                                searching = false
+                                withAnimation(motion) { menuKey = open ? nil : item.key }
+                            } label: {
+                                Image(systemName: "ellipsis")
+                                    .frame(width: Theme.tap, height: Theme.tap)
+                                    .contentShape(Rectangle())
                             }
-                        Button {
-                            searching = false
-                            withAnimation(motion) { menuKey = open ? nil : item.key }
-                        } label: {
-                            Image(systemName: "ellipsis")
-                                .frame(width: Theme.tap, height: Theme.tap)
-                                .contentShape(Rectangle())
+                            .buttonStyle(.press)
+                            .accessibilityLabel("Actions for \(item.name)")
+                            .accessibilityValue(open ? "expanded" : "collapsed")
                         }
-                        .buttonStyle(.press)
-                        .accessibilityLabel("Actions for \(item.name)")
-                        .accessibilityValue(open ? "expanded" : "collapsed")
-                    }
-                    if open {
-                        rowActions(item, pinned: pinned)
-                            .transition(Theme.unfold)
+                    } actions: { button in
+                        rowActions(item, pinned: pinned, from: button)
                     }
                 }
                 .background(open || hold?.item.key == item.key || isShown(item) ? Theme.text.opacity(0.08) : .clear)
@@ -826,51 +836,61 @@ struct ProgressScreen: View {
             }
     }
 
-    /// What holding a group's header opens under it.
-    private func groupActions(_ group: String) -> some View {
+    /// What holding a group's header opens under it. `button`: where on it they come out.
+    private func groupActions(_ group: String, from button: CGPoint) -> some View {
         ScrollView(.horizontal) {
             HStack(spacing: 8) {
                 Button("Add exercises", systemImage: "plus") {
                     withAnimation(motion) { groupMenu = nil }
                     panel = .group(group)
                 }
+                .menuTravels(from: button, in: ActionsRowSpace.name, grows: true)
                 Button("Edit pins", systemImage: "pin") {
                     withAnimation(motion) { groupMenu = nil }
                     panel = .pins
                 }
+                .menuTravels(from: button, in: ActionsRowSpace.name, grows: true)
                 Button("Reset \(group)", systemImage: "arrow.uturn.backward") {
                     withAnimation(motion) { groupMenu = nil }
                     resetGroup = GroupReset(id: group)
                 }
+                .menuTravels(from: button, in: ActionsRowSpace.name, grows: true)
                 Button("Reset all groups", systemImage: "arrow.counterclockwise") {
                     withAnimation(motion) { groupMenu = nil }
                     resetGroup = GroupReset(id: "all groups")
                 }
+                .menuTravels(from: button, in: ActionsRowSpace.name, grows: true)
             }
             .buttonStyle(GlassCapsuleStyle(height: 40))
             .padding(.horizontal, 12)
         }
+        // They come from the header above it.
+        .scrollClipDisabled()
         .scrollIndicators(.hidden)
         .padding(.bottom, 12)
     }
 
-    /// What a hold (or the dots) opens, right under the row: no sheet, no trip to the bottom of the exercise.
-    private func rowActions(_ item: ExerciseProgress, pinned: Bool) -> some View {
+    /// What a hold (or the dots) opens, right under the row: no sheet, no trip to the bottom of the exercise. They come
+    /// out of the dots, at `button`.
+    private func rowActions(_ item: ExerciseProgress, pinned: Bool, from button: CGPoint) -> some View {
         HStack(spacing: 8) {
             Button("Combine", systemImage: "arrow.triangle.merge") {
                 withAnimation(motion) { menuKey = nil }
                 combine = CombineTarget(name: item.name)
             }
+            .menuTravels(from: button, in: ActionsRowSpace.name, grows: true)
             Button(pinned ? "Unpin" : "Pin", systemImage: pinned ? "pin.slash" : "pin") {
                 withAnimation(motion) {
                     menuKey = nil
                     model.organizeProgress { $0.togglePin(item.key) }
                 }
             }
+            .menuTravels(from: button, in: ActionsRowSpace.name, grows: true)
             Button("Groups") {
                 withAnimation(motion) { menuKey = nil }
                 panel = .edit(item)
             }
+            .menuTravels(from: button, in: ActionsRowSpace.name, grows: true)
             Spacer(minLength: 0)
         }
         .buttonStyle(GlassCapsuleStyle(height: 40))
@@ -1158,11 +1178,7 @@ struct ChipStyle: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .foregroundStyle(active ? Color.black : Theme.text)
-            .background(active ? Color.white : Theme.tile, in: Capsule())
-            .overlay {
-                if active && scheme == .light { Capsule().strokeBorder(Color.black, lineWidth: 1.5) }
-            }
+            .spreads(active, off: Theme.tile, fill: .white, ink: .black, edge: scheme == .light ? .black : nil)
             .animation(Theme.quick, value: active)
     }
 }
@@ -1461,10 +1477,9 @@ struct ExerciseDetail: View {
                     if filterOpen {
                         ForEach(Array(places.enumerated()), id: \.element) { index, place in
                             placeChip(place)
-                                .transition(reduceMotion ? .opacity
-                                    : Theme.grow(.topTrailing)
-                                        .combined(with: .offset(y: -CGFloat(index + 1) * 50))
-                                        .animation(Theme.spring.delay(Double(index) * 0.03)))
+                                .transition(Theme.transition(Theme.grow(.topTrailing)
+                                    .combined(with: .offset(y: -CGFloat(index + 1) * 50))
+                                    .animation(Theme.spring.delay(Double(index) * 0.03))))
                         }
                     }
                 }
