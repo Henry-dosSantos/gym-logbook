@@ -106,6 +106,39 @@ extension AppModel {
         refreshAll()
     }
 
+    /// The day as it was before the plan editor saved over it (every change there was undone).
+    func putBackPlan(_ plan: PlannedWorkout?, on day: DayDate) throws {
+        guard let plan else { return try removePlan(on: day) }
+        try plans.set(plan)
+        if day == todayDate { selectDay(nil) }
+        refreshAll()
+    }
+
+    /// The supersets of a plan, each as the places of its exercises: the ones made in it, or else the ones its workout
+    /// had last time.
+    func supersets(in plan: PlannedWorkout) -> [[Int]] {
+        let groups = plan.supersets ?? normalizeDay(plan.dayName).key
+            .map { lastSessionSupersets(doc, settings, dayKey: $0, now) } ?? []
+        let keys = plan.exercises.map { key($0.name) }
+        var taken = Set<Int>()
+        return groups.compactMap { group in
+            let members = Set(group.map(key))
+            let places = keys.indices.filter { members.contains(keys[$0]) && !taken.contains($0) }
+            guard places.count >= 2 else { return nil }
+            taken.formUnion(places)
+            return places
+        }
+    }
+
+    /// What `day` holds without a plan of its own.
+    func scheduledPlan(on day: DayDate) -> PlannedWorkout? {
+        var planned = plans.plans.mapValues(\.dayName)
+        planned[day] = nil
+        guard let name = scheduleSuggestions(schedule, doc, settings, now, split: splitDays, planned: planned, through: day)[day]
+        else { return nil }
+        return isRestDay(name) ? PlannedWorkout(date: day, dayName: restDayName, exercises: []) : suggestedPlan(name, on: day)
+    }
+
     /// After the log changed (a past day edited, a set logged): coming plans' suggested sets follow it. Sets the
     /// user typed in a plan stay as typed (`refreshedPlan`). Today's plan is left alone once today's workout has
     /// started, so the plan being worked through doesn't shift under the finger.

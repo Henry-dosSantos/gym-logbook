@@ -1839,6 +1839,9 @@ struct ValueTile: View {
     var tapHint = "Type the value"
     /// When set, the label is a Total / Each switch with this title.
     var switchTitle: String? = nil
+    /// What the switch does, for VoiceOver, and its colour.
+    var labelHint = "Switches between the total weight and the weight in each hand"
+    var labelFill: Color = Theme.tile
     var unitAction: (() -> Void)? = nil
     /// Hold and drag the number: capture the start (false = not now), then show the value n steps from it.
     var dragBegin: (() -> Bool)? = nil
@@ -1882,12 +1885,14 @@ struct ValueTile: View {
                             .font(.subheadline.weight(.semibold))
                             .padding(.horizontal, 14)
                             .frame(minHeight: Theme.tap)
+                            .contentTransition(.numericText())
                             .contentShape(Capsule())
-                            .background(Theme.tile, in: Capsule())
+                            .background(labelFill, in: Capsule())
                     }
                     .buttonStyle(.press)
+                    .transition(Theme.grow())
                     .accessibilityLabel(switchTitle ?? label)
-                    .accessibilityHint("Switches between the total weight and the weight in each hand")
+                    .accessibilityHint(labelHint)
                 } else if unitAction == nil {
                     Text(label)
                         .textCase(.uppercase)
@@ -1901,6 +1906,7 @@ struct ValueTile: View {
                             .contentShape(Circle())
                     }
                     .buttonStyle(.press)
+                    .transition(Theme.grow())
                     .accessibilityLabel("Plates")
                     .accessibilityHint("Shows the plates to load for this weight")
                 }
