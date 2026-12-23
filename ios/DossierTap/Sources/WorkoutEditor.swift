@@ -127,7 +127,7 @@ struct WorkoutEditor: View {
                 .animation(animation, value: model.text)
                 .animation(reduceMotion ? nil : Theme.snappy, value: armed)
                 // A tap anywhere else puts a held card's trash away.
-                .simultaneousGesture(TapGesture().onEnded { hideTrash() }, isEnabled: trashShown != nil)
+                .simultaneousGesture(TapGesture().onEnded { if !HoldGate.justHeld { hideTrash() } }, isEnabled: trashShown != nil)
             }
             .onScrollPhaseChange { _, phase in if phase != .idle { hideTrash() } }
             .scrollIndicators(.hidden)
@@ -175,7 +175,7 @@ struct WorkoutEditor: View {
                             confirm: { discarding = false; discard() }, cancel: { discarding = false })
             }
             .onAppear { if original == nil { original = model.text } }
-            .cardCover(isPresented: $picking, tall: true) {
+            .cardCover(isPresented: $picking, tall: true, pageStays: true) {
                 ZStack {
                     if let cardioPick {
                         CardioForm(name: cardioPick, standalone: true) { entry in
@@ -192,7 +192,7 @@ struct WorkoutEditor: View {
                 .environmentObject(model)
             }
             .onChange(of: picking) { _, open in if !open { cardioPick = nil } }
-            .cardCover(item: $editing) { edit in
+            .cardCover(item: $editing, pageStays: true) { edit in
                 SetEditSheet(index: edit.index, original: model.scale(for: edit.name).set(edit.set),
                              allowsBodyweight: bodyweightPossible(model.doc, model.settings, edit.name),
                              displayUnit: model.unit(edit.name), allowsMax: offersMax(edit.name),

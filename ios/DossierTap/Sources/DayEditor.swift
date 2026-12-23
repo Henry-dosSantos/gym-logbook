@@ -21,15 +21,20 @@ private struct PlanEditorPresentation: ViewModifier {
         // A very large card: the page shows dimmed above it. A drag down on its top edge (or a tap above it) closes
         // it; with unsaved edits the editor asks Discard changes? first (`cardCloseGuard`).
         content.cardCover(item: $target, tall: true, topGap: 14) { target in
-            DayEditor(target: DayEditorTarget(mode: .plan, date: target.date, start: start(target), focus: target.focus))
-                .environmentObject(model)
+            DayEditor(target: editorTarget(target)).environmentObject(model)
         }
+    }
+
+    private func editorTarget(_ target: PlanTarget) -> DayEditorTarget {
+        let start = start(target), focus = target.focus.map(model.key)
+        return DayEditorTarget(mode: .plan, date: target.date, start: start,
+                               focus: focus.flatMap { key in start.exercises.firstIndex { model.key($0.name) == key } })
     }
 
     private func start(_ target: PlanTarget) -> PlannedWorkout {
         if let preview = target.preview, preview.date == target.date { return preview }
         if let name = target.dayName, !name.isEmpty {
-            if let saved = model.plans.plan(on: target.date),
+            if let saved = model.savedPlan(on: target.date),
                normalizeDay(name).key == normalizeDay(saved.dayName).key {
                 return saved
             }
@@ -65,8 +70,8 @@ struct DayEditorTarget: Identifiable {
     let date: DayDate
     /// What the editor opens with (a saved plan, a suggestion, or nothing).
     let start: PlannedWorkout
-    /// An exercise to open expanded (matched by key, so case and spacing don't matter).
-    var focus: String? = nil
+    /// The exercise to open expanded, by its place in `start`.
+    var focus: Int? = nil
     var id: String { "\(date.logText)-\(mode)" }
 }
 
@@ -80,7 +85,6 @@ struct DayEditor: View {
     @State private var picking = false
     @State private var widePlan = false
     @State private var editingSet: EditorSet?
-    @State private var loaded = false
     @State private var rangeEdit: RangeEdit?
     @State private var exerciseMenu: ExerciseMenu?
     @State private var menuSources = MenuSources()
@@ -130,8 +134,8 @@ struct DayEditor: View {
     /// list to the number in one frame, also when the keypad would not have covered it.
     @State private var padRoom: CGFloat = 0
     @State private var spots = PlanSpots()
-    /// The home indicator's strip, and the height of the bar with the big button.
-    @State private var strip: CGFloat = 0
+    @State private var facts = LogFacts()
+    /// The height of the bar with the big button.
     @State private var barHeight: CGFloat = 0
     @Environment(\.horizontalSizeClass) private var hSize
     @Environment(\.verticalSizeClass) private var vSize
@@ -185,6 +189,19 @@ struct DayEditor: View {
         let index: Int
         let set: SetInput
         var id: String { "\(exerciseID)-\(index)" }
+    }
+
+    /// Everything is there in the first frame. Filled in as the card appeared, the exercises came in, the first one
+    /// opened and Save faded up while the card was still on its way: the page was laid out again in every frame of the
+    /// slide.
+    init(target: DayEditorTarget) {
+        self.target = target
+        let rows = target.start.exercises.map(DraftExercise.init)
+        _dayName = State(initialValue: target.start.dayName)
+        _exercises = State(initialValue: rows)
+        _filled = State(initialValue: target.start.exercises)
+        guard target.mode == .plan, !rows.isEmpty else { return }
+        _expanded = State(initialValue: rows[target.focus ?? 0].id)
     }
 
     private var planning: Bool { target.mode == .plan }
@@ -258,7 +275,7 @@ struct DayEditor: View {
                         .allowsHitTesting(typing)
                 }
             }
-            .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { strip = $0 }
+            .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { spots.strip = $0 }
             .ignoresSafeArea(movesForPad ? .keyboard : [], edges: .bottom)
             .onReceive(Keypad.changes) { height in
                 let room = ownsPad ? height : 0
@@ -313,9 +330,9 @@ struct DayEditor: View {
                 ConfirmCard(title: "Discard changes?", confirmTitle: "Discard changes",
                             confirm: { discarding = false; dismiss() }, cancel: { discarding = false })
             }
-            .cardCover(isPresented: $choosingDay) { dayPicker }
+            .cardCover(isPresented: $choosingDay, pageStays: true) { dayPicker }
 
-            .cardCover(isPresented: $picking, tall: true) {
+            .cardCover(isPresented: $picking, tall: true, pageStays: true) {
                 if planning {
                     VStack(alignment: .leading, spacing: Theme.group) {
                         HStack {
@@ -351,7 +368,7 @@ struct DayEditor: View {
                 }
             }
             .onChange(of: picking) { _, open in if !open { cardioPick = nil } }
-            .cardCover(item: $editingSet) { edit in
+            .cardCover(item: $editingSet, pageStays: true) { edit in
                 SetEditSheet(index: edit.index, original: model.scale(for: edit.name).set(edit.set),
                              allowsBodyweight: bodyweightPossible(model.doc, model.settings, edit.name), displayUnit: model.unit(edit.name),
                              allowsMax: offersMax(edit.name)) { set in
@@ -360,7 +377,7 @@ struct DayEditor: View {
                 .environmentObject(model)
             }
             .sensoryFeedback(.selection, trigger: exercises.count)
-            .cardCover(item: $rangeEdit) { edit in
+            .cardCover(item: $rangeEdit, pageStays: true) { edit in
                 RepRangeSheet(name: edit.name, range: range(for: edit.name)) { range in
                     if planning {
                         repRanges[model.key(edit.name)] = range
@@ -381,21 +398,6 @@ struct DayEditor: View {
                         removeFailed = true
                     }
                 }, cancel: { removing = false })
-            }
-        }
-        .onAppear {
-            guard !loaded else { return }
-            loaded = true
-            dayName = target.start.dayName
-            exercises = target.start.exercises.map(DraftExercise.init)
-            filled = target.start.exercises
-            guard planning else { return }
-            let focusKey = target.focus.map(model.key)
-            if let focusKey, let row = exercises.first(where: { model.key($0.name) == focusKey }) {
-                // After the list exists, so the change scrolls the tapped exercise into view.
-                DispatchQueue.main.async { expanded = row.id }
-            } else {
-                expanded = exercises.first?.id
             }
         }
     }
@@ -514,7 +516,18 @@ struct DayEditor: View {
                 .coordinateSpace(name: "planRows")
                 .animation(reduceMotion ? nil : Theme.snappy, value: exercises.map(\.id))
                 // A tap anywhere else puts a held row's trash away.
-                .simultaneousGesture(TapGesture().onEnded { hideTrash() }, isEnabled: trashShown != nil)
+                .simultaneousGesture(TapGesture().onEnded { if !HoldGate.justHeld { hideTrash() } }, isEnabled: trashShown != nil)
+            }
+            .onAppear {
+                guard let focus = target.focus, focus > 0, let expanded else { return }
+                // The tapped exercise is in view before the card starts up: right under the bar if the page has to move
+                // for it, and the page stays at its top otherwise. Moved only as far as it took, it left the date half
+                // behind the bar's buttons on a small phone.
+                DispatchQueue.main.async {
+                    let end = rowFrames[expanded]?.maxY ?? .infinity
+                    guard end > (spots.page?.containerSize.height ?? 0) else { return }
+                    proxy.scrollTo(expanded, anchor: .top)
+                }
             }
             .onScrollPhaseChange { _, phase in if phase != .idle { hideTrash() } }
             .onChange(of: lifted) { _, now in if now != nil { hideTrash() } }
@@ -546,7 +559,7 @@ struct DayEditor: View {
 
     /// How much of the list a keypad this high covers, with the Done on it: the bar under the list already takes some.
     private func covered(by pad: CGFloat) -> CGFloat {
-        max(0, pad - strip - (lowPage ? barHeight : max(0, barHeight - Theme.actionHeight - 8)))
+        max(0, pad - spots.strip - (lowPage ? barHeight : max(0, barHeight - Theme.actionHeight - 8)))
     }
 
     /// Glides the list only as far as it takes to see the set over the keypad, and not at all when it is in view.
@@ -874,7 +887,7 @@ struct DayEditor: View {
     private var basisText: String? {
         let name = dayName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard planning, !name.isEmpty, !isRestDay(name) else { return nil }
-        let basis = model.suggestionLabel(name)
+        let basis = facts.basis(name) { model.suggestionLabel(name) }
         return basis.isEmpty ? nil : basis
     }
 
@@ -937,6 +950,8 @@ struct DayEditor: View {
                         if let i = exercises.firstIndex(where: { $0.id == exercise.id }) { move(i, by: 1) }
                     }
                 Button {
+                    // Letting go of a held row: its trash stays.
+                    guard !HoldGate.justHeld else { return }
                     withAnimation(reduceMotion ? nil : Theme.snappy) { expanded = open ? nil : exercise.id }
                 } label: {
                     HStack {
@@ -975,7 +990,7 @@ struct DayEditor: View {
         guard !exercise.sets.isEmpty else { return "No sets yet" }
         let scale = scale(exercise.name)
         let missingWeight = exercise.sets.contains { $0.weight == nil } &&
-            !bodyweightPossible(model.doc, model.settings, exercise.name)
+            !facts.bodyweight(exercise.name) { bodyweightPossible(model.doc, model.settings, exercise.name) }
         return exercise.sets.map { set in
             let line = Format.set(scale.set(set), units: unit(exercise.name))
             return missingWeight && set.weight == nil ? "Weight unset · \(line)" : line
@@ -984,7 +999,7 @@ struct DayEditor: View {
 
     private func inlineSets(_ row: DraftExercise) -> some View {
         let reps = range(for: row.name)
-        let allowsBW = bodyweightPossible(model.doc, model.settings, row.name)
+        let allowsBW = facts.bodyweight(row.name) { bodyweightPossible(model.doc, model.settings, row.name) }
         let scale = scale(row.name)
         let paired = !row.sets.isEmpty && row.sets.allSatisfy(\.pair)
         return VStack(spacing: 6) {
@@ -1010,12 +1025,18 @@ struct DayEditor: View {
                 let weight = set.weight == nil && !allowsBW ? "–" : Format.weight(scale.weight(set.weight))
                 HStack(spacing: 6) {
                     Text("\(index + 1)").contentTransition(.numericText()).frame(width: 38)
-                    PlanNumberField(value: weight, field: weightField, focus: $focused) { text in
+                    PlanNumberField(value: weight, field: weightField, focus: $focused, keep: {
+                        let opened = set.weight
+                        return { changeSet(weightField) { $0.weight = opened } }
+                    }) { text in
                         guard let w = NumberField.typedWeight(text), w != nil || allowsBW else { return false }
                         changeSet(weightField) { $0.weight = scale.input(w, original: $0.weight) }
                         return true
                     }
-                    PlanNumberField(value: set.countText, field: repsField, focus: $focused) { text in
+                    PlanNumberField(value: set.countText, field: repsField, focus: $focused, keep: {
+                        let opened = set.count
+                        return { changeSet(repsField) { $0.count = opened } }
+                    }) { text in
                         guard let reps = NumberField.typedReps(text) else { return false }
                         changeSet(repsField) { $0.count = reps }
                         return true
@@ -1393,6 +1414,30 @@ private struct TypedSet: Hashable {
 private final class PlanSpots {
     var page: ScrollGeometry?
     var sets: [TypedSet: CGRect] = [:]
+    /// The home indicator's strip. It changes in every frame of the card's way up: as state it drew the page again each
+    /// time.
+    var strip: CGFloat = 0
+}
+
+/// What the page reads from the whole log, looked up once a card. Asked again each time the page was drawn, it went
+/// through every workout ever logged while the card moved.
+private final class LogFacts {
+    private var bases: [String: String] = [:]
+    private var bodyweights: [String: Bool] = [:]
+
+    func basis(_ day: String, _ find: () -> String) -> String {
+        if let known = bases[day] { return known }
+        let found = find()
+        bases[day] = found
+        return found
+    }
+
+    func bodyweight(_ exercise: String, _ find: () -> Bool) -> Bool {
+        if let known = bodyweights[exercise] { return known }
+        let found = find()
+        bodyweights[exercise] = found
+        return found
+    }
 }
 
 /// Keep a trailing decimal or an empty keypad buffer only while editing. Valid input updates the
@@ -1401,7 +1446,11 @@ private struct PlanNumberField: View {
     let value: String
     let field: PlanField
     let focus: FocusState<PlanField?>.Binding
+    /// Takes note of the number now, and gives back what puts it back.
+    let keep: () -> () -> Void
     let apply: (String) -> Bool
+    /// Deleting everything goes back to the number the field was opened with, not to the last digit left.
+    @State private var putBack: (() -> Void)?
     @State private var buffer: String?
     @State private var selection: TextSelection?
 
@@ -1410,6 +1459,7 @@ private struct PlanNumberField: View {
         let font = Font.body.weight(.semibold)
         TextField("", text: Binding(get: { active ? buffer ?? value : value }, set: { text in
             let number = text.replacingOccurrences(of: ",", with: ".")
+            if text.isEmpty { putBack?() }
             if text.isEmpty || apply(text) || (field.weight && ["0", ".", "0."].contains(number)) {
                 buffer = text
             }
@@ -1426,6 +1476,7 @@ private struct PlanNumberField: View {
         .overlay { if active { RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous).stroke(Theme.text, lineWidth: 1.5) } }
         .onChange(of: active) { _, editing in
             buffer = nil
+            putBack = editing ? keep() : nil
             selection = editing ? TextSelection(range: value.startIndex..<value.endIndex) : nil
         }
         .accessibilityLabel("Set \(field.index + 1) \(field.weight ? "weight" : "reps")")

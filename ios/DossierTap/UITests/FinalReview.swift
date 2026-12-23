@@ -18,6 +18,62 @@ extension LaunchTour {
         if part.isEmpty || part == "typing" { finalPageFields() }
         if part == "turns" { finalTurns(); finalSchedule() }
         if part == "menus" { menuReview() }
+        if part == "digits" { finalDigits() }
+    }
+
+    /// Every number box typed in and cleared, one key at a time and then fast. Each box's place is logged, so a film can
+    /// be searched for digits drawn outside it.
+    func finalDigits() {
+        func box(_ name: String) {
+            let f = app.textFields.matching(NSPredicate(format: "hasKeyboardFocus == true")).firstMatch
+            guard f.waitForExistence(timeout: 2) else { log("NOT FOUND the typed box for \(name)"); dump(name); return }
+            let r = f.frame
+            log("BOX \(name.replacingOccurrences(of: " ", with: "_")) \(r.minX) \(r.minY) \(r.width) \(r.height) \(app.frame.width) \(app.frame.height)")
+        }
+        func enter(_ name: String, _ text: String) {
+            box(name)
+            keys(name, text)
+            keys(name, String(repeating: "<", count: text.count))
+            // On the keypad's own keys: `typeText` sends the simulator's keypad away and back, and the card with it.
+            keys(name, text, fast: true)
+            shot("\(name) typed")
+            keys(name, String(repeating: "<", count: text.count), fast: true)
+            // Emptied: the number the box was opened with, dimmed, with no cursor through it.
+            shot("\(name) emptied typed")
+        }
+        tab("today")
+        guard step("start workout", ["Start ", "Continue workout"], scroll: true) else { return }
+        workoutTop()
+        if number("weight card opens", "Weight") { enter("weight", "142.5"); step("close weight card done", ["Done"]) }
+        if number("reps card opens", "Reps") { enter("reps", "12"); step("close reps card done", ["Done"]) }
+        step("morph log set a", ["Log set"])
+        allowNotifications()
+        workoutTop()
+        let set1 = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Set 1, '")).firstMatch
+        if set1.exists { tapMarked("set card opens", set1); enter("set", "95"); step("close set card", ["Save"]) }
+        recover("set card")
+        tab("settings")
+        if step("Settings Rest timer", ["Rest timer"], scroll: true) {
+            let f = app.textFields.matching(NSPredicate(format: "label BEGINSWITH 'Warm-up'")).firstMatch
+            if f.waitForExistence(timeout: 2) { tapMarked("warm-up rest", f); enter("rest", "90"); f.typeText("\n"); pause(1) }
+            back("Rest timer")
+        }
+        recover("rest page")
+        tab("progress")
+        if step("exercise chart", ["Bench", "Squats", "RDLs"], scroll: true),
+           step("goal card opens", ["Set a goal", "Edit the goal", "Goal:"], scroll: true), let w = field("Weight in") {
+            tapMarked("morph goal weight", w); enter("goal", "315")
+        }
+        recover("goal")
+        tab("history")
+        top()
+        let upcoming = app.buttons.matching(NSPredicate(format: "(label CONTAINS[c] 'suggested' OR label CONTAINS[c] 'planned') AND NOT (label CONTAINS ', Today')")).firstMatch
+        if upcoming.exists, upcoming.isHittable { tapMarked("morph upcoming day", upcoming) }
+        if step("plan card opens", ["Plan day", "Edit plan"]) {
+            let w = app.textFields["Set 1 weight"].firstMatch
+            if w.waitForExistence(timeout: 3), w.isHittable { tapMarked("morph plan cell", w); enter("plan", "165") }
+            else { log("NOT FOUND plan cell"); dump("plan cell") }
+        }
     }
 
     /// Settings > Schedule from Rotation to Weekly and back: the rows take each other's place.
@@ -90,21 +146,26 @@ extension LaunchTour {
     }
 
     /// Keys pressed one at a time on the keypad, each marked, so every digit's roll is on film.
-    func keys(_ name: String, _ text: String) {
+    /// `fast`: one after another without a rest, under one mark.
+    func keys(_ name: String, _ text: String, fast: Bool = false) {
+        if fast { mark("drag \(name) fast\(text.hasPrefix("<") ? "del" : "")") }
+        defer { if fast { pause(1.2) } }
         for (i, c) in text.enumerated() {
             let label = c == "<" ? "Delete" : String(c)
             // The first letter of a name: the keyboard shows capitals.
             let capital = app.keyboards.keys[label.uppercased()].firstMatch
             var k = app.keyboards.keys[label].firstMatch
             if label.count == 1, !k.waitForExistence(timeout: 1), capital.exists { k = capital }
+            // The full keyboard's own is called "delete".
+            if label == "Delete", !k.waitForExistence(timeout: 1) { k = app.keyboards.keys["delete"].firstMatch }
             guard k.waitForExistence(timeout: 3), k.isHittable else {
                 log("NOT FOUND key \(label) for \(name)"); dump("keypad \(name)"); return
             }
             let at = k.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
             _ = at.screenPoint
-            mark("drag \(name) key\(i) \(label == "Delete" ? "del" : label)")
+            if !fast { mark("drag \(name) key\(i) \(label == "Delete" ? "del" : label)") }
             at.tap()
-            pause(1.1)
+            if !fast { pause(1.1) }
         }
         alive(name)
     }
@@ -474,30 +535,17 @@ extension LaunchTour {
             shot("month picked")
         }
         backToToday()
-        // Month to week and back, by a drag on the days.
         let logged = app.buttons.matching(NSPredicate(format: "(label CONTAINS ', Push' OR label CONTAINS ', Pull' OR label CONTAINS ', Legs') AND NOT (label CONTAINS 'Planned') AND NOT (label CONTAINS 'Suggested')"))
         if logged.count > 0 {
             let day = logged.element(boundBy: logged.count - 1)
             if day.isHittable { tapMarked("morph day picked", day) }
             let f = day.frame
-            // Slowly: the ring follows the finger from day to day.
-            drag("drag across the days", from: point(f.midX, f.midY), to: point(f.midX, f.midY - 150), velocity: 300)
-            // A flick: the month folds into the week, and out again.
-            func flick(_ name: String, up: Bool) {
-                let from = point(app.frame.midX, up ? 330 : 190), to = point(app.frame.midX, up ? 190 : 330)
-                mark("drag \(name)")
-                from.press(forDuration: 0.01, thenDragTo: to, withVelocity: XCUIGestureVelocity(rawValue: 1800), thenHoldForDuration: 0)
-                pause(settle)
-                alive(name)
-                shot(name)
-            }
-            flick("month to week", up: true)
-            if exact("Next week") != nil {
-                step("morph next week", ["Next week"])
-                step("morph previous week", ["Previous week"])
-                shot("previous week")
-            } else { log("NOT FOUND the week after a flick up") }
-            flick("week to month", up: false)
+            // Held first, the ring follows the finger from day to day. (Scrolls from the days: ThumbScroll.swift.)
+            mark("drag across the days")
+            point(f.midX, f.midY).press(forDuration: 0.5, thenDragTo: point(f.midX, f.midY - 150),
+                                        withVelocity: XCUIGestureVelocity(rawValue: 300), thenHoldForDuration: 0)
+            pause(settle)
+            shot("days slid across")
             backToToday()
             // A day with a workout, so there is one to edit.
             let past = logged.firstMatch
@@ -759,7 +807,7 @@ extension LaunchTour {
         recover("rep ranges page")
         if step("Settings Workout colors", ["Workout colors"], scroll: true) {
             step("morph colors", ["Color"])
-            step("morph palette", ["Neon", "Soft"])
+            step("morph palette", ["Jewel"])
             step("morph color row", ["Push", "Legs"])
             shot("color row")
             step("morph color row swapped", ["Pull", "Legs", "Cardio"])
@@ -902,11 +950,11 @@ extension LaunchTour {
         }
     }
 
-    /// Settings > Finished workout > Summary after Finish off: Finish goes straight to Today.
+    /// Settings > Today's workout > Summary after Finish off: Finish goes straight to Today.
     func finalNoSummary() {
         tab("settings")
         top(2)
-        if step("Settings Finished workout", ["Finished workout"], scroll: true) {
+        if step("Settings Today's workout", ["Today's workout"], scroll: true) {
             let t = app.switches["Summary after Finish"].firstMatch
             if t.exists {
                 mark("morph summary off")
@@ -914,7 +962,7 @@ extension LaunchTour {
                 pause(settle)
                 shot("summary off")
             } else { log("NOT FOUND Summary after Finish"); dump("summary switch") }
-            back("Finished workout")
+            back("Today's workout")
         }
         recover("finished workout page")
         // A workout with nothing logged ended when its tab was left, so there may be none to go back to.

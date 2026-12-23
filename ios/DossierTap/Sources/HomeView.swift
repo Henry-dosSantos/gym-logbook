@@ -246,7 +246,7 @@ struct HomeView: View {
         let suggestions = model.suggestedDayTypes(through: today.adding(days: 14))
         for offset in 1...14 {
             let day = today.adding(days: offset)
-            if let saved = plans.plan(on: day) {
+            if let saved = model.savedPlan(on: day) {
                 if !saved.isRest { return saved }
             } else if let name = suggestions[day], !isRestDay(name) {
                 return model.suggestedPlan(name, on: day)
@@ -254,7 +254,7 @@ struct HomeView: View {
         }
         // Even without a rotation there is a concrete day the user can plan.
         let tomorrow = today.adding(days: 1)
-        return plans.plan(on: tomorrow) ?? PlannedWorkout(date: tomorrow, dayName: suggestions[tomorrow] ?? "", exercises: [])
+        return model.savedPlan(on: tomorrow) ?? PlannedWorkout(date: tomorrow, dayName: suggestions[tomorrow] ?? "", exercises: [])
     }
 
     private func trainingPlan(_ choice: DayChoice?) -> PlannedWorkout {
@@ -264,18 +264,7 @@ struct HomeView: View {
     }
 
     private var trainingChoices: [DayChoice] {
-        var options = model.choices.filter { !isRestDay($0.name) }
-        // Cardio and the studio classes are always one tap away, unless hidden from the list.
-        if !options.contains(where: { isCardioDay($0.name) }), !model.prefs.hiddenDays.contains("cardio") {
-            options.append(DayChoice(key: "cardio", name: "Cardio", last: nil, exerciseCount: 0))
-        }
-        for activity in [CardioActivity.solidCore, .pilates] where !options.contains(where: { classActivity($0.name) == activity }) {
-            let key = normalizeDay(activity.title).key ?? activity.rawValue
-            if !model.prefs.hiddenDays.contains(key) {
-                options.append(DayChoice(key: key, name: activity.title, last: nil, exerciseCount: 0))
-            }
-        }
-        return options
+        model.offeredDays
     }
 
     private var currentChoice: DayChoice? {
@@ -701,7 +690,8 @@ struct HomeView: View {
     private func nameRow(_ title: String, symbol: String?, highlighted: Bool = false, closes: Bool = true,
                          action: @escaping () -> Void) -> some View {
         Button {
-            action()
+            // A hold over the names picks the one it was let go on, not this one, where it began.
+            if !HoldGate.justHeld { action() }
         } label: {
             HStack(spacing: 12) {
                 Text(title).font(.body.weight(.semibold)).lineLimit(2).minimumScaleFactor(0.6)
@@ -723,8 +713,7 @@ struct HomeView: View {
         withAnimation(Theme.snappy) {
             if trainAnyway, let key { overrideKey = key; return }
             trainAnyway = false
-            model.restOverride = key == nil
-            model.selectDay(key)
+            model.pickToday(key)
         }
     }
 
@@ -733,11 +722,12 @@ struct HomeView: View {
     }
 
     /// `editable`: tapping the heading opens the plan editor, tapping an exercise opens it on that exercise.
-    /// `narrow`: the wide page's left half, where "Last best" gets a smaller font so it takes two
-    /// lines beside the targets, not three.
+    /// `narrow`: the wide page's left half, where "Last best" gets a smaller font.
+    /// The sets are laid out as on the Completed card, as Settings > Today's workout says.
     private func planCard(_ plan: PlannedWorkout, upcoming: Bool, tight: Bool, editable: Bool = true,
                           big: Bool = false, narrow: Bool = false) -> some View {
         let exercises = plan.exercises
+        let byRow = model.prefs.finishedLayout == FinishedLayout.rows
         // The big rows say what each lift did last time.
         let latest: [String: String] = big
             ? Dictionary(model.progressExercises.compactMap { item in latestText(item).map { (item.key, $0) } },
@@ -777,28 +767,34 @@ struct HomeView: View {
                 Divider()
                 // Tap an exercise to edit it directly: the plan editor opens with it expanded.
                 Button { if editable { editPlan(plan, focus: exercise.name) } } label: {
-                    layout {
-                        VStack(alignment: .leading, spacing: 3) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        nameLayout {
                             Text(properName(exercise.name)).font(big ? .title3.weight(.semibold) : .body.weight(.medium))
-                                .lineLimit(typeSize.isAccessibilitySize ? nil : 4).minimumScaleFactor(0.8)
                                 .multilineTextAlignment(.leading)
-                            if let last = latest[model.key(exercise.name)] {
-                                // Wraps beside wide targets in a narrow column; never cut with "…".
-                                Text("Last best \(last)")
-                                    .font((narrow ? Font.footnote : Font.callout).weight(.medium).monospacedDigit())
-                                    .foregroundStyle(Theme.mid)
-                                    .lineLimit(3).minimumScaleFactor(0.8)
-                                    .multilineTextAlignment(.leading)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
+                                // Its own height: the page's spare room is shared out, and a long name lost its end to it.
+                                .fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 8)
+                            Text(verbatim: planCount(exercise.name, exercise.sets, byRow: byRow))
+                                .font(.subheadline).foregroundStyle(Theme.mid)
+                                .fixedSize()
                         }
-                        Spacer(minLength: 8)
-                        PlanTargets(name: exercise.name, sets: exercise.sets)
-                            .layoutPriority(1)
+                        if let last = latest[model.key(exercise.name)] {
+                            Text("Last best \(last)")
+                                .font((narrow ? Font.footnote : Font.callout).weight(.medium).monospacedDigit())
+                                .foregroundStyle(Theme.mid)
+                                .multilineTextAlignment(.leading)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .padding(.top, 3)
+                        }
+                        if !exercise.sets.isEmpty {
+                            PlanSets(name: exercise.name, sets: exercise.sets, byRow: byRow, roomy: big)
+                                .padding(.top, big ? 13 : 9)
+                        }
                     }
                     .foregroundStyle(Theme.text)
-                    .padding(.vertical, narrow && exercises.count <= 4 ? 15 : 6)
-                    .frame(minHeight: big ? 64 : tight ? Theme.tap : 46)
+                    // The Completed card's spacing: a numbered line ends in 6 pt of its own.
+                    .padding(.top, big ? 16 : 13).padding(.bottom, (big ? 18 : 14) - (byRow && !exercise.sets.isEmpty ? 6 : 0))
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.fluid)
@@ -809,6 +805,13 @@ struct HomeView: View {
         .padding(.horizontal, 18).padding(.top, 16).padding(.bottom, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.tile, in: Theme.squircle)
+    }
+
+    /// "3 sets · lb": the unit only beside pills, whose numbers carry none.
+    private func planCount(_ name: String, _ sets: [SetInput], byRow: Bool) -> String {
+        guard !sets.isEmpty else { return "No sets yet" }
+        let weighed = sets.contains { if case .number = $0.weight { return true } else { return false } }
+        return Format.setCount(sets.count) + (weighed && !byRow ? " · \(model.unit(name))" : "")
     }
 
     private func preparationActions(_ plan: PlannedWorkout, resting: Bool, choice: DayChoice?) -> some View {
@@ -1434,7 +1437,7 @@ struct HomeView: View {
 
     private var tightRows: Bool { remainingSteps.count > 5 }
 
-    /// "3 × 12" in the plan's dashed outline when every planned set has the same reps, else the set count.
+    /// "3 × 12" in the plan's outline when every planned set has the same reps, else the set count.
     private func targetPill(_ step: LeftStep) -> some View {
         let planned = model.plannedSets(step.name) ?? []
         let reps = planned.first.map(\.count)
@@ -1444,7 +1447,7 @@ struct HomeView: View {
             .monospacedDigit()
             .foregroundStyle(Theme.mid)
             .padding(.horizontal, 9).padding(.vertical, 3)
-            .overlay(Capsule().strokeBorder(Theme.mid, style: StrokeStyle(lineWidth: 1, dash: [3, 2.5])))
+            .overlay(Capsule().strokeBorder(Theme.mid, lineWidth: 1))
             .fixedSize()
     }
 
@@ -1489,9 +1492,13 @@ struct HomeView: View {
                 // Right under the name; room to spare is all below it.
                 // The first that fits: everything, then one line (or exercise) fewer at a time.
                 ViewThatFits(in: .vertical) {
-                    if !byRow { finishedCard(byRow: false, shown: total, total: total, roomy: true) }
+                    if !byRow {
+                        finishedCard(byRow: false, shown: total, total: total, roomy: true)
+                        finishedCard(byRow: false, shown: total, total: total, roomy: false)
+                    }
+                    // Exercises come closer together before one is left out.
                     ForEach(Array(stride(from: total, through: 0, by: -1)), id: \.self) { shown in
-                        finishedCard(byRow: byRow, shown: shown, total: total, roomy: false)
+                        finishedCard(byRow: byRow, shown: shown, total: total, roomy: false, close: true)
                     }
                 }
                 .padding(.top, 14)
@@ -1521,7 +1528,7 @@ struct HomeView: View {
     }
 
     /// `shown` lines (Set by set) or exercises (Sets in a line) of `total`; the rest are counted in a last row.
-    private func finishedCard(byRow: Bool, shown: Int, total: Int, roomy: Bool) -> some View {
+    private func finishedCard(byRow: Bool, shown: Int, total: Int, roomy: Bool, close: Bool = false) -> some View {
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
         let steps = model.loggedSteps
         return VStack(alignment: .leading, spacing: 0) {
@@ -1545,7 +1552,7 @@ struct HomeView: View {
                     if budgets[index] > 0 { stepRows(step, lines: budgets[index]) }
                 }
             } else {
-                ForEach(Array(steps.prefix(shown))) { step in stepLine(step, roomy: roomy) }
+                ForEach(Array(steps.prefix(shown))) { step in stepLine(step, roomy: roomy, close: close) }
             }
             if steps.isEmpty {
                 Divider()
@@ -1596,13 +1603,8 @@ struct HomeView: View {
                     WarmupLines(name: exercise.name, sets: Array(warmups.prefix(lines)))
                         .padding(.bottom, warmups.isEmpty ? 0 : 6)
                     ForEach(Array(exercise.sets.prefix(max(0, lines - warmups.count)).enumerated()), id: \.offset) { index, set in
-                        HStack(spacing: 10) {
-                            Text("\(index + 1)").font(.caption2.bold())
-                                .frame(width: 22, height: 22)
-                                .background(Theme.text.opacity(0.12), in: Circle())
-                            Text(Format.set(model.scale(for: exercise.name).set(set), units: model.unit(exercise.name))).font(.subheadline.monospacedDigit())
-                        }
-                        .padding(.bottom, 6)
+                        SetLine(number: index + 1,
+                                text: Format.set(model.scale(for: exercise.name).set(set), units: model.unit(exercise.name)))
                     }
                 }
                 .contentShape(Rectangle())
@@ -1617,7 +1619,7 @@ struct HomeView: View {
 
     /// Sets in a line (option B): the exercise, then its sets as small pills that wrap.
     @ViewBuilder
-    private func stepLine(_ step: AppModel.LoggedStep, roomy: Bool) -> some View {
+    private func stepLine(_ step: AppModel.LoggedStep, roomy: Bool, close: Bool) -> some View {
         if let exercise = step.lift {
             let scale = model.scale(for: exercise.name)
             let unit = model.unit(exercise.name)
@@ -1630,22 +1632,24 @@ struct HomeView: View {
                     Divider()
                     nameLayout {
                         Text(exercise.name).font(roomy ? .title3.weight(.medium) : .body.weight(.medium))
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 0)
                         Text(verbatim: exercise.sets.isEmpty ? "Warm-up" : Format.setCount(exercise.sets.count) + (weighed ? " · \(unit)" : ""))
                             .foregroundStyle(Theme.mid)
                     }
                     .font(.subheadline)
-                    .padding(.top, roomy ? 20 : 13)
+                    .padding(.top, roomy ? 20 : close ? 9 : 13)
                     PillFlow(spacing: roomy ? 10 : 8) {
                         ForEach(Array(warmups.enumerated()), id: \.offset) { _, set in
-                            setPill("W " + Format.short(scale.set(set)), dim: true, roomy: roomy)
+                            SetPill(text: "W " + Format.short(scale.set(set)), dim: true, roomy: roomy)
                         }
                         ForEach(Array(exercise.sets.enumerated()), id: \.offset) { _, set in
-                            setPill(Format.short(scale.set(set)), dim: false, roomy: roomy)
+                            SetPill(text: Format.short(scale.set(set)), roomy: roomy)
                         }
                     }
-                    .padding(.top, roomy ? 13 : 9)
-                    .padding(.bottom, roomy ? 22 : 14)
+                    .padding(.top, roomy ? 13 : close ? 6 : 9)
+                    .padding(.bottom, roomy ? 22 : close ? 9 : 14)
                 }
                 .contentShape(Rectangle())
             }
@@ -1655,16 +1659,6 @@ struct HomeView: View {
             .accessibilityHint("Show sets in History")
         }
         ForEach(Array(step.bouts.enumerated()), id: \.offset) { _, entry in boutRow(entry) }
-    }
-
-    private func setPill(_ text: String, dim: Bool, roomy: Bool) -> some View {
-        Text(text)
-            .font((roomy ? Font.body : Font.subheadline).weight(.medium).monospacedDigit())
-            .foregroundStyle(dim ? Theme.mid : Theme.text)
-            .lineLimit(1)
-            .minimumScaleFactor(0.8)
-            .padding(.horizontal, roomy ? 14 : 12).padding(.vertical, roomy ? 8 : 5)
-            .background(Theme.text.opacity(0.1), in: Capsule())
     }
 
     private func boutRow(_ entry: CardioEntry) -> some View {
@@ -1702,7 +1696,7 @@ struct HomeView: View {
                 }
                 .accessibilityLabel(Text(verbatim: previousSessionDate == nil ? "New workout" : "New workout, \(Format.spokenDate(newSessionDate))"))
                 Button("Log cardio", systemImage: "waveform.path.ecg") { showCardio = true }
-                // Settings > Finished workout > Cooldown button. Small on purpose: an extra, not the next step.
+                // Settings > Today's workout > Cooldown button. Small on purpose: an extra, not the next step.
                 if model.prefs.cooldownButton {
                     Button { showCooldown = true } label: {
                         Image(systemName: "figure.cooldown")
@@ -1730,10 +1724,14 @@ struct HomeView: View {
         Divider()
         nameLayout {
             Text(name).font(.body.weight(.medium))
+                .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
             Text(value).foregroundStyle(Theme.mid).multilineTextAlignment(.trailing)
         }
         .font(.subheadline)
+        // A name on two lines is taller than the row's least height: it keeps its distance from the line above it and
+        // from its first set.
+        .padding(.vertical, 8)
         .frame(minHeight: minHeight)
         .accessibilityElement(children: .combine)
     }
@@ -2286,6 +2284,7 @@ private struct PopOutControl<Value: Hashable>: View {
                 }
                 .font(.subheadline.weight(.semibold)).frame(width: 24)
             }
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             .padding(.leading, 16)
             .padding(.trailing, 10)
             .frame(height: Theme.tap)
@@ -2402,8 +2401,9 @@ struct PillFlow: Layout {
             var x = bounds.minX
             for index in row.items {
                 let size = subviews[index].sizeThatFits(.unspecified)
-                subviews[index].place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
-                x += size.width + spacing
+                let width = min(size.width, bounds.width)
+                subviews[index].place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(width: width, height: size.height))
+                x += width + spacing
             }
             y += row.height + spacing
         }
@@ -2430,11 +2430,67 @@ struct PillFlow: Layout {
     }
 }
 
-/// A planned exercise's sets, one line each: the weight and the reps to aim for, the reps underlined.
-private struct PlanTargets: View {
+/// A set in a pill: filled once logged, an outline while it is only planned.
+private struct SetPill: View {
+    let text: String
+    var dim = false
+    var planned = false
+    let roomy: Bool
+
+    var body: some View {
+        Text(text)
+            .font((roomy ? Font.body : Font.subheadline).weight(.medium).monospacedDigit())
+            .foregroundStyle(dim ? Theme.mid : Theme.text)
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .padding(.horizontal, roomy ? 14 : 12).padding(.vertical, roomy ? 8 : 5)
+            .background { if !planned { Capsule().fill(Theme.text.opacity(0.1)) } }
+            .overlay {
+                if planned { Capsule().strokeBorder(Theme.mid, lineWidth: 1) }
+            }
+    }
+}
+
+/// A set on its own numbered line: the number in a filled circle once logged, an outlined one while it is only planned.
+private struct SetLine: View {
+    let number: Int
+    let text: String
+    var planned = false
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        // At accessibility sizes the text takes two lines: the number stays beside the first.
+        HStack(alignment: typeSize.isAccessibilitySize ? .firstTextBaseline : .center, spacing: 10) {
+            SetNumber(number: number, planned: planned)
+                .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+            Text(text).font(.subheadline.monospacedDigit())
+        }
+        .padding(.bottom, 6)
+    }
+}
+
+/// The number in its circle, which grows with it.
+private struct SetNumber: View {
+    let number: Int
+    let planned: Bool
+    @ScaledMetric(relativeTo: .caption2) private var size: CGFloat = 22
+
+    var body: some View {
+        Text("\(number)").font(.caption2.bold())
+            .frame(width: size, height: size)
+            .background { if !planned { Circle().fill(Theme.text.opacity(0.12)) } }
+            .overlay { if planned { Circle().strokeBorder(Theme.mid, lineWidth: 1) } }
+    }
+}
+
+/// A planned exercise's sets, in the layout the Completed card uses (Settings > Today's workout), so Today looks the
+/// same before and after a workout.
+private struct PlanSets: View {
     @EnvironmentObject private var model: AppModel
     let name: String
     let sets: [SetInput]
+    let byRow: Bool
+    let roomy: Bool
 
     /// The heaviest planned weight, when the sets don't all share one weight (a top set and back-offs). Nil for
     /// straight sets, where every set is the top set and saying so would only add words.
@@ -2447,56 +2503,25 @@ private struct PlanTargets: View {
         let scale = model.scale(for: name)
         let unit = model.unit(name)
         let top = topWeight
-        // A new lifter's bench has no weight yet; only a lift done without weight says so.
-        let noWeight = sets.contains { $0.weight == nil } && bodyweightPossible(model.doc, model.settings, name)
-            ? "Bodyweight" : nil
-        VStack(alignment: .trailing, spacing: 6) {
-            if sets.isEmpty {
-                Text("No sets yet").font(.subheadline)
-            }
-            // Every planned set on its own line, weight then reps, in the order they'll be done. The heaviest
-            // set of a top-set-and-back-off plan starts with "Top"; straight sets get no label.
-            ForEach(Array(sets.enumerated()), id: \.offset) { _, planned in
-                let set = scale.set(planned)
-                let isTop = top != nil && planned.weight?.value == top
-                HStack(spacing: 8) {
-                    // Each piece keeps its one-line size, so a long name squeezes the name, never the numbers.
-                    Text([isTop ? "Top" : nil, Format.weight(set, units: unit) ?? noWeight]
-                        .compactMap { $0 }.joined(separator: " · "))
-                        .font(.subheadline.weight(.semibold))
-                        .lineLimit(1)
-                        .fixedSize()
-                    RepsTarget(text: set.repsPhrase)
+        let isTop = { (set: SetInput) in top != nil && set.weight?.value == top }
+        Group {
+            if byRow {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(sets.enumerated()), id: \.offset) { index, set in
+                        SetLine(number: index + 1,
+                                text: (isTop(set) ? "Top · " : "") + Format.set(scale.set(set), units: unit), planned: true)
+                    }
+                }
+            } else {
+                PillFlow(spacing: roomy ? 10 : 8) {
+                    ForEach(Array(sets.enumerated()), id: \.offset) { _, set in
+                        SetPill(text: (isTop(set) ? "Top " : "") + Format.short(scale.set(set)), planned: true, roomy: roomy)
+                    }
                 }
             }
         }
-        .monospacedDigit()
-        .fixedSize()
-        // At the largest text sizes one line was wider than the screen and pushed the whole page, Start included,
-        // off its right edge.
-        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(sets.map { (top != nil && $0.weight?.value == top ? "top set " : "target ") + Format.set(scale.set($0), units: unit) }.joined(separator: ", "))
-    }
-}
-
-/// Target reps, underlined so they read as a target and not as something already done. Every underline is as
-/// wide as "00 reps", so they line up in one column down the card whatever the number.
-private struct RepsTarget: View {
-    let text: String
-
-    var body: some View {
-        ZStack {
-            Text("00 reps").hidden()
-            Text(text)
-        }
-        .font(.footnote.weight(.semibold))
-        .lineLimit(1)
-        .fixedSize()
-        .padding(.bottom, 4)
-        .overlay(alignment: .bottom) {
-            Capsule().fill(Theme.text).frame(height: 1.5)
-        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(sets.map { (isTop($0) ? "top set " : "target ") + Format.set(scale.set($0), units: unit) }.joined(separator: ", "))
     }
 }
 

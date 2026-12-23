@@ -211,23 +211,57 @@ public func scheduleSuggestions(_ schedule: Schedule, _ doc: Doc, _ settings: Se
         return out
     }
 
-    let cycle = rotationCycle(doc, split: split)
-    guard !cycle.isEmpty else { return [:] }
-    var streak = 0
-    var back = from.adding(days: -1, calendar)
-    while worked[back] != nil && streak < 60 {
-        streak += 1
-        back = back.adding(days: -1, calendar)
+    guard var walk = RotationWalk(schedule, doc, worked, from: from, split: split, calendar) else { return [:] }
+    while day <= through && guardCount < 1500 {
+        if let name = planned[day] {
+            walk.take(name, on: day)
+        } else {
+            let name = walk.next
+            out[day] = name
+            walk.take(name, on: day)
+        }
+        day = day.adding(days: 1, calendar)
+        guardCount += 1
     }
-    // The order follows what was done most recently: the next day type is the one done (or planned, or already
-    // suggested) longest ago, so Legs, Pull, Push last week means Legs, Pull, Push again, and a plan that changes
-    // the order changes it for every suggestion after it. The cycle's own order only breaks ties (never done).
-    let keys = cycle.map { normalizeDay($0).key ?? $0.lowercased() }
-    var lastSeen: [String: DayDate] = [:]
-    for (d, k) in worked where d < from && keys.contains(k) {
-        if lastSeen[k].map({ d > $0 }) ?? true { lastSeen[k] = d }
+    return out
+}
+
+/// A rotation walked day by day from `from`: what comes next, given what was done or planned before it.
+private struct RotationWalk {
+    private let restEvery: Int
+    private let cycle: [String]
+    private let keys: [String]
+    private var streak = 0
+    private var lastSeen: [String: DayDate] = [:]
+
+    /// Nil when there is no day type to rotate through yet.
+    init?(_ schedule: Schedule, _ doc: Doc, _ worked: [DayDate: String], from: DayDate, split: [String]?,
+          _ calendar: Calendar) {
+        restEvery = schedule.restEvery
+        cycle = rotationCycle(doc, split: split)
+        guard !cycle.isEmpty else { return nil }
+        keys = cycle.map { normalizeDay($0).key ?? $0.lowercased() }
+        var back = from.adding(days: -1, calendar)
+        while worked[back] != nil && streak < 60 {
+            streak += 1
+            back = back.adding(days: -1, calendar)
+        }
+        for (d, k) in worked where d < from && keys.contains(k) {
+            if lastSeen[k].map({ d > $0 }) ?? true { lastSeen[k] = d }
+        }
     }
-    func next() -> Int {
+
+    func contains(_ name: String) -> Bool { normalizeDay(name).key.map(keys.contains) ?? false }
+
+    /// The order follows what was done most recently: the next day type is the one done (or planned, or already
+    /// suggested) longest ago, so Legs, Pull, Push last week means Legs, Pull, Push again, and a plan that changes
+    /// the order changes it for every suggestion after it. The cycle's own order only breaks ties (never done).
+    var next: String { restDue ? restDayName : nextWorkout }
+
+    var restDue: Bool { streak >= restEvery }
+
+    /// The day type whose turn it is, a rest day due or not.
+    var nextWorkout: String {
         var best = 0
         for j in keys.indices.dropFirst() {
             switch (lastSeen[keys[j]], lastSeen[keys[best]]) {
@@ -236,29 +270,113 @@ public func scheduleSuggestions(_ schedule: Schedule, _ doc: Doc, _ settings: Se
             default: break
             }
         }
-        return best
+        return cycle[best]
     }
-    while day <= through && guardCount < 1500 {
-        if let name = planned[day] {
-            if isRestDay(name) {
-                streak = 0
-            } else {
-                streak += 1
-                if let k = normalizeDay(name).key, keys.contains(k) { lastSeen[k] = day }
-            }
-        } else if streak >= schedule.restEvery {
-            out[day] = restDayName
+
+    mutating func take(_ name: String, on day: DayDate) {
+        if isRestDay(name) {
             streak = 0
         } else {
-            let j = next()
-            out[day] = cycle[j]
-            lastSeen[keys[j]] = day
             streak += 1
+            if let k = normalizeDay(name).key, keys.contains(k) { lastSeen[k] = day }
         }
+    }
+}
+
+/// `plans` with the coming ones brought back in the order of the rotation. A saved plan is for the next Push, not
+/// for a date: with Pull skipped for a rest day, the Push saved for the day after waits for its turn, and Pull comes
+/// first. Its exercises and sets move with it, to the nearest day the rotation has that workout on. What stays on
+/// its date: rest days, workouts outside the rotation (a class, cardio), days already trained, and a workout the
+/// user picked over the schedule's (`chosen`, cleared here when it is what the schedule has anyway). A weekly
+/// schedule goes by dates, so nothing moves. `displaced` is a plan that just lost its day to another workout; it waits
+/// for its next turn too.
+public func plansFollowingSchedule(_ plans: [DayDate: PlannedWorkout], _ schedule: Schedule, _ doc: Doc, _ now: Date,
+                                   split: [String]? = nil, displaced: PlannedWorkout? = nil,
+                                   calendar: Calendar = .log) -> [DayDate: PlannedWorkout] {
+    let today = DayDate(now, calendar: calendar)
+    let worked = workoutDates(doc, now, calendar: calendar)
+    let from = worked[today] != nil ? today.adding(days: 1, calendar) : today
+    guard schedule.mode == .rotation, let last = (Array(plans.keys) + [displaced?.date].compactMap { $0 }).max(),
+          last >= from,
+          var walk = RotationWalk(schedule, doc, worked, from: from, split: split, calendar) else { return plans }
+
+    var out = plans
+    var waiting: [PlannedWorkout] = []
+    if var displaced, !displaced.exercises.isEmpty, walk.contains(displaced.dayName) {
+        displaced.chosen = nil
+        waiting.append(displaced)
+    }
+    var free: [DayDate: String] = [:]
+    // Past the last plan far enough for every day type to come round again.
+    let end = last.adding(days: 60, calendar)
+    var day = from
+    var guardCount = 0
+    while day <= end && guardCount < 1500 {
+        let scheduled = walk.next
+        var taken = scheduled
+        if var plan = plans[day] {
+            if normalizeDay(plan.dayName).key == normalizeDay(scheduled).key {
+                plan.chosen = nil
+                out[day] = plan
+                if plan.exercises.isEmpty, !plan.isRest {
+                    // Only a workout picked, and it is the suggested one again.
+                    out[day] = nil
+                    free[day] = normalizeDay(scheduled).key
+                }
+            } else if walk.restDue, normalizeDay(plan.dayName).key == normalizeDay(walk.nextWorkout).key {
+                // Planned instead of the rest day that was due, in the usual order.
+                plan.chosen = nil
+                out[day] = plan
+                taken = plan.dayName
+            } else if plan.isRest || plan.chosen == true || !walk.contains(plan.dayName) {
+                taken = plan.dayName
+            } else {
+                if !plan.exercises.isEmpty { waiting.append(plan) }
+                out[day] = nil
+                free[day] = normalizeDay(scheduled).key
+            }
+        } else {
+            free[day] = normalizeDay(scheduled).key
+        }
+        walk.take(taken, on: day)
         day = day.adding(days: 1, calendar)
         guardCount += 1
     }
+    for var plan in waiting {
+        let key = normalizeDay(plan.dayName).key
+        let at = plan.date.date(calendar)
+        func distance(_ d: DayDate) -> TimeInterval { abs(d.date(calendar).timeIntervalSince(at)) }
+        let days = free.filter { $0.value == key }.keys.sorted()
+        // The nearest one; the later of two as near.
+        guard let to = days.reversed().min(by: { distance($0) < distance($1) }) else { continue }
+        free[to] = nil
+        plan.date = to
+        out[to] = plan
+    }
     return out
+}
+
+/// `plans` with `name` as the workout (or Rest) of `day`, picked over what was there. Picking what the schedule has
+/// that day anyway takes the pick back. A plan it replaces keeps its exercises for the next day of its own workout,
+/// and the days after follow the order: a class, cardio or rest does not use up the lifting day it replaced.
+public func pickingWorkout(_ name: String, on day: DayDate, _ plans: [DayDate: PlannedWorkout], _ schedule: Schedule,
+                           _ doc: Doc, _ settings: Settings, _ now: Date, split: [String]? = nil,
+                           calendar: Calendar = .log) -> [DayDate: PlannedWorkout] {
+    let key = normalizeDay(name).key
+    func same(_ other: String?) -> Bool { other.map { normalizeDay($0).key == key } ?? false }
+    let displaced = plans[day]
+    if same(displaced?.dayName) { return plans }
+    var open = plans
+    open[day] = nil
+    func followed() -> [DayDate: PlannedWorkout] {
+        plansFollowingSchedule(open, schedule, doc, now, split: split, displaced: displaced, calendar: calendar)
+    }
+    let back = followed()
+    let suggested = scheduleSuggestions(schedule, doc, settings, now, split: split, planned: back.mapValues(\.dayName),
+                                        through: day, calendar: calendar)
+    if same(back[day]?.dayName ?? suggested[day]) { return back }
+    open[day] = PlannedWorkout(date: day, dayName: name, exercises: [], chosen: true)
+    return followed()
 }
 
 /// The date of the session a suggested `dayName` day is based on: the last one of that day type. Nil when there is

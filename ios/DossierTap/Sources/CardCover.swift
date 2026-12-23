@@ -262,7 +262,7 @@ struct CardStage<Card: View>: View {
                 guard rides, !reduceMotion else {
                     // What the card builds as it appears is drawn first, off screen. A whole page (the finish summary)
                     // stopped the slide half way while it was laid out.
-                    CalmFrame.run { open(reduceMotion ? .easeOut(duration: 0.15) : CardMotion.open) }
+                    CalmFrame.run { open(reduceMotion ? .easeOut(duration: 0.15) : tall ? CardMotion.openTall : CardMotion.open) }
                     return
                 }
                 // The keypad says when it starts (below). None comes with a hardware keyboard: the card opens alone.
@@ -586,6 +586,9 @@ extension View {
 
 enum CardMotion {
     static let open = Animation.spring(duration: 0.38, bounce: 0.08)
+    /// A tall card has the whole screen to cross: at the short cards' pace it came up in a few big steps, and it has no
+    /// room to spring past its place.
+    static let openTall = Animation.smooth(duration: 0.46)
     /// The keypad's own curve.
     static let keypad = Animation.smooth(duration: 0.34)
     static let close = Animation.smooth(duration: 0.26)
@@ -614,6 +617,8 @@ private struct CardCoverModifier<Item, Card: View>: ViewModifier {
     var dragToClose = true
     var topGap: CGFloat = 0
     var onOpened: () -> Void = {}
+    /// The page makes no room for a keypad while the card is up (`pageStays`).
+    var pageStays = false
     /// Clears the owner's state.
     let clear: () -> Void
     @ViewBuilder let card: (Item) -> Card
@@ -631,6 +636,7 @@ private struct CardCoverModifier<Item, Card: View>: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            .ignoresSafeArea(pageStays && presented ? .keyboard : [], edges: .bottom)
             .fullScreenCover(isPresented: Binding(get: { presented }, set: { if !$0 { close() } })) {
                 if let value = item ?? shown {
                     CardStage(tall: tall(value), backdropOpacity: backdropOpacity, closing: closing,
@@ -719,24 +725,27 @@ private struct CardCoverModifier<Item, Card: View>: ViewModifier {
 extension View {
     /// Presents `card` in the app's own bottom card.
     /// `onOpened` runs once the card has landed.
+    /// `pageStays: true` on a whole page with text fields of its own and a button at its bottom: that button rose with
+    /// a card's keypad, and was seen coming down again behind the closing card. (A page with no field of its own uses
+    /// `staysPutBehindCards`.)
     func cardCover<Card: View>(isPresented: Binding<Bool>, tall: Bool = false, backdropOpacity: Double? = nil,
-                               swipeAnywhere: Bool = true, onOpened: @escaping () -> Void = {},
+                               swipeAnywhere: Bool = true, pageStays: Bool = false, onOpened: @escaping () -> Void = {},
                                @ViewBuilder card: @escaping () -> Card) -> some View {
         modifier(CardCoverModifier<Bool, Card>(item: isPresented.wrappedValue ? true : nil,
                                                id: isPresented.wrappedValue ? AnyHashable(true) : nil,
                                                tall: { _ in tall }, backdropOpacity: backdropOpacity,
-                                               swipeAnywhere: { _ in swipeAnywhere }, onOpened: onOpened,
+                                               swipeAnywhere: { _ in swipeAnywhere }, onOpened: onOpened, pageStays: pageStays,
                                                clear: { isPresented.wrappedValue = false }, card: { _ in card() }))
     }
 
     /// `swipeAnywhere: false` for a card that scrolls or scrubs: only its top edge drags it away.
     /// `dragToClose: false` for a screen whose own buttons must close it (it asks before discarding edits).
     func cardCover<Item: Identifiable, Card: View>(item: Binding<Item?>, tall: Bool = false, swipeAnywhere: Bool = true,
-                                                   dragToClose: Bool = true, topGap: CGFloat = 0,
+                                                   dragToClose: Bool = true, topGap: CGFloat = 0, pageStays: Bool = false,
                                                    @ViewBuilder card: @escaping (Item) -> Card) -> some View {
         modifier(CardCoverModifier<Item, Card>(item: item.wrappedValue, id: item.wrappedValue.map { AnyHashable($0.id) },
                                                tall: { _ in tall }, swipeAnywhere: { _ in swipeAnywhere }, dragToClose: dragToClose,
-                                               topGap: topGap,
+                                               topGap: topGap, pageStays: pageStays,
                                                clear: { item.wrappedValue = nil }, card: card))
     }
 

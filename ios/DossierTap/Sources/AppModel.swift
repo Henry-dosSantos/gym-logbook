@@ -12,7 +12,7 @@ struct ExtraTraining: Codable, Equatable, Identifiable {
 }
 
 /// Small app state that is not part of the log.
-/// Settings > Finished workout: the two looks of Today's Completed card.
+/// Settings > Today's workout: the two looks of Today's Plan and Completed cards.
 enum FinishedLayout {
     static let line = "line"
     static let rows = "rows"
@@ -163,7 +163,7 @@ struct Prefs: Codable, Equatable {
     /// The workout color palette (`DayPalette.id`) and the user's own color per day (day key to palette slot).
     var colorPalette = DayPalette.classic.id
     var dayColors: [String: Int] = [:]
-    /// How Today's Completed card lists a finished workout: `FinishedLayout.line` (each exercise's sets as one row
+    /// How Today's Plan and Completed cards list a workout: `FinishedLayout.line` (each exercise's sets as one row
     /// of pills, the default) or `FinishedLayout.rows` (one numbered line per set).
     var finishedLayout = FinishedLayout.line
     /// Lifting basics for brand new lifters: a small button on Today opens them. Off unless turned on in Settings or
@@ -355,6 +355,10 @@ final class AppModel: ObservableObject {
     @Published private(set) var effortReason: String?
     /// The day picked on Home (its key); nil means the predicted one, the first choice.
     @Published private(set) var selectedDayKey: String?
+    /// The name that led Today's list before another was picked over it, so the list doesn't reorder under a swipe.
+    var pickLead: (day: DayDate, name: String)?
+    /// The plans before and after the last pick, to go back to (see `pickWorkout`).
+    var pickRun: (day: DayDate, before: [DayDate: PlannedWorkout], after: [DayDate: PlannedWorkout])?
     /// The rest timer: when it ends (nil when not running), how long it was, the whole seconds left, and a count
     /// that goes up each time it runs out (for the finish haptic). Only the model's own loop changes them.
     @Published private(set) var restEnds: Date?
@@ -834,7 +838,7 @@ final class AppModel: ObservableObject {
     func key(_ name: String) -> String { exerciseKey(name, settings.aliases) }
 
     /// The days of the chosen split; nil to learn the rotation from the log.
-    private var splitDays: [String]? {
+    var splitDays: [String]? {
         switch prefs.split {
         case .auto: return nil
         case .custom: return prefs.customSplit.isEmpty ? nil : prefs.customSplit
@@ -846,10 +850,29 @@ final class AppModel: ObservableObject {
 
     /// The day Home would start: the one picked, else the predicted one.
     var selectedChoice: DayChoice? {
-        choices.first(where: { $0.key == selectedDayKey }) ?? choices.first
+        offeredDays.first(where: { $0.key == selectedDayKey }) ?? choices.first
     }
 
-    func selectDay(_ key: String?) { selectedDayKey = key }
+    /// The workouts Today's name list and its swipe go through.
+    var offeredDays: [DayChoice] {
+        var options = choices.filter { !isRestDay($0.name) }
+        // Cardio and the studio classes are always one tap away, unless hidden from the list.
+        if !options.contains(where: { isCardioDay($0.name) }), !prefs.hiddenDays.contains("cardio") {
+            options.append(DayChoice(key: "cardio", name: "Cardio", last: nil, exerciseCount: 0))
+        }
+        for activity in [CardioActivity.solidCore, .pilates] where !options.contains(where: { classActivity($0.name) == activity }) {
+            let key = normalizeDay(activity.title).key ?? activity.rawValue
+            if !prefs.hiddenDays.contains(key) {
+                options.append(DayChoice(key: key, name: activity.title, last: nil, exerciseCount: 0))
+            }
+        }
+        return options
+    }
+
+    func selectDay(_ key: String?) {
+        selectedDayKey = key
+        pickLead = nil
+    }
 
     /// The "reads your mind" preview for Home: the exercises of `day` in order, each with the set it would start
     /// with at the effort and apartment setting picked now.
@@ -869,13 +892,24 @@ final class AppModel: ObservableObject {
             planCache[day.key] = items
             return items
         }
-        let now = self.now
         if isActivityDay(day.name) { return [] }
-        // The 3-4 exercises this day usually has, not every exercise ever done on it.
-        let names = usualExercises(doc, settings, now, dayKey: day.key, place: place, unavailable: unavailable)
-            .map(properName)
+        let items = predictedItems(day.name)
+        planCache[day.key] = items
+        return items
+    }
+
+    /// What today's `dayName` would be without a plan. At the gym that is the list Start opens and History shows, the
+    /// last session's; at another place, or for a workout never done, the few that usually fit it.
+    func predictedItems(_ dayName: String) -> [PlanItem] {
+        guard let dayKey = normalizeDay(dayName).key else { return [] }
+        let now = self.now
+        var names = place == .gym ? dayTemplate(doc, settings, day: dayName, now, starter: nil, kept: []) : []
+        if names.isEmpty {
+            names = usualExercises(doc, settings, now, dayKey: dayKey, place: place, unavailable: unavailable)
+        }
+        names = names.map(properName)
         // The full list and its total need a set count for every exercise.
-        let items = names.map { name -> PlanItem in
+        return names.map { name -> PlanItem in
             // Every set the workout screen would offer, set by set, so a pyramid keeps its shape.
             var sets: [SetInput] = []
             if let predicted = predictedSets(doc, settings, name, now, effort: effort, place: place,
@@ -890,8 +924,6 @@ final class AppModel: ObservableObject {
             }
             return PlanItem(name: name, set: sets.first, sets: sets)
         }
-        planCache[day.key] = items
-        return items
     }
 
     /// The last session of `day` before today (date and each exercise's first set); nil if never done.
@@ -1011,7 +1043,8 @@ final class AppModel: ObservableObject {
     func leftWorkoutTab() {
         guard let original = opening, original.newSession, today.started, !workoutFinished else { return }
         rememberDraft()
-        let plan = provisionalPlan()
+        var plan = provisionalPlan()
+        plan?.chosen = true
         editedDrafts.removeAll()
         leaveWorkout()
         if let plan {
@@ -2572,12 +2605,14 @@ final class AppModel: ObservableObject {
             }
         }
         planCache.removeAll()
+        cachedPreview = nil
         updateSettings(DossierCore.groupExercises(s, primary: primary, others: others))
     }
 
     /// Takes one name back out of its group; it is its own exercise again, with its own history.
     func ungroupExercise(_ member: String) {
         planCache.removeAll()
+        cachedPreview = nil
         updateSettings(DossierCore.ungroupExercise(settings, member))
     }
 
@@ -2722,6 +2757,7 @@ final class AppModel: ObservableObject {
         effort = starting.effort
         effortReason = starting.reason
         planCache.removeAll()
+        cachedPreview = nil
     }
 
     /// The next set for `name` at today's effort, remembered as the suggestion.
@@ -2834,6 +2870,7 @@ final class AppModel: ObservableObject {
         note = workoutNote(doc, now)
         choices = dayChoices(doc, split: splitDays).filter { !prefs.hiddenDays.contains($0.key) }
         inferredSchedule = inferSchedule(doc, settings, now)
+        followSchedule()
         let scheduled = today.started ? nil : suggestedDayTypes(through: todayDate)[todayDate]
         if today.started {
             todayRest = false
@@ -2842,7 +2879,13 @@ final class AppModel: ObservableObject {
         } else {
             todayRest = scheduled.map { isRestDay($0) } ?? false
         }
-        if !today.started, let planned = todayPlan {
+        let planned = plans.plan(on: todayDate).flatMap { $0.isRest ? nil : $0 }
+        if let lead = pickLead, lead.day != todayDate { selectDay(nil) }
+        if !today.started, let lead = pickLead?.name {
+            // Picked on Today: the list stays as it was, and the name showing is today's plan or suggestion.
+            choices = planFirst(choices, PlannedWorkout(date: todayDate, dayName: lead, exercises: []))
+            selectedDayKey = todayRest ? nil : normalizeDay(planned?.dayName ?? scheduled ?? lead).key
+        } else if !today.started, let planned {
             choices = planFirst(choices, planned)
         } else if !today.started, !todayRest, plans.plan(on: todayDate) == nil, let name = scheduled {
             // No plan for today: the schedule's day type for today comes first.

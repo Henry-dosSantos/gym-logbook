@@ -9,7 +9,6 @@ struct PeriodSlider: View {
     let onCommit: (ProgressPeriod) -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @GestureState private var tracking = false
     /// When this drag took the thumb.
     @State private var grabbed = Date.distantPast
 
@@ -61,34 +60,27 @@ struct PeriodSlider: View {
                 }
             }
             .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 0)
-                    .updating($tracking) { _, active, _ in active = true }
-                    .onChanged { value in
-                        guard abs(value.translation.width) > 1 else { return }
-                        if dragPosition == nil { grabbed = value.time }
-                        // A finger can land anywhere on the slider: the thumb (and the chart) glides to it, closer
-                        // and closer behind, then stays under it. It used to jump there in one frame.
-                        let left = 1 - value.time.timeIntervalSince(grabbed) / 0.3
-                        withAnimation(left > 0 && !reduceMotion
-                                      ? .interactiveSpring(response: 0.01 + 0.16 * left, dampingFraction: 1) : nil) {
-                            dragPosition = min(1, max(0, (value.location.x - inset) / width))
-                        }
-                    }
-                    .onEnded { value in
-                        let x = min(1, max(0, (value.location.x - inset) / width))
-                        let tap = abs(value.translation.width) <= 2
-                        let candidates = tap && value.location.y > 50 ? stops.filter { $0.period != .ytd } : stops
-                        let target = tap && value.location.y < 20 ? .ytd : nearestStop(candidates, to: x)?.period
-                        settle(target ?? selected)
-                    }
-            )
+            .onTapGesture { point in
+                let candidates = point.y > 50 ? stops.filter { $0.period != .ytd } : stops
+                let nearest = nearestStop(candidates, to: min(1, max(0, (point.x - inset) / width)))?.period
+                settle(point.y < 20 ? .ytd : nearest ?? selected)
+            }
+            // A drag up or down that starts here scrolls the page.
+            .gesture(SidewaysScrub { point, _ in
+                if dragPosition == nil { grabbed = Date() }
+                // A finger can land anywhere on the slider: the thumb (and the chart) glides to it, closer
+                // and closer behind, then stays under it. It used to jump there in one frame.
+                let left = 1 - Date().timeIntervalSince(grabbed) / 0.3
+                withAnimation(left > 0 && !reduceMotion
+                              ? .interactiveSpring(response: 0.01 + 0.16 * left, dampingFraction: 1) : nil) {
+                    dragPosition = min(1, max(0, (point.x - inset) / width))
+                }
+            } ended: { point in
+                settle(point.flatMap { nearestStop(stops, to: min(1, max(0, ($0.x - inset) / width)))?.period } ?? selected)
+            })
         }
         .frame(height: 80)
         .reservesHorizontalDrag()
-        .onChange(of: tracking) { _, active in
-            if !active && dragPosition != nil { settle(selected) }
-        }
         .sensoryFeedback(.selection, trigger: dragPosition.flatMap { nearestStop(stops, to: $0)?.period }) { old, new in
             old != nil && new != nil && old != new
         }
