@@ -1,0 +1,62 @@
+iPhone SE
+QA plan 20 Rest None []
+QA plan 22 Rest None []
+QA plan 23 Push None [23, 23, 23]
+QA plan 24 Rest None []
+QA plan 25 Legs None [25, 25]
+QA plan 26 Pull None [26, 26, 26]
+QA plan 27 Push None [27, 27, 27]
+QA plan 28 Rest None []
+	 Executed 1 test, with 0 failures (0 unexpected) in 117.428 (117.440) seconds
+	 Executed 1 test, with 0 failures (0 unexpected) in 117.428 (117.446) seconds
+	 Executed 1 test, with 0 failures (0 unexpected) in 117.428 (117.454) seconds
+QA 1 Today: Change workout, Pull
+QA 2 swiped left ["Change workout, Push", "Change workout, Legs", "Change workout, Cardio"] back ["Change workout, Legs", "Change workout, Push", "Change workout, Pull"]
+QA 3 after swiping back: December 23, Today, Suggested, Pull | December 25, Planned, Push | December 26, Planned, Legs | December 27, Planned, Pull | December 29, Planned, Push | December 30, Suggested, Legs | December 31, Suggested, Pull
+QA 4 Today: Change workout, Cardio
+QA 5 Cardio picked on Today: December 23, Today, Planned, Cardio | December 25, Suggested, Pull | December 26, Planned, Push | December 27, Planned, Legs | December 29, Planned, Pull | December 30, Planned, Push | December 31, Suggested, Legs
+QA 6 Legs picked in History: December 23, Today, Planned, Legs | December 25, Suggested, Pull | December 26, Planned, Push | December 27, Planned, Legs | December 29, Planned, Pull | December 30, Planned, Push | December 31, Suggested, Legs
+QA 7 Today: Change workout, Legs
+QA 8 Today reopened: Change workout, Legs
+QA 9 Rest picked on Today: December 23, Today, Rest day | December 25, Suggested, Pull | December 26, Planned, Push | December 27, Planned, Legs | December 29, Planned, Pull | December 30, Planned, Push | December 31, Suggested, Legs
+QA list ends 542.0 tab bar starts 588.0
+QA list starts 206.0 last name ends 46.0 above the bar
+QA lists Today ["Weighted Chin Ups", "Single Arm Incline Dumbbell Rear Delt Rows", "Hammer Curls"] History ["Weighted Chin Ups", "Single Arm Incline Dumbbell Rear Delt Rows", "Hammer Curls"]
+QA plan 20 Rest None []
+QA plan 22 Rest None []
+QA plan 23 Rest True []
+QA plan 24 Rest None []
+QA plan 26 Push None [23, 23, 23]
+QA plan 27 Legs None [25, 25]
+QA plan 28 Rest None []
+QA plan 29 Pull None [26, 26, 26]
+QA plan 30 Push None [27, 27, 27]
+QA widget Legs {'2026-12-23': 'Rest', '2026-12-29': 'Pull', '2026-12-24': 'Rest', '2026-12-28': 'Rest', '2026-12-27': 'Legs', '2026-12-26': 'Push', '2026-12-25': 'Pull'} {'2026-12-24': ['Rest', 'Pull'], '2026-12-26': ['Pull', 'Push'], '2026-12-25': ['Pull', 'Push']}
+iPhone 18 Pro Max, run alone
+	 Executed 1 test, with 1 failure (0 unexpected) in 89.736 (89.750) seconds
+	 Executed 1 test, with 1 failure (0 unexpected) in 89.736 (89.752) seconds
+	 Executed 1 test, with 1 failure (0 unexpected) in 89.736 (89.754) seconds
+OrderQA.swift:55: error: -[LaunchTour.OrderQA testOrder] : XCTAssertLessThanOrEqual failed: ("887.3333333333334") is greater than ("843.0") - the list is behind the tab bar
+QA 1 Today: Change workout, Pull
+QA 2 swiped left ["Change workout, Push", "Change workout, Legs", "Change workout, Cardio"] back ["Change workout, Legs", "Change workout, Push", "Change workout, Pull"]
+QA 3 after swiping back: December 23, Today, Suggested, Pull | December 25, Planned, Push | December 26, Planned, Legs | December 27, Planned, Pull | December 29, Planned, Push | December 30, Suggested, Legs | December 31, Suggested, Pull
+QA 4 Today: Change workout, Cardio
+QA 5 Cardio picked on Today: December 23, Today, Planned, Cardio | December 25, Suggested, Pull | December 26, Planned, Push | December 27, Planned, Legs | December 29, Planned, Pull | December 30, Planned, Push | December 31, Suggested, Legs
+QA 6 Legs picked in History: December 23, Today, Planned, Legs | December 25, Suggested, Pull | December 26, Planned, Push | December 27, Planned, Legs | December 29, Planned, Pull | December 30, Planned, Push | December 31, Suggested, Legs
+QA 7 Today: Change workout, Legs
+QA 8 Today reopened: Change workout, Legs
+QA 9 Rest picked on Today: December 23, Today, Rest day | December 25, Suggested, Pull | December 26, Planned, Push | December 27, Planned, Legs | December 29, Planned, Pull | December 30, Planned, Push | December 31, Suggested, Legs
+QA list ends 887.3333333333334 tab bar starts 843.0
+QA list starts 551.3333333333333 last name ends -44.33333333333337 above the bar
+QA lists Today ["Weighted Chin Ups", "Single Arm Incline Dumbbell Rear Delt Rows", "Hammer Curls"] History ["Weighted Chin Ups", "Single Arm Incline Dumbbell Rear Delt Rows", "Hammer Curls"]
+QA plan 20 Rest None []
+QA plan 22 Rest None []
+QA plan 23 Rest True []
+QA plan 24 Rest None []
+QA plan 26 Push None [23, 23, 23]
+QA plan 27 Legs None [25, 25]
+QA plan 28 Rest None []
+QA plan 29 Pull None [26, 26, 26]
+QA plan 30 Push None [27, 27, 27]
+QA widget Legs {'2026-12-29': 'Pull', '2026-12-26': 'Push', '2026-12-27': 'Legs', '2026-12-25': 'Pull', '2026-12-23': 'Rest', '2026-12-24': 'Rest', '2026-12-28': 'Rest'} {'2026-12-26': ['Pull', 'Push'], '2026-12-24': ['Rest', 'Pull'], '2026-12-25': ['Pull', 'Push']}
+OrderQA.swift:55: error: -[LaunchTour.OrderQA testOrder] : XCTAssertLessThanOrEqual failed: ("887.3333333333334") is greater than ("843.0") - the list is behind the tab bar
