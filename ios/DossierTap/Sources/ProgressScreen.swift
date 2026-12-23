@@ -135,7 +135,9 @@ struct ProgressScreen: View {
     @State private var selection: String?
     @State private var query = ""
     @State private var filters: Set<ProgressFilter> = []
-    @State private var filtersOpen = false
+    /// Filters, open or not. Read only by the button and the chips: read here, a tap on it had the whole page worked out
+    /// again, every exercise's group and little chart, before anything could move.
+    @State private var filterMenu = MenuState<Bool>()
     @State private var panel: ProgressPanel?
     private var layout: ProgressOrganization { model.prefs.organization }
     @State private var resetGroup: GroupReset?
@@ -158,9 +160,6 @@ struct ProgressScreen: View {
     /// The pinned tile being dragged to a new place among the pins.
     @State private var draggingPin: String?
     @FocusState private var searching: Bool
-    /// The search field's size and the Filters button's width: the field folds over the button.
-    @State private var searchSize: CGSize = .zero
-    @State private var filtersWidth: CGFloat = 0
 
     private var screen: ScreenSize { ScreenSize(horizontal: hSize, vertical: vSize) }
     /// List and chart side by side (iPad, a foldable open). Never on a turned iPhone, even a large one: there the
@@ -379,7 +378,7 @@ struct ProgressScreen: View {
                 .under { if !all.isEmpty { filterArea } }
             }
             .returnToTop(on: .progress)
-            .scrollDismissesKeyboard(.immediately)
+            .scrollingEndsSearch($searching)
             .scrollIndicators(.hidden)
             .softBottom(splits, ended: listEnds)
             .overlay(alignment: .top) { dropBox }
@@ -411,44 +410,20 @@ struct ProgressScreen: View {
         .padding(.top, 10)
         .background(Theme.background)
         .animation(motion, value: filters)
-        .animation(motion, value: filtersOpen)
         .animation(motion, value: query)
         .animation(motion, value: splits ? selection ?? firstKey : nil)
         .animation(reduceMotion ? nil : Theme.spring, value: overPin)
         .animation(reduceMotion ? nil : Theme.spring, value: hold?.rising ?? false)
         .sensoryFeedback(.selection, trigger: filters)
         .sensoryFeedback(.impact(weight: .medium), trigger: overPin)
+        .staysPutBehindCards()
         .onDisappear { hold = nil }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .navigationBar)
     }
 
-    /// The filter chips (opened from Filters) or, closed, what they are set to. At the top of the list, so they
-    /// scroll away under the bar with it. Both grow out of the corner under the Filters button and go back there. Closed
-    /// it takes no room; what opens brings the list's gap after it along.
     private var filterArea: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            GrowingMenu(isOpen: filtersOpen, makesRoom: true) {
-                VStack(alignment: .leading, spacing: 8) {
-                    FilterChips(all: model.progressExercises, layout: layout, selection: $filters)
-                    ClassChips(groups: model.classGroups) { classGroup = $0 }
-                }
-                .padding(.bottom, 14)
-                .menuGrows(from: .topTrailing)
-            }
-            GrowingMenu(isOpen: !filtersOpen && hasFilters, makesRoom: true) {
-                HStack {
-                    Text(filterSummary)
-                        .font(.subheadline.weight(.semibold))
-                        .lineLimit(4).minimumScaleFactor(0.8)
-                    Spacer()
-                    Button("Clear filters") { withAnimation(motion) { filters = [] } }
-                        .font(.subheadline.bold()).frame(minHeight: Theme.tap)
-                }
-                .padding(.bottom, 9)
-                .menuGrows(from: .topTrailing)
-            }
-        }
+        FilterArea(all: model.progressExercises, layout: layout, menu: filterMenu, filters: $filters) { classGroup = $0 }
     }
 
     /// The bar's magnifying glass: back to the top, cursor in the search.
@@ -457,62 +432,8 @@ struct ProgressScreen: View {
         return { PageSearch.open(.progress) { focus.wrappedValue = true } }
     }
 
-    /// "Chest, Back · Barbell": the muscle picks, then the equipment picks.
-    private var filterSummary: String {
-        let order = FilterChips.options(model.progressExercises, layout)
-        let muscles = order.muscles.filter(filters.contains).map(\.title)
-        let gear = order.gear.filter(filters.contains).map(\.title)
-        return [muscles, gear].filter { !$0.isEmpty }.map { $0.joined(separator: ", ") }.joined(separator: " · ")
-    }
-
     private var searchBar: some View {
-        // At accessibility text sizes Filters goes under the search, so the field keeps the width for its prompt.
-        let row = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .trailing, spacing: 8))
-                                               : AnyLayout(HStackLayout(spacing: 8))
-        return row {
-            HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass").fontWeight(.semibold)
-                // The narrow column beside the chart has room for "Search" only; the full prompt was cut with "…".
-                TextField("Search exercises", text: $query, prompt: Text(splits ? "Search" : "Search exercises"))
-                    .autocorrectionDisabled()
-                    .textInputAutocapitalization(.never)
-                    .focused($searching)
-                    .submitLabel(.search)
-                    .onSubmit { searching = false }
-                if !query.isEmpty {
-                    Button("Clear search", systemImage: "xmark.circle.fill") { query = "" }
-                        .labelStyle(.iconOnly).frame(minWidth: 36, minHeight: Theme.tap)
-                        .transition(Theme.transition(.scale))
-                }
-            }
-            .padding(.horizontal, 12)
-            .frame(minHeight: 46)
-            .foldingSearch(past: typeSize.isAccessibilitySize ? 0 : filtersWidth + 8)
-            .onGeometryChange(for: CGSize.self) { $0.size } action: { searchSize = $0 }
-            // Folding, it passes in front of Filters.
-            .zIndex(1)
-            // Opens the chips in place, under the search: no sheet, and each pick filters the list at once.
-            Button {
-                searching = false
-                withAnimation(motion) { filtersOpen.toggle() }
-            } label: {
-                let words = filtersOpen ? "Done" : hasFilters ? "Filters \(filters.count)" : "Filters"
-                ZStack(alignment: .leading) {
-                    Label(words, systemImage: filtersOpen ? "chevron.up" : "slider.horizontal.3")
-                        .font(.subheadline.weight(.semibold))
-                        .id(words)
-                        .transition(Theme.transition(.menuWords))
-                }
-                .clipped()
-                .padding(.horizontal, 12).frame(minHeight: 46)
-                .modifier(ChipStyle(active: hasFilters && !filtersOpen))
-            }
-            .buttonStyle(.fluid)
-            .fixedSize(horizontal: true, vertical: false)
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { filtersWidth = $0 }
-            .foldsBehindSearch(searchSize, gap: 8, below: typeSize.isAccessibilitySize)
-            .accessibilityValue(hasFilters ? "\(filters.count) on" : "")
-        }
+        SearchRow(query: $query, searching: $searching, menu: filterMenu, count: filters.count, splits: splits)
     }
 
     /// Top right. A tap opens the list of exercises to pin. While an exercise is being dragged it is a place to drop
@@ -700,8 +621,10 @@ struct ProgressScreen: View {
                         .accessibilityAction(named: "Combine") { combine = CombineTarget(name: item.name) }
                         .accessibilityAction(named: "Muscle groups") { panel = .edit(item) }
                         .coachMark(item.key == layout.pins.first ? .lift : nil)
+                        .transition(Theme.grow())
                     }
                 }
+                .transition(Theme.unfold)
             }
         }
     }
@@ -928,7 +851,9 @@ struct ProgressScreen: View {
             Spacer(minLength: 0)
             if hasGoal { GoalTarget() }
             if item.spark.count > 1 {
+                // Drawn again only for other numbers: opening a row's actions drew the chart of every row on the page.
                 Sparkline(values: item.spark.map { Double?($0) })
+                    .equatable()
                     .frame(width: 42, height: 24).accessibilityHidden(true)
             } else {
                 Image(systemName: "chart.line.uptrend.xyaxis").foregroundStyle(Theme.mid).accessibilityHidden(true)
@@ -1140,8 +1065,14 @@ private struct ProgressOrganizer: View {
 
     @ViewBuilder private func edit(_ item: ExerciseProgress) -> some View {
         let pinned = layout.pins.contains(item.key)
-        Button(pinned ? "Unpin exercise" : "Pin above groups", systemImage: pinned ? "pin.slash" : "pin") {
+        Button {
             withAnimation(motion) { model.organizeProgress { $0.togglePin(item.key) } }
+        } label: {
+            Label {
+                Text(pinned ? "Unpin exercise" : "Pin above groups").rolls(pinned, alignment: .center)
+            } icon: {
+                Image(systemName: pinned ? "pin.slash" : "pin").contentTransition(.symbolEffect(.replace))
+            }
         }
         .buttonStyle(GlassCapsuleStyle(fullWidth: true))
         VStack(alignment: .leading, spacing: 8) {
@@ -1182,6 +1113,123 @@ struct ChipStyle: ViewModifier {
     func body(content: Content) -> some View {
         content
             .spreads(active, off: Theme.tile, fill: .white, ink: .black, edge: scheme == .light ? .black : nil)
+    }
+}
+
+/// The search field with Filters beside it, or under it at accessibility text sizes, so the field keeps the width for its
+/// prompt.
+private struct SearchRow: View {
+    @Binding var query: String
+    let searching: FocusState<Bool>.Binding
+    let menu: MenuState<Bool>
+    /// How many filters are on.
+    let count: Int
+    /// Beside the chart, in the narrow column.
+    let splits: Bool
+    @Environment(\.dynamicTypeSize) private var typeSize
+    /// The field's size and the button's width: the field folds over the button.
+    @State private var searchSize: CGSize = .zero
+    @State private var filtersWidth: CGFloat = 0
+
+    var body: some View {
+        let isOpen = menu.open != nil
+        let row = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .trailing, spacing: 8))
+                                               : AnyLayout(HStackLayout(spacing: 8))
+        row {
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass").fontWeight(.semibold)
+                // The narrow column beside the chart has room for "Search" only; the full prompt was cut with "…".
+                TextField("Search exercises", text: $query, prompt: Text(splits ? "Search" : "Search exercises"))
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                    .focused(searching)
+                    .submitLabel(.search)
+                    .onSubmit { searching.wrappedValue = false }
+                if !query.isEmpty {
+                    Button("Clear search", systemImage: "xmark.circle.fill") { query = "" }
+                        .labelStyle(.iconOnly).frame(minWidth: 36, minHeight: Theme.tap)
+                        .transition(Theme.transition(.scale))
+                }
+            }
+            .padding(.horizontal, 12)
+            .frame(minHeight: 46)
+            .foldingSearch(past: typeSize.isAccessibilitySize ? 0 : filtersWidth + 8)
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { searchSize = $0 }
+            // Folding, it passes in front of Filters.
+            .zIndex(1)
+            // Opens the chips in place, under the search: no sheet, and each pick filters the list at once.
+            Button {
+                searching.wrappedValue = false
+                withAnimation(Theme.snappy) { menu.open = menu.open == nil ? true : nil }
+            } label: {
+                let words = isOpen ? "Done" : count > 0 ? "Filters \(count)" : "Filters"
+                ZStack(alignment: .leading) {
+                    Label(words, systemImage: isOpen ? "chevron.up" : "slider.horizontal.3")
+                        .font(.subheadline.weight(.semibold))
+                        .id(words)
+                        .transition(Theme.transition(.menuWords))
+                }
+                .clipped()
+                .padding(.horizontal, 12).frame(minHeight: 46)
+                .modifier(ChipStyle(active: count > 0 && !isOpen))
+            }
+            .buttonStyle(.fluid)
+            .fixedSize(horizontal: true, vertical: false)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { filtersWidth = $0 }
+            .foldsBehindSearch(searchSize, gap: 8, below: typeSize.isAccessibilitySize)
+            .accessibilityValue(count > 0 ? "\(count) on" : "")
+        }
+    }
+}
+
+/// The filter chips (opened from Filters) or, closed, what they are set to. At the top of the list, so they
+/// scroll away under the bar with it. Both grow out of the corner under the Filters button and go back there. Closed
+/// it takes no room; what opens brings the list's gap after it along.
+private struct FilterArea: View {
+    let all: [ExerciseProgress]
+    let layout: ProgressOrganization
+    let menu: MenuState<Bool>
+    @Binding var filters: Set<ProgressFilter>
+    let openClass: (ClassGroup) -> Void
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        let isOpen = menu.open != nil
+        VStack(alignment: .leading, spacing: 0) {
+            GrowingMenu(isOpen: isOpen, makesRoom: true) {
+                VStack(alignment: .leading, spacing: 8) {
+                    FilterChips(all: all, layout: layout, selection: $filters)
+                    ClassChips(groups: model.classGroups, open: openClass)
+                }
+                .padding(.bottom, 14)
+                .menuGrows(from: .topTrailing)
+            }
+            GrowingMenu(isOpen: !isOpen && !filters.isEmpty, makesRoom: true) {
+                HStack {
+                    Text(summary)
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(4).minimumScaleFactor(0.8)
+                    Spacer()
+                    Button("Clear filters") { withAnimation(Theme.snappy) { filters = [] } }
+                        .font(.subheadline.bold()).frame(minHeight: Theme.tap)
+                }
+                .padding(.bottom, 9)
+                .menuGrows(from: .topTrailing)
+            }
+        }
+        // What every exercise is done with, found before the first tap on Filters asks for it, and off the main thread.
+        .task(id: all.count) {
+            let names = all.map(\.name)
+            Task.detached(priority: .utility) { for name in names { _ = equipment(name) } }
+        }
+    }
+
+    /// "Chest, Back · Barbell": the muscle picks, then the equipment picks.
+    private var summary: String {
+        let order = FilterChips.options(all, layout)
+        let muscles = order.muscles.filter(filters.contains).map(\.title)
+        let gear = order.gear.filter(filters.contains).map(\.title)
+        return [muscles, gear].filter { !$0.isEmpty }.map { $0.joined(separator: ", ") }.joined(separator: " · ")
     }
 }
 
@@ -1273,8 +1321,10 @@ private func changeText(_ change: Double?, _ tail: String, units: String, assist
     return "\(change > 0 ? "↑" : "↓") \(jsNumber(shown)) \(units) \(tail)"
 }
 
-struct Sparkline: View {
+struct Sparkline: View, Equatable {
     let values: [Double?]
+
+    nonisolated static func == (a: Sparkline, b: Sparkline) -> Bool { a.values == b.values }
 
     var body: some View {
         let points = values.enumerated().compactMap { i, v in v.map { ChartPoint(x: i, y: $0) } }
@@ -1307,6 +1357,68 @@ struct ChartPoint: Identifiable {
 }
 
 // MARK: - Detail
+
+/// A filter icon; tapping it brings out Gym, Apartment and Home, each turned on or off on its own, so any mix of places
+/// shows on the chart and in the numbers. They come out from behind the icon and go back in like Place on Today.
+private struct PlaceFilter: View {
+    let places: [Place]
+    let shown: Set<Place>
+    /// Set to anything but the default line.
+    let filtered: Bool
+    let menu: MenuState<Bool>
+    let toggle: (Place) -> Void
+
+    private let step: CGFloat = 50
+
+    var body: some View {
+        let on = menu.open != nil || filtered
+        Button {
+            menu.open = menu.open == nil ? true : nil
+        } label: {
+            Image(systemName: "line.3.horizontal.decrease")
+                .font(.body.weight(.semibold))
+                .frame(width: Theme.tap, height: Theme.tap)
+                .spreads(on, off: Theme.tile)
+                .animation(Theme.snappy, value: on)
+        }
+        .buttonStyle(.fluid)
+        .accessibilityLabel("Places shown, \(places.filter(shown.contains).map(\.title).joined(separator: ", "))")
+        // Behind the icon, so they come out from under it.
+        .background(alignment: .topTrailing) {
+            StateMenu(state: menu, key: true) {
+                VStack(alignment: .trailing, spacing: step - Theme.tap) {
+                    ForEach(Array(places.enumerated()), id: \.element) { index, place in
+                        chip(place)
+                            .modifier(PopOutDrop(back: CGFloat(index + 1) * step))
+                            .zIndex(Double(-index))
+                    }
+                }
+                .padding(.top, step)
+            }
+            .fixedSize()
+        }
+        .sensoryFeedback(.selection, trigger: shown)
+    }
+
+    private func chip(_ place: Place) -> some View {
+        let on = shown.contains(place)
+        return Button { toggle(place) } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "checkmark").frame(width: 20).grown(on)
+                Text(place.title).lineLimit(1).minimumScaleFactor(0.8)
+                Image(systemName: place.symbol).frame(width: 24)
+            }
+            .font(.subheadline.weight(.semibold))
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+            .padding(.leading, 12)
+            .padding(.trailing, 10)
+            .frame(height: Theme.tap)
+            .menuCapsule(selected: on, from: .trailingCircle)
+        }
+        .buttonStyle(.fluid)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
 
 /// A request to scroll the exercise page to one session's card. New each tap, so the same card can be asked twice.
 private struct RevealRequest: Equatable {
@@ -1353,8 +1465,9 @@ struct ExerciseDetail: View {
     /// The places shown (any number of them). Nil: the default line (the gym, or every session for an exercise
     /// never done there).
     @State private var placeFilter: Set<Place>?
-    /// The filter's place choices are popped out.
-    @State private var filterOpen = false
+    /// The filter's place choices, out or not. Read only by the filter itself: read here, a tap on it had the whole page
+    /// worked out again and the chart drawn again on every frame.
+    @State private var placeMenu = MenuState<Bool>()
     /// The session the chart is stopped on (or under the finger): its card below gets the orange outline.
     @State private var focus: Date?
     /// Set by a tap on the chart's readout: scrolls down to that session's card.
@@ -1452,68 +1565,16 @@ struct ExerciseDetail: View {
                     ProgressUnitSwitch(unit: units) { model.setProgressUnit($0) }
                 }
                 Spacer(minLength: 0)
-                if filters { placeFilterBar }
+                if filters {
+                    PlaceFilter(places: places, shown: shownPlaces, filtered: shownPlaces != [defaultPlace], menu: placeMenu,
+                                toggle: togglePlace)
+                }
             }
+            .background { MenuBackdrop(state: placeMenu) { placeMenu.open = nil } }
             .zIndex(1)
         }
     }
 
-    /// A filter icon; tapping it pops out Gym, Apartment and Home, each turned on or off on its own, so any mix of
-    /// places shows on the chart and in the numbers.
-    private var placeFilterBar: some View {
-        let filtered = shownPlaces != [defaultPlace]
-        return HStack {
-            Spacer(minLength: 0)
-            Button {
-                withAnimation(reduceMotion ? nil : Theme.spring) { filterOpen.toggle() }
-            } label: {
-                Image(systemName: "line.3.horizontal.decrease")
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(filterOpen || filtered ? Theme.onText : Theme.text)
-                    .frame(width: Theme.tap, height: Theme.tap)
-                    .background(filterOpen || filtered ? Theme.text : Theme.tile, in: Circle())
-            }
-            .buttonStyle(.fluid)
-            .accessibilityLabel("Places shown, \(places.filter(shownPlaces.contains).map(\.title).joined(separator: ", "))")
-            .overlay(alignment: .topTrailing) {
-                VStack(alignment: .trailing, spacing: 6) {
-                    if filterOpen {
-                        ForEach(Array(places.enumerated()), id: \.element) { index, place in
-                            placeChip(place)
-                                .transition(Theme.transition(Theme.grow(.topTrailing)
-                                    .combined(with: .offset(y: -CGFloat(index + 1) * 50))
-                                    .animation(Theme.spring.delay(Double(index) * 0.03))))
-                        }
-                    }
-                }
-                .fixedSize()
-                .offset(y: Theme.tap + 6)
-            }
-        }
-        .zIndex(1)
-        .sensoryFeedback(.selection, trigger: placeFilter)
-    }
-
-    private func placeChip(_ place: Place) -> some View {
-        let on = shownPlaces.contains(place)
-        return Button { togglePlace(place) } label: {
-            HStack(spacing: 8) {
-                Image(systemName: "checkmark").frame(width: 20).grown(on)
-                Text(place.title).lineLimit(1).minimumScaleFactor(0.8)
-                Image(systemName: place.symbol).frame(width: 24)
-            }
-            .font(.subheadline.weight(.semibold))
-            .padding(.leading, 12)
-            .padding(.trailing, 10)
-            .frame(height: Theme.tap)
-            .picked(on, in: Capsule(), off: Color(uiColor: .tertiarySystemBackground))
-            .overlay { Capsule().strokeBorder(Theme.text.opacity(0.14), lineWidth: 1) }
-            .shadow(color: .black.opacity(0.35), radius: 10, y: 4)
-            .contentShape(Capsule())
-        }
-        .buttonStyle(.fluid)
-        .accessibilityAddTraits(on ? .isSelected : [])
-    }
     private var goal: Goal? { goals.goals[key] }
     /// What the chart plots: the weight of the best set each session (reps, when there is no weight).
     private var displayedSeries: [ProgressPoint] {

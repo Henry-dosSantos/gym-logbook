@@ -150,7 +150,7 @@ private struct RestScreen: View {
     let waiting: Int
     let send: (WatchCommand) -> Void
 
-    /// Out of reach, +30 and Skip can't get to the phone: say so, as the logging screens do. After a set the phone has
+    /// Out of reach, +15 and Skip can't get to the phone: say so, as the logging screens do. After a set the phone has
     /// not confirmed they work here.
     private var title: String {
         if waiting > 0 { return waitingText(waiting) }
@@ -199,8 +199,8 @@ private struct RestScreen: View {
                 .accessibilityLabel("Rest, \(Int(left.rounded(.up))) seconds left")
             }
             HStack(spacing: 8) {
-                BigButton(label: "+30", height: 48) { send(.addRest) }
-                    .accessibilityLabel("Add 30 seconds")
+                BigButton(label: "+15", height: 48) { send(.addRest) }
+                    .accessibilityLabel("Add 15 seconds")
                 BigButton(label: "Skip", height: 48) { send(.skipRest) }
                     .accessibilityLabel("Skip rest")
             }
@@ -442,15 +442,10 @@ private struct SetTitle: View {
     var body: some View {
         // Beside the clock: just the set count, so the time keeps its place. The exercise name runs full width
         // under the bar (`ExerciseName`).
-        Group {
-            if waiting > 0 {
-                Text(waitingText(waiting)).contentTransition(.numericText())
-            } else if reachable {
-                Text(set).contentTransition(.numericText())
-            } else {
-                Text("No iPhone")
-            }
-        }
+        Text(waiting > 0 ? waitingText(waiting) : reachable ? set : "No iPhone")
+        .contentTransition(.numericText())
+        // Sets to send, the set and no iPhone take each other's place; within one only the number changes.
+        .rolls(waiting > 0 ? 0 : reachable ? 1 : 2)
         .font(.headline.weight(.bold))
         .fontDesign(.rounded)
         .foregroundStyle(reachable && waiting == 0 ? .white : timerOrange)
@@ -606,6 +601,8 @@ private struct MessageScreen: View {
     var body: some View {
         VStack(spacing: 8) {
             Text(title)
+                .rolls(title, alignment: .center)
+                .animation(watchMotion(.snappy(duration: 0.25)), value: title)
                 .font(.title3.weight(.heavy))
                 .fontDesign(.rounded)
                 .lineLimit(2)

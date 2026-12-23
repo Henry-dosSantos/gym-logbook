@@ -145,10 +145,10 @@ struct DayListCard: View {
             Button { renaming = row } label: {
                 HStack(spacing: 8) {
                     Text(row.name).font(.body.weight(.semibold))
-                        .contentTransition(.numericText())
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
-                    if row.listed { Image(systemName: "pencil").font(.footnote.weight(.semibold)) }
+                        .rolls(row.name)
+                    if row.listed { Image(systemName: "pencil").font(.footnote.weight(.semibold)).transition(Theme.grow()) }
                     Spacer(minLength: 0)
                 }
                 .foregroundStyle(Theme.text)
@@ -213,7 +213,7 @@ struct DayListCard: View {
 
     private func rename(_ row: Row, to new: String) {
         // A new name keeps its row; one already in use takes this workout in, and the row leaves.
-        if let key = normalizeDay(cleanDayName(new)).key, !model.isDayName(new), !model.dayList.contains(new) {
+        if let key = normalizeDay(cleanDayName(new)).key, !model.isNameTaken(new) {
             rowIDs[key] = row.id
         }
         withAnimation(Theme.spring) { _ = model.renameListedDay(row.name, to: new) }

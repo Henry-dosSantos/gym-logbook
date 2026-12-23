@@ -60,7 +60,7 @@ final class PhoneLink: NSObject, ObservableObject {
             return
         case .addRest, .skipRest:
             // The rest after a kept set runs here alone: the phone has not heard of it.
-            if outbox.changeRest(phone, by: command == .addRest ? 30 : nil) {
+            if outbox.changeRest(phone, by: command == .addRest ? 15 : nil) {
                 save()
                 redraw()
                 return

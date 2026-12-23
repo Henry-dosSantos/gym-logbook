@@ -67,9 +67,9 @@ import SwiftUI
     @ObservationIgnored private var front: Box?
     @ObservationIgnored private var top = 0.0
 
-    private static let rise = Animation.spring(duration: 0.6, bounce: 0.12)
-    private static let sink = Animation.spring(duration: 0.56, bounce: 0)
-    private static let slide = Animation.spring(duration: 0.46, bounce: 0.06)
+    private static let rise = Animation.spring(duration: 0.34, bounce: 0.1)
+    private static let sink = Animation.spring(duration: 0.3, bounce: 0)
+    private static let slide = Animation.spring(duration: 0.3, bounce: 0.04)
 
     /// A day tapped: opened, closed again, or changed to.
     func tap(_ index: Int, in tapped: Week, _ model: AppModel) {
@@ -111,7 +111,7 @@ import SwiftUI
     }
 
     /// Far enough out that it slides aside. Before that it goes back into its day and the next comes out of its own.
-    private func settled(_ box: Box) -> Bool { box.started.timeIntervalSinceNow < -0.34 }
+    private func settled(_ box: Box) -> Bool { box.started.timeIntervalSinceNow < -0.2 }
 
     private func bringOut(_ box: Box) {
         // Another day was tapped, or the week was closed, before it had even been drawn.
@@ -148,7 +148,7 @@ import SwiftUI
                 box.grown = 1
                 box.shift = 0
             }
-            withAnimation(Self.rise.delay(0.05)) { box.trail = 1 }
+            withAnimation(Self.rise.delay(0.03)) { box.trail = 1 }
             if let old { sendBack(old) }
         }
     }
@@ -158,7 +158,7 @@ import SwiftUI
         if Theme.reduceMotion {
             leave(box, Theme.fade) { box.shown = 0 }
         } else {
-            withAnimation(Self.sink.delay(0.03)) { box.trail = 0 }
+            withAnimation(Self.sink.delay(0.015)) { box.trail = 0 }
             leave(box, Self.sink) { box.grown = 0 }
         }
     }
@@ -479,6 +479,8 @@ private struct DayPeekLayer: View {
 
     var body: some View {
         GeometryReader { page in
+            // An iPhone Duo's strip with the clock and the tabs: a box slides on under it, or it was cut off beside it.
+            let beside = page.safeAreaInsets.trailing
             if let week = peek.week {
                 ZStack(alignment: .topLeading) {
                     Color.clear
@@ -491,7 +493,7 @@ private struct DayPeekLayer: View {
                         .allowsHitTesting(peek.open != nil)
                         .accessibilityHidden(true)
                     ForEach(peek.boxes) { box in
-                        PeekBox(peek: peek, box: box, week: week, page: page.size) {
+                        PeekBox(peek: peek, box: box, week: week, page: page.size.width + beside) {
                             route.openDay(box.day.date)
                         }
                         .zIndex(box.order)
@@ -504,7 +506,7 @@ private struct DayPeekLayer: View {
                     .zIndex(.greatestFiniteMagnitude)
                 }
                 .frame(width: page.size.width, height: page.size.height, alignment: .topLeading)
-                .mask { PeekFloor(floor: week.floor, week: week.frame.maxY) }
+                .mask { PeekFloor(floor: week.floor, week: week.frame.maxY).padding(.trailing, -beside) }
                 .accessibilityElement(children: .contain)
                 .accessibilityAddTraits(.isModal)
                 .accessibilityAction(.escape) { peek.close() }
@@ -551,12 +553,13 @@ private struct PeekBox: View {
     let peek: DayPeek
     let box: DayPeek.Box
     let week: DayPeek.Week
-    let page: CGSize
+    /// How wide the screen is, from the page's left edge.
+    let page: CGFloat
     let openHistory: () -> Void
     @EnvironmentObject private var model: AppModel
 
     var body: some View {
-        let fit = PeekFit(week: week, index: box.index, height: box.height ?? 100, page: page.width)
+        let fit = PeekFit(week: week, index: box.index, height: box.height ?? 100, page: page)
         PeekPage(day: box.day, box: box, byRow: model.prefs.finishedLayout == FinishedLayout.rows,
                  tint: box.day.status == nil ? nil : model.dayColorsShown?.color(box.day.title),
                  under: fit.room(under: week.roof), room: fit.room()) { peek.measured(box, $0) } open: { openHistory() }
@@ -610,8 +613,8 @@ struct PeekFit {
     static let gap: CGFloat = 12
     /// How far the box's line stands around its tile, clear of the tiles beside it: they are 4 pt apart.
     private static let ring: CGFloat = 0.5
-    /// How much of the movement is the way straight up.
-    private static let straight: CGFloat = 0.42
+    /// How much of the movement is the way straight up. More of it makes the box slow to leave its day.
+    private static let straight: CGFloat = 0.34
 
     let week: CGRect
     let tile: ClosedRange<CGFloat>

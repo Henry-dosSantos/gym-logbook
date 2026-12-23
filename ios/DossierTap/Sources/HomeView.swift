@@ -670,7 +670,7 @@ struct HomeView: View {
         RenameDayCard(name: day.name) { new in
             renaming = nil
             guard let new else { return }
-            let isMerge = model.isDayName(new)
+            let isMerge = model.isNameTaken(new)
             withAnimation(Theme.snappy) {
                 if isMerge {
                     if let merge = model.mergeDayName(day.name, into: new) { undo = .merge(merge) }
@@ -1808,11 +1808,19 @@ struct WorkoutList: View {
     /// The card the lifted one is over: letting go there makes them a superset.
     @State private var joinTarget: String?
 
+    /// What Today planned for the workout under way, also for one that was taken off the list.
+    private var todayPlan: [PlanItem] {
+        guard let name = model.today.day, let key = normalizeDay(name).key else { return [] }
+        let day = model.choices.first { $0.key == key }
+            ?? (model.isDayRemoved(name) ? DayChoice(key: key, name: name, last: nil, exerciseCount: 0) : nil)
+        return day.map { model.plan(for: $0) } ?? []
+    }
+
     var body: some View {
         let steps = model.workoutSteps
         let bouts = model.todayCardio
         let current = model.current.map(model.key)
-        let plan = model.choices.first { $0.key == normalizeDay(model.today.day ?? "").key }.map { model.plan(for: $0) } ?? []
+        let plan = todayPlan
         let keys = steps.map { model.key($0.name) }
         let groups = model.supersets.map { $0.map(model.key) }
         VStack(spacing: 0) {
@@ -2282,7 +2290,7 @@ private struct PopOutOption<Value: Hashable> {
 }
 
 /// A choice waits on the icon itself, `back` points above its own place.
-private struct PopOutDrop: ViewModifier {
+struct PopOutDrop: ViewModifier {
     let back: CGFloat
     @Environment(\.menuGrown) private var grown
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -2624,6 +2632,17 @@ struct WeekCell: View {
         }
     }
 
+    private var isDone: Bool { if case .done = state { true } else { false } }
+
+    /// What the chip says.
+    private var word: String {
+        switch state {
+        case let .done(name), let .planned(name): name
+        case .rest: "Rest"
+        case .none: ""
+        }
+    }
+
     /// The tile under the chip.
     private var ground: Color { day.isToday ? Theme.ink : Theme.tile }
 
@@ -2658,14 +2677,15 @@ struct WeekCell: View {
             Text(day.date.date().formatted(.dateTime.weekday(big ? .abbreviated : .narrow)))
                 .font(big ? .subheadline.weight(.semibold) : .caption.weight(.medium))
             Text("\(day.date.day)").font(big ? .title.bold() : .body.bold()).fontDesign(.rounded)
-            Group {
+            // One chip for a planned and a done day, so its outline fills up (`DayMark`). Another word rolls in.
+            ZStack {
                 switch state {
-                case let .done(name): chip(name, done: true)
-                case let .planned(name): chip(name, done: false)
+                case let .done(name), let .planned(name): chip(name, done: isDone)
                 case .rest: Text("Rest").foregroundStyle(day.isToday ? Theme.onText : Theme.mid).padding(.vertical, 2)
                 case .none: Text(" ").padding(.vertical, 2)
                 }
             }
+            .rolls(word, alignment: .center)
             .font(big ? .subheadline.weight(.semibold) : .caption2.weight(.semibold))
         }
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)

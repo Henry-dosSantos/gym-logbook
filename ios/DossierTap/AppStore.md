@@ -14,7 +14,7 @@ Screen name "Dossier", and 4.99 USD once with no subscription, not sold in the E
 | --- | --- | --- |
 | Name | Dossier: Gym Log (Henry, 2026-12-22). The Home Screen says Dossier. Apple accepts or refuses it when the record is created | 30 (16 used) |
 | Subtitle | One tap per set, nothing extra (the name already says Gym Log) | 30 (30 used) |
-| Bundle ID | `com.henrydossantos.dossiergymlog` if the paid Team ID differs from the free one (`tools/paid-identity.py`), else `com.henrydossantos.dossier.tap`. It cannot change after the first upload | |
+| Bundle ID | `com.henrydossantos.dossier.tap` (the paid team kept the free team's ID, so updates install over the app). It cannot change after the first upload | |
 | SKU | dossier-tap-1 | any, private |
 | Primary category | Health & Fitness | |
 | Content rights | Contains no third-party content | |
@@ -147,9 +147,7 @@ chatbot; the app does not send anything to one.
 
 ## Before submitting
 
-- [ ] Paid team: `python3 tools/paid-identity.py TEAMID` once, on the final build: the free team keeps the old app id reserved, and iOS
-      never installs another team's app over an existing one. Henry's log is copied to the new app over the cable before
-      the old app is deleted and before any TestFlight build. Then `bash tools/release.sh TEAMID --upload` turns iCloud backup and the age check on, checks the build and sends it.
+- [ ] `bash tools/release.sh R723VG82L9 --upload` checks the build and sends it.
       The bundle id cannot change after the first upload. Test one iCloud restore in TestFlight. If iCloud is left out of 1.0, take the iCloud lines out of the description and `privacy.html`.
 - [ ] Both URLs above open and show the current pages.
 - [ ] App Privacy: "Data Not Collected". Age rating and regulated medical device answered as in the table above.
@@ -159,5 +157,3 @@ chatbot; the app does not send anything to one.
 - [ ] Age check (`AgeCheck.swift`) tried with a sandbox age range on a real iPhone, once the paid team is set: the app
       opens as usual for an adult and for someone under 13. Required in Texas now and in California from 2027-01-01.
 - [ ] Opened once on an iPad: iPhone-only apps still run there, and App Review may use one.
-- [ ] If the upload is refused for a missing `NSHealthShareUsageDescription` (ITMS-90683), add the string; the app
-      still reads nothing from Health.

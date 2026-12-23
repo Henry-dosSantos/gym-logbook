@@ -17,7 +17,7 @@ import Foundation
 /// setup only holds the settings listed in `Prefs` and `DeviceChoices`.
 ///
 /// Needs the iCloud capability (iCloud Documents with a container), which Apple only gives a paid developer team:
-/// see the commented lines under the app's entitlements in project.yml. Without it
+/// see the app's entitlements in project.yml. Without it
 /// `url(forUbiquityContainerIdentifier:)` returns nil, the status says so, and nothing else changes.
 @MainActor
 final class CloudSync: ObservableObject {
@@ -102,13 +102,21 @@ final class CloudSync: ObservableObject {
         set { UserDefaults.standard.set(newValue, forKey: Self.bareKey) }
     }
 
+    /// This phone has seen what iCloud held once. Until then nothing is written there: a set logged on a new phone
+    /// before the old phone's log has downloaded would replace it.
+    private static let joinedKey = "icloud.joined"
+    private var joined: Bool {
+        get { UserDefaults.standard.bool(forKey: Self.joinedKey) }
+        set { UserDefaults.standard.set(newValue, forKey: Self.joinedKey) }
+    }
+
     /// Backs up after a local save: the latest copy and today's copy, of the log and of the setup that goes with it.
     /// An empty log is never backed up, so it can never replace a real backup. Heart rate (read from Apple Health) is
     /// taken off first: Guideline 5.1.3(ii) keeps HealthKit data out of iCloud, so the copies there carry everything
     /// else.
     func push(_ log: String, _ setup: Data?) {
         let text = CardioEntry.withoutHeartRate(log)
-        guard let url = fileURL, let daily = dailyFolder, !text.isEmpty else { return }
+        guard joined, let url = fileURL, let daily = dailyFolder, !text.isEmpty else { return }
         // The previous phone's setup may still be on its way: not over it (`CloudStep.wait`).
         if let bareLog {
             guard logFingerprint(text) != bareLog else { return }
@@ -153,12 +161,13 @@ final class CloudSync: ObservableObject {
     ///   settings; if those arrive later, they are put back then, unless something was logged in between;
     /// - iCloud has a different, newer log (another phone wrote it): it is kept as a snapshot in Earlier versions,
     ///   then this phone's log is backed up as usual;
+    /// - this phone was used before it first saw iCloud's log: the same, whichever is newer;
     /// - copies iCloud could not merge are each kept as a snapshot.
     func check(_ model: AppModel) async {
         // While the local log has not loaded, its text is not the log: neither copy may replace the other.
         guard let url = fileURL, model.logProblem == nil else { return }
         let localURL = model.logURL
-        let result = await Task.detached(priority: .utility) { () -> (text: String?, setup: Data?, cloudDate: Date?, localDate: Date?, conflicts: [String]) in
+        let result = await Task.detached(priority: .utility) { () -> (text: String?, there: Bool, setup: Data?, cloudDate: Date?, localDate: Date?, conflicts: [String]) in
             let fm = FileManager.default
             let setupFile = setupURL(besideLog: url)
             try? fm.startDownloadingUbiquitousItem(at: url)
@@ -171,10 +180,17 @@ final class CloudSync: ObservableObject {
                 guard let u else { return nil }
                 return (try? fm.attributesOfItem(atPath: u.path))?[.modificationDate] as? Date
             }
-            return (text, Self.read(setupFile), modified(url), modified(localURL), conflicts)
+            // A copy still only in iCloud can show as ".Dossier log.txt.icloud".
+            let waiting = url.deletingLastPathComponent().appendingPathComponent(".\(url.lastPathComponent).icloud")
+            let there = fm.fileExists(atPath: url.path) || fm.fileExists(atPath: waiting.path)
+            return (text, there, Self.read(setupFile), modified(url), modified(localURL), conflicts)
         }.value
 
         guard model.logProblem == nil else { return }
+        // There is a log in iCloud, but it can't be read yet (no connection): looked at again on the next opening.
+        if !joined, result.text == nil, result.there { return }
+        let first = !joined
+        joined = true
         // What is in the file: a session only staged on Home is not saved yet, so it is not backed up either.
         let local = model.persistedText
         // What this phone's log looks like in iCloud (no heart rate; see push), so an unchanged log is not mistaken
@@ -184,7 +200,7 @@ final class CloudSync: ObservableObject {
             _ = try? model.backups?.snapshotBefore("icloud conflict", conflict, Date())
         }
         let cloudIsNewer = (result.cloudDate ?? .distantPast) > (result.localDate ?? .distantPast)
-        switch cloudStep(local: shared, cloud: result.text, cloudIsNewer: cloudIsNewer,
+        switch cloudStep(local: shared, cloud: result.text, cloudIsNewer: cloudIsNewer || first,
                          restoredWithoutSetup: bareLog == logFingerprint(shared), cloudHasSetup: result.setup != nil) {
         case .wait:
             break
@@ -197,6 +213,7 @@ final class CloudSync: ObservableObject {
                 lastPushedSetup = result.setup
             } else {
                 bareLog = nil
+                joined = false
             }
         case .restoreSetup:
             if let setup = result.setup, model.adoptSetupFromCloud(setup) {
@@ -206,8 +223,12 @@ final class CloudSync: ObservableObject {
             }
         case .keepOther:
             // Another phone wrote it. Keep it where Earlier versions can put it back; this phone's log stays.
-            if let cloudText = result.text, cloudText != lastKeptOther,
-               (try? model.backups?.snapshotBefore("icloud other phone", cloudText, setup: result.setup, Date())) != nil {
+            if let cloudText = result.text, cloudText != lastKeptOther {
+                guard (try? model.backups?.snapshotBefore("icloud other phone", cloudText, setup: result.setup, Date())) != nil else {
+                    // It couldn't be kept (a full phone), so nothing goes over it until it can.
+                    joined = false
+                    return
+                }
                 lastKeptOther = cloudText
             }
             push(local, model.setupBackup())

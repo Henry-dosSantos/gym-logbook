@@ -341,7 +341,7 @@ struct PlanItem: Identifiable {
 @MainActor
 final class AppModel: ObservableObject {
     @Published private(set) var text: String
-    @Published private(set) var settings: Settings { didSet { progressCache = nil; historyCache = nil; chartCache.removeAll(); entryCache = nil } }
+    @Published private(set) var settings: Settings { didSet { progressCache = nil; historyCache = nil; chartCache.removeAll(); classCache = nil; entryCache = nil } }
     @Published private(set) var prefs: Prefs
     @Published private(set) var saveError: String?
     /// The class whose card is open on Today (Start on "Solid Core", "Pilates"). Set by `begin`.
@@ -426,7 +426,7 @@ final class AppModel: ObservableObject {
     /// was changed by hand.
     private var filled: SetInput?
 
-    private(set) var doc: Doc { didSet { syncFinished(); progressCache = nil; historyCache = nil; chartCache.removeAll(); entryCache = nil; rampCache.removeAll() } }
+    private(set) var doc: Doc { didSet { syncFinished(); progressCache = nil; historyCache = nil; chartCache.removeAll(); classCache = nil; entryCache = nil; rampCache.removeAll() } }
 
     // A query, filter change or tab swipe should never rescan all sessions.
     private var progressCache: (day: DayDate, items: [ExerciseProgress])?
@@ -685,6 +685,10 @@ final class AppModel: ObservableObject {
         let reps: [RepsPoint]
         let history: [RecentSession]
         let firstDate: Date?
+        /// The places it was logged at (Gym, Apartment, Home order).
+        let places: [Place]
+        /// One place's own line, once it has been picked in the filter.
+        var byPlace: [Place: [ProgressPoint]] = [:]
     }
     private var chartCache: [String: ChartData] = [:]
     func chart(for key: String) -> ChartData {
@@ -693,18 +697,25 @@ final class AppModel: ObservableObject {
         let data = ChartData(points: progressPoints(doc, settings, key, date),
                              reps: repsPoints(doc, settings, key, date),
                              history: exerciseHistory(doc, settings, key, date),
-                             firstDate: entryDates(doc, date).first)
+                             firstDate: entryDates(doc, date).first,
+                             places: progressPlaces(doc, settings, key))
         chartCache[key] = data
         return data
     }
 
     /// The places an exercise was logged at (Gym, Apartment, Home order), for Progress's place filter.
-    func places(for key: String) -> [Place] { progressPlaces(doc, settings, key) }
+    func places(for key: String) -> [Place] { chart(for: key).places }
 
     /// One place's progress line for an exercise: only sessions done there.
     func chartPoints(for key: String, at place: Place) -> [ProgressPoint] {
-        progressPoints(doc, settings, key, now, place: place)
+        if let hit = chart(for: key).byPlace[place] { return hit }
+        let points = progressPoints(doc, settings, key, now, place: place)
+        chartCache[key]?.byPlace[place] = points
+        return points
     }
+
+    /// `classGroups`, until the log changes.
+    var classCache: (day: DayDate, groups: [ClassGroup])?
 
     var visibleLifts: [TodayExercise] {
         guard let index = currentEntry else { return today.exercises }
@@ -1318,11 +1329,16 @@ final class AppModel: ObservableObject {
     func renameDayName(_ old: String, to new: String) {
         let name = cleanDayName(new)
         guard !name.isEmpty, normalizeDay(old).key != normalizeDay(name).key else { return }
-        if isDayName(name) {
+        if isNameTaken(name) {
             _ = mergeDayName(old, into: name)
             return
         }
         keepActivity(old, as: name)
+        // Nothing goes by the old name now: a workout called that later is what its own name says.
+        if let key = normalizeDay(old).key, prefs.renamedActivities[key] != nil {
+            forgetRenamedActivity(key)
+            setPrefs { $0.renamedActivities[key] = nil }
+        }
         moveDayName(old, to: name)
         apply(renameDay(text, from: old, to: name).text)
         refresh()
@@ -1335,10 +1351,16 @@ final class AppModel: ObservableObject {
         setPrefs { $0.renamedActivities[kept.key] = kept.kind }
     }
 
-    /// Whether a workout goes by `name` already: in the log, or one of the days offered.
+    /// Whether `name` is a workout in the log or in the split.
     func isDayName(_ name: String) -> Bool {
         guard let key = normalizeDay(cleanDayName(name)).key else { return false }
         return choices.contains { $0.key == key } || doc.entries.contains { $0.dayKey == key }
+    }
+
+    /// Whether a rename to `name` joins two workouts: also with one that is only on the list (Cardio, never logged).
+    func isNameTaken(_ name: String) -> Bool {
+        let key = normalizeDay(cleanDayName(name)).key
+        return isDayName(name) || offeredDays.contains { $0.key == key }
     }
 
     /// Renames one logged workout (History's Edit workout); other workouts with that name keep it.
@@ -1347,7 +1369,7 @@ final class AppModel: ObservableObject {
         guard !name.isEmpty else { return }
         let next = DossierCore.renameWorkout(text, entry: entry, to: name)
         guard next != text else { return }
-        if !isDayName(name), let old = doc.entries.first(where: { $0.index == entry })?.dayRaw { keepActivity(old, as: name) }
+        if !isNameTaken(name), let old = doc.entries.first(where: { $0.index == entry })?.dayRaw { keepActivity(old, as: name) }
         if entry == currentEntry { keepList() }
         apply(next)
         refresh()
@@ -1457,7 +1479,7 @@ final class AppModel: ObservableObject {
     @discardableResult
     func renameListedDay(_ old: String, to new: String) -> DayMerge? {
         setDayList(dayList)
-        if isDayName(new) { return mergeDayName(old, into: cleanDayName(new)) }
+        if isNameTaken(new) { return mergeDayName(old, into: cleanDayName(new)) }
         renameDayName(old, to: new)
         return nil
     }
@@ -3013,11 +3035,13 @@ final class AppModel: ObservableObject {
             StorageProblem.report("The plans, goals and settings in this backup couldn’t be read, so yours were kept.")
             return
         }
+        let restored = prefs.restoring(saved.prefs)
+        // Before anything is worked out again, or a renamed class in the log is taken for a lifting day.
+        learnRenamedActivities(restored.renamedActivities)
         if let rules = saved.settings {
             settings = rules
             persist("settings", rules)
         }
-        let restored = prefs.restoring(saved.prefs)
         if restored.appearance != prefs.appearance {
             // As when it is picked in Settings, so Dark never cuts to Light.
             AppearanceFade.run { setPrefs { $0 = restored } }

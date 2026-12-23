@@ -632,6 +632,7 @@ struct HistoryScreen: View {
                         DayMark(shape: Circle(), done: mark == .done, fill: fill,
                                 line: color?.readable(on: Theme.tile) ?? Theme.mid, behind: Theme.tile)
                             .frame(width: size - 2, height: size - 2)
+                            .transition(Theme.grow())
                     }
                 }
                 .frame(maxWidth: .infinity, minHeight: dayHeight)
