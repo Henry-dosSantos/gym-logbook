@@ -1442,14 +1442,14 @@ struct WarmupDuration: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        VStack {
+        VStack(alignment: .leading) {
             ViewThatFits(in: .horizontal) {
                 HStack {
                     label.fixedSize()
                     Spacer()
                     controls
                 }
-                VStack { label; controls }
+                VStack(alignment: .leading) { label; controls }.frame(maxWidth: .infinity, alignment: .leading)
             }
             if let editing, WarmupRest.parse(editing) == nil {
                 Text("Enter seconds, 1:15, or 0 for Off.").font(.subheadline)
