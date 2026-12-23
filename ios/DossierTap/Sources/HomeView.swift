@@ -695,7 +695,8 @@ struct HomeView: View {
     private func nameRow(_ title: String, symbol: String?, highlighted: Bool = false, closes: Bool = true,
                          action: @escaping () -> Void) -> some View {
         Button {
-            action()
+            // A hold over the names picks the one it was let go on, not this one, where it began.
+            if !HoldGate.justHeld { action() }
         } label: {
             HStack(spacing: 12) {
                 Text(title).font(.body.weight(.semibold)).lineLimit(2).minimumScaleFactor(0.6)
@@ -773,6 +774,8 @@ struct HomeView: View {
                         nameLayout {
                             Text(properName(exercise.name)).font(big ? .title3.weight(.semibold) : .body.weight(.medium))
                                 .multilineTextAlignment(.leading)
+                                // Its own height: the page's spare room is shared out, and a long name lost its end to it.
+                                .fixedSize(horizontal: false, vertical: true)
                             Spacer(minLength: 8)
                             Text(verbatim: planCount(exercise.name, exercise.sets, byRow: byRow))
                                 .font(.subheadline).foregroundStyle(Theme.mid)
@@ -1437,7 +1440,7 @@ struct HomeView: View {
 
     private var tightRows: Bool { remainingSteps.count > 5 }
 
-    /// "3 × 12" in the plan's dashed outline when every planned set has the same reps, else the set count.
+    /// "3 × 12" in the plan's outline when every planned set has the same reps, else the set count.
     private func targetPill(_ step: LeftStep) -> some View {
         let planned = model.plannedSets(step.name) ?? []
         let reps = planned.first.map(\.count)
@@ -1447,7 +1450,7 @@ struct HomeView: View {
             .monospacedDigit()
             .foregroundStyle(Theme.mid)
             .padding(.horizontal, 9).padding(.vertical, 3)
-            .overlay(Capsule().strokeBorder(Theme.mid, style: StrokeStyle(lineWidth: 1, dash: [3, 2.5])))
+            .overlay(Capsule().strokeBorder(Theme.mid, lineWidth: 1))
             .fixedSize()
     }
 
@@ -1492,9 +1495,13 @@ struct HomeView: View {
                 // Right under the name; room to spare is all below it.
                 // The first that fits: everything, then one line (or exercise) fewer at a time.
                 ViewThatFits(in: .vertical) {
-                    if !byRow { finishedCard(byRow: false, shown: total, total: total, roomy: true) }
+                    if !byRow {
+                        finishedCard(byRow: false, shown: total, total: total, roomy: true)
+                        finishedCard(byRow: false, shown: total, total: total, roomy: false)
+                    }
+                    // Exercises come closer together before one is left out.
                     ForEach(Array(stride(from: total, through: 0, by: -1)), id: \.self) { shown in
-                        finishedCard(byRow: byRow, shown: shown, total: total, roomy: false)
+                        finishedCard(byRow: byRow, shown: shown, total: total, roomy: false, close: true)
                     }
                 }
                 .padding(.top, 14)
@@ -1524,7 +1531,7 @@ struct HomeView: View {
     }
 
     /// `shown` lines (Set by set) or exercises (Sets in a line) of `total`; the rest are counted in a last row.
-    private func finishedCard(byRow: Bool, shown: Int, total: Int, roomy: Bool) -> some View {
+    private func finishedCard(byRow: Bool, shown: Int, total: Int, roomy: Bool, close: Bool = false) -> some View {
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
         let steps = model.loggedSteps
         return VStack(alignment: .leading, spacing: 0) {
@@ -1548,7 +1555,7 @@ struct HomeView: View {
                     if budgets[index] > 0 { stepRows(step, lines: budgets[index]) }
                 }
             } else {
-                ForEach(Array(steps.prefix(shown))) { step in stepLine(step, roomy: roomy) }
+                ForEach(Array(steps.prefix(shown))) { step in stepLine(step, roomy: roomy, close: close) }
             }
             if steps.isEmpty {
                 Divider()
@@ -1615,7 +1622,7 @@ struct HomeView: View {
 
     /// Sets in a line (option B): the exercise, then its sets as small pills that wrap.
     @ViewBuilder
-    private func stepLine(_ step: AppModel.LoggedStep, roomy: Bool) -> some View {
+    private func stepLine(_ step: AppModel.LoggedStep, roomy: Bool, close: Bool) -> some View {
         if let exercise = step.lift {
             let scale = model.scale(for: exercise.name)
             let unit = model.unit(exercise.name)
@@ -1628,12 +1635,14 @@ struct HomeView: View {
                     Divider()
                     nameLayout {
                         Text(exercise.name).font(roomy ? .title3.weight(.medium) : .body.weight(.medium))
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 0)
                         Text(verbatim: exercise.sets.isEmpty ? "Warm-up" : Format.setCount(exercise.sets.count) + (weighed ? " · \(unit)" : ""))
                             .foregroundStyle(Theme.mid)
                     }
                     .font(.subheadline)
-                    .padding(.top, roomy ? 20 : 13)
+                    .padding(.top, roomy ? 20 : close ? 9 : 13)
                     PillFlow(spacing: roomy ? 10 : 8) {
                         ForEach(Array(warmups.enumerated()), id: \.offset) { _, set in
                             SetPill(text: "W " + Format.short(scale.set(set)), dim: true, roomy: roomy)
@@ -1642,8 +1651,8 @@ struct HomeView: View {
                             SetPill(text: Format.short(scale.set(set)), roomy: roomy)
                         }
                     }
-                    .padding(.top, roomy ? 13 : 9)
-                    .padding(.bottom, roomy ? 22 : 14)
+                    .padding(.top, roomy ? 13 : close ? 6 : 9)
+                    .padding(.bottom, roomy ? 22 : close ? 9 : 14)
                 }
                 .contentShape(Rectangle())
             }
@@ -1718,10 +1727,14 @@ struct HomeView: View {
         Divider()
         nameLayout {
             Text(name).font(.body.weight(.medium))
+                .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
             Text(value).foregroundStyle(Theme.mid).multilineTextAlignment(.trailing)
         }
         .font(.subheadline)
+        // A name on two lines is taller than the row's least height: it keeps its distance from the line above it and
+        // from its first set.
+        .padding(.vertical, 8)
         .frame(minHeight: minHeight)
         .accessibilityElement(children: .combine)
     }
@@ -2274,6 +2287,7 @@ private struct PopOutControl<Value: Hashable>: View {
                 }
                 .font(.subheadline.weight(.semibold)).frame(width: 24)
             }
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             .foregroundStyle(selected ? Theme.onText : Theme.text)
             .padding(.leading, 16)
             .padding(.trailing, 10)
@@ -2424,7 +2438,7 @@ struct PillFlow: Layout {
     }
 }
 
-/// A set in a pill: solid once logged, a dashed outline while it is only planned.
+/// A set in a pill: filled once logged, an outline while it is only planned.
 private struct SetPill: View {
     let text: String
     var dim = false
@@ -2440,28 +2454,40 @@ private struct SetPill: View {
             .padding(.horizontal, roomy ? 14 : 12).padding(.vertical, roomy ? 8 : 5)
             .background { if !planned { Capsule().fill(Theme.text.opacity(0.1)) } }
             .overlay {
-                if planned { Capsule().strokeBorder(Theme.mid, style: StrokeStyle(lineWidth: 1, dash: [3, 2.5])) }
+                if planned { Capsule().strokeBorder(Theme.mid, lineWidth: 1) }
             }
     }
 }
 
-/// A set on its own numbered line: the number in a solid circle once logged, a dashed one while it is only planned.
+/// A set on its own numbered line: the number in a filled circle once logged, an outlined one while it is only planned.
 private struct SetLine: View {
     let number: Int
     let text: String
     var planned = false
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        HStack(spacing: 10) {
-            Text("\(number)").font(.caption2.bold())
-                .frame(width: 22, height: 22)
-                .background { if !planned { Circle().fill(Theme.text.opacity(0.12)) } }
-                .overlay {
-                    if planned { Circle().strokeBorder(Theme.mid, style: StrokeStyle(lineWidth: 1, dash: [3, 2.5])) }
-                }
+        // At accessibility sizes the text takes two lines: the number stays beside the first.
+        HStack(alignment: typeSize.isAccessibilitySize ? .firstTextBaseline : .center, spacing: 10) {
+            SetNumber(number: number, planned: planned)
+                .dynamicTypeSize(...DynamicTypeSize.accessibility2)
             Text(text).font(.subheadline.monospacedDigit())
         }
         .padding(.bottom, 6)
+    }
+}
+
+/// The number in its circle, which grows with it.
+private struct SetNumber: View {
+    let number: Int
+    let planned: Bool
+    @ScaledMetric(relativeTo: .caption2) private var size: CGFloat = 22
+
+    var body: some View {
+        Text("\(number)").font(.caption2.bold())
+            .frame(width: size, height: size)
+            .background { if !planned { Circle().fill(Theme.text.opacity(0.12)) } }
+            .overlay { if planned { Circle().strokeBorder(Theme.mid, lineWidth: 1) } }
     }
 }
 

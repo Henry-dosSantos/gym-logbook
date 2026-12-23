@@ -892,13 +892,24 @@ final class AppModel: ObservableObject {
             planCache[day.key] = items
             return items
         }
-        let now = self.now
         if isActivityDay(day.name) { return [] }
-        // The 3-4 exercises this day usually has, not every exercise ever done on it.
-        let names = usualExercises(doc, settings, now, dayKey: day.key, place: place, unavailable: unavailable)
-            .map(properName)
+        let items = predictedItems(day.name)
+        planCache[day.key] = items
+        return items
+    }
+
+    /// What today's `dayName` would be without a plan. At the gym that is the list Start opens and History shows, the
+    /// last session's; at another place, or for a workout never done, the few that usually fit it.
+    func predictedItems(_ dayName: String) -> [PlanItem] {
+        guard let dayKey = normalizeDay(dayName).key else { return [] }
+        let now = self.now
+        var names = place == .gym ? dayTemplate(doc, settings, day: dayName, now, starter: nil, kept: []) : []
+        if names.isEmpty {
+            names = usualExercises(doc, settings, now, dayKey: dayKey, place: place, unavailable: unavailable)
+        }
+        names = names.map(properName)
         // The full list and its total need a set count for every exercise.
-        let items = names.map { name -> PlanItem in
+        return names.map { name -> PlanItem in
             // Every set the workout screen would offer, set by set, so a pyramid keeps its shape.
             var sets: [SetInput] = []
             if let predicted = predictedSets(doc, settings, name, now, effort: effort, place: place,
@@ -913,8 +924,6 @@ final class AppModel: ObservableObject {
             }
             return PlanItem(name: name, set: sets.first, sets: sets)
         }
-        planCache[day.key] = items
-        return items
     }
 
     /// The last session of `day` before today (date and each exercise's first set); nil if never done.
@@ -2608,12 +2617,14 @@ final class AppModel: ObservableObject {
             }
         }
         planCache.removeAll()
+        cachedPreview = nil
         updateSettings(DossierCore.groupExercises(s, primary: primary, others: others))
     }
 
     /// Takes one name back out of its group; it is its own exercise again, with its own history.
     func ungroupExercise(_ member: String) {
         planCache.removeAll()
+        cachedPreview = nil
         updateSettings(DossierCore.ungroupExercise(settings, member))
     }
 
@@ -2758,6 +2769,7 @@ final class AppModel: ObservableObject {
         effort = starting.effort
         effortReason = starting.reason
         planCache.removeAll()
+        cachedPreview = nil
     }
 
     /// The next set for `name` at today's effort, remembered as the suggestion.

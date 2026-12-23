@@ -109,6 +109,8 @@ struct SymbolWheel: View {
                 Image(systemName: symbol).frame(width: size, height: size)
             }
         }
+        // The window keeps its size: grown with the text, the icons ran into each other in it.
+        .dynamicTypeSize(...DynamicTypeSize.large)
         .frame(width: size, height: size, alignment: .top)
         .offset(y: -CGFloat(index) * size)
         .clipped()

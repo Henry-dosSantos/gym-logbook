@@ -2110,7 +2110,7 @@ private struct TrendExplorer: View {
     /// The full-screen button in the chart's corner (landscape only): opens or closes the full-screen chart.
     var expand: (() -> Void)? = nil
     @State private var position: Double?
-    @GestureState private var inspection: Double?
+    @State private var inspection: Double?
     /// The point the finger last let go on. It stays shown (and opens its workout on a tap) until Today, or until
     /// the chart leaves the screen.
     @State private var pinned: Date?
@@ -2135,6 +2135,8 @@ private struct TrendExplorer: View {
     @State private var panning = false
     /// This touch pinched, so lifting the last finger neither leaves a point nor zooms on a hold.
     @State private var pinched = false
+    /// One finger is on the chart as the dot.
+    @State private var scrubbing = false
     /// What each zoom in (hold or pinch) came from, so the zoom-out button steps back one level per tap.
     @State private var zoomTrail: [ZoomWindow?] = []
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -2445,27 +2447,31 @@ private struct TrendExplorer: View {
                                isGoal: @escaping (Double) -> Bool) -> some View {
         let inner = max(1, Double(width) - 20)
         let fraction: (CGFloat) -> Double = { x in max(0, min(1, (Double(x) - 10) / inner)) }
-        let drag = DragGesture(minimumDistance: 0)
-            .updating($inspection) { value, state, _ in
-                state = pinched ? nil : fraction(value.location.x)
-            }
-            .onChanged { value in
-                guard !pinched else { return }
-                // Slide, then keep the finger still: zoom in around the session under it.
-                let at = fraction(value.location.x)
-                holdStill(at: value.location, fraction: at, on: isGoal(at) ? nil : nearest(at)?.date,
-                          window: window, bounds: bounds)
-            }
-            .onEnded { value in
-                endHold()
-                if pinched { pinched = false; return }
-                if abs(value.translation.width) > 30 { Walkthrough.shared.note(.slidChart) }
-                // Lifting the finger leaves the point it was on. The latest one is today's reading anyway, so
-                // nothing stays pinned there.
-                // Let go on the goal: nothing stays pinned (the goal is always there to drag back to).
-                let point = isGoal(fraction(value.location.x)) ? nil : nearest(fraction(value.location.x))
-                pinned = point?.date == series.last?.date ? nil : point?.date
-            }
+        // Lifting the finger leaves the point it was on. The latest one is today's reading anyway, so nothing stays
+        // pinned there.
+        // Let go on the goal: nothing stays pinned (the goal is always there to drag back to).
+        let leave: (CGPoint) -> Void = { location in
+            let at = fraction(location.x)
+            let point = isGoal(at) ? nil : nearest(at)
+            pinned = point?.date == series.last?.date ? nil : point?.date
+        }
+        // Sideways, or resting a moment first. A finger that goes up or down scrolls the page.
+        let drag = SidewaysScrub(changed: { location, across in
+            // The first of this touch: a pinch before it is over.
+            if !scrubbing { scrubbing = true; pinched = false }
+            guard !pinched else { return }
+            let at = fraction(location.x)
+            inspection = at
+            if abs(across) > 30 { Walkthrough.shared.note(.slidChart) }
+            // Slide, then keep the finger still: zoom in around the session under it.
+            holdStill(at: location, fraction: at, on: isGoal(at) ? nil : nearest(at)?.date, window: window, bounds: bounds)
+        }, ended: { location in
+            scrubbing = false
+            endHold()
+            inspection = nil
+            if let location, !pinched { leave(location) }
+            pinched = false
+        }, rest: 0.25)
         // Pinch out to zoom in, pinch in to zoom back out; the chart follows the fingers.
         let magnify = MagnifyGesture(minimumScaleDelta: 0.01)
             .onChanged { value in
@@ -2492,6 +2498,7 @@ private struct TrendExplorer: View {
             endTwoFinger(bounds: bounds)
         })
         return Color.clear.contentShape(Rectangle())
+            .onTapGesture { leave($0) }
             .gesture(drag)
             .simultaneousGesture(magnify)
             // A UIKit recognizer: SwiftUI attaches these only with gesture(_:). Its delegate lets it run with the
@@ -2504,6 +2511,7 @@ private struct TrendExplorer: View {
     private func beginTwoFinger(at fraction: Double, window: ClosedRange<Date>) {
         guard pinchBase == nil else { return }
         endHold()
+        inspection = nil
         pinched = true
         pinchBase = window
         pinchFraction = fraction

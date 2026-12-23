@@ -20,7 +20,7 @@ struct FinishedLayoutPreview: View {
         }
         .foregroundStyle(Theme.text)
         .padding(10)
-        .frame(maxWidth: .infinity, minHeight: 132, alignment: .topLeading)
+        .frame(maxWidth: .infinity, minHeight: 146, alignment: .topLeading)
         .background(Theme.background, in: RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous))
         .accessibilityHidden(true)
     }
@@ -39,8 +39,8 @@ struct FinishedLayoutPreview: View {
                         Text(verbatim: "\(set.0) × \(set.1)")
                             .font(.system(size: 8, weight: .medium).monospacedDigit())
                             .lineLimit(1)
-                            .fixedSize()
-                            .padding(.horizontal, 5).padding(.vertical, 2)
+                            .minimumScaleFactor(0.7)
+                            .padding(.horizontal, 4).padding(.vertical, 2)
                             .background(Theme.text.opacity(0.1), in: Capsule())
                     }
                 }

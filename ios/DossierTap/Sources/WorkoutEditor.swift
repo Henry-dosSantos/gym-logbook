@@ -127,7 +127,7 @@ struct WorkoutEditor: View {
                 .animation(animation, value: model.text)
                 .animation(reduceMotion ? nil : Theme.snappy, value: armed)
                 // A tap anywhere else puts a held card's trash away.
-                .simultaneousGesture(TapGesture().onEnded { hideTrash() }, isEnabled: trashShown != nil)
+                .simultaneousGesture(TapGesture().onEnded { if !HoldGate.justHeld { hideTrash() } }, isEnabled: trashShown != nil)
             }
             .onScrollPhaseChange { _, phase in if phase != .idle { hideTrash() } }
             .scrollIndicators(.hidden)
