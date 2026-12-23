@@ -151,21 +151,24 @@ struct WorkoutEditor: View {
                 }
             }
             .cardCover(item: $trashAsk) { ask in
-                ConfirmCard(title: "Delete \(properName(ask.name))?",
-                            message: ask.bout != nil ? "This bout comes out of this workout."
-                                : ask.sets == 1 ? "Its set comes out of this workout."
-                                : "Its \(ask.sets) sets come out of this workout.",
-                            confirmTitle: "Delete", confirm: {
-                    trashAsk = nil
-                    armed = nil
-                    withAnimation(animation) {
-                        if let bout = ask.bout {
-                            model.removeCardio(entry: target.entry, bout: bout)
-                        } else {
-                            model.removeExercise(entry: target.entry, ask.name)
+                ClosesCard { dismiss in
+                    ConfirmCard(title: "Delete \(properName(ask.name))?",
+                                message: ask.bout != nil ? "This bout comes out of this workout."
+                                    : ask.sets == 1 ? "Its set comes out of this workout."
+                                    : "Its \(ask.sets) sets come out of this workout.",
+                                confirmTitle: "Delete", confirm: {
+                        armed = nil
+                        dismiss {
+                            withAnimation(animation) {
+                                if let bout = ask.bout {
+                                    model.removeCardio(entry: target.entry, bout: bout)
+                                } else {
+                                    model.removeExercise(entry: target.entry, ask.name)
+                                }
+                            }
                         }
-                    }
-                }, cancel: { trashAsk = nil })
+                    }, cancel: { dismiss() })
+                }
             }
             .cardCover(isPresented: $discarding) {
                 ConfirmCard(title: "Discard changes?", confirmTitle: "Discard changes",

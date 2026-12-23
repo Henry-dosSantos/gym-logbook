@@ -1495,23 +1495,26 @@ struct WorkoutView: View {
             warmupOptions.flatMap { i in rows.first { $0.index == i }.map { WarmupPick(index: i, set: $0.set) } }
         }, set: { if $0 == nil { warmupOptions = nil } })) { row in
             let index = row.index
-            OptionsCard(title: "Warm-up", message: Format.set(model.displaySet(row.set), units: model.liftUnit), options: [
+            // Each change once the card is gone: the last warm-up made a regular set takes this list off the page, and the
+            // card went with it in one frame.
+            ClosesCard { dismiss in
+                OptionsCard(title: "Warm-up", message: Format.set(model.displaySet(row.set), units: model.liftUnit), options: [
                     .init(title: "Edit warm-up", systemImage: "pencil") {
-                        warmupOptions = nil
-                        withAnimation(reduceMotion ? nil : Theme.snappy) {
-                            model.beginEditingWarmup(index)
-                            scrollPosition.scrollTo(edge: .top)
+                        dismiss {
+                            withAnimation(reduceMotion ? nil : Theme.snappy) {
+                                model.beginEditingWarmup(index)
+                                scrollPosition.scrollTo(edge: .top)
+                            }
                         }
                     },
                     .init(title: "Make regular set", systemImage: "arrow.uturn.down") {
-                        warmupOptions = nil
-                        makeWorking(index)
+                        dismiss { makeWorking(index) }
                     },
                     .init(title: "Delete warm-up", systemImage: "trash", destructive: true) {
-                        warmupOptions = nil
-                        deleteWarmup(index, row.set)
+                        dismiss { deleteWarmup(index, row.set) }
                     },
-                ], cancel: { warmupOptions = nil })
+                ], cancel: { dismiss() })
+            }
         }
     }
 
