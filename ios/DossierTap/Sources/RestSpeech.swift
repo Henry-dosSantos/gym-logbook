@@ -14,14 +14,21 @@ enum RestSpeech {
     /// How many voices Settings offers (Henry, 2026-12-23: three, no more).
     static let offered = 3
 
-    /// The first of the offered voices, once they have been looked up: what speaks until one is picked, and when the
-    /// picked one was deleted from the phone.
-    @MainActor private(set) static var firstChoice: String?
+    /// A voice as Settings shows it.
+    struct Choice: Identifiable, Equatable, Sendable {
+        let id: String
+        let label: String
+    }
+
+    /// The voices Settings offers, once `load` has looked them up. The first is what speaks until one is picked, and
+    /// when the picked one was deleted from the phone.
+    @MainActor private(set) static var choices: [Choice] = []
+    @MainActor private static var lookup: Task<[Choice], Never>?
 
     /// The voice to speak with: the picked one, else the first offered. Nil (the phone's own default) only when the
     /// phone has no voice for its language.
     @MainActor static var voice: AVSpeechSynthesisVoice? {
-        picked ?? firstChoice.flatMap(AVSpeechSynthesisVoice.init(identifier:))
+        picked ?? choices.first.flatMap { AVSpeechSynthesisVoice(identifier: $0.id) }
     }
 
     private static var picked: AVSpeechSynthesisVoice? {
@@ -29,20 +36,22 @@ enum RestSpeech {
         return AVSpeechSynthesisVoice(identifier: id)
     }
 
-    /// Looks the first voice up ahead of the cue, off the main thread: listing the phone's voices takes a moment.
+    /// Looks the voices up ahead of the cue, once.
     @MainActor static func prepare() {
-        guard firstChoice == nil, picked == nil else { return }
-        Task.detached(priority: .utility) {
-            let id = voices().first?.identifier
-            await MainActor.run { firstChoice = id }
-        }
+        guard choices.isEmpty else { return }
+        Task { await load() }
     }
 
-    /// The voices Settings offers. Fills in `firstChoice` too.
-    @MainActor static func choices() -> [AVSpeechSynthesisVoice] {
-        let found = voices()
-        firstChoice = found.first?.identifier
-        return found
+    /// Lists the phone's voices, always off the main thread: iOS can take seconds over it the first time, and the
+    /// page being opened froze for as long.
+    @MainActor @discardableResult static func load() async -> [Choice] {
+        let task = lookup ?? Task.detached(priority: .userInitiated) {
+            voices().map { Choice(id: $0.identifier, label: label($0)) }
+        }
+        lookup = task
+        choices = await task.value
+        lookup = nil
+        return choices
     }
 
     /// The three most natural voices installed for the phone's language, or as many as it has. One that was picked
@@ -86,7 +95,7 @@ enum RestSpeech {
     }
 
     /// "Ava", "Ava · Premium", "Daniel · UK": what the voice list shows.
-    static func label(_ voice: AVSpeechSynthesisVoice) -> String {
+    private static func label(_ voice: AVSpeechSynthesisVoice) -> String {
         var parts = [shortName(voice)]
         switch voice.quality {
         case .premium: parts.append("Premium")
@@ -222,24 +231,30 @@ struct RestVoicePicker: View {
     var commit: () -> Void = {}
     @AppStorage(RestSpeech.voiceKey) private var voiceID = ""
     @State private var open = false
-    @State private var voices: [AVSpeechSynthesisVoice] = []
+    @State private var voices: [RestSpeech.Choice] = []
 
     /// The one that speaks: the picked voice, or the first when none was picked or it is gone from the phone.
-    private var speaking: AVSpeechSynthesisVoice? {
-        voices.first { $0.identifier == voiceID } ?? voices.first
+    private var speaking: RestSpeech.Choice? {
+        voices.first { $0.id == voiceID } ?? voices.first
     }
 
-    private var current: String { speaking.map(RestSpeech.label) ?? "\(Device.name) default" }
+    /// Empty while the voices are looked up, so no wrong name shows first.
+    private var current: String { speaking?.label ?? "" }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Button {
                 Haptics.lightTap()
-                if voices.isEmpty { voices = RestSpeech.choices() }
-                withAnimation(Theme.snappy) { open.toggle() }
+                Task {
+                    if voices.isEmpty { voices = await RestSpeech.load() }
+                    withAnimation(Theme.snappy) { open.toggle() }
+                }
             } label: {
                 HStack(spacing: 12) {
-                    Text("Voice").foregroundStyle(Theme.text)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Voice").font(.body.weight(.semibold)).foregroundStyle(Theme.text)
+                        SettingBlurb("Who says it. Tap to change.")
+                    }
                     Spacer(minLength: 8)
                     Text(open ? "Done" : current)
                         .font(.subheadline.weight(.semibold))
@@ -254,22 +269,24 @@ struct RestVoicePicker: View {
             if open {
                 VStack(alignment: .leading, spacing: 10) {
                     PillFlow(spacing: 8) {
-                        ForEach(voices, id: \.identifier) { voice in
-                            pill(RestSpeech.label(voice), id: voice.identifier)
+                        ForEach(voices) { voice in
+                            pill(voice.label, id: voice.id)
                         }
                     }
                     Text("The most natural voices on your \(Device.name). Better ones are free: \(Device.name) Settings > Accessibility > Read & Speak > Voices. Download one and it shows up here.")
                         .font(.footnote)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                .transition(Theme.transition(.opacity.combined(with: .move(edge: .top))))
+                .transition(Theme.unfold)
             }
         }
-        .onAppear { voices = RestSpeech.choices() }
+        .onAppear { voices = RestSpeech.choices }
+        // Again on every visit: a voice may have been downloaded since.
+        .task { voices = await RestSpeech.load() }
     }
 
     private func pill(_ title: String, id: String) -> some View {
-        let on = speaking?.identifier == id
+        let on = speaking?.id == id
         return Button {
             Haptics.lightTap()
             commit()

@@ -76,6 +76,7 @@ struct HoldToDrag<Space: CoordinateSpaceProtocol>: UIGestureRecognizerRepresenta
 
         func lock(_ hold: UIGestureRecognizer) {
             PageGesture.hold()
+            HoldGate.began()
             held = true
             var scrolls = tracking.allObjects
             // Also every scroll view above the view under the finger, and above the recognizer's own view.
@@ -113,7 +114,10 @@ struct HoldToDrag<Space: CoordinateSpaceProtocol>: UIGestureRecognizerRepresenta
         func unlock() {
             edges?.stop()
             edges = nil
-            if held { PageGesture.release() }
+            if held {
+                PageGesture.release()
+                HoldGate.ended()
+            }
             held = false
             for scroll in locked { ScrollLock.unlock(scroll) }
             locked.removeAll()
@@ -126,7 +130,10 @@ struct HoldToDrag<Space: CoordinateSpaceProtocol>: UIGestureRecognizerRepresenta
             DispatchQueue.main.async {
                 edges?.stop()
                 for scroll in locked { ScrollLock.unlock(scroll) }
-                if wasHeld { PageGesture.release() }
+                if wasHeld {
+                    PageGesture.release()
+                    HoldGate.ended()
+                }
             }
         }
     }
@@ -281,13 +288,13 @@ extension View {
     /// touch is cancelled for the view underneath, so letting go doesn't also tap it.
     func holdForOptions(_ open: @escaping () -> Void) -> some View {
         gesture(HoldToDrag(minimumDuration: 0.4, coordinateSpace: .local,
-                           began: { _ in HoldGate.began(); Haptics.lightTap(); open() },
-                           changed: { _ in }, ended: { _ in HoldGate.ended() }))
+                           began: { _ in Haptics.lightTap(); open() },
+                           changed: { _ in }, ended: { _ in }))
     }
 }
 
 /// A SwiftUI button under a hold still gets its tap when the finger lifts (the UIKit hold doesn't stop it), so a
-/// tap action that a hold can sit on checks `justHeld` first and does nothing for that lift.
+/// tap action that a hold can sit on checks `justHeld` first and does nothing for that lift. `HoldToDrag` says when.
 @MainActor
 enum HoldGate {
     private static var holding = false
