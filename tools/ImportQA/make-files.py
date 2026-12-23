@@ -23,4 +23,16 @@ for i in range(300, -1, -1):
     w = names[(-i) % 3]
     lines += [f"{day.month}/{day.day}/{day.year % 100}", w, lifts[w], f"{long_name}-35s-10/35s-9/", ""]
 open(f"{out}/log.txt", "w").write("\n".join(lines))
+
+# For Today: a rear delt row on every Pull, a day with planks and carries, a day of planks alone. Pull comes next.
+cycle = [("Pull", ["Pull ups-10/9/8/", f"{long_name}-35-10/35-10/", "Row-135-8/135-8/135-8/"]),
+         ("Core and carries", ["Plank-60s/25-60s/", "Hanging Leg Raises-12/12/", "Farmers Walk-70-40m/70-40m/", "Cable Crunches-60-12/60-12/"]),
+         ("Planks", ["Plank-60s/60s/", "Side Plank-30s/30s/"]),
+         ("Push", ["Bench Press-185-5/185-5/", "Incline DB-60s-8/60s-8/", "Tricep Pushdowns-60-10/60-10/"])]
+today, lines = datetime.date.today(), []
+for i in range(300, 0, -1):
+    day = today - datetime.timedelta(days=i)
+    w, ls = cycle[-i % 4]
+    lines += [f"{day.month}/{day.day}/{day.year % 100}", w, *ls, ""]
+open(f"{out}/today.txt", "w").write("\n".join(lines))
 print(d.strftime("%B ") + str(d.day))

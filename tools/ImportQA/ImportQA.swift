@@ -94,6 +94,38 @@ final class ImportQA: XCTestCase {
         app.buttons["tab.today"].tap(); sleep(2); shot("today")
     }
 
+    /// Today's suggested lists: Pull with a rear delt row at the gym and at home, a day with planks and carries, a day of
+    /// planks alone; then Pull started at home, and what is offered next.
+    func testToday() {
+        continueAfterFailure = true
+        app.launch()
+        _ = app.buttons["tab.settings"].waitForExistence(timeout: 120)
+        sleep(3)
+        var name: XCUIElement { app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Change workout, '")).firstMatch }
+        func go(to day: String) -> Bool {
+            for _ in 0..<8 where !name.label.hasSuffix(", " + day) {
+                let from = app.coordinate(withNormalizedOffset: .zero)
+                    .withOffset(CGVector(dx: name.frame.minX + 100, dy: name.frame.midY))
+                from.press(forDuration: 0.02, thenDragTo: from.withOffset(CGVector(dx: -90, dy: 0)), withVelocity: .fast,
+                           thenHoldForDuration: 0)
+                sleep(2)
+            }
+            print("QA today shows", name.label, "| wanted", day)
+            return name.label.hasSuffix(", " + day)
+        }
+        print("QA today opens on", name.label)
+        for day in ["Core and carries", "Planks", "Pull"] {
+            if go(to: day) { shot("today-" + day.replacingOccurrences(of: " ", with: "-")) } else { dump(day) }
+        }
+        guard tap("Place"), tap("Home") else { return }
+        sleep(1); shot("today-Pull-at-home")
+        guard tap("Start") else { return }
+        sleep(2); shot("pull-started")
+        for _ in 0..<2 { app.swipeUp(); sleep(1) }
+        shot("up-next")
+        print("QA rows:", app.buttons.allElementsBoundByIndex.map { $0.label.prefix(60) }.filter { $0.contains("Row") || $0.contains("Plank") })
+    }
+
     private func change(_ set: String, field: String, to value: String, name: String) {
         func row() -> XCUIElement? {
             app.buttons.matching(NSPredicate(format: "label CONTAINS %@", set)).allElementsBoundByIndex
