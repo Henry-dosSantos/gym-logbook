@@ -584,11 +584,11 @@ extension LaunchTour {
                     shot("plan low cell")
                     step("morph plan low cell done", ["Done"])
                 }
-                // The keypad pulled down by the finger: Done goes down on it.
+                // The list pulled down while typing: it springs back, and the keypad and Done stay where they are.
                 if w.exists, w.isHittable {
                     tapMarked("morph plan cell again", w)
-                    drag("drag plan keypad away", from: point(40, w.frame.midY), to: point(40, app.frame.height - 40), velocity: 500)
-                    shot("plan keypad pulled away")
+                    drag("drag plan list while typing", from: point(40, w.frame.midY), to: point(40, app.frame.height - 40), velocity: 500)
+                    shot("plan list pulled while typing")
                     if app.keyboards.firstMatch.exists { step("morph plan cell again done", ["Done"]) }
                 }
             } else { log("NOT FOUND plan cell"); dump("plan cell") }

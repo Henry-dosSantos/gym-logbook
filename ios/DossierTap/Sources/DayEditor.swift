@@ -235,7 +235,9 @@ struct DayEditor: View {
             .onGeometryChange(for: Bool.self) { page in
                 page.size.height + page.safeAreaInsets.top + page.safeAreaInsets.bottom < 700
             } action: { lowPage = $0 }
-            .scrollDismissesKeyboard(.interactively)
+            // Where the page moves for the keypad itself, Done or the set's checkmark puts it away: pulled down by the
+            // finger it left Done standing over nothing, and the list jumped.
+            .scrollDismissesKeyboard(movesForPad ? .never : .interactively)
             // The keypad covers it.
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 saveActions.readableColumn()
@@ -286,6 +288,8 @@ struct DayEditor: View {
                                                     weight: !field.weight)
                             }
                         }
+                        // A short phone has no big Done over the keypad, and the checkmark scrolls away with its set.
+                        if lowPage { Button("Done", action: finishTyping) }
                     }
                 }
                 if hasPlan {
@@ -1325,11 +1329,6 @@ private final class KeypadRider: UIView {
     private lazy var button = UIHostingConfiguration { Bar(face: self.face) }.margins(.all, 0).makeContentView()
     /// How far the keypad has lifted the bar, once it stands.
     private var lift: CGFloat = 0
-    /// It stands on the keypad, and the system's guide agrees: from here on it follows the guide, so it also goes down
-    /// with a keypad pulled down by the finger.
-    private var stands = false
-    /// Tied to the guide, so the rider is laid out again whenever the keypad moves.
-    private let probe = UIView()
 
     init() {
         super.init(frame: .zero)
@@ -1337,15 +1336,6 @@ private final class KeypadRider: UIView {
         bar.alpha = 0
         bar.addSubview(button)
         addSubview(bar)
-        probe.isHidden = true
-        probe.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(probe)
-        NSLayoutConstraint.activate([
-            probe.topAnchor.constraint(equalTo: keyboardLayoutGuide.topAnchor),
-            probe.leadingAnchor.constraint(equalTo: leadingAnchor),
-            probe.widthAnchor.constraint(equalToConstant: 1),
-            probe.heightAnchor.constraint(equalToConstant: 1),
-        ])
         for name in [UIResponder.keyboardWillShowNotification, UIResponder.keyboardWillHideNotification] {
             NotificationCenter.default.addObserver(self, selector: #selector(keypad(_:)), name: name, object: nil)
         }
@@ -1365,8 +1355,6 @@ private final class KeypadRider: UIView {
         bar.bounds = CGRect(x: 0, y: 0, width: bounds.width, height: height + 600)
         bar.center = CGPoint(x: bounds.midX, y: foot - height + bar.bounds.height / 2)
         button.frame = CGRect(x: 0, y: 0, width: bounds.width, height: height)
-        guard stands else { return }
-        bar.transform = CGAffineTransform(translationX: 0, y: -min(lift, max(0, foot - keyboardLayoutGuide.layoutFrame.minY)))
     }
 
     /// Only the button and what is under it take a touch; the list around them keeps its own.
@@ -1383,7 +1371,6 @@ private final class KeypadRider: UIView {
         let next = shows ? max(0, foot - convert(frame, from: window.screen.coordinateSpace).minY) : 0
         guard next != lift else { return }
         lift = next
-        stands = false
         face.typing = shows
         // The keypad's own curve has a number of its own, which only fits in as an option.
         let curve = UIView.AnimationOptions(rawValue: (info?[UIResponder.keyboardAnimationCurveUserInfoKey] as? UInt ?? 7) << 16)
@@ -1393,12 +1380,7 @@ private final class KeypadRider: UIView {
                        options: [curve, .beginFromCurrentState, .allowUserInteraction]) {
             self.bar.transform = CGAffineTransform(translationX: 0, y: -next)
         } completion: { _ in
-            guard self.lift == next else { return }
-            if next == 0 {
-                self.bar.alpha = 0
-            } else {
-                self.stands = abs(self.foot - self.keyboardLayoutGuide.layoutFrame.minY - next) < 2
-            }
+            if self.lift == 0 { self.bar.alpha = 0 }
         }
         // Now, before the page is laid out for the typing: the keypad doesn't wait for that either.
         CATransaction.flush()
