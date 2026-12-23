@@ -1816,7 +1816,7 @@ enum NoteTarget: Identifiable {
 
 // MARK: - Number tile
 
-private extension EnvironmentValues {
+extension EnvironmentValues {
     /// Nil outside the side-by-side workout. Phone tiles retain their original dimensions.
     @Entry var loggingHeight: CGFloat? = nil
 }
