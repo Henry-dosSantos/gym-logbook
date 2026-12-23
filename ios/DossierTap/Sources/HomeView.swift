@@ -1448,7 +1448,7 @@ struct HomeView: View {
 
     private var tightRows: Bool { remainingSteps.count > 5 }
 
-    /// "3 × 12" in the plan's dashed outline when every planned set has the same reps, else the set count.
+    /// "3 × 12" in the plan's outline when every planned set has the same reps, else the set count.
     private func targetPill(_ step: LeftStep) -> some View {
         let planned = model.plannedSets(step.name) ?? []
         let reps = planned.first.map(\.count)
@@ -1458,7 +1458,7 @@ struct HomeView: View {
             .monospacedDigit()
             .foregroundStyle(Theme.mid)
             .padding(.horizontal, 9).padding(.vertical, 3)
-            .overlay(Capsule().strokeBorder(Theme.mid, style: StrokeStyle(lineWidth: 1, dash: [3, 2.5])))
+            .overlay(Capsule().strokeBorder(Theme.mid, lineWidth: 1))
             .fixedSize()
     }
 
@@ -2443,7 +2443,7 @@ struct PillFlow: Layout {
     }
 }
 
-/// A set in a pill: solid once logged, a dashed outline while it is only planned.
+/// A set in a pill: filled once logged, an outline while it is only planned.
 private struct SetPill: View {
     let text: String
     var dim = false
@@ -2459,12 +2459,12 @@ private struct SetPill: View {
             .padding(.horizontal, roomy ? 14 : 12).padding(.vertical, roomy ? 8 : 5)
             .background { if !planned { Capsule().fill(Theme.text.opacity(0.1)) } }
             .overlay {
-                if planned { Capsule().strokeBorder(Theme.mid, style: StrokeStyle(lineWidth: 1, dash: [3, 2.5])) }
+                if planned { Capsule().strokeBorder(Theme.mid, lineWidth: 1) }
             }
     }
 }
 
-/// A set on its own numbered line: the number in a solid circle once logged, a dashed one while it is only planned.
+/// A set on its own numbered line: the number in a filled circle once logged, an outlined one while it is only planned.
 private struct SetLine: View {
     let number: Int
     let text: String
@@ -2476,7 +2476,7 @@ private struct SetLine: View {
                 .frame(width: 22, height: 22)
                 .background { if !planned { Circle().fill(Theme.text.opacity(0.12)) } }
                 .overlay {
-                    if planned { Circle().strokeBorder(Theme.mid, style: StrokeStyle(lineWidth: 1, dash: [3, 2.5])) }
+                    if planned { Circle().strokeBorder(Theme.mid, lineWidth: 1) }
                 }
             Text(text).font(.subheadline.monospacedDigit())
         }
