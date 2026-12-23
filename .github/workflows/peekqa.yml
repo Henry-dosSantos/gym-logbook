@@ -23,3 +23,12 @@ jobs:
       - name: large light films
         if: ${{ !cancelled() }}
         run: bash tools/LaunchTour/run-ci.sh motion
+      - name: small dark tour
+        if: ${{ !cancelled() }}
+        run: |
+          xcrun simctl shutdown all
+          TOUR_DEVICE="iPhone SE (3rd generation)" bash tools/LaunchTour/run-ci.sh sim
+          TOUR_LOOK=dark bash tools/LaunchTour/run-ci.sh tour
+      - name: small dark films
+        if: ${{ !cancelled() }}
+        run: bash tools/LaunchTour/run-ci.sh motion
