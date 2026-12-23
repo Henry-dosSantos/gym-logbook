@@ -1,0 +1,54 @@
+name: Day films (temporary)
+on:
+  push:
+    branches: [claude/project-thread-lvrxy9]
+concurrency: {group: "peekqa-${{ github.sha }}", cancel-in-progress: false}
+permissions: {contents: read}
+jobs:
+  parse:
+    runs-on: ubuntu-latest
+    container: swift:6.1-noble
+    steps:
+      - uses: actions/checkout@v4
+      - run: swiftc -frontend -parse ios/DossierTap/Sources/DayPeek.swift ios/DossierTap/Sources/HomeView.swift ios/DossierTap/UITests/PeekReview.swift
+  types:
+    # Type errors before the film's turn comes, with whatever Xcode this image has.
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"; xcodebuild -version
+          brew install xcodegen; cd ios/DossierTap && xcodegen generate
+          xcodebuild -scheme DossierTap -destination 'generic/platform=iOS Simulator' ARCHS=arm64 -derivedDataPath /tmp/dd CODE_SIGNING_ALLOWED=NO build > /tmp/b.log 2>&1 || true
+          grep -E "error:|warning:.*DayPeek" /tmp/b.log | sort -u | cut -c1-300 | head -60; tail -3 /tmp/b.log
+          ! grep -qE "(DayPeek|HomeView|PeekReview).swift.*error:" /tmp/b.log
+  film:
+    runs-on: xcode-27
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        device: ["iPhone SE (3rd generation)", "iPhone 17 Pro Max"]
+    env:
+      TOUR_DEVICE: ${{ matrix.device }}
+      TOUR_LONG: "yes"
+      TOUR_ONLY: final
+      TOUR_PART: peek
+      TOUR_FILM: "morph|drag"
+      TOUR_FILM_BIG: "day_2_opens|day_7_closes|slide_3|slide_6"
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen
+      - run: bash tools/LaunchTour/run-ci.sh build
+      - name: dark tour
+        run: TOUR_LOOK=dark bash tools/LaunchTour/run-ci.sh tour
+      - name: dark films
+        if: ${{ !cancelled() }}
+        run: bash tools/LaunchTour/run-ci.sh motion
+      - name: light tour
+        if: ${{ !cancelled() }}
+        run: TOUR_LOOK=light TOUR_LAYOUT=rows bash tools/LaunchTour/run-ci.sh tour
+      - name: light films
+        if: ${{ !cancelled() }}
+        run: bash tools/LaunchTour/run-ci.sh motion

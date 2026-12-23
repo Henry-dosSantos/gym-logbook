@@ -21,6 +21,8 @@ struct HomeView: View {
     /// The Today control whose choices are popped out (the workout name, the place or the effort). One at a time.
     @State private var openControl: HomeControl?
     @State private var remembered = PreparationMemory()
+    /// The day of the week that is open over the page.
+    @State private var peek = DayPeek()
     /// The workout name list: the row under a held finger, the row whose actions are showing, the name being merged
     /// or renamed, the last change (for Undo), and whether merged and hidden names are listed.
     @State private var nameHighlight: Int?
@@ -105,6 +107,7 @@ struct HomeView: View {
         .animation(Theme.spring, value: showsActiveWorkout)
         // A new day coming up with the app open: its plan and the week strip change over, never in one frame.
         .animation(Theme.spring, value: model.todayDate)
+        .showsDayPeek(peek)
         .background(Theme.background)
         .toolbar(.hidden, for: .navigationBar)
         .cardCover(isPresented: $trainAnyway, tall: true) {
@@ -339,7 +342,8 @@ struct HomeView: View {
                 .returnToTop(on: .today)
                 .onScrollPhaseChange { _, phase in if phase.isScrolling { closeControls() } }
             }
-            weekStrip(week, tight: false, today: resting ? restDayName : choice?.name, big: true)
+            weekStrip(week, tight: false, today: resting ? restDayName : choice?.name, plan: resting ? nil : plan,
+                      big: true, roof: Self.roof(false))
             preparationActions(plan, resting: resting, choice: choice)
         }
         .padding(.bottom, 10)
@@ -364,7 +368,8 @@ struct HomeView: View {
                         planCard(plan, upcoming: resting, tight: tight, big: regular)
                             .padding(.top, 16)
                         Spacer(minLength: 16)
-                        weekStrip(week, tight: tight, today: resting ? restDayName : choice?.name, big: regular)
+                        weekStrip(week, tight: tight, today: resting ? restDayName : choice?.name,
+                                  plan: resting ? nil : plan, big: regular, roof: Self.roof(tight))
                         preparationTiles(plan, resting: resting)
                             .padding(.top, 16)
                     }
@@ -902,18 +907,15 @@ struct HomeView: View {
         .frame(maxWidth: 640)
     }
 
-    private func weekStrip(_ days: [WeekDay], tight: Bool, today: String?, big: Bool = false) -> some View {
-        HStack(spacing: big ? 8 : 4) {
-            ForEach(days, id: \.date) { day in
-                Button {
-                    route.openDay(day.date)
-                } label: {
-                    WeekCell(day: day, todayName: today, tight: tight, colors: model.dayColorsShown, big: big)
-                }
-                .buttonStyle(.fluid)
-            }
-        }
+    /// The week. A tap on a day shows its workout (`DayPeek`): `plan` is today's, as this page shows it, and `roof` is
+    /// where the room for it ends, under the workout's name (`Self.roof`) or at the top of a column without one.
+    private func weekStrip(_ days: [WeekDay], tight: Bool, today: String?, plan: PlannedWorkout? = nil,
+                           big: Bool = false, roof: CGFloat = 8) -> some View {
+        WeekStrip(days: days, today: today, tight: tight, big: big, plan: plan, roof: roof)
     }
+
+    /// The bottom of the workout's name at the top of a phone's page.
+    private static func roof(_ tight: Bool) -> CGFloat { tight ? 74 : 86 }
 
     private func countText(_ n: Int) -> String { n == 1 ? "1 exercise" : "\(n) exercises" }
 
@@ -932,7 +934,7 @@ struct HomeView: View {
                         stillToDo(left)
                             .padding(.top, 14)
                         Spacer(minLength: 14)
-                        weekStrip(model.weekStrip(), tight: tight, today: activeDayToday)
+                        weekStrip(model.weekStrip(), tight: tight, today: activeDayToday, roof: Self.roof(tight))
                     }
                     .padding(.top, tight ? 4 : 10)
                     .padding(.bottom, Self.pinnedGap)
@@ -1014,7 +1016,7 @@ struct HomeView: View {
             header(resting ? nil : choice, tight: true, resting: resting)
             trainingNote
             Spacer(minLength: 14)
-            weekStrip(week, tight: true, today: resting ? restDayName : choice?.name)
+            weekStrip(week, tight: true, today: resting ? restDayName : choice?.name, plan: resting ? nil : plan)
             if fill { Spacer(minLength: 14) } else { Color.clear.frame(height: 14) }
             preparationActions(plan, resting: resting, choice: choice)
         } right: {
@@ -1070,7 +1072,7 @@ struct HomeView: View {
     /// `names` are the exercises the trend and goal cards are about.
     /// Henry: no "Last Push" card and no month card here.
     private func widePage<Head: View, Main: View, Actions: View>(
-        week: [WeekDay], today: String?, names: [String], stacked: Bool,
+        week: [WeekDay], today: String?, plan: PlannedWorkout? = nil, names: [String], stacked: Bool,
         @ViewBuilder head: () -> Head, @ViewBuilder main: () -> Main, @ViewBuilder actions: () -> Actions
     ) -> some View {
         let head = head(), actions = actions()
@@ -1107,7 +1109,7 @@ struct HomeView: View {
                             .returnToTop(on: .today)
                     }
                 }
-                weekStrip(week, tight: false, today: today, big: stacked)
+                weekStrip(week, tight: false, today: today, plan: plan, big: stacked)
                     .padding(.vertical, 14)
                 actions
             }
@@ -1127,7 +1129,8 @@ struct HomeView: View {
     private func preparationPad(stacked: Bool) -> some View {
         let (resting, choice, plan, week) = preparationState()
         let date = model.todayDate.date().formatted(.dateTime.weekday(.wide).month(.abbreviated).day())
-        return widePage(week: week, today: resting ? restDayName : choice?.name, names: plan.exercises.map(\.name),
+        return widePage(week: week, today: resting ? restDayName : choice?.name, plan: resting ? nil : plan,
+                        names: plan.exercises.map(\.name),
                         stacked: stacked) {
             header(resting ? nil : choice, tight: false, resting: resting)
             Text(date).font(.headline).padding(.top, 2)
@@ -1499,7 +1502,7 @@ struct HomeView: View {
                 }
                 .padding(.top, 14)
                 Spacer(minLength: 14)
-                weekStrip(model.weekStrip(), tight: tight, today: nil)
+                weekStrip(model.weekStrip(), tight: tight, today: nil, roof: Self.roof(tight))
                 completedActions
                     .padding(.top, 14)
             }
@@ -2510,7 +2513,7 @@ private struct RepsTarget: View {
 
 // MARK: - Week strip
 
-private struct WeekCell: View {
+struct WeekCell: View {
     let day: WeekDay
     let todayName: String?
     let tight: Bool
@@ -2593,7 +2596,7 @@ private struct WeekCell: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(spoken)
         .accessibilityAddTraits(day.isToday ? [.isButton, .isSelected] : .isButton)
-        .accessibilityHint("Opens this day in History")
+        .accessibilityHint("Shows this day's workout")
     }
 }
 

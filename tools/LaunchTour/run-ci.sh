@@ -67,11 +67,12 @@ tour() {
   [ -n "${TOUR_LONG:-}" ] && sed -i '' -e 's/^Overhead Press/Seated Dumbbell Overhead Shoulder Press With Neutral Grip/' \
     -e 's/^Underhand Rows/Chest Supported Underhand Barbell Rows With Slow Lowering/' \
     -e 's/^RDLs/Single Leg Romanian Deadlifts With Two Dumbbells/' "$data/Documents/Dossier log.txt"
+  # TOUR_LAYOUT=rows: finished workouts set by set.
   # A returning lifter: setup, tutorial and tips already seen.
   # The cooldown is off by default; the recheck films it, so it is on there.
   local cooldown=false
   [ "${TOUR_ONLY:-}" = recheck ] && cooldown=true
-  echo "{\"onboarded\":true,\"setupDone\":true,\"tutorialSeen\":true,\"beginnerTipsSeen\":true,\"cooldownChosen\":$cooldown,\"appearance\":\"$look_now\"}" \
+  echo "{\"onboarded\":true,\"setupDone\":true,\"tutorialSeen\":true,\"beginnerTipsSeen\":true,\"cooldownChosen\":$cooldown,\"finishedLayout\":\"${TOUR_LAYOUT:-line}\",\"appearance\":\"$look_now\"}" \
     > "$data/Library/Application Support/Dossier/prefs.json"
   date +%s > "$qa/tour-start"
   rm -f "$qa/tour.mp4" "$qa/rec.err"
