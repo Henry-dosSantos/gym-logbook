@@ -158,6 +158,7 @@ struct CardStage<Card: View>: View {
                         .environment(\.cardCloseGuard, closeGuard)
                         .environment(\.cardTall, tall)
                         // An iPad on its side keeps under half its height above its keyboard.
+                        .environment(\.cardOverKeys, screen >= 720 && screen < 840 && geo.size.width > screen)
                         // On a table only the half above the crease is the card's, and the keypad is under it.
                         .environment(\.cardShort,
                                      screen < (geo.size.width > screen ? 840 : 720) || (!spans && Fold.of(geo).above != nil))
@@ -416,6 +417,8 @@ extension EnvironmentValues {
     /// on once the keypad is up): a card that stands on the keypad takes its smaller form. The whole screen's
     /// height, so it doesn't change as the keypad comes and goes.
     @Entry var cardShort = false
+    /// On a smaller iPad on its side, whose keyboard leaves the card less room than an iPhone's.
+    @Entry var cardOverKeys = false
     /// Inside a tall card: a page there begins under the card's grabber, not at the top of the screen.
     @Entry var cardTall = false
 }

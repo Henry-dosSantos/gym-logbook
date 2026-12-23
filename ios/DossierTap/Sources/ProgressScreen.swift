@@ -153,8 +153,8 @@ struct ProgressScreen: View {
     /// List and chart side by side (iPad, a foldable open). Never on a turned iPhone, even a large one: there the
     /// chart gets the whole page (`ExerciseDetail`'s side layout).
     @State private var roomForSidebar = false
-    /// Taller than wide: an iPad held upright.
-    @State private var tall = false
+    /// A whole iPad's page, either way up. An open iPhone Duo is under 670 pt on its short side.
+    @State private var roomy = false
     @State private var pageWidth: CGFloat = 0
     /// Where a book fold's crease runs down the page.
     @State private var crease: CGFloat?
@@ -163,6 +163,8 @@ struct ProgressScreen: View {
     /// The exercise whose chart shows beside the list until one is picked (the list marks it).
     @State private var firstKey: String?
     private var splits: Bool { screen.wide && !screen.short && roomForSidebar && !model.progressExercises.isEmpty }
+    /// The list's width on an iPad: 300 to 400 pt, a larger part of the page held upright.
+    private var listWidth: CGFloat { min(400, max(300, pageWidth * (pageWidth < 1100 ? 0.37 : 0.3))) }
     private var listMargin: CGFloat { splits ? 20 : screen.margin }
 
     /// The pushed chart and the selected row represent the same navigation state.
@@ -188,11 +190,12 @@ struct ProgressScreen: View {
         let all = model.progressExercises
         let items = filtered(all)
         Group {
-            if splits, tall {
-                // Held upright, a split view lays the list over the chart and dims it: here each has its own part.
+            if splits, roomy {
+                // Held upright, a split view lays the list over the chart and dims it: here each has its own part. The
+                // same both ways up, so turning the iPad moves the two instead of swapping them for new ones.
                 HStack(spacing: 0) {
                     NavigationStack { library(all, items: items) }
-                        .frame(width: max(300, pageWidth * 0.37))
+                        .frame(width: listWidth)
                     Divider().ignoresSafeArea()
                     NavigationStack { chosenChart(all, items) }
                 }
@@ -202,9 +205,7 @@ struct ProgressScreen: View {
                 NavigationSplitView {
                     library(all, items: items)
                         // Half open as a book, the list ends and the chart starts at the crease.
-                        .navigationSplitViewColumnWidth(min: crease ?? (pageWidth >= 1300 ? 400 : 326),
-                                                        ideal: crease ?? (pageWidth >= 1300 ? 400 : 354),
-                                                        max: crease ?? 430)
+                        .navigationSplitViewColumnWidth(min: crease ?? 326, ideal: crease ?? 354, max: crease ?? 430)
                 } detail: {
                     chosenChart(all, items)
                 }
@@ -223,7 +224,11 @@ struct ProgressScreen: View {
         .onGeometryChange(for: Bool.self) { geo in
             geo.size.width >= 740 && !typeSize.isAccessibilitySize
         } action: { roomForSidebar = $0 }
-        .onGeometryChange(for: Bool.self) { $0.size.height > $0.size.width } action: { tall = $0 }
+        .onGeometryChange(for: Bool.self) { page in
+            let edges = page.safeAreaInsets
+            return !Fold.of(page).isActive && min(page.size.width + edges.leading + edges.trailing,
+                                                  page.size.height + edges.top + edges.bottom) >= 700
+        } action: { roomy = $0 }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { pageWidth = $0 }
         .onGeometryChange(for: CGFloat?.self) { Fold.of($0).crease?.midX } action: { crease = $0 }
         .onChange(of: splits ? firstShown(all, items) : nil, initial: true) { _, key in firstKey = key }

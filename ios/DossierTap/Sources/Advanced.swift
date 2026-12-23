@@ -231,6 +231,7 @@ struct OneRMCalculator: View {
     @AppStorage("oneRMFormula") private var picked = "auto"
     @FocusState private var field: Field?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.cardOverKeys) private var overKeys
 
     private enum Field { case weight, reps }
 
@@ -286,7 +287,7 @@ struct OneRMCalculator: View {
     private func scrollArea(_ units: String) -> some View {
         VStack(spacing: Theme.group) {
             resultRow(units)
-            guide
+            if !overKeys { guide }
             tableTitle
         }
         .hidden()
@@ -308,6 +309,8 @@ struct OneRMCalculator: View {
             .scrollIndicatorsFlash(onAppear: true)
             .scrollBounceBehavior(.basedOnSize)
         }
+        // The list runs on under the keypad; as that left, it showed below the card.
+        .clipped()
     }
 
     private func resultRow(_ units: String) -> some View {

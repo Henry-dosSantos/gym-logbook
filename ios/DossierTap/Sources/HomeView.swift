@@ -63,7 +63,7 @@ struct HomeView: View {
             let roomy = screen.roomy(in: geo)
             let pad = (roomy || screen.pairs(in: geo)) && !typeSize.isAccessibilitySize
             let shape = WideShape(stacked: Fold.of(geo).above != nil, roomy: roomy, upright: roomy && !screen.pairs(in: geo),
-                                  narrow: geo.size.width < 900)
+                                  listWidth: geo.size.width < 900 ? floor(geo.size.width * 0.53) : nil)
             if model.workoutFinished && (pad || (screen.columns && !regular)) {
                 let _ = remembered.plan = nil
                 Group {
@@ -1085,8 +1085,8 @@ struct HomeView: View {
         var roomy = false
         /// An iPad held upright: the two halves side by side, the week and the buttons across the whole page under them.
         var upright = false
-        /// Upright and under 900 pt wide: each half is a phone's width.
-        var narrow = false
+        /// Upright and under 900 pt wide: the plan's width there. It needs more than half, or its names wrap.
+        var listWidth: CGFloat?
     }
 
     /// The wide page: the workout and its list on the left; what the list is about, the week and the buttons on the
@@ -1108,7 +1108,7 @@ struct HomeView: View {
         return Group {
             if shape.upright {
                 uprightPage(week: week, today: today, goal: goal, trend: trend, head: head, list: list, actions: actions,
-                            narrow: shape.narrow)
+                            listWidth: shape.listWidth)
             } else {
                 widePanes(week: week, today: today, goal: goal, trend: trend, stacked: stacked, roomy: shape.roomy,
                           head: head, main: main, list: list, actions: actions)
@@ -1120,7 +1120,7 @@ struct HomeView: View {
     /// An iPad held upright.
     private func uprightPage<Head: View, Main: View, Actions: View>(
         week: [WeekDay], today: String?, goal: (item: ExerciseProgress, goal: Goal)?, trend: [ExerciseProgress],
-        head: Head, list: Main, actions: Actions, narrow: Bool
+        head: Head, list: Main, actions: Actions, listWidth: CGFloat?
     ) -> some View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 0) { head }
@@ -1130,7 +1130,8 @@ struct HomeView: View {
                 .zIndex(1)
             HStack(alignment: .top, spacing: 20) {
                 stretchingScroll { list }
-                stretchingScroll { aboutCards(goal, trend, fill: false, roomy: true, narrow: narrow) }
+                    .frame(width: listWidth)
+                stretchingScroll { aboutCards(goal, trend, fill: false, roomy: true, narrow: listWidth != nil) }
             }
             weekStrip(week, tight: false, today: today, big: true)
                 .padding(.vertical, 14)

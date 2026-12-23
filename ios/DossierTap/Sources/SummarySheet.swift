@@ -224,7 +224,8 @@ private struct SummaryContent: View {
     }
     /// The overview stands apart from the list of sets.
     private var divided: Bool { split || above != nil }
-    private var split: Bool { size.width >= 540 && size.width > size.height && !largeText && !recap.steps.isEmpty }
+    /// Clearly wider than tall: the card on an upright iPad is nearly square, and two halves left most of it empty.
+    private var split: Bool { size.width >= 540 && size.width > size.height * 1.12 && !largeText && !recap.steps.isEmpty }
 
     private enum Density {
         case spacious, standard, compact, tight

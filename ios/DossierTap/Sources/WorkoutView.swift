@@ -645,8 +645,10 @@ struct WorkoutView: View {
                     .glassEffectTransition(.materialize)
                     .transition(Theme.transition(.scale(scale: 0.5).combined(with: .opacity)))
                 }
+                // Across an iPad the row is wide: Note and Finish stay in their corner.
+                if barCompact, roomy { Spacer(minLength: 0) }
                 if !buttonsOnSide { barButtons }
-                if barCompact { Spacer(minLength: 0) }
+                if barCompact, !roomy { Spacer(minLength: 0) }
             }
         }
         // Date, name, place and two buttons share one row: larger than this the date ran off the screen's edge.
