@@ -63,6 +63,11 @@ struct CardStage<Card: View>: View {
     /// Where it stood as it began to leave, kept until it is gone: the keypad gives its room back in one frame, and
     /// the card dropped by the keypad's height, stood there while the keypad started down, and only then slid away.
     @State private var held: CGFloat?
+    /// How high the keypad under the card is.
+    @State private var padHeight: CGFloat = 0
+    /// A picture of that keypad, which goes down in its place on an open iPhone Duo: there iOS starts the keypad's own
+    /// slide and ends it at once (iOS 27.2, a text field in a clear full-screen cover), and it was gone in one frame.
+    @State private var padPicture: UIView?
     /// Where the finger was when the card began to follow it.
     @State private var grip = CardGrip()
     /// The card's say on a drag or a tap outside closing it (`cardCloseGuard`): a card with unsaved edits asks first.
@@ -212,6 +217,19 @@ struct CardStage<Card: View>: View {
                 .padding(insets)
             }
         }
+        .overlay {
+            if let padPicture {
+                VStack(spacing: 0) {
+                    Spacer(minLength: 0)
+                    ScreenPicture(picture: padPicture)
+                        .frame(height: padHeight)
+                        .offset(y: leaving ? padHeight : 0)
+                }
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
+        }
         .presentationBackground(.clear)
         .onGeometryChange(for: CGFloat.self) { geo in
             geo.safeAreaInsets.bottom + cardInsets(geo).bottom
@@ -227,6 +245,7 @@ struct CardStage<Card: View>: View {
                 DispatchQueue.main.async {
                     // Reopened in between.
                     guard held != nil, !leaving else { return }
+                    if padIsCut, !reduceMotion { padPicture = ScreenPicture.keypad(padHeight) }
                     // Put the keypad away as the slide starts, so it slides down with the card. Left up, it stayed
                     // until the cover came down and then vanished in one frame.
                     UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
@@ -244,6 +263,7 @@ struct CardStage<Card: View>: View {
                     held = nil
                     pull = 0
                 }
+                padPicture = nil
             }
         }
         .onChange(of: dragging) { _, on in
@@ -273,8 +293,19 @@ struct CardStage<Card: View>: View {
         // came after it. Started with it, the keypad, the card on it and the dimming move as one.
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { note in
             let end = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect ?? .zero
-            if !reduceMotion, end.height > 0 { open(CardMotion.keypad) }
+            // Of no height on a fold or a turn: only a height is a keypad.
+            guard end.height > 0 else { return }
+            padHeight = end.height
+            if !reduceMotion { open(CardMotion.keypad) }
         }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+            if held == nil { padHeight = 0 }
+        }
+    }
+
+    /// An open iPhone Duo.
+    private var padIsCut: Bool {
+        hSize == .regular && vSize == .regular && UIDevice.current.userInterfaceIdiom == .phone
     }
 
     private func leave() {
