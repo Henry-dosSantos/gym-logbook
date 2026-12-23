@@ -125,6 +125,27 @@ final class WorkoutOrderTests: XCTestCase {
         XCTAssertNil(horizontalPage(dx: 60, dy: 50))
     }
 
+    func testASlantedScrollIsNeverARowSwipe() {
+        func row(_ dx: Double, _ dy: Double) -> DragWay { dragWay(dx: dx, dy: dy, reach: 30, slack: 3, ratio: 5) }
+        XCTAssertEqual(row(10, 20), .upright)
+        // One quick touch, far from where the finger landed.
+        XCTAssertEqual(row(-20, 30), .upright)
+        XCTAssertEqual(row(-60, 25), .upright)
+        // A few points sideways first.
+        XCTAssertEqual(row(9, 2), .undecided)
+        XCTAssertEqual(row(9, 3), .upright)
+        XCTAssertEqual(row(-32, 4), .sideways)
+    }
+
+    func testSlidingAcrossTheDaysStartsSideways() {
+        func days(_ dx: Double, _ dy: Double) -> DragWay { dragWay(dx: dx, dy: dy, reach: 8, slack: 6, ratio: 1.5) }
+        XCTAssertEqual(days(0, 7), .upright)
+        XCTAssertEqual(days(-6, 6), .upright)
+        XCTAssertEqual(days(5, 3), .undecided)
+        XCTAssertEqual(days(9, 4), .sideways)
+        XCTAssertEqual(days(-30, 12), .sideways)
+    }
+
     func testAHorizontalDragIsAPage() {
         XCTAssertEqual(horizontalPage(dx: -80, dy: 10), true)
         XCTAssertEqual(horizontalPage(dx: 90, dy: -12), false)
