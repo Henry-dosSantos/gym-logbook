@@ -56,6 +56,16 @@ extension LaunchTour {
                  to: point(max(4, f.maxX - 120), y), velocity: 600)
         }
         print("QA swiped:", names.joined(separator: " | "))
+        // Pilates under its new name is still a class: it is logged, with no sets planned.
+        for _ in 0..<8 where workoutName.exists && !workoutName.label.hasSuffix("Reformer") {
+            let f = workoutName.frame
+            drag("scroll to Reformer", from: point(f.maxX - 8, f.midY), to: point(max(4, f.maxX - 120), f.midY), velocity: 600)
+        }
+        shot("renamed class")
+        if step("card renamed class", ["Log Reformer"]) {
+            shot("renamed class card")
+            closeCard("renamed class")
+        } else { broken("a renamed class became a lifting day", "renamed class") }
         // Slid down from the name to Edit list, which stands still under the rows.
         mark("morph names again"); title.tap(); pause(settle)
         shot("names after")

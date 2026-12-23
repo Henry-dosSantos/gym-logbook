@@ -13,7 +13,7 @@ public func isRestDay(_ name: String?) -> Bool {
 
 public func isCardioDay(_ name: String?) -> Bool {
     guard let name, let key = normalizeDay(name).key else { return false }
-    return key == "cardio" || key == "cardio day"
+    return key == "cardio" || key == "cardio day" || RenamedActivities.shared[key] == RenamedActivities.cardio
 }
 
 extension PlannedWorkout {

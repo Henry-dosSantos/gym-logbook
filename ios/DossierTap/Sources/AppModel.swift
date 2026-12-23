@@ -70,6 +70,8 @@ struct Prefs: Codable, Equatable {
     var dayList: DayList?
     /// Workout names taken off Today's list (day keys) before there was a `dayList`, which takes them over.
     var hiddenDays: [String] = []
+    /// Cardio days and classes the user renamed (day key to kind), so "Reformer" is still a Pilates class.
+    var renamedActivities: [String: String] = [:]
     /// Show the estimated 1RM of the set being logged and of logged sets. Off by default.
     var showOneRM = false
     var rpeOn: Bool { showRPE }
@@ -219,6 +221,7 @@ struct Prefs: Codable, Equatable {
         dayMerges = (try? c.decodeIfPresent([DayMerge].self, forKey: .dayMerges)) ?? []
         hiddenDays = try c.decodeIfPresent([String].self, forKey: .hiddenDays) ?? []
         dayList = (try? c.decodeIfPresent(DayList.self, forKey: .dayList)) ?? nil
+        renamedActivities = (try? c.decodeIfPresent([String: String].self, forKey: .renamedActivities)) ?? [:]
         showOneRM = try c.decodeIfPresent(Bool.self, forKey: .showOneRM) ?? false
         split = try c.decodeIfPresent(SplitPreset.self, forKey: .split) ?? .auto
         customSplit = try c.decodeIfPresent([String].self, forKey: .customSplit) ?? []
@@ -276,7 +279,7 @@ struct Prefs: Codable, Equatable {
         case speedUnit, weekColors, colorPalette, dayColors, finishedLayout, watchLayout, showSummary, progressUnit
         // A new key: files from when it was on by default hold `true` without anyone having picked it.
         case cooldownButton = "cooldownChosen"
-        case placeChoice, homeUnavailable, showRPE, showOneRM, dayMerges, hiddenDays, dayList
+        case placeChoice, homeUnavailable, showRPE, showOneRM, dayMerges, hiddenDays, dayList, renamedActivities
         case pinnedKeys, lastActivity, activityDate, sessionStart, sessionStartDate, supersets, supersetDate, removedKeys, removedDate, keptList, keptSupersets, keptDate
         case beginnerTips, beginnerTipsSeen
     }
@@ -496,6 +499,7 @@ final class AppModel: ObservableObject {
         self.text = text
         self.settings = settings
         self.prefs = prefs
+        learnRenamedActivities(prefs.renamedActivities)
         doc = parseDoc(text)
         doc.finished = prefs.finished
         today = todayState(doc, settings, Date())
@@ -536,6 +540,7 @@ final class AppModel: ObservableObject {
         self.text = text
         self.settings = settings
         self.prefs = prefs
+        learnRenamedActivities(prefs.renamedActivities)
         doc = parseDoc(text)
         today = todayState(doc, settings, Date())
         route.sample = self
@@ -1249,9 +1254,17 @@ final class AppModel: ObservableObject {
             _ = mergeDayName(old, into: name)
             return
         }
+        keepActivity(old, as: name)
         moveDayName(old, to: name)
         apply(renameDay(text, from: old, to: name).text)
         refresh()
+    }
+
+    /// A renamed class or cardio day stays one.
+    private func keepActivity(_ old: String, as new: String) {
+        guard let kept = renamedActivity(old, to: new) else { return }
+        learnRenamedActivities([kept.key: kept.kind])
+        setPrefs { $0.renamedActivities[kept.key] = kept.kind }
     }
 
     /// Whether a workout goes by `name` already: in the log, or one of the days offered.
@@ -1266,6 +1279,7 @@ final class AppModel: ObservableObject {
         guard !name.isEmpty else { return }
         let next = DossierCore.renameWorkout(text, entry: entry, to: name)
         guard next != text else { return }
+        if !isDayName(name), let old = doc.entries.first(where: { $0.index == entry })?.dayRaw { keepActivity(old, as: name) }
         if entry == currentEntry { keepList() }
         apply(next)
         refresh()
@@ -2609,6 +2623,7 @@ final class AppModel: ObservableObject {
             if name == "settings", let saved = store.loadJSON(name, as: Settings.self).value { settings = saved }
             if name == "prefs", let saved = store.loadJSON(name, as: Prefs.self).value {
                 prefs = saved
+                learnRenamedActivities(saved.renamedActivities)
                 syncFinished()
             }
         }

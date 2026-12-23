@@ -72,7 +72,7 @@ public struct DayList: Codable, Equatable, Sendable {
     /// The same workout: the same name as the log reads it, or two names of the same studio class.
     static func same(_ a: String, _ b: String) -> Bool {
         guard let key = normalizeDay(a).key else { return false }
-        return key == normalizeDay(b).key || (classActivity(a) != nil && classActivity(a) == classActivity(b))
+        return key == normalizeDay(b).key || (builtInClass(a) != nil && builtInClass(a) == builtInClass(b))
     }
 }
 

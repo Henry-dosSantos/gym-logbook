@@ -119,4 +119,26 @@ final class DayListTests: XCTestCase {
         list.remove("Pull")
         XCTAssertEqual(try JSONDecoder().decode(DayList.self, from: JSONEncoder().encode(list)), list)
     }
+
+    func testARenamedClassOrCardioDayStaysOne() {
+        XCTAssertNil(classActivity("Studio with Mia"))
+        for (old, new) in [("Pilates", "Studio with Mia"), ("Studio with Mia", "Mat hour"), ("Cardio", "Lake loop")] {
+            let kept = renamedActivity(old, to: new)!
+            learnRenamedActivities([kept.key: kept.kind])
+        }
+        XCTAssertEqual(classActivity("Studio with Mia"), .pilates)
+        XCTAssertEqual(classActivity("mat hour"), .pilates)
+        XCTAssertTrue(isCardioDay("Lake loop"))
+        XCTAssertFalse(isClassDay("Lake loop"))
+        XCTAssertFalse(isCardioDay("Mat hour"))
+        // A lifting day has no kind to keep, and a name that says its muscles or its class goes by that.
+        for (old, new) in [("Push", "Chest"), ("Pilates", "Leg day"), ("Cardio", "Pilates"), ("Pilates", "Rest")] {
+            XCTAssertNil(renamedActivity(old, to: new).map(\.key))
+        }
+        // Pilates can be on the list beside the class that used to be called that.
+        var list = DayList(names: ["Push", "Pilates", "Pull"])
+        list.rename("Pilates", to: "Mat hour")
+        list.add("Pilates")
+        XCTAssertEqual(offered(log(ppl), list).filter { isClassDay($0) }, ["Mat hour", "Pilates"])
+    }
 }
