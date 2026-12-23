@@ -695,7 +695,8 @@ struct HomeView: View {
     private func nameRow(_ title: String, symbol: String?, highlighted: Bool = false, closes: Bool = true,
                          action: @escaping () -> Void) -> some View {
         Button {
-            action()
+            // A hold over the names picks the one it was let go on, not this one, where it began.
+            if !HoldGate.justHeld { action() }
         } label: {
             HStack(spacing: 12) {
                 Text(title).font(.body.weight(.semibold)).lineLimit(2).minimumScaleFactor(0.6)

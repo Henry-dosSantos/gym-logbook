@@ -113,6 +113,9 @@ final class SidewaysDrag: UIGestureRecognizer {
 
     /// The scroll view waits for this drag to decide (a few points), so a vertical one still scrolls.
     @MainActor final class ScrollWaits: NSObject, UIGestureRecognizerDelegate {
+        /// When a row's swipe began (see `RowSwipe`).
+        var began = Date.distantPast
+
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
                                shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
             if (gestureRecognizer as? SidewaysDrag)?.beforeAnyPan == true { return Self.oneFinger(other) }
@@ -200,7 +203,15 @@ struct RowSwipe: UIGestureRecognizerRepresentable {
     func handleUIGestureRecognizerAction(_ drag: SidewaysDrag, context: Context) {
         let dx = drag.travel.dx
         switch drag.state {
-        case .began, .changed: changed(Self.follow(dx))
+        case .began, .changed:
+            if drag.state == .began { context.coordinator.began = Date() }
+            // The row glides to the finger, closer and closer behind, then stays under it: what a swipe puts behind the
+            // row can take a frame or two to draw the first time, and the row went the whole way of those in one.
+            let left = 1 - Date().timeIntervalSince(context.coordinator.began) / 0.25
+            withAnimation(left > 0 && !UIAccessibility.isReduceMotionEnabled
+                          ? .interactiveSpring(response: 0.01 + 0.14 * left, dampingFraction: 1) : nil) {
+                changed(Self.follow(dx))
+            }
         case .ended: ended(dx, drag.speed)
         case .cancelled, .failed: ended(0, 0)
         default: break
@@ -246,7 +257,7 @@ struct SwipeToDelete<ID: Hashable, Content: View>: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(deleteLabel)
-                .transition(.opacity)
+                .transition(.asymmetric(insertion: .identity, removal: .opacity))
             }
             Group {
                 if let onTap {
@@ -364,7 +375,7 @@ struct NameSwipeRow<ID: Hashable, Content: View>: View {
                     }
                 }
                 .frame(width: max(reveal, -offset))
-                .transition(.opacity)
+                .transition(.asymmetric(insertion: .identity, removal: .opacity))
             }
             content()
                 .background(offset < 0 ? Color(uiColor: .tertiarySystemBackground) : Color.clear)

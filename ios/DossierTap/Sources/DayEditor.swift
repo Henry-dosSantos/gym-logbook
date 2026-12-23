@@ -512,7 +512,7 @@ struct DayEditor: View {
                 .coordinateSpace(name: "planRows")
                 .animation(reduceMotion ? nil : Theme.snappy, value: exercises.map(\.id))
                 // A tap anywhere else puts a held row's trash away.
-                .simultaneousGesture(TapGesture().onEnded { hideTrash() }, isEnabled: trashShown != nil)
+                .simultaneousGesture(TapGesture().onEnded { if !HoldGate.justHeld { hideTrash() } }, isEnabled: trashShown != nil)
             }
             .onAppear {
                 guard target.focus != nil, let expanded else { return }
@@ -940,6 +940,8 @@ struct DayEditor: View {
                         if let i = exercises.firstIndex(where: { $0.id == exercise.id }) { move(i, by: 1) }
                     }
                 Button {
+                    // Letting go of a held row: its trash stays.
+                    guard !HoldGate.justHeld else { return }
                     withAnimation(reduceMotion ? nil : Theme.snappy) { expanded = open ? nil : exercise.id }
                 } label: {
                     HStack {
@@ -978,7 +980,7 @@ struct DayEditor: View {
         guard !exercise.sets.isEmpty else { return "No sets yet" }
         let scale = scale(exercise.name)
         let missingWeight = exercise.sets.contains { $0.weight == nil } &&
-            !bodyweightPossible(model.doc, model.settings, exercise.name)
+            !facts.bodyweight(exercise.name) { bodyweightPossible(model.doc, model.settings, exercise.name) }
         return exercise.sets.map { set in
             let line = Format.set(scale.set(set), units: unit(exercise.name))
             return missingWeight && set.weight == nil ? "Weight unset · \(line)" : line

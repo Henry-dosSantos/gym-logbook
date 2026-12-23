@@ -15,7 +15,8 @@ sub(S+'DayEditor.swift','        editor.cardCloseGuard {','        let _ = Probe
 sub(S+'DayEditor.swift','        let open = expanded == exercise.id\n','        let _ = Probe.hit("row")\n        let open = expanded == exercise.id\n')
 if 'class SidewaysDrag' in open(S+'SwipeToDelete.swift').read():
     f=S+'SwipeToDelete.swift'
-    sub(S+'DayEditor.swift','                    withAnimation(reduceMotion ? nil : Theme.snappy) { expanded = open ? nil : exercise.id }\n','                    Probe.note("plan row tapped")\n                    withAnimation(reduceMotion ? nil : Theme.snappy) { expanded = open ? nil : exercise.id }\n')
+    sub(S+'DayEditor.swift','                    guard !HoldGate.justHeld else { return }\n','                    guard !HoldGate.justHeld else { return }\n                    let t = CACurrentMediaTime(); Probe.note("plan row tapped")\n                    DispatchQueue.main.async { Probe.note("plan row laid out after \\(Int((CACurrentMediaTime() - t) * 1000)) ms") }\n')
+    sub(S+'DayEditor.swift','        let found = find()\n        bodyweights[exercise] = found\n','        let t = CACurrentMediaTime(), found = find()\n        Probe.note("bodyweight looked up in \\(Int((CACurrentMediaTime() - t) * 1000)) ms")\n        bodyweights[exercise] = found\n')
     sub(f,'            finger = touch\n','            Probe.note("land \\(ObjectIdentifier(self).hashValue % 9973) state \\(state.rawValue) held \\(finger != nil) y \\(Int(touch.location(in: nil).y))")\n            finger = touch\n')
     sub(f,'        case .undecided: break\n','        case .undecided: Probe.note("wait \\(Int(travel.dx)),\\(Int(travel.dy))")\n')
     sub(f,'        case .upright: state = .failed\n','        case .upright: state = .failed; Probe.note("scroll \\(Int(travel.dx)),\\(Int(travel.dy))")\n')
