@@ -2678,7 +2678,7 @@ struct WeekCell: View {
                 .font(big ? .subheadline.weight(.semibold) : .caption.weight(.medium))
             Text("\(day.date.day)").font(big ? .title.bold() : .body.bold()).fontDesign(.rounded)
             // One chip for a planned and a done day, so its outline fills up (`DayMark`). Another word rolls in.
-            ZStack {
+            Group {
                 switch state {
                 case let .done(name), let .planned(name): chip(name, done: isDone)
                 case .rest: Text("Rest").foregroundStyle(day.isToday ? Theme.onText : Theme.mid).padding(.vertical, 2)
