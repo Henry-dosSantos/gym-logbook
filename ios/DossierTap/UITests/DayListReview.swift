@@ -11,10 +11,6 @@ extension LaunchTour {
         guard name.waitForExistence(timeout: 4) else { broken("no workout name on Today", "days"); return }
         let title = point(name.frame.minX + 40, name.frame.midY)
         _ = title.screenPoint
-        func edit(_ step: String) -> Bool {
-            title.tap(); pause(1.4)
-            return self.step("card \(step)", ["Edit list"])
-        }
         mark("morph names open"); title.tap(); pause(settle)
         shot("names")
         guard step("card edit list opens", ["Edit list"]) else { return }
@@ -44,7 +40,7 @@ extension LaunchTour {
             step("morph renamed", ["Rename"])
             shot("renamed")
         }
-        print("QA list:", app.images.count, order())
+        print("QA list:", order())
         mark("close edit list"); exact("Done")?.tap(); pause(closing)
         shot("today after")
         // Every name the swipe goes through.
@@ -106,7 +102,6 @@ extension LaunchTour {
             tapMarked("morph upcoming day", day)
             shot("upcoming day")
         }
-        print("QA prefs:", "done")
     }
 
     private func handle(_ name: String) -> XCUIElement? {

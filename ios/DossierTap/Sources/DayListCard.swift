@@ -35,17 +35,17 @@ struct DayListCard: View {
 
     private static let spacing: CGFloat = 8
 
-    private func id(_ name: String) -> String {
+    private func rowID(_ name: String) -> String {
         let key = normalizeDay(name).key ?? name
         return rowIDs[key] ?? key
     }
 
     var body: some View {
         let list = model.dayList
-        let rows = list.names.map { Row(id: id($0), name: $0) }
+        let rows = list.names.map { Row(id: rowID($0), name: $0) }
             + (list.removed.isEmpty ? [] : [Row(id: "title", name: "Removed", isTitle: true)])
-            + list.removed.map { Row(id: id($0), name: $0, listed: false) }
-        let ids = list.names.map(id)
+            + list.removed.map { Row(id: rowID($0), name: $0, listed: false) }
+        let ids = list.names.map { rowID($0) }
         return VStack(spacing: 0) {
             header
             ScrollViewReader { page in
@@ -207,7 +207,7 @@ struct DayListCard: View {
         let name = cleanDayName(typed)
         guard !name.isEmpty else { return }
         withAnimation(Theme.spring) { model.changeDayList { $0.add(name) } }
-        withAnimation(Theme.spring) { page.scrollTo(id(name)) }
+        withAnimation(Theme.spring) { page.scrollTo(rowID(name)) }
     }
 
     private func rename(_ row: Row, to new: String) {
