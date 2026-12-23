@@ -2180,7 +2180,8 @@ private struct BackToTop: ViewModifier {
     let reveal: RevealRequest?
     let proxy: ScrollViewProxy
     @State private var position = ScrollPosition()
-    @State private var scrolledDown = false
+    /// Scrolled well past the chart. Read by the button only.
+    @State private var place = PagePlace()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
@@ -2189,24 +2190,13 @@ private struct BackToTop: ViewModifier {
             .onScrollGeometryChange(for: Bool.self) { geometry in
                 geometry.contentOffset.y + geometry.contentInsets.top > max(320, geometry.containerSize.height * 0.6)
             } action: { _, far in
-                withAnimation(reduceMotion ? nil : Theme.spring) { scrolledDown = far }
+                withAnimation(reduceMotion ? nil : Theme.spring) { place.compact = far }
             }
             .overlay(alignment: .bottomTrailing) {
-                if scrolledDown {
-                    Button {
-                        // To the edge, not to a view at the top: that one's place was worked out at the tap, and the
-                        // cards change their guessed heights on the way up.
-                        withAnimation(reduceMotion ? nil : .smooth(duration: 0.7)) { position.scrollTo(edge: .top) }
-                    } label: {
-                        Image(systemName: "arrow.up")
-                            .font(.body.weight(.bold))
-                            .frame(width: 20)
-                    }
-                    .buttonStyle(GlassCapsuleStyle(height: 52))
-                    .padding(.trailing, margin)
-                    .padding(.bottom, 12)
-                    .accessibilityLabel("Back to top")
-                    .transition(Theme.grow(.bottomTrailing))
+                BackToTopButton(place: place, margin: margin) {
+                    // To the edge, not to a view at the top: that one's place was worked out at the tap, and the cards
+                    // change their guessed heights on the way up.
+                    withAnimation(reduceMotion ? nil : .smooth(duration: 0.7)) { position.scrollTo(edge: .top) }
                 }
             }
             .onChange(of: reveal) { _, request in
@@ -2218,6 +2208,35 @@ private struct BackToTop: ViewModifier {
                 }
             }
     }
+}
+
+private struct BackToTopButton: View {
+    let place: PagePlace
+    let margin: CGFloat
+    let glide: () -> Void
+
+    var body: some View {
+        ZStack {
+            if place.compact {
+                Button(action: glide) {
+                    Image(systemName: "arrow.up")
+                        .font(.body.weight(.bold))
+                        .frame(width: 20)
+                }
+                .buttonStyle(GlassCapsuleStyle(height: 52))
+                .padding(.trailing, margin)
+                .padding(.bottom, 12)
+                .accessibilityLabel("Back to top")
+                .transition(Theme.grow(.bottomTrailing))
+            }
+        }
+    }
+}
+
+/// What two fingers on the chart do, and where they were when that was settled, so nothing jumps there.
+private enum TwoFingerMove {
+    case pinch(from: CGFloat)
+    case slide(from: Double)
 }
 
 /// Drag state stays local to the graph. Scrubbing never reloads exercise history or goal cards.
@@ -2261,9 +2280,13 @@ private struct TrendExplorer: View {
     @State private var pinchBase: ClosedRange<Date>?
     @State private var pinchFraction = 0.5
     /// How far the fingers have spread (1: not at all), and how far they have slid sideways, as a fraction of the
-    /// chart's width. Together they place the stretch shown: the day first between the fingers stays between them.
+    /// chart's width. A touch does one of the two, whichever it did first: a pinch's fingers never move evenly, and
+    /// taken as a slide as well it pushed the stretch shown left and right, at the closest zoom too.
     @State private var pinchScale: CGFloat = 1
     @State private var panShift = 0.0
+    @State private var twoFingers: TwoFingerMove?
+    /// The stretch shown last changed by a zoom: it glides with the spot zoomed into standing still.
+    @State private var zoomGlides = false
     /// Which of the two-finger gestures are still running; the touch ends when neither is.
     @State private var magnifying = false
     @State private var panning = false
@@ -2365,7 +2388,7 @@ private struct TrendExplorer: View {
                 .animation(reduceMotion ? nil : Theme.snappy, value: readoutSubtitle)
                 // Full screen has the width for the periods beside the readout.
                 if layout == .full, stops.count > 1 {
-                    PeriodPills(stops: stops, selected: current) { period = $0 }
+                    PeriodPills(stops: stops, selected: current) { zoomGlides = false; period = $0 }
                 }
                 if let expand {
                     Button(action: expand) {
@@ -2402,6 +2425,7 @@ private struct TrendExplorer: View {
                 // can't bend between them).
                 ZStack {
                     TrendPlot(series: series, endTime: end.timeIntervalSinceReferenceDate, logDuration: log(duration),
+                              duration: duration, holdsSpot: zoomGlides,
                               goal: target == nil || zoom != nil ? nil : goal, inspecting: inspection != nil || held != nil,
                               selected: shown?.date, goalSelected: onGoal)
                         .id(line)
@@ -2470,11 +2494,11 @@ private struct TrendExplorer: View {
             if stops.count > 1 {
                 switch layout {
                 case .regular:
-                    PeriodSlider(stops: stops, selected: current, dragPosition: $position) { period = $0 }
+                    PeriodSlider(stops: stops, selected: current, dragPosition: $position) { zoomGlides = false; period = $0 }
                         .coachMark(.period)
                         .transition(Theme.unfold)
                 case .side:
-                    PeriodPills(stops: stops, selected: current) { period = $0 }
+                    PeriodPills(stops: stops, selected: current) { zoomGlides = false; period = $0 }
                         .frame(maxWidth: .infinity)
                 case .full:
                     EmptyView()
@@ -2501,7 +2525,7 @@ private struct TrendExplorer: View {
             Walkthrough.shared.note(.changedPeriod)
         }
         .onChange(of: position != nil) { _, sliding in
-            if sliding { zoomOut() } else { Walkthrough.shared.note(.changedPeriod) }
+            if sliding { zoomOut(); zoomGlides = false } else { Walkthrough.shared.note(.changedPeriod) }
         }
         .onChange(of: [first, last]) { _, _ in scale = PeriodScale(now: now, first: first, last: last) }
         .onChange(of: DayDate(now)) { _, _ in scale = PeriodScale(now: now, first: first, last: series.last?.date) }
@@ -2534,13 +2558,14 @@ private struct TrendExplorer: View {
     /// The finger moved: restart the hold timer from here. Still for `holdDelay`: zoom in around the session under
     /// the finger. A ring fills around the finger's spot for the last part of the wait, so the zoom never comes
     /// as a surprise. On the goal (or nowhere near a session) nothing zooms.
-    private func holdStill(at location: CGPoint, fraction: Double, on point: Date?, window: ClosedRange<Date>,
+    private func holdStill(at location: CGPoint, on point: Date?, window: ClosedRange<Date>,
                            bounds: ClosedRange<Date>) {
         if let anchor = holdAnchor, hypot(anchor.x - location.x, anchor.y - location.y) < 10 { return }
         holdAnchor = location
         holdTimer?.cancel()
         holdRing = nil
-        guard let point else { return }
+        // At its closest there is nothing to zoom into: no ring that ends in nothing.
+        guard let point, canZoom(window) else { return }
         holdTimer = Task { @MainActor in
             // Reading the line, the finger often rests a moment: no ring for that.
             try? await Task.sleep(for: .seconds(Self.ringDelay))
@@ -2549,7 +2574,7 @@ private struct TrendExplorer: View {
             try? await Task.sleep(for: .seconds(Self.holdDelay - Self.ringDelay))
             guard !Task.isCancelled else { return }
             holdRing = nil
-            zoomIn(at: fraction, on: point, window: window, bounds: bounds)
+            zoomIn(on: point, window: window, bounds: bounds)
         }
     }
 
@@ -2565,29 +2590,23 @@ private struct TrendExplorer: View {
         holdRing = nil
     }
 
-    /// A quarter of the stretch shown (at least 10 days), around the session under the finger: it stays where the
-    /// finger is, and never ends up off the zoomed stretch. Anchoring on the session (not the raw spot) is what
-    /// stops a hold at either end of the line from zooming into empty days ("No sets in this period").
-    private func zoomIn(at fraction: Double, on point: Date, window: ClosedRange<Date>, bounds: ClosedRange<Date>) {
+    private func canZoom(_ window: ClosedRange<Date>) -> Bool {
+        window.upperBound.timeIntervalSince(window.lowerBound) * 0.9 > closestZoom
+    }
+
+    /// A quarter of the stretch shown (at least `closestZoom`), around the session under the finger, which stays where
+    /// it is on the chart. Around the session (not the raw spot), or a hold at either end of the line zoomed into empty
+    /// days ("No sets in this period").
+    private func zoomIn(on point: Date, window: ClosedRange<Date>, bounds: ClosedRange<Date>) {
+        guard canZoom(window) else { return }
         let span = window.upperBound.timeIntervalSince(window.lowerBound)
-        let newSpan = max(10 * 86400, span / 4)
-        guard newSpan < span * 0.9 else { return }
-        // Keep the session a little inside the edges, so its dot and the line around it show.
-        let held = max(0.08, min(0.92, fraction))
         // Zoomed, the goal is hidden, so the stretch stops at today: no empty months up to a goal date.
         let upper = max(bounds.lowerBound, min(bounds.upperBound, max(now, point)))
-        var start = point.addingTimeInterval(-held * newSpan)
-        var end = start.addingTimeInterval(newSpan)
-        if start < bounds.lowerBound {
-            start = bounds.lowerBound
-            end = start.addingTimeInterval(newSpan)
-        }
-        if end > upper {
-            end = upper
-            start = max(bounds.lowerBound, end.addingTimeInterval(-newSpan))
-        }
+        let next = zoomedWindow(window, to: span / 4, at: point.timeIntervalSince(window.lowerBound) / span,
+                                within: bounds.lowerBound...upper)
+        zoomGlides = true
         zoomTrail.append(zoom)
-        withAnimation(reduceMotion ? nil : .smooth(duration: 0.5)) { zoom = ZoomWindow(start: start, end: end) }
+        withAnimation(reduceMotion ? nil : .smooth(duration: 0.5)) { zoom = ZoomWindow(start: next.lowerBound, end: next.upperBound) }
         zoomTick += 1
         Walkthrough.shared.note(.zoomedChart)
     }
@@ -2616,7 +2635,7 @@ private struct TrendExplorer: View {
             inspection = at
             if abs(across) > 30 { Walkthrough.shared.note(.slidChart) }
             // Slide, then keep the finger still: zoom in around the session under it.
-            holdStill(at: location, fraction: at, on: isGoal(at) ? nil : nearest(at)?.date, window: window, bounds: bounds)
+            holdStill(at: location, on: isGoal(at) ? nil : nearest(at)?.date, window: window, bounds: bounds)
         }, ended: { location in
             scrubbing = false
             endHold()
@@ -2630,7 +2649,7 @@ private struct TrendExplorer: View {
                 beginTwoFinger(at: fraction(value.startLocation.x), window: window)
                 magnifying = true
                 pinchScale = value.magnification
-                twoFinger(bounds: bounds)
+                twoFinger(width: inner, bounds: bounds)
             }
             .onEnded { _ in
                 magnifying = false
@@ -2642,7 +2661,7 @@ private struct TrendExplorer: View {
             beginTwoFinger(at: fraction(x - dx), window: window)
             panning = true
             panShift = Double(dx) / inner
-            twoFinger(bounds: bounds)
+            twoFinger(width: inner, bounds: bounds)
         }, ended: {
             // Fewer than two fingers left, so the pinch is over too.
             panning = false
@@ -2669,45 +2688,58 @@ private struct TrendExplorer: View {
         pinchFraction = fraction
         pinchScale = 1
         panShift = 0
+        twoFingers = nil
         zoomTrail.append(zoom)
     }
 
-    /// The pinch's starting stretch divided by how far the fingers spread, slid by how far they moved sideways: the
-    /// day that was between the fingers stays between them. Kept inside the period.
-    private func twoFinger(bounds: ClosedRange<Date>) {
+    /// A pinch: its starting stretch divided by how far the fingers spread since, the day first between them staying
+    /// where it was. A slide: that stretch, moved with them. Kept inside the period.
+    private func twoFinger(width: Double, bounds: ClosedRange<Date>) {
         guard let base = pinchBase else { return }
+        if twoFingers == nil {
+            // The spread first: with one finger still, the middle between them moves by half of it.
+            if abs(log(max(0.05, Double(pinchScale)))) > 0.08 {
+                twoFingers = .pinch(from: pinchScale)
+            } else if abs(panShift) * width > 16 {
+                twoFingers = .slide(from: panShift)
+            }
+        }
+        let next: ClosedRange<Date>
+        switch twoFingers {
+        case .pinch(let from):
+            let spread = max(0.05, Double(pinchScale / from))
+            next = zoomedWindow(base, to: base.upperBound.timeIntervalSince(base.lowerBound) / spread, at: pinchFraction,
+                                within: bounds)
+        case .slide(let from): next = slidWindow(base, by: panShift - from, within: bounds)
+        case nil: return
+        }
         let total = max(86400, bounds.upperBound.timeIntervalSince(bounds.lowerBound))
-        let baseSpan = base.upperBound.timeIntervalSince(base.lowerBound)
-        let span = min(total, max(10 * 86400, baseSpan / max(0.05, Double(pinchScale))))
-        guard span < total * 0.999 else {
+        guard next.upperBound.timeIntervalSince(next.lowerBound) < total * 0.999 else {
             if zoom != nil { zoom = nil }
             return
         }
-        let anchor = base.lowerBound.addingTimeInterval(pinchFraction * baseSpan)
-        let held = pinchFraction + panShift
-        var start = max(bounds.lowerBound, anchor.addingTimeInterval(-held * span))
-        var end = start.addingTimeInterval(span)
-        if end > bounds.upperBound {
-            end = bounds.upperBound
-            start = max(bounds.lowerBound, end.addingTimeInterval(-span))
-        }
         var still = Transaction()
         still.disablesAnimations = true
-        withTransaction(still) { zoom = ZoomWindow(start: start, end: end) }
+        withTransaction(still) {
+            zoomGlides = true
+            zoom = ZoomWindow(start: next.lowerBound, end: next.upperBound)
+        }
     }
 
     /// Both fingers lifted: nearly the whole period snaps back to it. A pinch ticks; a plain slide does not.
     private func endTwoFinger(bounds: ClosedRange<Date>) {
-        guard !magnifying, !panning, pinchBase != nil else { return }
+        guard !magnifying, !panning, let base = pinchBase else { return }
         pinchBase = nil
         panShift = 0
         let total = bounds.upperBound.timeIntervalSince(bounds.lowerBound)
         if let zoom, zoom.end.timeIntervalSince(zoom.start) > total * 0.85 { zoomOut() }
-        if abs(pinchScale - 1) > 0.02 {
+        // Nothing to feel where nothing zoomed: at the closest already.
+        if case .pinch = twoFingers, zoom?.start != base.lowerBound || zoom?.end != base.upperBound {
             zoomTick += 1
             if zoom != nil { Walkthrough.shared.note(.zoomedChart) }
         }
         pinchScale = 1
+        twoFingers = nil
     }
 
     /// One tap on zoom out: back to the stretch shown before the last zoom in, so 1 to 3 taps reach the whole
@@ -2719,6 +2751,7 @@ private struct TrendExplorer: View {
             let span = last.map { $0.end.timeIntervalSince($0.start) } ?? .infinity
             if span > shown * 1.05 { target = .some(last); break }
         }
+        zoomGlides = true
         withAnimation(reduceMotion ? nil : .smooth(duration: 0.45)) { zoom = target ?? nil }
         zoomTick += 1
     }
@@ -2726,6 +2759,7 @@ private struct TrendExplorer: View {
     private func zoomOut() {
         zoomTrail.removeAll()
         guard zoom != nil else { return }
+        zoomGlides = true
         withAnimation(reduceMotion ? nil : .smooth(duration: 0.45)) { zoom = nil }
     }
 
@@ -2812,17 +2846,22 @@ private struct TrendPlot: View, Animatable {
     /// The right edge, as seconds since the reference date (so a zoom can glide it).
     var endTime: Double
     var logDuration: Double
+    /// The same length in seconds. A zoom glides by this one: with the right edge it keeps a straight course, and the
+    /// spot zoomed into stands still. By the logarithm that spot swung off to the left and back.
+    var duration: Double
+    let holdsSpot: Bool
     let goal: Goal?
     let inspecting: Bool
     let selected: Date?
     /// The finger is on the goal: its dot turns orange, with the cursor through it.
     var goalSelected = false
 
-    var animatableData: AnimatablePair<Double, Double> {
-        get { AnimatablePair(logDuration, endTime) }
+    var animatableData: AnimatablePair<Double, AnimatablePair<Double, Double>> {
+        get { AnimatablePair(logDuration, AnimatablePair(duration, endTime)) }
         set {
             logDuration = newValue.first
-            endTime = newValue.second
+            duration = newValue.second.first
+            endTime = newValue.second.second
         }
     }
 
@@ -2830,7 +2869,7 @@ private struct TrendPlot: View, Animatable {
         Canvas { context, size in
             guard !series.isEmpty else { return }
             let assisted = series[0].assisted
-            let seconds = exp(logDuration)
+            let seconds = holdsSpot ? max(1, duration) : exp(logDuration)
             let end = Date(timeIntervalSinceReferenceDate: endTime)
             let width = max(1, size.width - 20)
             // Room above and below the line, never more than the chart has: while the chart's frame grows (opening,

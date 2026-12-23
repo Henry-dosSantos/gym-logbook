@@ -151,7 +151,7 @@ private struct PageBarScroll<Bar: View>: ViewModifier {
                 // Under the bar: fades in over the first stretch of scrolling, as content reaches the status bar.
                 // Covers the row of buttons (the title is gone by then); the search left in the layout is not covered.
                 // Out to the page's edges: as wide as a narrower list only, it stood there as a block.
-                PageBarGlass(place: place, half: half)
+                PlacedGlass(place: place) { TopGlass(amount: $0, cover: 44, blurs: !half) }
                     .padding(.horizontal, -margin)
             }
             .overlay(alignment: .top) {
@@ -170,7 +170,7 @@ private struct PageBarScroll<Bar: View>: ViewModifier {
     }
 }
 
-/// Where a `.pageBar` page is.
+/// Where a page is.
 @Observable final class PagePlace {
     /// Scrolled down far enough for the bar to fold.
     var compact = false
@@ -186,14 +186,14 @@ private struct PlacedBar<Bar: View>: View {
     var body: some View { bar(place.compact) }
 }
 
-private struct PageBarGlass: View {
+private struct PlacedGlass: View {
     let place: PagePlace
-    let half: Bool
+    let glass: (Double) -> TopGlass
 
     var body: some View {
-        // In steps, as on the other pages: four blurs redrawn a few times and no more as the page comes to its top.
+        // In steps: four blurs redrawn a few times and no more as the page comes to its top.
         let amount = (min(1, Double(place.scrolled) / 24) * 12).rounded() / 12
-        TopGlass(amount: amount, cover: 44, blurs: !half)
+        glass(amount)
             .animation(nil, value: amount)
     }
 }
@@ -250,18 +250,19 @@ extension View {
 
 private struct ClearsClock: ViewModifier {
     let margin: CGFloat
-    /// How much of the blur shows, in steps, so a scroll redraws it a few times and no more.
-    @State private var amount = 0.0
+    /// Read by the blur only, as in `PageBarScroll`: kept here, the last points of a glide to the top updated the
+    /// ScrollView and the navigation bar's title under it, and the page jumped.
+    @State private var place = PagePlace()
 
     func body(content: Content) -> some View {
         content
-            .onScrollGeometryChange(for: Double.self) {
-                (min(1, max(0, Double($0.contentOffset.y + $0.contentInsets.top) / 24)) * 12).rounded() / 12
-            } action: { _, now in
-                amount = now
+            .onScrollGeometryChange(for: CGFloat.self) {
+                min(24, max(0, $0.contentOffset.y + $0.contentInsets.top))
+            } action: { _, y in
+                place.scrolled = y
             }
             .overlay(alignment: .top) {
-                TopGlass(amount: amount, cover: 10)
+                PlacedGlass(place: place) { TopGlass(amount: $0, cover: 10) }
                     .padding(.horizontal, -margin)
             }
     }
@@ -271,19 +272,22 @@ private struct PageTitle: ViewModifier {
     let title: String
     let blurs: Bool
     let half: Bool
-    /// How much of the blur shows, in steps, so a scroll redraws it a few times and no more.
-    @State private var amount = 0.0
+    /// Read by the blur only, as in `PageBarScroll`: kept here, the last points of a glide to the top updated the
+    /// ScrollView and the navigation bar's title under it, and the page jumped.
+    @State private var place = PagePlace()
     @Environment(\.cardTall) private var cardTall
 
     func body(content: Content) -> some View {
         content
-            .onScrollGeometryChange(for: Double.self) {
-                (min(1, max(0, Double($0.contentOffset.y + $0.contentInsets.top) / 24)) * 12).rounded() / 12
-            } action: { _, now in
-                amount = now
+            .onScrollGeometryChange(for: CGFloat.self) {
+                min(24, max(0, $0.contentOffset.y + $0.contentInsets.top))
+            } action: { _, y in
+                place.scrolled = y
             }
             .overlay(alignment: .top) {
-                TopGlass(amount: blurs ? amount : 0, cover: 0, buttonsAbove: 54, blurs: !half && !cardTall, inCard: cardTall)
+                PlacedGlass(place: place) { amount in
+                    TopGlass(amount: blurs ? amount : 0, cover: 0, buttonsAbove: 54, blurs: !half && !cardTall, inCard: cardTall)
+                }
             }
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
