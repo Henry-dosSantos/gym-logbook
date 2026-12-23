@@ -460,3 +460,8 @@ Power and load (EST)
       two thirds up. Not filmed on this build: Start, Continue, and the number pad vanishing open flat.
    Upright pages (except Workout in the fold test) and the 10 pt question: not done.
    Power 10:23: 80%, on the charger, held, no heat warning, load 4. Simulator shut down 10:24.
+
+22. Number pad open flat, f345657 and 834639e (Dec 23, 01:14 ET)
+f345657: compiles. Weight card, Done, open flat: the pad is gone in one frame. Closed: the pad slides.
+Cause: SwiftUI puts an empty inputAccessoryView (RootUIView, height 0) on the text field; still there as the pad closes open flat, UIKit ends the pad's slide at once.
+834639e: compiles, FAILS. UIScreen.snapshotView has no pad in it: a second copy of the dimmed page slides down over the page instead (pad8346/weight-done-open-flat.jpg). One film, Dark. X, drag, Reps, set, note, Light, closed, upright and folding were not tested on it.
