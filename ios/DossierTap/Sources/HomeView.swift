@@ -777,8 +777,8 @@ struct HomeView: View {
                         Divider()
                         // Tap an exercise to edit it directly: the plan editor opens with it expanded.
                         Button { if editable { editPlan(plan, focus: exercise.name) } } label: {
-                            // Other sets for the same exercise (another effort): the whole row takes over from the old one, or the
-                            // two sets' numbers showed through each other and a name that breaks elsewhere flew apart.
+                            // Other sets for the same exercise (another effort): the whole row takes over from the old one,
+                            // or both rows' numbers showed through each other and a name that wraps elsewhere flew apart.
                             ZStack(alignment: .topLeading) {
                                 VStack(alignment: .leading, spacing: 0) {
                                     nameLayout {
@@ -805,8 +805,8 @@ struct HomeView: View {
                                             .padding(.top, big ? 13 : 9)
                                     }
                                 }
-                                    .id([AnyHashable(exercise.sets), AnyHashable(byRow), AnyHashable(model.unit(exercise.name))])
-                                    .transition(Theme.sweep)
+                                .id([AnyHashable(exercise.sets), AnyHashable(byRow), AnyHashable(model.unit(exercise.name))])
+                                .transition(Theme.sweep)
                             }
                             .foregroundStyle(Theme.text)
                             // The Completed card's spacing: a numbered line ends in 6 pt of its own.

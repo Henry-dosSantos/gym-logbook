@@ -404,21 +404,91 @@ struct ActionsRow<Head: View, Actions: View>: View {
     /// Given where the button is, in the space named `ActionsRowSpace.name`.
     @ViewBuilder let actions: (CGPoint) -> Actions
     @State private var size: CGSize = .zero
+    @State private var view = RowInView()
 
     var body: some View {
         VStack(spacing: 0) {
             // In front, so the actions come out from under the button and never take a second tap meant for it.
             head().onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
+                .background { RowMark(view: view).accessibilityHidden(true) }
                 .zIndex(1)
             GrowingMenu(isOpen: isOpen, makesRoom: true) {
                 actions(CGPoint(x: button.map { size.width - $0 } ?? size.width / 2, y: size.height / 2))
             }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { view.room($0, opening: isOpen) }
         }
         .coordinateSpace(name: ActionsRowSpace.name)
     }
 }
 
 enum ActionsRowSpace { static let name = "actionsRow" }
+
+/// Keeps what opens under a row in view: near the bottom of the screen the page moves up with it as it opens, and back
+/// down as it closes. Without it the actions of a row there opened behind the tab bar.
+@MainActor private final class RowInView {
+    weak var head: UIView?
+    /// The room under the row, as of the last frame.
+    private var height: CGFloat = 0
+    /// How far the page was moved up for this row, and where that left it.
+    private var moved: CGFloat = 0
+    private var left: CGFloat = 0
+
+    /// Called on every frame on which that room grows or shrinks.
+    func room(_ now: CGFloat, opening: Bool) {
+        let before = height
+        height = now
+        guard let head, let page = page(of: head) else { return }
+        // Scrolled by hand since: the page stays where the finger left it.
+        if page.isDragging || page.isDecelerating || abs(page.contentOffset.y - left) > 1 { moved = 0 }
+        if opening {
+            let over = head.convert(head.bounds, to: nil).maxY + now - lowest(page)
+            guard over > 0, !page.isDragging else { return }
+            page.contentOffset.y += over
+            moved += over
+        } else if moved > 0, now < before {
+            let back = min(moved, before - now)
+            page.contentOffset.y -= back
+            moved -= back
+        }
+        left = page.contentOffset.y
+    }
+
+    private func page(of view: UIView) -> UIScrollView? {
+        var next = view.superview
+        while let current = next {
+            if let page = current as? UIScrollView, page.isScrollEnabled { return page }
+            next = current.superview
+        }
+        return nil
+    }
+
+    /// On screen: the top of the tab bar, or the page's own end where the tabs stand at the side.
+    private func lowest(_ page: UIScrollView) -> CGFloat {
+        let end = page.convert(page.bounds, to: nil).maxY - page.safeAreaInsets.bottom
+        var next: UIResponder? = page
+        while let current = next {
+            if let bar = (current as? UITabBarController)?.tabBar, let window = bar.window {
+                let top = bar.convert(bar.bounds, to: nil).minY
+                return top > window.bounds.midY ? min(end, top) : end
+            }
+            next = current.next
+        }
+        return end
+    }
+}
+
+private struct RowMark: UIViewRepresentable {
+    let view: RowInView
+
+    func makeUIView(context: Context) -> UIView {
+        let mark = UIView()
+        mark.isUserInteractionEnabled = false
+        view.head = mark
+        return mark
+    }
+
+    func updateUIView(_ mark: UIView, context: Context) { view.head = mark }
+}
 
 extension View {
     /// `top` above this, with no gap of its own between them: what opens there brings the gap with it. Among the rows of

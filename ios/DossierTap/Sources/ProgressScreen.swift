@@ -815,7 +815,7 @@ struct ProgressScreen: View {
                                 }
                             Button {
                                 searching = false
-                                withAnimation(motion) { menuKey = open ? nil : item.key }
+                                withAnimation(motion) { menuKey = menuKey == item.key ? nil : item.key }
                             } label: {
                                 Image(systemName: "ellipsis")
                                     .frame(width: Theme.tap, height: Theme.tap)

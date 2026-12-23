@@ -2518,7 +2518,7 @@ private struct PlaceButton: View {
     var body: some View {
         let isOpen = state.open != nil
         Button {
-            state.open = isOpen ? nil : true
+            state.open = state.open == nil ? true : nil
         } label: {
             SymbolWheel(symbols: Place.allCases.map(\.symbol), index: Place.allCases.firstIndex(of: model.place) ?? 0,
                         size: 22)
