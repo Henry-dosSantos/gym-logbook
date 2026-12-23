@@ -158,7 +158,7 @@ struct Prefs: Codable, Equatable {
     /// Cardio speed: "mph" or "km/h". Nil until chosen in Settings: it follows the weight units.
     var speedUnit: String?
     /// Home's week strip colors each workout (Push, Pull, Legs...). Off by default: done and planned days are told
-    /// apart by solid and dashed chips alone.
+    /// apart by filled and outlined chips alone.
     var weekColors = false
     /// The workout color palette (`DayPalette.id`) and the user's own color per day (day key to palette slot).
     var colorPalette = DayPalette.classic.id

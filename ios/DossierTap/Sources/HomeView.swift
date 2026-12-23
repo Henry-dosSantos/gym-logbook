@@ -1437,7 +1437,7 @@ struct HomeView: View {
 
     private var tightRows: Bool { remainingSteps.count > 5 }
 
-    /// "3 × 12" in the plan's dashed outline when every planned set has the same reps, else the set count.
+    /// "3 × 12" in the plan's outline when every planned set has the same reps, else the set count.
     private func targetPill(_ step: LeftStep) -> some View {
         let planned = model.plannedSets(step.name) ?? []
         let reps = planned.first.map(\.count)
@@ -1447,7 +1447,7 @@ struct HomeView: View {
             .monospacedDigit()
             .foregroundStyle(Theme.mid)
             .padding(.horizontal, 9).padding(.vertical, 3)
-            .overlay(Capsule().strokeBorder(Theme.mid, style: StrokeStyle(lineWidth: 1, dash: [3, 2.5])))
+            .overlay(Capsule().strokeBorder(Theme.mid, lineWidth: 1))
             .fixedSize()
     }
 
@@ -2424,7 +2424,7 @@ struct PillFlow: Layout {
     }
 }
 
-/// A set in a pill: solid once logged, a dashed outline while it is only planned.
+/// A set in a pill: filled once logged, a solid outline while it is only planned.
 private struct SetPill: View {
     let text: String
     var dim = false
@@ -2440,12 +2440,12 @@ private struct SetPill: View {
             .padding(.horizontal, roomy ? 14 : 12).padding(.vertical, roomy ? 8 : 5)
             .background { if !planned { Capsule().fill(Theme.text.opacity(0.1)) } }
             .overlay {
-                if planned { Capsule().strokeBorder(Theme.mid, style: StrokeStyle(lineWidth: 1, dash: [3, 2.5])) }
+                if planned { Capsule().strokeBorder(Theme.mid, lineWidth: 1) }
             }
     }
 }
 
-/// A set on its own numbered line: the number in a solid circle once logged, a dashed one while it is only planned.
+/// A set on its own numbered line: the number in a filled circle once logged, an outlined one while it is only planned.
 private struct SetLine: View {
     let number: Int
     let text: String
@@ -2457,7 +2457,7 @@ private struct SetLine: View {
                 .frame(width: 22, height: 22)
                 .background { if !planned { Circle().fill(Theme.text.opacity(0.12)) } }
                 .overlay {
-                    if planned { Circle().strokeBorder(Theme.mid, style: StrokeStyle(lineWidth: 1, dash: [3, 2.5])) }
+                    if planned { Circle().strokeBorder(Theme.mid, lineWidth: 1) }
                 }
             Text(text).font(.subheadline.monospacedDigit())
         }
@@ -2529,39 +2529,37 @@ private struct WeekCell: View {
         let date = day.date.date().formatted(.dateTime.weekday(.wide).month(.wide).day())
         switch state {
         case let .done(name): return "\(date), \(name), done"
-        case let .planned(name): return "\(date), \(name)"
+        case let .planned(name): return "\(date), \(name), planned"
         case .rest: return "\(date), rest day"
         case .none: return "\(date), nothing planned"
         }
     }
 
-    private func tint(_ name: String) -> Color? { day.isToday ? nil : colors?.color(name) }
+    /// The tile under the chip.
+    private var ground: Color { day.isToday ? Theme.ink : Theme.tile }
 
-    /// A done day's color, washed over its tile.
-    private var doneTint: Color? {
-        if case let .done(name) = state { return tint(name) }
+    /// Today's workout is logged.
+    private var loggedToday: String? {
+        if day.isToday, case let .done(name) = state { return name }
         return nil
     }
 
-    /// The workout's name in a chip: solid once done, dashed while planned (the Plan card's mark for a target).
-    /// Plain and Color differ only in color.
+    /// The workout's name in a chip: filled with its solid color once done, a solid outline while it is coming
+    /// (`DayMark`). Plain and Color differ only in color.
     private func chip(_ name: String, done: Bool) -> some View {
-        let ink = day.isToday ? Theme.onText : Theme.text
-        let color = tint(name)
+        let color = colors?.color(name)
+        let fill = color ?? .plainDay
+        let line = color?.readable(on: ground) ?? (day.isToday ? Theme.onText : Theme.mid)
+        let word = color == nil ? (day.isToday ? Theme.onText : Theme.text) : line
         return Text(name.split(separator: " ").first.map(String.init) ?? name)
             .lineLimit(1)
             // "Upper" and "Shoulders" stay whole in a small iPhone's narrow tile.
             .minimumScaleFactor(0.5)
             .dynamicTypeSize(...DynamicTypeSize.large)
-            .foregroundStyle(color ?? (done || day.isToday ? ink : Theme.mid))
+            .foregroundStyle(done ? fill.inkOnTop : word)
             .padding(.horizontal, 5)
             .padding(.vertical, 2)
-            .background { if done { Capsule().fill((color ?? ink).opacity(color == nil ? 0.16 : 0.26)) } }
-            .overlay {
-                if !done {
-                    Capsule().strokeBorder((color ?? ink).opacity(0.75), style: StrokeStyle(lineWidth: 1, dash: [2.5, 2]))
-                }
-            }
+            .background { DayMark(shape: Capsule(), done: done, fill: fill, line: line, behind: ground) }
             .padding(.horizontal, 2)
     }
 
@@ -2584,9 +2582,14 @@ private struct WeekCell: View {
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
         .foregroundStyle(day.isToday ? Theme.onText : Theme.text)
         .frame(maxWidth: .infinity, minHeight: big ? 108 : tight ? 68 : 80)
-        .background {
-            shape.fill(day.isToday ? Theme.text : Theme.tile)
-            if let tint = doneTint { shape.fill(tint.opacity(0.2)) }
+        .background(ground, in: shape)
+        .overlay(alignment: .topTrailing) {
+            if let loggedToday {
+                let color = colors?.color(loggedToday) ?? .plainDay
+                DayCheck(color: color, ink: color.inkOnTop, behind: Theme.background)
+                    .offset(x: 4, y: -6)
+                    .transition(Theme.transition(.scale(scale: 0.01)))
+            }
         }
         .contentShape(shape)
         .accessibilityElement(children: .ignore)
