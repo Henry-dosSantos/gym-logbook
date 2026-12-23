@@ -32,6 +32,8 @@ enum AppTab: String, Hashable {
     var historyDay: DayDate?
     var historyEntry: Int?
     var historyExercise: String?
+    /// Told by History once it stands at the day it was asked for.
+    @ObservationIgnored var historyStands: (() -> Void)?
 
     /// A day tapped on Home: History slides in with that day open (every tab change slides).
     func openDay(_ date: DayDate) {

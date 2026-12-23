@@ -945,16 +945,21 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
     private func openDay(on history: UIViewController) {
         barChanging = true
         let staging = stage(history)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
-            guard let self else { return }
+        var gone = false
+        let go: () -> Void = { [weak self] in
+            guard let self, !gone else { return }
+            gone = true
+            self.route.historyStands = nil
             self.barChanging = false
-            // Taken by now. Never waited for twice.
+            // Not taken in time: it slides in all the same, and is never waited for twice.
             let day = self.route.historyDay
             self.route.historyDay = nil
             self.show(self.route.tab)
             if let day { self.route.historyDay = day }
             staging.removeFromSuperview()
         }
+        route.historyStands = go
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { go() }
     }
 
     /// Shows `target` at once (no UIKit transition, so touches keep working), then slides it in from its side over

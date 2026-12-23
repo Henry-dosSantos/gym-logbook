@@ -568,6 +568,10 @@ private struct PeekBox: View {
     }
 }
 
+/// A spring ends once it is within a set distance of its goal. Counted from 0 to 1 that was a whole point on screen,
+/// and the box jumped it at the very end. In finer steps it is less than a pixel.
+private let fine: CGFloat = 1000
+
 /// Draws the box at one moment of its way: the outline, and the workout in it at the size it has come to.
 private struct PeekPiece: ViewModifier, Animatable {
     var grown: CGFloat
@@ -576,10 +580,10 @@ private struct PeekPiece: ViewModifier, Animatable {
     private static let edge = Color(light: 0xB9B9C0, dark: 0x4A4A4E)
 
     var animatableData: AnimatablePair<CGFloat, CGFloat> {
-        get { AnimatablePair(grown, shift) }
+        get { AnimatablePair(grown * fine, shift * fine) }
         set {
-            grown = newValue.first
-            shift = newValue.second
+            grown = newValue.first / fine
+            shift = newValue.second / fine
         }
     }
 
@@ -920,10 +924,10 @@ private struct TrailStep: ViewModifier, Animatable {
     let place: CGFloat
 
     var animatableData: AnimatablePair<CGFloat, CGFloat> {
-        get { AnimatablePair(grown, trail) }
+        get { AnimatablePair(grown * fine, trail * fine) }
         set {
-            grown = newValue.first
-            trail = newValue.second
+            grown = newValue.first / fine
+            trail = newValue.second / fine
         }
     }
 
