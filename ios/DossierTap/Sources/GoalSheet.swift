@@ -94,6 +94,8 @@ struct GoalSheet: View {
                 }
             }
             Text(modeExplanation)
+                .contentTransition(.numericText())
+                .rolls(mode)
                 .font(.subheadline)
                 .fixedSize(horizontal: false, vertical: true)
                 .animation(Theme.snappy, value: mode)
@@ -104,6 +106,9 @@ struct GoalSheet: View {
     private var assistedExplanation: some View {
         Text(weight > 0 ? "Reached when you do \(Format.set(SetInput(weight: nil, reps: reps), units: units)) with \(Format.weight(.number(weight))) \(units) of help or less."
              : "Reached when you do \(goalSet) with no help.")
+            .contentTransition(.numericText())
+            .rolls(weight > 0)
+            .animation(Theme.quick, value: goalSet)
             .font(.subheadline)
             .fixedSize(horizontal: false, vertical: true)
     }

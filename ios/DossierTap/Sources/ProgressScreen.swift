@@ -700,8 +700,10 @@ struct ProgressScreen: View {
                         .accessibilityAction(named: "Combine") { combine = CombineTarget(name: item.name) }
                         .accessibilityAction(named: "Muscle groups") { panel = .edit(item) }
                         .coachMark(item.key == layout.pins.first ? .lift : nil)
+                        .transition(Theme.grow())
                     }
                 }
+                .transition(Theme.unfold)
             }
         }
     }
@@ -1140,8 +1142,14 @@ private struct ProgressOrganizer: View {
 
     @ViewBuilder private func edit(_ item: ExerciseProgress) -> some View {
         let pinned = layout.pins.contains(item.key)
-        Button(pinned ? "Unpin exercise" : "Pin above groups", systemImage: pinned ? "pin.slash" : "pin") {
+        Button {
             withAnimation(motion) { model.organizeProgress { $0.togglePin(item.key) } }
+        } label: {
+            Label {
+                Text(pinned ? "Unpin exercise" : "Pin above groups").rolls(pinned, alignment: .center)
+            } icon: {
+                Image(systemName: pinned ? "pin.slash" : "pin").contentTransition(.symbolEffect(.replace))
+            }
         }
         .buttonStyle(GlassCapsuleStyle(fullWidth: true))
         VStack(alignment: .leading, spacing: 8) {
