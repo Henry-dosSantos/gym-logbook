@@ -1,0 +1,52 @@
+QA iPhone SE (3rd generation) com.apple.CoreSimulator.SimRuntime.iOS-27-2
+QA iPhone 18 Pro Max com.apple.CoreSimulator.SimRuntime.iOS-27-2
+ShakeReport.swift:110:13: warning: variable 'lines' was never mutated; consider changing to 'let' constant [#VariableNeverMutated]
+QA seed log: 8843 lines, 1091 workouts, 2022-07-11 to 2026-12-22
+== sedark test1Settings
+Test Case '-[LaunchTour.TmpQA test1Settings]' started.
+QA NOTE (32.0, 157.5, 311.0, 64.5) SUBMIT (20.0, 339.0, 335.0, 60.0)
+TmpQA.swift:56: error: -[LaunchTour.TmpQA test1Settings] : Failed to get matching snapshot: No matches found for first query match sequence: `Descendants matching type Any` -> `Elements matching predicate 'placeholderValue 
+Test Case '-[LaunchTour.TmpQA test1Settings]' failed (30.471 seconds).
+	 Executed 1 test, with 1 failure (0 unexpected) in 30.471 (30.496) seconds
+	 Executed 1 test, with 1 failure (0 unexpected) in 30.471 (30.501) seconds
+	 Executed 1 test, with 1 failure (0 unexpected) in 30.471 (30.504) seconds
+QA FILM film-sedark 7 movements
+QA seed log: 8843 lines, 1091 workouts, 2022-07-11 to 2026-12-22
+== sedark test4Pages
+Test Case '-[LaunchTour.TmpQA test4Pages]' started.
+QA PLAN Plan day (259.5, 436.0, 95.5, 48.0)
+QA PLAN Plan day (20.0, 938.0, 335.0, 60.0)
+Test Case '-[LaunchTour.TmpQA test4Pages]' passed (158.900 seconds).
+	 Executed 1 test, with 0 failures (0 unexpected) in 158.900 (158.910) seconds
+	 Executed 1 test, with 0 failures (0 unexpected) in 158.900 (158.912) seconds
+	 Executed 1 test, with 0 failures (0 unexpected) in 158.900 (158.914) seconds
+QA seed log: 8843 lines, 1091 workouts, 2022-07-11 to 2026-12-22
+== maxlight test1Settings
+Test Case '-[LaunchTour.TmpQA test1Settings]' started.
+QA NOTE (32.0, 141.33333333333334, 376.0, 64.33333333333331) SUBMIT (20.0, 541.0, 400.0, 60.0)
+TmpQA.swift:56: error: -[LaunchTour.TmpQA test1Settings] : Failed to get matching snapshot: No matches found for first query match sequence: `Descendants matching type Any` -> `Elements matching predicate 'placeholderValue 
+Test Case '-[LaunchTour.TmpQA test1Settings]' failed (29.452 seconds).
+	 Executed 1 test, with 1 failure (0 unexpected) in 29.452 (29.465) seconds
+	 Executed 1 test, with 1 failure (0 unexpected) in 29.452 (29.469) seconds
+	 Executed 1 test, with 1 failure (0 unexpected) in 29.452 (29.472) seconds
+QA FILM film-maxlight 6 movements
+QA seed log: 8843 lines, 1091 workouts, 2022-07-11 to 2026-12-22
+== maxlight test4Pages
+Test Case '-[LaunchTour.TmpQA test4Pages]' started.
+QA PLAN Plan day (325.0, 477.6666666666667, 95.0, 47.99999999999994)
+QA PLAN Plan day (20.0, 981.0, 400.0, 60.0)
+Test Case '-[LaunchTour.TmpQA test4Pages]' passed (155.695 seconds).
+	 Executed 1 test, with 0 failures (0 unexpected) in 155.695 (155.706) seconds
+	 Executed 1 test, with 0 failures (0 unexpected) in 155.695 (155.719) seconds
+	 Executed 1 test, with 0 failures (0 unexpected) in 155.695 (155.723) seconds
+QA seed log: 8843 lines, 1091 workouts, 2022-07-11 to 2026-12-22
+== sebig test1Settings
+Test Case '-[LaunchTour.TmpQA test1Settings]' started.
+QA NOTE (32.0, 28.5, 311.0, 85.5) SUBMIT (20.0, 339.0, 335.0, 60.0)
+TmpQA.swift:56: error: -[LaunchTour.TmpQA test1Settings] : Failed to get matching snapshot: No matches found for first query match sequence: `Descendants matching type Any` -> `Elements matching predicate 'placeholderValue 
+Test Case '-[LaunchTour.TmpQA test1Settings]' failed (49.894 seconds).
+	 Executed 1 test, with 1 failure (0 unexpected) in 49.894 (49.904) seconds
+	 Executed 1 test, with 1 failure (0 unexpected) in 49.894 (49.914) seconds
+	 Executed 1 test, with 1 failure (0 unexpected) in 49.894 (49.918) seconds
+QA FILM film-sebig 8 movements
+exit 1
