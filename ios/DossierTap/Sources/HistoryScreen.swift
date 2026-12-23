@@ -718,6 +718,8 @@ struct HistoryScreen: View {
                     nameSwitcher(day, current: rest ? restDayName : name)
                         // Uncovered at the pace the rows below make room: Edit plan slid down over the names.
                         .transition(Theme.transition(.modifier(active: UncoveredDown(part: 0), identity: UncoveredDown(part: 1))))
+                        // Over the exercises under it: those of the workout just picked showed through it as it closed.
+                        .zIndex(1)
                 }
                 if let workout, !rest {
                     ForEach(numbered(workout.exercises, by: { $0.name })) { row in
@@ -895,17 +897,35 @@ private struct PastEdit: Identifiable {
 /// Where the workout list opens and the part of the screen clear of the bars, kept outside the view's state: they
 /// change with every frame of a scroll.
 private final class SwitcherSpots {
-    /// The page inside the safe area, which ends at the tab bar.
+    /// The page as laid out. It runs on under the tab bar.
     var clear: CGRect = .zero
     /// The bottom of each day's title, which the list opens under.
     var titles: [DayDate: CGFloat] = [:]
 
     /// The end of the list to bring into view, nil when all of it opens clear of the tab bar. `scrollTo` can't be left
     /// to find out: it takes what is behind the bar as in view, and the page stayed where it was on a tall phone.
-    func anchor(for height: CGFloat, on day: DayDate) -> UnitPoint? {
-        guard let top = titles[day], top + height > clear.maxY else { return nil }
+    @MainActor func anchor(for height: CGFloat, on day: DayDate) -> UnitPoint? {
+        let end = min(clear.maxY, Self.barTop ?? clear.maxY)
+        guard let top = titles[day], top + height > end else { return nil }
         // Too many workouts for the room under the page's bar: from the first one down.
-        return height < clear.height - 64 ? .bottom : .top
+        return height < end - clear.minY - 64 ? .bottom : .top
+    }
+
+    /// The top edge of the tab bar along the bottom of the screen; nil where the tabs stand at the side.
+    @MainActor private static var barTop: CGFloat? {
+        let windows = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }
+        for window in windows {
+            guard let root = window.rootViewController, let bar = tabs(in: root)?.tabBar, bar.window != nil else { continue }
+            let top = bar.convert(bar.bounds, to: nil).minY
+            if top > window.bounds.midY { return top }
+        }
+        return nil
+    }
+
+    @MainActor private static func tabs(in controller: UIViewController) -> UITabBarController? {
+        if let found = controller as? UITabBarController { return found }
+        for child in controller.children { if let found = tabs(in: child) { return found } }
+        return nil
     }
 }
 
