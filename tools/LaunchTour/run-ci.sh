@@ -135,6 +135,8 @@ tour() {
   # screen that never stops animating makes every step wait for an idle that never comes.
   grep -E "QA |error:|: error|Test Case|failed|passed|Executed|XCTAssert|CRASH|MISSING|animations|Timed out|to idle|Launch com|Terminate" \
     "$qa/test.log" | cut -c1-240 | head -n 1500
+  xcrun simctl spawn "$udid" log show --last 45m --style compact --predicate 'eventMessage CONTAINS "TAPQA"' 2>/dev/null \
+    | grep -o "TAPQA.*" | cut -c1-200 | sed 's/^/QA /'
   # The main thread while launching: its heaviest frames.
   cat "$qa/samples/pids.txt" 2>/dev/null
   for f in "$qa"/samples/launch-*.txt; do
