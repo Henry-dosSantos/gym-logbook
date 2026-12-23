@@ -17,10 +17,9 @@ struct FinishedWorkout: Equatable {
     let outdoor: Bool
 }
 
-/// Writes each finished workout to Apple Health. The only thing read back is heart rate, for cardio and classes, and
-/// only once that switch is on. Off until turned on
-/// in Settings, which asks for permission. The log is never touched: Health gets a copy of the start and end time
-/// and nothing flows back.
+/// Writes each finished workout to Apple Health and reads nothing. Off until turned on in Settings, which asks for
+/// permission. The log is never touched: Health gets the kind of workout, its name, start, end and number of sets.
+/// Settings > Apple Health says exactly this, so change its words with what is saved here.
 ///
 /// Health workouts carry a sync identifier, so finishing, resuming and finishing again updates the one workout
 /// instead of adding a second. Only workouts finished on this phone with a known start time are written: the log

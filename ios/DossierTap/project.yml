@@ -15,7 +15,7 @@ settings:
   base:
     SWIFT_VERSION: "5.0"
     MARKETING_VERSION: "1.0.0"
-    CURRENT_PROJECT_VERSION: "26" # build 25 (last device install: build 23)
+    CURRENT_PROJECT_VERSION: "27" # build 27 (last device install: build 26)
     DEVELOPMENT_TEAM: R723VG82L9 # Personal Team (free Apple ID); change to the paid team id after enrolling
 targets:
   DossierTap:
@@ -41,6 +41,9 @@ targets:
         CFBundleURLTypes:
           - CFBundleURLName: com.henrydossantos.dossier.tap
             CFBundleURLSchemes: [dossier]
+        # A 120 Hz iPhone draws the app's own movements at 120 a second too. Without this iOS holds them at 60 while
+        # scrolling runs at 120, so cards looked rougher than the lists on them.
+        CADisableMinimumFrameDurationOnPhone: true
         # A plain launch screen in the app's own background (Resources/Assets.xcassets/LaunchBackground): black, the
         # default appearance, so a phone in Light Mode does not flash white before the app draws.
         UILaunchScreen:

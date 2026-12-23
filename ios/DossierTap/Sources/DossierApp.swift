@@ -232,6 +232,13 @@ struct RootView: View {
         .modifier(AgeCheck(ready: !showIntro && !model.isSample))
         .qaCooldownHook()
         #if DEBUG
+        // Simulator QA: a simulator has no motion sensor, so this opens the report sheet a shake would.
+        .task {
+            guard ProcessInfo.processInfo.arguments.contains("-qaShake") else { return }
+            try? await Task.sleep(for: .seconds(2))
+            guard let window = ShakeCapture.keyWindow() else { return }
+            NotificationCenter.default.post(name: .dossierShake, object: ShakeCapture.image(of: window))
+        }
         // Simulator QA (tools/SummaryQA): opens the finish summary for today's logged workout, already settled.
         .task {
             guard ProcessInfo.processInfo.arguments.contains("-qaSummary") else { return }
@@ -262,7 +269,7 @@ struct RootView: View {
     private var tourIsDue: Bool { model.showTutorial && !model.isSample && !showIntro && !model.hasUnreadFiles }
 
     private func finishWorkout() {
-        // Settings > Finished workout > Summary after Finish. Off: Finish lands straight on Today.
+        // Settings > Today's workout > Summary after Finish. Off: Finish lands straight on Today.
         guard model.prefs.showSummary else { return }
         finishedScreen = ScreenPicture.take()
         celebrateSummary = true
@@ -475,14 +482,15 @@ private final class PageDrag: UIPanGestureRecognizer {
         let dx = abs(point.x - origin.x)
         let dy = abs(point.y - origin.y)
         guard max(dx, dy) >= 4 else { return }
-        // Clearly sideways: take it at once. A quick flick often starts on a slant, so anything else gets until
-        // 10 pt (where a scroll view would start anyway) to show which way it is going.
-        if dx > dy * 1.35 { state = .began }
+        // Nothing but sideways: take it at once. Anything else gets until 10 pt (where a scroll view would start
+        // anyway) to show which way it is going: a thumb about to scroll often drifts a few points across first, and
+        // a quick flick often starts on a slant.
+        if dx > dy * 3 { state = .began }
         else if max(dx, dy) >= 10 { state = dx > dy * PageDrag.slant ? .began : .failed }
     }
 
     /// How much more sideways than vertical a drag must be to page.
-    static let slant: CGFloat = 1.2
+    static let slant: CGFloat = 1.4
 }
 
 /// Which gesture owns the current touch. A page drag claims it at recognition, so a control under the finger

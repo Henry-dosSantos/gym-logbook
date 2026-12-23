@@ -1,21 +1,81 @@
+import DossierCore
 import SwiftUI
 import UIKit.UIGestureRecognizerSubclass
 
-/// A sideways pan that decides in the first few points, from where it started: clearly sideways (and, when the row
-/// is closed, leftward) begins; anything with real up-or-down motion fails at once so the scroll view keeps it. The scroll
-/// view waits only for that decision, the same way the tab pager does.
-final class RowSwipePan: UIPanGestureRecognizer {
-    /// Rightward drags are only wanted while the Delete button is showing.
-    var allowsRightward = false
+/// A one-finger drag that is only ever sideways: it decides in the first few points, from where the finger landed
+/// (`dragWay`), and anything going up or down fails at once, so the scroll view keeps it.
+///
+/// Not a UIPanGestureRecognizer: that one starts by itself 10 pt from where the finger landed, whichever way it went.
+/// A thumb moving fast covers that between two touches, so a slanted scroll was a swipe before its direction had been
+/// looked at (Henry, build 26: the plan and the warm-ups kept sliding sideways instead of scrolling).
+final class SidewaysDrag: UIGestureRecognizer {
+    /// How far across before it is a swipe, how far up or down before it is a scroll, and how much more across than
+    /// up or down a swipe must be.
+    var reach: CGFloat = 30
+    var slack: CGFloat = 3
+    var ratio: CGFloat = 5
+    var allowsRightward = true
+    /// The finger's way so far, in the window: the view may move under it.
+    private(set) var travel = CGVector.zero
+    private var finger: UITouch?
     private var origin = CGPoint.zero
+    private var recent: [(time: TimeInterval, x: CGFloat)] = []
+
+    /// Points a second across, over the last moments before now.
+    var speed: CGFloat {
+        guard let first = recent.first, let last = recent.last, last.time - first.time > 0.004 else { return 0 }
+        return (last.x - first.x) / (last.time - first.time)
+    }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
-        let first = numberOfTouches == 0 ? touches.first : nil
-        if let first { origin = first.location(in: nil) }
-        super.touchesBegan(touches, with: event)
-        // A finger that lands while the list is still moving is catching the scroll (or starting the next flick),
-        // never a swipe on the row under it.
-        if let first, Self.scrollMoving(under: first) { state = .failed }
+        for touch in touches {
+            // The last finger can still be here: `reset()` does not always come before the next one lands.
+            if let finger, finger !== touch, finger.phase != .ended, finger.phase != .cancelled {
+                ignore(touch, for: event)
+                continue
+            }
+            finger = touch
+            origin = touch.location(in: nil)
+            travel = .zero
+            recent = [(touch.timestamp, 0)]
+            // A finger that lands while the list is still moving is catching the scroll (or starting the next flick),
+            // never a swipe on the row under it.
+            if Self.scrollMoving(under: touch) { state = .failed }
+        }
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+        guard let finger, touches.contains(finger) else { return }
+        let point = finger.location(in: nil)
+        travel = CGVector(dx: point.x - origin.x, dy: point.y - origin.y)
+        recent.append((finger.timestamp, travel.dx))
+        recent.removeAll { finger.timestamp - $0.time > 0.08 }
+        guard state == .possible else {
+            if state == .began || state == .changed { state = .changed }
+            return
+        }
+        switch dragWay(dx: travel.dx, dy: travel.dy, reach: reach, slack: slack, ratio: ratio) {
+        case .undecided: break
+        case .upright: state = .failed
+        case .sideways: state = travel.dx < 0 || allowsRightward ? .began : .failed
+        }
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+        guard let finger, touches.contains(finger) else { return }
+        // A finger that rested before it lifted is not flicking.
+        recent.removeAll { finger.timestamp - $0.time > 0.08 }
+        state = state == .began || state == .changed ? .ended : .failed
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
+        guard let finger, touches.contains(finger) else { return }
+        state = state == .began || state == .changed ? .cancelled : .failed
+    }
+
+    override func reset() {
+        super.reset()
+        finger = nil
     }
 
     /// Whether a scroll view holding the touched view is still gliding or being dragged.
@@ -28,25 +88,39 @@ final class RowSwipePan: UIPanGestureRecognizer {
         return false
     }
 
-    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
-        super.touchesMoved(touches, with: event)
-        guard state == .possible, let touch = touches.first else { return }
-        let point = touch.location(in: nil)
-        let dx = point.x - origin.x
-        let adx = abs(dx)
-        let dy = abs(point.y - origin.y)
-        // Going up or down: the scroll view's, at once (a thumb scroll often drifts a few points sideways first,
-        // which used to slide the row instead of scrolling the list).
-        // Any real vertical part (a quarter of the sideways travel or more) counts as a scroll.
-        if dy >= 3 && dy >= adx * 0.25 { state = .failed; return }
-        // Sideways only once it is unmistakable: 30 pt across and at least 5 times as far across as down.
-        // Thumb scrolls up the list still slid the cards open at 20 pt and 3 times.
-        guard adx >= 30 else {
-            if max(adx, dy) >= 40 { state = .failed }
-            return
+    /// The scroll view waits for this drag to decide (a few points), so a vertical one still scrolls.
+    @MainActor final class ScrollWaits: NSObject, UIGestureRecognizerDelegate {
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                               shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+            (other.view as? UIScrollView)?.panGestureRecognizer === other
         }
-        let sideways = adx > dy * 5
-        state = sideways && (dx < 0 || allowsRightward) ? .began : .failed
+    }
+}
+
+/// Sliding a finger across something on a page that scrolls (a slider). It starts sideways;
+/// from there the finger may go anywhere. A drag that starts up or down scrolls the page.
+struct SidewaysScrub: UIGestureRecognizerRepresentable {
+    /// Where the finger is in this view, and how far it has gone across.
+    let changed: (CGPoint, CGFloat) -> Void
+    var ended: () -> Void = {}
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> SidewaysDrag.ScrollWaits { SidewaysDrag.ScrollWaits() }
+
+    func makeUIGestureRecognizer(context: Context) -> SidewaysDrag {
+        let drag = SidewaysDrag()
+        drag.reach = 8
+        drag.slack = 6
+        drag.ratio = 1.5
+        drag.delegate = context.coordinator
+        return drag
+    }
+
+    func handleUIGestureRecognizerAction(_ drag: SidewaysDrag, context: Context) {
+        switch drag.state {
+        case .began, .changed: changed(context.converter.localLocation, drag.travel.dx)
+        case .ended, .cancelled, .failed: ended()
+        default: break
+        }
     }
 }
 
@@ -57,28 +131,20 @@ struct RowSwipe: UIGestureRecognizerRepresentable {
     /// Translation and velocity at release, or nil when the system cancelled the swipe.
     let ended: (CGFloat, CGFloat) -> Void
 
-    @MainActor final class Coordinator: NSObject, UIGestureRecognizerDelegate {
-        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
-                               shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
-            // The scroll view waits for this pan to decide (a few points), so a vertical drag still scrolls.
-            (other.view as? UIScrollView)?.panGestureRecognizer === other
-        }
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> SidewaysDrag.ScrollWaits { SidewaysDrag.ScrollWaits() }
+
+    /// Unmistakably sideways: Henry's lists slid open under thumb scrolls at anything less strict.
+    func makeUIGestureRecognizer(context: Context) -> SidewaysDrag {
+        let drag = SidewaysDrag()
+        drag.isEnabled = enabled
+        drag.allowsRightward = allowsRightward
+        drag.delegate = context.coordinator
+        return drag
     }
 
-    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
-
-    func makeUIGestureRecognizer(context: Context) -> RowSwipePan {
-        let pan = RowSwipePan()
-        pan.maximumNumberOfTouches = 1
-        pan.isEnabled = enabled
-        pan.allowsRightward = allowsRightward
-        pan.delegate = context.coordinator
-        return pan
-    }
-
-    func updateUIGestureRecognizer(_ pan: RowSwipePan, context: Context) {
-        pan.isEnabled = enabled
-        pan.allowsRightward = allowsRightward
+    func updateUIGestureRecognizer(_ drag: SidewaysDrag, context: Context) {
+        drag.isEnabled = enabled
+        drag.allowsRightward = allowsRightward
     }
 
     /// How far a row moves for a finger that has gone `dx` sideways. The swipe is only recognized 30 pt in, and the
@@ -90,11 +156,11 @@ struct RowSwipe: UIGestureRecognizerRepresentable {
         return (dx < 0 ? -1 : 1) * max(0, far - 30) * 2
     }
 
-    func handleUIGestureRecognizerAction(_ pan: RowSwipePan, context: Context) {
-        let dx = pan.translation(in: nil).x
-        switch pan.state {
+    func handleUIGestureRecognizerAction(_ drag: SidewaysDrag, context: Context) {
+        let dx = drag.travel.dx
+        switch drag.state {
         case .began, .changed: changed(Self.follow(dx))
-        case .ended: ended(dx, pan.velocity(in: nil).x)
+        case .ended: ended(dx, drag.speed)
         case .cancelled, .failed: ended(0, 0)
         default: break
         }

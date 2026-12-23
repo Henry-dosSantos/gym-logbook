@@ -438,6 +438,31 @@ final class PlansFollowingScheduleTests: XCTestCase {
         XCTAssertEqual(moved(r), [22: 22, 23: 23, 25: 24])
     }
 
+    private func pick(_ name: String, on d: Int = 23, _ plans: [DayDate: PlannedWorkout]) -> [DayDate: PlannedWorkout] {
+        pickingWorkout(name, on: day(2026, 12, d), plans, rotation, parseDoc(logText(log)), s, local(2026, 12, 23, 2),
+                       split: ppl)
+    }
+
+    func testAClassOrCardioTodayKeepsTheLiftingDayForTomorrow() {
+        for name in ["Solid Core", "Cardio", "Rest"] {
+            let r = pick(name, plans([(23, "Pull"), (24, "Push")]))
+            XCTAssertEqual(shown(r, 23...25), [name, "Pull", "Push"].map { $0 })
+            // The exercises edited into today's Pull go with it.
+            XCTAssertEqual(r[day(2026, 12, 24)]?.exercises[0].sets[0].reps, 23)
+            XCTAssertEqual(r[day(2026, 12, 25)]?.exercises[0].sets[0].reps, 24)
+            // And come back when Pull is picked again, also after the app was closed in between.
+            XCTAssertEqual(pick("Pull", r), plans([(23, "Pull"), (24, "Push")]))
+        }
+    }
+
+    func testPickingWithNothingSavedLeavesOnlyThePick() {
+        let r = pick("Legs", [:])
+        XCTAssertEqual(r, [day(2026, 12, 23): PlannedWorkout(date: day(2026, 12, 23), dayName: "Legs", exercises: [], chosen: true)])
+        XCTAssertEqual(shown(r, 23...26), ["Legs", "Pull", "Push", "Rest"])
+        XCTAssertEqual(follow(r), r)
+        XCTAssertEqual(pick("Pull", r), [:])
+    }
+
     func testClassesAndWeeklySchedulesStayOnTheirDates() {
         let saved = plans([(23, "Solid Core"), (24, "Cardio")])
         XCTAssertEqual(follow(saved), saved)

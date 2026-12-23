@@ -239,7 +239,7 @@ struct PeekDay: Equatable {
 
     let date: DayDate
     var title = ""
-    /// "Completed", "In progress", "Planned" or "Suggested"; nil on a rest day.
+    /// "Completed" or "In progress"; nil on any other day: a coming day is simply the plan.
     var status: String?
     var done = false
     var rows: [Row] = []
@@ -256,13 +256,12 @@ struct PeekDay: Equatable {
             if isRestDay(today) {
                 rest(today, week, model)
             } else {
-                let saved = model.plans.plan(on: date).map { normalizeDay($0.dayName).key == normalizeDay(today).key } ?? false
-                read(plan ?? model.suggestedPlan(today, on: date), planned: saved, model)
+                read(plan ?? model.suggestedPlan(today, on: date), model)
             }
         } else {
             switch model.dayContents(date) {
             case let .logged(workouts): read(workouts, model)
-            case let .workout(workout, planned: planned): read(workout, planned: planned, model)
+            case let .workout(workout, planned: _): read(workout, model)
             case .rest: rest(today, week, model)
             case .missed:
                 // A day without a workout between two others was a rest day.
@@ -311,9 +310,8 @@ struct PeekDay: Equatable {
         }
     }
 
-    @MainActor private mutating func read(_ workout: PlannedWorkout, planned: Bool, _ model: AppModel) {
+    @MainActor private mutating func read(_ workout: PlannedWorkout, _ model: AppModel) {
         title = workout.dayName.isEmpty ? "Workout" : workout.dayName
-        status = planned ? "Planned" : "Suggested"
         rows = workout.exercises.enumerated().map { index, exercise in
             let scale = model.scale(for: exercise.name), unit = model.unit(exercise.name)
             var row = Row(id: index, name: properName(exercise.name))
@@ -770,13 +768,13 @@ private struct PeekPage: View {
             .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
             if let status = day.status {
-                let color = tint ?? Theme.text
+                // Filled like the done day in the week (`DayMark`).
+                let fill = tint ?? .plainDay
                 Text(status)
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(color)
+                    .foregroundStyle(fill.inkOnTop)
                     .padding(.horizontal, 11).padding(.vertical, 4)
-                    .background { if day.done { Capsule().fill(color.opacity(tint == nil ? 0.12 : 0.22)) } }
-                    .overlay { if !day.done { PlannedEdge(color: color) } }
+                    .background(fill, in: Capsule())
                     .fixedSize()
             }
         }
@@ -816,12 +814,9 @@ private struct PeekPage: View {
     }
 }
 
-/// The edge of something planned, dashed as on the week's tiles.
+/// The edge of a set that is still to come: an outline, where a done one is filled (as `SetPill` on Today).
 private struct PlannedEdge: View {
-    let color: Color
-    var body: some View {
-        Capsule().strokeBorder(color.opacity(0.75), style: StrokeStyle(lineWidth: 1, dash: [3, 2.5]))
-    }
+    var body: some View { Capsule().strokeBorder(Theme.mid, lineWidth: 1) }
 }
 
 private struct PeekRow: View {
@@ -847,7 +842,7 @@ private struct PeekRow: View {
                             Text(line.number.map(String.init) ?? "W").font(.caption2.bold())
                                 .frame(width: 22, height: 22)
                                 .background { if done { Circle().fill(Theme.text.opacity(0.12)) } }
-                                .overlay { if !done { PlannedEdge(color: Theme.mid) } }
+                                .overlay { if !done { PlannedEdge() } }
                             Text(line.long).font((roomy ? Font.subheadline : .footnote).monospacedDigit())
                                 .fixedSize(horizontal: false, vertical: true)
                         }
@@ -864,7 +859,7 @@ private struct PeekRow: View {
                             .lineLimit(1).minimumScaleFactor(0.8)
                             .padding(.horizontal, roomy ? 11 : 8).padding(.vertical, roomy ? 4 : 2)
                             .background { if done { Capsule().fill(Theme.text.opacity(0.1)) } }
-                            .overlay { if !done { PlannedEdge(color: Theme.mid) } }
+                            .overlay { if !done { PlannedEdge() } }
                     }
                 }
                 .padding(.top, roomy ? 8 : 5)

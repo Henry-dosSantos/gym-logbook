@@ -306,6 +306,11 @@ final class LaunchTour: XCTestCase {
             log("opened \(opened) screens and cards")
             return
         }
+        if ProcessInfo.processInfo.environment["TOUR_ONLY"] == "thumbs" {
+            thumbs()
+            log("opened \(opened) screens and cards")
+            return
+        }
         if ProcessInfo.processInfo.environment["TOUR_ONLY"] == "final" {
             finalReview()
             log("opened \(opened) screens and cards")
@@ -359,7 +364,7 @@ final class LaunchTour: XCTestCase {
         shot("top blur settings")
         app.swipeDown(velocity: .fast)
         pause(0.8)
-        let pages = ["Schedule", "Progression", "Rep ranges", "Rest timer", "Units", "Workout colors", "Finished workout",
+        let pages = ["Schedule", "Progression", "Rep ranges", "Rest timer", "Units", "Workout colors", "Today's workout",
                      "Live Activity", "Apple Watch", "Apple Health", "Your log", "Backups", "Help and tips", "Feedback"]
         for page in pages {
             if open("Settings \(page)", [page], scroll: true) {

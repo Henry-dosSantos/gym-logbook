@@ -109,7 +109,7 @@ tour() {
     done ) &
   local watcher=$!
   # TOUR_ONLY=bounce runs just the top-bounce checks, recheck the movements in UITests/Recheck.swift, final the ones in
-  # UITests/FinalReview.swift; empty runs everything else.
+  # UITests/FinalReview.swift, thumbs the slanted and curved scrolls in UITests/ThumbScroll.swift; empty runs everything else.
   TEST_RUNNER_TOUR_ONLY="${TOUR_ONLY:-}" TEST_RUNNER_TOUR_PART="${TOUR_PART:-}" TEST_RUNNER_TOUR_LOOK="$look_now" \
   xcodebuild -scheme DossierTap -configuration Release -destination "platform=iOS Simulator,id=$udid" \
     -derivedDataPath "$qa/dd" test-without-building -only-testing:LaunchTour/LaunchTour/testTour \
