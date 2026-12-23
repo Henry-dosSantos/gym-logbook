@@ -1,0 +1,51 @@
+name: Films of the moves (temporary)
+on:
+  push:
+    branches: [claude/project-thread-x5mf8w]
+concurrency: {group: movesqa, cancel-in-progress: true}
+permissions: {contents: read}
+jobs:
+  build:
+    runs-on: xcode-27
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen
+      - run: |
+          cd ios/DossierTap && xcodegen generate
+          s=0
+          xcodebuild -scheme DossierTap -configuration Debug -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO build > app.log 2>&1 || s=1
+          grep -E "error:|error :" app.log | sort -u | head -n 150
+          grep "warning:" app.log | sort -u | head -n 40
+          xcodebuild -project DossierTap.xcodeproj -target DossierWatch -configuration Debug -sdk watchsimulator \
+            CODE_SIGNING_ALLOWED=NO build > watch.log 2>&1 || s=1
+          grep -E "error:|error :" watch.log | sort -u | head -n 50
+          tail -n 2 app.log watch.log
+          exit $s
+  film:
+    needs: build
+    runs-on: xcode-27
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {device: "iPhone SE (3rd generation)", look: dark, part: workout}
+          - {device: "iPhone SE (3rd generation)", look: light, part: progress}
+          - {device: "iPhone 18 Pro Max", look: light, part: rows}
+          - {device: "iPhone 18 Pro Max", look: dark, part: history}
+    env:
+      TOUR_DEVICE: ${{ matrix.device }}
+      TOUR_LOOK: ${{ matrix.look }}
+      TOUR_LONG: "yes"
+      TOUR_ONLY: final
+      TOUR_PART: ${{ matrix.part }}
+      TOUR_FILM: "."
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen
+      - run: bash tools/LaunchTour/run-ci.sh build
+      - run: bash tools/LaunchTour/run-ci.sh tour
+      - if: ${{ !cancelled() }}
+        run: bash tools/LaunchTour/run-ci.sh motion
