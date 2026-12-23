@@ -100,7 +100,7 @@ struct GoalSheet: View {
     }
 
     private var assistedExplanation: some View {
-        Text(weight > 0 ? "Reached when you do \(goalSet) with this much help or less."
+        Text(weight > 0 ? "Reached when you do \(Format.set(SetInput(weight: nil, reps: reps), units: units)) with \(Format.weight(.number(weight))) \(units) of help or less."
              : "Reached when you do \(goalSet) with no help.")
             .font(.subheadline)
             .fixedSize(horizontal: false, vertical: true)

@@ -1816,9 +1816,11 @@ struct ExerciseDetail: View {
         let span = goal.load(assisted: assisted) - base
         let progress = status == .reached ? 1 : span > 0 ? min(1, max(0, (latest - base) / span)) : 0
         let goalSet = model.progressScale(for: key).set(goal.set(assisted: assisted))
+        // An assisted goal of 0 has no weight to show.
+        let noHelp = assisted && goal.weight <= 0 ? ", no help" : ""
         return VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .firstTextBaseline) {
-                Text("Goal: \(Format.set(goalSet, units: units))")
+                Text("Goal: \(Format.set(goalSet, units: units))\(noHelp)")
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                 Spacer(minLength: 8)
@@ -1858,7 +1860,7 @@ struct ExerciseDetail: View {
         .contentShape(Theme.squircle)
         // One element: "Goal: 315 lb for 3 reps by Dec 31, on the bar. Reached."
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Goal: \(Format.set(goalSet, units: units)) by \(goal.date.formatted(.dateTime.month(.wide).day()))\(assisted ? ", assisted" : goal.mode == .actual ? ", actual lift" : ", estimated")\(goalCurrentText(goal).map { ", now \($0)" } ?? ""). \(statusSentence(status))")
+        .accessibilityLabel("Goal: \(Format.set(goalSet, units: units))\(noHelp) by \(goal.date.formatted(.dateTime.month(.wide).day()))\(assisted ? ", assisted" : goal.mode == .actual ? ", actual lift" : ", estimated")\(goalCurrentText(goal).map { ", now \($0)" } ?? ""). \(statusSentence(status))")
     }
 
     /// "205 lb × 3": the latest session's set the bar measures (the heaviest at the goal's reps for a real-set goal,
