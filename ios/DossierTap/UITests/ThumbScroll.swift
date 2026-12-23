@@ -112,10 +112,10 @@ extension LaunchTour {
         }
     }
 
-    /// Straight across, a few points off level.
-    private func across(from: CGPoint, by dx: CGFloat, drop: CGFloat = 6, seconds: Double = 0.25) {
+    /// Straight across, a few points off level; with `arc`, over a hill that high, as a thumb goes.
+    private func across(from: CGPoint, by dx: CGFloat, drop: CGFloat = 6, arc: CGFloat = 0, seconds: Double = 0.25) {
         let steps = max(2, Int(seconds * 120))
-        trace((0...steps).map { let p = CGFloat($0) / CGFloat(steps); return CGPoint(x: from.x + dx * p, y: from.y + drop * p) },
+        trace((0...steps).map { let p = CGFloat($0) / CGFloat(steps); return CGPoint(x: from.x + dx * p, y: from.y + drop * p - arc * sin(p * .pi)) },
               seconds: seconds)
         pause(1.1)
     }
@@ -155,6 +155,31 @@ extension LaunchTour {
             let now = period.value as? String ?? ""
             if now != chosen { broken("scrolling from the \(name) changed the period \(chosen) to \(now)", "thumb \(name)") }
         }
+        // Across, both still follow the finger. A tap and a rested finger work too, and two fingers zoom.
+        app.swipeDown(velocity: .fast); pause(1)
+        let c = chart.frame
+        mark("drag chart dot")
+        across(from: CGPoint(x: c.midX + 60, y: c.midY), by: -120, arc: 12)
+        shot("chart point left")
+        mark("tap chart point")
+        point(c.minX + c.width * 0.7, c.midY).tap(); pause(1)
+        shot("chart point tapped")
+        let zoomOut = app.buttons["Zoom out"]
+        mark("morph chart hold zoom")
+        point(c.midX, c.midY).press(forDuration: 2.4); pause(1)
+        if zoomOut.exists { zoomOut.tap(); pause(1) } else { broken("holding the chart does not zoom in", "thumb chart hold") }
+        mark("scroll chart pinch")
+        chart.pinch(withScale: 2.5, velocity: 2); pause(1)
+        if zoomOut.exists { zoomOut.tap(); pause(1) } else { broken("a pinch does not zoom in", "thumb chart pinch") }
+        let chosen = period.value as? String ?? "", p = period.frame
+        mark("drag period slider")
+        across(from: CGPoint(x: p.minX + p.width * 0.75, y: p.minY + 34), by: -p.width * 0.45, seconds: 0.5)
+        let slid = period.value as? String ?? ""
+        point(p.maxX - 18, p.minY + 34).tap(); pause(1)
+        let tapped = period.value as? String ?? ""
+        log("THUMB period \(chosen), slid \(slid), tapped \(tapped)")
+        if slid == chosen || tapped == slid { broken("the period slider", "thumb period slider") }
+        shot("chart period")
         closeCard("exercise chart")
         recover("chart")
     }
@@ -284,6 +309,11 @@ extension LaunchTour {
             if removes.count <= had { broken("a swipe across a plan row shows no Delete", "thumb plan swipe") }
             across(from: CGPoint(x: from.x - 90, y: from.y), by: 130)
             if removes.count > had { broken("a swipe back leaves Delete showing", "thumb plan swipe back") }
+            mark("drag plan row open in an arc")
+            across(from: from, by: -130, arc: 12)
+            log("THUMB plan row in an arc: \(removes.count > had)")
+            if removes.count <= had { broken("a thumb's swipe across a plan row shows no Delete", "thumb plan arc") }
+            across(from: CGPoint(x: from.x - 90, y: from.y), by: 130)
         }
         closeCard("plan card")
         recover("plan")
@@ -315,8 +345,17 @@ extension LaunchTour {
         shot("ramp after")
         if let at = seen() {
             mark("drag warm-up open")
+            let had = deletes.count
             across(from: at, by: -130)
             shot("warm-up swiped")
+            log("THUMB warm-up swiped: \(deletes.count > had)")
+            if deletes.count <= had { return broken("a swipe across a warm-up shows no Delete", "thumb warm-up swipe") }
+            across(from: CGPoint(x: at.x - 90, y: at.y), by: 130)
+            mark("drag warm-up open in an arc")
+            across(from: at, by: -130, arc: 12)
+            log("THUMB warm-up in an arc: \(deletes.count > had)")
+            if deletes.count <= had { broken("a thumb's swipe across a warm-up shows no Delete", "thumb warm-up arc") }
+            across(from: CGPoint(x: at.x - 90, y: at.y), by: 130)
         }
     }
 }

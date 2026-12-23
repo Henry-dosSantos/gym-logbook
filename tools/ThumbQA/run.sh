@@ -35,7 +35,7 @@ one() {
   xcrun simctl shutdown "$udid"; xcrun simctl delete "$udid"
 }
 case "${2:-both}" in se|both)
-one "iPhone SE (3rd generation)" dark yes "plan_card_opens$|after_bounce|days_flick_left_up|plan_slant_right_up|warm-ups_flick_right_up|across_days|previous_month" ;; esac
+one "iPhone SE (3rd generation)" dark yes "plan_card_opens$|after_bounce|days_flick_left_up|plan_slant_right_up|warm-ups_flick_right_up|row_open|warm-up_open|chart_slant_right_up|chart_dot|hold_zoom" ;; esac
 case "${2:-both}" in max|both)
-one "iPhone 18 Pro Max" light "" "plan_card_opens" ;; esac
+one "iPhone 18 Pro Max" light "" "plan_card_opens|row_open|warm-up_open|chart_dot" ;; esac
 exit $status

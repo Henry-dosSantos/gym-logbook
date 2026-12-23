@@ -133,8 +133,7 @@ struct DayEditor: View {
     @State private var padRoom: CGFloat = 0
     @State private var spots = PlanSpots()
     @State private var facts = LogFacts()
-    /// The home indicator's strip, and the height of the bar with the big button.
-    @State private var strip: CGFloat = 0
+    /// The height of the bar with the big button.
     @State private var barHeight: CGFloat = 0
     @Environment(\.horizontalSizeClass) private var hSize
     @Environment(\.verticalSizeClass) private var vSize
@@ -269,7 +268,7 @@ struct DayEditor: View {
                         .allowsHitTesting(typing)
                 }
             }
-            .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { strip = $0 }
+            .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { spots.strip = $0 }
             .ignoresSafeArea(movesForPad ? .keyboard : [], edges: .bottom)
             .onReceive(Keypad.changes) { height in
                 let room = ownsPad ? height : 0
@@ -550,7 +549,7 @@ struct DayEditor: View {
 
     /// How much of the list a keypad this high covers, with the Done on it: the bar under the list already takes some.
     private func covered(by pad: CGFloat) -> CGFloat {
-        max(0, pad - strip - (lowPage ? barHeight : max(0, barHeight - Theme.actionHeight - 8)))
+        max(0, pad - spots.strip - (lowPage ? barHeight : max(0, barHeight - Theme.actionHeight - 8)))
     }
 
     /// Glides the list only as far as it takes to see the set over the keypad, and not at all when it is in view.
@@ -1402,6 +1401,9 @@ private struct TypedSet: Hashable {
 private final class PlanSpots {
     var page: ScrollGeometry?
     var sets: [TypedSet: CGRect] = [:]
+    /// The home indicator's strip. It changes in every frame of the card's way up: as state it drew the page again each
+    /// time.
+    var strip: CGFloat = 0
 }
 
 /// What the page reads from the whole log, looked up once a card. Asked again each time the page was drawn, it went

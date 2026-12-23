@@ -126,24 +126,27 @@ final class WorkoutOrderTests: XCTestCase {
     }
 
     func testASlantedScrollIsNeverARowSwipe() {
-        func row(_ dx: Double, _ dy: Double) -> DragWay { dragWay(dx: dx, dy: dy, reach: 30, slack: 3, ratio: 5) }
+        func row(_ dx: Double, _ dy: Double) -> DragWay { dragWay(dx: dx, dy: dy, reach: 30, slack: 3, ratio: 2.5) }
         XCTAssertEqual(row(10, 20), .upright)
         // One quick touch, far from where the finger landed.
         XCTAssertEqual(row(-20, 30), .upright)
         XCTAssertEqual(row(-60, 25), .upright)
         // A few points sideways first.
         XCTAssertEqual(row(9, 2), .undecided)
-        XCTAssertEqual(row(9, 3), .upright)
-        XCTAssertEqual(row(-32, 4), .sideways)
+        XCTAssertEqual(row(9, 4), .upright)
+        XCTAssertEqual(row(28, 14), .upright)
+        // A thumb's own sideways swipe is an arc.
+        XCTAssertEqual(row(-18, 6), .undecided)
+        XCTAssertEqual(row(-32, 10), .sideways)
     }
 
-    func testSlidingAcrossTheDaysStartsSideways() {
-        func days(_ dx: Double, _ dy: Double) -> DragWay { dragWay(dx: dx, dy: dy, reach: 8, slack: 6, ratio: 1.5) }
-        XCTAssertEqual(days(0, 7), .upright)
-        XCTAssertEqual(days(-6, 6), .upright)
-        XCTAssertEqual(days(5, 3), .undecided)
-        XCTAssertEqual(days(9, 4), .sideways)
-        XCTAssertEqual(days(-30, 12), .sideways)
+    func testASliderTakesASidewaysDragOnly() {
+        func slider(_ dx: Double, _ dy: Double) -> DragWay { dragWay(dx: dx, dy: dy, reach: 8, slack: 6, ratio: 1.5) }
+        XCTAssertEqual(slider(0, 7), .upright)
+        XCTAssertEqual(slider(-6, 6), .upright)
+        XCTAssertEqual(slider(5, 3), .undecided)
+        XCTAssertEqual(slider(9, 4), .sideways)
+        XCTAssertEqual(slider(-30, 12), .sideways)
     }
 
     func testAHorizontalDragIsAPage() {
