@@ -70,8 +70,31 @@ private func padded(_ name: String) -> String {
     return " " + n + " "
 }
 
+/// What a name was found to mean. It never changes, and working it out reads the name against every word above: Progress
+/// asks it of every exercise each time a menu, a pin or a filter there changes.
+private final class NameFacts<Fact>: @unchecked Sendable {
+    private var known: [String: Fact] = [:]
+    private let lock = NSLock()
+
+    func fact(_ name: String, _ find: (String) -> Fact) -> Fact {
+        lock.lock()
+        defer { lock.unlock() }
+        if let hit = known[name] { return hit }
+        // Names typed letter by letter land here too.
+        if known.count >= 4000 { known.removeAll() }
+        let made = find(name)
+        known[name] = made
+        return made
+    }
+}
+
+private let knownParts = NameFacts<BodyPart>()
+private let knownEquipment = NameFacts<Equipment?>()
+
 /// What the exercise mainly works, from its name ("WP weighted pull ups" is back, "Leg curl" legs).
-public func bodyPart(_ name: String) -> BodyPart {
+public func bodyPart(_ name: String) -> BodyPart { knownParts.fact(name, findBodyPart) }
+
+private func findBodyPart(_ name: String) -> BodyPart {
     let n = padded(name)
     // The short log name means a press. Longer names such as “Incline DB row” use the movement.
     if n == " incline db " { return .chest }
@@ -83,7 +106,9 @@ public func bodyPart(_ name: String) -> BodyPart {
 
 /// What the exercise is done with, from its name: an explicit word ("DB", "cable", "machine", "smith", "barbell")
 /// first, then bodyweight movements, then the usual barbell lifts. Nil when the name does not say.
-public func equipment(_ name: String) -> Equipment? {
+public func equipment(_ name: String) -> Equipment? { knownEquipment.fact(name, findEquipment) }
+
+private func findEquipment(_ name: String) -> Equipment? {
     let n = padded(name)
     func has(_ words: [String]) -> Bool { words.contains { n.contains(" " + $0) } }
     if has(["db ", "dumbbell", "dumbell", "db's"]) { return .dumbbell }
