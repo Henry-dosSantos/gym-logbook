@@ -1,4 +1,5 @@
 import Accessibility
+import Combine
 import DossierCore
 import SwiftUI
 
@@ -122,11 +123,9 @@ struct DayEditor: View {
     @State private var rowFrames: [UUID: CGRect] = [:]
     /// A short phone (iPhone SE): over the keypad, the big Done stood on the set being typed.
     @State private var lowPage = false
-    /// How high the keypad stands while one of this page's own numbers is typed. The page moves for it by itself: with
-    /// room made for it by the system, or by insets of our own, the system took the list to the number in one frame, also
-    /// when the keypad would not have covered it.
-    @State private var padHeight: CGFloat = 0
-    /// The room for it at the end of the list: all there before the keypad moves, so the last set can come up over it.
+    /// How high the keypad stands while one of this page's own numbers is typed: the room for it at the end of the list.
+    /// The page moves for it by itself: with room made for it by the system, or by insets of our own, the system took the
+    /// list to the number in one frame, also when the keypad would not have covered it.
     @State private var padRoom: CGFloat = 0
     @State private var spots = PlanSpots()
     /// The home indicator's strip, and the height of the bar with the big button.
@@ -218,14 +217,9 @@ struct DayEditor: View {
     /// Only the plan has numbers typed on the page. Floating on an open Duo, the card itself stays above the keypad.
     private var movesForPad: Bool { planning && !(hSize == .regular && vSize == .regular) }
 
-    private func padChanged(to height: CGFloat) {
-        guard height != padHeight else { return }
-        if height > 0 { padRoom = height }
-        withAnimation(reduceMotion ? nil : CardMotion.keypad) {
-            padHeight = height
-            // Taken back slowly: at the end of the list, the page comes down with the keypad.
-            if height == 0 { padRoom = 0 }
-        }
+    /// The keypad coming up is this page's own, and not one of a card over it.
+    private var ownsPad: Bool {
+        movesForPad && !picking && !choosingDay && editingSet == nil && rangeEdit == nil
     }
 
     private var editor: some View {
@@ -245,19 +239,20 @@ struct DayEditor: View {
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 saveActions.readableColumn()
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { barHeight = $0 }
-                    // Rides on the keypad. On a short phone the keypad covers it.
-                    .offset(y: lowPage ? 0 : -max(0, padHeight - strip))
+                    // On a short phone the keypad covers it.
+                    .modifier(RidesKeypad(on: ownsPad && !lowPage, strip: strip))
             }
             .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { strip = $0 }
             .ignoresSafeArea(movesForPad ? .keyboard : [], edges: .bottom)
-            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { note in
-                let end = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect ?? .zero
-                // A card over the page brings its own keypad.
-                let covered = picking || choosingDay || editingSet != nil || rangeEdit != nil
-                padChanged(to: movesForPad && !covered ? end.height : 0)
-            }
-            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
-                padChanged(to: 0)
+            .onReceive(Keypad.changes) { height in
+                let room = ownsPad ? height : 0
+                guard room != padRoom else { return }
+                // On the next turn: laying out the list held up the bar's start, and the keypad passed it.
+                DispatchQueue.main.async {
+                    if room > 0 { padRoom = room; return }
+                    // Taken back slowly: at the end of the list, the page comes down with the keypad.
+                    withAnimation(reduceMotion ? nil : Keypad.down) { padRoom = 0 }
+                }
             }
             .animation(Theme.spring, value: canSave)
             .background(Theme.background)
@@ -527,8 +522,13 @@ struct DayEditor: View {
                 "offset \(g.contentOffset.y) insets \(g.contentInsets.top) \(g.contentInsets.bottom) page \(g.containerSize.height) content \(g.contentSize.height)"
             } action: { _, now in NSLog("QA PLAN %.3f %@", CACurrentMediaTime(), now) }
             .onChange(of: focused) { _, now in NSLog("QA PLAN %.3f focus %@", CACurrentMediaTime(), now == nil ? "none" : "a number") }
-            .onChange(of: padHeight) { _, now in
-                NSLog("QA PLAN %.3f keypad %.1f room %.1f strip %.1f bar %.1f", CACurrentMediaTime(), now, padRoom, strip, barHeight)
+            .onChange(of: padRoom) { _, now in
+                NSLog("QA PLAN %.3f room %.1f strip %.1f bar %.1f", CACurrentMediaTime(), now, strip, barHeight)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
+                NSLog("QA PLAN %.3f keypad takes %@ curve %@", CACurrentMediaTime(),
+                      "\(note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] ?? "?")",
+                      "\(note.userInfo?[UIResponder.keyboardAnimationCurveUserInfoKey] ?? "?")")
             }
             #endif
             .onChange(of: typed) { _, set in
@@ -557,7 +557,7 @@ struct DayEditor: View {
         NSLog("QA PLAN %.3f the set is at %.1f, goes to %.1f", CACurrentMediaTime(), top, place)
         #endif
         guard clear > 0, abs(place - top) > 1 else { return }
-        withAnimation(reduceMotion ? nil : CardMotion.keypad) {
+        withAnimation(reduceMotion ? nil : Keypad.up) {
             proxy.scrollTo(set, anchor: UnitPoint(x: 0.5, y: place / (page.containerSize.height - frame.height)))
         }
     }
@@ -711,22 +711,22 @@ struct DayEditor: View {
                     .font(.subheadline.weight(.semibold))
                     .padding(.vertical, 8)
             }
-            if typing && !lowPage {
-                // Typing a weight or reps: this keeps the number and stays here. Save plan comes back after.
-                Button("Done", systemImage: "checkmark") { finishTyping() }
-                    .buttonStyle(.primary)
-                    .padding(.bottom, 8)
-                    .transition(.opacity)
-            } else if canSave {
-                Button(saveFailed ? "Try again" : saveLabel, systemImage: "checkmark", action: save)
-                    .buttonStyle(.primary)
-                    .padding(.bottom, 8)
-                    .transition(.opacity)
+            // Typing a weight or reps: Done keeps the number and stays here. Save plan comes back after. One button for
+            // both: it rides the keypad up and down, and only its word changes.
+            let done = typing && !lowPage
+            if done || canSave {
+                Button { if done { finishTyping() } else { save() } } label: {
+                    Label(done ? "Done" : saveFailed ? "Try again" : saveLabel, systemImage: "checkmark")
+                        .contentTransition(.opacity)
+                }
+                .buttonStyle(.primary)
+                .padding(.bottom, 8)
+                .transition(.opacity)
             }
         }
         .padding(.horizontal, Theme.margin)
         // Down behind the keypad while it stands on it.
-        .background { Theme.background.padding(.bottom, -padHeight).ignoresSafeArea(edges: .bottom) }
+        .background { Theme.background.padding(.bottom, movesForPad ? -500 : 0).ignoresSafeArea(edges: .bottom) }
         // With nothing pinned there is nothing to end at.
         .fadesListAbove(canSave || saveFailed || typing || (removed != nil && !resting))
         // A short phone has no room for a button over the keypad: the checkmark beside the set does the same. The bar only
@@ -1264,6 +1264,43 @@ private struct PlanField: Hashable {
     let row: UUID
     let index: Int
     let weight: Bool
+}
+
+/// The system keypad's comings and goings, for a page that moves for it by itself.
+private enum Keypad {
+    static let up = Animation.smooth(duration: 0.3)
+    /// It leaves faster than it comes.
+    static let down = Animation.smooth(duration: 0.2)
+
+    /// Its height as it starts to come up, 0 as it starts to leave.
+    static let changes: AnyPublisher<CGFloat, Never> = {
+        let center = NotificationCenter.default
+        return center.publisher(for: UIResponder.keyboardWillShowNotification)
+            .map { note -> CGFloat in (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect ?? .zero).height }
+            .merge(with: center.publisher(for: UIResponder.keyboardWillHideNotification).map { _ -> CGFloat in 0 })
+            .eraseToAnyPublisher()
+    }()
+}
+
+/// Keeps the bar at the bottom of the page on top of the keypad. Its own state, so it starts with the keypad and doesn't
+/// wait for the page to be worked out again.
+private struct RidesKeypad: ViewModifier {
+    let on: Bool
+    let strip: CGFloat
+    @State private var height: CGFloat = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
+            // As one piece: its word changes on a clock of its own.
+            .geometryGroup()
+            .offset(y: -max(0, height - strip))
+            .onReceive(Keypad.changes) { now in
+                let next = on ? now : 0
+                guard next != height else { return }
+                withAnimation(reduceMotion ? nil : next > height ? Keypad.up : Keypad.down) { height = next }
+            }
+    }
 }
 
 /// A set's place in the list, to scroll to.
