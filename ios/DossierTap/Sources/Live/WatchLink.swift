@@ -65,7 +65,7 @@ final class WatchLink: NSObject {
                     if receipt != .later { dealtWith.append(set.id) }
                     if receipt == .skipped { skipped.append(set.id) }
                 }
-            case .addRest: model.addRest(30)
+            case .addRest: model.addRest(15)
             case .skipRest: model.skipRest()
             // Nothing to change, but a new day may have started since the app last ran.
             case .refresh, nil: break

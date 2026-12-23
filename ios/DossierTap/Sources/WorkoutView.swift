@@ -1262,6 +1262,7 @@ struct WorkoutView: View {
     private func comparison(_ label: String, _ value: String) -> some View {
         VStack(spacing: 3) {
             Text(label).font(.subheadline.weight(.medium))
+                .minimumScaleFactor(0.9)
                 .rolls(label, alignment: .center)
             Text(value).font(.headline)
                 // Another weight or unit for the same set rolls its digits; another set rolls over whole.

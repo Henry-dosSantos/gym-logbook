@@ -67,9 +67,9 @@ import SwiftUI
     @ObservationIgnored private var front: Box?
     @ObservationIgnored private var top = 0.0
 
-    private static let rise = Animation.spring(duration: 0.6, bounce: 0.12)
-    private static let sink = Animation.spring(duration: 0.56, bounce: 0)
-    private static let slide = Animation.spring(duration: 0.46, bounce: 0.06)
+    private static let rise = Animation.spring(duration: 0.34, bounce: 0.1)
+    private static let sink = Animation.spring(duration: 0.3, bounce: 0)
+    private static let slide = Animation.spring(duration: 0.3, bounce: 0.04)
 
     /// A day tapped: opened, closed again, or changed to.
     func tap(_ index: Int, in tapped: Week, _ model: AppModel) {
@@ -91,7 +91,7 @@ import SwiftUI
         var aside: CGFloat = 0
         if let front, settled(front), !Theme.reduceMotion { aside = index > front.index ? 1 : -1 }
         let box = Box(index: index, day: PeekDay(tapped.days[index], today: tapped.today, plan: tapped.plan,
-                                                 week: tapped.days, model: model), aside: aside)
+                                                 model: model), aside: aside)
         if Theme.reduceMotion {
             box.grown = 1
             box.trail = 1
@@ -111,7 +111,7 @@ import SwiftUI
     }
 
     /// Far enough out that it slides aside. Before that it goes back into its day and the next comes out of its own.
-    private func settled(_ box: Box) -> Bool { box.started.timeIntervalSinceNow < -0.34 }
+    private func settled(_ box: Box) -> Bool { box.started.timeIntervalSinceNow < -0.2 }
 
     private func bringOut(_ box: Box) {
         // Another day was tapped, or the week was closed, before it had even been drawn.
@@ -148,7 +148,7 @@ import SwiftUI
                 box.grown = 1
                 box.shift = 0
             }
-            withAnimation(Self.rise.delay(0.05)) { box.trail = 1 }
+            withAnimation(Self.rise.delay(0.03)) { box.trail = 1 }
             if let old { sendBack(old) }
         }
     }
@@ -158,7 +158,7 @@ import SwiftUI
         if Theme.reduceMotion {
             leave(box, Theme.fade) { box.shown = 0 }
         } else {
-            withAnimation(Self.sink.delay(0.03)) { box.trail = 0 }
+            withAnimation(Self.sink.delay(0.015)) { box.trail = 0 }
             leave(box, Self.sink) { box.grown = 0 }
         }
     }
@@ -246,7 +246,7 @@ struct PeekDay: Equatable {
     /// Said instead of exercises.
     var text: String?
 
-    @MainActor init(_ day: WeekDay, today: String?, plan: PlannedWorkout?, week: [WeekDay], model: AppModel) {
+    @MainActor init(_ day: WeekDay, today: String?, plan: PlannedWorkout?, model: AppModel) {
         date = day.date
         let logged = model.historyByDate[day.date] ?? []
         if !logged.isEmpty {
@@ -254,7 +254,7 @@ struct PeekDay: Equatable {
         } else if day.isToday, let today {
             // What Today shows, also when another workout was picked there.
             if isRestDay(today) {
-                rest(today, week, model)
+                title = "Rest day"
             } else {
                 read(plan ?? model.suggestedPlan(today, on: date), model)
             }
@@ -262,11 +262,11 @@ struct PeekDay: Equatable {
             switch model.dayContents(date) {
             case let .logged(workouts): read(workouts, model)
             case let .workout(workout, planned: _): read(workout, model)
-            case .rest: rest(today, week, model)
+            case .rest: title = "Rest day"
             case .missed:
                 // A day without a workout between two others was a rest day.
                 if model.history.contains(where: { $0.date < day.date }) || model.plans.plan(on: date)?.isRest == true {
-                    rest(today, week, model)
+                    title = "Rest day"
                 } else {
                     title = "No workout logged"
                 }
@@ -325,28 +325,6 @@ struct PeekDay: Equatable {
         if rows.isEmpty {
             text = isClassDay(workout.dayName) ? "Log it when class ends: which one, when, how long."
                 : isCardioDay(workout.dayName) ? "Choose the activity and duration when you train." : "No exercises yet."
-        }
-    }
-
-    /// A rest day says what comes after it.
-    @MainActor private mutating func rest(_ today: String?, _ week: [WeekDay], _ model: AppModel) {
-        title = "Rest day"
-        let now = model.todayDate
-        let suggested = model.suggestedDayTypes(through: max(now, date).adding(days: 14))
-        for offset in 1...14 {
-            let day = date.adding(days: offset)
-            let weekday = day.date().formatted(.dateTime.weekday(.wide))
-            if let name = model.historyByDate[day]?.first?.dayName {
-                text = "\(name) was next, on \(weekday)."
-                return
-            }
-            guard day >= now else { continue }
-            let name = day == now ? today ?? model.plans.plan(on: day)?.dayName ?? suggested[day]
-                : model.plans.plan(on: day)?.dayName ?? suggested[day]
-            guard let name, !name.isEmpty, !isRestDay(name) else { continue }
-            text = day == now ? "\(name) is next, today."
-                : day == now.adding(days: 1) ? "\(name) is next, tomorrow." : "\(name) is next, on \(weekday)."
-            return
         }
     }
 
@@ -613,8 +591,8 @@ struct PeekFit {
     static let gap: CGFloat = 12
     /// How far the box's line stands around its tile, clear of the tiles beside it: they are 4 pt apart.
     private static let ring: CGFloat = 0.5
-    /// How much of the movement is the way straight up.
-    private static let straight: CGFloat = 0.42
+    /// How much of the movement is the way straight up. More of it makes the box slow to leave its day.
+    private static let straight: CGFloat = 0.34
 
     let week: CGRect
     let tile: ClosedRange<CGFloat>

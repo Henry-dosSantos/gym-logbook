@@ -55,9 +55,25 @@ private extension View {
     /// `rolls` (Sources/Moves.swift): nothing fades on the watch either.
     func rolls<Words: Hashable>(_ words: Words, alignment: Alignment = .leading) -> some View {
         ZStack(alignment: alignment) {
-            id(words).transition(.asymmetric(insertion: .move(edge: .bottom), removal: .move(edge: .top)))
+            RoomForWords { self }.id(words)
+                .transition(.asymmetric(insertion: .move(edge: .bottom), removal: .move(edge: .top)))
         }
         .clipped()
+    }
+}
+
+/// The phone's (Sources/Moves.swift): a point more room than the words asked for, or rounding cuts them short.
+private struct RoomForWords: Layout {
+    private func roomy(_ room: ProposedViewSize) -> ProposedViewSize {
+        ProposedViewSize(width: room.width.map { $0 + 1 }, height: room.height.map { $0 + 1 })
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        subviews.first?.sizeThatFits(roomy(proposal)) ?? .zero
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: roomy(proposal))
     }
 }
 
@@ -150,7 +166,7 @@ private struct RestScreen: View {
     let waiting: Int
     let send: (WatchCommand) -> Void
 
-    /// Out of reach, +30 and Skip can't get to the phone: say so, as the logging screens do. After a set the phone has
+    /// Out of reach, +15 and Skip can't get to the phone: say so, as the logging screens do. After a set the phone has
     /// not confirmed they work here.
     private var title: String {
         if waiting > 0 { return waitingText(waiting) }
@@ -199,8 +215,8 @@ private struct RestScreen: View {
                 .accessibilityLabel("Rest, \(Int(left.rounded(.up))) seconds left")
             }
             HStack(spacing: 8) {
-                BigButton(label: "+30", height: 48) { send(.addRest) }
-                    .accessibilityLabel("Add 30 seconds")
+                BigButton(label: "+15", height: 48) { send(.addRest) }
+                    .accessibilityLabel("Add 15 seconds")
                 BigButton(label: "Skip", height: 48) { send(.skipRest) }
                     .accessibilityLabel("Skip rest")
             }

@@ -57,6 +57,51 @@ final class ProgressOrganizeTests: XCTestCase {
         XCTAssertEqual(PeriodScale(now: now, first: nil).start(at: 1), now)
     }
 
+    func testAllEndsAtTheLastSessionCharted() {
+        let now = local(2026, 12, 16, 12)
+        let first = local(2022, 2, 3, 12)
+        for last in [first, local(2023, 5, 1, 12), local(2026, 12, 10, 12), local(2026, 12, 16, 18)] {
+            let scale = PeriodScale(now: now, first: first, last: last)
+            for stop in scale.stops {
+                XCTAssertEqual(scale.end(at: stop.position), stop.period == .all ? min(last, now) : now)
+            }
+            for step in 0...200 {
+                let at = Double(step) / 200
+                XCTAssertLessThanOrEqual(scale.start(at: at), scale.end(at: at))
+            }
+        }
+        XCTAssertEqual(PeriodScale(now: now, first: now, last: now).end(at: 1), now)
+        XCTAssertEqual(PeriodScale(now: now, first: first).end(at: 1), now)
+    }
+
+    func testZoomStopsAtItsClosestAndKeepsTheSpot() {
+        let bounds = local(2024, 1, 1)...local(2026, 12, 16)
+        func length(_ w: ClosedRange<Date>) -> TimeInterval { w.upperBound.timeIntervalSince(w.lowerBound) }
+        for fraction in [0.0, 0.1, 0.37, 0.5, 0.9, 1] {
+            var window = bounds
+            let spot = window.lowerBound.addingTimeInterval(fraction * length(window))
+            for _ in 0..<12 {
+                let next = zoomedWindow(window, to: length(window) / 2.5, at: fraction, within: bounds)
+                XCTAssertGreaterThanOrEqual(length(next), closestZoom - 1)
+                XCTAssertEqual(spot.timeIntervalSince(next.lowerBound) / length(next), fraction, accuracy: 1e-6)
+                window = next
+            }
+            XCTAssertEqual(length(window), closestZoom, accuracy: 1)
+            // At its closest, wherever the fingers are, nothing moves.
+            for other in [0.0, 0.3, 1] {
+                XCTAssertEqual(zoomedWindow(window, to: length(window) / 3, at: other, within: bounds), window)
+            }
+            XCTAssertEqual(length(zoomedWindow(window, to: .infinity, at: 0.4, within: bounds)), length(bounds), accuracy: 1)
+        }
+        let few = local(2026, 12, 10)...local(2026, 12, 16)
+        XCTAssertEqual(zoomedWindow(few, to: 86400, at: 0.2, within: few), few)
+        let ten = zoomedWindow(bounds, to: 0, at: 0.5, within: bounds)
+        XCTAssertEqual(length(slidWindow(ten, by: 0.5, within: bounds)), closestZoom, accuracy: 1)
+        XCTAssertEqual(slidWindow(ten, by: 500, within: bounds).lowerBound, bounds.lowerBound)
+        XCTAssertEqual(slidWindow(ten, by: -500, within: bounds).upperBound, bounds.upperBound)
+        XCTAssertEqual(slidWindow(bounds, by: 0.3, within: bounds), bounds)
+    }
+
     func testStopsInOrderWithYTDBetween9MAnd1YInMidDecember() {
         let stops = periodStops(now: local(2026, 12, 14))
         XCTAssertEqual(stops.map(\.period.title), ["1M", "3M", "6M", "9M", "YTD", "1Y", "2Y", "3Y", "All"])

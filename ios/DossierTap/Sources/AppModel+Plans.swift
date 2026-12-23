@@ -166,7 +166,11 @@ extension AppModel {
     func followSchedule() {
         guard !sessionActive, logProblem == nil, !doc.entries.isEmpty else { return }
         let old = plans.plans
-        var next = plansFollowingSchedule(old, schedule, doc, now, split: rotationDays)
+        // In a weekly schedule the plan is what holds the workout on its date.
+        let own = schedule.mode == .weekly ? old : plansWithoutCopies(old, from: todayDate) {
+            isActivityDay($0.dayName) ? [] : suggestedPlan($0.dayName, on: $0.date).exercises
+        }
+        var next = plansFollowingSchedule(own, schedule, doc, now, split: rotationDays)
         guard next != old else { return }
         // A plan's untouched sets follow the effort and the place of the day it moved to.
         for (day, plan) in next where old[day]?.exercises != plan.exercises {

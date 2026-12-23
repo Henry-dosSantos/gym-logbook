@@ -197,11 +197,16 @@ public func nearestStop(_ stops: [PeriodStop], to position: Double) -> PeriodSto
 /// near 1M has the same feel as one near 3Y. Named stops keep their exact calendar dates.
 public struct PeriodScale: Sendable {
     public let stops: [PeriodStop]
+    public let first: Date?
+    public let last: Date?
     private let starts: [Date]
     private let now: Date
 
-    public init(now: Date, first: Date?, calendar: Calendar = .log) {
+    /// `first` and `last`: the first and last session charted.
+    public init(now: Date, first: Date?, last: Date? = nil, calendar: Calendar = .log) {
         self.now = now
+        self.first = first
+        self.last = last
         stops = periodStops(now: now, first: first, calendar: calendar)
         starts = stops.map { periodStart($0.period, now: now, first: first, calendar: calendar) }
     }
@@ -215,4 +220,42 @@ public struct PeriodScale: Sendable {
         let b = log1p(max(0, now.timeIntervalSince(starts[hi])) / 86400)
         return now.addingTimeInterval(-86400 * expm1(a + (b - a) * fraction))
     }
+
+    /// The right edge: today for every period, the last session for All, and gliding from one to the other between
+    /// All and the stop before it. Never before `start(at:)`.
+    public func end(at position: Double) -> Date {
+        guard let last, let all = stops.last else { return now }
+        let before = stops.dropLast().last?.position ?? all.position
+        let part = all.position > before ? min(1, max(0, (position - before) / (all.position - before))) : 1
+        let sinceLast = max(0, now.timeIntervalSince(last))
+        return now.addingTimeInterval(-part * min(sinceLast, max(0, now.timeIntervalSince(start(at: position)))))
+    }
+}
+
+/// The closest the chart zooms in: 10 days across.
+public let closestZoom: TimeInterval = 10 * 86400
+
+/// The stretch of time a zoom shows: `base` made `span` long around the day at `fraction` of it (0 left, 1 right), which
+/// stays where it is on the chart. Never closer than `closestZoom`: there `base` comes back untouched, so more zooming
+/// moves nothing. Kept inside `bounds`.
+public func zoomedWindow(_ base: ClosedRange<Date>, to span: TimeInterval, at fraction: Double,
+                         within bounds: ClosedRange<Date>) -> ClosedRange<Date> {
+    let shown = base.upperBound.timeIntervalSince(base.lowerBound)
+    let total = bounds.upperBound.timeIntervalSince(bounds.lowerBound)
+    let span = min(total, max(closestZoom, span))
+    if shown <= closestZoom + 1, span <= shown + 1 { return base }
+    let start = base.lowerBound.addingTimeInterval(fraction * (shown - span))
+    return placed(start, span, within: bounds)
+}
+
+/// `base` slid sideways by `shift` of its own length (right: earlier days), inside `bounds`.
+public func slidWindow(_ base: ClosedRange<Date>, by shift: Double, within bounds: ClosedRange<Date>) -> ClosedRange<Date> {
+    let shown = base.upperBound.timeIntervalSince(base.lowerBound)
+    let span = min(shown, bounds.upperBound.timeIntervalSince(bounds.lowerBound))
+    return placed(base.lowerBound.addingTimeInterval(-shift * shown), span, within: bounds)
+}
+
+private func placed(_ start: Date, _ span: TimeInterval, within bounds: ClosedRange<Date>) -> ClosedRange<Date> {
+    let start = max(bounds.lowerBound, min(start, bounds.upperBound.addingTimeInterval(-span)))
+    return start...max(start, min(bounds.upperBound, start.addingTimeInterval(span)))
 }
