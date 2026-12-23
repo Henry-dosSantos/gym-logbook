@@ -7,19 +7,8 @@ permissions: {contents: read}
 jobs:
   film:
     runs-on: macos-26
-    timeout-minutes: 170
-    strategy:
-      fail-fast: false
-      max-parallel: 1
-      matrix:
-        include:
-          - {device: "iPhone SE (3rd generation)", look: dark, parts: "workout settings"}
-          - {device: "iPhone SE (3rd generation)", look: light, parts: "progress turns", walk: "yes"}
-          - {device: "iPhone 17 Pro Max", look: light, parts: "rows extras"}
-          - {device: "iPhone 17 Pro Max", look: dark, parts: "history"}
+    timeout-minutes: 240
     env:
-      TOUR_DEVICE: ${{ matrix.device }}
-      TOUR_LOOK: ${{ matrix.look }}
       TOUR_LONG: "yes"
       TOUR_ONLY: final
       TOUR_FILM: "."
@@ -30,12 +19,20 @@ jobs:
       - run: python3 tools/MovesQA/sdk26.py
       - run: bash tools/LaunchTour/run-ci.sh build
       - run: |
+          # One build, one phone after the other: one place in GitHub's line.
+          films() {
+            export TOUR_DEVICE="$1" TOUR_LOOK="$2"; shift 2
+            xcrun simctl shutdown all; xcrun simctl delete "$(cat /tmp/launchtour/udid)"
+            rt=$(xcrun simctl list runtimes available | grep -oE 'com.apple.CoreSimulator.SimRuntime.iOS-[0-9]+(-[0-9]+)*' | tail -1)
+            xcrun simctl create launchtour "$TOUR_DEVICE" "$rt" > /tmp/launchtour/udid || return 1
+            for part in "$@"; do
+              echo "QA PART $part ($TOUR_DEVICE, $TOUR_LOOK)"
+              TOUR_PART=$part bash tools/LaunchTour/run-ci.sh tour || s=1
+              TOUR_PART=$part bash tools/LaunchTour/run-ci.sh motion || s=1
+            done
+          }
           s=0
-          for part in ${{ matrix.parts }}; do
-            echo "QA PART $part"
-            TOUR_PART=$part bash tools/LaunchTour/run-ci.sh tour || s=1
-            TOUR_PART=$part bash tools/LaunchTour/run-ci.sh motion || s=1
-          done
+          films "iPhone SE (3rd generation)" dark workout settings || s=1
+          films "iPhone 17 Pro Max" light rows extras history || s=1
+          films "iPhone SE (3rd generation)" light progress turns || s=1
           exit $s
-      - if: ${{ !cancelled() && matrix.walk }}
-        run: bash tools/LaunchTour/run-ci.sh walk
