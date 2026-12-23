@@ -44,7 +44,8 @@ struct WorkoutView: View {
     /// The one card over this workout.
     @State private var cover: WorkoutCover?
     /// The place choices dropped down under the top bar from the icon beside the workout name.
-    @State private var placeOpen = false
+    /// The place button and its choices: read only by the two of them (see `MenuState`).
+    @State private var placeState = MenuState<Bool>()
     /// Scrolled down past the logging area: the top bar's items morph small and glide to the left.
     @State private var scrolledDown = false
     /// The exercise the page was scrolled down on. Another one takes the page to its top, so the bar opens up with the
@@ -74,6 +75,7 @@ struct WorkoutView: View {
     @State private var openWarmup: Int?
     /// The warm-up whose options card is up (opened by holding its row).
     @State private var warmupOptions: Int?
+    @State private var menuSources = MenuSources()
     /// The warm-up just deleted, for Undo.
     @State private var deletedWarmup: DeletedWarmup?
     /// The ramp just filled in, for Undo and to say where it came from.
@@ -471,70 +473,13 @@ struct WorkoutView: View {
         return parts.joined(separator: " \u{00B7} ")
     }
 
-    /// Where this workout is (Gym, Apartment, Home), as an icon beside its name. Tapping it drops the three
-    /// choices under the top bar; picking one retags the whole workout, never one exercise.
-    private var placeMenu: some View {
-        Button {
-            withAnimation(reduceMotion ? nil : Theme.spring) { placeOpen.toggle() }
-        } label: {
-            SymbolWheel(symbols: Place.allCases.map(\.symbol), index: Place.allCases.firstIndex(of: model.place) ?? 0,
-                        size: 22)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(placeOpen ? Theme.onText : Theme.text)
-                .frame(width: 32, height: 32)
-                .background(placeOpen ? Theme.text : Color.clear, in: Circle())
-                .overlay { Circle().strokeBorder(Theme.text.opacity(0.35), lineWidth: 1) }
-                .frame(width: Theme.tap, height: Theme.tap)
-                .contentShape(Circle())
-        }
-        .buttonStyle(.press)
-        .accessibilityLabel("Place, \(model.place.title)")
-        .accessibilityHint("Shows Gym, Apartment and Home for this whole workout")
-    }
+    /// Where this workout is (Gym, Apartment, Home), as an icon beside its name. Tapping it brings the three choices
+    /// out under the top bar; picking one retags the whole workout, never one exercise.
+    private var placeMenu: some View { PlaceButton(model: model, state: placeState) }
 
-    /// The app's own pop-out: three labelled glass choices that drop from under the top bar, the nearest first.
-    /// Tapping outside them closes it.
-    @ViewBuilder private var placeDrop: some View {
-        if placeOpen {
-            ZStack(alignment: .top) {
-                Color.black.opacity(0.001)
-                    .contentShape(Rectangle())
-                    .onTapGesture { withAnimation(reduceMotion ? nil : Theme.spring) { placeOpen = false } }
-                HStack(spacing: 8) {
-                    ForEach(Array(Place.allCases.enumerated()), id: \.element) { index, place in
-                        let on = place == model.place
-                        Button {
-                            withAnimation(reduceMotion ? nil : Theme.spring) {
-                                if !on { model.setPlace(place) }
-                                placeOpen = false
-                            }
-                        } label: {
-                            Label(place.title, systemImage: place.symbol)
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(on ? Theme.onText : Theme.text)
-                                .padding(.horizontal, 14)
-                                .frame(height: Theme.tap)
-                                // Solid, so the workout underneath never shows through.
-                                .background(on ? Theme.text : Color(uiColor: .tertiarySystemBackground), in: Capsule())
-                                .overlay {
-                                    if !on { Capsule().strokeBorder(Theme.text.opacity(0.14), lineWidth: 1) }
-                                }
-                                .shadow(color: .black.opacity(0.35), radius: 10, y: 4)
-                                .contentShape(Capsule())
-                        }
-                        .buttonStyle(.press)
-                        .accessibilityAddTraits(on ? .isSelected : [])
-                        .transition(reduceMotion ? .opacity
-                                    : .move(edge: .top).combined(with: .opacity)
-                                        .animation(Theme.spring.delay(Double(index) * 0.04)))
-                    }
-                }
-                .padding(.top, 8)
-                // Over the left half when half open as a book, clear of the crease.
-                .offset(x: bookFold.map { $0.crease / 2 - $0.center } ?? 0)
-            }
-            .sensoryFeedback(.selection, trigger: model.place)
-        }
+    /// The three choices. Over the left half when half open as a book, clear of the crease.
+    private var placeDrop: some View {
+        PlaceChoices(model: model, state: placeState, shift: bookFold.map { $0.crease / 2 - $0.center } ?? 0)
     }
 
     @ViewBuilder
@@ -1465,8 +1410,9 @@ struct WorkoutView: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel("Warm-up, \(text)")
                 .accessibilityHint("Edit this warm-up. Swipe left to delete.")
-                // Hold still: Edit, Make regular set and Delete in the app's own card (no system menu).
+                // Hold still: Edit, Make regular set and Delete in a menu that grows out of the row.
                 .holdForOptions { warmupOptions = row.index }
+                .menuSource(row.index, in: menuSources)
                 .accessibilityAction(named: "Make regular set") { makeWorking(row.index) }
                 .transition(.opacity)
             }
@@ -1500,31 +1446,20 @@ struct WorkoutView: View {
         .animation(reduceMotion ? nil : Theme.snappy, value: rows.map(\.set))
         .animation(reduceMotion ? nil : Theme.snappy, value: deletedWarmup?.id)
         .animation(reduceMotion ? nil : Theme.snappy, value: shownRamp?.id)
-        // By item, so the card keeps its warm-up while it slides away (after a delete the row is already gone).
-        .cardCover(item: Binding<WarmupPick?>(get: {
+        .optionsMenu(item: Binding<WarmupPick?>(get: {
             warmupOptions.flatMap { i in rows.first { $0.index == i }.map { WarmupPick(index: i, set: $0.set) } }
-        }, set: { if $0 == nil { warmupOptions = nil } })) { row in
+        }, set: { if $0 == nil { warmupOptions = nil } }), sources: menuSources) { row in
             let index = row.index
-            // Each change once the card is gone: the last warm-up made a regular set takes this list off the page, and the
-            // card went with it in one frame.
-            ClosesCard { dismiss in
-                OptionsCard(title: "Warm-up", message: Format.set(model.displaySet(row.set), units: model.liftUnit), options: [
-                    .init(title: "Edit warm-up", systemImage: "pencil") {
-                        dismiss {
-                            withAnimation(reduceMotion ? nil : Theme.snappy) {
-                                model.beginEditingWarmup(index)
-                                scrollPosition.scrollTo(edge: .top)
-                            }
-                        }
-                    },
-                    .init(title: "Make regular set", systemImage: "arrow.uturn.down") {
-                        dismiss { makeWorking(index) }
-                    },
-                    .init(title: "Delete warm-up", systemImage: "trash", destructive: true) {
-                        dismiss { deleteWarmup(index, row.set) }
-                    },
-                ], cancel: { dismiss() })
-            }
+            return OptionsMenu(title: "Warm-up", message: Format.set(model.displaySet(row.set), units: model.liftUnit), options: [
+                MenuOption(title: "Edit warm-up", systemImage: "pencil") {
+                    withAnimation(reduceMotion ? nil : Theme.snappy) {
+                        model.beginEditingWarmup(index)
+                        scrollPosition.scrollTo(edge: .top)
+                    }
+                },
+                MenuOption(title: "Make regular set", systemImage: "arrow.uturn.down") { makeWorking(index) },
+                MenuOption(title: "Delete warm-up", systemImage: "trash", destructive: true) { deleteWarmup(index, row.set) },
+            ])
         }
     }
 
@@ -2513,6 +2448,75 @@ struct DeleteExerciseSheet: View {
                     confirmTitle: "Yes, delete",
                     confirm: { dismiss { onConfirm() } },
                     cancel: { dismiss() })
+    }
+}
+
+private struct PlaceButton: View {
+    @ObservedObject var model: AppModel
+    let state: MenuState<Bool>
+
+    var body: some View {
+        let isOpen = state.open != nil
+        Button {
+            state.open = isOpen ? nil : true
+        } label: {
+            SymbolWheel(symbols: Place.allCases.map(\.symbol), index: Place.allCases.firstIndex(of: model.place) ?? 0,
+                        size: 22)
+                .font(.subheadline.weight(.semibold))
+                .frame(width: 32, height: 32)
+                .spreads(isOpen, off: .clear)
+                .overlay { Circle().strokeBorder(Theme.text.opacity(0.35), lineWidth: 1) }
+                .animation(Theme.snappy, value: isOpen)
+                .frame(width: Theme.tap, height: Theme.tap)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.press)
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { state.frame = $0 }
+        .accessibilityLabel("Place, \(model.place.title)")
+        .accessibilityHint("Shows Gym, Apartment and Home for this whole workout")
+    }
+}
+
+/// The place's choices: each one comes out of the button on the top bar and draws out into a capsule at its place under
+/// it. Tapping outside them puts them back.
+private struct PlaceChoices: View {
+    @ObservedObject var model: AppModel
+    let state: MenuState<Bool>
+    let shift: CGFloat
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            if state.open != nil {
+                Color.black.opacity(0.001)
+                    .contentShape(Rectangle())
+                    .onTapGesture { state.open = nil }
+                    .transition(.identity)
+            }
+            StateMenu(state: state, key: true) {
+                HStack(spacing: 8) {
+                    ForEach(Place.allCases, id: \.self) { place in
+                        let on = place == model.place
+                        Button {
+                            if !on { withAnimation(Theme.spring) { model.setPlace(place) } }
+                            CalmFrame.run { state.open = nil }
+                        } label: {
+                            Label(place.title, systemImage: place.symbol)
+                                .font(.subheadline.weight(.semibold))
+                                .padding(.horizontal, 14)
+                                .frame(height: Theme.tap)
+                                // Solid, so the workout underneath never shows through.
+                                .menuCapsule(selected: on, from: .middle)
+                        }
+                        .buttonStyle(.press)
+                        .accessibilityAddTraits(on ? .isSelected : [])
+                        .menuTravels(from: CGPoint(x: state.frame.midX, y: state.frame.midY))
+                    }
+                }
+                .padding(.top, 8)
+                .offset(x: shift)
+            }
+        }
+        .sensoryFeedback(.selection, trigger: model.place)
     }
 }
 

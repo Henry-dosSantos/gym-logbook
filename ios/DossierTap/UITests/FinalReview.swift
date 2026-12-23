@@ -19,6 +19,7 @@ extension LaunchTour {
         if part == "days" { finalDayList() }
         if part == "turns" { finalTurns(); finalSchedule() }
         if part == "digits" { finalDigits() }
+        if part == "menus" { menuReview() }
     }
 
     /// Every number box typed in and cleared, one key at a time and then fast. Each box's place is logged, so a film can

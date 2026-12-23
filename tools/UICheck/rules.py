@@ -16,7 +16,8 @@ RULES = [
     ("interactive glass in scrolling content bulges when a scroll starts on it, then snaps back: use plain glass with "
      ".glassPress (Theme.swift, GlassPress). Only the top bars' buttons keep it",
      r"\.interactive\(\)", {"WorkoutView.swift": 5, "PageBar.swift": 1, "SettingsScreen.swift": 1}),
-    ("system sheets, alerts and menus are not used: cardCover, ConfirmCard and OptionsCard (CardCover.swift)",
+    ("system sheets, alerts and menus are not used: cardCover and ConfirmCard (CardCover.swift), "
+     "optionsMenu and GrowingMenu (MenuMotion.swift)",
      r"\.(sheet|alert|contextMenu|confirmationDialog|popover|actionSheet)\s*[({]|(?<![\w.])Menu\s*[({]",
      {"ShakeReport.swift": 1}),  # the mail composer
     ("nothing is cut off with \"...\": let text wrap, or shrink it with minimumScaleFactor",

@@ -15,7 +15,7 @@ extension LaunchTour {
         shot("names")
         guard step("card edit list opens", ["Edit list"]) else { return }
         shot("list")
-        for gone in ["Cardio", "Core class", "Pilates"] { step("morph \(gone) removed", ["Remove \(gone)"]) }
+        for gone in ["Cardio", "Solid Core", "Pilates"] { step("morph \(gone) removed", ["Remove \(gone)"]) }
         shot("three removed")
         step("morph Pilates put back", ["Put Pilates back"], scroll: true)
         shot("one put back")

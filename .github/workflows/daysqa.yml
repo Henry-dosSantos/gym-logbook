@@ -5,24 +5,30 @@ permissions: { contents: read }
 jobs:
   film:
     runs-on: xcode-27
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { device: "iPhone SE (3rd generation)", look: dark, long: "yes" }
-          - { device: "iPhone 18 Pro Max", look: light, long: "yes" }
+    timeout-minutes: 90
     env:
-      TOUR_DEVICE: ${{ matrix.device }}
-      TOUR_LOOK: ${{ matrix.look }}
-      TOUR_LONG: ${{ matrix.long }}
+      TOUR_LONG: "yes"
       TOUR_ONLY: final
       TOUR_PART: days
       TOUR_FILM: "morph|drag|drop|card|close"
     steps:
       - uses: actions/checkout@v4
       - run: brew install xcodegen
-      - run: bash tools/LaunchTour/run-ci.sh build
-      - run: bash tools/LaunchTour/run-ci.sh tour
-      - if: ${{ !cancelled() }}
+      - run: TOUR_DEVICE="iPhone SE (3rd generation)" bash tools/LaunchTour/run-ci.sh build
+      - name: small dark tour
+        run: |
+          tour() { TOUR_LOOK=dark bash tools/LaunchTour/run-ci.sh tour; }
+          tour || { tail -n 60 /tmp/launchtour/test.log; grep -q "QA MARK" /tmp/launchtour/test.log || tour; }
+      - name: small dark films
+        if: ${{ !cancelled() }}
+        run: bash tools/LaunchTour/run-ci.sh motion
+      - name: large light tour
+        if: ${{ !cancelled() }}
+        run: |
+          xcrun simctl shutdown all
+          TOUR_DEVICE="iPhone 18 Pro Max" bash tools/LaunchTour/run-ci.sh sim
+          tour() { TOUR_LOOK=light bash tools/LaunchTour/run-ci.sh tour; }
+          tour || { tail -n 60 /tmp/launchtour/test.log; grep -q "QA MARK" /tmp/launchtour/test.log || tour; }
+      - name: large light films
+        if: ${{ !cancelled() }}
         run: bash tools/LaunchTour/run-ci.sh motion
