@@ -262,8 +262,10 @@ struct HoldToDrag<Space: CoordinateSpaceProtocol>: UIGestureRecognizerRepresenta
 /// straight away, the row's pull went to nothing in one frame while its place moved over many: it jumped back to where
 /// the drag began and slid down from there.
 enum ReorderDrop {
-    /// It ends on time: a spring is still a point or two away when it says it is done.
-    static var glide: Animation? { Theme.reduceMotion ? nil : Theme.ease(0.3) }
+    /// It ends on time: a spring is still a point or two away when it says it is done. And it starts from rest, like the
+    /// row under the finger: laying out the page takes the first frames, and on a curve that starts at full speed the
+    /// row was already half way in the first one drawn.
+    static var glide: Animation? { Theme.reduceMotion ? nil : .timingCurve(0.42, 0, 0.3, 1, duration: 0.32) }
 
     /// How far a row moves to go from one place to another: past every row in between.
     static func pull(from: Int, to place: Int, heights: [CGFloat], spacing: CGFloat) -> CGFloat {
