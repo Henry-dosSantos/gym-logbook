@@ -754,6 +754,7 @@ struct WorkoutView: View {
                     .lineLimit(titleText.count > 18 ? 3 : 2)
                     .minimumScaleFactor(0.6)
                     .frame(maxHeight: 44)
+                    .rolls(titleText, alignment: .center)
             }
             .buttonStyle(FluidButtonStyle(haptic: false, word: true))
             .accessibilityLabel("Workout options")
@@ -1355,7 +1356,7 @@ struct WorkoutView: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
                     // Beside the logging side it needs to say whose sets these are.
-                    if columns { Text(name).font(.headline).lineLimit(4).minimumScaleFactor(0.8).padding(.leading, 6) }
+                    if columns { Text(name).font(.headline).lineLimit(4).minimumScaleFactor(0.8).rolls(name).padding(.leading, 6) }
                     Spacer(minLength: 0)
                     if !sets.isEmpty || backUndo {
                         // A note on the exercise itself (sets get theirs from tapping the set).
@@ -1451,6 +1452,7 @@ struct WorkoutView: View {
                             .font(.subheadline)
                             .foregroundStyle(Theme.text)
                             .monospacedDigit()
+                            .rolls(text)
                         Spacer(minLength: 0)
                     }
                     .foregroundStyle(Theme.text)
@@ -1828,7 +1830,7 @@ struct ValueTile: View {
                 if let unitAction {
                     Button(action: unitAction) {
                         HStack(spacing: 4) {
-                            Text(label)
+                            Text(label).rolls(label, alignment: .center)
                             Image(systemName: "arrow.left.arrow.right").font(.caption2.bold())
                         }
                         .padding(.horizontal, 9)
@@ -1844,6 +1846,7 @@ struct ValueTile: View {
                     Button(action: labelAction) {
                         Text(switchTitle ?? label)
                             .font(.subheadline.weight(.semibold))
+                            .rolls(switchTitle ?? label, alignment: .center)
                             .padding(.horizontal, 14)
                             .frame(minHeight: Theme.tap)
                             .contentShape(Capsule())
@@ -1855,6 +1858,7 @@ struct ValueTile: View {
                 } else if unitAction == nil {
                     Text(label)
                         .textCase(.uppercase)
+                        .rolls(label, alignment: .center)
                 }
                 if let platesAction {
                     Button(action: platesAction) {

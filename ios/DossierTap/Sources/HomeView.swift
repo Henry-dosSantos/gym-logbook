@@ -388,6 +388,7 @@ struct HomeView: View {
             .font(.system(size: regular && !tight ? 62 : tight ? 48 : 57, weight: .bold, design: .rounded))
             .lineLimit(1)
             .minimumScaleFactor(0.5)
+            .rolls(title)
             .accessibilityAddTraits(.isHeader)
     }
 
@@ -742,14 +743,18 @@ struct HomeView: View {
             }
             Button { if editable { editPlan(plan) } } label: {
                 layout {
-                    Text(upcoming ? (plan.isRest ? "Rest day" : plan.dayName.isEmpty ? "No plan yet" : plan.dayName) : "Plan")
+                    let title = upcoming ? (plan.isRest ? "Rest day" : plan.dayName.isEmpty ? "No plan yet" : plan.dayName) : "Plan"
+                    Text(title)
                         .font(upcoming || big ? .title2.bold() : .headline)
                         .fontDesign(.rounded)
+                        .rolls(title)
                         .accessibilityAddTraits(.isHeader)
                     if !exercises.isEmpty {
                         Spacer(minLength: 0)
                         Text("\(countText(exercises.count))")
                             .font(.subheadline.weight(.medium)).foregroundStyle(Theme.mid)
+                            .rolls(exercises.count, alignment: .trailing)
+                            .transition(Theme.uncover(.trailing))
                     }
                 }
                 .foregroundStyle(Theme.text)
@@ -776,6 +781,9 @@ struct HomeView: View {
                                 nameLayout {
                                     Text(properName(exercise.name)).font(big ? .title3.weight(.semibold) : .body.weight(.medium))
                                         .multilineTextAlignment(.leading)
+                                        // Its own height: the page's spare room is shared out, and a long name lost its
+                                        // end to it.
+                                        .fixedSize(horizontal: false, vertical: true)
                                     Spacer(minLength: 8)
                                     Text(verbatim: planCount(exercise.name, exercise.sets, byRow: byRow))
                                         .font(.subheadline).foregroundStyle(Theme.mid)
@@ -860,7 +868,11 @@ struct HomeView: View {
                 Image(systemName: symbol).font(.title3.weight(.medium))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(name).font(.callout.weight(.semibold))
-                    if let detail { Text(detail).font(.footnote).foregroundStyle(Theme.mid) }
+                    if let detail {
+                        Text(detail).font(.footnote).foregroundStyle(Theme.mid)
+                            .rolls(detail)
+                            .transition(Theme.unfold)
+                    }
                 }
             }
             .padding(8)
@@ -873,8 +885,8 @@ struct HomeView: View {
     private func startButton(_ choice: DayChoice?) -> some View {
         // A class is logged once it is over, so its button logs rather than starts.
         let logsClass = choice.map { classActivity($0.name) != nil && model.plan(for: $0).isEmpty } ?? false
-        return Button(choice.map { logsClass ? "Log \($0.name)" : "Start \($0.name)" } ?? "New workout",
-                      systemImage: logsClass ? "checkmark" : "play.fill") {
+        let words = choice.map { logsClass ? "Log \($0.name)" : "Start \($0.name)" } ?? "New workout"
+        return Button {
             closeControls()
             guard let choice else { naming = true; return }
             trainAnyway = false
@@ -885,6 +897,9 @@ struct HomeView: View {
             } else {
                 withAnimation(Theme.spring) { model.start(choice.name) }
             }
+        } label: {
+            Label(words, systemImage: logsClass ? "checkmark" : "play.fill")
+                .rolls(words, alignment: .center)
         }
         .buttonStyle(PrimaryButtonStyle(height: 74, radius: 30))
         .coachMark(.start, radius: 30)
@@ -1380,6 +1395,7 @@ struct HomeView: View {
                 Text("0").font(small).hidden()
                 Text(detail).font(small).foregroundStyle(Theme.mid)
                     .lineLimit(1).minimumScaleFactor(0.7)
+                    .rolls(detail)
             }
         }
         .padding(.horizontal, 18).padding(.vertical, 15)
@@ -1428,8 +1444,11 @@ struct HomeView: View {
                             if step.logged > 0 {
                                 Text(step.left == 1 ? "1 set left" : "\(step.left) sets left")
                                     .font(.subheadline).foregroundStyle(Theme.mid)
+                                    .rolls(step.left, alignment: .trailing)
+                                    .transition(Theme.uncover(.trailing))
                             } else {
                                 targetPill(step)
+                                    .transition(Theme.uncover(.trailing))
                             }
                         }
                         .foregroundStyle(Theme.text)
@@ -1640,6 +1659,8 @@ struct HomeView: View {
                     Divider()
                     nameLayout {
                         Text(exercise.name).font(roomy ? .title3.weight(.medium) : .body.weight(.medium))
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 0)
                         Text(verbatim: exercise.sets.isEmpty ? "Warm-up" : Format.setCount(exercise.sets.count) + (weighed ? " · \(unit)" : ""))
                             .foregroundStyle(Theme.mid)
@@ -1730,6 +1751,7 @@ struct HomeView: View {
         Divider()
         nameLayout {
             Text(name).font(.body.weight(.medium))
+                .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
             Text(value).foregroundStyle(Theme.mid).multilineTextAlignment(.trailing)
         }
@@ -2130,7 +2152,7 @@ struct WorkoutList: View {
                              (Format.weight(model.scale(for: name).set(sets[0]), units: model.unit(name)).map { " at \($0)" } ?? ""))
                             .transition(Theme.sweep)
                     } else {
-                        Text(prefix).contentTransition(.numericText())
+                        Text(prefix).contentTransition(.numericText()).rolls(logged.isEmpty)
                             .transition(Theme.sweep)
                         ForEach(sets.indices, id: \.self) { i in
                             // Indented under the count, so the sets read as belonging to it.

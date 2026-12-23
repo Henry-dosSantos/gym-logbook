@@ -60,7 +60,17 @@ struct HistoryScreen: View {
         let byDate = model.historyByDate
         let today = model.todayDate
         return NavigationStack {
-            page(days: days, byDate: byDate, today: today)
+            ScrollViewReader { reader in
+                page(days: days, byDate: byDate, today: today)
+                    // The list of workouts opens whole: the page moves up just enough to clear the tab bar.
+                    .onChange(of: switchingName) { _, day in
+                        guard day != nil else { return }
+                        // Once the list has its place on the page.
+                        Task { @MainActor in
+                            withAnimation(reduceMotion ? nil : Theme.spring) { reader.scrollTo(Self.switcherID) }
+                        }
+                    }
+            }
             .staysPutBehindCards()
             .onReceive(NotificationCenter.default.publisher(for: .repeatTab)) { event in
                 if event.object as? String == AppTab.history.rawValue {
@@ -308,7 +318,7 @@ struct HistoryScreen: View {
                 HStack(spacing: 6) {
                     Text(jumping ? String(jumpYear) : monthTitle).font(.headline).fontDesign(.rounded)
                         .monospacedDigit()
-                        .contentTransition(.numericText())
+                        .rolls(jumping ? String(jumpYear) : monthTitle)
                     Image(systemName: "chevron.down").font(.caption.bold())
                         .rotationEffect(.degrees(jumping ? 180 : 0))
                 }
@@ -749,6 +759,8 @@ struct HistoryScreen: View {
         }
     }
 
+    private static let switcherID = "workoutSwitcher"
+
     /// The workouts this day can be, one tap each. Picking one plans it with that workout's suggested exercises.
     private func nameSwitcher(_ day: DayDate, current: String) -> some View {
         var names = model.choices.map(\.name).filter { !isRestDay($0) }
@@ -776,6 +788,7 @@ struct HistoryScreen: View {
             }
         }
         .padding(.vertical, 6)
+        .id(Self.switcherID)
         .background(Color(uiColor: .tertiarySystemBackground), in: Theme.squircle)
         .overlay(Theme.squircle.strokeBorder(Theme.text.opacity(0.14), lineWidth: 1))
         .padding(.bottom, Theme.group)

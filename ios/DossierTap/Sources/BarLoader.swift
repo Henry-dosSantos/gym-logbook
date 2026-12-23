@@ -95,8 +95,8 @@ struct BarLoader: View {
                 .contentTransition(.numericText())
             Text(status)
                 .font(.body.weight(.medium))
-                .contentTransition(.numericText())
                 .fixedSize(horizontal: false, vertical: true)
+                .rolls(status)
         }
         .fontDesign(.rounded)
         .animation(Theme.quick, value: sum)

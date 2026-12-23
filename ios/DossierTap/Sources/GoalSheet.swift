@@ -217,7 +217,7 @@ struct GoalSheet: View {
         VStack(alignment: .leading, spacing: Theme.group) {
             Text("By \(date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day().year()))")
                 .font(.title3.bold())
-                .contentTransition(.numericText())
+                .rolls(date)
                 .animation(Theme.quick, value: date)
             ScrollView(.horizontal) {
                 GlassEffectContainer(spacing: 8) {
@@ -345,7 +345,7 @@ struct MonthGrid: View {
             HStack {
                 Text(monthStart.formatted(.dateTime.month(.wide).year()))
                     .font(.headline)
-                    .contentTransition(.numericText())
+                    .rolls(monthStart)
                 Spacer()
                 Button { shift(-1) } label: { Image(systemName: "chevron.left") }
                     .buttonStyle(GlassCircleStyle())

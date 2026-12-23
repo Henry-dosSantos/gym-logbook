@@ -555,7 +555,7 @@ struct ProgressScreen: View {
                 Image(systemName: unpin ? "pin.slash.fill" : "pin.fill")
                     .contentTransition(.symbolEffect(.replace))
                 Text(overBox ? (unpin ? "Release to unpin" : "Release to pin") : (unpin ? "Drop to unpin" : "Drop to pin"))
-                    .contentTransition(.numericText())
+                    .rolls(overBox, alignment: .center)
             }
             .font(.headline)
             .foregroundStyle(Theme.text)
@@ -1891,6 +1891,7 @@ struct ExerciseDetail: View {
             // Where the lift is now, above the bar: the set the bar measures.
             HStack(alignment: .firstTextBaseline) {
                 Text(goal.mode == .actual ? "Actual lift" : "Estimated")
+                    .rolls(goal.mode)
                 Spacer(minLength: 8)
                 if let current = goalCurrentText(goal) {
                     Text("Now \(current)")
