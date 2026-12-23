@@ -1,13 +1,12 @@
 #!/bin/bash
-# The App Store build, once there is a paid Apple Developer team:
+# The App Store build:
 #
 #   bash tools/release.sh TEAMID            archive, check it, and leave an .ipa in build/release
 #   bash tools/release.sh TEAMID --upload   the same, then send it to App Store Connect (TestFlight shows it in minutes)
 #   bash tools/release.sh --check           no account needed: an unsigned archive and the same checks (CI, or a dry run)
 #
 # Before the first --upload: Xcode > Settings > Accounts is signed in to the paid account, and the app record exists in
-# App Store Connect. The team and the entitlements only a paid team gets go into a copy of project.yml, so the file itself is unchanged
-# and tools/install-build.sh keeps working with the free team. Every upload needs a new CURRENT_PROJECT_VERSION.
+# App Store Connect. Every upload needs a new CURRENT_PROJECT_VERSION.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 team="${1:-}"; upload="${2:-}"
@@ -18,8 +17,7 @@ bad=0
 ok() { if [ "$1" = "$2" ]; then echo "ok    $3: $1"; else echo "WRONG $3: \"$1\", expected \"$2\""; bad=1; fi; }
 
 [ "$team" = --check ] || [[ "$team" =~ ^[A-Z0-9]{10}$ ]] || fail "give the 10-character Team ID (developer.apple.com > Membership details), or --check"
-[ "$team" != R723VG82L9 ] || fail "R723VG82L9 is the free Personal Team; it cannot upload. Use the paid team's ID"
-[ "$team" = --check ] || grep -q "DEVELOPMENT_TEAM: $team" "$root/ios/DossierTap/project.yml" || fail "run python3 tools/paid-identity.py $team first"
+[ "$team" = --check ] || grep -q "DEVELOPMENT_TEAM: $team" "$root/ios/DossierTap/project.yml" || fail "project.yml is set to another team"
 [ -z "$upload" ] || [ "$upload" = --upload ] || fail "unknown option $upload"
 command -v xcodegen >/dev/null || fail "xcodegen is not installed. Run: brew install xcodegen"
 
@@ -27,20 +25,7 @@ cd "$root/ios/DossierTap"
 out="$root/ios/DossierTap/build/release"; archive="$out/Dossier.xcarchive"
 rm -rf "$out"; mkdir -p "$out"
 
-step "Project with the paid team, iCloud backup and the age check on"
-python3 - "$team" <<'PY' || fail "project.yml no longer has the lines this script changes"
-import re, sys
-s = open("project.yml").read()
-s, paid = re.subn(r"(?m)^(\s*)# (com\.apple\.developer\.(?:icloud-|ubiquity-|declared-age-).*)$", r"\1\2", s)
-if paid != 4: sys.exit(1)
-if sys.argv[1] != "--check":
-    s, n = re.subn(r"DEVELOPMENT_TEAM: \w+", "DEVELOPMENT_TEAM: " + sys.argv[1], s)
-    if n != 1: sys.exit(1)
-open("project-release.yml", "w").write(s)
-PY
-xcodegen generate --spec project-release.yml
-# xcodegen writes the entitlements file from the spec; put the everyday project back whatever happens next.
-trap 'rm -f project-release.yml; xcodegen generate > /dev/null 2>&1 || true' EXIT
+xcodegen generate
 
 step "Archiving (a few minutes)"
 sign=(-allowProvisioningUpdates); [ "$team" != --check ] || sign=(CODE_SIGNING_ALLOWED=NO)
