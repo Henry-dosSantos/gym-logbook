@@ -417,7 +417,7 @@ extension View {
 /// Stays exactly where it stood until the change around it is over (or stands there from its start).
 private struct Held: ViewModifier, Animatable {
     var amount: CGFloat
-    nonisolated var animatableData: CGFloat { get { amount } set { amount = newValue } }
+    var animatableData: CGFloat { get { amount } set { amount = newValue } }
     func body(content: Content) -> some View { content.offset(y: (1 - amount) * 0.01) }
 }
 

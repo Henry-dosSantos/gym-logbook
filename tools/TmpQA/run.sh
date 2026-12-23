@@ -1,18 +1,20 @@
 #!/bin/bash
-# run.sh rev name device look
+# run.sh rev "name|device|look" ... : one build, a film on each
 set -uo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"; qa=/tmp/qa; bundle=com.henrydossantos.dossier.tap; cd "$root"
 [ "$1" = HEAD ] || git checkout "$1" -- ios/DossierTap/Sources
-name=$2 dev=$3 look=$4; mkdir -p $qa/shots; cd ios/DossierTap
+shift; mkdir -p $qa/shots; cd ios/DossierTap
 rt=$(xcrun simctl list runtimes available | grep -oE 'com.apple.CoreSimulator.SimRuntime.iOS-[0-9]+(-[0-9]+)*' | tail -1)
-for d in "$dev" "iPhone 18 Pro Max" "iPhone 17 Pro Max"; do u=$(xcrun simctl create qa "$d" "$rt" 2>/dev/null) && { echo "QA $d"; break; }; done
 cp "$root/tools/TmpQA/TmpQA.swift" UITests/; xcodegen generate >/dev/null || exit 1
-xcrun simctl boot $u &
-xcodebuild -scheme DossierTap -configuration Release -destination "platform=iOS Simulator,id=$u" -derivedDataPath $qa/dd build-for-testing > $qa/build.log 2>&1 || {
+xcodebuild -scheme DossierTap -configuration Release -destination "generic/platform=iOS Simulator" ARCHS=arm64 -derivedDataPath $qa/dd build-for-testing > $qa/build.log 2>&1 || {
   grep -E "error:" $qa/build.log | sort -u | head -60; tail -20 $qa/build.log; exit 1; }
 grep "warning:" $qa/build.log | grep -E "PageBar|ProgressScreen|ExercisePicker|Advanced" | sort -u | head
 app=$(find $qa/dd/Build/Products -maxdepth 2 -name Dossier.app | head -1); xt=$(find $qa/dd/Build/Products -maxdepth 1 -name '*.xctestrun' | head -1)
 python3 -m venv $qa/venv >/dev/null; $qa/venv/bin/pip install -q numpy av pillow >/dev/null
+one() {
+name=$1 look=$3
+for d in "$2" "iPhone 18 Pro Max" "iPhone 17 Pro Max"; do u=$(xcrun simctl create qa "$d" "$rt" 2>/dev/null) && { echo "QA $d"; break; }; done
+xcrun simctl boot $u; rm -f $qa/shots/* $qa/f.mp4 $qa/rec.err
 xcrun simctl bootstatus $u -b >/dev/null 2>&1
 xcrun simctl status_bar $u override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4
 xcrun simctl ui $u appearance $look; xcrun simctl ui $u content_size ${SIZE:-large}
@@ -32,4 +34,6 @@ grep -E "QA |error:|Executed" $qa/t.log | cut -c1-300
 $qa/venv/bin/python "$root/tools/TmpQA/sheets.py" $qa/f.mp4 $start $qa/t.log $qa/shots $name
 for f in $qa/shots/*; do j="${f%.*}.jpg"; case "$f" in *.png) sips -Z 900 -s format jpeg -s formatOptions 50 "$f" --out "$j" >/dev/null 2>&1;; esac
   echo "QA IMG $(basename "$j") BEGIN"; base64 -i "$j" | tr -d '\n'; echo; echo "QA IMG $(basename "$j") END"; done
-exit $status
+xcrun simctl shutdown $u; xcrun simctl delete $u
+}
+for a in "$@"; do IFS='|' read -r n d l <<< "$a"; one "$n" "$d" "$l"; done
