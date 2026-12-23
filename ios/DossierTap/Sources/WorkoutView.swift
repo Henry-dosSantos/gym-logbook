@@ -597,25 +597,24 @@ struct WorkoutView: View {
                 }
             }
         case .rename:
-            PromptCard(title: "Rename day", placeholder: "Name", text: $newDay, actionTitle: "Save",
-                       suggestions: model.workoutNames, action: {
-                let day = newDay.trimmingCharacters(in: .whitespaces)
-                if !day.isEmpty { withAnimation(Theme.spring) { model.rename(day) } }
-                cover = nil
-            }, cancel: { cover = nil })
+            ClosesCard { dismiss in
+                PromptCard(title: "Rename day", placeholder: "Name", text: $newDay, actionTitle: "Save",
+                           suggestions: model.workoutNames, action: {
+                    let day = newDay.trimmingCharacters(in: .whitespaces)
+                    dismiss { if !day.isEmpty { withAnimation(Theme.spring) { model.rename(day) } } }
+                }, cancel: { dismiss() })
+            }
         case .session:
-            PromptCard(title: "Add another workout today", message: "A separate workout, same day.",
-                       placeholder: "Abs, Arms, Cardio\u{2026}", text: $sessionName, actionTitle: "Start",
-                       suggestions: model.workoutNames, onPick: { day in
-                withAnimation(Theme.spring) { model.begin(day, newSession: true) }
-                sessionName = ""
-                cover = nil
-            }, action: {
-                let day = sessionName.trimmingCharacters(in: .whitespaces)
-                if !day.isEmpty { withAnimation(Theme.spring) { model.begin(day, newSession: true) } }
-                sessionName = ""
-                cover = nil
-            }, cancel: { sessionName = ""; cover = nil })
+            ClosesCard { dismiss in
+                PromptCard(title: "Add another workout today", message: "A separate workout, same day.",
+                           placeholder: "Abs, Arms, Cardio\u{2026}", text: $sessionName, actionTitle: "Start",
+                           suggestions: model.workoutNames, onPick: { day in
+                    dismiss { withAnimation(Theme.spring) { model.begin(day, newSession: true) } }
+                }, action: {
+                    let day = sessionName.trimmingCharacters(in: .whitespaces)
+                    dismiss { if !day.isEmpty { withAnimation(Theme.spring) { model.begin(day, newSession: true) } } }
+                }, cancel: { dismiss() })
+            }
         }
     }
 
@@ -2089,10 +2088,13 @@ struct WeightEntrySheet: View {
 
         if logAfter, !model.needsWeight {
             let first = model.today.setCount == 0
-            withAnimation(Theme.spring) { model.logDraft() }
-            if first, model.prefs.restTimer, !model.isSample { RestNotifications.requestPermission() }
+            dismiss {
+                withAnimation(Theme.spring) { model.logDraft() }
+                if first, model.prefs.restTimer, !model.isSample { RestNotifications.requestPermission() }
+            }
+        } else {
+            dismiss()
         }
-        dismiss()
     }
 }
 
@@ -2329,8 +2331,7 @@ struct SetEditSheet: View {
                         message: Format.set(original, units: (displayUnit ?? model.prefs.units)),
                         confirmTitle: "Delete \(kind.lowercased())", confirm: {
                 confirmingDelete = false
-                withAnimation(Theme.spring) { onSave(nil) }
-                dismiss()
+                dismiss { withAnimation(Theme.spring) { onSave(nil) } }
             }, cancel: { confirmingDelete = false })
         }
         .onAppear {
@@ -2411,13 +2412,13 @@ struct SetEditSheet: View {
             set.failure = !original.failure
             if !set.failure { set.count = max(set.count, 1) }
         }
-        if set != original {
-            withAnimation(Theme.spring) { onSave(set) }
-        }
-        if let onNote, cleanNote(noteText) != cleanNote(note ?? "") { withAnimation(Theme.spring) { onNote(noteText) } }
-        if let onRPE, rpeValue != rpe { withAnimation(Theme.spring) { onRPE(rpeValue) } }
-        if switching, let onSwitch { withAnimation(Theme.spring) { onSwitch() } }
-        dismiss()
+        var changes: [() -> Void] = []
+        if set != original { changes.append { [set] in onSave(set) } }
+        if let onNote, cleanNote(noteText) != cleanNote(note ?? "") { changes.append { [noteText] in onNote(noteText) } }
+        if let onRPE, rpeValue != rpe { changes.append { [rpeValue] in onRPE(rpeValue) } }
+        if switching, let onSwitch { changes.append(onSwitch) }
+        guard !changes.isEmpty else { return dismiss() }
+        dismiss { for change in changes { withAnimation(Theme.spring) { change() } } }
     }
 }
 
@@ -2432,8 +2433,7 @@ struct NoteSheet: View {
 
     var body: some View {
         SheetCard(title: "Note", onCancel: { dismiss() }, onConfirm: {
-            withAnimation(Theme.spring) { model.saveNote(text) }
-            dismiss()
+            dismiss { [text] in withAnimation(Theme.spring) { model.saveNote(text) } }
         }) {
             TextField("Note for this workout", text: $text, axis: .vertical)
                 .font(.body)
@@ -2462,8 +2462,7 @@ struct TextNoteSheet: View {
 
     var body: some View {
         SheetCard(title: "Note", onCancel: { dismiss() }, onConfirm: {
-            if text != initial { onSave(text) }
-            dismiss()
+            dismiss { [text] in if text != initial { onSave(text) } }
         }) {
             // The name on its own line: an exercise name is too long for the title between the two buttons.
             Text(title)
@@ -2498,10 +2497,7 @@ struct DeleteExerciseSheet: View {
                     message: sets == 0 ? "It comes off today's workout."
                         : "\(Format.setCount(sets)) from today will be deleted.",
                     confirmTitle: "Yes, delete",
-                    confirm: {
-                        onConfirm()
-                        dismiss()
-                    },
+                    confirm: { dismiss { onConfirm() } },
                     cancel: { dismiss() })
     }
 }

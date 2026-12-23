@@ -130,7 +130,9 @@ struct ProgressScreen: View {
     @State private var filtersOpen = false
     @State private var panel: ProgressPanel?
     private var layout: ProgressOrganization { model.prefs.organization }
-    @State private var resetGroup: String?
+    @State private var resetGroup: GroupReset?
+    /// A muscle group to reset, or "all groups".
+    private struct GroupReset: Identifiable { let id: String }
     @State private var expanded: String?
     /// The row whose actions (Combine, Pin, Groups) are open under it.
     @State private var menuKey: String?
@@ -220,12 +222,10 @@ struct ProgressScreen: View {
         .cardCover(item: $classGroup, tall: true) { group in
             ClassListCard(group: group)
         }
-        .cardCover(isPresented: Binding(get: { resetGroup != nil }, set: { if !$0 { resetGroup = nil } })) {
-            ConfirmCard(title: "Reset \(resetGroup ?? "")?", message: "Restore default muscle groups. Your pins and workout log stay intact.",
+        .cardCover(item: $resetGroup) { reset in
+            ConfirmCard(title: "Reset \(reset.id)?", message: "Restore default muscle groups. Your pins and workout log stay intact.",
                         confirmTitle: "Reset", confirm: {
-                if let name = resetGroup {
-                    withAnimation(motion) { model.organizeProgress { $0.reset(name == "all groups" ? nil : name, in: all) } }
-                }
+                withAnimation(motion) { model.organizeProgress { $0.reset(reset.id == "all groups" ? nil : reset.id, in: all) } }
                 resetGroup = nil
             }, cancel: { resetGroup = nil })
         }
@@ -716,7 +716,7 @@ struct ProgressScreen: View {
             .accessibilityValue("\(group.items.count), \(open ? "expanded" : "collapsed")")
             .accessibilityAction(named: "Add exercises") { panel = .group(group.id) }
             .accessibilityAction(named: "Edit pins") { panel = .pins }
-            .accessibilityAction(named: "Reset \(group.id)") { resetGroup = group.id }
+            .accessibilityAction(named: "Reset \(group.id)") { resetGroup = GroupReset(id: group.id) }
             if groupMenu == group.id {
                 groupActions(group.id)
                     .transition(Theme.unfold)
@@ -799,11 +799,11 @@ struct ProgressScreen: View {
                 }
                 Button("Reset \(group)", systemImage: "arrow.uturn.backward") {
                     withAnimation(motion) { groupMenu = nil }
-                    resetGroup = group
+                    resetGroup = GroupReset(id: group)
                 }
                 Button("Reset all groups", systemImage: "arrow.counterclockwise") {
                     withAnimation(motion) { groupMenu = nil }
-                    resetGroup = "all groups"
+                    resetGroup = GroupReset(id: "all groups")
                 }
             }
             .buttonStyle(GlassCapsuleStyle(height: 40))

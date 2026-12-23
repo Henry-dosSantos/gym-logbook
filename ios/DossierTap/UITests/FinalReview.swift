@@ -336,7 +336,17 @@ extension LaunchTour {
             if o.isHittable {
                 tapMarked("options card", o)
                 shot("options card")
-                closeCard("options card")
+                // Renamed on a card: the new name comes in at the top once the card is gone.
+                if step("morph rename card", ["Rename"]) {
+                    let name = app.textFields.firstMatch
+                    if name.waitForExistence(timeout: 2) {
+                        tapMarked("rename keypad", name)
+                        app.typeText("b")
+                        step("close day renamed", ["Save"])
+                        shot("day renamed")
+                    }
+                }
+                if !tabBarReady { closeCard("options card") }
             } else { log("NOT HITTABLE workout options") }
         }
         // A row of the workout's list, swiped to its buttons and back.

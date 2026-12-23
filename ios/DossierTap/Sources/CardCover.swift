@@ -24,6 +24,8 @@ struct CardStage<Card: View>: View {
     /// very large card rather than a whole screen (the plan editor).
     var topGap: CGFloat = 0
     let onDismiss: () -> Void
+    /// Closes the card and runs this once it is gone (`dismiss { … }`).
+    var onDismissThen: (@escaping () -> Void) -> Void = { $0() }
     /// The card has landed: the page behind it can change unseen.
     var onOpened: () -> Void = {}
     /// The slide away begins now.
@@ -162,7 +164,7 @@ struct CardStage<Card: View>: View {
                             }
                         }
                         // Close and Done buttons inside the card slide it away too (see `CloseCard`).
-                        .environment(\.cardClose, CardCloseAction(run: onDismiss))
+                        .environment(\.cardClose, CardCloseAction(run: onDismiss, then: onDismissThen))
                         .environment(\.cardCloseGuard, closeGuard)
                         .environment(\.cardTall, tall)
                         // On a table only the half above the crease is the card's, and the keypad is under it.
@@ -432,6 +434,18 @@ extension EnvironmentValues {
 /// Closes the card a view sits in by sliding it away, the same as the grabber does.
 struct CardCloseAction {
     let run: () -> Void
+    let then: (@escaping () -> Void) -> Void
+}
+
+/// What a card changes on the page behind it, run once: when the card is gone, or before if it can't wait.
+private final class CardChange {
+    private var work: (() -> Void)?
+    init(_ work: @escaping () -> Void) { self.work = work }
+    func run() {
+        let now = work
+        work = nil
+        now?()
+    }
 }
 
 private struct CardCloseKey: EnvironmentKey {
@@ -465,7 +479,21 @@ struct CloseCard: DynamicProperty {
         func callAsFunction() {
             if let card { card.run() } else { system() }
         }
+
+        /// Closes the card, then runs `change`: what it does to the page behind is seen there. Run as the card left, it
+        /// held up the frames of the slide (the log is worked out again and the page laid out for its animation): the
+        /// card stood still after the tap and was gone in two or three steps.
+        func callAsFunction(then change: @escaping () -> Void) {
+            if let card { card.then(change) } else { change(); system() }
+        }
     }
+}
+
+/// For a card made in its owner's body, where `@CloseCard` would be the owner's own: hands it the card's close.
+struct ClosesCard<Content: View>: View {
+    @CloseCard private var dismiss
+    @ViewBuilder let content: (CloseCard.Action) -> Content
+    var body: some View { content(dismiss) }
 }
 
 extension View {
@@ -546,6 +574,8 @@ private struct CardCoverModifier<Item, Card: View>: ViewModifier {
     @State private var closing = false
     /// Counts closings, so a late fallback from an earlier one can't cut a later slide short.
     @State private var closings = 0
+    /// What the card that is closing changes once it is gone.
+    @State private var change: CardChange?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
@@ -554,7 +584,7 @@ private struct CardCoverModifier<Item, Card: View>: ViewModifier {
                 if let value = item ?? shown {
                     CardStage(tall: tall(value), backdropOpacity: backdropOpacity, closing: closing,
                               swipeAnywhere: swipeAnywhere(value), dragToClose: dragToClose, topGap: topGap, onDismiss: close,
-                              onOpened: onOpened, onLeaving: { fallback(after: 0.8) }, onClosed: finishClosing) {
+                              onDismissThen: close(then:), onOpened: onOpened, onLeaving: { fallback(after: 0.8) }, onClosed: finishClosing) {
                         card(value)
                             .id(shownID)
                             .transition(.opacity)
@@ -563,6 +593,10 @@ private struct CardCoverModifier<Item, Card: View>: ViewModifier {
             }
             .transaction(value: presented) { $0.disablesAnimations = true }
             .onChange(of: id, initial: true) { _, new in sync(new) }
+            // Leaving the app right after Save: saved now, not when the slide is over.
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
+                change?.run()
+            }
     }
 
     /// The owner's state changed.
@@ -570,6 +604,7 @@ private struct CardCoverModifier<Item, Card: View>: ViewModifier {
         if let new, let item {
             if presented {
                 // One card to the next (or reopened while sliding away): swap in place.
+                change?.run()
                 withAnimation(reduceMotion ? nil : Theme.snappy) {
                     shown = item
                     shownID = new
@@ -593,6 +628,16 @@ private struct CardCoverModifier<Item, Card: View>: ViewModifier {
         clear()
     }
 
+    /// As above, with a change to the page behind for when the card is gone.
+    private func close(then work: @escaping () -> Void) {
+        guard presented, !closing else { return }
+        let change = CardChange(work)
+        self.change = change
+        close()
+        // Whatever becomes of the card, what it saves is saved.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { change.run() }
+    }
+
     /// The card slides itself away (`CardStage` sees `closing`) and calls `finishClosing` when it is off screen.
     private func slideAway() {
         closing = true
@@ -613,6 +658,7 @@ private struct CardCoverModifier<Item, Card: View>: ViewModifier {
         // the frame the cover goes away.
         guard closing, presented else { return }
         presented = false
+        if let change { CalmFrame.run { change.run() } }
     }
 }
 
@@ -900,6 +946,9 @@ struct PromptCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .animation(reduceMotion ? nil : Theme.snappy, value: PromptCard.matches(suggestions, for: text))
         .cardSurface()
+        // Empty for the next time, once the card is gone. Emptied as it closed, the name went, the button dimmed and
+        // every suggestion came back while the card slid away.
+        .onDisappear { text = "" }
     }
 
     /// Every name while the field is empty; then the ones holding what is typed (case and spaces aside), names

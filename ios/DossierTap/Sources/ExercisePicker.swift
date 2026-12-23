@@ -35,9 +35,10 @@ struct ExercisePicker: View {
     /// On an open Duo the card floats, with the page around it in view.
     private var seenBehind: Bool { hSize == .regular && vSize == .regular }
 
-    private struct Merge {
+    private struct Merge: Identifiable {
         let from: String
         let into: String
+        var id: String { from + "\n" + into }
     }
 
     private struct Shown {
@@ -166,13 +167,11 @@ struct ExercisePicker: View {
             }, cancel: { renamingFrom = nil })
             }
         }
-        .cardCover(isPresented: Binding(get: { merging != nil }, set: { if !$0 { merging = nil } })) {
-            ConfirmCard(title: merging.map { "Merge \($0.from) into \($0.into)?" } ?? "Merge these?",
+        .cardCover(item: $merging) { merge in
+            ConfirmCard(title: "Merge \(merge.from) into \(merge.into)?",
                         message: "Every set of the first moves into the second. A backup in Settings is the way back.",
                         confirmTitle: "Merge", confirm: {
-                if let merging {
-                    withAnimation(Theme.spring) { model.renameExercise(merging.from, to: merging.into) }
-                }
+                withAnimation(Theme.spring) { model.renameExercise(merge.from, to: merge.into) }
                 merging = nil
             }, cancel: { merging = nil })
         }
