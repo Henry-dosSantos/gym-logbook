@@ -130,7 +130,9 @@ struct ProgressScreen: View {
     @State private var filtersOpen = false
     @State private var panel: ProgressPanel?
     private var layout: ProgressOrganization { model.prefs.organization }
-    @State private var resetGroup: String?
+    @State private var resetGroup: GroupReset?
+    /// A muscle group to reset, or "all groups".
+    private struct GroupReset: Identifiable { let id: String }
     @State private var expanded: String?
     /// The row whose actions (Combine, Pin, Groups) are open under it.
     @State private var menuKey: String?
@@ -215,6 +217,29 @@ struct ProgressScreen: View {
         } action: { roomForSidebar = $0 }
         .onGeometryChange(for: CGFloat?.self) { Fold.of($0).crease?.midX } action: { crease = $0 }
         .onChange(of: splits ? firstShown(all, items) : nil, initial: true) { _, key in firstKey = key }
+        // On the page as a whole, not on the list inside the navigation stack: there, the first pin taken in the Pin
+        // exercises card changed the list under it, and the card was taken down in one frame and rose again.
+        .cardCover(item: $classGroup, tall: true) { group in
+            ClassListCard(group: group)
+        }
+        .cardCover(item: $resetGroup) { reset in
+            ConfirmCard(title: "Reset \(reset.id)?", message: "Restore default muscle groups. Your pins and workout log stay intact.",
+                        confirmTitle: "Reset", confirm: {
+                withAnimation(motion) { model.organizeProgress { $0.reset(reset.id == "all groups" ? nil : reset.id, in: all) } }
+                resetGroup = nil
+            }, cancel: { resetGroup = nil })
+        }
+        .cardCover(isPresented: $calculator, swipeAnywhere: false) {
+            OneRMCalculator().environmentObject(model)
+        }
+        .cardCover(item: $combine, tall: true) { target in
+            GroupSheet(name: target.name)
+                .environmentObject(model)
+        }
+        .cardCover(item: $panel, tall: true, swipeAnywhere: false) { route in
+            ProgressOrganizer(route: route, all: all)
+                .environmentObject(model)
+        }
     }
 
     /// The chart to open with: the first exercise the list shows (a pin, or the top of the group that starts open).
@@ -371,9 +396,6 @@ struct ProgressScreen: View {
                 }
             }
         }
-        .cardCover(item: $classGroup, tall: true) { group in
-            ClassListCard(group: group)
-        }
         .coordinateSpace(name: "progress")
         .overlay(alignment: .topLeading) { dragChip }
         .padding(.horizontal, listMargin)
@@ -390,26 +412,6 @@ struct ProgressScreen: View {
         .onDisappear { hold = nil }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .navigationBar)
-        .cardCover(isPresented: Binding(get: { resetGroup != nil }, set: { if !$0 { resetGroup = nil } })) {
-            ConfirmCard(title: "Reset \(resetGroup ?? "")?", message: "Restore default muscle groups. Your pins and workout log stay intact.",
-                        confirmTitle: "Reset", confirm: {
-                if let name = resetGroup {
-                    withAnimation(motion) { model.organizeProgress { $0.reset(name == "all groups" ? nil : name, in: all) } }
-                }
-                resetGroup = nil
-            }, cancel: { resetGroup = nil })
-        }
-        .cardCover(isPresented: $calculator, swipeAnywhere: false) {
-            OneRMCalculator().environmentObject(model)
-        }
-        .cardCover(item: $combine, tall: true) { target in
-            GroupSheet(name: target.name)
-                .environmentObject(model)
-        }
-        .cardCover(item: $panel, tall: true, swipeAnywhere: false) { route in
-            ProgressOrganizer(route: route, all: all)
-                .environmentObject(model)
-        }
     }
 
     /// The filter chips (opened from Filters) or, closed, what they are set to. At the top of the list, so they
@@ -489,8 +491,9 @@ struct ProgressScreen: View {
         }
     }
 
-    /// Top right. A tap opens the list of exercises to pin. While an exercise is being dragged it widens into
-    /// the place to drop it: it sits above the list, so it is in reach however far the list is scrolled.
+    /// Top right. A tap opens the list of exercises to pin. While an exercise is being dragged it is a place to drop
+    /// it too, dashed like the box at the top of the list: it is in reach however far the list is scrolled. It keeps
+    /// its size: the box has the words, and with them here as well the title was cut to "Progr…".
     private var pinButton: some View {
         let dragged = hold.flatMap { $0.dragging ? $0.item : nil }
         let unpin = dragged.map { layout.pins.contains($0.key) } ?? false
@@ -498,22 +501,18 @@ struct ProgressScreen: View {
             searching = false
             panel = .pins
         } label: {
-            HStack(spacing: 6) {
-                Image(systemName: dragged == nil ? "pin" : unpin ? "pin.slash.fill" : "pin.fill")
-                    .contentTransition(.symbolEffect(.replace))
-                if dragged != nil {
-                    Text(unpin ? "Drop to unpin" : "Drop to pin")
-                        .lineLimit(1).fixedSize()
-                        .transition(.opacity)
+            Image(systemName: dragged == nil ? "pin" : unpin ? "pin.slash.fill" : "pin.fill")
+                .contentTransition(.symbolEffect(.replace))
+                .font(.subheadline.weight(.semibold))
+                .frame(minWidth: 46, minHeight: 46)
+                .modifier(ChipStyle(active: overButton))
+                .overlay {
+                    Capsule().strokeBorder(Theme.text, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
+                        .opacity(dragged != nil && !overButton ? 1 : 0)
                 }
-            }
-            .font(.subheadline.weight(.semibold))
-            .padding(.horizontal, dragged == nil ? 0 : 16)
-            .frame(minWidth: 46, minHeight: 46)
-            .modifier(ChipStyle(active: overButton))
         }
         .buttonStyle(.fluid)
-        .scaleEffect(overButton && !reduceMotion ? 1.1 : 1, anchor: .trailing)
+        .scaleEffect(overButton && !reduceMotion ? 1.2 : 1)
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("progress")) } action: { pinFrame = $0 }
         .accessibilityLabel("Pin exercises")
     }
@@ -556,11 +555,14 @@ struct ProgressScreen: View {
     private var dragChip: some View {
         if let hold, hold.dragging {
             Text(hold.item.name)
-                .font(.subheadline.bold()).lineLimit(1).minimumScaleFactor(0.8)
+                .font(.subheadline.bold()).lineLimit(3).minimumScaleFactor(0.8)
+                .multilineTextAlignment(.center)
                 .foregroundStyle(Theme.onText)
                 .padding(.horizontal, 16)
-                .frame(height: Theme.tap)
-                .background(Theme.ink, in: Capsule())
+                .padding(.vertical, 6)
+                .frame(minHeight: Theme.tap)
+                .background(Theme.ink, in: RoundedRectangle(cornerRadius: Theme.tap / 2, style: .continuous))
+                .frame(maxWidth: 260)
                 .shadow(color: .black.opacity(0.35), radius: 12, y: 6)
                 .scaleEffect(overPin && !reduceMotion ? 0.86 : 1)
                 .position(x: hold.point.x, y: hold.point.y - 48)
@@ -716,7 +718,7 @@ struct ProgressScreen: View {
             .accessibilityValue("\(group.items.count), \(open ? "expanded" : "collapsed")")
             .accessibilityAction(named: "Add exercises") { panel = .group(group.id) }
             .accessibilityAction(named: "Edit pins") { panel = .pins }
-            .accessibilityAction(named: "Reset \(group.id)") { resetGroup = group.id }
+            .accessibilityAction(named: "Reset \(group.id)") { resetGroup = GroupReset(id: group.id) }
             if groupMenu == group.id {
                 groupActions(group.id)
                     .transition(Theme.unfold)
@@ -799,11 +801,11 @@ struct ProgressScreen: View {
                 }
                 Button("Reset \(group)", systemImage: "arrow.uturn.backward") {
                     withAnimation(motion) { groupMenu = nil }
-                    resetGroup = group
+                    resetGroup = GroupReset(id: group)
                 }
                 Button("Reset all groups", systemImage: "arrow.counterclockwise") {
                     withAnimation(motion) { groupMenu = nil }
-                    resetGroup = "all groups"
+                    resetGroup = GroupReset(id: "all groups")
                 }
             }
             .buttonStyle(GlassCapsuleStyle(height: 40))
@@ -2183,7 +2185,8 @@ private struct TrendExplorer: View {
         let held = inspection == nil ? pinned.flatMap { date in visible.last { $0.date == date } } : nil
         let shown: ProgressPoint? = onGoal ? nil : inspection.flatMap(nearest) ?? held ?? visible.last
         let focusDate = inspection != nil || held != nil ? shown?.date : nil
-        let readout: String = onGoal ? goalText : shown.map { Format.set($0.best, units: units) } ?? "No sets in this period"
+        let readout: String = onGoal ? goalText : shown.map { Format.set($0.best, units: units) }
+            ?? unmetReps.map { "No sets of \($0) reps yet" } ?? "No sets in this period"
         let dateText = zoom != nil ? fullDate(start) : wholeLog && position == nil ? fullDate(start) : formatted(start)
         let endText = zoom != nil ? fullDate(end) : target.map(formatted) ?? "Today"
         let place: String? = inspection != nil || held != nil ? shown.flatMap { order?($0.date) } : nil
@@ -2359,6 +2362,13 @@ private struct TrendExplorer: View {
         }
         .onChange(of: first) { _, date in scale = PeriodScale(now: now, first: date) }
         .onChange(of: DayDate(now)) { _, _ in scale = PeriodScale(now: now, first: first) }
+    }
+
+    /// An actual-lift goal's reps when no set in the log has that many: the line is empty in every period then, and
+    /// "Choose a longer period" would send you looking for nothing.
+    private var unmetReps: Int? {
+        guard let goal, goal.mode == .actual, series.isEmpty else { return nil }
+        return goal.reps
     }
 
     /// The readout with the finger on the goal: "225 lb × 3", and under it "Goal · by Mar 31".
@@ -2578,7 +2588,9 @@ private struct TrendExplorer: View {
     }
 
     private func subtitle(_ points: [ProgressPoint], shown: ProgressPoint?, start: String) -> String {
-        guard let shown, let first = points.first else { return "Choose a longer period" }
+        guard let shown, let first = points.first else {
+            return unmetReps.map { "Your goal counts sets of \($0) reps or more" } ?? "Choose a longer period"
+        }
         // While dragging along the line: the session's day and where it was.
         if inspection != nil { return "\(shown.dayLabel) · \(shown.place.title)" }
         if points.count == 1 { return "\(shown.dayLabel) · Log another session to see a trend" }

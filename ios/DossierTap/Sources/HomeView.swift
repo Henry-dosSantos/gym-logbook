@@ -143,14 +143,12 @@ struct HomeView: View {
                        placeholder: "Abs, Arms, Cardio\u{2026}", text: $sessionName, actionTitle: "Start",
                        suggestions: model.workoutNames, onPick: { day in
                 withAnimation(Theme.spring) { model.begin(day, newSession: true) }
-                sessionName = ""
                 namingSession = false
             }, action: {
                 let day = sessionName.trimmingCharacters(in: .whitespaces)
                 if !day.isEmpty { withAnimation(Theme.spring) { model.begin(day, newSession: true) } }
-                sessionName = ""
                 namingSession = false
-            }, cancel: { sessionName = ""; namingSession = false })
+            }, cancel: { namingSession = false })
         }
     }
 
@@ -169,14 +167,12 @@ struct HomeView: View {
                        text: $newDay, actionTitle: "Start", suggestions: model.workoutNames, onPick: { day in
                 trainAnyway = false
                 withAnimation(Theme.spring) { model.begin(day) }
-                newDay = ""
                 naming = false
             }, action: {
                 let day = newDay.trimmingCharacters(in: .whitespaces)
                 if !day.isEmpty { trainAnyway = false; withAnimation(Theme.spring) { model.begin(day) } }
-                newDay = ""
                 naming = false
-            }, cancel: { newDay = ""; naming = false })
+            }, cancel: { naming = false })
     }
 
     // MARK: Homepage
@@ -1759,10 +1755,13 @@ struct WorkoutList: View {
     @State private var drop: (() -> Void)?
     /// Counts saved drops: see `endReorder`.
     @State private var landed = 0
-    /// The supersets as drawn during a drag and until the drop is saved, so the rows keep their size for it.
+    /// The supersets as drawn during a drag, so the rows keep their size for it; once the card is let go, as the drop
+    /// leaves them.
     @State private var drawnGroups: [[String]]?
-    /// The exercise that just left its superset, until the rest of the superset lets go of it too.
-    @State private var pulledOut: String?
+    /// The rows' heights once the card let go has landed: a superset made or split opens or closes its title meanwhile.
+    @State private var landedHeights: [String: CGFloat]?
+    /// The time a drop puts on the card let go, shown as it glides instead of popping in once it is saved.
+    @State private var stamp: (key: String, at: Date)?
     @State private var consumedPress = false
     @State private var destination = 0
     @State private var translation: CGFloat = 0
@@ -1777,8 +1776,7 @@ struct WorkoutList: View {
         let plan = model.choices.first { $0.key == normalizeDay(model.today.day ?? "").key }.map { model.plan(for: $0) } ?? []
         let keys = steps.map { model.key($0.name) }
         let groups = model.supersets.map { $0.map(model.key) }
-        ScrollViewReader { scroll in
-          VStack(spacing: 0) {
+        VStack(spacing: 0) {
             VStack(spacing: 10) {
                 ForEach(steps, id: \.name) { step in
                     let key = model.key(step.name)
@@ -1787,7 +1785,7 @@ struct WorkoutList: View {
                     let raised = lifted == key && drop == nil
                     // Pulled out while lifted: it already looks like a single exercise. Only drawn so: the layout
                     // keeps its room, or every card would move under the finger and the drop would land elsewhere.
-                    let pulled = joined && (pulledOut == key || (lifted == key && leaves(key, keys, groups)))
+                    let pulled = joined && lifted == key && leaves(key, keys, drawnGroups ?? groups)
                     let lift = model.today.exercises.first { $0.key == key }
                     let logged = lift?.sets ?? []
                     let planned = plan.first { model.key($0.name) == key }?.sets ?? []
@@ -1796,7 +1794,7 @@ struct WorkoutList: View {
                     let card = Button {
                         if !consumedPress { choose(step.name) }
                     } label: {
-                        row(step.name, selected: selected, logged: logged, planned: planned, cardio: cardio)
+                        row(step.name, selected: selected, joined: joined, logged: logged, planned: planned, cardio: cardio)
                             .overlay {
                                 if joinTarget == key {
                                     Theme.squircleSmall
@@ -1852,7 +1850,7 @@ struct WorkoutList: View {
                                 .accessibilityHidden(true)
                         }
                     }
-                    .padding(.top, joined && group?.first == key ? 26 : 0)
+                    .padding(.top, joined && group?.first == key ? Self.titleRoom : 0)
                     .overlay(alignment: .topLeading) {
                         if joined, group?.first == key {
                             Text("SUPERSET")
@@ -1867,9 +1865,9 @@ struct WorkoutList: View {
                     }
                     .contentShape(Rectangle())
                     // UIKit long press: a drag that starts on the card scrolls; only a still hold lifts it.
-                    .gesture(HoldToDrag(coordinateSpace: .named("workoutRows"),
+                    .gesture(HoldToDrag(scrollsOver: rowSpan(keys), coordinateSpace: .named("workoutRows"),
                                         began: { beginReorder(key, keys, at: $0.y) },
-                                        changed: { moveReorder(key, keys, to: $0.y, scroll) },
+                                        changed: { moveReorder(key, keys, to: $0.y) },
                                         ended: { endReorder(key, steps, groups, cancelled: $0) }))
                     .offset(y: offset(key, keys))
                     // Read after the offset: the reorder maths were tuned on these frames (read before it, drops
@@ -1897,41 +1895,12 @@ struct WorkoutList: View {
             .sensoryFeedback(.selection, trigger: joinTarget) { _, new in new != nil }
             .onDisappear {
                 saveDrop()
-                if lifted != nil { lifted = nil; joinTarget = nil; drawnGroups = nil; model.endReorder() }
+                if lifted != nil { lifted = nil; joinTarget = nil; drawnGroups = nil; stamp = nil; model.endReorder() }
             }
-            supersetUndo
-          }
         }
     }
 
     private var settle: Animation? { reduceMotion ? nil : .smooth(duration: 0.28) }
-
-    /// "Superset made" or "Superset split", with Undo, for ten seconds after a change.
-    @ViewBuilder
-    private var supersetUndo: some View {
-        if let undo = model.supersetUndo {
-            HStack(spacing: 8) {
-                Label(undo.title, systemImage: "link")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Theme.text)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Button("Undo") {
-                    withAnimation(reduceMotion ? nil : Theme.snappy) { model.undoSuperset() }
-                }
-                .buttonStyle(.glassCapsule)
-                .accessibilityLabel("Undo \(undo.title.lowercased())")
-            }
-            .padding(.leading, 18)
-            .padding(.trailing, 4)
-            .padding(.top, 10)
-            .frame(minHeight: 48)
-            .transition(.opacity)
-            .task(id: undo.id) {
-                try? await Task.sleep(for: .seconds(10))
-                withAnimation(reduceMotion ? nil : Theme.snappy) { model.clearSupersetUndo(undo.id) }
-            }
-        }
-    }
 
     /// The order with `key` moved to where it would land now.
     private func landing(_ key: String, _ keys: [String]) -> [String] {
@@ -1963,11 +1932,18 @@ struct WorkoutList: View {
 
     private func offset(_ key: String, _ keys: [String]) -> CGFloat {
         guard let lifted, let from = keys.firstIndex(of: lifted), let i = keys.firstIndex(of: key),
-              let height = frames[lifted]?.height else { return 0 }
+              let height = landedHeights?[lifted] ?? frames[lifted]?.height else { return 0 }
         if lifted == key { return translation }
         if i > from && i <= destination { return -height - 10 }
         if i < from && i >= destination { return height + 10 }
         return 0
+    }
+
+    /// From the first card to the last: how far carrying one scrolls the page.
+    private func rowSpan(_ keys: [String]) -> ClosedRange<CGFloat>? {
+        let shown = keys.compactMap { frames[$0] }
+        guard let top = shown.map(\.minY).min(), let bottom = shown.map(\.maxY).max() else { return nil }
+        return top...bottom
     }
 
     private func beginReorder(_ key: String, _ keys: [String], at y: CGFloat) {
@@ -1979,10 +1955,10 @@ struct WorkoutList: View {
         holdStart = y
         translation = 0
         drawnGroups = model.supersets.map { $0.map(model.key) }
-        pulledOut = nil
+        landedHeights = nil
     }
 
-    private func moveReorder(_ key: String, _ keys: [String], to y: CGFloat, _ scroll: ScrollViewProxy) {
+    private func moveReorder(_ key: String, _ keys: [String], to y: CGFloat) {
         guard lifted == key, drop == nil, let from = keys.firstIndex(of: key), let frame = frames[key] else { return }
         translation = y - holdStart
         // Over the middle of another card: it outlines, and the others hold still until the card moves on.
@@ -1997,10 +1973,7 @@ struct WorkoutList: View {
         guard mids.allSatisfy(\.isFinite) else { return }
         let next = reorderDestination(mids: mids, from: from, current: destination, center: Double(frame.midY + translation))
         if next != destination {
-            withAnimation(reduceMotion ? nil : Theme.snappy) {
-                destination = next
-                scroll.scrollTo(keys[next])
-            }
+            withAnimation(reduceMotion ? nil : Theme.snappy) { destination = next }
         }
     }
 
@@ -2022,8 +1995,15 @@ struct WorkoutList: View {
         }
         let onto = cancelled ? nil : target ?? between
         let place = cancelled ? from : onto.map { joinPlace(key, onto: model.key($0), keys, groups) } ?? destination
+        var glided = keys.filter { $0 != key }
+        glided.insert(key, at: min(place, glided.count))
+        // A superset made or split opens or closes its title, its bar and its indent as the card glides. Drawn once the
+        // drop was saved, they moved the cards a second time after the drop had landed.
+        let after = cancelled ? groups : supersets(groups, moving: key, onto: onto.map(model.key), leaving: leaving, order: glided)
+        let heights = Dictionary(keys.map { k in
+            (k, (frames[k]?.height ?? 0) + room(above: k, after) - room(above: k, groups))
+        }, uniquingKeysWith: { a, _ in a })
         let save: () -> Void = {
-            pulledOut = leaves(key, keys, groups) ? key : nil
             withAnimation(settle) {
                 lifted = nil
                 translation = 0
@@ -2036,17 +2016,17 @@ struct WorkoutList: View {
                     // Held and let go in place: nothing changed, so no pin and no new time on the row.
                     model.moveStep(key, to: place)
                 }
-                var glided = keys
-                glided.remove(at: from)
-                glided.insert(key, at: min(place, glided.count))
-                if model.workoutSteps.map({ model.key($0.name) }) == glided { landed += 1 }
+                // Everything is where the glide left it, unless a name wrapped onto another line in the narrower card.
+                let steady = keys.allSatisfy { abs((frames[$0]?.height ?? 0) - (heights[$0] ?? 0)) < 1 }
+                if steady, model.workoutSteps.map({ model.key($0.name) }) == glided { landed += 1 }
             }
             model.endReorder()
-            // Then a superset made or split draws its bar, its title and its indent.
+            // From here the log's own supersets are drawn: the same ones.
             DispatchQueue.main.async {
                 withAnimation(settle) {
                     drawnGroups = nil
-                    pulledOut = nil
+                    landedHeights = nil
+                    stamp = nil
                 }
             }
         }
@@ -2054,7 +2034,10 @@ struct WorkoutList: View {
             drop = save
             joinTarget = nil
             destination = place
-            translation = ReorderDrop.pull(from: from, to: place, heights: keys.map { frames[$0]?.height ?? 0 }, spacing: 10)
+            drawnGroups = after
+            landedHeights = heights
+            if model.today.started, !cancelled, onto != nil || leaving || place != from { stamp = (key, model.now) }
+            translation = ReorderDrop.pull(from: from, to: place, heights: keys.map { heights[$0] ?? 0 }, spacing: 10)
         } completion: {
             saveDrop()
         }
@@ -2068,6 +2051,24 @@ struct WorkoutList: View {
         drop = nil
     }
 
+    /// The room a superset's title takes above its first card.
+    private static let titleRoom: CGFloat = 26
+
+    private func room(above key: String, _ groups: [[String]]) -> CGFloat {
+        groups.contains { $0.first == key } ? Self.titleRoom : 0
+    }
+
+    /// The supersets once `key` has joined `onto`'s, left its own, or only moved: each in the workout's order.
+    private func supersets(_ groups: [[String]], moving key: String, onto: String?, leaving: Bool,
+                           order: [String]) -> [[String]] {
+        var out = groups
+        if onto != nil || leaving { out = out.map { $0.filter { $0 != key } }.filter { $0.count > 1 } }
+        if let onto {
+            if let i = out.firstIndex(where: { $0.contains(onto) }) { out[i].append(key) } else { out.append([onto, key]) }
+        }
+        return out.map { group in order.filter(group.contains) }
+    }
+
     /// Where `key` goes in the order when it joins `target`: right after the last exercise of that superset.
     private func joinPlace(_ key: String, onto target: String, _ keys: [String], _ groups: [[String]]) -> Int {
         let rest = keys.filter { $0 != key }
@@ -2075,23 +2076,34 @@ struct WorkoutList: View {
         return (group.compactMap { rest.firstIndex(of: $0) }.max() ?? rest.count - 1) + 1
     }
 
-    private func row(_ name: String, selected: Bool, logged: [SetInput], planned: [SetInput],
+    private func row(_ name: String, selected: Bool, joined: Bool, logged: [SetInput], planned: [SetInput],
                      cardio: [CardioEntry]) -> some View {
         let count = model.targetCount(name)
+        // When it was last logged or changed, so a pinned (dragged) exercise is easy to tell apart.
+        let changed = stamp.flatMap { $0.key == model.key(name) ? $0.at : nil } ?? model.lastActivity(name)
+        // It runs on after the name, so its coming never sends the name's words to another line.
+        let title: Text = changed.map { (at: Date) -> Text in
+            // Written out: a time saved a moment after the one shown in the glide is the same words, no change to fade.
+            let clock = at.formatted(date: .omitted, time: .shortened)
+            let time: Text = Text(clock)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(Theme.mid)
+                .accessibilityLabel("Last changed \(clock)")
+            return Text("\(Text(name))\u{2002}\(time)")
+        } ?? Text(name)
         let sets = logged.isEmpty ? planned : logged
         let done = !cardio.isEmpty || (!logged.isEmpty && logged.count >= count)
         return HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 5) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(name).font(.headline)
-                    // When it was last logged or changed, so a pinned (dragged) exercise is easy to tell apart.
-                    if let at = model.lastActivity(name) {
-                        Text(at, format: .dateTime.hour().minute())
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(Theme.mid)
-                            .accessibilityLabel("Last changed \(at.formatted(date: .omitted, time: .shortened))")
-                    }
-                    Spacer(minLength: 2)
+                    title.font(.headline).contentTransition(.opacity)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        // The words change inside the card. Without a group of their own they came from where they last
+                        // stood on the page, before the drag or a scroll: a dropped card's name flew in over the others.
+                        .geometryGroup()
+                        // A card in a superset is 14 pt narrower. The name keeps the same room in and out of one:
+                        // broken into other lines on the way, its words ran over each other.
+                        .padding(.trailing, joined ? 8 : 22)
                     if selected {
                         Text("Now").font(.subheadline.bold())
                     } else if done {

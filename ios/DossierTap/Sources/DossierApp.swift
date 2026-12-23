@@ -7,6 +7,7 @@ struct DossierApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
     init() {
+        Keypad.watch()
         UIScrollView.appearance().showsVerticalScrollIndicator = false
         // The recap always shows set details now; the old layout choice is gone.
         UserDefaults.standard.removeObject(forKey: "home.recapLayout")
@@ -80,6 +81,8 @@ struct RootView: View {
     @State private var showIntro: Bool
     @Environment(\.colorScheme) private var colorScheme
     @State private var showSummary = false
+    /// The lifting basics may open: what was on screen before has faded out.
+    @State private var basicsReady = false
     @State private var celebrateSummary = true
     /// The workout as it looked when Finish was tapped.
     @State private var finishedScreen: UIView?
@@ -97,7 +100,7 @@ struct RootView: View {
             } else {
                 // Every device uses the phone's tabs and paging, iPad and a foldable's inner screen included, so
                 // opening the phone or resizing a window changes the layout inside each tab, never where things live.
-                PhonePages(sessionActive: model.sessionActive, today: { phoneToday }, workout: { phoneWorkout })
+                PhonePages(sessionActive: model.sessionActive, covered: finishedScreen != nil, today: { phoneToday }, workout: { phoneWorkout })
                     // Up to the top of the screen, like a UIKit root, so UIKit hands the status bar's inset to the
                     // pages itself. Laid out below the status bar instead, every pushed screen jumped when its slide
                     // landed: one frame drawn 62 pt too high, then settled 10 pt lower than it slid in (build 23,
@@ -143,13 +146,21 @@ struct RootView: View {
         // The guided walkthrough, once, over the app it is about.
         .task(id: tourIsDue) {
             guard tourIsDue else { return }
-            // Setup fades out to the app first.
-            try? await Task.sleep(for: .milliseconds(450))
+            // Today stands for a moment once setup has faded out to it.
+            await LaunchGate.opened()
+            try? await Task.sleep(for: .milliseconds(300))
             if !Task.isCancelled { Walkthrough.shared.begin(model) }
         }
-        // Brand new lifters: the lifting basics once, right after the walkthrough.
+        // Brand new lifters: the lifting basics once, right after the walkthrough, or once setup has faded out.
+        .task(id: basicsAreDue) {
+            basicsReady = false
+            guard basicsAreDue else { return }
+            await LaunchGate.opened()
+            try? await Task.sleep(for: .milliseconds(300))
+            if !Task.isCancelled { basicsReady = true }
+        }
         .cardCover(isPresented: Binding(
-            get: { model.showBeginnerIntro && !Walkthrough.shared.isRunning && !showIntro && model.logProblem == nil },
+            get: { basicsAreDue && basicsReady },
             set: { if !$0 { model.finishBeginnerIntro() } }
         ), tall: true) {
             BeginnerTipsView(doneTitle: "Start lifting", onDone: { model.finishBeginnerIntro() })
@@ -242,6 +253,10 @@ struct RootView: View {
 
     private var holdsPortrait: Bool {
         model.showWelcome || model.showTutorial || model.showBeginnerIntro || Walkthrough.shared.isRunning
+    }
+
+    private var basicsAreDue: Bool {
+        model.showBeginnerIntro && !Walkthrough.shared.isRunning && !showIntro && model.logProblem == nil
     }
 
     private var tourIsDue: Bool { model.showTutorial && !model.isSample && !showIntro && !model.hasUnreadFiles }
@@ -397,6 +412,8 @@ private struct PhonePages<Today: View, Workout: View>: UIViewControllerRepresent
     @Environment(AppRoute.self) private var route
     @EnvironmentObject private var model: AppModel
     let sessionActive: Bool
+    /// The workout's picture is over the tabs (Finish with its summary).
+    let covered: Bool
     @ViewBuilder let today: () -> Today
     @ViewBuilder let workout: () -> Workout
 
@@ -433,6 +450,7 @@ private struct PhonePages<Today: View, Workout: View>: UIViewControllerRepresent
     }
 
     func updateUIViewController(_ tabs: PhoneTabs, context: Context) {
+        tabs.covered = covered
         tabs.setWorkout(sessionActive)
         tabs.show(route.tab)
     }
@@ -494,6 +512,10 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
     private var fixed: [(AppTab, UIViewController)] = []
     private var workoutPage: UIViewController?
     private var pendingWorkout: Bool?
+    /// Nothing the bar does shows now: a picture of the workout is over it until the summary is up.
+    var covered = false
+    /// The workout is over and its item is about to leave the bar (see `removeWhenStill`).
+    private var workoutLeaving = false
     private var pages: [AppTab] { (viewControllers ?? []).compactMap { self.tab(of: $0) } }
     private var transition: PageInteraction?
     private var direction = 0
@@ -535,9 +557,16 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         tab == .workout ? workoutPage : fixed.first { $0.0 == tab }?.1
     }
 
-    /// Insert or remove the Workout tab without changing the selected page or rebuilding any other page.
-    func setWorkout(_ active: Bool) {
-        guard active != (workoutPage != nil) else { pendingWorkout = nil; return }
+    /// Insert or remove the Workout tab without changing the selected page or rebuilding any other page. `now`: its
+    /// item, already on its way out, leaves the bar with this call.
+    func setWorkout(_ active: Bool, now: Bool = false) {
+        guard active != (workoutPage != nil) else {
+            // Taken up again before its item had left: it stays.
+            pendingWorkout = nil
+            workoutLeaving = false
+            return
+        }
+        if workoutLeaving && !now { return }
         // Never change the page list under an interactive or settling transition: indexes would shift mid-swipe.
         guard transition == nil, !settling else { pendingWorkout = active; return }
         // Nor under a tapped tab's slide: apply it once the slide lands.
@@ -550,6 +579,25 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
             return
         }
         pendingWorkout = nil
+        if !active, !now, !covered, let workoutPage, viewIfLoaded?.window != nil,
+           selectedViewController === workoutPage || tapSlide != nil {
+            // The page goes first, the item after it. Taken out under a moving selection, the item was gone in one
+            // frame, the others jumped into its room, and the selection passed over History on its way to Today.
+            workoutLeaving = true
+            if selectedViewController === workoutPage, let today = page(for: .today) {
+                // Finish and Discard land on Today, as if its tab was tapped.
+                barChanging = true
+                slide(to: today)
+                DispatchQueue.main.async { [weak self] in
+                    guard let self else { return }
+                    self.barChanging = false
+                    if self.workoutLeaving, self.route.tab == .workout { self.route.tab = .today }
+                }
+            }
+            removeWhenStill()
+            return
+        }
+        workoutLeaving = false
         let selected = selectedViewController
         if active {
             guard let page = makeWorkout?() else { return }
@@ -561,18 +609,11 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         if let workoutPage { list.insert(workoutPage, at: 1) }
         let keeps = selected.map { page in list.contains { $0 === page } } ?? false
         // The Workout item grows into the bar and shrinks out of it with the system's own item animation while the
-        // page on screen stays. When that page is the one going (Finish, Discard), Today slides in over a picture of it.
+        // page on screen stays.
         let animated = keeps && viewIfLoaded?.window != nil && !UIAccessibility.isReduceMotionEnabled
-        var leaving: (picture: UIView, frame: CGRect)?
         var staging: UIView?
         if active, keeps, route.tab == .workout, let workoutPage, viewIfLoaded?.window != nil {
             staging = stage(workoutPage)
-        }
-        if !keeps, let old = selected?.viewIfLoaded, old.window != nil {
-            landTapSlide()
-            if let picture = old.snapshotView(afterScreenUpdates: false) {
-                leaving = (picture, old.convert(old.bounds, to: view))
-            }
         }
         setViewControllers(list, animated: animated)
         updateTabTraits()
@@ -581,10 +622,6 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
             selectedViewController = selected
         } else {
             selectedIndex = 0
-            if let leaving, let today = selectedViewController {
-                view.layoutIfNeeded()
-                glide(today, over: leaving.picture, at: leaving.frame, forward: false)
-            }
             if route.tab == .workout {
                 // The session ended while Workout showed: Today is where it lands (the summary covers it).
                 DispatchQueue.main.async { [weak self] in
@@ -598,7 +635,8 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
             // the same pass (Start) sent the selection to where the second item used to be, then back to the new one.
             tabBar.setNeedsLayout()
             tabBar.layoutIfNeeded()
-            barChanging = true
+            // An item that leaves while the selection stays put holds up nothing: a swipe can start in the same pass.
+            barChanging = active || page(for: route.tab) !== selectedViewController
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 self.barChanging = false
@@ -614,6 +652,16 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
                 self.prepareContent?()
                 self.preparePages([.history, .progress])
             }
+        }
+    }
+
+    /// Takes the Workout item out of the bar once the page and the selection stand still on another tab.
+    private func removeWhenStill(after wait: TimeInterval = Slide.duration) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
+            guard let self, self.workoutLeaving else { return }
+            let still = self.tapSlide == nil && !self.barChanging && self.transition == nil && !self.settling
+                && self.transitionCoordinator == nil
+            if still { self.setWorkout(false, now: true) } else { self.removeWhenStill(after: 0.04) }
         }
     }
 
@@ -741,7 +789,7 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         // Building the History, Progress and Settings pages (and the log indexes behind them) blocks the main
         // thread for a moment. Done during the launch intro it froze the mark mid-glide, so it waits until the
         // intro has gone, then goes one piece per run-loop turn so a first scroll or tap is never held up long.
-        LaunchGate.afterIntro { [weak self] in
+        LaunchGate.whenCalm { [weak self] in
             self?.prepareInTurns([.history, .progress, .settings], content: true)
         }
     }
@@ -921,8 +969,8 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
     }
 
     func tabBarController(_ controller: UITabBarController, shouldSelect page: UIViewController) -> Bool {
-        // A finger still holds a page mid-swipe: it wins.
-        guard transition == nil || settling, !barChanging else { return false }
+        // A finger still holds a page mid-swipe: it wins. A workout that is over takes no more taps.
+        guard transition == nil || settling, !barChanging, !(workoutLeaving && page === workoutPage) else { return false }
         let busy = settling || transitionCoordinator != nil
         // A released swipe is still landing: land it now, so quick taps in a row all count, the same way quick
         // swipes do.
@@ -991,6 +1039,8 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         landTapSlide()
         if settling || (transition == nil && transitionCoordinator != nil) { landRunningSlide() }
         guard transition == nil, !settling, !barChanging, transitionCoordinator == nil else { return false }
+        // A swipe never lands on a workout that is over.
+        if workoutLeaving { setWorkout(false, now: true) }
         // With no page that way, the page follows the finger a little and springs back.
         return (viewControllers ?? []).indices.contains(selectedIndex + (dx < 0 ? 1 : -1))
             || !UIAccessibility.isReduceMotionEnabled

@@ -14,6 +14,8 @@ struct CardioForm: View {
     /// On its own card: the exercise name as the title, and a Close button.
     var standalone: Bool
     let logged: Bool
+    /// A short phone (iPhone SE): lower tiles, so all of them and Log stand above the tab bar.
+    let tight: Bool
     let onLog: (CardioEntry) -> Void
     @EnvironmentObject private var model: AppModel
     @CloseCard private var dismiss
@@ -54,14 +56,15 @@ struct CardioForm: View {
         var id: String { rawValue }
     }
 
-    init(name: String, title: String? = nil, standalone: Bool, logged: Bool = false, startMinutes: Double? = nil,
-         onCooldown: ((CardioEntry) -> Void)? = nil, onLog: @escaping (CardioEntry) -> Void) {
+    init(name: String, title: String? = nil, standalone: Bool, logged: Bool = false, tight: Bool = false,
+         startMinutes: Double? = nil, onCooldown: ((CardioEntry) -> Void)? = nil, onLog: @escaping (CardioEntry) -> Void) {
         let spec = cardioSpec(name) ?? (.walk, .indoor)
         self.name = cardioName(spec.activity, spec.place)
         self.title = title
         self.onCooldown = onCooldown
         self.standalone = standalone
         self.logged = logged
+        self.tight = tight
         self.onLog = onLog
         activity = spec.activity
         place = spec.place
@@ -101,7 +104,7 @@ struct CardioForm: View {
     private var paceValue: Double { pace ?? (3600 / max(speedValue, 0.5) / 5).rounded() * 5 }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.group) {
+        VStack(alignment: .leading, spacing: tight ? 8 : Theme.group) {
             if standalone {
                 Text(title ?? name)
                     .font(.title2.bold())
@@ -219,9 +222,8 @@ struct CardioForm: View {
                             pickType(new)
                         }
                     }
-                    typedName = ""
                     addingType = false
-                }, cancel: { typedName = ""; addingType = false })
+                }, cancel: { addingType = false })
             }
             .cardCover(item: $renaming) { item in
                 PromptCard(title: "Rename class", message: "\(item.name) · \(jsNumber(item.minutes)) min",
@@ -232,9 +234,8 @@ struct CardioForm: View {
                             if classType == item.name { classType = new.name }
                         }
                     }
-                    typedName = ""
                     renaming = nil
-                }, cancel: { typedName = ""; renaming = nil })
+                }, cancel: { renaming = nil })
             }
         }
         if activity == .pilates {
@@ -322,19 +323,20 @@ struct CardioForm: View {
     private func tile(_ field: Field) -> some View {
         let empty = !touched.contains(field) && isOptional(field)
         let spec = range(field)
-        return VStack(spacing: 4) {
+        // The slider's reach is taller than what it draws: on a short phone its clear edges go under the number.
+        return VStack(spacing: tight ? -8 : 4) {
             HStack(spacing: 8) {
                 stepButton("minus") { step(field, by: -1) }
-                VStack(spacing: 1) {
+                VStack(spacing: tight ? 0 : 1) {
                     Text(label(field))
                         .font(.footnote.weight(.bold))
                         .textCase(.uppercase)
                     Text(empty ? "–" : valueText(field))
-                        .font(Theme.number(40))
+                        .font(Theme.number(tight ? 30 : 40))
                         .monospacedDigit()
                         .contentTransition(.numericText(value: value(field)))
                         .lineLimit(1).minimumScaleFactor(0.55)
-                        .frame(maxWidth: .infinity, minHeight: 48)
+                        .frame(maxWidth: .infinity, minHeight: tight ? 36 : 48)
                         .contentShape(Rectangle())
                         .onTapGesture { if field == .minutes || field == .pace || (field == .speed && paceMode) { typing = field } }
                 }
@@ -345,8 +347,8 @@ struct CardioForm: View {
                 .accessibilityHidden(true)
         }
         .padding(.horizontal, 12)
-        .padding(.top, 9)
-        .padding(.bottom, 4)
+        .padding(.top, tight ? 5 : 9)
+        .padding(.bottom, tight ? -4 : 4)
         .frame(maxWidth: .infinity)
         .background(Theme.tile, in: Theme.squircle)
         .accessibilityElement(children: .combine)

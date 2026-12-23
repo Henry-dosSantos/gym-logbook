@@ -274,8 +274,7 @@ struct GoalSheet: View {
     private var removeButton: some View {
         Button(confirmRemove ? "Tap again to remove" : "Remove goal") {
             if confirmRemove {
-                withAnimation(Theme.spring) { model.goals.remove(for: key) }
-                dismiss()
+                dismiss { withAnimation(Theme.spring) { model.goals.remove(for: key) } }
             } else {
                 withAnimation(Theme.snappy) { confirmRemove = true }
             }
@@ -305,9 +304,8 @@ struct GoalSheet: View {
 
     private func save() {
         guard weight > 0 else { return }
-        withAnimation(Theme.spring) { model.goals.set(current, for: key) }
         Haptics.success()
-        dismiss()
+        dismiss { [current] in withAnimation(Theme.spring) { model.goals.set(current, for: key) } }
     }
 }
 

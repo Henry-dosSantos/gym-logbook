@@ -240,16 +240,14 @@ struct SettingsScreen: View {
                                !model.prefs.customSplit.contains { normalizeDay($0).key == normalizeDay(name).key }
                            }, onPick: { day in
                     withAnimation(Theme.spring) { model.setCustomSplit(model.prefs.customSplit + [day]) }
-                    newDay = ""
                     addingDay = false
                 }, action: {
                     let day = newDay.trimmingCharacters(in: .whitespaces)
                     if !day.isEmpty {
                         withAnimation(Theme.spring) { model.setCustomSplit(model.prefs.customSplit + [day]) }
                     }
-                    newDay = ""
                     addingDay = false
-                }, cancel: { newDay = ""; addingDay = false })
+                }, cancel: { addingDay = false })
             }
         }
         .presentationSizing(.form)
@@ -761,6 +759,7 @@ extension SettingsScreen {
                            canDecrease: every > 1, canIncrease: every < 7,
                            decrease: { setRestEvery(model.schedule.restEvery - 1) },
                            increase: { setRestEvery(model.schedule.restEvery + 1) })
+                    .transition(Theme.swap)
             } else {
                 let weekdays = Calendar.current.weekdaySymbols
                 ForEach(0..<7, id: \.self) { i in
@@ -774,6 +773,7 @@ extension SettingsScreen {
                             withAnimation(Theme.snappy) { model.setSchedule(next) }
                         }
                     }
+                    .transition(Theme.swap)
                 }
             }
         }
@@ -1282,7 +1282,8 @@ private struct CloudCopyList: View {
                 }
             }, cancel: { picked = nil })
         }
-        .onChange(of: picked) { _, _ in restoreFailed = false }
+        // On opening: set back as the card closed, its title changed while it slid away.
+        .onChange(of: picked) { _, now in if now != nil { restoreFailed = false } }
         .sensoryFeedback(.success, trigger: restored)
     }
 }
@@ -1375,7 +1376,8 @@ private struct SnapshotList: View {
                 }
             }, cancel: { picked = nil })
         }
-        .onChange(of: picked) { _, _ in restoreFailed = false }
+        // On opening: set back as the card closed, its title changed while it slid away.
+        .onChange(of: picked) { _, now in if now != nil { restoreFailed = false } }
         .sensoryFeedback(.success, trigger: restored)
     }
 

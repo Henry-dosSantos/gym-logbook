@@ -56,12 +56,15 @@ struct SummarySheet: View {
         // Large text is one column, which has to stay on one half.
         .spansFold(typeSize < .xxLarge)
         .cardCover(item: $remove) { ref in
-            ConfirmCard(title: "Delete \(ref.name)?", message: "Remove its sets, warm-ups and notes from this workout?",
-                        confirmTitle: "Delete", confirm: {
-                remove = nil
-                guard model.currentEntry == ref.entry else { return }
-                model.deleteExercise(ref.name)
-            }, cancel: { remove = nil })
+            ClosesCard { dismiss in
+                ConfirmCard(title: "Delete \(ref.name)?", message: "Remove its sets, warm-ups and notes from this workout?",
+                            confirmTitle: "Delete", confirm: {
+                    dismiss {
+                        guard model.currentEntry == ref.entry else { return }
+                        model.deleteExercise(ref.name)
+                    }
+                }, cancel: { dismiss() })
+            }
         }
         .cardCover(isPresented: $cooldown, tall: true) {
             CooldownCard().environmentObject(model)
