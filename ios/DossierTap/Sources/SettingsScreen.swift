@@ -332,7 +332,7 @@ extension SettingsScreen {
         SettingsGroup(title: "Data and help") {
             destination("Your log", "doc.text", blurb: "Import, export or read your whole log.") { logExportCard }
             rowDivider()
-            destination("Backups", "icloud", blurb: "Put your log back as it was on an earlier day.", value: cloud.status == .on ? "iCloud" : "Daily") { backupCard }
+            destination("Backups", "icloud", blurb: "Put everything back as it was on an earlier day.", value: cloud.status == .on ? "iCloud" : "Daily") { backupCard }
             rowDivider()
             destination("Help and tips", "questionmark.circle", blurb: "The tour, the first setup and the lifting basics.") { tutorialRow; beginnerCard }
             rowDivider()
@@ -1221,7 +1221,7 @@ extension SettingsScreen {
                         switch cloud.status {
                         case .starting: Text("Checking iCloud…")
                         case .on:
-                            Text("On. Your log is copied to iCloud Drive after every change, with a copy for each of the last \(CloudSync.keepDays) days. A new device gets it back on first launch.")
+                            Text("On. Your workouts, plans, goals and settings are copied to iCloud Drive after every change, with a copy for each of the last \(CloudSync.keepDays) days. A new device gets them back on first launch.")
                             if let last = cloud.lastBackup {
                                 Text("Last backup \(last.formatted(date: .omitted, time: .shortened)).")
                             }
@@ -1241,7 +1241,7 @@ extension SettingsScreen {
                         CloudCopyList()
                     } label: {
                         SettingsRowLabel(title: "iCloud copies", systemImage: "icloud.and.arrow.down",
-                                         detail: "Put back the log from an earlier day's iCloud copy.")
+                                         detail: "Put back an earlier day's iCloud copy.")
                     }
                     .buttonStyle(.press)
                 }
@@ -1252,7 +1252,7 @@ extension SettingsScreen {
                 SnapshotList()
             } label: {
                 SettingsRowLabel(title: "Earlier versions", systemImage: "clock.arrow.circlepath",
-                                 detail: "Put back the log as it was on an earlier day.")
+                                 detail: "Put everything back as it was on an earlier day.")
             }
             .buttonStyle(.press)
         }
@@ -1288,11 +1288,21 @@ extension SettingsScreen {
     }
 }
 
+/// What putting a copy back changes, for the card that asks. Copies from before plans, goals and settings were in them
+/// hold the log alone.
+private func restoreMessage(withSetup: Bool) -> String {
+    (withSetup ? "Your workouts, plans, goals and settings go back to how they were then."
+               : "This copy has only your workouts. Your plans, goals and settings stay as they are.")
+        + " What you have now is saved in Earlier versions first, so you can undo this."
+}
+
 /// The daily iCloud copies, newest first; tapping one offers to put it back.
 private struct CloudCopyList: View {
     @EnvironmentObject private var model: AppModel
     @State private var copies: [CloudSync.DailyCopy]?
     @State private var picked: CloudSync.DailyCopy?
+    /// Set as the card opens, so its words don't change while it closes.
+    @State private var pickedSetup = false
     @State private var restored = false
     @State private var restoreFailed = false
     @State private var working = false
@@ -1307,6 +1317,7 @@ private struct CloudCopyList: View {
                     ForEach(Array(copies.enumerated()), id: \.element.id) { i, copy in
                         if i > 0 { Divider() }
                         Button {
+                            pickedSetup = copy.setup != nil
                             picked = copy
                         } label: {
                             Text(copy.date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day().year()))
@@ -1336,19 +1347,19 @@ private struct CloudCopyList: View {
         .cardCover(isPresented: Binding(get: { picked != nil }, set: { if !$0 { picked = nil } })) {
             ConfirmCard(title: restoreFailed ? "Restore paused" : "Put this copy back?",
                         message: restoreFailed
-                            ? "Couldn’t download, back up or save the log. Your current workouts are unchanged."
-                            : "Your current log is saved in Earlier versions first, so you can undo this.",
+                            ? "Couldn’t download, back up or save the copy. Nothing was changed."
+                            : restoreMessage(withSetup: pickedSetup),
                         confirmTitle: restoreFailed ? "Try again" : "Restore", confirm: {
                 guard let picked, !working else { return }
                 working = true
                 Task {
                     defer { working = false }
-                    guard let text = await CloudSync.shared.read(picked), !text.isEmpty else {
+                    guard let copy = await CloudSync.shared.read(picked), !copy.log.isEmpty else {
                         withAnimation(Theme.quick) { restoreFailed = true }
                         return
                     }
                     do {
-                        try model.restoreCloudCopy(text)
+                        try model.restoreCloudCopy(copy.log, setup: copy.setup)
                         self.picked = nil
                         restored.toggle()
                     } catch {
@@ -1399,6 +1410,8 @@ private struct LogText: View {
 private struct SnapshotList: View {
     @EnvironmentObject private var model: AppModel
     @State private var picked: Snapshot?
+    /// Set as the card opens, so its words don't change while it closes.
+    @State private var pickedSetup = false
     @State private var restored = false
     @State private var restoreFailed = false
 
@@ -1413,12 +1426,22 @@ private struct SnapshotList: View {
                 ForEach(Array(snapshots.enumerated()), id: \.element.url) { i, snapshot in
                     if i > 0 { Divider() }
                     Button {
+                        pickedSetup = snapshot.setup != nil
                         picked = snapshot
                     } label: {
-                        HStack {
-                            Text(title(snapshot)).font(.body.weight(.semibold))
-                            Spacer()
-                            Text(detail(snapshot)).font(.body)
+                        // On the smallest iPhone the date and a long reason don't fit beside each other.
+                        ViewThatFits(in: .horizontal) {
+                            HStack {
+                                Text(title(snapshot)).font(.body.weight(.semibold)).fixedSize()
+                                Spacer()
+                                Text(detail(snapshot)).font(.body).fixedSize()
+                            }
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(title(snapshot)).font(.body.weight(.semibold))
+                                Text(detail(snapshot)).font(.body)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.vertical, 8)
                         }
                         .foregroundStyle(Theme.text)
                         .frame(minHeight: Theme.tap)
@@ -1437,8 +1460,8 @@ private struct SnapshotList: View {
         .cardCover(isPresented: Binding(get: { picked != nil }, set: { if !$0 { picked = nil } })) {
             ConfirmCard(title: restoreFailed ? "Restore paused" : "Put this version back?",
                         message: restoreFailed
-                            ? "Couldn’t read, back up or save the log. Your current workouts are unchanged."
-                            : "Your current log is saved as a backup first, so you can undo this.",
+                            ? "Couldn’t read, back up or save this version. Nothing was changed."
+                            : restoreMessage(withSetup: pickedSetup),
                         confirmTitle: restoreFailed ? "Try again" : "Restore", confirm: {
                 guard let picked else { return }
                 do {

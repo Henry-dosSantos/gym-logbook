@@ -273,7 +273,7 @@ struct Prefs: Codable, Equatable {
         progressUnit = try c.decodeIfPresent(String.self, forKey: .progressUnit).flatMap { ["lb", "kg"].contains($0) ? $0 : nil }
     }
 
-    private enum CodingKeys: String, CodingKey {
+    private enum CodingKeys: String, CodingKey, CaseIterable {
         case finished, exerciseUnits, additionalTraining, units, baseUnits, effort, lightPromptDismissed, sportName, sportDays, sportEffort, apartmentDate, apartmentUnavailable
         case split, customSplit, starterSplit, lockScreen, island, restTimer, restSeconds, restNotify, onboarded, setupDone, hiddenExercises, appearance, tutorialSeen
         case workoutOrder, workoutOrderDate, warmupSeconds, powerlifter, automaticOrder, completedKeys, selectedLift, shakeToReport, schedule, seenDayHint, organization
@@ -283,6 +283,43 @@ struct Prefs: Codable, Equatable {
         case placeChoice, homeUnavailable, showRPE, showOneRM, dayMerges, hiddenDays, dayList, renamedActivities
         case pinnedKeys, lastActivity, activityDate, sessionStart, sessionStartDate, supersets, supersetDate, removedKeys, removedDate, keptList, keptSupersets, keptDate
         case beginnerTips, beginnerTipsSeen
+
+        /// Whether a backup carries it. No default on purpose: a new setting has to be put on one side. Nothing read
+        /// from Apple Health may ever be on the `true` side, because backups go to iCloud.
+        var isBackedUp: Bool {
+            switch self {
+            // With the log: the day Finish was tapped, and the unit its weights are in.
+            case .finished, .units, .baseUnits: return true
+            case .exerciseUnits, .speedUnit, .progressUnit, .powerlifter: return true
+            case .split, .customSplit, .starterSplit, .schedule, .additionalTraining, .sportName, .sportDays, .sportEffort, .effort: return true
+            case .dayMerges, .hiddenDays, .dayList, .renamedActivities, .hiddenExercises, .organization, .homeUnavailable, .apartmentUnavailable: return true
+            case .restTimer, .restSeconds, .restNotify, .warmupSeconds, .automaticOrder, .showRPE, .showOneRM: return true
+            case .appearance, .weekColors, .colorPalette, .dayColors, .finishedLayout, .watchLayout, .lockScreen, .island: return true
+            case .showSummary, .cooldownButton, .shakeToReport, .beginnerTips: return true
+            // Seen once is seen: `restoring` never takes these back to unseen.
+            case .tutorialSeen, .seenDayHint, .beginnerTipsSeen: return true
+            // Setup itself is each phone's own.
+            case .onboarded, .setupDone: return false
+            // The workout or the day under way.
+            case .lightPromptDismissed, .apartmentDate, .placeChoice, .workoutOrder, .workoutOrderDate, .completedKeys, .pinnedKeys: return false
+            case .selectedLift, .supersets, .supersetDate, .removedKeys, .removedDate, .keptList, .keptSupersets, .keptDate: return false
+            case .lastActivity, .activityDate, .sessionStart, .sessionStartDate: return false
+            }
+        }
+    }
+
+    private static let backedUp = Set(CodingKeys.allCases.filter(\.isBackedUp).map(\.rawValue))
+
+    /// What a backup keeps of these.
+    var forBackup: [String: JSONValue] { SetupBackup.picking(Self.backedUp, from: self) }
+
+    /// These with a backup's settings in them.
+    func restoring(_ saved: [String: JSONValue]) -> Prefs {
+        var out = SetupBackup.putting(saved, into: self, keys: Self.backedUp)
+        out.tutorialSeen = out.tutorialSeen || tutorialSeen
+        out.seenDayHint = out.seenDayHint || seenDayHint
+        out.beginnerTipsSeen = out.beginnerTipsSeen || beginnerTipsSeen
+        return out
     }
 
     private enum LegacyKeys: String, CodingKey {
@@ -453,9 +490,13 @@ final class AppModel: ObservableObject {
     private var lockedFiles: Set<String> = []
     /// The log came back from iCloud during setup. Its unit was in the settings, which did not come back with it.
     private(set) var restoredUnitUnknown = false
+    /// Goes up each time a backup's plans, goals and settings were put back, for the setup pages.
+    @Published private(set) var setupRestores = 0
 
-    /// Set by the iCloud Drive mirror (CloudSync, app layer): called with the text after every local save.
-    var onSaved: ((String) -> Void)?
+    /// Set by the iCloud backup (CloudSync, app layer): called after every local save with the log, and with the
+    /// plans, goals and settings that go with it (nil while they can't be read).
+    var onSaved: ((String, Data?) -> Void)?
+    private var setupSaveTask: Task<Void, Never>?
     /// Set by the iCloud Drive mirror: called when the app comes back to the foreground.
     var onWake: (() -> Void)?
     /// Set by the Apple Health link (HealthSync, app layer): called when Finish is tapped on a workout.
@@ -555,8 +596,14 @@ final class AppModel: ObservableObject {
 
     private func watchStores() {
         storeChanges = [
-            plans.objectWillChange.sink { [weak self] in self?.objectWillChange.send() },
-            goals.objectWillChange.sink { [weak self] in self?.objectWillChange.send() },
+            plans.objectWillChange.sink { [weak self] in
+                self?.objectWillChange.send()
+                self?.scheduleSetupBackup()
+            },
+            goals.objectWillChange.sink { [weak self] in
+                self?.objectWillChange.send()
+                self?.scheduleSetupBackup()
+            },
         ]
     }
 
@@ -1242,6 +1289,8 @@ final class AppModel: ObservableObject {
     }
 
     func setSplit(_ new: SplitPreset) {
+        // Setup passing over it unchanged keeps a renamed preset's starting exercises (`starterSplit`).
+        guard new != prefs.split else { return }
         setPrefs {
             $0.starterSplit = nil
             // Picking the brand new lifter preset turns the lifting tips on (they can be turned off in Settings).
@@ -1802,7 +1851,7 @@ final class AppModel: ObservableObject {
         setPrefs {
             $0.onboarded = true
             $0.setupDone = true
-            if !tour { $0.tutorialSeen = true }
+            $0.tutorialSeen = !tour
         }
     }
 
@@ -2833,6 +2882,7 @@ final class AppModel: ObservableObject {
             guard let store else { throw CocoaError(.fileWriteUnknown) }
             try store.saveJSON(name, value)
             StorageProblem.recovered(name)
+            scheduleSetupBackup()
         } catch {
             StorageProblem.saveFailed(name, error)
         }
@@ -2921,6 +2971,7 @@ final class AppModel: ObservableObject {
     func importLog(_ incoming: String, merge: Bool, original: String? = nil) throws {
         if let original, original != incoming {
             guard let backups else { throw CocoaError(.fileWriteUnknown) }
+            // Without a setup: putting the file back as written must not touch the plans or settings.
             try backups.snapshotBefore("import original", original, now)
         }
         let new = merge ? mergeLogs(text, incoming, now) : normalizeImportedText(incoming)
@@ -2932,14 +2983,66 @@ final class AppModel: ObservableObject {
         guard let backups else { throw CocoaError(.fileReadUnknown) }
         let restored = try backups.read(snapshot)
         guard !restored.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
-        try replaceLog(restored, reason: "restore")
+        try replaceLog(restored, reason: "restore", setup: backups.readSetup(snapshot))
+    }
+
+    /// The plans, goals and settings as a backup keeps them. Nil while any of them has not been read, when what is in
+    /// memory is only the defaults.
+    func setupBackup() -> Data? {
+        guard !isSample, lockedFiles.isEmpty, !plans.locked, !goals.locked else { return nil }
+        return SetupBackup(settings: settings, goals: goals.goals, celebrated: goals.celebrated,
+                           plans: plans.plans.values.sorted { $0.date < $1.date },
+                           prefs: prefs.forBackup, choices: DeviceChoices.current()).data()
+    }
+
+    /// A plan, goal or setting changed: back it up once the changes stop for a moment. (Leaving the app does too,
+    /// through `saveNow`, which also covers the choices kept in UserDefaults.)
+    private func scheduleSetupBackup() {
+        guard onSaved != nil else { return }
+        setupSaveTask?.cancel()
+        setupSaveTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled, let self, self.logProblem == nil else { return }
+            self.onSaved?(self.persistedText, self.setupBackup())
+        }
+    }
+
+    /// Puts a backup's plans, goals and settings in place of these. What it lacks stays as it is.
+    private func putBack(_ data: Data) {
+        guard let saved = SetupBackup(data: data) else {
+            StorageProblem.report("The plans, goals and settings in this backup couldn’t be read, so yours were kept.")
+            return
+        }
+        if let rules = saved.settings {
+            settings = rules
+            persist("settings", rules)
+        }
+        let restored = prefs.restoring(saved.prefs)
+        if restored.appearance != prefs.appearance {
+            // As when it is picked in Settings, so Dark never cuts to Light.
+            AppearanceFade.run { setPrefs { $0 = restored } }
+        } else {
+            setPrefs { $0 = restored }
+        }
+        if saved.prefs["units"] != nil { restoredUnitUnknown = false }
+        if let found = saved.goals { goals.putBack(found, celebrated: saved.celebrated ?? [:]) }
+        if let found = saved.plans {
+            do { try plans.putBack(found) } catch { StorageProblem.saveFailed("plans", error) }
+        }
+        DeviceChoices.putBack(saved.choices)
+        selectDay(nil)
+        refreshAll()
+        rerunStartingEffort()
+        pickCurrent()
+        setupRestores += 1
     }
 
     /// Publish only after the recovery copy and atomic write have succeeded.
-    private func replaceLog(_ new: String, reason: String, mirror: Bool = true) throws {
+    /// `setup` is the backup's plans, goals and settings; nil keeps the ones here.
+    private func replaceLog(_ new: String, reason: String, setup: Data? = nil, mirror: Bool = true) throws {
         guard logProblem == nil else { throw LogFileError.notLoaded }
         guard let logStore else { throw CocoaError(.fileWriteUnknown) }
-        try BackupStore.replaceLog(in: logStore, backups: backups, current: text,
+        try BackupStore.replaceLog(in: logStore, backups: backups, current: text, setup: setupBackup(),
                                    replacement: new, reason: reason, now: now)
         saveTask?.cancel()
         undoOrigin = nil
@@ -2947,16 +3050,18 @@ final class AppModel: ObservableObject {
         undoOrigin = nil
         pickCurrent()
         saveError = nil
-        if mirror { onSaved?(new) }
+        // After the log, which would otherwise move the plans and goals along with it.
+        if let setup { putBack(setup) }
+        if mirror { onSaved?(new, setupBackup()) }
     }
 
     /// The log as saved to the file: while a new session is only staged (not started), its edits are not saved yet.
     var persistedText: String { opening?.text ?? text }
 
-    /// Puts back a daily copy from iCloud. The current log is saved as a snapshot first.
-    func restoreCloudCopy(_ copy: String) throws {
+    /// Puts back a daily copy from iCloud. What is here now is saved as a snapshot first.
+    func restoreCloudCopy(_ copy: String, setup: Data?) throws {
         guard !copy.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
-        try replaceLog(copy, reason: "restore")
+        try replaceLog(copy, reason: "restore", setup: setup)
     }
 
     /// The workout being finished, for Apple Health: its start (Start tapped) and end, the day name, and whether
@@ -2980,15 +3085,29 @@ final class AppModel: ObservableObject {
                                outdoor: cardio.first?.place == .outdoor && cardioOnly)
     }
 
-    func adoptFromCloud(_ cloudText: String) -> Bool {
+    /// The plans, goals and settings that go with the log iCloud gave back, when they reached this phone after it.
+    func adoptSetupFromCloud(_ setup: Data) -> Bool {
+        guard logProblem == nil else { return false }
+        do {
+            guard let backups else { throw CocoaError(.fileWriteUnknown) }
+            try backups.snapshotBefore("icloud", persistedText, setup: setupBackup(), now)
+            putBack(setup)
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    func adoptFromCloud(_ cloudText: String, setup: Data?) -> Bool {
         guard cloudText != text else { return true }
         do {
             let restoring = text.isEmpty && !prefs.setupDone && prefs.units == "lb"
-            try replaceLog(cloudText, reason: "icloud", mirror: false)
             restoredUnitUnknown = restoring
+            try replaceLog(cloudText, reason: "icloud", setup: setup, mirror: false)
             setPrefs { $0.onboarded = true }
             return true
         } catch {
+            restoredUnitUnknown = false
             saveError = "Sync paused. Couldn’t safely replace this log."
             return false
         }
@@ -3071,7 +3190,7 @@ final class AppModel: ObservableObject {
         if !isSample {
             do {
                 guard let backups else { throw CocoaError(.fileWriteUnknown) }
-                try backups.snapshotBeforeFirstChangeToday(opening?.text ?? text, now)
+                try backups.snapshotBeforeFirstChangeToday(opening?.text ?? text, setup: setupBackup(), now)
             } catch {
                 StorageProblem.report("Today’s backup copy of the log couldn’t be written.")
             }
@@ -3306,7 +3425,7 @@ final class AppModel: ObservableObject {
             let persisted = opening?.text ?? text
             try logFile.save(persisted)
             saveError = nil
-            onSaved?(persisted)
+            onSaved?(persisted, setupBackup())
             return true
         } catch {
             saveError = "Could not save: \(error.localizedDescription)"
