@@ -1,0 +1,27 @@
+# TEMPORARY, never merged: pictures of assisted lifts and Log set on a small iPhone. Runs only when ci-run.txt changes.
+name: Assisted lift pictures (temporary)
+
+on:
+  push:
+    branches: [claude/project-thread-pwu33l]
+    paths: [tools/AssistQA/ci-run.txt]
+
+concurrency:
+  group: assistqa-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  pictures:
+    runs-on: xcode-27
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: brew install xcodegen
+      - run: |
+          set -a; . tools/AssistQA/ci-run.txt; set +a
+          bash tools/AssistQA/run-ci.sh
