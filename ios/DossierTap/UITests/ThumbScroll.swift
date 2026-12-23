@@ -229,14 +229,13 @@ extension LaunchTour {
         tapMarked("morph upcoming day", upcoming.element(boundBy: 0))
         guard open("plan card opens", ["Plan day", "Edit plan"]) else { return }
         shot("plan card")
-        let handles = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Move '"))
+        let names = planRows
         let height = app.frame.height, x = app.frame.width * 0.55
         let removes = app.buttons.matching(NSPredicate(format: "label == 'Remove exercise'"))
         scrolls("plan", tab: nil, spot: { CGPoint(x: x, y: height * ($0 ? 0.4 : 0.66)) },
-                place: { handles.element(boundBy: 0).frame.minY }, opened: { removes.count })
+                place: { names.element(boundBy: 0).frame.minY }, opened: { removes.count })
         // Straight across still opens a row, and back closes it.
-        let closed = app.buttons.matching(NSPredicate(format: "value == 'Collapsed'"))
-        if let row = (0..<closed.count).map({ closed.element(boundBy: $0) }).first(where: { $0.isHittable && $0.frame.maxY < height - 130 }) {
+        if let row = (0..<names.count).map({ names.element(boundBy: $0) }).first(where: { $0.isHittable && $0.frame.maxY < height - 130 }) {
             let had = removes.count, from = CGPoint(x: row.frame.midX, y: row.frame.midY)
             mark("drag plan row open")
             across(from: from, by: -130)

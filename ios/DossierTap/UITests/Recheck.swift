@@ -361,29 +361,25 @@ extension LaunchTour {
         } else { broken("no workout name on the upcoming day", "plan names") }
         guard open("plan card", ["Plan day", "Edit plan"]) else { return }
         shot("plan card")
-        // Closed with nothing changed: no question.
-        if let cancel = exact("Cancel") {
-            mark("close plan card unchanged"); cancel.tap(); pause(closing)
-            if !tabBarReady { broken("Cancel on an unchanged plan asked or stayed", "close plan card unchanged"); recover("plan") }
+        if let done = exact("Done") {
+            mark("close plan card unchanged"); done.tap(); pause(closing)
+            if !tabBarReady { broken("Done on an unchanged plan stayed", "close plan card unchanged"); recover("plan") }
         }
         guard open("plan card again", ["Plan day", "Edit plan"]) else { return }
-        // The bars move a card after a touch of 0.15 s.
-        let bars = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Move ' AND NOT (label CONTAINS ' up') AND NOT (label CONTAINS ' down')"))
-        let order = (0..<min(bars.count, 5)).map { bars.element(boundBy: $0).label }
-        if bars.count > 1, bars.element(boundBy: 0).isHittable {
-            let bar = bars.element(boundBy: 0).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-            let gap = bars.element(boundBy: 1).frame.midY - bars.element(boundBy: 0).frame.midY
-            drag("drag plan card by its bars", from: bar, to: bar.withOffset(CGVector(dx: 0, dy: gap * 1.1)), hold: 0.35, velocity: 250)
-            let now = (0..<min(bars.count, 5)).map { bars.element(boundBy: $0).label }
+        // Held by its name, an exercise moves past the next one.
+        let rows = planRows
+        let order = rows.allElementsBoundByIndex.map(\.identifier)
+        if rows.count > 1, rows.element(boundBy: 0).isHittable {
+            let name = rows.element(boundBy: 0).coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.5))
+            let gap = rows.element(boundBy: 1).frame.midY - rows.element(boundBy: 0).frame.midY
+            drag("drag plan card by its name", from: name, to: name.withOffset(CGVector(dx: 0, dy: gap * 0.98)), hold: 0.6, velocity: 250)
+            let now = rows.allElementsBoundByIndex.map(\.identifier)
             log("plan order \(order) -> \(now)")
-            if now == order { broken("dragging a plan card by its bars did not move it", "drag plan card by its bars") }
-        } else { broken("no bars to move a plan card with", "drag plan card by its bars") }
-        if let cancel = exact("Cancel") {
-            tapMarked("plan discard question", cancel)
-            shot("plan discard question")
-            if let yes = find(["Discard changes"], wait: 1) { mark("close plan discarded"); yes.tap(); pause(closing) }
-            else { broken("Cancel on a changed plan did not ask first", "plan discard question") }
-        }
+            if now == order { broken("dragging a plan card by its name did not move it", "drag plan card by its name") }
+            if let undo = exact("Undo") { tapMarked("morph plan move undone", undo) }
+            if rows.allElementsBoundByIndex.map(\.identifier) != order { broken("Undo did not put the plan back", "plan move undone") }
+        } else { broken("no exercises to move in the plan", "drag plan card by its name") }
+        if let done = exact("Done") { mark("close plan card done"); done.tap(); pause(closing) }
         recover("plan card")
     }
 

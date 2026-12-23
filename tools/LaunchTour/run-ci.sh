@@ -71,7 +71,10 @@ tour() {
   # The cooldown is off by default; the recheck films it, so it is on there.
   local cooldown=false
   [ "${TOUR_ONLY:-}" = recheck ] && cooldown=true
-  echo "{\"onboarded\":true,\"setupDone\":true,\"tutorialSeen\":true,\"beginnerTipsSeen\":true,\"cooldownChosen\":$cooldown,\"appearance\":\"$look_now\"}" \
+  # TOUR_COLOR=yes: each workout in its own color.
+  local colors=false
+  [ -n "${TOUR_COLOR:-}" ] && colors=true
+  echo "{\"onboarded\":true,\"setupDone\":true,\"tutorialSeen\":true,\"beginnerTipsSeen\":true,\"cooldownChosen\":$cooldown,\"weekColors\":$colors,\"appearance\":\"$look_now\"}" \
     > "$data/Library/Application Support/Dossier/prefs.json"
   date +%s > "$qa/tour-start"
   rm -f "$qa/tour.mp4" "$qa/rec.err"
