@@ -64,13 +64,16 @@ private extension View {
 
 /// The phone's (Sources/Moves.swift): a point more room than the words asked for, or rounding cuts them short.
 private struct RoomForWords: Layout {
+    private func roomy(_ room: ProposedViewSize) -> ProposedViewSize {
+        ProposedViewSize(width: room.width.map { $0 + 1 }, height: room.height.map { $0 + 1 })
+    }
+
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        subviews.first?.sizeThatFits(proposal) ?? .zero
+        subviews.first?.sizeThatFits(roomy(proposal)) ?? .zero
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let room = ProposedViewSize(width: proposal.width.map { $0 + 1 }, height: proposal.height.map { $0 + 1 })
-        subviews.first?.place(at: bounds.origin, proposal: room)
+        subviews.first?.place(at: bounds.origin, proposal: roomy(proposal))
     }
 }
 

@@ -62,22 +62,25 @@ extension View {
 }
 
 /// A stack lays words out a second time in the room they took, rounded to the screen's pixels. A hair less than they
-/// need cut them short: "Set 1 · to be…" on an iPhone 16 Pro and a folded iPhone Duo. In here they get a point more, and
-/// what is around them doesn't see it.
+/// need cut them short: "Set 1 · to be…" on an iPhone 16 Pro and a folded iPhone Duo. In here they always get a point
+/// more than that. What is in `rolls` is one view with no stack of its own around the words, or it does the same again.
 private struct RoomForWords: Layout {
+    private func roomy(_ room: ProposedViewSize) -> ProposedViewSize {
+        ProposedViewSize(width: room.width.map { $0 + 1 }, height: room.height.map { $0 + 1 })
+    }
+
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        subviews.first?.sizeThatFits(proposal) ?? .zero
+        subviews.first?.sizeThatFits(roomy(proposal)) ?? .zero
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let room = ProposedViewSize(width: proposal.width.map { $0 + 1 }, height: proposal.height.map { $0 + 1 })
-        subviews.first?.place(at: bounds.origin, proposal: room)
+        subviews.first?.place(at: bounds.origin, proposal: roomy(proposal))
     }
 
     // The words' own lines, for a row that sets its texts on one line.
     func explicitAlignment(of guide: VerticalAlignment, in bounds: CGRect, proposal: ProposedViewSize,
                            subviews: Subviews, cache: inout ()) -> CGFloat? {
-        subviews.first?.dimensions(in: proposal)[explicit: guide]
+        subviews.first?.dimensions(in: roomy(proposal))[explicit: guide]
     }
 }
 
