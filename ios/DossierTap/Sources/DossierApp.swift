@@ -40,7 +40,6 @@ struct DossierApp: App {
                     // The rest's end as a local notification, so it still buzzes with the screen off.
                     RestNotifications.observe(model)
                     WidgetPublisher.shared.attach(model)
-                    QAMonkey.start(model)
                     await LiveWorkoutController.shared.attach(model)
                 }
         }
