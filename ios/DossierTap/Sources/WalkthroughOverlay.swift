@@ -1,4 +1,5 @@
 import DossierCore
+import DossierLink
 import SwiftUI
 
 /// What the walkthrough draws over the app: the dimming with a hole on the highlighted control, a dot that shows the

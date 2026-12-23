@@ -1264,11 +1264,12 @@ private struct FilterChips: View {
 }
 
 /// "↑ 18 lb since Sep", "↓ 5 lb since Sep", "Holding steady", or nil without a change.
-private func changeText(_ change: Double?, _ tail: String, units: String) -> String? {
+private func changeText(_ change: Double?, _ tail: String, units: String, assisted: Bool = false) -> String? {
     guard let change else { return nil }
     // Up to two decimals, like every weight shown (10 lb is 4.54 kg, not 5).
     let shown = (abs(change) * 100).rounded() / 100
     if shown == 0 { return "Holding steady" }
+    if assisted { return "\(jsNumber(shown)) \(units) \(change > 0 ? "less" : "more") help \(tail)" }
     return "\(change > 0 ? "↑" : "↓") \(jsNumber(shown)) \(units) \(tail)"
 }
 
@@ -1520,7 +1521,8 @@ struct ExerciseDetail: View {
         guard model.progressUnit(key) != model.prefs.logUnit else { return series }
         return series.map {
             ProgressPoint(date: $0.date, oneRm: scale.shown($0.oneRm), best: scale.set($0.best),
-                          setsText: $0.setsText, dayLabel: $0.dayLabel, sets: $0.sets.map(scale.set), place: $0.place)
+                          setsText: $0.setsText, dayLabel: $0.dayLabel, sets: $0.sets.map(scale.set), place: $0.place,
+                          assisted: $0.assisted)
         }
     }
 
@@ -1532,14 +1534,7 @@ struct ExerciseDetail: View {
 
     private var series: [ProgressPoint] { goal.map { goalPoints(points, $0) } ?? points }
 
-    private func setLoad(_ point: ProgressPoint) -> Double {
-        if case let .number(n)? = point.best.weight, n > 0 { return n }
-        return point.best.count
-    }
-
-    private func goalLoad(_ goal: Goal) -> Double {
-        goal.weight > 0 ? goal.weight : Double(goal.reps)
-    }
+    private var assisted: Bool { isAssisted(key) }
 
     /// Where this exercise fell in that day's logged order: "3rd of 5". Nil when the day can't be found.
     private func orderText(on date: Date) -> String? {
@@ -1612,7 +1607,7 @@ struct ExerciseDetail: View {
     private var sideBySide: Bool { scrolls && screen.short && !points.isEmpty }
 
     private func explorer(_ layout: ChartLayout, height: CGFloat) -> some View {
-        TrendExplorer(name: name, units: units, line: chartLine, series: displayedSeries, goal: displayedGoal,
+        TrendExplorer(name: name, units: units, line: chartLine, series: displayedSeries, goal: displayedGoal, assisted: assisted,
                       first: firstDate ?? points.first?.date, now: now,
                       height: height, period: $period, focus: $focus,
                       open: { date in
@@ -1644,7 +1639,7 @@ struct ExerciseDetail: View {
                     ScrollViewReader { proxy in
                         ScrollView {
                             VStack(alignment: .leading, spacing: Theme.group) {
-                                if model.prefs.oneRMOn { oneRMSummary }
+                                if model.showsOneRM(key) { oneRMSummary }
                                 goalSection
                                 recentTile(columns: 1)
                                 if showsCombine { combineButton }
@@ -1765,11 +1760,11 @@ struct ExerciseDetail: View {
                 return VStack(alignment: .leading, spacing: screen.wide && available < 610 ? 16 : Theme.section) {
                     topRow
                     if !points.isEmpty {
-                        TrendExplorer(name: name, units: units, line: chartLine, series: displayedSeries, goal: displayedGoal,
+                        TrendExplorer(name: name, units: units, line: chartLine, series: displayedSeries, goal: displayedGoal, assisted: assisted,
                                       first: chartFirst, now: now,
                                       height: chartHeight(available), period: $period, focus: $focus,
                                       open: revealWorkout, order: orderText)
-                        if model.prefs.oneRMOn { oneRMSummary }
+                        if model.showsOneRM(key) { oneRMSummary }
                         goalSection
                         recentTile(columns: columns)
                     } else {
@@ -1872,15 +1867,17 @@ struct ExerciseDetail: View {
 
     private func goalCard(_ goal: Goal) -> some View {
         let status = goalStatus(goal, series, now)
-        let latest = series.last.map(setLoad) ?? 0
+        let latest = series.last?.load ?? 0
         let since = Calendar.current.date(byAdding: .month, value: -3, to: now) ?? now
-        let base = series.first(where: { $0.date >= since }).map(setLoad) ?? series.first.map(setLoad) ?? latest
-        let span = goalLoad(goal) - base
+        let base = series.first(where: { $0.date >= since })?.load ?? series.first?.load ?? latest
+        let span = goal.load(assisted: assisted) - base
         let progress = status == .reached ? 1 : span > 0 ? min(1, max(0, (latest - base) / span)) : 0
-        let goalSet = SetInput(weight: .number(model.progressScale(for: key).shown(goal.weight)), reps: goal.reps)
+        let goalSet = model.progressScale(for: key).set(goal.set(assisted: assisted))
+        // An assisted goal of 0 has no weight to show.
+        let noHelp = assisted && goal.weight <= 0 ? ", no help" : ""
         return VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .firstTextBaseline) {
-                Text("Goal: \(Format.set(goalSet, units: units))")
+                Text("Goal: \(Format.set(goalSet, units: units))\(noHelp)")
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                 Spacer(minLength: 8)
@@ -1890,7 +1887,7 @@ struct ExerciseDetail: View {
 
             // Where the lift is now, above the bar: the set the bar measures.
             HStack(alignment: .firstTextBaseline) {
-                Text(goal.mode == .actual ? "Actual lift" : "Estimated")
+                Text(assisted ? "Assisted" : goal.mode == .actual ? "Actual lift" : "Estimated")
                     .rolls(goal.mode)
                 Spacer(minLength: 8)
                 if let current = goalCurrentText(goal) {
@@ -1921,7 +1918,7 @@ struct ExerciseDetail: View {
         .contentShape(Theme.squircle)
         // One element: "Goal: 315 lb for 3 reps by Dec 31, on the bar. Reached."
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Goal: \(Format.set(goalSet, units: units)) by \(goal.date.formatted(.dateTime.month(.wide).day()))\(goal.mode == .actual ? ", actual lift" : ", estimated")\(goalCurrentText(goal).map { ", now \($0)" } ?? ""). \(statusSentence(status))")
+        .accessibilityLabel("Goal: \(Format.set(goalSet, units: units))\(noHelp) by \(goal.date.formatted(.dateTime.month(.wide).day()))\(assisted ? ", assisted" : goal.mode == .actual ? ", actual lift" : ", estimated")\(goalCurrentText(goal).map { ", now \($0)" } ?? ""). \(statusSentence(status))")
     }
 
     /// "205 lb × 3": the latest session's set the bar measures (the heaviest at the goal's reps for a real-set goal,
@@ -1935,7 +1932,7 @@ struct ExerciseDetail: View {
         case .reached: return "Reached."
         case .onPace: return "On pace."
         case let .behind(perWeek):
-            return "Behind, \(jsNumber(max(1, model.progressScale(for: key).shown(perWeek).rounded(.up)))) \(units) a week needed."
+            return "Behind, \(jsNumber(max(1, model.progressScale(for: key).shown(perWeek).rounded(.up)))) \(units) \(assisted ? "less " : "")a week needed."
         case .noTrend: return "Not enough data yet."
         }
     }
@@ -1951,7 +1948,7 @@ struct ExerciseDetail: View {
         case .onPace:
             Text("On pace")
         case let .behind(perWeek):
-            Text("Behind · \(jsNumber(max(1, model.progressScale(for: key).shown(perWeek).rounded(.up)))) \(units) a week needed")
+            Text("Behind · \(jsNumber(max(1, model.progressScale(for: key).shown(perWeek).rounded(.up)))) \(units) \(assisted ? "less " : "")a week needed")
         case .noTrend:
             Text("Not enough data yet")
         }
@@ -2027,7 +2024,7 @@ struct ExerciseDetail: View {
                                  detail: SetTable.detail(day: session.day, tags: session.tags), warmups: warmups,
                                  sets: session.sets.map(model.progressScale(for: key).set), units: units,
                                  rpes: model.prefs.rpeOn ? model.rpes(entry: session.entryIndex, key) : [],
-                                 showsOneRM: model.prefs.oneRMOn)
+                                 showsOneRM: model.showsOneRM(key))
                     }
                 }
                 .padding(20)
@@ -2091,22 +2088,15 @@ private struct OneRMChartDescriptor: AXChartDescriptorRepresentable {
     let points: [ProgressPoint]
 
     func makeChartDescriptor() -> AXChartDescriptor {
-        let values = points.map { point -> Double in
-            if case let .number(n)? = point.best.weight, n > 0 { return n }
-            return point.best.count
-        }
+        let values = points.map(\.load)
         let lo = values.min() ?? 0
         let hi = max(values.max() ?? 1, lo + 1)
         let x = AXCategoricalDataAxisDescriptor(title: "Session", categoryOrder: points.map(\.dayLabel))
         let y = AXNumericDataAxisDescriptor(title: "Best set (\(units))", range: lo...hi, gridlinePositions: []) {
-            "\(jsNumber($0.rounded())) \(units)"
-        }
-        func load(_ point: ProgressPoint) -> Double {
-            if case let .number(n)? = point.best.weight, n > 0 { return n }
-            return point.best.count
+            "\(jsNumber(abs($0.rounded()))) \(units)"
         }
         let series = AXDataSeriesDescriptor(name: name, isContinuous: true, dataPoints: points.map {
-            AXDataPoint(x: $0.dayLabel, y: load($0), label: Format.set($0.best, units: units))
+            AXDataPoint(x: $0.dayLabel, y: $0.load, label: Format.set($0.best, units: units))
         })
         return AXChartDescriptor(title: "\(name) best set", summary: nil, xAxis: x, yAxis: y,
                                  additionalAxes: [], series: [series])
@@ -2165,6 +2155,7 @@ private struct TrendExplorer: View {
     let line: String
     let series: [ProgressPoint]
     let goal: Goal?
+    let assisted: Bool
     let first: Date?
     let now: Date
     let height: CGFloat
@@ -2433,14 +2424,14 @@ private struct TrendExplorer: View {
     /// An actual-lift goal's reps when no set in the log has that many: the line is empty in every period then, and
     /// "Choose a longer period" would send you looking for nothing.
     private var unmetReps: Int? {
-        guard let goal, goal.mode == .actual, series.isEmpty else { return nil }
+        guard let goal, goal.mode == .actual || assisted, series.isEmpty else { return nil }
         return goal.reps
     }
 
     /// The readout with the finger on the goal: "225 lb × 3", and under it "Goal · by Mar 31".
     private var goalText: String {
         guard let goal else { return "" }
-        return Format.set(SetInput(weight: .number(goal.weight), reps: goal.reps), units: units)
+        return Format.set(goal.set(assisted: assisted), units: units)
     }
 
     private var goalSubtitle: String {
@@ -2671,7 +2662,7 @@ private struct TrendExplorer: View {
         let change = shown.load - first.load
         let current = scale?.stops.contains { $0.period == period } == false ? .all : period
         let tail = current == .all ? "since \(first.date.dayAndYear)" : current.phrase
-        return changeText(change, tail, units: units) ?? ""
+        return changeText(change, tail, units: units, assisted: shown.assisted) ?? ""
     }
 }
 
@@ -2684,9 +2675,22 @@ private extension Date {
 }
 
 private extension ProgressPoint {
+    /// Where the session stands on the chart. Help is drawn below zero, so less of it is higher up.
     var load: Double {
+        if assisted { return 0 - (best.weight?.value ?? 0) }
         if let weight = best.weight?.value, weight > 0 { return weight }
         return best.count
+    }
+}
+
+private extension Goal {
+    func load(assisted: Bool) -> Double {
+        assisted ? 0 - weight : weight > 0 ? weight : Double(reps)
+    }
+
+    /// The set asked for. An assisted goal of 0 is one with no help: bodyweight.
+    func set(assisted: Bool) -> SetInput {
+        SetInput(weight: assisted && weight <= 0 ? nil : .number(weight), reps: reps)
     }
 }
 
@@ -2739,6 +2743,7 @@ private struct TrendPlot: View, Animatable {
     var body: some View {
         Canvas { context, size in
             guard !series.isEmpty else { return }
+            let assisted = series[0].assisted
             let seconds = exp(logDuration)
             let end = Date(timeIntervalSinceReferenceDate: endTime)
             let width = max(1, size.width - 20)
@@ -2747,7 +2752,7 @@ private struct TrendPlot: View, Animatable {
             // The line may only leave through the sides (the time period), never the top or bottom.
             let inset = min(14, size.height / 6)
             let height = max(1, size.height - inset * 2)
-            let target = goal.map { $0.weight > 0 ? $0.weight : Double($0.reps) }
+            let target = goal.map { $0.load(assisted: assisted) }
             let fractions = series.map { 1 - end.timeIntervalSince($0.date) / seconds }
             // The vertical scale fits everything drawn on screen: the points inside the window, and where the line
             // crosses each edge on its way to a point off screen. Before, an off-screen neighbour far below (or
@@ -2792,12 +2797,12 @@ private struct TrendPlot: View, Animatable {
             let lowShown = high + pad - (size.height - inset) * (high - low + pad * 2) / height
             for guide in Self.guides(from: lowShown, to: high + pad) {
                 let gy = y(guide)
-                guard gy > 18, gy < size.height - 4 else { continue }
+                guard gy > 18, gy < size.height - 4, !assisted || guide <= 0 else { continue }
                 var rule = Path()
                 rule.move(to: CGPoint(x: 0, y: gy))
                 rule.addLine(to: CGPoint(x: size.width, y: gy))
                 context.stroke(rule, with: .color(Theme.text.opacity(0.12)), lineWidth: 1)
-                labels.append((context.resolve(Text(jsNumber(guide)).font(.caption2.weight(.semibold)).foregroundStyle(Theme.text)),
+                labels.append((context.resolve(Text(jsNumber(abs(guide))).font(.caption2.weight(.semibold)).foregroundStyle(Theme.text)),
                                gy - 3))
             }
 

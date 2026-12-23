@@ -306,10 +306,13 @@ enum SearchFold {
 private struct FoldOutline: Shape {
     var fold: CGFloat
     let past: CGFloat
+    /// Folded, this much is missing at its trailing end: the first letter would show there, after the symbol.
+    var short: CGFloat = 0
     var animatableData: CGFloat { get { fold } set { fold = newValue } }
 
     func path(in rect: CGRect) -> Path {
-        let box = SearchFold.outline(fold, in: rect.size, past: past)
+        var box = SearchFold.outline(fold, in: rect.size, past: past)
+        box.size.width -= SearchFold.narrow(fold) * short
         return Path(roundedRect: box, cornerRadius: min(box.width, box.height) / 2, style: .continuous)
     }
 }
@@ -351,8 +354,8 @@ private struct FoldingSearch: ViewModifier {
         let fold: CGFloat = folded ? 1 : 0
         content
             .modifier(FoldWords(fold: fold, past: past))
+            .clipShape(FoldOutline(fold: fold, past: past, short: 7))
             .background(Theme.tile, in: FoldOutline(fold: fold, past: past))
-            .clipShape(FoldOutline(fold: fold, past: past))
             .overlay(alignment: .trailing) {
                 Circle().fill(Theme.ink).frame(width: 7, height: 7)
                     .scaleEffect(folded && hasWords ? 1 : 0)

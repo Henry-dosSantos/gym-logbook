@@ -148,6 +148,36 @@ final class ScheduleSuggestionTests: XCTestCase {
         XCTAssertEqual(r[today.adding(days: 1)], "Legs")
     }
 
+    /// A core class after Push: Push was still done that day, so Pull is next, not Push again.
+    func testASecondWorkoutOnADayDoesNotHideTheFirst() {
+        let log: [(DayDate, String)] = [(day(2026, 11, 29), "Pull"), (day(2026, 12, 2), "Legs"), (day(2026, 12, 5), "Push"),
+                                        (day(2026, 12, 8), "Pull"), (day(2026, 12, 11), "Legs"),
+                                        (day(2026, 12, 14), "Push"), (day(2026, 12, 14), "Core and carries")]
+        for split in [nil, ["Push", "Pull", "Legs"]] {
+            let r = scheduleSuggestions(Schedule(mode: .rotation, restEvery: 3), parseDoc(logText(log)), s, now,
+                                        split: split, through: today.adding(days: 1))
+            XCTAssertEqual(r[today], "Pull")
+            XCTAssertEqual(r[today.adding(days: 1)], "Legs")
+        }
+        // Two workouts of the split on one day were both done.
+        let both = suggest(Schedule(mode: .rotation, restEvery: 3), log.dropLast() + [(day(2026, 12, 14), "Pull")])
+        XCTAssertEqual(both[today], "Legs")
+    }
+
+    /// Lifting with a class after it, every week: the weekday is still that lifting day.
+    func testASecondWorkoutDoesNotChangeTheWeek() {
+        var log: [(DayDate, String)] = []
+        for week in stride(from: 5, through: 1, by: -1) {
+            let monday = day(2026, 12, 14).adding(days: -7 * (week - 1))
+            log += [(monday, "Push"), (monday.adding(days: -3), "Legs")]
+            if week < 4 { log.append((monday, "Core")) }
+        }
+        log.sort { $0.0 < $1.0 }
+        let inferred = inferSchedule(parseDoc(logText(log)), s, now)
+        XCTAssertEqual(inferred.mode, .weekly)
+        XCTAssertEqual(inferred.day(onWeekday: 2), "Push")
+    }
+
     func testPlannedDaysOverrideAndMoveTheRotationOn() {
         let log: [(DayDate, String)] = [(day(2026, 12, 8), "Legs"), (day(2026, 12, 13), "Push"), (day(2026, 12, 14), "Pull")]
         // A planned rest today starts the count again, so Legs comes tomorrow and the rest after three days.
@@ -316,6 +346,14 @@ final class WeekStripTests: XCTestCase {
         XCTAssertEqual(state(w, day(2026, 12, 15)), .done("Pull"))
         XCTAssertEqual(w.first { $0.isToday }?.state, .done("Pull"))
         XCTAssertEqual(state(w, day(2026, 12, 16)), .planned("Legs"))
+    }
+
+    /// Push with a core class after it, still Push in the strip.
+    func testADayWithTwoWorkoutsShowsTheUsualOne() {
+        let log: [(DayDate, String)] = [(day(2026, 12, 7), "Push"), (day(2026, 12, 14), "Push"), (day(2026, 12, 14), "Core")]
+        let w = weekStrip(parseDoc(logText(log)), s, Schedule(mode: .rotation), local(2026, 12, 15, 9),
+                          calendar: calendar(firstWeekday: 1))
+        XCTAssertEqual(w[1].state, .done("Push"))
     }
 
     func testRotationHasNothingToSuggestWithoutHistory() {

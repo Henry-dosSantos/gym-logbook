@@ -79,6 +79,8 @@ private func setText(_ set: SetEntry, markPair: Bool, scale: WeightScale) -> Str
     var out: String
     if let seconds = set.seconds {
         out = (set.weight == nil ? "" : weightText(scale.weight(set.weight)) + "×") + jsNumber(seconds) + " s"
+    } else if let distance = set.distance {
+        out = (set.weight == nil ? "" : weightText(scale.weight(set.weight)) + "×") + distance.phrase
     } else if let reps = set.reps {
         out = weightText(scale.weight(set.weight)) + "×" + jsNumber(reps)
     } else if set.weight != nil {
@@ -91,7 +93,12 @@ private func setText(_ set: SetEntry, markPair: Bool, scale: WeightScale) -> Str
 }
 
 /// The set with the highest estimated 1RM (ties: heavier). Without any weighted set, the one with the most reps.
-private func bestSet(_ sets: [SetEntry]) -> (set: SetEntry, oneRm: Double?)? {
+/// For an assisted exercise, the one with the least help and no estimate.
+private func bestSet(_ sets: [SetEntry], assisted: Bool) -> (set: SetEntry, oneRm: Double?)? {
+    if assisted {
+        let scored = sets.compactMap { s in s.reps.flatMap { assistedScore(s.weight, $0) }.map { (set: s, score: $0) } }
+        if let top = scored.max(by: { $0.score < $1.score }) { return (top.set, nil) }
+    }
     var best: (SetEntry, Double)?
     for s in sets {
         guard let w = s.weight?.value, let r = s.reps, let e = estimate1RM(w, r) else { continue }
@@ -99,8 +106,8 @@ private func bestSet(_ sets: [SetEntry]) -> (set: SetEntry, oneRm: Double?)? {
         best = (s, e)
     }
     if let best { return (best.0, best.1) }
-    let rest = sets.filter { $0.reps != nil || $0.seconds != nil }
-    guard let pick = rest.max(by: { ($0.reps ?? $0.seconds ?? 0) < ($1.reps ?? $1.seconds ?? 0) }) else { return nil }
+    let rest = sets.filter { $0.reps != nil || $0.measure != nil }
+    guard let pick = rest.max(by: { ($0.reps ?? $0.measure?.value ?? 0) < ($1.reps ?? $1.measure?.value ?? 0) }) else { return nil }
     return (pick, nil)
 }
 
@@ -137,6 +144,8 @@ public func readableExport(_ doc: Doc, _ settings: Settings, _ now: Date, units:
         + "\(long.string(from: first)) to \(long.string(from: last)) · weights in \(units)\n\n"
     out += "How to read this: each workout lists its exercises in order, one set per entry as weight × reps. "
         + "\"BW\" is bodyweight. \"(pair)\" means dumbbells and the weight is per hand. \"max\" is the whole stack. "
+        + (exerciseList(doc, settings.aliases).contains { isAssisted($0.key) }
+            ? "For an assisted exercise the weight is the help the machine gives, so less is better. " : "")
         + "Tags after the day: Light (about 85% of normal weight, one fewer set), Maintain (same weights, one fewer "
         + "set), then where it was: Gym (the main gym, full equipment), Apartment (a small apartment gym with limited equipment), Home (training at home, with its own bar and "
         + "plates).\n\n"
@@ -148,12 +157,12 @@ public func readableExport(_ doc: Doc, _ settings: Settings, _ now: Date, units:
         guard let firstSession = sessions.first, let lastSession = sessions.last else { continue }
         func day(_ s: Session) -> String { short.string(from: dates[s.entry.index]) }
         func describe(_ s: Session) -> (text: String, oneRm: Double?) {
-            guard let b = bestSet(s.sets), let text = setText(b.set, markPair: true, scale: scale) else { return ("–", nil) }
+            guard let b = bestSet(s.sets, assisted: isAssisted(ex.key)), let text = setText(b.set, markPair: true, scale: scale) else { return ("–", nil) }
             return ("\(day(s)): \(text)", b.oneRm)
         }
         let a = describe(firstSession)
         let z = describe(lastSession)
-        let overall = bestSet(sessions.flatMap(\.sets)).flatMap { setText($0.set, markPair: true, scale: scale) } ?? "–"
+        let overall = bestSet(sessions.flatMap(\.sets), assisted: isAssisted(ex.key)).flatMap { setText($0.set, markPair: true, scale: scale) } ?? "–"
         let oneRm = a.oneRm == nil && z.oneRm == nil ? "–" : "\(rounded(a.oneRm.map(scale.shown))) → \(rounded(z.oneRm.map(scale.shown)))"
         let name = cleanName(ex.name).replacingOccurrences(of: "|", with: "/")
         rows.append("| \(name) | \(sessions.count) | \(a.text) | \(z.text) | \(overall) | \(oneRm) |")

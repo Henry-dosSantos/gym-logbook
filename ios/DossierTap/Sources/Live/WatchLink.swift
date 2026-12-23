@@ -1,10 +1,11 @@
 import Combine
 import DossierCore
+import DossierLink
 import Foundation
 import WatchConnectivity
 
 /// The iPhone side of the Apple Watch app. The phone keeps the log; the watch shows the set being built and the
-/// rest, and its taps come here as `WatchCommand`s. Each one runs through `LiveWorkoutController.run`, the path the
+/// rest, and its taps come here as `WatchCommand`s. Each one runs through `LiveWorkoutController.change`, the path the
 /// lock screen buttons use, so the phone, the Live Activity and the watch stay in step.
 @MainActor
 final class WatchLink: NSObject {
@@ -39,34 +40,58 @@ final class WatchLink: NSObject {
         let state = state
         guard force || state != lastSent else { return }
         lastSent = state
-        let payload = state.payload()
+        let payload = state.payload(done: done)
         try? session.updateApplicationContext(payload)
         if session.isReachable {
             session.sendMessage(payload, replyHandler: nil, errorHandler: nil)
         }
     }
 
-    /// Runs a tap. For Log set, true when a set was logged. `token` is the set the watch was showing.
-    @discardableResult
-    private func perform(_ command: WatchCommand, token: String?) async -> Bool {
-        switch command {
-        case .weightUp: await LiveWorkoutController.run(saves: false) { $0.weightUp() }
-        case .weightDown: await LiveWorkoutController.run(saves: false) { $0.weightDown() }
-        case .repsUp: await LiveWorkoutController.run(saves: false) { $0.repsUp() }
-        case .repsDown: await LiveWorkoutController.run(saves: false) { $0.repsDown() }
-        case .log:
-            return await LiveWorkoutController.run { model -> Bool in
-                // A tap for a set that is no longer the one being built (sent twice, or the phone moved on) logs
-                // nothing; the reply shows the watch where things are.
-                guard token == nil || token == model.watchState.token else { return false }
-                return model.logRemotely(advancing: true)
+    /// Runs a message from the watch and answers with the state after it. Everything the watch waits for happens
+    /// here, with no `await`: messages run in the order they came, and a set is in the log file before the watch
+    /// hears so.
+    private func take(_ message: WatchMessage) -> [String: Any] {
+        var skipped: [String] = []
+        LiveWorkoutController.change { model in
+            switch message.command {
+            case .weightUp: model.weightUp()
+            case .weightDown: model.weightDown()
+            case .repsUp: model.repsUp()
+            case .repsDown: model.repsDown()
+            case .log: skipped = message.sets.filter { model.receive($0) == .skipped }.map(\.id)
+            case .addRest: model.addRest(30)
+            case .skipRest: model.skipRest()
+            // Nothing to change, but a new day may have started since the app last ran.
+            case .refresh, nil: break
             }
-        case .addRest: await LiveWorkoutController.run(saves: false) { $0.addRest(30) }
-        case .skipRest: await LiveWorkoutController.run(saves: false) { $0.skipRest() }
-        // Nothing to change, but a new day may have started since the app last ran.
-        case .refresh: await LiveWorkoutController.run(saves: false) { _ in }
         }
-        return false
+        let state = state
+        var payload = state.payload(done: done)
+        // The saved context follows too: it is what the watch app draws first the next time it opens, and how it hears
+        // of a set that reached the phone after it closed.
+        if state != lastSent || !message.sets.isEmpty { try? WCSession.default.updateApplicationContext(payload) }
+        lastSent = state
+        payload[WatchKeys.skipped] = skipped
+        return payload
+    }
+
+    /// The Live Activity and the widgets, once the watch has its answer.
+    private func follow(_ message: WatchMessage) async {
+        await LiveWorkoutController.shared.sync()
+        if message.command == .log { LiveWorkoutController.publishWidgets() }
+    }
+
+    private var done: [String] { model?.watchLedger.recent ?? [] }
+}
+
+/// A message from the watch, read on the thread it came in on.
+private struct WatchMessage: Sendable {
+    let command: WatchCommand?
+    let sets: [WatchSet]
+
+    init(_ message: [String: Any]) {
+        command = (message[WatchKeys.command] as? String).flatMap(WatchCommand.init(rawValue:))
+        sets = WatchOutbox.decoded(message[WatchKeys.sets])
     }
 }
 
@@ -92,32 +117,40 @@ extension WatchLink: WCSessionDelegate {
     /// A tap on the watch. The reply carries the state after it, so the watch redraws without waiting for a push.
     nonisolated func session(_ session: WCSession, didReceiveMessage message: [String: Any],
                              replyHandler: @escaping ([String: Any]) -> Void) {
-        let command = (message[WatchKeys.command] as? String).flatMap(WatchCommand.init(rawValue:))
-        let token = message[WatchKeys.token] as? String
+        let message = WatchMessage(message)
         Task { @MainActor in
-            var logged = false
-            if let command { logged = await self.perform(command, token: token) }
-            let state = self.state
-            var payload = state.payload()
-            // The saved context follows too: it is what the watch app draws first the next time it opens.
-            if state != self.lastSent { try? WCSession.default.updateApplicationContext(payload) }
-            self.lastSent = state
-            payload[WatchKeys.logged] = logged
-            replyHandler(payload)
+            replyHandler(self.take(message))
+            await self.follow(message)
         }
     }
 
     nonisolated func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
-        let command = (message[WatchKeys.command] as? String).flatMap(WatchCommand.init(rawValue:))
-        let token = message[WatchKeys.token] as? String
+        arrived(WatchMessage(message))
+    }
+
+    /// The second way a kept set gets here: watchOS holds it and delivers it when it can, also with the watch app
+    /// closed.
+    nonisolated func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any] = [:]) {
+        arrived(WatchMessage(userInfo))
+    }
+
+    private nonisolated func arrived(_ message: WatchMessage) {
         Task { @MainActor in
-            if let command { await self.perform(command, token: token) }
+            _ = self.take(message)
             self.push(force: true)
+            await self.follow(message)
         }
     }
 }
 
 extension AppModel {
+    /// The same ticket always gives the same bytes, so a state that didn't change isn't sent again.
+    private static let ticketEncoder: JSONEncoder = {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        return encoder
+    }()
+
     /// What the watch shows for the model as it is now.
     var watchState: WatchState {
         guard today.started, !workoutFinished, let current else { return .idle }
@@ -131,6 +164,7 @@ extension AppModel {
         case nil: unit = needsWeight ? liftUnit : ""
         case .max: unit = ""
         }
+        let inSuperset = !warmupMode && superset(of: current).count >= 2
         return WatchState(
             active: true,
             exercise: current,
@@ -146,6 +180,11 @@ extension AppModel {
             needsWeight: needsWeight,
             cardio: cardioSpec(current) != nil,
             warmup: warmupMode ? (warmupEditing ?? currentWarmups.count) + 1 : nil,
-            layout: prefs.watchLayout)
+            layout: prefs.watchLayout,
+            ticket: watchTicket.flatMap { try? Self.ticketEncoder.encode($0) },
+            // On to the superset's next exercise: the rest comes when the round is over.
+            restAfter: inSuperset && pageAfterLog() == true ? nil : restAfterSet,
+            movesOn: inSuperset,
+            othersLeft: othersLeft)
     }
 }

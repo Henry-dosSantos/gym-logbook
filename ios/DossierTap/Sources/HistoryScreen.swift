@@ -86,6 +86,7 @@ struct HistoryScreen: View {
             .onChange(of: model.prefs.split) { _, _ in refreshSuggestions() }
             .onChange(of: model.prefs.customSplit) { _, _ in refreshSuggestions() }
             .onChange(of: model.prefs.schedule) { _, _ in refreshSuggestions() }
+            .onChange(of: model.prefs.dayList) { _, _ in refreshSuggestions() }
             .onChange(of: plans.plans) { _, _ in refreshSuggestions() }
             .onChange(of: selected) { _, day in
                 Walkthrough.shared.note(.pickedDay)
@@ -201,11 +202,11 @@ struct HistoryScreen: View {
         .background(Theme.tile, in: Theme.squircle)
     }
 
-    /// The small Plan day / Edit plan button on an upcoming day's title row, above Planned or Suggested, so the plan
+    /// The small Edit plan button on an upcoming day's title row, so the plan
     /// opens without scrolling to the button under its exercises.
     private func planShortcut(_ day: DayDate) -> some View {
         Button { planTarget = PlanTarget(date: day) } label: {
-            Label(plans.plan(on: day) == nil ? "Plan day" : "Edit plan", systemImage: "pencil")
+            Label("Edit plan", systemImage: "pencil")
                 .font(.footnote.weight(.semibold))
                 .fontDesign(.rounded)
                 .foregroundStyle(Theme.text)
@@ -253,7 +254,10 @@ struct HistoryScreen: View {
         route.historyEntry = nil
         Task { @MainActor in
             await Task.yield()
-            guard selected == day else { return }
+            guard selected == day else {
+                route.historyStands?()
+                return
+            }
             expandedExercise = exercise
             route.historyExercise = nil
             if let entry {
@@ -261,6 +265,9 @@ struct HistoryScreen: View {
             } else {
                 scrollPosition.scrollTo(id: day, anchor: .top)
             }
+            // Two frames later the scroll is on screen.
+            try? await Task.sleep(for: .milliseconds(34))
+            route.historyStands?()
         }
     }
 
@@ -468,14 +475,14 @@ struct HistoryScreen: View {
 
     // MARK: Grid
 
-    private enum Mark { case empty, done, planned, suggested, rest }
+    private enum Mark { case empty, done, coming, rest }
 
     private func mark(_ d: DayDate, _ byDate: [DayDate: [WorkoutDay]], today: DayDate) -> Mark {
         if byDate[d] != nil { return .done }
         if plans.plan(on: d)?.isRest == true { return .rest }
         guard d >= today else { return .empty }
-        if plans.plan(on: d) != nil { return .planned }
-        if let s = suggestions[d] { return isRestDay(s) ? .rest : .suggested }
+        if plans.plan(on: d) != nil { return .coming }
+        if let s = suggestions[d] { return isRestDay(s) ? .rest : .coming }
         return .empty
     }
 
@@ -520,7 +527,7 @@ struct HistoryScreen: View {
                     let y = max(0, Int(point.y / rowHeight))
                     let i = 7 * y + x
                     guard cells.indices.contains(i), let date = cells[i], selected != date else { return }
-                    // The details crossfade while the ring glides, instead of snapping on every day crossed.
+                    // The details turn while the ring glides, instead of snapping on every day crossed.
                     withAnimation(reduceMotion ? nil : Self.scrub) { selected = date }
                 }
                 // The ring goes with its month. It glides only from day to day within one.
@@ -552,6 +559,16 @@ struct HistoryScreen: View {
                             .animation(reduceMotion ? nil : Self.ring, value: i)
                             .allowsHitTesting(false)
                             .accessibilityHidden(true)
+                    }
+                    // Over the ring, which goes around today when it is the day picked.
+                    if let i = cells.firstIndex(of: today), let done = byDate[today]?.last {
+                        let color = model.dayColorsShown?.color(done.dayName ?? "") ?? .plainDay
+                        let reach = min(cellSize, 36) / 2 - 3
+                        DayCheck(color: color, ink: color.inkOnTop, behind: Theme.tile, size: 16)
+                            .position(x: (CGFloat(i % 7) + 0.5) * stride - 2 + reach,
+                                      y: (CGFloat(i / 7) + 0.5) * rowHeight + reach)
+                            .allowsHitTesting(false)
+                            .transition(Theme.grow())
                     }
                 }
                 .turnsPage(page, way)
@@ -591,41 +608,30 @@ struct HistoryScreen: View {
 
     private func cellView(_ d: DayDate, mark: Mark, isToday: Bool, isSelected: Bool,
                           workouts: [WorkoutDay], dayHeight: CGFloat) -> some View {
-        let selectedInk = Theme.onText
-        let cellInk = mark == .rest || mark == .empty || mark == .suggested ? Theme.mid : Theme.text
+        let name = mark == .done ? workouts.last?.dayName : mark == .coming ? comingName(d) : nil
+        let color = model.dayColorsShown?.color(name ?? "")
+        let fill = color ?? .plainDay
+        let size = min(cellSize, 36)
         return Button {
             withAnimation(Theme.snappy) { selected = d }
         } label: {
             Text("\(d.day)")
-                .font((screen.wide ? Font.title3 : Font.body).weight((mark == .empty || mark == .suggested || mark == .rest) && !isToday ? .regular : .bold))
+                .font((screen.wide ? Font.title3 : Font.body).weight(isToday ? .bold : .semibold))
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
-                .foregroundStyle(isToday ? selectedInk : cellInk)
-                .frame(maxWidth: min(cellSize, 36))
-                .frame(height: min(cellSize, 36))
+                .foregroundStyle(isToday ? Theme.onText : mark == .done ? fill.inkOnTop : Theme.text)
+                .frame(maxWidth: size)
+                .frame(height: size)
                 .background {
+                    // Today stays today; its check once logged is drawn over the ring (`grid`).
                     if isToday {
                         Circle().fill(Theme.text)
-                    } else if !isSelected {
-                        switch mark {
-                        case .planned:
-                            Circle().stroke(Theme.mid, style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [0.1, 4]))
-                        case .suggested: EmptyView()
-                        case .done, .rest, .empty: EmptyView()
-                        }
-                    }
-                }
-                .overlay(alignment: .bottom) {
-                    // A dot stays visible inside the selection ring. With workout colors on (Settings, the same
-                    // switch as the week strip), it takes the color of the day's workout.
-                    if mark == .done {
-                        let tint = model.dayColorsShown?.color(workouts.last?.dayName ?? "")
-                        let colored = tint != nil
-                        Circle().fill(tint ?? (isToday ? selectedInk : cellInk))
-                            .frame(width: colored ? 6 : 4, height: colored ? 6 : 4)
-                            .padding(.bottom, colored ? 1 : 2)
-                            .transition(Theme.grow(.bottom))
+                    } else if mark == .done || mark == .coming {
+                        // A little smaller than the ring, which stays clear around it.
+                        DayMark(shape: Circle(), done: mark == .done, fill: fill,
+                                line: color?.readable(on: Theme.tile) ?? Theme.mid, behind: Theme.tile)
+                            .frame(width: size - 2, height: size - 2)
                     }
                 }
                 .frame(maxWidth: .infinity, minHeight: dayHeight)
@@ -635,6 +641,9 @@ struct HistoryScreen: View {
         .accessibilityLabel(dayLabel(d, mark: mark, isToday: isToday, workouts: workouts))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
+
+    /// A coming day's workout: the one saved for it, else the next in order.
+    private func comingName(_ d: DayDate) -> String? { model.savedPlan(on: d)?.dayName ?? suggestions[d] }
 
     private func dayLabel(_ d: DayDate, mark: Mark, isToday: Bool, workouts: [WorkoutDay]) -> String {
         var parts = [d.date(calendar).formatted(.dateTime.month(.wide).day())]
@@ -647,8 +656,7 @@ struct HistoryScreen: View {
             parts.append(w?.dayName ?? "Workout")
 
             if cardio > 0 { parts.append(cardio == 1 ? "1 cardio entry" : "\(cardio) cardio entries") }
-        case .planned: parts.append("Planned, \(plans.plan(on: d)?.dayName ?? "workout")")
-        case .suggested: parts.append("Suggested, \(suggestions[d] ?? "workout")")
+        case .coming: parts.append("Planned, \(comingName(d) ?? "workout")")
         case .rest: parts.append("Rest day")
         case .empty: if d >= model.todayDate, let s = suggestions[d], isRestDay(s) { parts.append("Rest day") }
         }
@@ -716,16 +724,11 @@ struct HistoryScreen: View {
                     }
                     .buttonStyle(.press)
                     .accessibilityHint("Shows the other workouts")
-                    VStack(alignment: .trailing, spacing: 6) {
-                        if !screen.wide || (workout?.exercises.count ?? 0) > 4 || typeSize.isAccessibilitySize {
-                            planShortcut(day)
-                        }
-                        Text(saved == nil ? "Suggested" : "Planned")
-                            .rolls(saved == nil, alignment: .trailing)
-                            .font(.subheadline.weight(.medium)).foregroundStyle(Theme.mid)
+                    if !screen.wide || (workout?.exercises.count ?? 0) > 4 || typeSize.isAccessibilitySize {
+                        planShortcut(day)
+                            .fixedSize()
+                            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                     }
-                    .fixedSize()
-                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 }
                 .padding(.bottom, 6)
                 .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { spots.titles[day] = $0 }
@@ -756,7 +759,7 @@ struct HistoryScreen: View {
             } else {
                 Text("No workout planned").font(.headline)
             }
-            Button(saved == nil ? "Plan day" : "Edit plan") { planTarget = PlanTarget(date: day) }
+            Button(name == nil ? "Plan day" : "Edit plan") { planTarget = PlanTarget(date: day) }
                 .buttonStyle(.glassSquircle)
                 .padding(.top, Theme.group)
         }
@@ -820,15 +823,7 @@ struct HistoryScreen: View {
         CGFloat(rows) * switcherRow + 2 * switcherInset + Theme.group
     }
 
-    private var switcherNames: [String] {
-        var names = model.choices.map(\.name).filter { !isRestDay($0) }
-        if !names.contains(where: { isCardioDay($0) }) { names.append("Cardio") }
-        for activity in [CardioActivity.solidCore, .pilates] where !names.contains(where: { classActivity($0) == activity }) {
-            names.append(activity.title)
-        }
-        names.append(restDayName)
-        return names
-    }
+    private var switcherNames: [String] { model.workoutNames + [restDayName] }
 
     /// The workouts this day can be, one tap each. Picking one plans it with that workout's suggested exercises.
     private func nameSwitcher(_ day: DayDate, current: String) -> some View {
@@ -939,6 +934,8 @@ struct HistoryScreen: View {
             .padding(.vertical, 15)
             .frame(minHeight: Theme.tap)
         }
+        // Always as tall as its text: a day with two workouts squeezed the longer one's rows together.
+        .fixedSize(horizontal: false, vertical: true)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }

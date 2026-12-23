@@ -243,11 +243,15 @@ struct WorkoutView: View {
 
     // MARK: Layouts
 
+    /// A short phone (iPhone SE) with text larger than usual: the name, the numbers and the gaps give up some height,
+    /// or Log set reached in under the tab bar.
+    private var snug: Bool { lowPage && !columns && typeSize > .large }
+
     /// Compact width, portrait: the name, then the weight and reps with Log set toward the middle,
     /// and the sets below that.
     private var oneColumn: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Theme.group) {
+            VStack(alignment: .leading, spacing: snug ? 7 : Theme.group) {
                 pager
                 if let name = model.current, cardioSpec(name) != nil {
                     cardioLogger(name)
@@ -257,6 +261,8 @@ struct WorkoutView: View {
                     // From a lift to cardio the page turns with the name above it.
                     Group {
                         tiles
+                            // The digits at their usual size and the lower steppers, as on a short side-by-side page.
+                            .environment(\.loggingHeight, snug ? 470 : nil)
                         rpeRow
                         lastTime
                         bottomArea
@@ -878,7 +884,7 @@ struct WorkoutView: View {
             HStack(alignment: .center, spacing: 4) {
                 if let name = model.current {
                     headerName(name)
-                        .font(.largeTitle.bold())
+                        .font((snug ? Font.title : .largeTitle).bold())
                         .fontDesign(.rounded)
                         .multilineTextAlignment(.leading)
                         .lineLimit(3).minimumScaleFactor(0.6)
@@ -1220,7 +1226,7 @@ struct WorkoutView: View {
                 .accessibilityLabel("Rep range, \(range.lowerBound) to \(range.upperBound) reps")
                 .accessibilityHint(rangeOpen ? "Hide" : "Change the rep range")
             }
-            if model.prefs.oneRMOn && !model.warmupMode {
+            if model.prefs.oneRMOn && !model.warmupMode && !model.currentAssisted {
                 // The estimate for the set on the tiles, moving with every change to the weight or reps.
                 // Tap it for the calculator, filled in with this set.
                 let set = model.displaySet(model.draft)
@@ -1241,7 +1247,7 @@ struct WorkoutView: View {
         if rangeOpen, !model.warmupMode, let name = model.current {
             VStack(alignment: .leading, spacing: 4) {
                 // What the range does, in one line, so the steppers below make sense.
-                Text("The reps you aim for on each set. When a set hits the top two workouts in a row, it goes up \(model.liftUnit == "kg" ? "2.5 kg" : "5 lb") next time.")
+                Text("The reps you aim for on each set. When a set hits the top two workouts in a row, \(model.currentAssisted ? "the help goes down" : "it goes up") \(model.liftUnit == "kg" ? "2.5 kg" : "5 lb") next time.")
                     .font(.footnote)
                     .foregroundStyle(Theme.mid)
                     .fixedSize(horizontal: false, vertical: true)
@@ -1410,7 +1416,7 @@ struct WorkoutView: View {
                 SetRows(sets: sets.map(model.displaySet), units: model.liftUnit, notes: exercise?.setNotes ?? [], onTap: { i in
                     cover = .edit(SetEdit(index: i, set: sets[i]))
                 }, highlightCurrent: true, recordIndex: model.recordIndex(entry: model.currentEntry, model.current ?? ""),
-                        rpes: model.prefs.rpeOn ? exercise?.rpes ?? [] : [], showsOneRM: model.prefs.oneRMOn)
+                        rpes: model.prefs.rpeOn ? exercise?.rpes ?? [] : [], showsOneRM: model.showsOneRM(name))
             }
             .padding(12)
             .foregroundStyle(Theme.text)
@@ -1695,7 +1701,7 @@ struct WorkoutView: View {
                 Text(words(main)).rolls(words(main), alignment: .center)
             }
             // No press tap on Log set: the saved set already plays the success haptic (one haptic per set).
-            .buttonStyle(PrimaryButtonStyle(height: logs && !warming ? Theme.actionHeight + 20 : Theme.actionHeight,
+            .buttonStyle(PrimaryButtonStyle(height: logs && !warming && !snug ? Theme.actionHeight + 20 : Theme.actionHeight,
                                             haptic: logs ? nil : .impact(weight: .medium),
                                             tint: warmsUp ? Theme.warmup : Theme.text))
             .coachMark(logs ? .logSet : nil, radius: Theme.radiusButton)
@@ -1786,7 +1792,7 @@ enum NoteTarget: Identifiable {
 
 // MARK: - Number tile
 
-private extension EnvironmentValues {
+extension EnvironmentValues {
     /// Nil outside the side-by-side workout. Phone tiles retain their original dimensions.
     @Entry var loggingHeight: CGFloat? = nil
 }
@@ -1809,6 +1815,9 @@ struct ValueTile: View {
     var tapHint = "Type the value"
     /// When set, the label is a Total / Each switch with this title.
     var switchTitle: String? = nil
+    /// What the switch does, for VoiceOver, and its colour.
+    var labelHint = "Switches between the total weight and the weight in each hand"
+    var labelFill: Color = Theme.tile
     var unitAction: (() -> Void)? = nil
     /// Hold and drag the number: capture the start (false = not now), then show the value n steps from it.
     var dragBegin: (() -> Bool)? = nil
@@ -1853,12 +1862,14 @@ struct ValueTile: View {
                             .rolls(switchTitle ?? label, alignment: .center)
                             .padding(.horizontal, 14)
                             .frame(minHeight: Theme.tap)
+                            .contentTransition(.numericText())
                             .contentShape(Capsule())
-                            .background(Theme.tile, in: Capsule())
+                            .background(labelFill, in: Capsule())
                     }
                     .buttonStyle(.press)
+                    .transition(Theme.grow())
                     .accessibilityLabel(switchTitle ?? label)
-                    .accessibilityHint("Switches between the total weight and the weight in each hand")
+                    .accessibilityHint(labelHint)
                 } else if unitAction == nil {
                     Text(label)
                         .textCase(.uppercase)
@@ -1873,6 +1884,7 @@ struct ValueTile: View {
                             .contentShape(Circle())
                     }
                     .buttonStyle(.press)
+                    .transition(Theme.grow())
                     .accessibilityLabel("Plates")
                     .accessibilityHint("Shows the plates to load for this weight")
                 }
@@ -2040,6 +2052,13 @@ struct NumberField: View {
         guard (1...100).contains(half) else { return nil }
         return half
     }
+
+    /// The seconds or the distance of a set that has one in place of reps.
+    static func typedAmount(_ text: String) -> Double? {
+        let typed = text.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")
+        guard let n = Double(typed), n > 0, n < 100_000 else { return nil }
+        return (n * 100).rounded() / 100
+    }
 }
 
 /// Type the weight on the number pad. Empty keeps the weight as it was; 0 means bodyweight. With `logAfter`
@@ -2089,7 +2108,7 @@ struct WeightEntrySheet: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-        .onAppear { focused = true }
+        .opensKeypad($focused)
         .ridesKeyboard()
     }
 
@@ -2142,7 +2161,7 @@ struct RepsEntrySheet: View {
                 Spacer(minLength: 0)
             }
         }
-        .onAppear { focused = true }
+        .opensKeypad($focused)
         .ridesKeyboard()
     }
 
@@ -2297,9 +2316,11 @@ struct SetEditSheet: View {
                                 onSubmit: { field = .reps })
                         .focused($field, equals: .weight)
                 }
-                box(label: "reps", focus: .reps) {
-                    NumberField(label: "Reps", text: $reps, start: original.failure ? "" : original.countText,
-                                decimal: false, onSubmit: save)
+                // A plank's seconds or a carry's distance are fixed as what they are.
+                box(label: original.measure?.unit ?? "reps", focus: .reps) {
+                    NumberField(label: original.measure?.unit ?? "Reps", text: $reps,
+                                start: original.failure ? "" : original.measure.map { jsNumber($0.value) } ?? original.countText,
+                                decimal: original.measure != nil, onSubmit: save)
                         .focused($field, equals: .reps)
                 }
             }
@@ -2413,7 +2434,9 @@ struct SetEditSheet: View {
         } else if let w = NumberField.typedWeight(weight), w != nil || allowsBodyweight {
             set.weight = w
         }
-        if let r = NumberField.typedReps(reps) {
+        if let measure = original.measure {
+            if let n = NumberField.typedAmount(reps) { set.measure = measure.with(n) }
+        } else if let r = NumberField.typedReps(reps) {
             set.count = r
             set.failure = false
         }
@@ -2451,10 +2474,8 @@ struct NoteSheet: View {
                 .padding(16)
                 .background(Theme.tile, in: Theme.squircle)
         }
-        .onAppear {
-            text = model.note ?? ""
-            focused = true
-        }
+        .onAppear { text = model.note ?? "" }
+        .opensKeypad($focused)
         .ridesKeyboard()
     }
 }
@@ -2485,10 +2506,8 @@ struct TextNoteSheet: View {
                 .padding(16)
                 .background(Theme.tile, in: Theme.squircle)
         }
-        .onAppear {
-            text = initial
-            focused = true
-        }
+        .onAppear { text = initial }
+        .opensKeypad($focused)
         .ridesKeyboard()
     }
 }
