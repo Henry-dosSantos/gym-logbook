@@ -25,6 +25,8 @@ struct HistoryScreen: View {
     /// The upcoming day whose workout-name list is open under its title.
     @State private var switchingName: DayDate?
     @State private var spots = SwitcherSpots()
+    /// Room under the page while the workout list closes, so that the shorter page can't drop in one frame.
+    @State private var closingRoom: CGFloat = 0
     /// Compute only through the displayed month.
     @State private var suggestions: [DayDate: String] = [:]
     @State private var expandedExercise: String?
@@ -58,18 +60,9 @@ struct HistoryScreen: View {
         let byDate = model.historyByDate
         let today = model.todayDate
         return NavigationStack {
-            ScrollViewReader { reader in
-                page(days: days, byDate: byDate, today: today)
-                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { spots.clear = $0 }
-                    // The list of workouts opens whole: the page moves up just enough to clear the tab bar.
-                    .onChange(of: switchingName) { _, day in
-                        guard let day, let anchor = spots.anchor(for: Self.switcherHeight(switcherNames.count), on: day) else { return }
-                        // Once the list has its place on the page.
-                        Task { @MainActor in
-                            withAnimation(reduceMotion ? nil : Theme.spring) { reader.scrollTo(Self.switcherID, anchor: anchor) }
-                        }
-                    }
-            }
+            page(days: days, byDate: byDate, today: today)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { spots.clear = $0 }
+                .onChange(of: switchingName) { _, day in if let day { showWholeSwitcher(day) } }
             .staysPutBehindCards()
             .onReceive(NotificationCenter.default.publisher(for: .repeatTab)) { event in
                 if event.object as? String == AppTab.history.rawValue {
@@ -147,10 +140,12 @@ struct HistoryScreen: View {
                 } secondary: {
                     ScrollView {
                         selectedDay(byDate, today: today)
+                            .padding(.bottom, closingRoom)
                             .scrollTargetLayout()
                     }
                     .softEdges()
                     .scrollPosition($scrollPosition)
+                    .modifier(ScrollWatch(spots: spots))
                     .onChange(of: selected) { _, _ in
                         withAnimation(reduceMotion ? nil : Theme.snappy) { scrollPosition.scrollTo(edge: .top) }
                     }
@@ -163,10 +158,12 @@ struct HistoryScreen: View {
                         monthCard(days, byDate: byDate, today: today)
                         selectedDay(byDate, today: today)
                     }
+                    .padding(.bottom, closingRoom)
                     .scrollTargetLayout()
                     .padding(.horizontal, screen.margin)
                 }
                 .scrollPosition($scrollPosition)
+                .modifier(ScrollWatch(spots: spots))
                 .pageBar { compact in
                     PageBar(title: "History", compact: compact)
                         .padding(.horizontal, screen.margin)
@@ -691,7 +688,8 @@ struct HistoryScreen: View {
                 // The name switches the workout; the exercises below and Edit plan open the editor.
                 HStack(alignment: .lastTextBaseline, spacing: 8) {
                     Button {
-                        withAnimation(Theme.spring) { switchingName = switchingName == day ? nil : day }
+                        if switchingName == day { closeSwitcher { switchingName = nil } }
+                        else { withAnimation(Theme.spring) { switchingName = day } }
                     } label: {
                         Text(rest ? "Rest day" : name).font(.title2.bold()).fontDesign(.rounded)
                             .contentTransition(.opacity)
@@ -718,6 +716,8 @@ struct HistoryScreen: View {
                     nameSwitcher(day, current: rest ? restDayName : name)
                         // Uncovered at the pace the rows below make room: Edit plan slid down over the names.
                         .transition(Theme.transition(.modifier(active: UncoveredDown(part: 0), identity: UncoveredDown(part: 1))))
+                        // Over the exercises under it: those of the workout just picked showed through it as it closed.
+                        .zIndex(1)
                 }
                 if let workout, !rest {
                     ForEach(numbered(workout.exercises, by: { $0.name })) { row in
@@ -740,7 +740,45 @@ struct HistoryScreen: View {
         }
     }
 
-    private static let switcherID = "workoutSwitcher"
+    /// The list of workouts opens whole: the page moves up just enough to clear the tab bar.
+    private func showWholeSwitcher(_ day: DayDate) {
+        let start = max(0, spots.y)
+        spots.home = start
+        let shift = spots.shift(for: Self.switcherHeight(switcherNames.count), on: day)
+        guard shift > 0 else { return }
+        Task { @MainActor in
+            // A page that all fits the screen can't scroll until it has grown by the list.
+            for _ in 0..<12 where spots.end < start + shift { try? await Task.sleep(for: .milliseconds(16)) }
+            guard switchingName == day else { return }
+            withAnimation(reduceMotion ? nil : Theme.spring) {
+                scrollPosition.scrollTo(y: min(start + shift, max(start, spots.end)))
+            }
+        }
+    }
+
+    /// Closes the list, and the page glides back to where it was opened from.
+    private func closeSwitcher(_ change: () -> Void) {
+        guard let home = spots.home, spots.y > home + 1 else {
+            spots.home = nil
+            withAnimation(Theme.spring) { change() }
+            return
+        }
+        spots.home = nil
+        let room = spots.y + spots.clear.height
+        closingRoom = room
+        withAnimation(Theme.spring) { change() }
+        withAnimation(reduceMotion ? nil : Theme.spring) { scrollPosition.scrollTo(y: home) }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(40))
+            // The workout picked can be shorter than the page was: then to its end.
+            let end = max(0, spots.end - room)
+            if switchingName == nil, end < home {
+                withAnimation(reduceMotion ? nil : Theme.spring) { scrollPosition.scrollTo(y: end) }
+            }
+            try? await Task.sleep(for: .milliseconds(700))
+            closingRoom = 0
+        }
+    }
 
     private static let switcherRow: CGFloat = 48
     private static let switcherInset: CGFloat = 6
@@ -784,13 +822,11 @@ struct HistoryScreen: View {
         .background(Color(uiColor: .tertiarySystemBackground), in: Theme.squircle)
         .overlay(Theme.squircle.strokeBorder(Theme.text.opacity(0.14), lineWidth: 1))
         .padding(.bottom, Theme.group)
-        // With the space under it, which stays between the last name and the tab bar.
-        .id(Self.switcherID)
         .sensoryFeedback(.selection, trigger: plans.plan(on: day)?.dayName)
     }
 
     private func switchPlan(_ day: DayDate, to name: String, from current: String) {
-        withAnimation(Theme.spring) {
+        closeSwitcher {
             switchingName = nil
             guard normalizeDay(name).key != normalizeDay(current).key else {
                 // The suggestion, tapped to keep it.
@@ -895,17 +931,55 @@ private struct PastEdit: Identifiable {
 /// Where the workout list opens and the part of the screen clear of the bars, kept outside the view's state: they
 /// change with every frame of a scroll.
 private final class SwitcherSpots {
-    /// The page inside the safe area, which ends at the tab bar.
+    /// The page as laid out. It runs on under the tab bar.
     var clear: CGRect = .zero
     /// The bottom of each day's title, which the list opens under.
     var titles: [DayDate: CGFloat] = [:]
 
-    /// The end of the list to bring into view, nil when all of it opens clear of the tab bar. `scrollTo` can't be left
-    /// to find out: it takes what is behind the bar as in view, and the page stayed where it was on a tall phone.
-    func anchor(for height: CGFloat, on day: DayDate) -> UnitPoint? {
-        guard let top = titles[day], top + height > clear.maxY else { return nil }
+    /// How far the page is scrolled, and how far it can be.
+    var y: CGFloat = 0
+    var end: CGFloat = 0
+    /// Where the page was when the list opened.
+    var home: CGFloat?
+
+    /// How far the page has to move up for a list this tall to stand clear of the tab bar.
+    @MainActor func shift(for height: CGFloat, on day: DayDate) -> CGFloat {
+        guard let top = titles[day] else { return 0 }
+        let over = top + height - min(clear.maxY, Self.barTop ?? clear.maxY)
         // Too many workouts for the room under the page's bar: from the first one down.
-        return height < clear.height - 64 ? .bottom : .top
+        return max(0, min(over, top - clear.minY - 64))
+    }
+
+    /// The top edge of the tab bar along the bottom of the screen; nil where the tabs stand at the side.
+    @MainActor private static var barTop: CGFloat? {
+        let windows = UIApplication.shared.connectedScenes.flatMap { ($0 as? UIWindowScene)?.windows ?? [] }
+        for window in windows {
+            guard let root = window.rootViewController, let bar = tabs(in: root)?.tabBar, bar.window != nil else { continue }
+            let top = bar.convert(bar.bounds, to: nil).minY
+            if top > window.bounds.midY { return top }
+        }
+        return nil
+    }
+
+    @MainActor private static func tabs(in controller: UIViewController) -> UITabBarController? {
+        if let found = controller as? UITabBarController { return found }
+        for child in controller.children { if let found = tabs(in: child) { return found } }
+        return nil
+    }
+}
+
+/// Notes how far a page is scrolled without redrawing it.
+private struct ScrollWatch: ViewModifier {
+    let spots: SwitcherSpots
+
+    func body(content: Content) -> some View {
+        content.onScrollGeometryChange(for: CGPoint.self) {
+            CGPoint(x: $0.contentOffset.y + $0.contentInsets.top,
+                    y: $0.contentSize.height + $0.contentInsets.top + $0.contentInsets.bottom - $0.bounds.height)
+        } action: { _, now in
+            spots.y = now.x
+            spots.end = now.y
+        }
     }
 }
 
