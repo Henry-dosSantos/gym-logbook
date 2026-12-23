@@ -19,13 +19,15 @@ private func formatWeight(_ set: SetEntry, _ weight: Weight) -> String {
     }
 }
 
-/// The weight to suggest for set `setNumber` (1-based), from the sessions so far (oldest first).
+/// The weight to suggest for set `setNumber` (1-based), from the sessions so far (oldest first). `assisted`: the
+/// weight is help, so it steps down, to "0" at the least.
 public func suggestWeight(
     _ sessions: [Session],
     _ setNumber: Int,
     _ opts: ExerciseSetting,
     _ defaults: ExerciseSetting? = nil,
-    units: String = "lb"
+    units: String = "lb",
+    assisted: Bool = false
 ) -> String? {
     guard let last = sessions.last else { return nil }
     let defaults = defaults ?? ExerciseSetting()
@@ -46,17 +48,18 @@ public func suggestWeight(
     }
     if !progressed { return formatWeight(first, weight) }
     let step = defaults.increment ?? defaultIncrement(units: units)
-    var next = w + step
+    let way: Double = assisted ? -1 : 1
+    var next = w + way * step
     if let increment = opts.increment {
-        next = w + increment
+        next = w + way * increment
     } else if w.truncatingRemainder(dividingBy: 5) != 0 {
-        let higher = sessions
+        let further = sessions
             .flatMap(\.sets)
             .compactMap { $0.weight?.value }
-            .filter { $0 > w && $0 <= w + 15 }
-        if let lowest = higher.min() { next = lowest }
+            .filter { ($0 - w) * way > 0 && ($0 - w) * way <= 15 }
+        if let nearest = assisted ? further.max() : further.min() { next = nearest }
     }
-    return formatWeight(first, .number(next))
+    return formatWeight(first, .number(assisted ? max(0, next) : next))
 }
 
 public struct ExerciseSummary: Equatable, Sendable {
@@ -89,7 +92,8 @@ public func exerciseList(_ doc: Doc, _ aliases: [[String]]) -> [ExerciseSummary]
 
 private func weightFor(_ doc: Doc, _ cur: Entry, _ key: String, _ setNumber: Int, _ settings: Settings) -> String? {
     let sessions = sessionsOf(doc, key, cur.index, settings.aliases, true)
-    return suggestWeight(sessions, setNumber, settings.exercises[key] ?? ExerciseSetting(), settings.defaults)
+    return suggestWeight(sessions, setNumber, settings.exercises[key] ?? ExerciseSetting(), settings.defaults,
+                         assisted: isAssisted(key))
 }
 
 private func lastUsableSetCount(_ doc: Doc, _ cur: Entry, _ key: String, _ settings: Settings) -> Int {

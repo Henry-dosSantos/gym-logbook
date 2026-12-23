@@ -76,6 +76,66 @@ final class RenamedWorkoutTests: XCTestCase {
     }
 }
 
+/// Today and the workout screen list the same exercises, at every place.
+final class WorkoutListTests: XCTestCase {
+    /// Pull at the gym with the machines, and at the apartment without them.
+    private let log = """
+    12/1/26
+    Pull
+    Lat pulldown-150-10/
+    Cable rows-120-10/
+    Rear Delt Rows-50-12/
+
+    12/4/26
+    Pull (apartment)
+    Pull ups-10/
+    Dumbbell rows-60-10/
+    Hammer curls-30-12/
+
+    12/8/26
+    Pull
+    Lat pulldown-150-10/
+    Cable rows-120-10/
+    Rear Delt Rows-50-12/
+
+    """
+    private let now = local(2026, 12, 11, 12)
+
+    private func list(_ text: String, day: String = "Pull", _ place: Place, unavailable: Set<String> = [],
+                      kept: [String] = []) -> [String] {
+        workoutList(parseDoc(text), s, day: day, now, place: place, unavailable: unavailable, starter: nil, kept: kept)
+    }
+
+    func testTheListStaysTheSameFromTodayThroughTheWorkout() {
+        XCTAssertEqual(list(log, .gym), ["Lat pulldown", "Cable rows", "Rear Delt Rows"])
+        for place in [Place.gym, .apartment, .home] {
+            let before = list(log, place, unavailable: ["lat pulldown"])
+            XCTAssertEqual(before.count, 3, "\(place)")
+            var text = startDay(log, "Pull", now, place: place)
+            XCTAssertEqual(list(text, place, unavailable: ["lat pulldown"]), before, "\(place), started")
+            for name in before {
+                text = logSet(text, name, SetInput(weight: .number(50), reps: 10), s, now)
+                XCTAssertEqual(list(text, place, unavailable: ["lat pulldown"]), before, "\(place), after \(name)")
+            }
+        }
+    }
+
+    func testAwayFromTheGymItIsWhatFitsThere() {
+        let there = list(log, .apartment, unavailable: ["lat pulldown", "cable rows"])
+        XCTAssertFalse(there.contains("Lat pulldown") || there.contains("Cable rows"))
+        XCTAssertTrue(there.contains("Pull ups"))
+        XCTAssertNotEqual(there, list(log, .gym))
+    }
+
+    func testAWorkoutNeverDoneKeepsTheListItWasGiven() {
+        for place in [Place.gym, .apartment] {
+            XCTAssertEqual(list(log, day: "Arms", place, kept: ["Curls", "Dips"]), ["Curls", "Dips"])
+            XCTAssertEqual(list(log, day: "Arms", place), [])
+            XCTAssertEqual(list(log, day: "Cardio", place, kept: ["Curls"]), [])
+        }
+    }
+}
+
 final class WorkoutTodayTests: XCTestCase {
     func testNoEntryToday() {
         let t = todayState(parseDoc(log), s, now)
@@ -206,6 +266,28 @@ final class WorkoutPredictionTests: XCTestCase {
         XCTAssertTrue(names.contains("Bench"))
         XCTAssertFalse(names.contains { $0.lowercased().contains("leg ext") })
         XCTAssertFalse(names.contains { $0.lowercased().contains("squat") })
+    }
+
+    /// Rear delt rows are filed under shoulders, which Pull leaves out. Done on Pull every week, they belong to it.
+    func testAnExerciseDoneOnADayEveryWeekStaysOnItWhateverItsMuscle() {
+        func week(_ day: Int, _ extra: String = "") -> String {
+            "12/\(day)/26\nPull\nPull ups-10/\nRear Delt Rows-50-12/50-12/\nRows-180-10/\n\(extra)\n"
+            + "12/\(day + 1)/26\nPush\nBench-185-5/\nIncline DB-60-8/\nTricep pushdowns-60-10/\n\n"
+        }
+        // One leg extension, once, on Pull: not part of the day.
+        let weeks = week(1) + week(8, "Leg extensions-100-10/\n") + week(15)
+        let doc = parseDoc(weeks)
+        let now = local(2026, 12, 22, 12)
+        XCTAssertEqual(upNext(doc, s, now, dayKey: "pull").prefix(3), ["Pull ups", "Rear Delt Rows", "Rows"])
+        XCTAssertEqual(usualExercises(doc, s, now, dayKey: "pull"), ["Pull ups", "Rear Delt Rows", "Rows"])
+        XCTAssertFalse(upNext(doc, s, now, dayKey: "pull", limit: 50).contains("Leg extensions"))
+        // Push does not borrow it.
+        XCTAssertFalse(upNext(doc, s, now, dayKey: "push", limit: 50).contains { $0.contains("Pull ups") })
+        // During the workout: next after the pull ups, and at another place too.
+        var text = startDay(weeks, "Pull", now)
+        text = logSet(text, "Pull ups", SetInput(weight: nil, reps: 10), s, now)
+        XCTAssertEqual(upNext(parseDoc(text), s, now).first, "Rear Delt Rows")
+        XCTAssertEqual(usualExercises(doc, s, now, dayKey: "pull", place: .apartment), ["Pull ups", "Rear Delt Rows", "Rows"])
     }
 
     func testPrefillSetOneProgresses() {

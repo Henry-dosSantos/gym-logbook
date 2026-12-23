@@ -1,4 +1,5 @@
 import DossierCore
+import DossierLink
 import SwiftUI
 
 /// What the walkthrough draws over the app: the dimming with a hole on the highlighted control, a dot that shows the
@@ -193,15 +194,25 @@ private struct CoachPlacement: Layout {
         // Clear of an iPhone Duo's strip with the clock and the tabs, too.
         let left = insets.left + Self.edge
         let right = bounds.width - insets.right - Self.edge
-        let width = min(right - left, 400)
-        let fitting = bubble.sizeThatFits(ProposedViewSize(width: width, height: nil))
-        let height = min(fitting.height, bottom - top)
-        let x = min(max(focus.midX - width / 2, left), right - width)
+        var width = min(right - left, 400)
+        func tall(_ width: CGFloat) -> CGFloat {
+            min(bubble.sizeThatFits(ProposedViewSize(width: width, height: nil)).height, bottom - top)
+        }
+        var height = tall(width)
+        var x = min(max(focus.midX - width / 2, left), right - width)
         let y: CGFloat
+        // The room beside the control, for one too tall to leave any over or under it (the calendar of an open Duo).
+        let after = right - focus.maxX - Self.gap
+        let before = focus.minX - Self.gap - left
         if focus.maxY + Self.gap + height <= bottom {
             y = focus.maxY + Self.gap
         } else if focus.minY - Self.gap - height >= top {
             y = focus.minY - Self.gap - height
+        } else if max(after, before) >= 260 {
+            width = min(max(after, before), 400)
+            height = tall(width)
+            x = after >= before ? focus.maxX + Self.gap : focus.minX - Self.gap - width
+            y = min(max(touch.midY - height / 2, top), bottom - height)
         } else if touch.midY < bounds.height / 2 {
             y = bottom - height
         } else {

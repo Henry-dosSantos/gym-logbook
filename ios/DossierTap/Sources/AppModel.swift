@@ -1,5 +1,6 @@
 import Combine
 import DossierCore
+import DossierLink
 import DossierStore
 import Foundation
 import SwiftUI
@@ -66,8 +67,12 @@ struct Prefs: Codable, Equatable {
     var showRPE = false
     /// Workout names merged into another, newest last, so each can be undone later.
     var dayMerges: [DayMerge] = []
-    /// Workout names taken off Today's list (day keys). The workouts stay in the log.
+    /// The workouts Today offers, once the user changed the list. Nil: picked from the log.
+    var dayList: DayList?
+    /// Workout names taken off Today's list (day keys) before there was a `dayList`, which takes them over.
     var hiddenDays: [String] = []
+    /// Cardio days and classes the user renamed (day key to kind), so "Reformer" is still a Pilates class.
+    var renamedActivities: [String: String] = [:]
     /// Show the estimated 1RM of the set being logged and of logged sets. Off by default.
     var showOneRM = false
     var rpeOn: Bool { showRPE }
@@ -216,6 +221,8 @@ struct Prefs: Codable, Equatable {
         showRPE = try c.decodeIfPresent(Bool.self, forKey: .showRPE) ?? false
         dayMerges = (try? c.decodeIfPresent([DayMerge].self, forKey: .dayMerges)) ?? []
         hiddenDays = try c.decodeIfPresent([String].self, forKey: .hiddenDays) ?? []
+        dayList = (try? c.decodeIfPresent(DayList.self, forKey: .dayList)) ?? nil
+        renamedActivities = (try? c.decodeIfPresent([String: String].self, forKey: .renamedActivities)) ?? [:]
         showOneRM = try c.decodeIfPresent(Bool.self, forKey: .showOneRM) ?? false
         split = try c.decodeIfPresent(SplitPreset.self, forKey: .split) ?? .auto
         customSplit = try c.decodeIfPresent([String].self, forKey: .customSplit) ?? []
@@ -266,16 +273,53 @@ struct Prefs: Codable, Equatable {
         progressUnit = try c.decodeIfPresent(String.self, forKey: .progressUnit).flatMap { ["lb", "kg"].contains($0) ? $0 : nil }
     }
 
-    private enum CodingKeys: String, CodingKey {
+    private enum CodingKeys: String, CodingKey, CaseIterable {
         case finished, exerciseUnits, additionalTraining, units, baseUnits, effort, lightPromptDismissed, sportName, sportDays, sportEffort, apartmentDate, apartmentUnavailable
         case split, customSplit, starterSplit, lockScreen, island, restTimer, restSeconds, restNotify, onboarded, setupDone, hiddenExercises, appearance, tutorialSeen
         case workoutOrder, workoutOrderDate, warmupSeconds, powerlifter, automaticOrder, completedKeys, selectedLift, shakeToReport, schedule, seenDayHint, organization
         case speedUnit, weekColors, colorPalette, dayColors, finishedLayout, watchLayout, showSummary, progressUnit
         // A new key: files from when it was on by default hold `true` without anyone having picked it.
         case cooldownButton = "cooldownChosen"
-        case placeChoice, homeUnavailable, showRPE, showOneRM, dayMerges, hiddenDays
+        case placeChoice, homeUnavailable, showRPE, showOneRM, dayMerges, hiddenDays, dayList, renamedActivities
         case pinnedKeys, lastActivity, activityDate, sessionStart, sessionStartDate, supersets, supersetDate, removedKeys, removedDate, keptList, keptSupersets, keptDate
         case beginnerTips, beginnerTipsSeen
+
+        /// Whether a backup carries it. No default on purpose: a new setting has to be put on one side. Nothing read
+        /// from Apple Health may ever be on the `true` side, because backups go to iCloud.
+        var isBackedUp: Bool {
+            switch self {
+            // With the log: the day Finish was tapped, and the unit its weights are in.
+            case .finished, .units, .baseUnits: return true
+            case .exerciseUnits, .speedUnit, .progressUnit, .powerlifter: return true
+            case .split, .customSplit, .starterSplit, .schedule, .additionalTraining, .sportName, .sportDays, .sportEffort, .effort: return true
+            case .dayMerges, .hiddenDays, .dayList, .renamedActivities, .hiddenExercises, .organization, .homeUnavailable, .apartmentUnavailable: return true
+            case .restTimer, .restSeconds, .restNotify, .warmupSeconds, .automaticOrder, .showRPE, .showOneRM: return true
+            case .appearance, .weekColors, .colorPalette, .dayColors, .finishedLayout, .watchLayout, .lockScreen, .island: return true
+            case .showSummary, .cooldownButton, .shakeToReport, .beginnerTips: return true
+            // Seen once is seen: `restoring` never takes these back to unseen.
+            case .tutorialSeen, .seenDayHint, .beginnerTipsSeen: return true
+            // Setup itself is each phone's own.
+            case .onboarded, .setupDone: return false
+            // The workout or the day under way.
+            case .lightPromptDismissed, .apartmentDate, .placeChoice, .workoutOrder, .workoutOrderDate, .completedKeys, .pinnedKeys: return false
+            case .selectedLift, .supersets, .supersetDate, .removedKeys, .removedDate, .keptList, .keptSupersets, .keptDate: return false
+            case .lastActivity, .activityDate, .sessionStart, .sessionStartDate: return false
+            }
+        }
+    }
+
+    private static let backedUp = Set(CodingKeys.allCases.filter(\.isBackedUp).map(\.rawValue))
+
+    /// What a backup keeps of these.
+    var forBackup: [String: JSONValue] { SetupBackup.picking(Self.backedUp, from: self) }
+
+    /// These with a backup's settings in them.
+    func restoring(_ saved: [String: JSONValue]) -> Prefs {
+        var out = SetupBackup.putting(saved, into: self, keys: Self.backedUp)
+        out.tutorialSeen = out.tutorialSeen || tutorialSeen
+        out.seenDayHint = out.seenDayHint || seenDayHint
+        out.beginnerTipsSeen = out.beginnerTipsSeen || beginnerTipsSeen
+        return out
     }
 
     private enum LegacyKeys: String, CodingKey {
@@ -446,9 +490,13 @@ final class AppModel: ObservableObject {
     private var lockedFiles: Set<String> = []
     /// The log came back from iCloud during setup. Its unit was in the settings, which did not come back with it.
     private(set) var restoredUnitUnknown = false
+    /// Goes up each time a backup's plans, goals and settings were put back, for the setup pages.
+    @Published private(set) var setupRestores = 0
 
-    /// Set by the iCloud Drive mirror (CloudSync, app layer): called with the text after every local save.
-    var onSaved: ((String) -> Void)?
+    /// Set by the iCloud backup (CloudSync, app layer): called after every local save with the log, and with the
+    /// plans, goals and settings that go with it (nil while they can't be read).
+    var onSaved: ((String, Data?) -> Void)?
+    private var setupSaveTask: Task<Void, Never>?
     /// Set by the iCloud Drive mirror: called when the app comes back to the foreground.
     var onWake: (() -> Void)?
     /// Set by the Apple Health link (HealthSync, app layer): called when Finish is tapped on a workout.
@@ -472,7 +520,7 @@ final class AppModel: ObservableObject {
         self.logFile = logFile
         // Opened by the watch or a widget before the iPhone's first unlock, nothing can be read yet. Those files are
         // read again on waking (`readLockedFiles`), and nothing is saved over them until then.
-        let locked = Set(["settings", "prefs"].filter { store?.isLocked($0) == true })
+        let locked = Set(["settings", "prefs", "watch-sets"].filter { store?.isLocked($0) == true })
         lockedFiles = locked
         var settings = defaultSettings
         // A file that is there but does not decode is set aside before defaults can be saved over it.
@@ -490,9 +538,13 @@ final class AppModel: ObservableObject {
             prefs.onboarded = true
             prefs.setupDone = true
         }
+        if !locked.contains("watch-sets"), let saved = store?.loadJSON("watch-sets", as: WatchLedger.self).value {
+            watchLedger = saved
+        }
         self.text = text
         self.settings = settings
         self.prefs = prefs
+        learnRenamedActivities(prefs.renamedActivities)
         doc = parseDoc(text)
         doc.finished = prefs.finished
         today = todayState(doc, settings, Date())
@@ -533,6 +585,7 @@ final class AppModel: ObservableObject {
         self.text = text
         self.settings = settings
         self.prefs = prefs
+        learnRenamedActivities(prefs.renamedActivities)
         doc = parseDoc(text)
         today = todayState(doc, settings, Date())
         route.sample = self
@@ -543,8 +596,14 @@ final class AppModel: ObservableObject {
 
     private func watchStores() {
         storeChanges = [
-            plans.objectWillChange.sink { [weak self] in self?.objectWillChange.send() },
-            goals.objectWillChange.sink { [weak self] in self?.objectWillChange.send() },
+            plans.objectWillChange.sink { [weak self] in
+                self?.objectWillChange.send()
+                self?.scheduleSetupBackup()
+            },
+            goals.objectWillChange.sink { [weak self] in
+                self?.objectWillChange.send()
+                self?.scheduleSetupBackup()
+            },
         ]
     }
 
@@ -816,18 +875,14 @@ final class AppModel: ObservableObject {
 
     var allNames: [String] { allExercises(doc, settings).map(properName) }
 
-    /// Every workout name you have (newest first), then Cardio and the studio classes: what a name prompt
-    /// offers to pick from. Rest is left out.
-    var workoutNames: [String] {
-        var names = choices.map(\.name).filter { !isRestDay($0) }
-        for extra in ["Cardio", CardioActivity.solidCore.title, CardioActivity.pilates.title]
-        where !names.contains(where: {
-            normalizeDay($0).key == normalizeDay(extra).key || (classActivity(extra) != nil && classActivity($0) == classActivity(extra))
-        }) {
-            names.append(extra)
-        }
-        return names
+    /// The workouts Today's name list and its swipe go through, in order: the user's own list, or the ones picked from
+    /// the log with Cardio and the studio classes.
+    var offeredDays: [DayChoice] {
+        DossierCore.offeredDays(choices, list: prefs.dayList, hidden: prefs.hiddenDays)
     }
+
+    /// What a name prompt offers to pick from. Rest is left out.
+    var workoutNames: [String] { offeredDays.map(\.name) }
 
     /// Exercise keys today's place cannot do (none at the gym).
     var unavailable: Set<String> { Set(prefs.unavailable(at: place)) }
@@ -846,27 +901,16 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// The days the schedule goes round: `splitDays` without the ones taken off the list. Nil to learn them from the log.
+    var rotationDays: [String]? {
+        rotationWithout(doc, split: splitDays, list: prefs.dayList, hidden: prefs.hiddenDays) ?? splitDays
+    }
+
     // MARK: Actions
 
     /// The day Home would start: the one picked, else the predicted one.
     var selectedChoice: DayChoice? {
         offeredDays.first(where: { $0.key == selectedDayKey }) ?? choices.first
-    }
-
-    /// The workouts Today's name list and its swipe go through.
-    var offeredDays: [DayChoice] {
-        var options = choices.filter { !isRestDay($0.name) }
-        // Cardio and the studio classes are always one tap away, unless hidden from the list.
-        if !options.contains(where: { isCardioDay($0.name) }), !prefs.hiddenDays.contains("cardio") {
-            options.append(DayChoice(key: "cardio", name: "Cardio", last: nil, exerciseCount: 0))
-        }
-        for activity in [CardioActivity.solidCore, .pilates] where !options.contains(where: { classActivity($0.name) == activity }) {
-            let key = normalizeDay(activity.title).key ?? activity.rawValue
-            if !prefs.hiddenDays.contains(key) {
-                options.append(DayChoice(key: key, name: activity.title, last: nil, exerciseCount: 0))
-            }
-        }
-        return options
     }
 
     func selectDay(_ key: String?) {
@@ -898,12 +942,13 @@ final class AppModel: ObservableObject {
         return items
     }
 
-    /// What today's `dayName` would be without a plan. At the gym that is the list Start opens and History shows, the
-    /// last session's; at another place, or for a workout never done, the few that usually fit it.
+    /// What today's `dayName` would be without a plan: the list Start opens and History shows (`workoutList`). For a
+    /// workout never done, the few that would fit it, which `start` hands on.
     func predictedItems(_ dayName: String) -> [PlanItem] {
         guard let dayKey = normalizeDay(dayName).key else { return [] }
         let now = self.now
-        var names = place == .gym ? dayTemplate(doc, settings, day: dayName, now, starter: nil, kept: []) : []
+        var names = workoutList(doc, settings, day: dayName, now, place: place, unavailable: unavailable,
+                                starter: nil, kept: [])
         if names.isEmpty {
             names = usualExercises(doc, settings, now, dayKey: dayKey, place: place, unavailable: unavailable)
         }
@@ -996,7 +1041,7 @@ final class AppModel: ObservableObject {
         if atHome { leaveWorkout() }
     }
 
-    private func enter(_ staged: String, newSession: Bool) {
+    private func enter(_ staged: String, newSession: Bool, listing shown: [String] = []) {
         if newSession && opening?.newSession != true { stagedStart = now }
         stagedOrder = []
         if opening == nil { editedDrafts.removeAll() }
@@ -1015,6 +1060,15 @@ final class AppModel: ObservableObject {
             doc = parseDoc(staged)
             refresh()
         }
+        if !shown.isEmpty {
+            let session = sessionID
+            setPrefs {
+                $0.keptList = shown
+                $0.keptSupersets = []
+                $0.keptDate = session
+            }
+            cachedSteps = nil
+        }
         pickCurrent()
         // After staging, so the session counts as active and iPhone can open the Workout tab.
         atHome = false
@@ -1029,7 +1083,11 @@ final class AppModel: ObservableObject {
 
     func start(_ day: String) {
         guard !today.started else { return }
-        enter(startDay(text, day, now, effort: effort, place: place, finished: doc.finished), newSession: true)
+        let dayKey = normalizeDay(day).key
+        // Never done: the log has no list for it, so the one on Today goes with it.
+        let new = dayKey.map { lastSessionSummary(doc, settings, dayKey: $0, now) == nil } ?? false
+        let shown = new ? choices.first { $0.key == dayKey }.map { plan(for: $0).map(\.name) } ?? [] : []
+        enter(startDay(text, day, now, effort: effort, place: place, finished: doc.finished), newSession: true, listing: shown)
     }
 
     func startSession(_ day: String) {
@@ -1112,7 +1170,8 @@ final class AppModel: ObservableObject {
         let listed = Set(workoutSteps.map { self.key($0.name) })
         let planned = match.map { plan(for: $0).map(\.name).filter { listed.contains(self.key($0)) } } ?? []
         return workoutInsight(doc, settings, now, planned: planned) { name, weight, reps in
-            let set = SetInput(weight: .number(weight), reps: reps)
+            // An assisted lift done with no help comes as 0.
+            let set = SetInput(weight: weight > 0 ? .number(weight) : nil, reps: reps)
             return Format.set(scale(for: name).set(set), units: unit(name))
         }.headline
     }
@@ -1213,7 +1272,13 @@ final class AppModel: ObservableObject {
     }
 
     /// The schedule in force: the one the user chose, else the one guessed from the log.
-    var schedule: Schedule { prefs.schedule ?? inferredSchedule }
+    var schedule: Schedule {
+        if let chosen = prefs.schedule { return chosen }
+        // A guessed week never holds a workout the user took off the list.
+        var guess = inferredSchedule
+        guess.weekly = guess.weekly.map { isDayRemoved($0) ? restDayName : $0 }
+        return guess
+    }
 
     /// Saves the user's choice of schedule; from then on it is theirs, not a guess.
     func setSchedule(_ new: Schedule) {
@@ -1224,11 +1289,14 @@ final class AppModel: ObservableObject {
     }
 
     func setSplit(_ new: SplitPreset) {
+        // Setup passing over it unchanged keeps a renamed preset's starting exercises (`starterSplit`).
+        guard new != prefs.split else { return }
         setPrefs {
             $0.starterSplit = nil
             // Picking the brand new lifter preset turns the lifting tips on (they can be turned off in Settings).
             if new == .beginner, $0.split != .beginner { $0.beginnerTips = true }
             $0.split = new
+            for day in new.days { $0.dayList?.add(day) }
         }
         refresh()
     }
@@ -1250,19 +1318,38 @@ final class AppModel: ObservableObject {
     func renameDayName(_ old: String, to new: String) {
         let name = cleanDayName(new)
         guard !name.isEmpty, normalizeDay(old).key != normalizeDay(name).key else { return }
-        if isDayName(name) {
+        if isNameTaken(name) {
             _ = mergeDayName(old, into: name)
             return
+        }
+        keepActivity(old, as: name)
+        // Nothing goes by the old name now: a workout called that later is what its own name says.
+        if let key = normalizeDay(old).key, prefs.renamedActivities[key] != nil {
+            forgetRenamedActivity(key)
+            setPrefs { $0.renamedActivities[key] = nil }
         }
         moveDayName(old, to: name)
         apply(renameDay(text, from: old, to: name).text)
         refresh()
     }
 
-    /// Whether a workout goes by `name` already: in the log, or one of the days offered.
+    /// A renamed class or cardio day stays one.
+    private func keepActivity(_ old: String, as new: String) {
+        guard let kept = renamedActivity(old, to: new) else { return }
+        learnRenamedActivities([kept.key: kept.kind])
+        setPrefs { $0.renamedActivities[kept.key] = kept.kind }
+    }
+
+    /// Whether `name` is a workout in the log or in the split.
     func isDayName(_ name: String) -> Bool {
         guard let key = normalizeDay(cleanDayName(name)).key else { return false }
         return choices.contains { $0.key == key } || doc.entries.contains { $0.dayKey == key }
+    }
+
+    /// Whether a rename to `name` joins two workouts: also with one that is only on the list (Cardio, never logged).
+    func isNameTaken(_ name: String) -> Bool {
+        let key = normalizeDay(cleanDayName(name)).key
+        return isDayName(name) || offeredDays.contains { $0.key == key }
     }
 
     /// Renames one logged workout (History's Edit workout); other workouts with that name keep it.
@@ -1271,6 +1358,7 @@ final class AppModel: ObservableObject {
         guard !name.isEmpty else { return }
         let next = DossierCore.renameWorkout(text, entry: entry, to: name)
         guard next != text else { return }
+        if !isNameTaken(name), let old = doc.entries.first(where: { $0.index == entry })?.dayRaw { keepActivity(old, as: name) }
         if entry == currentEntry { keepList() }
         apply(next)
         refresh()
@@ -1289,10 +1377,11 @@ final class AppModel: ObservableObject {
             }
             return nil
         }
-        let before = (split: splitDays, weekly: prefs.schedule?.weekly)
+        let before = (split: splitDays, weekly: prefs.schedule?.weekly, listed: prefs.dayList?.names)
         moveDayName(old, to: into)
         if splitDays != before.split { merge.split = before.split }
         if prefs.schedule?.weekly != before.weekly { merge.weekly = before.weekly }
+        if prefs.dayList?.names != before.listed { merge.listed = before.listed }
         apply(result.text)
         setPrefs { $0.dayMerges.append(merge) }
         refresh()
@@ -1314,17 +1403,74 @@ final class AppModel: ObservableObject {
                $0.schedule?.weekly == renamedDays(weekly, from: merge.from, to: merge.into, once: false) {
                 $0.schedule?.weekly = weekly
             }
+            // On the list in its old place, or at the end when the list was changed since.
+            if let listed = merge.listed, let list = $0.dayList {
+                if list.names == renamedDays(listed, from: merge.from, to: merge.into, once: true) {
+                    $0.dayList = DayList(names: listed, removed: list.removed, known: list.known)
+                } else {
+                    $0.dayList?.add(merge.from)
+                }
+            }
         }
         refresh()
     }
 
-    /// Takes a workout name off Today's list, or puts it back. Nothing in the log changes.
-    func setDayHidden(_ key: String, _ hidden: Bool) {
+    /// The list as it stands, for a change to it. The first change makes it the user's own.
+    var dayList: DayList {
+        var list = prefs.dayList ?? DayList(names: offeredDays.filter { !prefs.hiddenDays.contains($0.key) }.map(\.name),
+                                            removed: prefs.hiddenDays.reversed().map(properName))
+        // Workouts new since the last change are on it; today's plan of one taken off is not.
+        for day in offeredDays where !list.leavesOut(day.name) { list.add(day.name) }
+        return list
+    }
+
+    /// Changes which workouts Today offers and their order. Nothing in the log changes.
+    func setDayList(_ new: DayList) {
+        var list = new
+        list.learn(doc)
         setPrefs {
-            $0.hiddenDays.removeAll { $0 == key }
-            if hidden { $0.hiddenDays.append(key) }
+            $0.dayList = list
+            $0.hiddenDays = []
         }
+        // A coming day where only the workout was picked goes back to the schedule. A plan with exercises stays.
+        let kept = plans.plans.filter { !($0.value.exercises.isEmpty && !$0.value.isRest && list.leavesOut($0.value.dayName)) }
+        if kept.count != plans.plans.count {
+            do { try plans.replace(kept) } catch { StorageProblem.saveFailed("plans", error) }
+            pickRun = nil
+        }
+        if let key = selectedDayKey, !list.contains(key) { selectDay(nil) }
         refresh()
+    }
+
+    func changeDayList(_ change: (inout DayList) -> Void) {
+        var list = dayList
+        change(&list)
+        setDayList(list)
+    }
+
+    /// Whether the user took `name` off the list.
+    func isDayRemoved(_ name: String) -> Bool {
+        prefs.dayList?.leavesOut(name) ?? prefs.hiddenDays.contains(normalizeDay(name).key ?? "")
+    }
+
+    /// Workouts that could be put on the list: the ones taken off it, then every other one in the log, the latest
+    /// first, then Cardio and the classes.
+    var daysToAdd: [String] {
+        let list = dayList
+        var out = DayList(names: list.removed)
+        for day in dayChoices(doc, split: splitDays, limit: .max) { out.add(day.name) }
+        for name in ["Cardio", CardioActivity.solidCore.title, CardioActivity.pilates.title] { out.add(name) }
+        return out.names.filter { !list.contains($0) }
+    }
+
+    /// Renames a workout from the list, also one never logged (Cardio, a name just added). Returns the merge when the
+    /// new name was in use.
+    @discardableResult
+    func renameListedDay(_ old: String, to new: String) -> DayMerge? {
+        setDayList(dayList)
+        if isNameTaken(new) { return mergeDayName(old, into: cleanDayName(new)) }
+        renameDayName(old, to: new)
+        return nil
     }
 
     /// Everything that names a workout follows a rename or a merge: the split, the weekly schedule, its color and
@@ -1344,6 +1490,7 @@ final class AppModel: ObservableObject {
             }
             // Workouts moved to a hidden name would leave the list with it.
             $0.hiddenDays.removeAll { $0 == normalizeDay(new).key }
+            $0.dayList?.rename(old, to: new)
             if let weekly = $0.schedule?.weekly, names(weekly) {
                 $0.schedule?.weekly = renamedDays(weekly, from: old, to: new, once: false)
             }
@@ -1367,7 +1514,11 @@ final class AppModel: ObservableObject {
     func setCustomSplit(_ days: [String]) {
         let known = prefs.customSplit
         let safe = days.map { known.contains($0) ? $0 : cleanDayName($0) }.filter { !$0.isEmpty }
-        setPrefs { $0.customSplit = safe }
+        setPrefs {
+            $0.customSplit = safe
+            // A day added to the rotation is offered too.
+            for day in safe where !known.contains(day) { $0.dayList?.add(day) }
+        }
         refresh()
     }
 
@@ -1581,6 +1732,12 @@ final class AppModel: ObservableObject {
         return logWarmup(draft, for: current, seconds: prefs.warmupSeconds)
     }
 
+    /// The exercise on screen is an assisted one: its weight is help, so less of it is progress.
+    var currentAssisted: Bool { current.map { isAssisted(key($0)) } ?? false }
+
+    /// The 1RM switch, for one exercise: help says nothing about a one-rep max.
+    func showsOneRM(_ name: String) -> Bool { prefs.oneRMOn && !isAssisted(key(name)) }
+
     // MARK: Warm-up ramp
 
     /// The ramp toward the working set on the tiles (shown units), learned from the warm-ups typed before today.
@@ -1602,6 +1759,11 @@ final class AppModel: ObservableObject {
         guard let ramp = currentRamp else { return [] }
         let logged = currentWarmups.map(displaySet)
         guard !logged.isEmpty else { return ramp.sets }
+        if currentAssisted {
+            // Help comes down through the ramp: what is left is under the least help logged.
+            let least = logged.compactMap { $0.weight?.value }.min() ?? .infinity
+            return ramp.sets.filter { ($0.weight?.value ?? 0) < least - 0.001 }
+        }
         let heaviest = logged.compactMap { $0.weight?.value }.max() ?? 0
         return ramp.sets.filter { ($0.weight?.value ?? 0) > heaviest + 0.001 }
     }
@@ -1646,10 +1808,16 @@ final class AppModel: ObservableObject {
         return DossierCore.warmups(doc.entries[entry], name, settings)
     }
 
-    /// Puts the log back as it was (History's Edit workout closed with X): every change made there is undone.
-    func revertLog(to snapshot: String) {
+    /// Puts the log back as it was at `since` (History's Edit workout closed with X): every change made there is
+    /// undone. Sets logged on the watch meanwhile were not made there, so they stay.
+    func revertLog(to snapshot: String, since: Date) {
         guard snapshot != text else { return }
         apply(snapshot)
+        for arrival in arrivals where arrival.at >= since {
+            if case let .logged(kept) = logFromWatch(text, arrival.ticket, number: arrival.number, settings, now) {
+                apply(kept)
+            }
+        }
         refresh()
         refill()
     }
@@ -1694,7 +1862,7 @@ final class AppModel: ObservableObject {
         setPrefs {
             $0.onboarded = true
             $0.setupDone = true
-            if !tour { $0.tutorialSeen = true }
+            $0.tutorialSeen = !tour
         }
     }
 
@@ -1878,7 +2046,7 @@ final class AppModel: ObservableObject {
         // The Watch and the Lock Screen log what the tiles show: in warm-up mode that is a warm-up.
         if warmupMode { logWarmupDraft(); return }
         guard let current, cardioSpec(current) == nil else { return }
-        let missed = todayEffort == .full && suggested.map { missedBadly(suggested: $0, logged: draft) } == true
+        let missed = todayEffort == .full && suggested.map { missedBadly(suggested: $0, logged: draft, assisted: currentAssisted) } == true
         let group = superset(of: current)
         apply(logSet(text, current, draft, settings, now, rpe: prefs.rpeOn ? draftRPE : nil, superset: group))
         draftRPE = nil
@@ -2148,6 +2316,161 @@ final class AppModel: ObservableObject {
         if currentSets.isEmpty { lastSetAt = nil }
     }
 
+    // MARK: Sets logged on the Apple Watch
+
+    /// The watch sets already dealt with, so one sent again is never logged again.
+    private(set) var watchLedger = WatchLedger()
+    /// Logged, but the log's file could not be written yet: sent again, they only need saving.
+    private var unsavedTaps: Set<String> = []
+    /// The watch sets logged since the app opened, for `revertLog`.
+    private var arrivals: [(at: Date, ticket: WatchTicket, number: Int)] = []
+
+    /// The workout and numbers a Log set tap on the watch is for, handed to the watch with the state.
+    var watchTicket: WatchTicket? {
+        guard let current, today.started, cardioSpec(current) == nil else { return nil }
+        return WatchTicket(date: sessionDate, session: todayEntry(doc, now)?.session ?? 1, day: today.day,
+                           effort: todayEffort, place: place, exercise: current, warmup: warmupMode,
+                           replaces: warmupMode && warmupEditing != nil, set: draft,
+                           rpe: prefs.rpeOn && !warmupMode ? draftRPE : nil)
+    }
+
+    /// The number of the set (or warm-up) being built.
+    private var buildingNumber: Int { warmupMode ? (warmupEditing ?? currentWarmups.count) + 1 : currentSets.count + 1 }
+
+    /// The rest Log set would start now, in seconds.
+    var restAfterSet: Double? {
+        if warmupMode, warmupEditing != nil { return nil }
+        let source: RestSource = warmupMode ? .warmup(current.map(key) ?? "", currentWarmups.count) : .working
+        return source.duration(enabled: prefs.restTimer, working: prefs.restSeconds,
+                               warmup: warmupMode ? prefs.warmupSeconds : 0).map(Double.init)
+    }
+
+    enum WatchReceipt {
+        /// The set is in the log file, from this tap or an earlier try of it.
+        case saved
+        /// Not written: the workout already had a set with this number.
+        case skipped
+        /// Can't be saved now (the iPhone has not been unlocked since it restarted, or the file could not be
+        /// written). The watch keeps the set and sends it again.
+        case later
+    }
+
+    /// A Log set tap from the watch, sent again until this answers `saved` or `skipped`. The set being built is logged
+    /// as the phone's own button would. One that comes late goes into the workout it was done in: started again if iOS
+    /// closed the app before anything was in the log, finished, or from another day.
+    func receive(_ tap: WatchSet) -> WatchReceipt {
+        guard !hasUnreadFiles else { return .later }
+        // Known already. The log was saved before the id was, so there is nothing left to do.
+        if watchLedger.has(tap.id) { return .saved }
+        guard let data = tap.ticket, let ticket = try? JSONDecoder().decode(WatchTicket.self, from: data) else {
+            StorageProblem.report("A set from your Apple Watch couldn’t be read, so it isn’t in your log.")
+            remember(tap)
+            return .skipped
+        }
+        var receipt = WatchReceipt.saved
+        if !unsavedTaps.contains(tap.id) { reopen(for: ticket) }
+        if !unsavedTaps.contains(tap.id), !logLive(tap, ticket) {
+            let group = isUnderway(ticket) ? superset(of: ticket.exercise) : []
+            switch logFromWatch(text, ticket, number: tap.number, superset: group, settings, now) {
+            case let .logged(revised):
+                applyLate(revised, tap, ticket)
+            case .already:
+                receipt = .skipped
+                // A fresh tap sees at once, on the wrist, that the phone was further along.
+                if now.timeIntervalSince(tap.at) > 30 {
+                    let what = "\(ticket.warmup ? "Warm-up" : "Set") \(tap.number) of \(ticket.exercise)"
+                    StorageProblem.report("\(what) from your Apple Watch was already in your log, so it wasn’t added again.")
+                }
+            case .unusable:
+                receipt = .skipped
+                StorageProblem.report("A set of \(ticket.exercise) from your Apple Watch couldn’t be written to your log.")
+            }
+        }
+        saveTask?.cancel()
+        guard saveNow() else {
+            unsavedTaps.insert(tap.id)
+            return .later
+        }
+        unsavedTaps.remove(tap.id)
+        remember(tap)
+        if receipt == .saved { arrivals = (arrivals + [(now, ticket, tap.number)]).suffix(100) }
+        return receipt
+    }
+
+    private func remember(_ tap: WatchSet) {
+        watchLedger.add(tap.id)
+        persist("watch-sets", watchLedger)
+    }
+
+    /// Starts the ticket's workout again when it was today's and is gone: nothing had been logged yet, so it was only
+    /// in memory when iOS closed the app.
+    private func reopen(for ticket: WatchTicket) {
+        guard opening == nil, ticket.date == todayDate, let day = ticket.day,
+              watchEntry(doc, ticket, now) == nil else { return }
+        let last = todayEntry(doc, now)
+        guard ticket.session == (last?.session ?? 0) + 1, last == nil || workoutFinished else { return }
+        effort = ticket.effort
+        if last == nil { start(day) } else { startSession(day) }
+        guard today.started else { return }
+        select(ticket.exercise)
+        setWarmupMode(ticket.warmup)
+    }
+
+    /// The ticket's workout is the one Today shows.
+    private func isUnderway(_ ticket: WatchTicket) -> Bool {
+        guard let entry = todayEntry(doc, now) else { return false }
+        return ticket.date == sessionDate && ticket.session == entry.session
+    }
+
+    /// Logs `tap` as Log set on the phone would, when it is for the set being built. False when it is for another one.
+    private func logLive(_ tap: WatchSet, _ ticket: WatchTicket) -> Bool {
+        guard sessionActive, isUnderway(ticket), let current, key(current) == key(ticket.exercise),
+              ticket.warmup == warmupMode, ticket.replaces == (warmupMode && warmupEditing != nil), tap.number == buildingNumber else { return false }
+        // What was on the wrist is what was lifted.
+        if tap.settled {
+            if draft != ticket.set { draft = ticket.set }
+            if draftRPE == nil, prefs.rpeOn { draftRPE = ticket.rpe }
+        }
+        guard logRemotely(advancing: true) else { return false }
+        let late = now.timeIntervalSince(tap.at)
+        if late > 3 { touch(current, at: tap.at) }
+        // The rest began with the tap, whenever the phone got it.
+        if let end = restEnds, late > 3 || tap.restEnd != nil {
+            let real = tap.restEnd ?? end.addingTimeInterval(-max(0, late))
+            if real <= now {
+                skipRest()
+            } else {
+                restTotal = max(restTotal, real.timeIntervalSince(tap.at))
+                restEnds = real
+                restRemaining = Int(real.timeIntervalSince(now).rounded(.up))
+            }
+        }
+        return true
+    }
+
+    /// Publishes a log with a late watch set in it. What is on screen stays, apart from the next set's numbers when
+    /// the set was for the same exercise. No rest starts.
+    private func applyLate(_ revised: String, _ tap: WatchSet, _ ticket: WatchTicket) {
+        let underway = isUnderway(ticket)
+        if let original = opening, original.newSession, !underway {
+            // A workout just started, with nothing logged yet, stays that way: the set goes into the log under it too.
+            guard case let .logged(under) = logFromWatch(original.text, ticket, number: tap.number, settings, now) else {
+                return
+            }
+            opening = Opening(text: under, doc: parseDoc(under), selected: original.selected, current: original.current,
+                              newSession: true)
+            text = revised
+            doc = parseDoc(revised)
+            refreshAll()
+            return
+        }
+        apply(revised, save: false)
+        if today.started, current == nil { pickCurrent() }
+        guard underway else { return }
+        touch(ticket.exercise, at: tap.at)
+        if let current, key(current) == key(ticket.exercise), !ticket.warmup { refill() }
+    }
+
     /// Fixes set `index` of the exercise on screen (nil deletes it). The next set's prefill is worked out again.
     func editSet(at index: Int, to set: SetInput?) {
         guard let current else { return }
@@ -2226,8 +2549,7 @@ final class AppModel: ObservableObject {
         // Bouts participate in navigation without counting as strength sets.
         let logged = visibleLifts.map { WorkoutStep(name: $0.name, sets: $0.sets.count) }
             + todayCardio.map { WorkoutStep(name: $0.name, sets: 0) }
-        let template = todayPlan?.exercises.map(\.name) ?? dayTemplate(
-            doc, settings, day: today.day, now, starter: starterNames(today.day, during: true), kept: keptToday)
+        let template = todayPlan?.exercises.map(\.name) ?? todayList
         // Only the day's own exercises (plan or last session), what was logged today, and the one on screen.
         // Adding the suggestions (next) pulled in exercises from other days and made the list shift as you swiped.
         let removed = Set(removedToday)
@@ -2276,11 +2598,11 @@ final class AppModel: ObservableObject {
         return Date(timeIntervalSince1970: t)
     }
 
-    private func touch(_ name: String) {
+    private func touch(_ name: String, at time: Date? = nil) {
         guard today.started else { return }
         let date = sessionID
         let k = key(name)
-        let t = now.timeIntervalSince1970
+        let t = (time ?? now).timeIntervalSince1970
         setPrefs {
             if $0.activityDate != date { $0.lastActivity = [:]; $0.activityDate = date }
             $0.lastActivity[k] = t
@@ -2383,7 +2705,13 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// The list this session had before it was renamed.
+    /// What this session lists without a plan.
+    var todayList: [String] {
+        workoutList(doc, settings, day: today.day, now, place: place, unavailable: unavailable,
+                    starter: starterNames(today.day, during: true), kept: keptToday)
+    }
+
+    /// The list this session had before it was renamed, or that Today showed for a workout never done before.
     var keptToday: [String] { today.started && prefs.keptDate == sessionID ? prefs.keptList : [] }
 
     private func changeHeader(_ new: String) {
@@ -2549,8 +2877,10 @@ final class AppModel: ObservableObject {
             if name == "settings", let saved = store.loadJSON(name, as: Settings.self).value { settings = saved }
             if name == "prefs", let saved = store.loadJSON(name, as: Prefs.self).value {
                 prefs = saved
+                learnRenamedActivities(saved.renamedActivities)
                 syncFinished()
             }
+            if name == "watch-sets", let saved = store.loadJSON(name, as: WatchLedger.self).value { watchLedger = saved }
         }
     }
 
@@ -2563,6 +2893,7 @@ final class AppModel: ObservableObject {
             guard let store else { throw CocoaError(.fileWriteUnknown) }
             try store.saveJSON(name, value)
             StorageProblem.recovered(name)
+            scheduleSetupBackup()
         } catch {
             StorageProblem.saveFailed(name, error)
         }
@@ -2651,6 +2982,7 @@ final class AppModel: ObservableObject {
     func importLog(_ incoming: String, merge: Bool, original: String? = nil) throws {
         if let original, original != incoming {
             guard let backups else { throw CocoaError(.fileWriteUnknown) }
+            // Without a setup: putting the file back as written must not touch the plans or settings.
             try backups.snapshotBefore("import original", original, now)
         }
         let new = merge ? mergeLogs(text, incoming, now) : normalizeImportedText(incoming)
@@ -2662,14 +2994,68 @@ final class AppModel: ObservableObject {
         guard let backups else { throw CocoaError(.fileReadUnknown) }
         let restored = try backups.read(snapshot)
         guard !restored.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
-        try replaceLog(restored, reason: "restore")
+        try replaceLog(restored, reason: "restore", setup: backups.readSetup(snapshot))
+    }
+
+    /// The plans, goals and settings as a backup keeps them. Nil while any of them has not been read, when what is in
+    /// memory is only the defaults.
+    func setupBackup() -> Data? {
+        guard !isSample, lockedFiles.isEmpty, !plans.locked, !goals.locked else { return nil }
+        return SetupBackup(settings: settings, goals: goals.goals, celebrated: goals.celebrated,
+                           plans: plans.plans.values.sorted { $0.date < $1.date },
+                           prefs: prefs.forBackup, choices: DeviceChoices.current()).data()
+    }
+
+    /// A plan, goal or setting changed: back it up once the changes stop for a moment. (Leaving the app does too,
+    /// through `saveNow`, which also covers the choices kept in UserDefaults.)
+    private func scheduleSetupBackup() {
+        guard onSaved != nil else { return }
+        setupSaveTask?.cancel()
+        setupSaveTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled, let self, self.logProblem == nil else { return }
+            self.onSaved?(self.persistedText, self.setupBackup())
+        }
+    }
+
+    /// Puts a backup's plans, goals and settings in place of these. What it lacks stays as it is.
+    private func putBack(_ data: Data) {
+        guard let saved = SetupBackup(data: data) else {
+            StorageProblem.report("The plans, goals and settings in this backup couldn’t be read, so yours were kept.")
+            return
+        }
+        let restored = prefs.restoring(saved.prefs)
+        // Before anything is worked out again, or a renamed class in the log is taken for a lifting day.
+        learnRenamedActivities(restored.renamedActivities)
+        if let rules = saved.settings {
+            settings = rules
+            persist("settings", rules)
+        }
+        if restored.appearance != prefs.appearance {
+            // As when it is picked in Settings, so Dark never cuts to Light.
+            AppearanceFade.run { setPrefs { $0 = restored } }
+        } else {
+            setPrefs { $0 = restored }
+        }
+        if saved.prefs["units"] != nil { restoredUnitUnknown = false }
+        if let found = saved.goals { goals.putBack(found, celebrated: saved.celebrated ?? [:]) }
+        if let found = saved.plans {
+            do { try plans.putBack(found) } catch { StorageProblem.saveFailed("plans", error) }
+        }
+        DeviceChoices.putBack(saved.choices)
+        selectDay(nil)
+        refreshAll()
+        rerunStartingEffort()
+        pickCurrent()
+        setupRestores += 1
     }
 
     /// Publish only after the recovery copy and atomic write have succeeded.
-    private func replaceLog(_ new: String, reason: String, mirror: Bool = true) throws {
+    /// `setup` is the backup's plans, goals and settings; nil keeps the ones here.
+    private func replaceLog(_ new: String, reason: String, setup: Data? = nil, mirror: Bool = true) throws {
         guard logProblem == nil else { throw LogFileError.notLoaded }
         guard let logStore else { throw CocoaError(.fileWriteUnknown) }
-        try BackupStore.replaceLog(in: logStore, backups: backups, current: text,
+        try BackupStore.replaceLog(in: logStore, backups: backups, current: text, setup: setupBackup(),
                                    replacement: new, reason: reason, now: now)
         saveTask?.cancel()
         undoOrigin = nil
@@ -2677,16 +3063,18 @@ final class AppModel: ObservableObject {
         undoOrigin = nil
         pickCurrent()
         saveError = nil
-        if mirror { onSaved?(new) }
+        // After the log, which would otherwise move the plans and goals along with it.
+        if let setup { putBack(setup) }
+        if mirror { onSaved?(new, setupBackup()) }
     }
 
     /// The log as saved to the file: while a new session is only staged (not started), its edits are not saved yet.
     var persistedText: String { opening?.text ?? text }
 
-    /// Puts back a daily copy from iCloud. The current log is saved as a snapshot first.
-    func restoreCloudCopy(_ copy: String) throws {
+    /// Puts back a daily copy from iCloud. What is here now is saved as a snapshot first.
+    func restoreCloudCopy(_ copy: String, setup: Data?) throws {
         guard !copy.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
-        try replaceLog(copy, reason: "restore")
+        try replaceLog(copy, reason: "restore", setup: setup)
     }
 
     /// The workout being finished, for Apple Health: its start (Start tapped) and end, the day name, and whether
@@ -2710,15 +3098,29 @@ final class AppModel: ObservableObject {
                                outdoor: cardio.first?.place == .outdoor && cardioOnly)
     }
 
-    func adoptFromCloud(_ cloudText: String) -> Bool {
+    /// The plans, goals and settings that go with the log iCloud gave back, when they reached this phone after it.
+    func adoptSetupFromCloud(_ setup: Data) -> Bool {
+        guard logProblem == nil else { return false }
+        do {
+            guard let backups else { throw CocoaError(.fileWriteUnknown) }
+            try backups.snapshotBefore("icloud", persistedText, setup: setupBackup(), now)
+            putBack(setup)
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    func adoptFromCloud(_ cloudText: String, setup: Data?) -> Bool {
         guard cloudText != text else { return true }
         do {
             let restoring = text.isEmpty && !prefs.setupDone && prefs.units == "lb"
-            try replaceLog(cloudText, reason: "icloud", mirror: false)
             restoredUnitUnknown = restoring
+            try replaceLog(cloudText, reason: "icloud", setup: setup, mirror: false)
             setPrefs { $0.onboarded = true }
             return true
         } catch {
+            restoredUnitUnknown = false
             saveError = "Sync paused. Couldn’t safely replace this log."
             return false
         }
@@ -2801,7 +3203,7 @@ final class AppModel: ObservableObject {
         if !isSample {
             do {
                 guard let backups else { throw CocoaError(.fileWriteUnknown) }
-                try backups.snapshotBeforeFirstChangeToday(opening?.text ?? text, now)
+                try backups.snapshotBeforeFirstChangeToday(opening?.text ?? text, setup: setupBackup(), now)
             } catch {
                 StorageProblem.report("Today’s backup copy of the log couldn’t be written.")
             }
@@ -2866,7 +3268,7 @@ final class AppModel: ObservableObject {
         todayEffort = tags?.effort ?? .full
         place = tags?.place ?? (prefs.apartmentDate == today.date ? prefs.placeChoice : .gym)
         note = workoutNote(doc, now)
-        choices = dayChoices(doc, split: splitDays).filter { !prefs.hiddenDays.contains($0.key) }
+        choices = listedChoices(doc, split: splitDays, list: prefs.dayList, hidden: prefs.hiddenDays)
         inferredSchedule = inferSchedule(doc, settings, now)
         followSchedule()
         let scheduled = today.started ? nil : suggestedDayTypes(through: todayDate)[todayDate]
@@ -3027,16 +3429,20 @@ final class AppModel: ObservableObject {
         if !loaded.isEmpty { setPrefs { $0.onboarded = true } }
     }
 
-    func saveNow() {
+    /// True when the log is in its file.
+    @discardableResult
+    func saveNow() -> Bool {
         // Never write over a log that did not load.
-        guard logProblem == nil, let logFile else { return }
+        guard logProblem == nil, let logFile else { return false }
         do {
             let persisted = opening?.text ?? text
             try logFile.save(persisted)
             saveError = nil
-            onSaved?(persisted)
+            onSaved?(persisted, setupBackup())
+            return true
         } catch {
             saveError = "Could not save: \(error.localizedDescription)"
+            return false
         }
     }
 }

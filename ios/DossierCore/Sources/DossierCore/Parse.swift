@@ -17,6 +17,7 @@ private enum P {
     static let max = Re(#"^max$"#, "i")
     static let digitFirst = Re(#"^[0-9]"#)
     static let duration = Re(#"^([0-9]+(?:\.[0-9]+)?)\s*(?:s|sec|secs|second|seconds)$"#, "i")
+    static let distance = Re(#"^([0-9]+(?:\.[0-9]+)?)\s*(m|meters?|metres?|km|ft|feet|yds?|yards?|mi|miles?)$"#, "i")
     static let trailingDashSpace = Re(#"[-\s]+$"#)
     static let headerYear = Re(#"\b(20[0-9][0-9])\b"#)
 }
@@ -214,6 +215,22 @@ func isFailureWord(_ s: String) -> Bool {
     }
 }
 
+/// "40m", "50 yards", "0.5mi": how far a carry or a sled went. "2m" is not read as one (see `SetMeasure.logText`).
+private func distanceMeasure(_ s: String) -> SetMeasure? {
+    guard let m = P.distance.exec(s), let n = m[1].flatMap({ Double($0) }), n > 0, n < 1_000_000,
+          let word = m[2]?.lowercased() else { return nil }
+    if word == "m", n < 10 { return nil }
+    let unit: String
+    switch word.prefix(2) {
+    case "km": unit = "km"
+    case "ft", "fe": unit = "ft"
+    case "yd", "ya": unit = "yd"
+    case "mi": unit = "mi"
+    default: unit = "m"
+    }
+    return .distance(n, unit)
+}
+
 private func startsWithDigit(_ s: String) -> Bool {
     guard let u = s.utf16.first else { return false }
     return (0x30...0x39).contains(u)
@@ -284,6 +301,8 @@ private func parseSets(_ input: String) -> ParsedSets {
             // not a number and not a duration (those start with a digit)
         } else if let sec = P.duration.exec(repsToken) {
             set.seconds = sec[1].flatMap { Double($0) }
+        } else if let distance = distanceMeasure(repsToken) {
+            set.distance = distance
         } else {
             flags.append(.badNumber)
         }

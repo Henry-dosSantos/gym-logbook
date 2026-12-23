@@ -102,7 +102,9 @@ GOT_BUILD="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Info.plis
 [ "$GOT_ID" = "$BUNDLE" ] || fail "built app id is $GOT_ID, expected $BUNDLE (a different id would install a second, empty app)"
 [ "$GOT_BUILD" = "$WANT_BUILD" ] || fail "built app is build $GOT_BUILD, expected $WANT_BUILD"
 [ "$APP/Info.plist" -nt "$DEST/SHA256SUMS" ] || fail "the built app is older than this run's backup (stale build)"
-echo "Built $GOT_ID build $GOT_BUILD"
+codesign -d --entitlements - --xml "$APP" 2>/dev/null | plutil -convert xml1 -o - - | grep -q "iCloud.$BUNDLE" \
+  || fail "the built app is signed without iCloud"
+echo "Built $GOT_ID build $GOT_BUILD, iCloud signed in"
 WATCH_APP="$APP/Watch/Dossier.app"
 if [ -d "$WATCH_APP" ]; then
   W_ID="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$WATCH_APP/Info.plist")"

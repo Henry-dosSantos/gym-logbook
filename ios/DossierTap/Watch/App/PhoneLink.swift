@@ -1,24 +1,38 @@
+import DossierLink
 import Foundation
 import UserNotifications
 import WatchConnectivity
 import WatchKit
 
-/// The watch side of the link to the phone. Holds the latest `WatchState` the phone sent and sends taps back.
+/// The watch side of the link to the phone. Holds the latest `WatchState` the phone sent and sends taps back. A set
+/// logged here is kept (`WatchOutbox`) and sent again until the phone says it is in the log.
 @MainActor
 final class PhoneLink: NSObject, ObservableObject {
     static let shared = PhoneLink()
 
+    /// What the screens draw: the phone's last state, moved on by the sets it has not confirmed yet.
     @Published private(set) var state: WatchState = .idle
     /// The phone answered the last tap or push. False shows "Open Dossier on your iPhone".
     @Published private(set) var reachable = true
-    /// A Log set tap is on its way to the phone. The button waits, so a double tap is one set.
+    /// A Log set tap is on its way to the phone for the first time. The button waits, so a double tap is one set.
     @Published private(set) var logging = false
-    /// When the phone made `state` (seconds since 1970).
+    /// Sets kept on the watch until the phone has them, apart from the one on its way.
+    @Published private(set) var waiting = 0
+    /// The state as the phone sent it.
+    private var phone: WatchState = .idle
+    /// When the phone made `phone` (seconds since 1970).
     private var stamp = 0.0
-    private var logTap = 0
+    private var outbox = WatchOutbox()
+    /// The set `logging` is about.
+    private var leaving: String?
+    private var retry: Task<Void, Never>?
+    /// Counts the − and + taps, and the last one not answered yet: until then the numbers on screen are not final.
+    private var steps = 0
+    private var unanswered: Int?
     private var restTapped = Date.distantPast
     /// A workout state older than this is from another day, not from the workout going on now.
     private static let tooOld: TimeInterval = 8 * 3600
+    private static let file = URL.applicationSupportDirectory.appending(path: "sets for the iPhone.json")
 
     func start() {
         #if DEBUG
@@ -26,9 +40,12 @@ final class PhoneLink: NSObject, ObservableObject {
         if let name = ProcessInfo.processInfo.environment["WATCH_QA"] {
             state = .sample(name)
             reachable = !name.contains("nophone")
+            waiting = name.contains("waiting") ? 1 : 0
             return
         }
         #endif
+        if let saved = try? JSONDecoder().decode(WatchOutbox.self, from: Data(contentsOf: Self.file)) { outbox = saved }
+        redraw()
         UNUserNotificationCenter.current().delegate = self
         guard WCSession.isSupported() else { return }
         let session = WCSession.default
@@ -37,51 +54,151 @@ final class PhoneLink: NSObject, ObservableObject {
     }
 
     func send(_ command: WatchCommand) {
-        let isLog = command == .log
-        guard !isLog || !logging else { return }
+        switch command {
+        case .log:
+            log()
+            return
+        case .addRest, .skipRest:
+            // The rest after a kept set runs here alone: the phone has not heard of it.
+            if outbox.changeRest(phone, by: command == .addRest ? 30 : nil) {
+                save()
+                redraw()
+                return
+            }
+        default: break
+        }
         let session = WCSession.default
         guard session.activationState == .activated, session.isReachable else {
             if session.activationState == .activated { reachable = false }
-            if isLog { WKInterfaceDevice.current().play(.failure) }
             return
         }
-        var message: [String: Any] = [WatchKeys.command: command.rawValue]
-        if isLog {
-            message[WatchKeys.token] = state.token
-            logging = true
-            logTap += 1
-            let tap = logTap
-            // Never stuck waiting: the phone ignores a second tap for the same set, so trying again is safe.
-            Task {
-                try? await Task.sleep(for: .seconds(5))
-                if self.logTap == tap { self.logging = false }
-            }
+        var step: Int?
+        if [.weightUp, .weightDown, .repsUp, .repsDown].contains(command) {
+            steps += 1
+            step = steps
+            unanswered = steps
         }
-        session.sendMessage(message, replyHandler: { reply in
-            let state = WatchState.decoded(reply[WatchKeys.state])
-            let stamp = reply[WatchKeys.stamp] as? Double
-            let logged = reply[WatchKeys.logged] as? Bool ?? false
+        session.sendMessage([WatchKeys.command: command.rawValue], replyHandler: { reply in
+            let answer = PhoneAnswer(reply)
             Task { @MainActor in
+                if step == self.unanswered { self.unanswered = nil }
                 self.reachable = true
-                self.take(state, stamp: stamp)
-                if isLog { self.logAnswered(logged) }
+                self.take(answer)
             }
         }, errorHandler: { _ in
             Task { @MainActor in
+                if step == self.unanswered { self.unanswered = nil }
                 self.reachable = WCSession.default.isReachable
-                if isLog {
-                    self.logAnswered(false)
-                    // The set may have been logged and only the answer lost: show what the phone has.
-                    self.send(.refresh)
-                }
             }
         })
     }
 
-    /// The wrist says what happened: the success tap only once the phone has the set, never for a tap that got lost.
-    private func logAnswered(_ logged: Bool) {
+    // MARK: Log set
+
+    /// Keeps the set on screen first, then sends it: from here on it can't be lost.
+    private func log() {
+        guard !logging, state.active, !state.held, !state.needsWeight, !state.cardio else { return }
+        let set = outbox.add(state, settled: unanswered == nil)
+        save()
+        leaving = set.id
+        let session = WCSession.default
+        guard session.activationState == .activated, session.isReachable else {
+            if session.activationState == .activated { reachable = false }
+            keep(set.id)
+            return
+        }
+        logging = true
+        redraw()
+        sendSets()
+        // Never stuck waiting: with no answer the watch goes on with the set kept here.
+        Task {
+            try? await Task.sleep(for: .seconds(5))
+            self.keep(set.id)
+        }
+    }
+
+    /// The phone did not answer for this set. It is safe on the watch, so the wrist says done and the rest starts.
+    private func keep(_ id: String) {
+        guard leaving == id else { return }
         logging = false
-        WKInterfaceDevice.current().play(logged ? .success : .failure)
+        leaving = nil
+        WKInterfaceDevice.current().play(.success)
+        redraw()
+        queue()
+        tryAgain()
+    }
+
+    /// Sends every kept set, oldest first. Sending one the phone already has is harmless: it knows them by id.
+    private func sendSets() {
+        let session = WCSession.default
+        guard !outbox.isEmpty, session.activationState == .activated, session.isReachable else { return }
+        let ids = outbox.sets.map(\.id)
+        session.sendMessage([WatchKeys.command: WatchCommand.log.rawValue, WatchKeys.sets: outbox.encoded()],
+                            replyHandler: { reply in
+            let answer = PhoneAnswer(reply)
+            Task { @MainActor in
+                self.reachable = true
+                self.take(answer)
+                // Answered, but not saved: the iPhone can't open its files until it is unlocked for the first time.
+                if let leaving = self.leaving, ids.contains(leaving) { self.keep(leaving) }
+            }
+        }, errorHandler: { _ in
+            Task { @MainActor in
+                self.reachable = WCSession.default.isReachable
+                if let leaving = self.leaving, ids.contains(leaving) { self.keep(leaving) }
+            }
+        })
+    }
+
+    /// Hands the kept sets to watchOS as well, which delivers them when it can, also with this app closed.
+    private func queue() {
+        let session = WCSession.default
+        guard session.activationState == .activated else { return }
+        let queued = Set(session.outstandingUserInfoTransfers.compactMap { $0.userInfo[WatchKeys.id] as? String })
+        for set in outbox.sets where set.id != leaving && !queued.contains(set.id) && !handedOver.contains(set.id) {
+            handedOver.insert(set.id)
+            var one = WatchOutbox()
+            one.add(set)
+            session.transferUserInfo([WatchKeys.command: WatchCommand.log.rawValue, WatchKeys.sets: one.encoded(),
+                                      WatchKeys.id: set.id])
+        }
+    }
+    private var handedOver: Set<String> = []
+
+    /// Sends the kept sets again and again, further apart each time, for as long as the app runs and one is here.
+    private func tryAgain() {
+        retry?.cancel()
+        retry = Task {
+            var attempt = 0
+            while !Task.isCancelled, !self.outbox.isEmpty {
+                try? await Task.sleep(for: .seconds(watchRetryDelay(attempt)))
+                guard !Task.isCancelled else { return }
+                attempt += 1
+                self.sendSets()
+            }
+        }
+    }
+
+    /// The phone may be back: the kept sets go first, then the question where things are.
+    private func askAgain() {
+        if !outbox.isEmpty {
+            sendSets()
+            queue()
+            tryAgain()
+        }
+        send(.refresh)
+    }
+
+    private func save() {
+        try? FileManager.default.createDirectory(at: .applicationSupportDirectory, withIntermediateDirectories: true)
+        try? JSONEncoder().encode(outbox).write(to: Self.file, options: .atomic)
+    }
+
+    private func redraw() {
+        let shown = outbox.shown(phone, leaving: leaving)
+        if state != shown { state = shown }
+        let kept = outbox.sets.filter { $0.id != leaving }.count
+        if waiting != kept { waiting = kept }
     }
 
     /// The rest is over: one tap on the wrist, whichever of the app's own timer and the iPhone's notification is first.
@@ -93,20 +210,53 @@ final class PhoneLink: NSObject, ObservableObject {
 
     /// The app came on screen: drop a workout left from another day, and ask the phone for now.
     func woke() {
-        if state.active, stamp > 0, Date().timeIntervalSince1970 - stamp > Self.tooOld { state = .idle }
+        if phone.active, stamp > 0, Date().timeIntervalSince1970 - stamp > Self.tooOld {
+            phone = .idle
+            redraw()
+        }
         // Not in reach yet (the link takes a moment to come up): sessionReachabilityDidChange asks instead.
         let session = WCSession.default
-        if session.activationState == .activated, session.isReachable { send(.refresh) }
+        if session.activationState == .activated, session.isReachable { askAgain() }
     }
 
-    fileprivate func take(_ state: WatchState?, stamp: Double?) {
-        guard let state else { return }
-        let made = stamp ?? Date().timeIntervalSince1970
-        // The saved context can arrive after a message sent later. More than a minute older means the phone's clock
-        // was set back, so that one counts.
-        if made < self.stamp, self.stamp - made < 60 { return }
-        self.stamp = made
-        self.state = state.active && Date().timeIntervalSince1970 - made > Self.tooOld ? .idle : state
+    /// Something came from the phone: which sets it has, then where things are.
+    fileprivate func take(_ answer: PhoneAnswer) {
+        if let leaving, answer.done.contains(leaving) {
+            // The wrist says what happened. A set the phone already had is no new set: look at the screen.
+            WKInterfaceDevice.current().play(answer.skipped.contains(leaving) ? .failure : .success)
+            self.leaving = nil
+            logging = false
+        }
+        if outbox.confirm(answer.done) {
+            save()
+            for transfer in WCSession.default.outstandingUserInfoTransfers
+            where (transfer.userInfo[WatchKeys.id] as? String).map(answer.done.contains) == true { transfer.cancel() }
+        }
+        if let state = answer.state {
+            let made = answer.stamp ?? Date().timeIntervalSince1970
+            // The saved context can arrive after a message sent later. More than a minute older means the phone's clock
+            // was set back, so that one counts.
+            if made >= stamp || stamp - made >= 60 {
+                stamp = made
+                phone = state.active && Date().timeIntervalSince1970 - made > Self.tooOld ? .idle : state
+            }
+        }
+        redraw()
+    }
+}
+
+/// What the phone sent, read on the thread it came in on.
+private struct PhoneAnswer: Sendable {
+    let state: WatchState?
+    let stamp: Double?
+    let done: [String]
+    let skipped: [String]
+
+    init(_ message: [String: Any]) {
+        state = WatchState.decoded(message[WatchKeys.state])
+        stamp = message[WatchKeys.stamp] as? Double
+        done = message[WatchKeys.done] as? [String] ?? []
+        skipped = message[WatchKeys.skipped] as? [String] ?? []
     }
 }
 
@@ -123,30 +273,26 @@ extension PhoneLink: UNUserNotificationCenterDelegate {
 extension PhoneLink: WCSessionDelegate {
     nonisolated func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState,
                              error: Error?) {
-        let context = session.receivedApplicationContext
-        let saved = WatchState.decoded(context[WatchKeys.state])
-        let stamp = context[WatchKeys.stamp] as? Double
+        let saved = PhoneAnswer(session.receivedApplicationContext)
         let reachable = session.isReachable
         Task { @MainActor in
-            self.take(saved, stamp: stamp)
+            self.take(saved)
             self.reachable = reachable
             // The context can be old if the phone changed while the watch app was closed: ask for now.
-            self.send(.refresh)
+            self.askAgain()
         }
     }
 
     nonisolated func session(_ session: WCSession, didReceiveApplicationContext applicationContext: [String: Any]) {
-        let state = WatchState.decoded(applicationContext[WatchKeys.state])
-        let stamp = applicationContext[WatchKeys.stamp] as? Double
-        Task { @MainActor in self.take(state, stamp: stamp) }
+        let answer = PhoneAnswer(applicationContext)
+        Task { @MainActor in self.take(answer) }
     }
 
     nonisolated func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
-        let state = WatchState.decoded(message[WatchKeys.state])
-        let stamp = message[WatchKeys.stamp] as? Double
+        let answer = PhoneAnswer(message)
         Task { @MainActor in
             self.reachable = true
-            self.take(state, stamp: stamp)
+            self.take(answer)
         }
     }
 
@@ -154,7 +300,7 @@ extension PhoneLink: WCSessionDelegate {
         let reachable = session.isReachable
         Task { @MainActor in
             self.reachable = reachable
-            if reachable { self.send(.refresh) }
+            if reachable { self.askAgain() }
         }
     }
 }
@@ -185,6 +331,7 @@ private extension WatchState {
                 s.unit = "lb"
                 s.needsWeight = true
             case "failure": s.failure = true
+            case "held": s.held = true
             case "half": s.reps = "8.5"
             case "warmup":
                 s.warmup = 2

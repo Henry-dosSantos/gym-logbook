@@ -262,10 +262,11 @@ private struct PageTitle: ViewModifier {
 }
 
 enum PageSearch {
-    /// The magnifying glass: the page glides to `tab`'s top as the field opens and the keyboard comes, all at once.
+    /// The magnifying glass: the page glides to `tab`'s top as the field opens, then the keyboard comes. Not at once:
+    /// iOS builds the first keyboard on the main thread, and the page and the field stood still for as long, then jumped.
     @MainActor static func open(_ tab: AppTab, focus: @escaping @MainActor () -> Void) {
         NotificationCenter.default.post(name: .repeatTab, object: tab.rawValue)
-        focus()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { focus() }
     }
 }
 
@@ -306,10 +307,13 @@ enum SearchFold {
 private struct FoldOutline: Shape {
     var fold: CGFloat
     let past: CGFloat
+    /// Folded, this much is missing at its trailing end: the first letter would show there, after the symbol.
+    var short: CGFloat = 0
     var animatableData: CGFloat { get { fold } set { fold = newValue } }
 
     func path(in rect: CGRect) -> Path {
-        let box = SearchFold.outline(fold, in: rect.size, past: past)
+        var box = SearchFold.outline(fold, in: rect.size, past: past)
+        box.size.width -= SearchFold.narrow(fold) * short
         return Path(roundedRect: box, cornerRadius: min(box.width, box.height) / 2, style: .continuous)
     }
 }
@@ -351,8 +355,8 @@ private struct FoldingSearch: ViewModifier {
         let fold: CGFloat = folded ? 1 : 0
         content
             .modifier(FoldWords(fold: fold, past: past))
+            .clipShape(FoldOutline(fold: fold, past: past, short: 7))
             .background(Theme.tile, in: FoldOutline(fold: fold, past: past))
-            .clipShape(FoldOutline(fold: fold, past: past))
             .overlay(alignment: .trailing) {
                 Circle().fill(Theme.ink).frame(width: 7, height: 7)
                     .scaleEffect(folded && hasWords ? 1 : 0)

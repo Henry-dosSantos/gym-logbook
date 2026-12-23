@@ -84,6 +84,37 @@ final class WatchTaps: XCTestCase {
         }
     }
 
+    /// "1 set to send": a line of text on the rest screen, but a button to a test when it sits beside the clock.
+    private var toSend: XCUIElementQuery {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "to send"))
+    }
+    private func waiting(_ wait: Double) -> Bool { toSend.firstMatch.waitForExistence(timeout: wait) }
+
+    /// The iPhone is switched off: two sets are logged and kept, with their rests. pair.sh switches it on again.
+    func testAway() {
+        app.launch()
+        check(set("Set ", 60) || app.buttons["Skip rest"].exists, "iPhone off: the workout still shows")
+        if app.buttons["Skip rest"].exists { sleep(80) }
+        for n in 1...2 {
+            check(tap("Log set") && app.buttons["Skip rest"].waitForExistence(timeout: 12), "iPhone off: tap \(n) is kept, its rest runs")
+            check(waiting(3), "iPhone off: says what waits"); shot("kept-\(n)"); dump()
+            check(tap("Skip rest"), "iPhone off: Skip works")
+            sleep(2); shot("after-\(n)"); dump()
+            if !app.buttons["Log set"].exists { print("QA watch: held after tap \(n)"); break }
+        }
+    }
+
+    /// The iPhone is back, its app still closed, and the watch app was closed in between.
+    func testBack() {
+        app.launch()
+        print("QA watch, just opened: \(waiting(8) ? "still waiting" : "nothing waits")")
+        shot("back"); dump()
+        let began = Date()
+        while toSend.count > 0, Date().timeIntervalSince(began) < 300 { sleep(2) }
+        check(toSend.count == 0, "iPhone back: nothing waits any more (\(Int(Date().timeIntervalSince(began))) s)")
+        shot("sent"); dump()
+    }
+
     /// The iPhone app is not running: a tap has to wake it.
     func testClosed() {
         app.launch()

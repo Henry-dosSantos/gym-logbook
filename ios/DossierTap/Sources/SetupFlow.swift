@@ -68,6 +68,12 @@ struct SetupFlow: View {
             rerun = model.prefs.onboarded
             suggest()
         }
+        // The settings came back with the log, on whichever page this is: every page now starts on them.
+        .onChange(of: model.setupRestores) {
+            rerun = true
+            importUnitUnknown = false
+            suggest()
+        }
     }
 
     // MARK: Pages
@@ -315,6 +321,7 @@ struct SetupFlow: View {
         // Colored is suggested; a rerun from Settings starts on what is set now.
         colors = rerun ? model.prefs.weekColors : true
         history = .fresh
+        tour = !model.prefs.tutorialSeen
     }
 
     // MARK: Moving

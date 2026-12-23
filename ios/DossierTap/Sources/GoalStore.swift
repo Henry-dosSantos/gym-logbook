@@ -27,7 +27,7 @@ final class GoalStore: ObservableObject {
     }
 
     /// The file was there but locked when the app opened (before the first unlock): read later, never saved over.
-    private var locked = false
+    private(set) var locked = false
 
     init() {
         inMemory = false
@@ -90,6 +90,13 @@ final class GoalStore: ObservableObject {
         }
         goals[old] = nil
         celebrated[old] = nil
+        save()
+    }
+
+    /// The goals of a backup in place of these.
+    func putBack(_ saved: [String: Goal], celebrated: [String: Bool]) {
+        goals = saved
+        self.celebrated = celebrated
         save()
     }
 

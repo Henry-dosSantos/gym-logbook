@@ -23,7 +23,7 @@ built around one rule: back up first, install over the top, never remove, reset 
 | App bundle id | `com.henrydossantos.dossier.tap` |
 | Widget bundle id | `com.henrydossantos.dossier.tap.live` |
 | App group | `group.com.henrydossantos.dossier.tap` |
-| Team | `R723VG82L9` (Personal Team) |
+| Team | `R723VG82L9` (paid since 2026-12-23) |
 | Version / build on device now | 1.0.0 (10) |
 | Version / build to install | 1.0.0 (11), from `ios/DossierTap/project.yml` |
 

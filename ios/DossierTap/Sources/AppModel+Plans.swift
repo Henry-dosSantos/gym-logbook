@@ -19,7 +19,7 @@ extension AppModel {
     func pickWorkout(_ name: String, on day: DayDate) {
         let before: [DayDate: PlannedWorkout]
         if let run = pickRun, run.day == day, run.after == plans.plans { before = run.before } else { before = plans.plans }
-        let next = pickingWorkout(name, on: day, before, schedule, doc, settings, now, split: splitDays)
+        let next = pickingWorkout(name, on: day, before, schedule, doc, settings, now, split: rotationDays)
         do { try plans.replace(next) } catch { StorageProblem.saveFailed("plans", error) }
         if day == todayDate { restOverride = nil }
         refreshAll()
@@ -80,7 +80,11 @@ extension AppModel {
         } else if let starter = starterNames(today.started ? today.day : selectedChoice?.name, during: today.started) {
             lead = starter
         } else if !keptToday.isEmpty {
-            lead = dayTemplate(doc, settings, day: today.day, now, starter: nil, kept: keptToday)
+            lead = todayList
+        } else if today.started, place != .gym {
+            // The workout's own exercises before the others the place offers.
+            let offered = Set(names.map(key))
+            lead = todayList.filter { offered.contains(key($0)) }
         } else {
             return names
         }
@@ -134,7 +138,7 @@ extension AppModel {
     func scheduledPlan(on day: DayDate) -> PlannedWorkout? {
         var planned = plans.plans.mapValues(\.dayName)
         planned[day] = nil
-        guard let name = scheduleSuggestions(schedule, doc, settings, now, split: splitDays, planned: planned, through: day)[day]
+        guard let name = scheduleSuggestions(schedule, doc, settings, now, split: rotationDays, planned: planned, through: day)[day]
         else { return nil }
         return isRestDay(name) ? PlannedWorkout(date: day, dayName: restDayName, exercises: []) : suggestedPlan(name, on: day)
     }
@@ -162,7 +166,7 @@ extension AppModel {
     func followSchedule() {
         guard !sessionActive, logProblem == nil, !doc.entries.isEmpty else { return }
         let old = plans.plans
-        var next = plansFollowingSchedule(old, schedule, doc, now, split: splitDays)
+        var next = plansFollowingSchedule(old, schedule, doc, now, split: rotationDays)
         guard next != old else { return }
         // A plan's untouched sets follow the effort and the place of the day it moved to.
         for (day, plan) in next where old[day]?.exercises != plan.exercises {
@@ -179,9 +183,9 @@ extension AppModel {
     /// midnight while the app is closed.
     func daysIfNothingLogged(by day: DayDate) -> [String?] {
         let then = day.date()
-        let coming = plansFollowingSchedule(plans.plans, schedule, doc, then, split: splitDays).mapValues(\.dayName)
+        let coming = plansFollowingSchedule(plans.plans, schedule, doc, then, split: rotationDays).mapValues(\.dayName)
         let next = day.adding(days: 1)
-        let suggested = scheduleSuggestions(schedule, doc, settings, then, split: splitDays, planned: coming, through: next)
+        let suggested = scheduleSuggestions(schedule, doc, settings, then, split: rotationDays, planned: coming, through: next)
         return [day, next].map { coming[$0] ?? suggested[$0] }
     }
 
@@ -214,29 +218,15 @@ extension AppModel {
     /// The day types the schedule suggests, with "Rest" on rest days, from today (tomorrow once today is trained)
     /// through `through`. Days with a plan are left out: the plan wins, and moves the rotation on.
     func suggestedDayTypes(through: DayDate) -> [DayDate: String] {
-        let split: [String]? = {
-            switch prefs.split {
-            case .auto: return nil
-            case .custom: return prefs.customSplit.isEmpty ? nil : prefs.customSplit
-            default: return prefs.split.days
-            }
-        }()
         let planned = plans.plans.mapValues(\.dayName)
-        return scheduleSuggestions(schedule, doc, settings, now, split: split, planned: planned, through: through)
+        return scheduleSuggestions(schedule, doc, settings, now, split: rotationDays, planned: planned, through: through)
     }
 
     /// This week as done, planned, rest or none for Home's strip (see `weekStrip`). Plans and the schedule fill the coming days.
     func weekStrip() -> [WeekDay] {
         if let week = cachedWeek, week.date == todayDate { return week.days }
-        let split: [String]? = {
-            switch prefs.split {
-            case .auto: return nil
-            case .custom: return prefs.customSplit.isEmpty ? nil : prefs.customSplit
-            default: return prefs.split.days
-            }
-        }()
         let planned = plans.plans.mapValues(\.dayName)
-        let days = DossierCore.weekStrip(doc, settings, schedule, now, split: split, planned: planned)
+        let days = DossierCore.weekStrip(doc, settings, schedule, now, split: rotationDays, planned: planned)
         cachedWeek = (todayDate, days)
         return days
     }

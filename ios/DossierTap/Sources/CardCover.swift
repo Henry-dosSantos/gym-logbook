@@ -383,6 +383,35 @@ private final class KeypadWatch: NSObject {
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(shows(_:)), name: UIResponder.keyboardWillShowNotification, object: nil)
         center.addObserver(self, selector: #selector(gone), name: UIResponder.keyboardDidHideNotification, object: nil)
+        center.addObserver(self, selector: #selector(typing(_:)), name: UITextField.textDidBeginEditingNotification, object: nil)
+        center.addObserver(self, selector: #selector(typing(_:)), name: UITextView.textDidBeginEditingNotification, object: nil)
+    }
+
+    /// Open, an iPhone Duo slides the keypad away once after the app starts and then only takes it off the screen, in
+    /// Apple's own text field too (iOS 27.2). Under a bar with any height it slides every time. SwiftUI gives its fields
+    /// a bar, empty and 0 high: it stays, since a toolbar's buttons come into it, and is at least 1 pt high from now on.
+    @objc private func typing(_ note: Notification) {
+        guard let field = note.object as? UIView, Self.isDuo(field) else { return }
+        if let bar = field.inputAccessoryView {
+            guard !bar.constraints.contains(where: { $0.identifier == Self.pixel }) else { return }
+            let least = bar.heightAnchor.constraint(greaterThanOrEqualToConstant: 1)
+            least.identifier = Self.pixel
+            least.isActive = true
+            return
+        }
+        let bar = UIView(frame: CGRect(x: 0, y: 0, width: 100, height: 1))
+        bar.isUserInteractionEnabled = false
+        bar.accessibilityElementsHidden = true
+        if let field = field as? UITextField { field.inputAccessoryView = bar }
+        else if let field = field as? UITextView { field.inputAccessoryView = bar }
+        field.reloadInputViews()
+    }
+    private static let pixel = "keypad pixel"
+
+    /// Open or closed, its screens are far less tall for their width than any other iPhone's.
+    private static func isDuo(_ view: UIView) -> Bool {
+        guard view.traitCollection.userInterfaceIdiom == .phone, let size = view.window?.screen.bounds.size else { return false }
+        return max(size.width, size.height) < 1.6 * min(size.width, size.height)
     }
 
     func away(_ then: @escaping () -> Void) {
