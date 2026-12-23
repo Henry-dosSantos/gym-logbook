@@ -324,9 +324,9 @@ struct DayEditor: View {
                 ConfirmCard(title: "Discard changes?", confirmTitle: "Discard changes",
                             confirm: { discarding = false; dismiss() }, cancel: { discarding = false })
             }
-            .cardCover(isPresented: $choosingDay) { dayPicker }
+            .cardCover(isPresented: $choosingDay, pageStays: true) { dayPicker }
 
-            .cardCover(isPresented: $picking, tall: true) {
+            .cardCover(isPresented: $picking, tall: true, pageStays: true) {
                 if planning {
                     VStack(alignment: .leading, spacing: Theme.group) {
                         HStack {
@@ -362,7 +362,7 @@ struct DayEditor: View {
                 }
             }
             .onChange(of: picking) { _, open in if !open { cardioPick = nil } }
-            .cardCover(item: $editingSet) { edit in
+            .cardCover(item: $editingSet, pageStays: true) { edit in
                 SetEditSheet(index: edit.index, original: model.scale(for: edit.name).set(edit.set),
                              allowsBodyweight: bodyweightPossible(model.doc, model.settings, edit.name), displayUnit: model.unit(edit.name),
                              allowsMax: offersMax(edit.name)) { set in
@@ -371,7 +371,7 @@ struct DayEditor: View {
                 .environmentObject(model)
             }
             .sensoryFeedback(.selection, trigger: exercises.count)
-            .cardCover(item: $rangeEdit) { edit in
+            .cardCover(item: $rangeEdit, pageStays: true) { edit in
                 if let row = edit.menu {
                     ClosesCard { exerciseOptions(row, name: edit.name, dismiss: $0) }
                 } else {

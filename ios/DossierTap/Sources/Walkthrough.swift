@@ -732,6 +732,7 @@ struct CoachStep: Identifiable, Equatable {
         case .marks(let marks):
             let views = marks.compactMap(CoachMarkView.find)
             let frames = views.compactMap(Self.frame)
+            if marks == [.finish], views.isEmpty { return barButton("Finish") }
             guard views.count == marks.count, frames.count == marks.count, let view = views.first else { return nil }
             let frame = frames.dropFirst().reduce(frames[0]) { $0.union($1) }
             if !onScreen(frame) {
@@ -760,6 +761,36 @@ struct CoachStep: Identifiable, Equatable {
             && abs(a.maxX - b.maxX) < slack && abs(a.maxY - b.maxY) < slack
     }
 
+    /// A button in the system's bar, which UIKit draws itself: the marker behind it is gone. Finish on an iPhone Duo.
+    /// Known by its item's title; its accessibility label is only there while something like VoiceOver is on.
+    private func barButton(_ title: String) -> Found? {
+        guard let main, let root = main.rootViewController else { return nil }
+        var pages = [root]
+        var place: CGRect?
+        while place == nil, let page = pages.popLast() {
+            pages += page.children
+            if let shown = page.presentedViewController, shown.presentingViewController === page { pages.append(shown) }
+            guard page.viewIfLoaded?.window === main else { continue }
+            let items = page.navigationItem.trailingItemGroups.flatMap(\.barButtonItems)
+            place = items.first { $0.title == title || $0.style == .prominent }?.frame(in: main)
+        }
+        guard let place, !place.isNull, !place.isEmpty else { return nil }
+        // The button there, and the glass around it.
+        var button: UIView?
+        Self.walk(main) { view in
+            guard button == nil, view is UIControl, !view.isHidden else { return }
+            if Self.near(view.convert(view.bounds, to: main), place, 2) { button = view }
+        }
+        guard var whole = button else {
+            let frame = place.insetBy(dx: -5, dy: -5)
+            return onScreen(frame) ? Found(frame: frame, radius: min(frame.width, frame.height) / 2) : nil
+        }
+        while let up = whole.superview, up.bounds.width >= whole.bounds.width, up.bounds.height >= whole.bounds.height,
+              max(up.bounds.width, up.bounds.height) <= 64 { whole = up }
+        guard let frame = Self.frame(of: whole), onScreen(frame) else { return nil }
+        return Found(frame: frame, radius: min(frame.width, frame.height) / 2)
+    }
+
     /// A tab's button. UIKit has no public way to ask for it, so: the bar's view that carries the item's identifier,
     /// else the one around its title, else its even share of the bar.
     private func tabFrame(_ tab: AppTab) -> Found? {
@@ -769,6 +800,7 @@ struct CoachStep: Identifiable, Equatable {
               let whole = Self.frame(of: bar) else { return nil }
         let id = items[place].accessibilityIdentifier
         let title = items[place].title
+        if whole.height > whole.width { return uprightTab(id: id, title: title) }
         var button: UIView?
         var label: UIView?
         Self.walk(bar) { view in
@@ -787,12 +819,30 @@ struct CoachStep: Identifiable, Equatable {
         if let button, let frame = Self.frame(of: button) {
             return Found(frame: frame, radius: min(frame.width, frame.height) / 2)
         }
-        let side = whole.height > whole.width
-        let share = side ? whole.height / CGFloat(items.count) : whole.width / CGFloat(items.count)
-        let frame = side
-            ? CGRect(x: whole.minX, y: whole.minY + share * CGFloat(place), width: whole.width, height: share)
-            : CGRect(x: whole.minX + share * CGFloat(place), y: whole.minY, width: share, height: min(whole.height, 56))
+        let share = whole.width / CGFloat(items.count)
+        let frame = CGRect(x: whole.minX + share * CGFloat(place), y: whole.minY, width: share, height: min(whole.height, 56))
         return Found(frame: frame, radius: 26)
+    }
+
+    /// An iPhone Duo's tabs stand at the side. The bar is as high as the screen then, and the buttons are not in it but in
+    /// a strip beside it.
+    private func uprightTab(id: String?, title: String?) -> Found? {
+        guard let main else { return nil }
+        func fits(_ view: UIView) -> Bool {
+            (30...90).contains(view.bounds.width) && (30...90).contains(view.bounds.height)
+        }
+        var named: UIView?
+        var titled: UIView?
+        Self.walk(main) { view in
+            if named == nil, id != nil, view.accessibilityIdentifier == id, fits(view) { named = view }
+            if titled == nil, let text = view as? UILabel, text.text == title {
+                var up = text.superview
+                while let around = up, !fits(around), around.bounds.width < 90 { up = around.superview }
+                if let up, fits(up) { titled = up }
+            }
+        }
+        guard let button = named ?? titled, let frame = Self.frame(of: button), onScreen(frame) else { return nil }
+        return Found(frame: frame, radius: min(frame.width, frame.height) / 2)
     }
 
     private static func walk(_ view: UIView, _ visit: (UIView) -> Void) {
