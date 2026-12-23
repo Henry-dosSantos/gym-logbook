@@ -2370,9 +2370,10 @@ enum Format {
     /// "3 sets".
     static func setCount(_ n: Int) -> String { n == 1 ? "1 set" : "\(n) sets" }
 
-    /// A set in a pill: "185 × 8", "60s × 10" for a pair, "Max × 6", "95 × F" to failure, "12 reps" for bodyweight.
+    /// A set in a pill: "185 × 8", "60s × 10" for a pair, "Max × 6", "95 × F" to failure, "12 reps" for bodyweight,
+    /// "25 × 60 sec" for a timed set.
     static func short(_ s: SetInput) -> String {
-        let reps = s.failure ? "F" : s.countText
+        let reps = s.failure ? "F" : s.measure?.phrase ?? s.countText
         guard let weight = s.weightText else { return s.failure ? "Failure" : s.repsPhrase }
         return "\(weight)\(s.pair ? "s" : "") × \(reps)"
     }

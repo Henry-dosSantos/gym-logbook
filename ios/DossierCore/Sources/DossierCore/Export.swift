@@ -79,6 +79,8 @@ private func setText(_ set: SetEntry, markPair: Bool, scale: WeightScale) -> Str
     var out: String
     if let seconds = set.seconds {
         out = (set.weight == nil ? "" : weightText(scale.weight(set.weight)) + "×") + jsNumber(seconds) + " s"
+    } else if let distance = set.distance {
+        out = (set.weight == nil ? "" : weightText(scale.weight(set.weight)) + "×") + distance.phrase
     } else if let reps = set.reps {
         out = weightText(scale.weight(set.weight)) + "×" + jsNumber(reps)
     } else if set.weight != nil {
@@ -99,8 +101,8 @@ private func bestSet(_ sets: [SetEntry]) -> (set: SetEntry, oneRm: Double?)? {
         best = (s, e)
     }
     if let best { return (best.0, best.1) }
-    let rest = sets.filter { $0.reps != nil || $0.seconds != nil }
-    guard let pick = rest.max(by: { ($0.reps ?? $0.seconds ?? 0) < ($1.reps ?? $1.seconds ?? 0) }) else { return nil }
+    let rest = sets.filter { $0.reps != nil || $0.measure != nil }
+    guard let pick = rest.max(by: { ($0.reps ?? $0.measure?.value ?? 0) < ($1.reps ?? $1.measure?.value ?? 0) }) else { return nil }
     return (pick, nil)
 }
 

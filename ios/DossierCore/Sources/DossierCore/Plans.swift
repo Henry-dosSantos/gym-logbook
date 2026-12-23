@@ -50,7 +50,7 @@ extension WorkoutDay {
 // MARK: - Plans
 
 extension SetInput: Codable {
-    private enum CodingKeys: String, CodingKey { case weight, max, pair, reps, failure }
+    private enum CodingKeys: String, CodingKey { case weight, max, pair, reps, failure, seconds, distance, distanceUnit }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -64,6 +64,12 @@ extension SetInput: Codable {
         }
         let failure = try c.decodeIfPresent(Bool.self, forKey: .failure) ?? false
         self.init(weight: weight, pair: pair, count: reps, failure: failure)
+        if let seconds = try c.decodeIfPresent(Double.self, forKey: .seconds) {
+            self.init(weight: weight, pair: pair, measure: .seconds(seconds))
+        } else if let distance = try c.decodeIfPresent(Double.self, forKey: .distance) {
+            let unit = try c.decodeIfPresent(String.self, forKey: .distanceUnit) ?? "m"
+            self.init(weight: weight, pair: pair, measure: .distance(distance, unit))
+        }
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -76,6 +82,13 @@ extension SetInput: Codable {
         if pair { try c.encode(true, forKey: .pair) }
         if count == count.rounded() { try c.encode(reps, forKey: .reps) } else { try c.encode(count, forKey: .reps) }
         if failure { try c.encode(true, forKey: .failure) }
+        switch measure {
+        case nil: break
+        case let .seconds(n): try c.encode(n, forKey: .seconds)
+        case let .distance(n, unit):
+            try c.encode(n, forKey: .distance)
+            try c.encode(unit, forKey: .distanceUnit)
+        }
     }
 }
 
@@ -421,19 +434,19 @@ public func plannedSetsSummary(_ sets: [SetInput], units: String = "lb") -> Stri
         }
     }
     let sameWeight = sets.allSatisfy { $0.weight == first.weight && $0.pair == first.pair }
-    let sameReps = sets.allSatisfy { $0.count == first.count }
+    let sameReps = sets.allSatisfy { $0.count == first.count && $0.measure == first.measure }
     let numbers = sets.compactMap { s -> Double? in if case let .number(n)? = s.weight { return n } else { return nil } }
     let repsLo = sets.map(\.reps).min() ?? first.reps
     let repsHi = sets.map(\.reps).max() ?? first.reps
     if sameWeight && sameReps {
-        if let w = weightText(first) { return "\(w)\(times)\(first.countText)" + count }
+        if let w = weightText(first) { return "\(w)\(times)\(first.measure?.phrase ?? first.countText)" + count }
         return first.repsPhrase + count
     }
     if !sameWeight, numbers.count == sets.count, let lo = numbers.min(), let hi = numbers.max(), lo != hi {
         var text = "\(jsNumber(lo))\(dash)\(jsNumber(hi)) \(units)" + (first.pair ? " each" : "")
         return text + count
     }
-    if sameWeight {
+    if sameWeight, sets.allSatisfy({ $0.measure == nil }) {
         if let w = weightText(first) { return "\(w)\(times)\(repsLo)\(dash)\(repsHi)" + count }
         return "\(repsLo)\(dash)\(repsHi) reps" + count
     }

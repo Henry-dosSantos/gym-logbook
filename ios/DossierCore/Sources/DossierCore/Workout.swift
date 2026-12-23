@@ -12,7 +12,9 @@ public struct SetInput: Equatable, Hashable, Sendable {
     /// Dumbbell pair: written with an s suffix (60s).
     public var pair: Bool
     /// The count, in whole or half reps (8.5 from a hold-and-drag). 0 for a failure set, whose count is not known.
-    public var count: Double
+    public var count: Double {
+        didSet { if count > 0 { measure = nil } }
+    }
     /// The whole reps of `count` (8 for 8.5). Setting it sets a whole count, so the +/- buttons, the keypad and
     /// every other whole-rep edit clear a half rep.
     public var reps: Int {
@@ -22,7 +24,17 @@ public struct SetInput: Equatable, Hashable, Sendable {
     /// Taken to failure without a count: written "failure" in the reps slot ("95-failure", "failure" for
     /// bodyweight). It counts as a set and its weight counts, but `reps` is never used as a count: it is left out
     /// of rep targets, 1RM estimates and volume.
-    public var failure: Bool
+    public var failure: Bool {
+        didSet { if failure { measure = nil } }
+    }
+    /// A time or distance in place of reps (a plank, a carry). `count` is 0 then, and like a failure set it is left
+    /// out of rep targets, 1RM estimates and volume. Giving the set a count or failure drops it.
+    public var measure: SetMeasure?
+
+    public init(weight: Weight?, pair: Bool = false, measure: SetMeasure) {
+        self.init(weight: weight, pair: pair, count: 0)
+        self.measure = measure
+    }
 
     public init(weight: Weight?, pair: Bool = false, reps: Int, failure: Bool = false) {
         self.init(weight: weight, pair: pair, count: Double(reps), failure: failure)
@@ -35,9 +47,9 @@ public struct SetInput: Equatable, Hashable, Sendable {
         self.failure = failure
     }
 
-    /// The set in log syntax, without the trailing slash: "135-8", "60s-10", "max-6", "12", "95-failure".
+    /// The set in log syntax, without the trailing slash: "135-8", "60s-10", "max-6", "12", "95-failure", "25-60s".
     public var logText: String {
-        let r = repsText
+        let r = measure?.logText ?? repsText
         switch weight {
         case nil: return r
         case .max: return "max-" + r
@@ -45,14 +57,16 @@ public struct SetInput: Equatable, Hashable, Sendable {
         }
     }
 
-    /// The reps as a short value: "8", "8.5", or "failure".
-    public var repsText: String { failure ? "failure" : countText }
+    /// The reps as a short value: "8", "8.5", "failure", or "60 sec".
+    public var repsText: String { measure?.phrase ?? (failure ? "failure" : countText) }
 
     /// The count as a number: "8", "8.5" (0 for failure).
     public var countText: String { jsNumber(count) }
 
-    /// The reps in words: "1 rep", "8 reps", "8.5 reps", "to failure".
-    public var repsPhrase: String { failure ? "to failure" : (count == 1 ? "1 rep" : "\(countText) reps") }
+    /// The reps in words: "1 rep", "8 reps", "8.5 reps", "to failure", "60 sec", "40 m".
+    public var repsPhrase: String {
+        measure?.phrase ?? (failure ? "to failure" : (count == 1 ? "1 rep" : "\(countText) reps"))
+    }
 
     /// For display: "135", "60", "Max", nil for bodyweight.
     public var weightText: String? {
@@ -74,13 +88,19 @@ extension SetInput {
         guard let reps = set.reps else { return nil }
         self.init(weight: set.weight, pair: set.pair, count: halfRounded(reps))
     }
+
+    /// Any set the app can show and edit, a timed or measured one too. For what a workout holds, never for working
+    /// out the next set.
+    static func logged(_ set: SetEntry) -> SetInput? {
+        set.measure.map { SetInput(weight: set.weight, pair: set.pair, measure: $0) } ?? SetInput(set)
+    }
 }
 
 /// A logged count to the nearest half rep (8.5 stays 8.5, 8.4 becomes 8.5).
 func halfRounded(_ reps: Double) -> Double { (reps * 2).rounded() / 2 }
 
 /// Sets with a rep count: what rep targets and suggestions are worked out from.
-func counted(_ sets: [SetInput]) -> [SetInput] { sets.filter { !$0.failure } }
+func counted(_ sets: [SetInput]) -> [SetInput] { sets.filter { !$0.failure && $0.measure == nil } }
 
 // MARK: - Effort
 
@@ -650,6 +670,8 @@ public func prefill(_ doc: Doc, _ settings: Settings, _ name: String, today: [Se
     let key = exerciseKey(name, settings.aliases)
     let sessions = referenceSessions(doc, key, beforeIndex(doc, now, calendar), settings.aliases,
                                      place: place)
+    // The history below leaves timed sets out, so today's are left out too and set 2 still means the same set.
+    let today = today.filter { $0.measure == nil }
     let n = today.count + 1
     let hist = sessions.last.map { $0.sets.compactMap(SetInput.init) } ?? []
     // A failure set has no count: its weight still guides, its reps never do.
@@ -725,7 +747,7 @@ public func missedBadly(suggested: SetInput, logged: SetInput) -> Bool {
     case (.number?, _): weightHeld = false
     default: weightHeld = true
     }
-    guard weightHeld, !logged.failure, !suggested.failure else { return false }
+    guard weightHeld, !logged.failure, !suggested.failure, logged.measure == nil, suggested.measure == nil else { return false }
     return logged.count <= suggested.count - 3 || logged.count * 2 <= suggested.count
 }
 
@@ -978,7 +1000,7 @@ public func logClass(_ text: String, _ entry: CardioEntry, day: String, _ now: D
 /// The warm-up sets of `name` in one workout, in order. Empty when there are none.
 public func warmups(_ entry: Entry, _ name: String, _ settings: Settings) -> [SetInput] {
     let key = exerciseKey(name, settings.aliases)
-    return warmupLines(entry, key, settings).flatMap { ($0.sets ?? []).compactMap(SetInput.init) }
+    return warmupLines(entry, key, settings).flatMap { ($0.sets ?? []).compactMap(SetInput.logged) }
 }
 
 /// Today's warm-up sets of `name`.
@@ -1019,7 +1041,7 @@ public func deleteWarmup(_ text: String, entry entryIndex: Int, _ name: String, 
     let key = exerciseKey(name, settings.aliases)
     var start = 0
     for line in warmupLines(doc.entries[entryIndex], key, settings) {
-        let sets = (line.sets ?? []).compactMap(SetInput.init)
+        let sets = (line.sets ?? []).compactMap(SetInput.logged)
         guard index < start + sets.count else {
             start += sets.count
             continue
@@ -1048,7 +1070,7 @@ public func editWarmup(_ text: String, entry entryIndex: Int, _ name: String, _ 
     let key = exerciseKey(name, settings.aliases)
     var start = 0
     for line in warmupLines(doc.entries[entryIndex], key, settings) {
-        let sets = (line.sets ?? []).compactMap(SetInput.init)
+        let sets = (line.sets ?? []).compactMap(SetInput.logged)
         guard index < start + sets.count else {
             start += sets.count
             continue
@@ -1070,7 +1092,7 @@ public func insertWarmup(_ text: String, entry entryIndex: Int, _ name: String, 
     let lines = warmupLines(entry, key, settings)
     var start = 0
     for (n, line) in lines.enumerated() {
-        let sets = (line.sets ?? []).compactMap(SetInput.init)
+        let sets = (line.sets ?? []).compactMap(SetInput.logged)
         guard sets.count == line.sets?.count else { return text }
         if index <= start + sets.count && (index < start + sets.count || n == lines.count - 1) {
             guard let new = rewrittenWarmups(line, name, at: index - start, { $0.insert(set, at: index - start) }) else {

@@ -2041,6 +2041,13 @@ struct NumberField: View {
         guard (1...100).contains(half) else { return nil }
         return half
     }
+
+    /// The seconds or the distance of a set that has one in place of reps.
+    static func typedAmount(_ text: String) -> Double? {
+        let typed = text.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")
+        guard let n = Double(typed), n > 0, n < 100_000 else { return nil }
+        return (n * 100).rounded() / 100
+    }
 }
 
 /// Type the weight on the number pad. Empty keeps the weight as it was; 0 means bodyweight. With `logAfter`
@@ -2302,9 +2309,11 @@ struct SetEditSheet: View {
                                 onSubmit: { field = .reps })
                         .focused($field, equals: .weight)
                 }
-                box(label: "reps", focus: .reps) {
-                    NumberField(label: "Reps", text: $reps, start: original.failure ? "" : original.countText,
-                                decimal: false, onSubmit: save)
+                // A plank's seconds or a carry's distance are fixed as what they are.
+                box(label: original.measure?.unit ?? "reps", focus: .reps) {
+                    NumberField(label: original.measure?.unit ?? "Reps", text: $reps,
+                                start: original.failure ? "" : original.measure.map { jsNumber($0.value) } ?? original.countText,
+                                decimal: original.measure != nil, onSubmit: save)
                         .focused($field, equals: .reps)
                 }
             }
@@ -2418,7 +2427,9 @@ struct SetEditSheet: View {
         } else if let w = NumberField.typedWeight(weight), w != nil || allowsBodyweight {
             set.weight = w
         }
-        if let r = NumberField.typedReps(reps) {
+        if let measure = original.measure {
+            if let n = NumberField.typedAmount(reps) { set.measure = measure.with(n) }
+        } else if let r = NumberField.typedReps(reps) {
             set.count = r
             set.failure = false
         }
