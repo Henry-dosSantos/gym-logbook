@@ -72,6 +72,11 @@ final class WalkthroughTour: XCTestCase {
         for kind in ["Core class", "Pilates"] {
             let chip = button(kind)
             guard chip.exists else { fail("no \(kind) on the first card"); continue }
+            // At the largest text sizes the card's words scroll above its buttons, and the choices are at their end.
+            for _ in 0..<6 where chip.frame.midY > app.buttons["coach.start"].frame.minY - 20 {
+                app.swipeUp(velocity: .slow)
+                pause(0.4)
+            }
             if !chip.isSelected { mark("class \(kind)"); tap(chip); pause(0.8) }
             XCTAssertTrue(chip.isSelected, "\(kind) is not picked")
         }
@@ -205,13 +210,12 @@ final class WalkthroughTour: XCTestCase {
         tap(app.buttons["tab.settings"])
         pause(1.2)
         let page = button("Help and tips")
-        for _ in 0..<6 where !page.exists || page.frame.midY > app.frame.height * 0.82 {
+        // At the largest text sizes this page is many screens long.
+        for _ in 0..<30 where !page.exists || page.frame.midY > app.frame.height * 0.82 {
             app.swipeUp(velocity: .slow)
             pause(0.4)
         }
-        // At the end of the page it springs back after the finger is gone, and takes the row with it.
-        var was = CGRect.null
-        for _ in 0..<12 where page.exists && page.frame != was { was = page.frame; pause(0.4) }
+        log("Help and tips at \(page.exists ? "\(page.frame)" : "nowhere")")
         tap(page)
         pause(1.2)
         shot("help and tips")

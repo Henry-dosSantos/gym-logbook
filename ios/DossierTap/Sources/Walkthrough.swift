@@ -245,6 +245,8 @@ struct CoachStep: Identifiable, Equatable {
     @ObservationIgnored private var settling: (frame: CGRect, since: CFTimeInterval)?
     @ObservationIgnored private var touchedAt: CFTimeInterval = 0
     @ObservationIgnored private var scrolled = false
+    /// The page on its way to a control the highlight already set off for, and where it stops.
+    @ObservationIgnored private var scrolling: (page: UIScrollView, y: CGFloat)?
     @ObservationIgnored private weak var tabBar: UITabBar?
 
     private enum Entry {
@@ -533,6 +535,7 @@ struct CoachStep: Identifiable, Equatable {
         settling = nil
         touchedAt = 0
         scrolled = false
+        scrolling = nil
         offersNext = false
         since = now
         switch steps[index] {
@@ -593,15 +596,19 @@ struct CoachStep: Identifiable, Equatable {
         guard case .step(let next) = steps[index], let sample else { return }
         keepTab(next, sample)
         if next.unless?() == true { index += 1; enter(); return }
-        guard let found = locate(next.target) else {
+        guard let found = locate(next.target, anywhere: !scrolled) else {
             lastSeen = nil
             if next.optional, now - since > 1.5 { index += 1; enter(); return }
             // Never stuck: with nothing to point at, the step still says its piece and Next goes on.
             if now - since > 4 { show(next, sample, at: nil) }
             return
         }
-        // The highlight is still up: it sets off right away, and stays with its control if the page scrolls to it.
-        if next.glides, !faded { aim(found) }
+        // The highlight is still up: it sets off right away for where its control will stand, with the page scrolling
+        // there at the same time.
+        if next.glides, !faded {
+            if scrolling == nil, let view = found.view, bringIntoView(view, found.frame) { return }
+            aim(found, ahead: scrolling.map { $0.y - $0.page.contentOffset.y } ?? 0)
+        }
         if let seen = lastSeen, Self.near(seen.frame, found.frame, 0.6) {
             guard now - seen.since > 0.12, now - since > 0.2 else { return }
         } else {
@@ -610,7 +617,7 @@ struct CoachStep: Identifiable, Equatable {
         }
         if !scrolled, let view = found.view {
             scrolled = true
-            if bringIntoView(view, found.frame) { lastSeen = nil; return }
+            if bringIntoView(view, found.frame) || !onScreen(found.frame) { lastSeen = nil; return }
         }
         show(next, sample, at: found)
     }
@@ -719,19 +726,25 @@ struct CoachStep: Identifiable, Equatable {
         var view: UIView?
     }
 
-    private func locate(_ target: CoachStep.Target) -> Found? {
+    /// `anywhere`: also one further up or down a page that is on screen, which can be scrolled to.
+    private func locate(_ target: CoachStep.Target, anywhere: Bool = false) -> Found? {
         switch target {
         case .marks(let marks):
             let views = marks.compactMap(CoachMarkView.find)
             let frames = views.compactMap(Self.frame)
             guard views.count == marks.count, frames.count == marks.count, let view = views.first else { return nil }
             let frame = frames.dropFirst().reduce(frames[0]) { $0.union($1) }
-            guard frame.intersects(CGRect(origin: .zero, size: size)) else { return nil }
+            if !onScreen(frame) {
+                guard anywhere, frame.minX < size.width, frame.maxX > 0, let page = Self.page(of: view).flatMap(Self.frame),
+                      page.intersection(CGRect(origin: .zero, size: size)).height > size.height / 2 else { return nil }
+            }
             return Found(frame: frame, radius: view.radius, view: view)
         case .tab(let tab):
             return tabFrame(tab)
         }
     }
+
+    private func onScreen(_ frame: CGRect) -> Bool { frame.intersects(CGRect(origin: .zero, size: size)) }
 
     /// Where a view is on screen this very frame, animations included.
     private static func frame(of view: UIView) -> CGRect? {
@@ -795,19 +808,33 @@ struct CoachStep: Identifiable, Equatable {
         return nil
     }
 
-    /// Scrolls the page so the control stands clear of the bars, a little above the middle. False when it already does.
-    private func bringIntoView(_ view: UIView, _ frame: CGRect) -> Bool {
+    /// The page a control is on, if it scrolls up and down: not a strip of tiles that goes sideways.
+    private static func page(of view: UIView) -> UIScrollView? {
         var up = view.superview
-        while let ancestor = up, (ancestor as? UIScrollView)?.isScrollEnabled != true { up = ancestor.superview }
-        guard let scroll = up as? UIScrollView else { return false }
+        while let ancestor = up {
+            if let scroll = ancestor as? UIScrollView, scroll.isScrollEnabled {
+                let inset = scroll.adjustedContentInset
+                if scroll.contentSize.height + inset.top + inset.bottom > scroll.bounds.height + 1 { return scroll }
+            }
+            up = ancestor.superview
+        }
+        return nil
+    }
+
+    /// Scrolls the page so the control stands clear of the bars, a little above the middle; one too tall for that starts
+    /// right under the top bar. False when it already does.
+    private func bringIntoView(_ view: UIView, _ frame: CGRect) -> Bool {
+        guard let scroll = Self.page(of: view) else { return false }
         let top = insets.top + 52
         let bottom = size.height - max(insets.bottom, 24) - 64
-        guard frame.minY < top || frame.maxY > bottom, frame.height < bottom - top else { return false }
+        guard frame.minY < top || frame.maxY > bottom else { return false }
         let inset = scroll.adjustedContentInset
         let most = max(-inset.top, scroll.contentSize.height - scroll.bounds.height + inset.bottom)
-        let wanted = scroll.contentOffset.y + frame.midY - (top + bottom) * 0.45
+        let wanted = scroll.contentOffset.y
+            + (frame.height < bottom - top ? max(frame.midY - (top + bottom) * 0.45, frame.maxY - bottom) : frame.minY - top)
         let y = min(most, max(-inset.top, wanted))
         guard abs(y - scroll.contentOffset.y) > 1 else { return false }
+        scrolling = (scroll, y)
         scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x, y: y), animated: !Theme.reduceMotion)
         return true
     }
@@ -817,9 +844,10 @@ struct CoachStep: Identifiable, Equatable {
     /// Past every edge of the screen: nothing is dimmed.
     private var opened: CGRect { CGRect(origin: .zero, size: size).insetBy(dx: -40, dy: -40) }
 
-    private func aim(_ found: Found) {
+    /// `ahead`: how far the page still has to scroll under the control.
+    private func aim(_ found: Found, ahead: CGFloat = 0) {
         let pad: CGFloat = 6
-        goal = found.frame.insetBy(dx: -pad, dy: -pad)
+        goal = found.frame.offsetBy(dx: 0, dy: -ahead).insetBy(dx: -pad, dy: -pad)
         goalRadius = min(found.radius + pad, min(goal.width, goal.height) / 2)
     }
 
