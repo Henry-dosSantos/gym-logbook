@@ -105,6 +105,10 @@ struct DayEditor: View {
     @State private var customDay = ""
     @State private var discarding = false
     @FocusState private var focused: PlanField?
+    /// A keypad is on screen, one on its way down included.
+    @State private var padUp = false
+    /// Opens the card that waits for the keypad to be gone (`putPadAway`).
+    @State private var afterPad: (() -> Void)?
     @State private var units: [String: String] = [:]
 
     private func unit(_ name: String) -> String { units[model.key(name)] ?? model.unit(name) }
@@ -208,8 +212,7 @@ struct DayEditor: View {
     var body: some View {
         editor.cardCloseGuard {
             guard losesWork else { return true }
-            putPadAway()
-            discarding = true
+            putPadAway { discarding = true }
             return false
         }
         .movesForKeypad(movesForPad)
@@ -255,6 +258,7 @@ struct DayEditor: View {
             .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { strip = $0 }
             .ignoresSafeArea(movesForPad ? .keyboard : [], edges: .bottom)
             .onReceive(Keypad.changes) { height in
+                if height > 0 { padUp = true }
                 let room = ownsPad ? height : 0
                 guard room != padRoom else { return }
                 // On the next turn: the list is laid out again for it, and Done must be on its way by then.
@@ -264,6 +268,10 @@ struct DayEditor: View {
                     withAnimation(reduceMotion ? nil : Keypad.motion) { padRoom = 0 }
                 }
             }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidHideNotification)) { _ in
+                padUp = false
+                openAfterPad()
+            }
             .animation(Theme.spring, value: canSave)
             .background(Theme.background)
             .pageTitle(title)
@@ -271,8 +279,7 @@ struct DayEditor: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel", systemImage: "xmark") {
                         guard losesWork else { return dismiss() }
-                        putPadAway()
-                        discarding = true
+                        putPadAway { discarding = true }
                     }
                 }
                 ToolbarItemGroup(placement: .keyboard) {
@@ -298,9 +305,8 @@ struct DayEditor: View {
                 if hasPlan {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button("Remove plan", systemImage: "trash") {
-                            putPadAway()
                             removeFailed = false
-                            removing = true
+                            putPadAway { removing = true }
                         }
                     }
                 }
@@ -492,8 +498,7 @@ struct DayEditor: View {
                                 }
                                 .holdForTrash(id: exercise.id, shown: $trashShown, label: "Delete \(properName(exercise.name))",
                                               allowed: lifted == nil) {
-                                    putPadAway()
-                                    trashAsk = exercise
+                                    putPadAway { trashAsk = exercise }
                                 }
                                 .offset(y: dragOffset(exercise.id, ids))
                                 .scaleEffect(lifted == exercise.id && drop == nil ? 1.02 : 1)
@@ -635,10 +640,7 @@ struct DayEditor: View {
         return layout {
             planTitle
             if !resting {
-                Button {
-                    putPadAway()
-                    picking = true
-                } label: {
+                Button { putPadAway { picking = true } } label: {
                     HStack {
                         Image(systemName: "magnifyingglass")
                         Text("Search exercises")
@@ -663,9 +665,8 @@ struct DayEditor: View {
                 .font(.subheadline.weight(.semibold))
             HStack {
                 Button {
-                    putPadAway()
                     customDay = ""
-                    choosingDay = true
+                    putPadAway { choosingDay = true }
                 } label: {
                     HStack(spacing: 8) {
                         Text(resting ? "Rest day" : dayName.isEmpty ? "Workout" : dayName)
@@ -752,10 +753,22 @@ struct DayEditor: View {
         Haptics.row()
     }
 
-    /// Before a card opens over the page. Left to the system, the number gets the keypad back as that card closes:
-    /// after Discard changes its Max and Next flashed over the page behind.
-    private func putPadAway() {
+    /// Opens a card over the page, once the keypad is gone. Left to the system, the number gets the keypad back as that
+    /// card closes: after Discard changes its Max and Next flashed over the page behind. Opened while the keypad was still
+    /// leaving, the card stood too high and then dropped.
+    private func putPadAway(then open: @escaping () -> Void) {
+        guard afterPad == nil else { afterPad = open; return }
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        guard padUp else { return open() }
+        afterPad = open
+        // Whatever becomes of the keypad, the card opens.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { openAfterPad() }
+    }
+
+    private func openAfterPad() {
+        let open = afterPad
+        afterPad = nil
+        open?()
     }
 
     private var addsToWorkout: Bool {
@@ -1070,8 +1083,7 @@ struct DayEditor: View {
                 Button("Add set", systemImage: "plus") { addSet(row.id) }
                 Spacer()
                 Button("Rep range \(reps.lowerBound)–\(reps.upperBound)") {
-                    putPadAway()
-                    rangeEdit = RangeEdit(name: row.name)
+                    putPadAway { rangeEdit = RangeEdit(name: row.name) }
                 }
             }
             .font(.subheadline.weight(.semibold))

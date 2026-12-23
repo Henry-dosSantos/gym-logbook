@@ -592,16 +592,21 @@ extension LaunchTour {
                     if app.keyboards.firstMatch.exists { step("morph plan cell again done", ["Done"]) }
                 }
             } else { log("NOT FOUND plan cell"); dump("plan cell") }
-            step("morph plan set added", ["Add set"])
+            step("morph plan set added", ["Add set"], scroll: true)
             shot("plan set added")
             step("morph plan set removed", ["Remove set 2", "Remove set 1"])
             shot("plan set removed")
             if step("plan range card", ["Rep range"]) { shot("plan range card"); closeCard("plan range card") }
         } else { log("NOT FOUND a plan row"); dump("plan row") }
-        // Left while typing: the keypad goes with the question, and nothing of it comes back over the page behind.
-        if let cell = app.textFields.allElementsBoundByIndex.first(where: { $0.isHittable }) {
-            tapMarked("morph plan cell before leaving", cell)
-        } else { log("NOT FOUND a plan cell to leave from") }
+        // Asked while typing: the keypad goes before the question comes, and nothing of it comes back over the page.
+        func type(_ name: String) {
+            if let cell = app.textFields.allElementsBoundByIndex.first(where: { $0.isHittable }) {
+                tapMarked(name, cell)
+            } else { log("NOT FOUND a plan cell for \(name)") }
+        }
+        type("morph plan cell before remove")
+        if step("plan remove question", ["Remove plan"]) { closeCard("plan remove question") }
+        type("morph plan cell before leaving")
         if step("plan discard question", ["Cancel"]) { step("close plan discarded", ["Discard changes"]) }
         recover("plan card")
     }
