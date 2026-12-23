@@ -30,22 +30,40 @@ final class LiveWorkoutController {
     /// for changes that touch it (reps and the rest timer live in memory, not in the log).
     @discardableResult
     static func run<T: Sendable>(saves: Bool = true, _ action: @MainActor (AppModel) -> T) async -> T {
-        let model = AppModel.shared
-        await shared.attach(model)
-        model.wakeIfDayChanged()
-        // The phone may be open on the workout: what a tap on the watch changes there moves as the phone's own taps do.
-        let result = withAnimation(Theme.spring) { action(model) }
+        let result = change(action)
         await shared.sync()
         guard saves else { return result }
-        model.saveNow()
-        // In the background iOS can stop the app before the widgets' own one second wait is over.
-        if UIApplication.shared.applicationState != .active { WidgetPublisher.shared.publish(model) }
+        AppModel.shared.saveNow()
+        publishWidgets()
         return result
+    }
+
+    /// The first half of `run`: the change on the model, with nothing to wait for. A tap on the watch is answered from
+    /// here. The Live Activity used to come first, and a tap that opened the closed app went nowhere for as long as
+    /// iOS took to answer about it.
+    @discardableResult
+    static func change<T>(_ action: @MainActor (AppModel) -> T) -> T {
+        let model = AppModel.shared
+        shared.adopt(model)
+        model.wakeIfDayChanged()
+        // The phone may be open on the workout: what a tap on the watch changes there moves as the phone's own taps do.
+        return withAnimation(Theme.spring) { action(model) }
+    }
+
+    /// In the background iOS can stop the app before the widgets' own one second wait is over.
+    static func publishWidgets() {
+        if UIApplication.shared.applicationState != .active { WidgetPublisher.shared.publish(AppModel.shared) }
     }
 
     /// Idempotent: starts watching `model` (and adopts an activity left from an earlier launch).
     func attach(_ model: AppModel) async {
-        guard self.model !== model, !model.isSample else { return }
+        if adopt(model) { await sync() }
+    }
+
+    /// False when `model` was watched already.
+    @discardableResult
+    private func adopt(_ model: AppModel) -> Bool {
+        guard self.model !== model, !model.isSample else { return false }
         self.model = model
         // An intent can launch the app in the background with no window, so the rest notification is hooked up
         // here as well as in the app's scene.
@@ -57,7 +75,7 @@ final class LiveWorkoutController {
             .sink { [weak self] _ in
                 Task { @MainActor in await self?.sync() }
             }
-        await sync()
+        return true
     }
 
     func sync() async {

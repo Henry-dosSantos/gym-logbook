@@ -138,7 +138,7 @@ struct CardStage<Card: View>: View {
                 Color.black.opacity(shown ? (backdropOpacity ?? (scheme == .dark ? 0.72 : 0.4))
                                         * (1 - min(1, pull / max(screen, 1))) : 0)
                     .ignoresSafeArea()
-                    .onTapGesture { if dragToClose, closeGuard.allows() { onDismiss() } }
+                    .onTapGesture { if dragToClose, closeGuard.allows() { closeByHand() } }
                     .accessibilityLabel("Close")
                     .accessibilityAddTraits(.isButton)
                 VStack(spacing: 0) {
@@ -301,7 +301,7 @@ struct CardStage<Card: View>: View {
             .frame(width: 36, height: 5)
             .accessibilityLabel("Dismiss")
             .accessibilityAddTraits(.isButton)
-            .accessibilityAction { onDismiss() }
+            .accessibilityAction { if closeGuard.allows() { closeByHand() } }
             .accessibilityHidden(!dragToClose)
     }
 
@@ -323,8 +323,13 @@ struct CardStage<Card: View>: View {
                 guard !closing, grip.holds, travel >= 84 || flick, closeGuard.allows() else { return springBack() }
                 letGo = true
                 speed = value.velocity.height
-                onDismiss()
+                closeByHand()
             }
+    }
+
+    /// A drag down or a tap outside: what the card has to save is saved as its own Done would.
+    private func closeByHand() {
+        if let change = closeGuard.change?() { onDismissThen(change) } else { onDismiss() }
     }
 
     private func springBack() {
@@ -378,6 +383,35 @@ private final class KeypadWatch: NSObject {
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(shows(_:)), name: UIResponder.keyboardWillShowNotification, object: nil)
         center.addObserver(self, selector: #selector(gone), name: UIResponder.keyboardDidHideNotification, object: nil)
+        center.addObserver(self, selector: #selector(typing(_:)), name: UITextField.textDidBeginEditingNotification, object: nil)
+        center.addObserver(self, selector: #selector(typing(_:)), name: UITextView.textDidBeginEditingNotification, object: nil)
+    }
+
+    /// Open, an iPhone Duo slides the keypad away once after the app starts and then only takes it off the screen, in
+    /// Apple's own text field too (iOS 27.2). Under a bar with any height it slides every time. SwiftUI gives its fields
+    /// a bar, empty and 0 high: it stays, since a toolbar's buttons come into it, and is at least 1 pt high from now on.
+    @objc private func typing(_ note: Notification) {
+        guard let field = note.object as? UIView, Self.isDuo(field) else { return }
+        if let bar = field.inputAccessoryView {
+            guard !bar.constraints.contains(where: { $0.identifier == Self.pixel }) else { return }
+            let least = bar.heightAnchor.constraint(greaterThanOrEqualToConstant: 1)
+            least.identifier = Self.pixel
+            least.isActive = true
+            return
+        }
+        let bar = UIView(frame: CGRect(x: 0, y: 0, width: 100, height: 1))
+        bar.isUserInteractionEnabled = false
+        bar.accessibilityElementsHidden = true
+        if let field = field as? UITextField { field.inputAccessoryView = bar }
+        else if let field = field as? UITextView { field.inputAccessoryView = bar }
+        field.reloadInputViews()
+    }
+    private static let pixel = "keypad pixel"
+
+    /// Open or closed, its screens are far less tall for their width than any other iPhone's.
+    private static func isDuo(_ view: UIView) -> Bool {
+        guard view.traitCollection.userInterfaceIdiom == .phone, let size = view.window?.screen.bounds.size else { return false }
+        return max(size.width, size.height) < 1.6 * min(size.width, size.height)
     }
 
     func away(_ then: @escaping () -> Void) {
@@ -437,6 +471,8 @@ private final class CardGrip {
 /// shows its own question and answers false when there is something to lose.
 final class CardCloseGuard {
     var check: (() -> Bool)?
+    /// What closing the card changes on the page behind it, for once it is gone. Nil for nothing.
+    var change: (() -> (() -> Void)?)?
     func allows() -> Bool { check?() ?? true }
 }
 
@@ -454,8 +490,12 @@ extension EnvironmentValues {
 private struct CardCloseGuardSetter: ViewModifier {
     @Environment(\.cardCloseGuard) private var closeGuard
     let check: () -> Bool
+    var change: (() -> (() -> Void)?)?
     func body(content: Content) -> some View {
-        content.onAppear { closeGuard?.check = check }
+        content.onAppear {
+            closeGuard?.check = check
+            closeGuard?.change = change
+        }
     }
 }
 
@@ -464,6 +504,11 @@ extension View {
     /// The card's own Close and Cancel buttons are not affected.
     func cardCloseGuard(_ check: @escaping () -> Bool) -> some View {
         modifier(CardCloseGuardSetter(check: check))
+    }
+
+    /// For a card that keeps its changes however it is closed: `change` gives what to do once it is gone.
+    func cardCloseGuard(_ check: @escaping () -> Bool, change: @escaping () -> (() -> Void)?) -> some View {
+        modifier(CardCloseGuardSetter(check: check, change: change))
     }
 }
 
@@ -584,6 +629,27 @@ extension View {
     func ridesKeyboard() -> some View { preference(key: CardRidesKeyboard.self, value: true) }
 }
 
+extension View {
+    /// The keypad comes up with the card. An ask made while iOS was not ready for it is dropped without a word, and the
+    /// card stood there with no keypad (seen once on an iPhone SE): then it is asked for once more.
+    func opensKeypad(_ focused: FocusState<Bool>.Binding) -> some View { modifier(OpensKeypad(focused: focused)) }
+}
+
+private struct OpensKeypad: ViewModifier {
+    let focused: FocusState<Bool>.Binding
+    @State private var came = false
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear { focused.wrappedValue = true }
+            .onChange(of: focused.wrappedValue) { _, now in if now { came = true } }
+            .task {
+                try? await Task.sleep(for: .milliseconds(600))
+                if !Task.isCancelled, !came { focused.wrappedValue = true }
+            }
+    }
+}
+
 enum CardMotion {
     static let open = Animation.spring(duration: 0.38, bounce: 0.08)
     /// A tall card has the whole screen to cross: at the short cards' pace it came up in a few big steps, and it has no
@@ -644,7 +710,7 @@ private struct CardCoverModifier<Item, Card: View>: ViewModifier {
                               onDismissThen: close(then:), onOpened: onOpened, onLeaving: { fallback(after: 0.8) }, onClosed: finishClosing) {
                         card(value)
                             .id(shownID)
-                            .transition(.opacity)
+                            .transition(Theme.rise)
                     }
                 }
             }
@@ -903,7 +969,7 @@ struct PromptCard: View {
                                     if let onPick { onPick(name) } else { text = name }
                                 }
                                 .buttonStyle(.glassCapsule)
-                                .transition(.opacity.combined(with: .scale(scale: 0.9)))
+                                .transition(Theme.grow(.leading))
                             }
                         }
                         .padding(.vertical, 2)
@@ -911,7 +977,7 @@ struct PromptCard: View {
                 }
                 .scrollIndicators(.hidden)
                 .scrollClipDisabled()
-                .transition(.opacity)
+                .transition(Theme.unfold)
             }
             Button(actionTitle, action: action)
                 .buttonStyle(.primary)

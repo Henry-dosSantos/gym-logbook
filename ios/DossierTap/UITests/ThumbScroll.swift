@@ -574,35 +574,22 @@ extension LaunchTour {
         tapMarked("morph upcoming day", upcoming.element(boundBy: 0))
         guard open("plan card opens", ["Plan day", "Edit plan"]) else { return }
         shot("plan card")
-        let handles = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Move '"))
+        let names = planRows
         let height = app.frame.height, x = app.frame.width * 0.55
         let removes = app.buttons.matching(NSPredicate(format: "label == 'Remove exercise'"))
-        // On a small screen the open exercise leaves no closed one in reach: it closes first.
-        func closeOpenRow() {
-            let open = app.buttons.matching(NSPredicate(format: "value == 'Expanded'")).firstMatch
-            if open.exists, open.isHittable { mark("morph plan row closes"); open.tap(); pause(1) }
-        }
         if swipesOnly {
-            if height < 700 { closeOpenRow() }
-            let rows = app.buttons.matching(NSPredicate(format: "value == 'Collapsed'"))
-            let count = rows.count
-            var first: String?
-            func reachable() -> [XCUIElement] { (0..<rows.count).map { rows.element(boundBy: $0) }.filter { $0.isHittable && $0.frame.maxY < height - 80 } }
+            func reachable() -> [XCUIElement] { (0..<names.count).map { names.element(boundBy: $0) }.filter { $0.isHittable && $0.frame.maxY < height - 80 } }
             func middle(_ e: XCUIElement) -> CGPoint { CGPoint(x: e.frame.midX, y: e.frame.midY) }
-            let trash = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Delete '"))
-            swipes("plan", row: { reachable().first.map { first = $0.label; return middle($0) } }, other: { reachable().dropFirst().first.map(middle) },
-                   opened: { removes.count }, held: { trash.count > 0 }, unheld: { self.point(self.app.frame.midX, 100).tap(); self.pause(1) }, tapped: {
-                rows.count != count || first.map { name in !rows.matching(NSPredicate(format: "label == %@", name)).firstMatch.exists } ?? false
-            })
+            let picked = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'planRow.' AND value == 'Open'"))
+            swipes("plan", row: { reachable().first.map(middle) }, other: { reachable().dropFirst().first.map(middle) },
+                   opened: { removes.count }, held: { true }, unheld: {}, tapped: { picked.count > 0 })
             closeCard("plan card")
             return recover("plan")
         }
         scrolls("plan", tab: nil, spot: { CGPoint(x: x, y: height * ($0 ? 0.4 : 0.66)) },
-                place: { handles.element(boundBy: 0).frame.minY }, opened: { removes.count })
+                place: { names.element(boundBy: 0).frame.minY }, opened: { removes.count })
         // Straight across still opens a row, and back closes it.
-        if height < 700 { closeOpenRow() }
-        let closed = app.buttons.matching(NSPredicate(format: "value == 'Collapsed'"))
-        if let row = (0..<closed.count).map({ closed.element(boundBy: $0) }).first(where: { $0.isHittable && $0.frame.maxY < height - 130 }) {
+        if let row = (0..<names.count).map({ names.element(boundBy: $0) }).first(where: { $0.isHittable && $0.frame.maxY < height - 130 }) {
             let had = removes.count, from = CGPoint(x: row.frame.midX, y: row.frame.midY)
             mark("drag plan row open")
             across(from: from, by: -130)

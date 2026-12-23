@@ -44,6 +44,51 @@ public enum Weight: Equatable, Hashable, Sendable {
     }
 }
 
+/// A set counted by time or distance instead of reps: a plank held for 60 seconds, a carry walked for 40 meters.
+public enum SetMeasure: Equatable, Hashable, Sendable {
+    case seconds(Double)
+    /// With its unit: "m", "km", "ft", "yd" or "mi".
+    case distance(Double, String)
+
+    /// The number alone: 60, 40.
+    public var value: Double {
+        switch self {
+        case let .seconds(n), let .distance(n, _): return n
+        }
+    }
+
+    /// What the number counts, for a label: "sec", "m".
+    public var unit: String {
+        switch self {
+        case .seconds: return "sec"
+        case let .distance(_, unit): return unit
+        }
+    }
+
+    public func with(_ value: Double) -> SetMeasure {
+        switch self {
+        case .seconds: return .seconds(value)
+        case let .distance(_, unit): return .distance(value, unit)
+        }
+    }
+
+    /// In the reps slot of a log line: "60s", "40m". Under 10 meters the word is written out, since "2m" on a plank
+    /// is more likely two minutes and is not read as a distance.
+    public var logText: String {
+        switch self {
+        case let .seconds(n): return jsNumber(n) + "s"
+        case let .distance(n, unit): return jsNumber(n) + (unit == "m" && n < 10 ? "meters" : unit)
+        }
+    }
+
+    /// "60 sec", "2 min", "2 min 30 sec", "40 m".
+    public var phrase: String {
+        guard case let .seconds(n) = self, n >= 120, n < 1_000_000, n == n.rounded() else { return jsNumber(value) + " " + unit }
+        let s = Int(n)
+        return "\(s / 60) min" + (s % 60 == 0 ? "" : " \(s % 60) sec")
+    }
+}
+
 public struct SetEntry: Equatable, Sendable {
     /// nil: no numeric weight (reps only, "light", malformed).
     public var weight: Weight?
@@ -53,6 +98,8 @@ public struct SetEntry: Equatable, Sendable {
     public var reps: Double?
     /// The reps slot was a duration (60s, "10 seconds").
     public var seconds: Double?
+    /// The reps slot was a distance (40m, 50yd).
+    public var distance: SetMeasure?
     /// The reps slot was "failure" (or "fail"): taken to failure without a count. `reps` stays nil, so the set
     /// counts as a set and its weight counts, but it never feeds a rep count, a 1RM estimate or volume.
     public var failure: Bool
@@ -65,6 +112,9 @@ public struct SetEntry: Equatable, Sendable {
         self.seconds = seconds
         self.failure = failure
     }
+
+    /// The time or distance of a set that has one in place of reps.
+    public var measure: SetMeasure? { distance ?? seconds.flatMap { $0 > 0 && $0 < 1_000_000 ? .seconds($0) : nil } }
 }
 
 public struct Shorthand: Equatable, Sendable {

@@ -56,39 +56,66 @@ struct ChoiceBar<Value: Hashable>: View {
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        // At accessibility text sizes the choices stack, one per line, so no label is ever cut to "D…".
-        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 6)) : AnyLayout(HStackLayout(spacing: 6))
-        return GlassEffectContainer(spacing: 6) {
-            layout {
-                ForEach(options.indices, id: \.self) { i in
-                    let (label, value) = options[i]
-                    let on = value == selection
-                    Button {
-                        withAnimation(Theme.snappy) { selection = value }
-                    } label: {
-                        HStack(spacing: 5) {
-                            if let symbol { Image(systemName: symbol(value)).imageScale(.small) }
-                            Text(label)
-                        }
-                            .font(.subheadline.weight(.semibold))
-                            .fontDesign(.rounded)
-                            .foregroundStyle(on ? Theme.onText : Theme.text)
-                            .lineLimit(1)
-                            // "Apartment" beside two others on a small iPhone, at the largest standard text size.
-                            .minimumScaleFactor(0.6)
-                            .padding(.horizontal, 4)
-                            .frame(maxWidth: .infinity, minHeight: Theme.tap)
-                            .contentShape(Capsule())
-                            // The lighter tinted glass for the selected choice; a solid fill under plain glass read
-                            // as a darker grey. The tint crossfades with the selection's animation.
-                            .glassEffect(.choice(selected: on), in: Capsule())
-                    }
-                    .buttonStyle(.glassPress)
-                    .accessibilityAddTraits(on ? .isSelected : [])
+        GlassEffectContainer(spacing: 6) {
+            row { i in
+                let value = options[i].1
+                Button {
+                    withAnimation(Theme.snappy) { selection = value }
+                } label: {
+                    label(i)
+                        .foregroundStyle(Theme.text)
+                        .contentShape(Capsule())
+                        .glassEffect(.regular, in: Capsule())
                 }
+                .buttonStyle(.glassPress)
+                .accessibilityAddTraits(value == selection ? .isSelected : [])
+                .anchorPreference(key: ChoicePlaces.self, value: .bounds) { [i: $0] }
             }
         }
+        // One solid pill that travels to the choice picked, and shows the words it passes in the other color.
+        .overlayPreferenceValue(ChoicePlaces.self) { places in
+            GeometryReader { bar in
+                if let picked = options.firstIndex(where: { $0.1 == selection }), let place = places[picked] {
+                    row { label($0).foregroundStyle(Theme.onText) }
+                        .background(Theme.text)
+                        .clipShape(PickedWindow(place: bar[place]))
+                        // Under Reduce Motion it stands still: one pill for each choice.
+                        .id(Theme.reduceMotion ? picked : 0)
+                        .transition(Theme.transition(.identity))
+                }
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
         .sensoryFeedback(.selection, trigger: selection)
+    }
+
+    /// At accessibility text sizes the choices stack, one per line, so no label is ever cut to "D…".
+    private func row(@ViewBuilder _ choice: @escaping (Int) -> some View) -> some View {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 6)) : AnyLayout(HStackLayout(spacing: 6))
+        return layout { ForEach(options.indices, id: \.self) { choice($0) } }
+    }
+
+    private func label(_ i: Int) -> some View {
+        HStack(spacing: 5) {
+            if let symbol { Image(systemName: symbol(options[i].1)).imageScale(.small) }
+            Text(options[i].0)
+        }
+        .font(.subheadline.weight(.semibold))
+        .fontDesign(.rounded)
+        .lineLimit(1)
+        // "Apartment" beside two others on a small iPhone, at the largest standard text size.
+        .minimumScaleFactor(0.6)
+        .padding(.horizontal, 4)
+        .frame(maxWidth: .infinity, minHeight: Theme.tap)
+    }
+}
+
+/// Where each choice of a `ChoiceBar` stands.
+private struct ChoicePlaces: PreferenceKey {
+    static let defaultValue: [Int: Anchor<CGRect>] = [:]
+    static func reduce(value: inout [Int: Anchor<CGRect>], nextValue: () -> [Int: Anchor<CGRect>]) {
+        value.merge(nextValue()) { $1 }
     }
 }
 
@@ -212,18 +239,22 @@ struct RollingDigits: ViewModifier {
     }
 }
 
-/// The outline of the number box being typed in; it fades from one box to the other as Next moves on.
+/// The outline of the number box being typed in: drawn across the box, and off its far side as Next moves on.
 struct TypingRing: ViewModifier {
     let on: Bool
 
     func body(content: Content) -> some View {
         content.overlay {
-            Theme.squircleSmall
-                .strokeBorder(Theme.text, lineWidth: 1.5)
-                .opacity(on ? 1 : 0)
-                .animation(Theme.snappy, value: on)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
+            ZStack {
+                if on {
+                    Theme.squircleSmall
+                        .strokeBorder(Theme.text, lineWidth: 1.5)
+                        .transition(Theme.sweep)
+                }
+            }
+            .animation(Theme.snappy, value: on)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
         }
     }
 }
@@ -324,7 +355,7 @@ struct SettingsCard<Content: View>: View {
             }
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
-            // Rows on their way out are cut off at the closing card's edge: they faded over the text below it.
+            // Rows on their way out are cut off at the closing card's edge: they ran over the text below it.
             .clipped()
             .background(Theme.tile, in: Theme.squircle)
         }
@@ -412,7 +443,7 @@ struct SettingsListRow: View {
             Text(value)
                 .font(.subheadline)
                 .foregroundStyle(Theme.mid)
-                .contentTransition(.opacity)
+                .rolls(value)
         }
     }
 

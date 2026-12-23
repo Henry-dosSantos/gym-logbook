@@ -59,6 +59,7 @@ struct SetTable: View {
 
 /// The rows alone, for a screen that draws its own header (the workout's "Sets" with Undo).
 struct SetRows: View {
+    @Namespace private var marks
     let sets: [SetInput]
     let units: String
     /// The note on each set (same order as `sets`), shown under its row; empty for none.
@@ -94,9 +95,11 @@ struct SetRows: View {
                 if let onTap {
                     Button { onTap(i) } label: { row(i, set, best: best).contentShape(Rectangle()) }
                         .buttonStyle(.fluid)
+                        .transition(Theme.unfold)
                         .accessibilityHint("Edit this set")
                 } else {
                     row(i, set, best: best)
+                        .transition(Theme.unfold)
                 }
             }
         }
@@ -115,11 +118,19 @@ struct SetRows: View {
                     .font(.subheadline)
                     .padding(.leading, circle + Theme.group)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .transition(Theme.unfold)
             }
         }
         .padding(.horizontal, 8)
-        .background(highlightCurrent && i == sets.count - 1 ? Theme.text.opacity(0.10) : Color.clear,
-                    in: RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous))
+        .background {
+            // One mark that moves down to the newest set.
+            if highlightCurrent && i == sets.count - 1 {
+                RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous)
+                    .fill(Theme.text.opacity(0.10))
+                    .matchedGeometryEffect(id: "current", in: marks)
+                    .transition(Theme.transition(.identity))
+            }
+        }
         .padding(.horizontal, -8)
         // One element per row: "Set 1, 290 lb for 4 reps, best set, note: paused".
         .accessibilityElement(children: .ignore)
@@ -162,6 +173,7 @@ struct SetRows: View {
                     .padding(.vertical, 3)
                     .overlay(Capsule().strokeBorder(Theme.text.opacity(0.35), lineWidth: 1))
                     .padding(.leading, 8)
+                    .transition(Theme.grow(.leading))
             }
             Spacer(minLength: 8)
             Text(Self.reps(set))
@@ -176,12 +188,11 @@ struct SetRows: View {
                     .monospacedDigit()
                     .frame(width: 46, alignment: .trailing)
             }
-            Group {
+            ZStack {
                 if best == i {
                     Image(systemName: "star.fill")
                         .font(.footnote)
-                } else {
-                    Color.clear
+                        .transition(Theme.grow())
                 }
             }
             .frame(width: 18, height: 18)

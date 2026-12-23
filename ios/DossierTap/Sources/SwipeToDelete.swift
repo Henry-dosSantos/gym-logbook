@@ -257,7 +257,8 @@ struct SwipeToDelete<ID: Hashable, Content: View>: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(deleteLabel)
-                .transition(.asymmetric(insertion: .identity, removal: .opacity))
+                // The drag uncovers it; the row coming back covers it again.
+                .transition(.asymmetric(insertion: .identity, removal: Theme.uncover(.trailing)))
             }
             Group {
                 if let onTap {
@@ -340,7 +341,7 @@ struct NameSwipeAction {
     let perform: () -> Void
 }
 
-/// Swipe left to reveal a few actions (the workout name list's Rename, Merge and Hide). Tap one to do it; swipe
+/// Swipe left to reveal a few actions (the workout name list's Rename, Merge and Remove). Tap one to do it; swipe
 /// back or tap another row to close. The row's own button keeps working. One row open at a time (`open`).
 struct NameSwipeRow<ID: Hashable, Content: View>: View {
     let id: ID
@@ -463,7 +464,7 @@ private struct HoldForTrash<ID: Hashable>: ViewModifier {
                     }
                     .buttonStyle(.press)
                     .offset(x: 8, y: -16)
-                    .transition(Theme.transition(.scale(scale: 0.2, anchor: .bottomLeading).combined(with: .opacity)))
+                    .transition(Theme.grow(.bottomLeading))
                     .accessibilityLabel(label)
                 }
             }

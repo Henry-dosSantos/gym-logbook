@@ -44,7 +44,7 @@ struct GroupSheet: View {
                     Text("Pick every exercise that is really \(name). Their sessions join this chart under this name. Your log stays as you wrote it, and you can separate them any time.")
                         .font(.subheadline)
                         .fixedSize(horizontal: false, vertical: true)
-                    if !members.isEmpty { groupedTile }
+                    if !members.isEmpty { groupedTile.transition(Theme.unfold) }
                     searchField
                     candidateTile
                 }
@@ -69,7 +69,7 @@ struct GroupSheet: View {
                 .buttonStyle(.primary)
                 .padding(.horizontal, Theme.margin)
                 .padding(.bottom, 8)
-                .transition(Theme.transition(.move(edge: .bottom).combined(with: .opacity)))
+                .transition(Theme.rise)
             }
         }
         .animation(reduceMotion ? nil : Theme.spring, value: picked.isEmpty)
@@ -99,17 +99,20 @@ struct GroupSheet: View {
             Text("In this group").font(.title3.bold()).padding(.leading, 4)
             VStack(spacing: 0) {
                 ForEach(Array(members.enumerated()), id: \.element) { i, member in
-                    if i > 0 { Divider().padding(.leading, 18) }
-                    HStack {
-                        Text(properName(member)).font(.body.weight(.semibold))
-                        Spacer()
-                        Button("Ungroup") {
-                            withAnimation(reduceMotion ? nil : Theme.snappy) { model.ungroupExercise(member) }
+                    VStack(spacing: 0) {
+                        if i > 0 { Divider().padding(.leading, 18) }
+                        HStack {
+                            Text(properName(member)).font(.body.weight(.semibold))
+                            Spacer()
+                            Button("Ungroup") {
+                                withAnimation(reduceMotion ? nil : Theme.snappy) { model.ungroupExercise(member) }
+                            }
+                            .buttonStyle(.glassCapsule)
                         }
-                        .buttonStyle(.glassCapsule)
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 8)
                     }
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 8)
+                    .transition(Theme.unfold)
                 }
             }
             .background(Theme.tile, in: Theme.squircle)
@@ -127,6 +130,7 @@ struct GroupSheet: View {
                 Button { query = "" } label: { Image(systemName: "xmark.circle.fill") }
                     .buttonStyle(.press)
                     .accessibilityLabel("Clear search")
+                    .transition(Theme.transition(.scale))
             }
         }
         .padding(.horizontal, 16)
@@ -137,15 +141,16 @@ struct GroupSheet: View {
     @ViewBuilder
     private var candidateTile: some View {
         let list = candidates
-        if list.isEmpty {
-            Text("No other exercises match")
-                .font(.body.weight(.semibold))
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(20)
-                .background(Theme.tile, in: Theme.squircle)
-        } else {
-            VStack(spacing: 0) {
-                ForEach(Array(list.enumerated()), id: \.element.key) { i, ex in
+        VStack(spacing: 0) {
+            if list.isEmpty {
+                Text("No other exercises match")
+                    .font(.body.weight(.semibold))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(20)
+                    .slidesOver(fill: Theme.tile)
+            }
+            ForEach(Array(list.enumerated()), id: \.element.key) { i, ex in
+                VStack(spacing: 0) {
                     if i > 0 { Divider().padding(.leading, 18) }
                     let on = picked.contains(ex.name)
                     Button {
@@ -172,9 +177,11 @@ struct GroupSheet: View {
                     .buttonStyle(.fluid)
                     .accessibilityAddTraits(on ? .isSelected : [])
                 }
+                .slidesOver(fill: Theme.tile)
             }
-            .background(Theme.tile, in: Theme.squircle)
-            .sensoryFeedback(.selection, trigger: picked)
         }
+        .background(Theme.tile)
+        .clipShape(Theme.squircle)
+        .sensoryFeedback(.selection, trigger: picked)
     }
 }

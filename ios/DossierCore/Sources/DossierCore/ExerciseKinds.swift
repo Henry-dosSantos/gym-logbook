@@ -112,6 +112,27 @@ public func offersMax(_ name: String) -> Bool {
     }
 }
 
+/// Assisted pull-ups, dips and the like: the weight is the help the machine (or band) gives, so less of it is
+/// progress and none at all (a bodyweight set) is best. Judged by the name, or for a group by the name it goes by.
+public func isAssisted(_ name: String) -> Bool {
+    let words = padded(name).split { !$0.isLetter && !$0.isNumber }
+    guard let i = words.firstIndex(where: { ["assisted", "assist", "gravitron"].contains($0) }) else { return false }
+    return i == 0 || !["non", "not", "no", "un"].contains(words[i - 1])
+}
+
+/// How much an assisted set helps: its weight, 0 without one. Nil for Max.
+func assistance(_ weight: Weight?) -> Double? {
+    guard let weight else { return 0 }
+    return weight.value
+}
+
+/// Ranks the sets of an assisted exercise: less help first, then more reps. Higher is better. Nil for Max or a set
+/// without a count.
+func assistedScore(_ weight: Weight?, _ reps: Double) -> Double? {
+    guard reps >= 1, let help = assistance(weight) else { return nil }
+    return min(reps, 999) - help * 1000
+}
+
 // MARK: - Grouping
 
 /// Makes `others` the same exercise as `primary`: one alias group, the primary first, so its key is the one the
