@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// A small drawing of Today's Completed card in one of its two layouts, with sample sets, so Settings can show
+/// A small drawing of a workout on Today in one of its two layouts, with sample sets, so Settings can show
 /// Sets in a line and Set by set side by side without going to Home.
 struct FinishedLayoutPreview: View {
     let layout: String
@@ -13,14 +13,14 @@ struct FinishedLayoutPreview: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("Completed")
+            Text("Push")
                 .font(.system(size: 10, weight: .bold))
                 .padding(.bottom, 4)
             if layout == FinishedLayout.rows { rows } else { line }
         }
         .foregroundStyle(Theme.text)
         .padding(10)
-        .frame(maxWidth: .infinity, minHeight: 132, alignment: .topLeading)
+        .frame(maxWidth: .infinity, minHeight: 146, alignment: .topLeading)
         .background(Theme.background, in: RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous))
         .accessibilityHidden(true)
     }
@@ -39,8 +39,8 @@ struct FinishedLayoutPreview: View {
                         Text(verbatim: "\(set.0) × \(set.1)")
                             .font(.system(size: 8, weight: .medium).monospacedDigit())
                             .lineLimit(1)
-                            .fixedSize()
-                            .padding(.horizontal, 5).padding(.vertical, 2)
+                            .minimumScaleFactor(0.7)
+                            .padding(.horizontal, 4).padding(.vertical, 2)
                             .background(Theme.text.opacity(0.1), in: Capsule())
                     }
                 }

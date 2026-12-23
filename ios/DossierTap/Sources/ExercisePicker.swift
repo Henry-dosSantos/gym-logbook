@@ -13,6 +13,8 @@ struct ExercisePicker: View {
     var excludedKeys: Set<String> = []
     /// Off when the screen that opened the picker closes it itself (it may show more on the same card).
     var dismissesOnPick = true
+    /// Just before a pick changes the workout screen.
+    var willPick: ((String) -> Void)? = nil
     @EnvironmentObject private var model: AppModel
     @CloseCard private var dismiss
     @State private var search = ""
@@ -23,12 +25,29 @@ struct ExercisePicker: View {
     @State private var optionsFor: String?
     /// A rename whose new name is another exercise: confirm before the two become one.
     @State private var merging: Merge?
+    /// An exercise was picked and the card is closing: it goes down as it was. Now, the checkmark and Up next changed
+    /// to the pick under the finger, and names wrapped anew and rows moved as the card left.
+    @State private var atClose: Shown?
     @FocusState private var searching: Bool
+    @Environment(\.horizontalSizeClass) private var hSize
+    @Environment(\.verticalSizeClass) private var vSize
 
-    private struct Merge {
+    /// On an open Duo the card floats, with the page around it in view.
+    private var seenBehind: Bool { hSize == .regular && vSize == .regular }
+
+    private struct Merge: Identifiable {
         let from: String
         let into: String
+        var id: String { from + "\n" + into }
     }
+
+    private struct Shown {
+        let now: String?
+        let next: [String]
+    }
+
+    private var now: String? { atClose == nil ? model.current : atClose?.now }
+    private var next: [String] { atClose?.next ?? model.next }
 
     private enum Tab { case yours, catalog }
 
@@ -40,7 +59,7 @@ struct ExercisePicker: View {
         matches(name) && (!query.isEmpty || !model.hidden.contains(model.key(name)))
     }
 
-    private var suggested: [String] { model.next.filter(listed) }
+    private var suggested: [String] { next.filter(listed) }
 
     /// Away from the gym: exercises done at this place before, minus what is already under Up next.
     private var atApartment: [String] {
@@ -110,7 +129,7 @@ struct ExercisePicker: View {
             header
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: Theme.section) {
-                    if onPick == nil, let current = model.current, query.isEmpty {
+                    if onPick == nil, let current = now, query.isEmpty {
                         currentCard(current)
                     }
                     if let didYouMean {
@@ -148,13 +167,11 @@ struct ExercisePicker: View {
             }, cancel: { renamingFrom = nil })
             }
         }
-        .cardCover(isPresented: Binding(get: { merging != nil }, set: { if !$0 { merging = nil } })) {
-            ConfirmCard(title: merging.map { "Merge \($0.from) into \($0.into)?" } ?? "Merge these?",
+        .cardCover(item: $merging) { merge in
+            ConfirmCard(title: "Merge \(merge.from) into \(merge.into)?",
                         message: "Every set of the first moves into the second. A backup in Settings is the way back.",
                         confirmTitle: "Merge", confirm: {
-                if let merging {
-                    withAnimation(Theme.spring) { model.renameExercise(merging.from, to: merging.into) }
-                }
+                withAnimation(Theme.spring) { model.renameExercise(merge.from, to: merge.into) }
                 merging = nil
             }, cancel: { merging = nil })
         }
@@ -383,7 +400,6 @@ struct ExercisePicker: View {
     }
 
     @Environment(\.dynamicTypeSize) private var typeSize
-    @Environment(\.horizontalSizeClass) private var hSize
 
     /// Preserve reading order and give long names one column as text grows.
     @ViewBuilder
@@ -417,7 +433,7 @@ struct ExercisePicker: View {
                     .lineLimit(4).minimumScaleFactor(0.8)
                     .multilineTextAlignment(.leading)
                 Spacer(minLength: 8)
-                if onPick == nil, let current = model.current, model.key(current) == model.key(name) {
+                if onPick == nil, let current = now, model.key(current) == model.key(name) {
                     Image(systemName: "checkmark").fontWeight(.semibold)
                 }
             }
@@ -472,7 +488,13 @@ struct ExercisePicker: View {
             onPick(pick)
             if dismissesOnPick { dismiss() }
         } else {
-            withAnimation(Theme.spring) { model.select(pick) }
+            atClose = Shown(now: model.current, next: model.next)
+            willPick?(pick)
+            // The workout screen changes in one go, unseen behind the card, and stands still as the card goes down. With
+            // both at once a large iPhone could not keep up: the card stood still, then left in a few steps.
+            var change = Transaction(animation: seenBehind ? Theme.spring : nil)
+            change.disablesAnimations = !seenBehind
+            withTransaction(change) { model.select(pick) }
             dismiss()
         }
     }

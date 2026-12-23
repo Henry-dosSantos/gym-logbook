@@ -11,6 +11,9 @@ extension LaunchTour {
             open("start workout", ["Start ", "Continue workout"], scroll: true)
             workoutTop()
             open("log set", ["Log set"])
+            // The first set asks for notifications, over the page.
+            let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow"]
+            if allow.waitForExistence(timeout: 5) { allow.tap(); pause(1) }
             workoutTop()
             besideTheName()
         } else {
@@ -36,7 +39,7 @@ extension LaunchTour {
         let upcoming = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Suggested' OR label CONTAINS 'Planned'")).firstMatch
         guard upcoming.exists, upcoming.isHittable else { return }
         tapMarked("morph upcoming day", upcoming)
-        if let plan = find(["Plan day", "Edit plan"], wait: 2) { glassDrag("drag plan day", plan, by: -160) }
+        if let plan = find(["Plan day", "Edit plan"], wait: 2) { glassDrag("drag plan day", plan, by: -60) }
     }
 
     // MARK: Helpers
@@ -91,8 +94,13 @@ extension LaunchTour {
         let up = grabbers.count
         let grabber = (0..<up).map { grabbers.element(boundBy: $0) }.last { $0.isHittable } ?? app.buttons["Dismiss"].firstMatch
         guard up > 0 else { broken("no grabber on the \(name)", name); closeCard(name); return }
+        // Taller than the screen, a card pushes its grabber up under the clock, where no finger gets it (the cooldown
+        // on an iPhone SE, December 22).
+        if grabber.frame.midY < 20 { broken("the \(name)'s grabber is under the status bar (\(grabber.frame))", name) }
         let start = grabStart(grabber)
-        markDragShut(name, grabber)
+        // Over another card the motion check would follow the one behind, which looks the same under its grabber,
+        // and a card behind the keypad is lost to it.
+        if up > 1 || app.keyboards.count > 0 { mark("close drag \(name)") } else { markDragShut(name, grabber) }
         start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: reach(grabber, 420))),
                     withVelocity: XCUIGestureVelocity(rawValue: 1200), thenHoldForDuration: 0)
         pause(closing)
@@ -211,6 +219,8 @@ extension LaunchTour {
         // A logged set's card.
         let line = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Set 1, '")).firstMatch
         if line.exists {
+            // On a small screen it sits under the floating tab bar.
+            for _ in 0..<4 where !(line.isHittable && clear(line)) { marginDrag("scroll to the logged sets", up: 120) }
             tapMarked("edit set card", line)
             shot("edit set card")
             closeCard("edit set card")
@@ -248,7 +258,9 @@ extension LaunchTour {
         guard name.exists, name.frame.minY >= 70, !(name.value as? String ?? "").isEmpty else { return }
         let first = label(name), f = name.frame
         // The name's own frame ends with that band (WorkoutView's nameSwipeReach); past it a swipe turns the tab.
-        let x = f.maxX - 8
+        // A long name reaches the calculator button: start before it.
+        let tool = app.buttons["1RM calculator"].firstMatch
+        let x = min(f.maxX - 8, tool.exists && tool.frame.minY < f.maxY && tool.frame.minX > f.minX ? tool.frame.minX - 6 : f.maxX)
         drag("swipe beside the name", from: point(x, f.midY), to: point(x - 170, f.midY), velocity: 1200)
         if selectedTab != "tab.workout" { broken("a swipe beside the exercise name changed the tab", "swipe beside the name"); tab("workout") }
         if label(name) == first { broken("a swipe beside the exercise name did not change the exercise", "swipe beside the name") }
@@ -336,7 +348,7 @@ extension LaunchTour {
         let upcoming = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Suggested' OR label CONTAINS 'Planned'"))
         guard upcoming.count > 0, upcoming.element(boundBy: 0).isHittable else { broken("no upcoming day in History", "plan"); return }
         tapMarked("morph upcoming day", upcoming.element(boundBy: 0))
-        if let plan = find(["Plan day", "Edit plan"], wait: 2) { glassDrag("drag plan day", plan, by: -160) }
+        if let plan = find(["Plan day", "Edit plan"], wait: 2) { glassDrag("drag plan day", plan, by: -60) }
         for _ in 0..<2 { app.swipeDown(velocity: .fast) }
         pause(1)
         // The planned workout's name opens the other names in place.
@@ -344,7 +356,7 @@ extension LaunchTour {
         if names.count > 0, names.element(boundBy: 0).isHittable {
             tapMarked("morph plan names open", names.element(boundBy: 0))
             shot("plan names")
-            if exact("Rest") == nil { broken("the planned workout's name did not open the other names", "plan names") }
+            if exact("Cardio") == nil { broken("the planned workout's name did not open the other names", "plan names") }
             tapMarked("morph plan names close", names.element(boundBy: 0))
         } else { broken("no workout name on the upcoming day", "plan names") }
         guard open("plan card", ["Plan day", "Edit plan"]) else { return }
@@ -355,16 +367,16 @@ extension LaunchTour {
             if !tabBarReady { broken("Cancel on an unchanged plan asked or stayed", "close plan card unchanged"); recover("plan") }
         }
         guard open("plan card again", ["Plan day", "Edit plan"]) else { return }
-        // The bars move a card at once, with no hold.
+        // The bars move a card after a touch of 0.15 s.
         let bars = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Move ' AND NOT (label CONTAINS ' up') AND NOT (label CONTAINS ' down')"))
         let order = (0..<min(bars.count, 5)).map { bars.element(boundBy: $0).label }
         if bars.count > 1, bars.element(boundBy: 0).isHittable {
             let bar = bars.element(boundBy: 0).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
             let gap = bars.element(boundBy: 1).frame.midY - bars.element(boundBy: 0).frame.midY
-            drag("drag plan card by its bars", from: bar, to: bar.withOffset(CGVector(dx: 0, dy: gap * 1.1)), hold: 0.02, velocity: 250)
+            drag("drag plan card by its bars", from: bar, to: bar.withOffset(CGVector(dx: 0, dy: gap * 1.1)), hold: 0.35, velocity: 250)
             let now = (0..<min(bars.count, 5)).map { bars.element(boundBy: $0).label }
             log("plan order \(order) -> \(now)")
-            if now == order { broken("dragging a plan card by its bars at once did not move it", "drag plan card by its bars") }
+            if now == order { broken("dragging a plan card by its bars did not move it", "drag plan card by its bars") }
         } else { broken("no bars to move a plan card with", "drag plan card by its bars") }
         if let cancel = exact("Cancel") {
             tapMarked("plan discard question", cancel)
@@ -389,9 +401,15 @@ extension LaunchTour {
             tapMarked("morph group opens", same)
             shot("group open")
             tapMarked("morph group closes", same)
+            mark("scroll back up Progress")
         } else { broken("no closed exercise group on Progress", "group") }
         for _ in 0..<5 { app.swipeDown(velocity: .fast) }
-        guard open("exercise chart", ["Bench", "Squats", "RDLs"], scroll: true) else { return }
+        let chest = app.buttons.matching(NSPredicate(format: "label == 'Chest' AND value ENDSWITH 'collapsed'")).firstMatch
+        if chest.exists {
+            for _ in 0..<4 where !(chest.isHittable && clear(chest)) { app.swipeUp(velocity: .slow); pause(0.6) }
+            tapMarked("morph Chest opens", chest)
+        }
+        guard open("exercise chart", ["Bench"], scroll: true) else { return }
         let chart = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS ' sessions, '")).firstMatch
         let period = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Period'")).firstMatch
         guard chart.waitForExistence(timeout: 3) else { broken("no chart", "exercise chart"); return }
@@ -462,14 +480,20 @@ extension LaunchTour {
     func settingsMoves() {
         tab("settings")
         for _ in 0..<2 { app.swipeDown(velocity: .fast) }
-        // A swipe right anywhere on a pushed page goes back, and stays in Settings.
-        if open("Settings Schedule", ["Schedule"], scroll: true) {
-            let y = app.frame.height * 0.5, w = app.frame.width
-            mark("close swipe Schedule")
-            point(w * 0.3, y).press(forDuration: 0.03, thenDragTo: point(w * 0.95, y), withVelocity: XCUIGestureVelocity(rawValue: 900), thenHoldForDuration: 0)
+        // A swipe right anywhere on a pushed page goes back, and stays in Settings. iOS turns the page round when the finger
+        // slows down hard before it lifts, as this test's slower ones do (Apple's own Settings app, too): only the fast one
+        // must close it.
+        for (i, speed) in [300, 900, 900, 1500].enumerated() {
+            guard open("Settings Schedule", ["Schedule"], scroll: true) else { break }
+            let y = app.frame.height * 0.5, w = app.frame.width, step = "close swipe Schedule \(i) at \(speed)"
+            mark(step)
+            point(w * 0.15, y).press(forDuration: 0.03, thenDragTo: point(w * 0.97, y), withVelocity: XCUIGestureVelocity(rawValue: CGFloat(speed)), thenHoldForDuration: 0)
             pause(closing)
-            if selectedTab != "tab.settings" { broken("a swipe right on Schedule changed the tab", "close swipe Schedule") }
-            shot("after the swipe back")
+            let stayed = texts("How your days repeat").exists
+            log("\(step): \(stayed ? "slid back open" : "closed")")
+            if stayed, speed == 1500 { broken("a swipe right on Schedule did not close it", step) }
+            if stayed { back("Schedule") }
+            if selectedTab != "tab.settings" { broken("a swipe right on Schedule changed the tab", step); tab("settings") }
         }
         recover("Schedule")
         tab("settings")
@@ -486,7 +510,15 @@ extension LaunchTour {
         if let search = app.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] 'Search'")).allElementsBoundByIndex
             .first(where: { $0.isHittable && $0.frame.minY < 120 }) {
             tapMarked("morph search opens", search)
+            // The simulator's first keyboard can take seconds, and holds the screen still while it loads.
+            let field = app.textFields.matching(NSPredicate(format: "hasKeyboardFocus == true")).firstMatch
+            let began = Date()
+            while !field.exists && Date().timeIntervalSince(began) < 12 { pause(0.3) }
+            log(String(format: "search field ready %.1f s after the tap: %@", Date().timeIntervalSince(began), field.exists ? "yes" : "no"))
+            pause(1)
             shot("search open")
+            if !field.exists { broken("the magnifier did not put the cursor in the search", "search") }
+            if exact("Search", wait: 0.3) != nil { broken("the magnifier is still there beside the open search", "search") }
         } else { broken("no search magnifier in the scrolled bar", "search") }
         app.swipeDown(velocity: .fast)
         pause(1)

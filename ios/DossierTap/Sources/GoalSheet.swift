@@ -10,13 +10,15 @@ struct GoalSheet: View {
     let points: [ProgressPoint]
 
     @EnvironmentObject private var model: AppModel
-    @ObservedObject private var goals = GoalStore.shared
+    private var goals: GoalStore { model.goals }
     @CloseCard private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var weight: Double = 0
     @State private var weightText = ""
     @State private var weightSelection: TextSelection?
+    /// The weight the field was opened with: deleting everything goes back to it, not to the last digit left.
+    @State private var openedWeight: Double?
     @State private var reps = 5
     @State private var date = Date()
     @State private var mode: GoalMode = .estimated
@@ -138,10 +140,12 @@ struct GoalSheet: View {
                     .modifier(RollingDigits(text: weightText, font: Theme.number(44), alignment: .center,
                                             placeholder: jsNumber(weight)))
                     .onChange(of: typing) { _, now in
+                        if now { openedWeight = weight } else if weightText.isEmpty { weightText = jsNumber(weight) }
                         // The whole number is selected, so the first key replaces it.
                         weightSelection = now ? TextSelection(range: weightText.startIndex..<weightText.endIndex) : nil
                     }
                     .onChange(of: weightText) { _, new in
+                        if new.isEmpty, let openedWeight { weight = openedWeight }
                         let typed = new.replacingOccurrences(of: ",", with: ".")
                         if let w = Double(typed), w.isFinite, w >= 0 { weight = min(w, 2000) }
                     }
@@ -274,8 +278,7 @@ struct GoalSheet: View {
     private var removeButton: some View {
         Button(confirmRemove ? "Tap again to remove" : "Remove goal") {
             if confirmRemove {
-                withAnimation(Theme.spring) { GoalStore.shared.remove(for: key) }
-                dismiss()
+                dismiss { withAnimation(Theme.spring) { model.goals.remove(for: key) } }
             } else {
                 withAnimation(Theme.snappy) { confirmRemove = true }
             }
@@ -305,9 +308,8 @@ struct GoalSheet: View {
 
     private func save() {
         guard weight > 0 else { return }
-        withAnimation(Theme.spring) { GoalStore.shared.set(current, for: key) }
         Haptics.success()
-        dismiss()
+        dismiss { [current] in withAnimation(Theme.spring) { model.goals.set(current, for: key) } }
     }
 }
 

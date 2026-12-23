@@ -1,4 +1,5 @@
 import Accessibility
+import Combine
 import DossierCore
 import SwiftUI
 
@@ -20,15 +21,20 @@ private struct PlanEditorPresentation: ViewModifier {
         // A very large card: the page shows dimmed above it. A drag down on its top edge (or a tap above it) closes
         // it; with unsaved edits the editor asks Discard changes? first (`cardCloseGuard`).
         content.cardCover(item: $target, tall: true, topGap: 14) { target in
-            DayEditor(target: DayEditorTarget(mode: .plan, date: target.date, start: start(target), focus: target.focus))
-                .environmentObject(model)
+            DayEditor(target: editorTarget(target)).environmentObject(model)
         }
+    }
+
+    private func editorTarget(_ target: PlanTarget) -> DayEditorTarget {
+        let start = start(target), focus = target.focus.map(model.key)
+        return DayEditorTarget(mode: .plan, date: target.date, start: start,
+                               focus: focus.flatMap { key in start.exercises.firstIndex { model.key($0.name) == key } })
     }
 
     private func start(_ target: PlanTarget) -> PlannedWorkout {
         if let preview = target.preview, preview.date == target.date { return preview }
         if let name = target.dayName, !name.isEmpty {
-            if let saved = PlanStore.shared.plan(on: target.date),
+            if let saved = model.savedPlan(on: target.date),
                normalizeDay(name).key == normalizeDay(saved.dayName).key {
                 return saved
             }
@@ -64,8 +70,8 @@ struct DayEditorTarget: Identifiable {
     let date: DayDate
     /// What the editor opens with (a saved plan, a suggestion, or nothing).
     let start: PlannedWorkout
-    /// An exercise to open expanded (matched by key, so case and spacing don't matter).
-    var focus: String? = nil
+    /// The exercise to open expanded, by its place in `start`.
+    var focus: Int? = nil
     var id: String { "\(date.logText)-\(mode)" }
 }
 
@@ -79,7 +85,6 @@ struct DayEditor: View {
     @State private var picking = false
     @State private var widePlan = false
     @State private var editingSet: EditorSet?
-    @State private var loaded = false
     @State private var rangeEdit: RangeEdit?
     @State private var removing = false
     @State private var removeFailed = false
@@ -120,7 +125,18 @@ struct DayEditor: View {
     /// Counts saved drops: each one is drawn with no animation.
     @State private var landed = 0
     @State private var rowFrames: [UUID: CGRect] = [:]
-    @State private var scrollProxy: ScrollViewProxy?
+    /// A short phone (iPhone SE): over the keypad, the big Done stood on the set being typed.
+    @State private var lowPage = false
+    /// How high the keypad stands while one of this page's own numbers is typed: the room for it at the end of the list.
+    /// The page moves for it by itself: with room made for it by the system, or by insets of our own, the system took the
+    /// list to the number in one frame, also when the keypad would not have covered it.
+    @State private var padRoom: CGFloat = 0
+    @State private var spots = PlanSpots()
+    @State private var facts = LogFacts()
+    /// The height of the bar with the big button.
+    @State private var barHeight: CGFloat = 0
+    @Environment(\.horizontalSizeClass) private var hSize
+    @Environment(\.verticalSizeClass) private var vSize
     /// The plan row whose Remove is showing (one at a time).
     @State private var swipeOpen: UUID?
     /// The row held to show its trash button, and the row whose trash was tapped (asked about first).
@@ -168,13 +184,26 @@ struct DayEditor: View {
         var id: String { "\(exerciseID)-\(index)" }
     }
 
+    /// Everything is there in the first frame. Filled in as the card appeared, the exercises came in, the first one
+    /// opened and Save faded up while the card was still on its way: the page was laid out again in every frame of the
+    /// slide.
+    init(target: DayEditorTarget) {
+        self.target = target
+        let rows = target.start.exercises.map(DraftExercise.init)
+        _dayName = State(initialValue: target.start.dayName)
+        _exercises = State(initialValue: rows)
+        _filled = State(initialValue: target.start.exercises)
+        guard target.mode == .plan, !rows.isEmpty else { return }
+        _expanded = State(initialValue: rows[target.focus ?? 0].id)
+    }
+
     private var planning: Bool { target.mode == .plan }
     private var resting: Bool { !addsToWorkout && isRestDay(dayName) }
     private var canSave: Bool {
         if resting { return planning || (exercises.isEmpty && bouts.isEmpty) }
         return (planning && isActivityDay(dayName)) || !bouts.isEmpty || exercises.contains { !$0.sets.isEmpty }
     }
-    private var hasPlan: Bool { planning && PlanStore.shared.plan(on: target.date) != nil }
+    private var hasPlan: Bool { planning && model.plans.plan(on: target.date) != nil }
 
     private var title: String {
         let date = target.date.date().formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
@@ -196,9 +225,18 @@ struct DayEditor: View {
     var body: some View {
         editor.cardCloseGuard {
             guard losesWork else { return true }
-            discarding = true
+            Keypad.away { discarding = true }
             return false
         }
+        .movesForKeypad(movesForPad)
+    }
+
+    /// Only the plan has numbers typed on the page. Floating on an open Duo, the card itself stays above the keypad.
+    private var movesForPad: Bool { planning && !(hSize == .regular && vSize == .regular) }
+
+    /// The keypad coming up is this page's own, and not one of a card over it.
+    private var ownsPad: Bool {
+        movesForPad && !picking && !choosingDay && editingSet == nil && rangeEdit == nil
     }
 
     private var editor: some View {
@@ -211,9 +249,36 @@ struct DayEditor: View {
                 }
             }
             .readableColumn()
-            .scrollDismissesKeyboard(.interactively)
+            .onGeometryChange(for: Bool.self) { page in
+                page.size.height + page.safeAreaInsets.top + page.safeAreaInsets.bottom < 700
+            } action: { lowPage = $0 }
+            // Where the page moves for the keypad itself, Done or the set's checkmark puts it away: pulled down by the
+            // finger it left Done standing over nothing, and the list jumped.
+            .scrollDismissesKeyboard(movesForPad ? .never : .interactively)
+            // The keypad covers it.
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 saveActions.readableColumn()
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { barHeight = $0 }
+            }
+            .overlay {
+                // A short phone has no room for a button over the keypad: the checkmark beside the set does the same.
+                if movesForPad && !lowPage {
+                    KeypadDone(on: ownsPad, atRest: saveButton, done: finishTyping)
+                        .ignoresSafeArea(edges: .bottom)
+                        .allowsHitTesting(typing)
+                }
+            }
+            .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { spots.strip = $0 }
+            .ignoresSafeArea(movesForPad ? .keyboard : [], edges: .bottom)
+            .onReceive(Keypad.changes) { height in
+                let room = ownsPad ? height : 0
+                guard room != padRoom else { return }
+                // On the next turn: the list is laid out again for it, and Done must be on its way by then.
+                DispatchQueue.main.async {
+                    if room > 0 { padRoom = room; return }
+                    // Taken back slowly: at the end of the list, the page comes down with the keypad.
+                    withAnimation(reduceMotion ? nil : Keypad.motion) { padRoom = 0 }
+                }
             }
             .animation(Theme.spring, value: canSave)
             .background(Theme.background)
@@ -221,7 +286,8 @@ struct DayEditor: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel", systemImage: "xmark") {
-                        if losesWork { discarding = true } else { dismiss() }
+                        guard losesWork else { return dismiss() }
+                        Keypad.away { discarding = true }
                     }
                 }
                 ToolbarItemGroup(placement: .keyboard) {
@@ -240,13 +306,15 @@ struct DayEditor: View {
                                                     weight: !field.weight)
                             }
                         }
+                        // A short phone has no big Done over the keypad, and the checkmark scrolls away with its set.
+                        if lowPage { Button("Done", action: finishTyping) }
                     }
                 }
                 if hasPlan {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button("Remove plan", systemImage: "trash") {
                             removeFailed = false
-                            removing = true
+                            Keypad.away { removing = true }
                         }
                     }
                 }
@@ -255,9 +323,9 @@ struct DayEditor: View {
                 ConfirmCard(title: "Discard changes?", confirmTitle: "Discard changes",
                             confirm: { discarding = false; dismiss() }, cancel: { discarding = false })
             }
-            .cardCover(isPresented: $choosingDay) { dayPicker }
+            .cardCover(isPresented: $choosingDay, pageStays: true) { dayPicker }
 
-            .cardCover(isPresented: $picking, tall: true) {
+            .cardCover(isPresented: $picking, tall: true, pageStays: true) {
                 if planning {
                     VStack(alignment: .leading, spacing: Theme.group) {
                         HStack {
@@ -293,7 +361,7 @@ struct DayEditor: View {
                 }
             }
             .onChange(of: picking) { _, open in if !open { cardioPick = nil } }
-            .cardCover(item: $editingSet) { edit in
+            .cardCover(item: $editingSet, pageStays: true) { edit in
                 SetEditSheet(index: edit.index, original: model.scale(for: edit.name).set(edit.set),
                              allowsBodyweight: bodyweightPossible(model.doc, model.settings, edit.name), displayUnit: model.unit(edit.name),
                              allowsMax: offersMax(edit.name)) { set in
@@ -302,9 +370,9 @@ struct DayEditor: View {
                 .environmentObject(model)
             }
             .sensoryFeedback(.selection, trigger: exercises.count)
-            .cardCover(item: $rangeEdit) { edit in
+            .cardCover(item: $rangeEdit, pageStays: true) { edit in
                 if let row = edit.menu {
-                    exerciseOptions(row, name: edit.name)
+                    ClosesCard { exerciseOptions(row, name: edit.name, dismiss: $0) }
                 } else {
                     RepRangeSheet(name: edit.name, range: range(for: edit.name)) { range in
                         if planning {
@@ -326,21 +394,6 @@ struct DayEditor: View {
                         removeFailed = true
                     }
                 }, cancel: { removing = false })
-            }
-        }
-        .onAppear {
-            guard !loaded else { return }
-            loaded = true
-            dayName = target.start.dayName
-            exercises = target.start.exercises.map(DraftExercise.init)
-            filled = target.start.exercises
-            guard planning else { return }
-            let focusKey = target.focus.map(model.key)
-            if let focusKey, let row = exercises.first(where: { model.key($0.name) == focusKey }) {
-                // After the list exists, so the change scrolls the tapped exercise into view.
-                DispatchQueue.main.async { expanded = row.id }
-            } else {
-                expanded = exercises.first?.id
             }
         }
     }
@@ -438,7 +491,7 @@ struct DayEditor: View {
                                 }
                                 .holdForTrash(id: exercise.id, shown: $trashShown, label: "Delete \(properName(exercise.name))",
                                               allowed: lifted == nil) {
-                                    trashAsk = exercise
+                                    Keypad.away { trashAsk = exercise }
                                 }
                                 .offset(y: dragOffset(exercise.id, ids))
                                 .scaleEffect(lifted == exercise.id && drop == nil ? 1.02 : 1)
@@ -455,34 +508,66 @@ struct DayEditor: View {
                     .transaction(value: landed) { $0.animation = nil }
                 }
                 .padding(.horizontal, 16)
-                .padding(.bottom, Theme.section)
+                .padding(.bottom, Theme.section + covered(by: padRoom))
                 .coordinateSpace(name: "planRows")
                 .animation(reduceMotion ? nil : Theme.snappy, value: exercises.map(\.id))
                 // A tap anywhere else puts a held row's trash away.
-                .simultaneousGesture(TapGesture().onEnded { hideTrash() }, isEnabled: trashShown != nil)
+                .simultaneousGesture(TapGesture().onEnded { if !HoldGate.justHeld { hideTrash() } }, isEnabled: trashShown != nil)
+            }
+            .onAppear {
+                guard let focus = target.focus, focus > 0, let expanded else { return }
+                // The tapped exercise is in view before the card starts up: right under the bar if the page has to move
+                // for it, and the page stays at its top otherwise. Moved only as far as it took, it left the date half
+                // behind the bar's buttons on a small phone.
+                DispatchQueue.main.async {
+                    let end = rowFrames[expanded]?.maxY ?? .infinity
+                    guard end > (spots.page?.containerSize.height ?? 0) else { return }
+                    proxy.scrollTo(expanded, anchor: .top)
+                }
             }
             .onScrollPhaseChange { _, phase in if phase != .idle { hideTrash() } }
             .onChange(of: lifted) { _, now in if now != nil { hideTrash() } }
             .cardCover(item: $trashAsk) { row in
-                ConfirmCard(title: "Delete \(properName(row.name))?",
-                            message: row.sets.count == 1 ? "Its set comes off this day."
-                                : row.sets.isEmpty ? nil : "Its \(row.sets.count) sets come off this day.",
-                            confirmTitle: "Delete", confirm: {
-                    trashAsk = nil
-                    remove(row.id)
-                }, cancel: { trashAsk = nil })
+                ClosesCard { dismiss in
+                    ConfirmCard(title: "Delete \(properName(row.name))?",
+                                message: row.sets.count == 1 ? "Its set comes off this day."
+                                    : row.sets.isEmpty ? nil : "Its \(row.sets.count) sets come off this day.",
+                                confirmTitle: "Delete", confirm: { dismiss { remove(row.id) } }, cancel: { dismiss() })
+                }
             }
+            .onScrollGeometryChange(for: ScrollGeometry.self) { $0 } action: { _, now in spots.page = now }
             .onChange(of: expanded) { _, id in
                 guard let id, lifted == nil else { return }
                 withAnimation(reduceMotion ? nil : Theme.snappy) { proxy.scrollTo(id) }
             }
-            .onAppear { scrollProxy = proxy }
+            .onChange(of: typed) { _, set in
+                guard let set else { return }
+                // On the next turn, when the room is there.
+                DispatchQueue.main.async { reveal(set, proxy) }
+            }
         }
         .onGeometryChange(for: Bool.self) { geo in
             geo.size.width >= 600 && !typeSize.isAccessibilitySize && !resting && !exercises.isEmpty
         } action: { widePlan = $0 }
         .sensoryFeedback(.impact(weight: .medium), trigger: lifted) { _, new in new != nil }
         .sensoryFeedback(.selection, trigger: dropIndex)
+    }
+
+    /// How much of the list a keypad this high covers, with the Done on it: the bar under the list already takes some.
+    private func covered(by pad: CGFloat) -> CGFloat {
+        max(0, pad - spots.strip - (lowPage ? barHeight : max(0, barHeight - Theme.actionHeight - 8)))
+    }
+
+    /// Glides the list only as far as it takes to see the set over the keypad, and not at all when it is in view.
+    private func reveal(_ set: TypedSet, _ proxy: ScrollViewProxy) {
+        guard let page = spots.page, let frame = spots.sets[set] else { return }
+        let clear = page.containerSize.height - covered(by: padRoom) - frame.height
+        let top = frame.minY - page.contentOffset.y - page.contentInsets.top
+        let place = min(max(0, top), clear)
+        guard clear > 0, abs(place - top) > 1 else { return }
+        withAnimation(reduceMotion ? nil : Keypad.motion) {
+            proxy.scrollTo(set, anchor: UnitPoint(x: 0.5, y: place / (page.containerSize.height - frame.height)))
+        }
     }
 
     // MARK: Reorder from the handle
@@ -495,6 +580,13 @@ struct DayEditor: View {
         if i > from && i <= dropIndex { return -height - 10 }
         if i < from && i >= dropIndex { return height + 10 }
         return 0
+    }
+
+    /// From the first row to the last: how far carrying one scrolls the page.
+    private var rowSpan: ClosedRange<CGFloat>? {
+        let shown = exercises.compactMap { rowFrames[$0.id] }
+        guard let top = shown.map(\.minY).min(), let bottom = shown.map(\.maxY).max() else { return nil }
+        return top...bottom
     }
 
     /// The handle owns the touch from the moment it lands: no hold, and the card itself never starts a drag.
@@ -515,10 +607,7 @@ struct DayEditor: View {
         guard mids.allSatisfy(\.isFinite) else { return }
         let next = reorderDestination(mids: mids, from: from, current: dropIndex, center: Double(frame.midY + dragTranslation))
         if next != dropIndex {
-            withAnimation(reduceMotion ? nil : Theme.snappy) {
-                dropIndex = next
-                scrollProxy?.scrollTo(ids[next])
-            }
+            withAnimation(reduceMotion ? nil : Theme.snappy) { dropIndex = next }
         }
     }
 
@@ -555,7 +644,7 @@ struct DayEditor: View {
         return layout {
             planTitle
             if !resting {
-                Button { picking = true } label: {
+                Button { Keypad.away { picking = true } } label: {
                     HStack {
                         Image(systemName: "magnifyingglass")
                         Text("Search exercises")
@@ -581,7 +670,7 @@ struct DayEditor: View {
             HStack {
                 Button {
                     customDay = ""
-                    choosingDay = true
+                    Keypad.away { choosingDay = true }
                 } label: {
                     HStack(spacing: 8) {
                         Text(resting ? "Rest day" : dayName.isEmpty ? "Workout" : dayName)
@@ -630,25 +719,37 @@ struct DayEditor: View {
                     .font(.subheadline.weight(.semibold))
                     .padding(.vertical, 8)
             }
-            if planning && focused != nil {
-                // Typing a weight or reps: this keeps the number and stays here. Save plan comes back after.
-                Button("Done", systemImage: "checkmark") { finishTyping() }
-                    .buttonStyle(.primary)
-                    .padding(.bottom, 8)
-                    .transition(.opacity)
-            } else if canSave {
-                Button(saveFailed ? "Try again" : saveLabel, systemImage: "checkmark", action: save)
-                    .buttonStyle(.primary)
-                    .padding(.bottom, 8)
-                    .transition(.opacity)
+            // Typing a weight or reps: Done keeps the number and stays here. Save plan comes back after. One button for
+            // both; on a phone the keypad covers this one, and Done rides on it (`KeypadDone`).
+            let done = typing && !movesForPad
+            if done || canSave {
+                Button { if done { finishTyping() } else { save() } } label: {
+                    Label(done ? "Done" : saveButton, systemImage: "checkmark")
+                        .contentTransition(.opacity)
+                }
+                .buttonStyle(.primary)
+                .padding(.bottom, 8)
+                .transition(.opacity)
             }
         }
         .padding(.horizontal, Theme.margin)
-        .background(Theme.background)
+        .background { Theme.background.ignoresSafeArea(edges: .bottom) }
         // With nothing pinned there is nothing to end at.
-        .fadesListAbove(canSave || saveFailed || (planning && focused != nil) || (removed != nil && !resting))
+        .fadesListAbove(canSave || saveFailed || typing || (removed != nil && !resting))
+        // It keeps its place under the keypad: taken out as the keypad came up, the page jumped.
+        .opacity(typing && lowPage ? 0 : 1)
+        .allowsHitTesting(!(typing && movesForPad))
+        .accessibilityHidden(typing && movesForPad)
         .animation(reduceMotion ? nil : Theme.quick, value: focused == nil)
     }
+
+    private var saveButton: String { saveFailed ? "Try again" : saveLabel }
+
+    /// A plan's weight or reps is being typed.
+    private var typing: Bool { planning && focused != nil }
+
+    /// The set being typed, once the keypad's room is known.
+    private var typed: TypedSet? { padRoom > 0 ? focused.map { TypedSet(row: $0.row, index: $0.index) } : nil }
 
     /// Closes the keypad and keeps what was typed (valid input is already in the draft). Stays on the screen.
     private func finishTyping() {
@@ -782,7 +883,7 @@ struct DayEditor: View {
     private var basisText: String? {
         let name = dayName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard planning, !name.isEmpty, !isRestDay(name) else { return nil }
-        let basis = model.suggestionLabel(name)
+        let basis = facts.basis(name) { model.suggestionLabel(name) }
         return basis.isEmpty ? nil : basis
     }
 
@@ -832,7 +933,7 @@ struct DayEditor: View {
                 Image(systemName: "line.3.horizontal").font(.title3)
                     .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                     .frame(width: Theme.tap, height: Theme.tap).contentShape(Rectangle())
-                    .gesture(HoldToDrag(minimumDuration: 0.15, coordinateSpace: .named("planRows"),
+                    .gesture(HoldToDrag(minimumDuration: 0.15, scrollsOver: rowSpan, coordinateSpace: .named("planRows"),
                                         began: { beginDrag(exercise.id, ids, at: $0.y) },
                                         changed: { moveDrag(exercise.id, ids, to: $0.y) },
                                         ended: { endDrag(exercise.id, ids, cancelled: $0) }))
@@ -845,6 +946,8 @@ struct DayEditor: View {
                         if let i = exercises.firstIndex(where: { $0.id == exercise.id }) { move(i, by: 1) }
                     }
                 Button {
+                    // Letting go of a held row: its trash stays.
+                    guard !HoldGate.justHeld else { return }
                     withAnimation(reduceMotion ? nil : Theme.snappy) { expanded = open ? nil : exercise.id }
                 } label: {
                     HStack {
@@ -883,7 +986,7 @@ struct DayEditor: View {
         guard !exercise.sets.isEmpty else { return "No sets yet" }
         let scale = scale(exercise.name)
         let missingWeight = exercise.sets.contains { $0.weight == nil } &&
-            !bodyweightPossible(model.doc, model.settings, exercise.name)
+            !facts.bodyweight(exercise.name) { bodyweightPossible(model.doc, model.settings, exercise.name) }
         return exercise.sets.map { set in
             let line = Format.set(scale.set(set), units: unit(exercise.name))
             return missingWeight && set.weight == nil ? "Weight unset · \(line)" : line
@@ -892,7 +995,7 @@ struct DayEditor: View {
 
     private func inlineSets(_ row: DraftExercise) -> some View {
         let reps = range(for: row.name)
-        let allowsBW = bodyweightPossible(model.doc, model.settings, row.name)
+        let allowsBW = facts.bodyweight(row.name) { bodyweightPossible(model.doc, model.settings, row.name) }
         let scale = scale(row.name)
         let paired = !row.sets.isEmpty && row.sets.allSatisfy(\.pair)
         return VStack(spacing: 6) {
@@ -918,12 +1021,18 @@ struct DayEditor: View {
                 let weight = set.weight == nil && !allowsBW ? "–" : Format.weight(scale.weight(set.weight))
                 HStack(spacing: 6) {
                     Text("\(index + 1)").contentTransition(.numericText()).frame(width: 38)
-                    PlanNumberField(value: weight, field: weightField, focus: $focused) { text in
+                    PlanNumberField(value: weight, field: weightField, focus: $focused, keep: {
+                        let opened = set.weight
+                        return { changeSet(weightField) { $0.weight = opened } }
+                    }) { text in
                         guard let w = NumberField.typedWeight(text), w != nil || allowsBW else { return false }
                         changeSet(weightField) { $0.weight = scale.input(w, original: $0.weight) }
                         return true
                     }
-                    PlanNumberField(value: set.countText, field: repsField, focus: $focused) { text in
+                    PlanNumberField(value: set.countText, field: repsField, focus: $focused, keep: {
+                        let opened = set.count
+                        return { changeSet(repsField) { $0.count = opened } }
+                    }) { text in
                         guard let reps = NumberField.typedReps(text) else { return false }
                         changeSet(repsField) { $0.count = reps }
                         return true
@@ -935,7 +1044,7 @@ struct DayEditor: View {
                                 .frame(width: Theme.tap, height: Theme.tap).contentShape(Rectangle())
                         }
                         .buttonStyle(.press)
-                        .accessibilityLabel("Done")
+                        .accessibilityLabel("Set \(index + 1) done")
                         .transition(Theme.transition(.scale(scale: 0.6).combined(with: .opacity)))
                     } else {
                         Button {
@@ -955,12 +1064,20 @@ struct DayEditor: View {
                     }
                 }
                 .animation(reduceMotion ? nil : Theme.quick, value: focused)
+                // A little more than the set, so it doesn't stop right on the keypad.
+                .background {
+                    let place = TypedSet(row: row.id, index: index)
+                    Color.clear
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("planRows")) } action: { spots.sets[place] = $0 }
+                        .id(place)
+                        .padding(.vertical, -10)
+                }
             }
             HStack {
                 Button("Add set", systemImage: "plus") { addSet(row.id) }
                 Spacer()
                 Button("Rep range \(reps.lowerBound)–\(reps.upperBound)") {
-                    rangeEdit = RangeEdit(name: row.name)
+                    Keypad.away { rangeEdit = RangeEdit(name: row.name) }
                 }
             }
             .font(.subheadline.weight(.semibold))
@@ -977,7 +1094,7 @@ struct DayEditor: View {
     }
 
     /// An exercise's options (what the system menu held): rep range, move up or down, remove.
-    private func exerciseOptions(_ row: UUID, name: String) -> some View {
+    private func exerciseOptions(_ row: UUID, name: String, dismiss: CloseCard.Action) -> some View {
         let i = exercises.firstIndex { $0.id == row }
         let range = model.repRange(name)
         var options = [OptionsCard.Option(title: "Rep range \(range.lowerBound)\u{2013}\(range.upperBound)",
@@ -986,21 +1103,18 @@ struct DayEditor: View {
         }]
         if let i, i > 0 {
             options.append(.init(title: "Move up", systemImage: "arrow.up") {
-                rangeEdit = nil
-                move(i, by: -1)
+                dismiss { move(i, by: -1) }
             })
         }
         if let i, i < exercises.count - 1 {
             options.append(.init(title: "Move down", systemImage: "arrow.down") {
-                rangeEdit = nil
-                move(i, by: 1)
+                dismiss { move(i, by: 1) }
             })
         }
         options.append(.init(title: "Remove", systemImage: "trash", destructive: true) {
-            rangeEdit = nil
-            remove(row)
+            dismiss { remove(row) }
         })
-        return OptionsCard(title: properName(name), options: options, cancel: { rangeEdit = nil })
+        return OptionsCard(title: properName(name), options: options, cancel: { dismiss() })
     }
 
     private func exerciseCard(_ i: Int, _ ex: DraftExercise) -> some View {
@@ -1165,13 +1279,179 @@ private struct PlanField: Hashable {
     let weight: Bool
 }
 
+/// The system keypad's comings and goings, for a page that moves for it by itself.
+private extension Keypad {
+    /// Measured on film, up and down.
+    static let motion = Animation.smooth(duration: 0.26)
+
+    /// Its height as it starts to come up, 0 as it starts to leave.
+    static let changes: AnyPublisher<CGFloat, Never> = {
+        let center = NotificationCenter.default
+        return center.publisher(for: UIResponder.keyboardWillShowNotification)
+            .map { note -> CGFloat in (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect ?? .zero).height }
+            .merge(with: center.publisher(for: UIResponder.keyboardWillHideNotification).map { _ -> CGFloat in 0 })
+            .eraseToAnyPublisher()
+    }()
+}
+
+/// Done over the keypad while a number is typed. It is the page's big button to the eye: from the same place it rides up
+/// on the keypad, its word changing, and back down onto it.
+///
+/// UIKit moves it, by the keypad's own curve and on the system's clock. Moved by SwiftUI, it waited while the page was
+/// laid out for the typing: the keypad passed over it on the way up, and left it standing over nothing on the way down.
+private struct KeypadDone: UIViewRepresentable {
+    /// A keypad coming up is this page's own.
+    let on: Bool
+    /// The big button's word under it.
+    let atRest: String
+    let done: () -> Void
+
+    func makeUIView(context: Context) -> KeypadRider { KeypadRider() }
+
+    func updateUIView(_ rider: KeypadRider, context: Context) {
+        rider.on = on
+        rider.face.done = done
+        if rider.face.atRest != atRest { rider.face.atRest = atRest }
+    }
+}
+
+private final class KeypadRider: UIView {
+    /// What the button shows and does.
+    final class Face: ObservableObject {
+        @Published var typing = false
+        @Published var atRest = ""
+        var done: () -> Void = {}
+    }
+
+    private struct Bar: View {
+        @ObservedObject var face: Face
+
+        var body: some View {
+            Button { face.done() } label: {
+                Label(face.typing ? "Done" : face.atRest, systemImage: "checkmark")
+                    .contentTransition(.opacity)
+            }
+            .buttonStyle(.primary)
+            .animation(Theme.quick, value: face.typing)
+            .padding(.horizontal, Theme.margin)
+            .padding(.bottom, 8)
+            .readableColumn()
+            .fadesListAbove()
+        }
+    }
+
+    var on = false
+    let face = Face()
+    /// The button on the page's colour, which goes on down behind the keypad.
+    private let bar = UIView()
+    private lazy var button = UIHostingConfiguration { Bar(face: self.face) }.margins(.all, 0).makeContentView()
+    /// How far the keypad has lifted the bar, once it stands.
+    private var lift: CGFloat = 0
+
+    init() {
+        super.init(frame: .zero)
+        bar.backgroundColor = UIColor(Theme.background)
+        bar.alpha = 0
+        bar.addSubview(button)
+        addSubview(bar)
+        for name in [UIResponder.keyboardWillShowNotification, UIResponder.keyboardWillHideNotification] {
+            NotificationCenter.default.addObserver(self, selector: #selector(keypad(_:)), name: name, object: nil)
+        }
+    }
+
+    required init?(coder: NSCoder) { return nil }
+
+    /// The bottom of the page's big button and the space under it: just above the home indicator.
+    private var foot: CGFloat { bounds.maxY - (window?.safeAreaInsets.bottom ?? 0) }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let fit = CGSize(width: bounds.width, height: UIView.layoutFittingCompressedSize.height)
+        let height = button.systemLayoutSizeFitting(fit, withHorizontalFittingPriority: .required,
+                                                    verticalFittingPriority: .fittingSizeLevel).height
+        // By bounds and center: a view that is moved has no frame to set.
+        bar.bounds = CGRect(x: 0, y: 0, width: bounds.width, height: height + 600)
+        bar.center = CGPoint(x: bounds.midX, y: foot - height + bar.bounds.height / 2)
+        button.frame = CGRect(x: 0, y: 0, width: bounds.width, height: height)
+    }
+
+    /// Only the button and what is under it take a touch; the list around them keeps its own.
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        let hit = super.hitTest(point, with: event)
+        return hit === self ? nil : hit
+    }
+
+    @objc private func keypad(_ note: Notification) {
+        guard let window else { return }
+        let info = note.userInfo
+        let frame = info?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect ?? .zero
+        let shows = note.name == UIResponder.keyboardWillShowNotification && frame.height > 0 && on
+        let next = shows ? max(0, foot - convert(frame, from: window.screen.coordinateSpace).minY) : 0
+        guard next != lift else { return }
+        lift = next
+        face.typing = shows
+        // The keypad's own curve has a number of its own, which only fits in as an option.
+        let curve = UIView.AnimationOptions(rawValue: (info?[UIResponder.keyboardAnimationCurveUserInfoKey] as? UInt ?? 7) << 16)
+        // The same button in the same place: nothing shows but the word.
+        if shows { UIView.performWithoutAnimation { bar.alpha = 1 } }
+        UIView.animate(withDuration: info?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0.25, delay: 0,
+                       options: [curve, .beginFromCurrentState, .allowUserInteraction]) {
+            self.bar.transform = CGAffineTransform(translationX: 0, y: -next)
+        } completion: { _ in
+            if self.lift == 0 { self.bar.alpha = 0 }
+        }
+        // Now, before the page is laid out for the typing: the keypad doesn't wait for that either.
+        CATransaction.flush()
+    }
+}
+
+/// A set's place in the list, to scroll to.
+private struct TypedSet: Hashable {
+    let row: UUID
+    let index: Int
+}
+
+/// Where the list and its sets are, kept outside the view's state: it changes with every frame of a scroll.
+private final class PlanSpots {
+    var page: ScrollGeometry?
+    var sets: [TypedSet: CGRect] = [:]
+    /// The home indicator's strip. It changes in every frame of the card's way up: as state it drew the page again each
+    /// time.
+    var strip: CGFloat = 0
+}
+
+/// What the page reads from the whole log, looked up once a card. Asked again each time the page was drawn, it went
+/// through every workout ever logged while the card moved.
+private final class LogFacts {
+    private var bases: [String: String] = [:]
+    private var bodyweights: [String: Bool] = [:]
+
+    func basis(_ day: String, _ find: () -> String) -> String {
+        if let known = bases[day] { return known }
+        let found = find()
+        bases[day] = found
+        return found
+    }
+
+    func bodyweight(_ exercise: String, _ find: () -> Bool) -> Bool {
+        if let known = bodyweights[exercise] { return known }
+        let found = find()
+        bodyweights[exercise] = found
+        return found
+    }
+}
+
 /// Keep a trailing decimal or an empty keypad buffer only while editing. Valid input updates the
 /// draft immediately, including when Save or another row is tapped with the keyboard still up.
 private struct PlanNumberField: View {
     let value: String
     let field: PlanField
     let focus: FocusState<PlanField?>.Binding
+    /// Takes note of the number now, and gives back what puts it back.
+    let keep: () -> () -> Void
     let apply: (String) -> Bool
+    /// Deleting everything goes back to the number the field was opened with, not to the last digit left.
+    @State private var putBack: (() -> Void)?
     @State private var buffer: String?
     @State private var selection: TextSelection?
 
@@ -1180,6 +1460,7 @@ private struct PlanNumberField: View {
         let font = Font.body.weight(.semibold)
         TextField("", text: Binding(get: { active ? buffer ?? value : value }, set: { text in
             let number = text.replacingOccurrences(of: ",", with: ".")
+            if text.isEmpty { putBack?() }
             if text.isEmpty || apply(text) || (field.weight && ["0", ".", "0."].contains(number)) {
                 buffer = text
             }
@@ -1196,6 +1477,7 @@ private struct PlanNumberField: View {
         .overlay { if active { RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous).stroke(Theme.text, lineWidth: 1.5) } }
         .onChange(of: active) { _, editing in
             buffer = nil
+            putBack = editing ? keep() : nil
             selection = editing ? TextSelection(range: value.startIndex..<value.endIndex) : nil
         }
         .accessibilityLabel("Set \(field.index + 1) \(field.weight ? "weight" : "reps")")
@@ -1220,17 +1502,23 @@ private struct RepRangeSheet: View {
 
     /// The app's own short card with its big − / + rows (was a system sheet with stock steppers).
     var body: some View {
-        SheetCard(title: properName(name), onCancel: { dismiss() }, onConfirm: {
+        SheetCard(title: "Rep range", onCancel: { dismiss() }, onConfirm: {
             guard !saved else { return }
             saved = true
             onSave(low...max(low, high))
             dismiss()
         }) {
             VStack(alignment: .leading, spacing: Theme.group) {
-                Text("Reach the top of this range to increase the suggested weight.")
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.mid)
-                    .fixedSize(horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: 4) {
+                    // Under the card's title: beside Done a long name was cut off.
+                    Text(properName(name))
+                        .font(.headline)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text("Reach the top of this range to increase the suggested weight.")
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.mid)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 StepperRow(title: "From", value: "\(low) reps", canDecrease: low > 1, canIncrease: low < 30,
                            decrease: { low -= 1 },
                            increase: { low += 1; high = max(low, high) })

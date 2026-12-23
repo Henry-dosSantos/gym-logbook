@@ -4,6 +4,8 @@
 #   bash tools/LaunchTour/run-ci.sh build    Release build for the smallest iPhone simulator, 1 MB main-thread stack
 #   bash tools/LaunchTour/run-ci.sh tour     seeds a large log, records the screen, runs ios/DossierTap/UITests
 #   bash tools/LaunchTour/run-ci.sh motion   checks the recording for anything moving after an open has landed
+#   bash tools/LaunchTour/run-ci.sh walk     the guided walkthrough (UITests/WalkthroughTour.swift): every step, closed
+#                                            partway, skipped, and that it never changes one byte of the user's files
 #
 # Each step fails on its own, so CI shows which one broke. Work files go to $QA_DIR (default /tmp/launchtour).
 # Locally on a Mac the same three steps run in order with: bash tools/LaunchTour/run-ci.sh all
@@ -106,7 +108,7 @@ tour() {
     done ) &
   local watcher=$!
   # TOUR_ONLY=bounce runs just the top-bounce checks, recheck the movements in UITests/Recheck.swift, final the ones in
-  # UITests/FinalReview.swift; empty runs everything else.
+  # UITests/FinalReview.swift, thumbs the slanted and curved scrolls in UITests/ThumbScroll.swift; empty runs everything else.
   TEST_RUNNER_TOUR_ONLY="${TOUR_ONLY:-}" TEST_RUNNER_TOUR_PART="${TOUR_PART:-}" TEST_RUNNER_TOUR_LOOK="$look_now" \
   xcodebuild -scheme DossierTap -configuration Release -destination "platform=iOS Simulator,id=$udid" \
     -derivedDataPath "$qa/dd" test-without-building -only-testing:LaunchTour/LaunchTour/testTour \
@@ -188,10 +190,53 @@ motion() {
     --strips "$qa/strips" --sync "$(paste -sd, "$qa/sync" 2>/dev/null)"
 }
 
+# The guided walkthrough on its own recording. The same large log, on a phone that has never seen the walkthrough.
+walk() {
+  local udid app data status=0
+  udid=$(cat "$qa/udid"); app=$(cat "$qa/app")
+  xcrun simctl boot "$udid" 2>/dev/null || true
+  xcrun simctl bootstatus "$udid" -b > /dev/null 2>&1 || true
+  xcrun simctl ui "$udid" appearance "${TOUR_LOOK:-dark}" || true
+  xcrun simctl status_bar "$udid" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 || true
+  xcrun simctl terminate "$udid" "$bundle" 2>/dev/null
+  xcrun simctl install "$udid" "$app"
+  data=$(xcrun simctl get_app_container "$udid" "$bundle" data)
+  mkdir -p "$data/Documents" "$data/Library/Application Support/Dossier"
+  python3 "$root/tools/LaunchTour/make-log.py" "$data/Documents/Dossier log.txt"
+  echo "{\"onboarded\":true,\"setupDone\":true,\"beginnerTipsSeen\":true,\"appearance\":\"${TOUR_LOOK:-dark}\",\"organization\":{\"pins\":[\"bench\"],\"overrides\":{}}}" \
+    > "$data/Library/Application Support/Dossier/prefs.json"
+  date +%s > "$qa/walk-start"
+  rm -rf "$qa/shots" "$qa/walk.mp4" "$qa/walk.err"; mkdir -p "$qa/shots"
+  xcrun simctl io "$udid" recordVideo --codec h264 --force "$qa/walk.mp4" 2> "$qa/walk.err" &
+  local rec=$!
+  for _ in $(seq 1 500); do grep -q "Recording started" "$qa/walk.err" 2>/dev/null && break; sleep 0.02; done
+  python3 -c 'import time; print(f"{time.time():.3f}")' > "$qa/walk-rec-start"
+  xcodebuild -scheme DossierTap -configuration Release -destination "platform=iOS Simulator,id=$udid" \
+    -derivedDataPath "$qa/dd" test-without-building -only-testing:LaunchTour/WalkthroughTour${WALK_ONLY:+/$WALK_ONLY} \
+    > "$qa/walk.log" 2>&1 || status=1
+  kill -INT $rec 2>/dev/null; wait $rec 2>/dev/null || true
+  grep -E "QA |error:|: error|Test Case|Executed" "$qa/walk.log" | cut -c1-300 | head -n 800
+  for f in "$qa"/shots/walk-*.png; do
+    [ -f "$f" ] || continue
+    j="${f%.png}.jpg"
+    sips -Z 1000 -s format jpeg -s formatOptions 45 "$f" --out "$j" > /dev/null 2>&1 || continue
+    echo "QA IMG $(basename "$j") BEGIN"; base64 -i "$j" | tr -d '\n'; echo; echo "QA IMG $(basename "$j") END"
+  done
+  if [ -n "$(find "$HOME/Library/Logs/DiagnosticReports" -name "Dossier*" -newer "$qa/walk-start" 2>/dev/null)" ]; then
+    echo "QA CRASH during the walkthrough"; status=1
+    for f in $(find "$HOME/Library/Logs/DiagnosticReports" -name "Dossier*" -newer "$qa/walk-start"); do head -c 6000 "$f"; echo; done
+  fi
+  { echo "### Guided walkthrough on $(cat "$qa/device")"; echo
+    grep -E "WALKTHROUGH:|error:" "$qa/walk.log" | sort -u | sed 's/^/- /' | head -n 20
+  } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+  return $status
+}
+
 case "${1:-all}" in
   build) build ;;
   tour) tour ;;
   motion) motion ;;
+  walk) walk ;;
   all) build && { tour; t=$?; motion; m=$?; exit $(( t || m )); } ;;
-  *) echo "usage: run-ci.sh build|tour|motion|all"; exit 2 ;;
+  *) echo "usage: run-ci.sh build|tour|motion|walk|all"; exit 2 ;;
 esac

@@ -72,6 +72,24 @@ public func horizontalPage(dx: Double, dy: Double) -> Bool? {
     return dx < 0
 }
 
+/// Which way a finger that has just come down is going.
+public enum DragWay: Equatable, Sendable {
+    /// Too early to say.
+    case undecided
+    case sideways
+    /// Up or down, or too slanted to be anything else: the page scrolls.
+    case upright
+}
+
+/// The first few points of a drag, from where the finger landed. A thumb scrolls in an arc and rarely starts straight,
+/// so `slack` points up or down settle it as a scroll unless the finger has gone `ratio` times as far across.
+/// Sideways takes `reach` points across.
+public func dragWay(dx: Double, dy: Double, reach: Double, slack: Double, ratio: Double) -> DragWay {
+    let across = abs(dx), along = abs(dy)
+    if along >= slack && along * ratio >= across { return .upright }
+    return across >= reach ? .sideways : .undecided
+}
+
 /// Move one step along `order`. The names stay where they are. Either direction stops at the ends.
 public func swipeWorkout(
     _ order: [WorkoutStep],

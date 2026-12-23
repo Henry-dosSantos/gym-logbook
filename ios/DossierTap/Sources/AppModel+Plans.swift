@@ -6,9 +6,38 @@ import Foundation
 extension AppModel {
     var todayDate: DayDate { DayDate(now) }
 
+    /// The plan saved for `day`. One where only the workout was picked comes with the suggested exercises.
+    func savedPlan(on day: DayDate) -> PlannedWorkout? {
+        guard let plan = plans.plan(on: day) else { return nil }
+        guard plan.exercises.isEmpty, !plan.isRest else { return plan }
+        return suggestedPlan(plan.dayName, on: day)
+    }
+
+    /// Makes `name` (or Rest) the workout of a coming day, for Today, History, the widgets and what follows. Going
+    /// through several names one after the other counts from the plans before the first of them, so only the last one
+    /// is kept and going back to the first puts every plan back as it was.
+    func pickWorkout(_ name: String, on day: DayDate) {
+        let before: [DayDate: PlannedWorkout]
+        if let run = pickRun, run.day == day, run.after == plans.plans { before = run.before } else { before = plans.plans }
+        let next = pickingWorkout(name, on: day, before, schedule, doc, settings, now, split: splitDays)
+        do { try plans.replace(next) } catch { StorageProblem.saveFailed("plans", error) }
+        if day == todayDate { restOverride = nil }
+        refreshAll()
+        pickRun = (day, before, plans.plans)
+    }
+
+    /// Picks today's workout by its key on Today (nil for Rest). The list keeps its order while names are swiped
+    /// through.
+    func pickToday(_ key: String?) {
+        let lead = pickLead?.name ?? choices.first { !isRestDay($0.name) }?.name
+        guard let name = key == nil ? restDayName : offeredDays.first(where: { $0.key == key })?.name else { return }
+        pickLead = lead.map { (todayDate, $0) }
+        pickWorkout(name, on: todayDate)
+    }
+
     /// The plan for today, while it still fits: before starting, or once started on the planned day type.
     var todayPlan: PlannedWorkout? {
-        guard let planned = PlanStore.shared.plan(on: today.started ? sessionDate : todayDate),
+        guard let planned = plans.plan(on: today.started ? sessionDate : todayDate),
               !planned.exercises.isEmpty || isActivityDay(planned.dayName) else { return nil }
         if today.started, let day = today.day,
            normalizeDay(day).key != normalizeDay(planned.dayName).key { return nil }
@@ -50,6 +79,8 @@ extension AppModel {
             lead = planned.exercises.map(\.name)
         } else if let starter = starterNames(today.started ? today.day : selectedChoice?.name, during: today.started) {
             lead = starter
+        } else if !keptToday.isEmpty {
+            lead = dayTemplate(doc, settings, day: today.day, now, starter: nil, kept: keptToday)
         } else {
             return names
         }
@@ -68,7 +99,9 @@ extension AppModel {
     // MARK: Plans
 
     func savePlan(_ plan: PlannedWorkout) throws {
-        try PlanStore.shared.set(plan)
+        var plan = plan
+        plan.chosen = true  // cleared by `followSchedule` when it is what the schedule has that day anyway
+        try plans.set(plan)
         if plan.date == todayDate { selectDay(nil) }
         refreshAll()
     }
@@ -82,17 +115,46 @@ extension AppModel {
     func refreshPlans(from before: Doc, efforts: [DayDate: Effort] = [:]) {
         let today = todayDate
         let started = todayState(doc, settings, now).started
-        let changed = PlanStore.shared.plans.values.compactMap { plan -> PlannedWorkout? in
+        let changed = plans.plans.values.compactMap { plan -> PlannedWorkout? in
             guard !plan.isRest, plan.date > today || (plan.date == today && !started) else { return nil }
             return refreshedPlan(plan, before: before, after: doc, settings, now, effort: dayEffort(on: plan.date),
                                  beforeEffort: efforts[plan.date], place: dayPlace(on: plan.date), units: prefs.logUnit)
         }
-        do { try PlanStore.shared.set(changed) } catch { StorageProblem.saveFailed("plans", error) }
+        do { try plans.set(changed) } catch { StorageProblem.saveFailed("plans", error) }
+    }
+
+    /// Brings the coming plans back in the rotation's order after a workout was skipped, moved or logged out of turn
+    /// (`plansFollowingSchedule`). Not during a workout, so the plan being worked through never changes, and not
+    /// before the log has loaded, which would read as nothing ever done.
+    func followSchedule() {
+        guard !sessionActive, logProblem == nil, !doc.entries.isEmpty else { return }
+        let old = plans.plans
+        var next = plansFollowingSchedule(old, schedule, doc, now, split: splitDays)
+        guard next != old else { return }
+        // A plan's untouched sets follow the effort and the place of the day it moved to.
+        for (day, plan) in next where old[day]?.exercises != plan.exercises {
+            guard let from = old.values.first(where: { $0.dayName == plan.dayName && $0.exercises == plan.exercises
+                && next[$0.date]?.exercises != $0.exercises })?.date else { continue }
+            next[day] = refreshedPlan(plan, before: doc, after: doc, settings, now, effort: dayEffort(on: day),
+                                      beforeEffort: dayEffort(on: from), place: dayPlace(on: day),
+                                      units: prefs.logUnit) ?? plan
+        }
+        do { try plans.replace(next) } catch { StorageProblem.saveFailed("plans", error) }
+    }
+
+    /// What a day and the one after it hold if nothing more is logged before it: for the widgets, which cross
+    /// midnight while the app is closed.
+    func daysIfNothingLogged(by day: DayDate) -> [String?] {
+        let then = day.date()
+        let coming = plansFollowingSchedule(plans.plans, schedule, doc, then, split: splitDays).mapValues(\.dayName)
+        let next = day.adding(days: 1)
+        let suggested = scheduleSuggestions(schedule, doc, settings, then, split: splitDays, planned: coming, through: next)
+        return [day, next].map { coming[$0] ?? suggested[$0] }
     }
 
     /// Each coming plan's day effort now, to hand to `refreshPlans` after a Settings change.
     func planEfforts() -> [DayDate: Effort] {
-        PlanStore.shared.plans.keys.reduce(into: [:]) { out, day in out[day] = dayEffort(on: day) }
+        plans.plans.keys.reduce(into: [:]) { out, day in out[day] = dayEffort(on: day) }
     }
 
     /// The effort a day's workout is suggested at: today's own effort (Home's choice), else the usual effort,
@@ -111,7 +173,7 @@ extension AppModel {
     func dayPlace(on day: DayDate) -> Place { day == todayDate ? place : .gym }
 
     func removePlan(on day: DayDate) throws {
-        try PlanStore.shared.remove(on: day)
+        try plans.remove(on: day)
         if day == todayDate { selectDay(nil) }
         refreshAll()
     }
@@ -126,7 +188,7 @@ extension AppModel {
             default: return prefs.split.days
             }
         }()
-        let planned = PlanStore.shared.plans.mapValues(\.dayName)
+        let planned = plans.plans.mapValues(\.dayName)
         return scheduleSuggestions(schedule, doc, settings, now, split: split, planned: planned, through: through)
     }
 
@@ -140,7 +202,7 @@ extension AppModel {
             default: return prefs.split.days
             }
         }()
-        let planned = PlanStore.shared.plans.mapValues(\.dayName)
+        let planned = plans.plans.mapValues(\.dayName)
         let days = DossierCore.weekStrip(doc, settings, schedule, now, split: split, planned: planned)
         cachedWeek = (todayDate, days)
         return days
@@ -160,7 +222,7 @@ extension AppModel {
         let logged = history.filter { $0.date == date }
         if !logged.isEmpty { return .logged(logged) }
         if date < todayDate { return .missed }
-        if let plan = PlanStore.shared.plan(on: date) {
+        if let plan = savedPlan(on: date) {
             return plan.isRest ? .rest(planned: true) : .workout(plan, planned: true)
         }
         if let suggestion = suggestedDayTypes(through: date)[date] {
@@ -198,6 +260,14 @@ extension AppModel {
         if let starter = starterNames(dayName) {
             let result = PlannedWorkout(date: day, dayName: dayName, exercises: starter.map {
                 PlannedExercise(name: $0, sets: starterSets($0))
+            })
+            cachedPreview = result
+            return result
+        }
+        // Today's is the very list Today shows.
+        if day == todayDate {
+            let result = PlannedWorkout(date: day, dayName: dayName, exercises: predictedItems(dayName).map {
+                PlannedExercise(name: $0.name, sets: $0.sets)
             })
             cachedPreview = result
             return result

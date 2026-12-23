@@ -46,11 +46,20 @@ struct WorkoutView: View {
     /// The place choices dropped down under the top bar from the icon beside the workout name.
     @State private var placeOpen = false
     /// Scrolled down past the logging area: the top bar's items morph small and glide to the left.
-    @State private var barCompact = false
+    @State private var scrolledDown = false
+    /// The exercise the page was scrolled down on. Another one takes the page to its top, so the bar opens up with the
+    /// change itself: a moment later, buttons new to the bar flew out of it across the new name.
+    @State private var scrolledOn: String?
+    private var barCompact: Bool { scrolledDown && scrolledOn == model.current }
+    /// Counts the ways back to the top. The calculator and chart glide up into the bar; on the way back both pairs crossed,
+    /// so there the bar's fade out where they are and the header's fade in with it.
+    @State private var toolTrip = 0
     /// The top bar's width: a small iPhone (375 pt) has room for a shorter workout name than the others.
     @State private var barWidth: CGFloat = ScreenPicture.window?.bounds.width ?? 0
     /// The page is regular but too narrow for two columns, and not creased (see `columns`).
     @State private var slim = false
+    /// A short phone (iPhone SE): a cardio's tiles are lower, so Log stands above the tab bar.
+    @State private var lowPage = false
     @State private var bookFold: BookFold?
     @State private var titleWidth: CGFloat = 0
     /// Content is under the top bar: `TopGlass` shows behind it.
@@ -59,6 +68,8 @@ struct WorkoutView: View {
     @State private var sessionName = ""
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var scrollPosition = ScrollPosition()
+    /// The exercise is about to change behind the picker's card: at once, with the page at its top.
+    @State private var pickedBehindCard = false
     /// The warm-up row whose Delete is showing (one at a time).
     @State private var openWarmup: Int?
     /// The warm-up whose options card is up (opened by holding its row).
@@ -71,7 +82,7 @@ struct WorkoutView: View {
     @State private var weightDragStart: Double = 0
     @State private var repsDragStart: Double = 8
     /// Which way the name last moved, so the slide comes from that side.
-    @State private var pageForward = true
+    @State private var way = PageWay()
     /// The rep range steppers are open under "Set N · to beat".
     @State private var rangeOpen = false
     @Environment(AppRoute.self) private var route
@@ -84,6 +95,9 @@ struct WorkoutView: View {
     @State private var trashShown = false
     /// The exercise just deleted, for Undo.
     @State private var deletedExercise: DeletedExercise?
+    /// The supersets a dropped card is gliding into. "Superset with" at the top comes and goes with the glide: changed
+    /// once the drop was saved, it moved the whole list a second time.
+    @State private var droppedSupersets: [[String]]?
     @Environment(\.horizontalSizeClass) private var hSize
     @Environment(\.verticalSizeClass) private var vSize
     @Environment(\.barsOnSide) private var barsOnSide
@@ -113,11 +127,14 @@ struct WorkoutView: View {
         .onGeometryChange(for: Bool.self) { page in
             !screen.pairs(in: page)
         } action: { slim = $0 }
+        .onGeometryChange(for: Bool.self) { page in
+            page.size.height + page.safeAreaInsets.top + page.safeAreaInsets.bottom < 700
+        } action: { lowPage = $0 }
         .onGeometryChange(for: BookFold?.self) { page in
             Fold.of(page).crease.map { BookFold(crease: $0.minX, center: page.size.width / 2) }
         } action: { bookFold = $0 }
         .overlay(alignment: .top) { placeDrop }
-        .overlay(alignment: .bottom) { deleteUndo }
+        .overlay(alignment: .bottom) { undoBar }
         .animation(reduceMotion ? nil : Theme.spring, value: shownDelete?.id)
         // iPhone: the app's own top bar, so its items can morph and glide as the screen scrolls (see `morphBar`).
         // No band behind it: the glass items float over the content, and once content scrolls under them,
@@ -188,6 +205,7 @@ struct WorkoutView: View {
                 }
                 .buttonStyle(.glassProminent)
                 .tint(Theme.text)
+                .coachMark(.finish, radius: 22)
                 .accessibilityLabel("Finish workout")
             }
         }
@@ -244,7 +262,13 @@ struct WorkoutView: View {
         }
         .animation(reduceMotion ? nil : Theme.spring, value: model.current == nil)
         .scrollPosition($scrollPosition)
-        .onScrollPhaseChange { _, phase in if phase != .idle { hideTrash() } }
+        .onScrollPhaseChange { _, phase in
+            if phase != .idle { hideTrash() }
+            // The way to the top was stopped by a finger: the bar is compact for this exercise too.
+            if phase == .idle, scrolledDown, scrolledOn != model.current {
+                withAnimation(reduceMotion ? nil : Theme.move) { scrolledOn = model.current }
+            }
+        }
         // No system fade at the top edge: `TopGlass` does it, behind the bar's glass items.
         .scrollEdgeEffectHidden(true, for: .top)
         // Content under the top bar: the glass fades in behind it (a bool, so scrolling doesn't redraw this screen).
@@ -254,11 +278,16 @@ struct WorkoutView: View {
         }
         // Past the logging area, the top bar goes compact; back at the top it returns.
         .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 64 } action: { _, down in
-            guard down != barCompact else { return }
-            withAnimation(reduceMotion ? nil : Theme.move) { barCompact = down }
+            guard down != scrolledDown else { return }
+            withAnimation(reduceMotion ? nil : Theme.move) {
+                scrolledDown = down
+                scrolledOn = model.current
+                if !down { toolTrip += 1 }
+            }
         }
         .onChange(of: model.current) { _, _ in
-            withAnimation(reduceMotion ? nil : Theme.snappy) { scrollPosition.scrollTo(edge: .top) }
+            withAnimation(reduceMotion || pickedBehindCard ? nil : Theme.snappy) { scrollPosition.scrollTo(edge: .top) }
+            pickedBehindCard = false
         }
         .onReceive(NotificationCenter.default.publisher(for: .repeatTab)) { event in
             guard event.object as? String == AppTab.workout.rawValue else { return }
@@ -521,7 +550,7 @@ struct WorkoutView: View {
             WorkoutOptionsSheet(cover: $cover, newDay: $newDay, sessionName: $sessionName)
                 .environmentObject(model)
         case .picker:
-            ExercisePicker().environmentObject(model)
+            ExercisePicker(willPick: { pickedBehindCard = !columns && $0 != model.current }).environmentObject(model)
         case .edit(let edit):
             SetEditSheet(index: edit.index, original: model.displaySet(edit.set), allowsBodyweight: model.bodyweightOK, displayUnit: model.liftUnit,
                          allowsMax: model.current.map(offersMax) ?? true,
@@ -571,25 +600,24 @@ struct WorkoutView: View {
                 }
             }
         case .rename:
-            PromptCard(title: "Rename day", placeholder: "Name", text: $newDay, actionTitle: "Save",
-                       suggestions: model.workoutNames, action: {
-                let day = newDay.trimmingCharacters(in: .whitespaces)
-                if !day.isEmpty { withAnimation(Theme.spring) { model.rename(day) } }
-                cover = nil
-            }, cancel: { cover = nil })
+            ClosesCard { dismiss in
+                PromptCard(title: "Rename day", placeholder: "Name", text: $newDay, actionTitle: "Save",
+                           suggestions: model.workoutNames, action: {
+                    let day = newDay.trimmingCharacters(in: .whitespaces)
+                    dismiss { if !day.isEmpty { withAnimation(Theme.spring) { model.rename(day) } } }
+                }, cancel: { dismiss() })
+            }
         case .session:
-            PromptCard(title: "Add another workout today", message: "A separate workout, same day.",
-                       placeholder: "Abs, Arms, Cardio\u{2026}", text: $sessionName, actionTitle: "Start",
-                       suggestions: model.workoutNames, onPick: { day in
-                withAnimation(Theme.spring) { model.begin(day, newSession: true) }
-                sessionName = ""
-                cover = nil
-            }, action: {
-                let day = sessionName.trimmingCharacters(in: .whitespaces)
-                if !day.isEmpty { withAnimation(Theme.spring) { model.begin(day, newSession: true) } }
-                sessionName = ""
-                cover = nil
-            }, cancel: { sessionName = ""; cover = nil })
+            ClosesCard { dismiss in
+                PromptCard(title: "Add another workout today", message: "A separate workout, same day.",
+                           placeholder: "Abs, Arms, Cardio\u{2026}", text: $sessionName, actionTitle: "Start",
+                           suggestions: model.workoutNames, onPick: { day in
+                    dismiss { withAnimation(Theme.spring) { model.begin(day, newSession: true) } }
+                }, action: {
+                    let day = sessionName.trimmingCharacters(in: .whitespaces)
+                    dismiss { if !day.isEmpty { withAnimation(Theme.spring) { model.begin(day, newSession: true) } } }
+                }, cancel: { dismiss() })
+            }
         }
     }
 
@@ -602,9 +630,9 @@ struct WorkoutView: View {
     private func logSet() {
         let first = model.today.setCount == 0
         // A superset turns the page to the next exercise of the round: slide the way it goes.
-        if let forward = model.pageAfterLog() { pageForward = forward }
+        if let forward = model.pageAfterLog() { way.forward = forward }
         withAnimation(Theme.spring) { model.logDraft() }
-        if first, model.prefs.restTimer { RestNotifications.requestPermission() }
+        if first, model.prefs.restTimer, !model.isSample { RestNotifications.requestPermission() }
     }
 
     /// One column draws its own bar; two columns (landscape, iPad, a foldable's inner screen) keep the system toolbar.
@@ -631,7 +659,7 @@ struct WorkoutView: View {
                 if barHoldsTools, let name = model.current {
                     // Popped out of the header: the calculator and chart, together in one glass.
                     HStack(spacing: 0) {
-                        calculatorButton(inBar: true)
+                        calculatorButton(name, inBar: true)
                         chartButton(name, inBar: true)
                     }
                     .padding(.horizontal, 2)
@@ -675,6 +703,7 @@ struct WorkoutView: View {
         }
         .buttonStyle(.press)
         .glassEffect(.regular.tint(Theme.text).interactive(), in: Circle())
+        .coachMark(.finish, radius: 22)
         .accessibilityLabel("Finish workout")
     }
 
@@ -702,6 +731,7 @@ struct WorkoutView: View {
             }
             .buttonStyle(.press)
             .glassEffect(.regular.interactive(), in: Capsule())
+            .coachMark(.rest, radius: 22)
             .accessibilityLabel("Rest timer")
             .accessibilityValue("\(RestFormat.spoken(model.restRemaining)) left")
             .accessibilityHint("Opens the timer")
@@ -782,6 +812,7 @@ struct WorkoutView: View {
             }
             .foregroundStyle(Theme.text)
         }
+        .coachMark(.rest, radius: 22)
         .accessibilityLabel("Rest timer")
         .accessibilityValue("\(RestFormat.spoken(model.restRemaining)) left")
         .accessibilityHint("Opens the timer")
@@ -805,7 +836,7 @@ struct WorkoutView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .transition(.opacity)
             }
-            CardioForm(name: name, standalone: false, logged: !logged.isEmpty) { entry in
+            CardioForm(name: name, standalone: false, logged: !logged.isEmpty, tight: lowPage) { entry in
                 withAnimation(Theme.spring) { model.logCardio(entry) }
             }
         }
@@ -825,7 +856,7 @@ struct WorkoutView: View {
                     .accessibilityHidden(true)
             }
             if let name = model.current {
-                let partners = model.superset(of: name).filter { model.key($0) != model.key(name) }
+                let partners = superset(of: name).filter { model.key($0) != model.key(name) }
                 if !partners.isEmpty {
                     // Which exercise Log set moves on to, so the round is never a surprise.
                     Label {
@@ -837,10 +868,16 @@ struct WorkoutView: View {
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Theme.text)
                     .id("superset-" + name)
-                    .transition(reduceMotion ? .opacity : .push(from: pageForward ? .trailing : .leading))
+                    .transition(reduceMotion ? .opacity : .push(way))
                 }
             }
         }
+    }
+
+    /// The superset `name` is in, or will be in once the drop under way is saved.
+    private func superset(of name: String) -> [String] {
+        guard let droppedSupersets else { return model.superset(of: name) }
+        return droppedSupersets.first { $0.contains { model.key($0) == model.key(name) } } ?? []
     }
 
     /// Runs beside the scroll view, so a vertical drag still scrolls. Only a sideways drag on the name turns the page.
@@ -873,6 +910,7 @@ struct WorkoutView: View {
                         .frame(minWidth: Theme.tap * 2, minHeight: Theme.tap, alignment: .leading)
                         .padding(.vertical, 4)
                         .padding(.trailing, Self.nameSwipeReach)
+                        .coachMark(.exercise)
                         .contentShape(Rectangle())
                         .onTapGesture {
                             guard !HoldGate.justHeld else { return }
@@ -880,12 +918,11 @@ struct WorkoutView: View {
                         }
                         // Hold still: the trash pops in beside the name (a moving finger still swipes or scrolls).
                         .gesture(HoldToDrag(minimumDuration: 0.4, coordinateSpace: .local, began: { _ in
-                            HoldGate.began()
                             guard cardioSpec(name) == nil else { return }
                             withAnimation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.62)) {
                                 trashShown = true
                             }
-                        }, changed: { _ in }, ended: { _ in HoldGate.ended() }))
+                        }, changed: { _ in }, ended: { _ in }))
                         .scaleEffect(trashShown ? 0.97 : 1, anchor: .leading)
                         .simultaneousGesture(pageSwipe)
                         .reservesHorizontalDrag()
@@ -893,7 +930,7 @@ struct WorkoutView: View {
                         // beside it (drawn above) keep their taps.
                         .padding(.trailing, -Self.nameSwipeReach)
                         .id(name)
-                        .transition(reduceMotion ? .opacity : .push(from: pageForward ? .trailing : .leading))
+                        .transition(reduceMotion ? .opacity : .push(way))
                         .accessibilityAddTraits([.isHeader, .isButton])
                         .accessibilityHint("Tap to change exercise or swipe for the next or previous exercise")
                         .accessibilityIdentifier("workout.exercise")
@@ -946,7 +983,7 @@ struct WorkoutView: View {
         ZStack(alignment: .trailing) {
             HStack(spacing: 0) {
                 if !barHoldsTools {
-                    calculatorButton(inBar: false)
+                    calculatorButton(name, inBar: false)
                     chartButton(name, inBar: false)
                 }
             }
@@ -972,12 +1009,13 @@ struct WorkoutView: View {
         .frame(width: Theme.tap * 2, height: Theme.tap, alignment: .trailing)
     }
 
-    private func calculatorButton(inBar: Bool) -> some View {
+    /// These two glide between the header and the bar, each exercise's own only: with another exercise they fade.
+    private func calculatorButton(_ name: String, inBar: Bool) -> some View {
         Button { cover = .calculator } label: {
             toolIcon(inBar: inBar) { CalculatorGlyph() }
         }
         .buttonStyle(.press)
-        .matchedGeometryEffect(id: "calculator", in: toolSpace)
+        .matchedGeometryEffect(id: "calculator \(toolTrip) \(name)", in: toolSpace)
         .accessibilityLabel("1RM calculator")
         .accessibilityHint("Opens the calculator with the weight and reps on the tiles")
     }
@@ -989,7 +1027,7 @@ struct WorkoutView: View {
             }
         }
         .buttonStyle(.press)
-        .matchedGeometryEffect(id: "chart", in: toolSpace)
+        .matchedGeometryEffect(id: "chart \(toolTrip) \(name)", in: toolSpace)
         .accessibilityLabel("Progress for \(name)")
     }
 
@@ -1024,44 +1062,61 @@ struct WorkoutView: View {
     /// The exercise just deleted, while its Undo would still put it back: any other change to the log ends it.
     private var shownDelete: DeletedExercise? { deletedExercise.flatMap { model.canUndoDelete($0) ? $0 : nil } }
 
-    /// "Bench deleted" with Undo, along the bottom for a few seconds after a delete.
-    @ViewBuilder private var deleteUndo: some View {
-        if let deleted = shownDelete {
-            HStack(spacing: 12) {
-                Label {
-                    Text("\(deleted.name) deleted")
-                        .lineLimit(4).minimumScaleFactor(0.8)
-                        .fixedSize(horizontal: false, vertical: true)
-                        // Another one deleted before this is gone: its name fades in.
-                        .contentTransition(.opacity)
-                } icon: {
-                    Image(systemName: "trash")
-                }
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Theme.text)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                Button("Undo") {
+    /// "Bench deleted" or "Superset made" with Undo, along the bottom for a few seconds. Under the list, a superset's
+    /// Undo came in behind the tab bar.
+    private var undoBar: some View {
+        ZStack(alignment: .bottom) {
+            if let deleted = shownDelete {
+                undoRow("\(deleted.name) deleted", icon: "trash", label: "Undo delete \(deleted.name)") {
                     withAnimation(reduceMotion ? nil : Theme.spring) {
                         model.undoDeleteExercise(deleted)
                         deletedExercise = nil
                     }
                 }
-                .buttonStyle(.glassCapsule)
-                .accessibilityLabel("Undo delete \(deleted.name)")
-            }
-            .padding(.leading, 18)
-            .padding(.trailing, 8)
-            .padding(.vertical, 8)
-            .frame(minHeight: 56)
-            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
-            .padding(.horizontal, screen.margin)
-            .padding(.bottom, 8)
-            .transition(Theme.transition(.move(edge: .bottom).combined(with: .opacity)))
-            .task(id: deleted.id) {
-                try? await Task.sleep(for: .seconds(6))
-                if deletedExercise?.id == deleted.id { deletedExercise = nil }
+                .task(id: deleted.id) {
+                    try? await Task.sleep(for: .seconds(6))
+                    if deletedExercise?.id == deleted.id { deletedExercise = nil }
+                }
+            } else if let change = model.supersetUndo {
+                undoRow(change.title, icon: "link", label: "Undo \(change.title.lowercased())") {
+                    withAnimation(reduceMotion ? nil : Theme.snappy) { model.undoSuperset() }
+                }
+                .task(id: change.id) {
+                    try? await Task.sleep(for: .seconds(10))
+                    model.clearSupersetUndo(change.id)
+                }
             }
         }
+        // No bounce: it comes in under a list that has just come to rest.
+        .animation(reduceMotion ? nil : .smooth(duration: 0.35), value: model.supersetUndo?.id)
+    }
+
+    private func undoRow(_ text: String, icon: String, label: String, undo: @escaping () -> Void) -> some View {
+        HStack(spacing: 12) {
+            Label {
+                Text(text)
+                    .lineLimit(4).minimumScaleFactor(0.8)
+                    .fixedSize(horizontal: false, vertical: true)
+                    // Another one before this is gone: its words fade in.
+                    .contentTransition(.opacity)
+            } icon: {
+                Image(systemName: icon)
+            }
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(Theme.text)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Button("Undo", action: undo)
+                .buttonStyle(.glassCapsule)
+                .accessibilityLabel(label)
+        }
+        .padding(.leading, 18)
+        .padding(.trailing, 8)
+        .padding(.vertical, 8)
+        .frame(minHeight: 56)
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .padding(.horizontal, screen.margin)
+        .padding(.bottom, 8)
+        .transition(Theme.transition(.move(edge: .bottom).combined(with: .opacity)))
     }
 
     /// How far right of the exercise name a sideways swipe still changes exercise instead of tabs.
@@ -1075,7 +1130,7 @@ struct WorkoutView: View {
     }
 
     private func turnPage(forward: Bool) {
-        pageForward = forward
+        way.forward = forward
         withAnimation(reduceMotion ? nil : Theme.spring) { model.pageWorkout(forward: forward) }
     }
 
@@ -1323,7 +1378,7 @@ struct WorkoutView: View {
                             .accessibilityLabel(exercise?.note == nil ? "Add a note to \(name)" : "Edit the note on \(name)")
                         }
                         Button {
-                            if let forward = model.undoPageForward() { pageForward = forward }
+                            if let forward = model.undoPageForward() { way.forward = forward }
                             withAnimation(reduceMotion ? nil : Theme.spring) { model.undo() }
                         } label: {
                             Label("Undo", systemImage: "arrow.uturn.backward")
@@ -1449,23 +1504,26 @@ struct WorkoutView: View {
             warmupOptions.flatMap { i in rows.first { $0.index == i }.map { WarmupPick(index: i, set: $0.set) } }
         }, set: { if $0 == nil { warmupOptions = nil } })) { row in
             let index = row.index
-            OptionsCard(title: "Warm-up", message: Format.set(model.displaySet(row.set), units: model.liftUnit), options: [
+            // Each change once the card is gone: the last warm-up made a regular set takes this list off the page, and the
+            // card went with it in one frame.
+            ClosesCard { dismiss in
+                OptionsCard(title: "Warm-up", message: Format.set(model.displaySet(row.set), units: model.liftUnit), options: [
                     .init(title: "Edit warm-up", systemImage: "pencil") {
-                        warmupOptions = nil
-                        withAnimation(reduceMotion ? nil : Theme.snappy) {
-                            model.beginEditingWarmup(index)
-                            scrollPosition.scrollTo(edge: .top)
+                        dismiss {
+                            withAnimation(reduceMotion ? nil : Theme.snappy) {
+                                model.beginEditingWarmup(index)
+                                scrollPosition.scrollTo(edge: .top)
+                            }
                         }
                     },
                     .init(title: "Make regular set", systemImage: "arrow.uturn.down") {
-                        warmupOptions = nil
-                        makeWorking(index)
+                        dismiss { makeWorking(index) }
                     },
                     .init(title: "Delete warm-up", systemImage: "trash", destructive: true) {
-                        warmupOptions = nil
-                        deleteWarmup(index, row.set)
+                        dismiss { deleteWarmup(index, row.set) }
                     },
-                ], cancel: { warmupOptions = nil })
+                ], cancel: { dismiss() })
+            }
         }
     }
 
@@ -1574,7 +1632,8 @@ struct WorkoutView: View {
         if model.workoutSteps.count > 1 {
             Text("Workout").font(.title3.bold()).padding(.top, 8)
             WorkoutList(onNote: { cover = .writeNote(.exercise($0, $1)) },
-                        onDelete: { cover = .deleteExercise(ExerciseRef(name: $0, sets: $1)) }) { name in
+                        onDelete: { cover = .deleteExercise(ExerciseRef(name: $0, sets: $1)) },
+                        onRegroup: { droppedSupersets = $0 }) { name in
                 withAnimation(reduceMotion ? nil : Theme.snappy) {
                     if model.current.map(model.key) != model.key(name) { model.select(name) }
                     scrollPosition.scrollTo(edge: .top)
@@ -1668,6 +1727,7 @@ struct WorkoutView: View {
                 .buttonStyle(PrimaryButtonStyle(height: warming ? Theme.actionHeight : Theme.actionHeight + 20,
                                                 haptic: nil))
                 .glassEffectID("primary", in: glass)
+                .coachMark(.logSet, radius: Theme.radiusButton)
                 .accessibilityAction(named: "Log as warm-up") {
                     enterWarmupMode()
                 }
@@ -1832,6 +1892,8 @@ struct ValueTile: View {
                         .contentTransition(.numericText(value: numeric))
                         .lineLimit(1)
                         .minimumScaleFactor(0.4)
+                        // 64.41 kg ran up against the tile's edge.
+                        .padding(.horizontal, 12)
                         .frame(width: geo.size.width, height: geo.size.height)
                         .contentShape(Rectangle())
                 }
@@ -1865,6 +1927,7 @@ struct ValueTile: View {
         }
         .frame(maxWidth: .infinity)
         .background(tint ?? Theme.tile, in: Theme.squircleLarge)
+        .coachMark(noun == "weight" ? .weight : nil, radius: Theme.radiusLarge)
     }
 
     private func step(_ symbol: String, _ action: @escaping () -> Void) -> some View {
@@ -1875,6 +1938,7 @@ struct ValueTile: View {
         .buttonStyle(GlassSquircleStyle(height: (loggingHeight ?? 500) < 490 ? 48 : 58, radius: Theme.radiusSmall + 6, haptic: nil))
         // Tap: one step. Hold: repeat, faster the longer it's held (no haptic: the value already ticks).
         .holdToRepeat(haptic: false, action)
+        .coachMark(noun == "weight" && symbol == "plus" ? .plus : nil, radius: Theme.radiusSmall + 6)
         .accessibilityLabel("\(symbol == "plus" ? "Increase" : "Decrease") \(noun)")
     }
 }
@@ -2037,10 +2101,13 @@ struct WeightEntrySheet: View {
 
         if logAfter, !model.needsWeight {
             let first = model.today.setCount == 0
-            withAnimation(Theme.spring) { model.logDraft() }
-            if first, model.prefs.restTimer { RestNotifications.requestPermission() }
+            dismiss {
+                withAnimation(Theme.spring) { model.logDraft() }
+                if first, model.prefs.restTimer, !model.isSample { RestNotifications.requestPermission() }
+            }
+        } else {
+            dismiss()
         }
-        dismiss()
     }
 }
 
@@ -2164,7 +2231,7 @@ private struct MaxCapsuleStyle: ButtonStyle {
             .font(.subheadline.weight(.semibold))
             .fontDesign(.rounded)
             .lineLimit(1)
-            .minimumScaleFactor(0.85)
+            .minimumScaleFactor(0.65)
             .padding(.horizontal, 14)
             .frame(minHeight: Theme.tap)
             .contentShape(Capsule())
@@ -2267,6 +2334,9 @@ struct SetEditSheet: View {
                     pills(deleteWord: true)
                     pills(deleteWord: false)
                 }
+                // One row above the keypad: larger, Failure and Warm-up ended in dots on a small iPhone, or came out
+                // smaller than Max beside them.
+                .dynamicTypeSize(...DynamicTypeSize.large)
             }
         }
         .cardCover(isPresented: $confirmingDelete) {
@@ -2274,8 +2344,7 @@ struct SetEditSheet: View {
                         message: Format.set(original, units: (displayUnit ?? model.prefs.units)),
                         confirmTitle: "Delete \(kind.lowercased())", confirm: {
                 confirmingDelete = false
-                withAnimation(Theme.spring) { onSave(nil) }
-                dismiss()
+                dismiss { withAnimation(Theme.spring) { onSave(nil) } }
             }, cancel: { confirmingDelete = false })
         }
         .onAppear {
@@ -2310,7 +2379,7 @@ struct SetEditSheet: View {
             }
             Spacer(minLength: 0)
             Button(role: .destructive) {
-                confirmingDelete = true
+                Keypad.away { confirmingDelete = true }
             } label: {
                 if deleteWord {
                     Label("Delete \(kind.lowercased())", systemImage: "trash")
@@ -2356,13 +2425,13 @@ struct SetEditSheet: View {
             set.failure = !original.failure
             if !set.failure { set.count = max(set.count, 1) }
         }
-        if set != original {
-            withAnimation(Theme.spring) { onSave(set) }
-        }
-        if let onNote, cleanNote(noteText) != cleanNote(note ?? "") { withAnimation(Theme.spring) { onNote(noteText) } }
-        if let onRPE, rpeValue != rpe { withAnimation(Theme.spring) { onRPE(rpeValue) } }
-        if switching, let onSwitch { withAnimation(Theme.spring) { onSwitch() } }
-        dismiss()
+        var changes: [() -> Void] = []
+        if set != original { changes.append { [set] in onSave(set) } }
+        if let onNote, cleanNote(noteText) != cleanNote(note ?? "") { changes.append { [noteText] in onNote(noteText) } }
+        if let onRPE, rpeValue != rpe { changes.append { [rpeValue] in onRPE(rpeValue) } }
+        if switching, let onSwitch { changes.append(onSwitch) }
+        guard !changes.isEmpty else { return dismiss() }
+        dismiss { for change in changes { withAnimation(Theme.spring) { change() } } }
     }
 }
 
@@ -2377,8 +2446,7 @@ struct NoteSheet: View {
 
     var body: some View {
         SheetCard(title: "Note", onCancel: { dismiss() }, onConfirm: {
-            withAnimation(Theme.spring) { model.saveNote(text) }
-            dismiss()
+            dismiss { [text] in withAnimation(Theme.spring) { model.saveNote(text) } }
         }) {
             TextField("Note for this workout", text: $text, axis: .vertical)
                 .font(.body)
@@ -2407,8 +2475,7 @@ struct TextNoteSheet: View {
 
     var body: some View {
         SheetCard(title: "Note", onCancel: { dismiss() }, onConfirm: {
-            if text != initial { onSave(text) }
-            dismiss()
+            dismiss { [text] in if text != initial { onSave(text) } }
         }) {
             // The name on its own line: an exercise name is too long for the title between the two buttons.
             Text(title)
@@ -2443,10 +2510,7 @@ struct DeleteExerciseSheet: View {
                     message: sets == 0 ? "It comes off today's workout."
                         : "\(Format.setCount(sets)) from today will be deleted.",
                     confirmTitle: "Yes, delete",
-                    confirm: {
-                        onConfirm()
-                        dismiss()
-                    },
+                    confirm: { dismiss { onConfirm() } },
                     cancel: { dismiss() })
     }
 }

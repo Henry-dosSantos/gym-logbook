@@ -45,7 +45,7 @@ final class LiveWorkoutController {
 
     /// Idempotent: starts watching `model` (and adopts an activity left from an earlier launch).
     func attach(_ model: AppModel) async {
-        guard self.model !== model else { return }
+        guard self.model !== model, !model.isSample else { return }
         self.model = model
         // An intent can launch the app in the background with no window, so the rest notification is hooked up
         // here as well as in the app's scene.
