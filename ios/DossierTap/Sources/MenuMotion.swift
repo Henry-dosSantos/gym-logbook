@@ -22,7 +22,7 @@ enum MenuMotion {
 /// its button. Held in the page's own state, the name list's place on screen was written there on every frame of its
 /// opening, and each time all of Today was worked out and laid out again.
 @MainActor @Observable final class MenuState<Key: Hashable> {
-    var open: Key?
+    var open: Key? { didSet { TapLog.note("menu \(String(describing: open))") } }
     /// The row under a held finger.
     var highlighted: Int?
     /// On screen: the list, or for a menu that only needs that, its button.
@@ -71,17 +71,20 @@ struct GrowingMenu<Content: View>: View {
     }
 
     private func build(_ on: Bool) {
+        TapLog.note("build \(on)")
         var still = Transaction()
         still.disablesAnimations = true
         withTransaction(still) { built = on }
     }
 
     private func grow() {
+        TapLog.note("grow")
         turn += 1
         withAnimation(reduceMotion ? Theme.fade : MenuMotion.open) { grown = true }
     }
 
     private func shrink() {
+        TapLog.note("shrink")
         guard built else { return }
         turn += 1
         let this = turn

@@ -174,6 +174,7 @@ struct HomeView: View {
     // MARK: Homepage
 
     private func toggle(_ control: HomeControl) {
+        TapLog.note("toggle \(control) page owns it: \(PageGesture.ownsRecentTouch)")
         guard !PageGesture.ownsRecentTouch else { return }
         menus.open = menus.open == control ? nil : control
     }

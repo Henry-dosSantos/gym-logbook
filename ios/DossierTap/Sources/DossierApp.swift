@@ -8,6 +8,7 @@ struct DossierApp: App {
 
     init() {
         Keypad.watch()
+        TapLog.start()
         UIScrollView.appearance().showsVerticalScrollIndicator = false
         // The recap always shows set details now; the old layout choice is gone.
         UserDefaults.standard.removeObject(forKey: "home.recapLayout")
