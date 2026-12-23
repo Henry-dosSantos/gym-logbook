@@ -646,7 +646,7 @@ extension SettingsScreen {
                       selection: Binding(get: { model.prefs.weekColors ? "color" : "plain" },
                                          set: { value in withAnimation(Theme.snappy) { model.setWeekColors(value == "color") } }))
             if model.prefs.weekColors {
-                Group {
+                VStack(alignment: .leading, spacing: Theme.group) {
                     Divider()
                     Text("Pick a palette, then tap a workout to change its color. Picking a color another workout has swaps the two.")
                         .font(.footnote)
@@ -883,7 +883,7 @@ extension SettingsScreen {
             .sensoryFeedback(.selection, trigger: model.prefs.split)
 
             if model.prefs.split == .custom {
-                Group {
+                VStack(alignment: .leading, spacing: 0) {
                     Divider()
                     customDays
                 }
@@ -1019,7 +1019,7 @@ extension SettingsScreen {
             ))
             .toggleStyle(.dossier)
             if model.prefs.restTimer {
-                Group {
+                VStack(alignment: .leading, spacing: Theme.group) {
                     Toggle("Notify when rest ends", isOn: Binding(
                         get: { model.prefs.restNotify },
                         set: { on in
@@ -1041,7 +1041,7 @@ extension SettingsScreen {
                     ))
                     .toggleStyle(.dossier)
                     if speakWhenRestEnds {
-                        Group {
+                        VStack(alignment: .leading, spacing: Theme.group) {
                             // A labeled, outlined field with a pencil, so it reads as something to type in.
                             VStack(alignment: .leading, spacing: 6) {
                                 Text("What it says · tap to edit").font(.subheadline.weight(.semibold))
@@ -1155,7 +1155,7 @@ extension SettingsScreen {
             }
             .buttonStyle(.press)
             if let exportURL {
-                Group {
+                VStack(alignment: .leading, spacing: Theme.group) {
                     Divider()
                     ShareLink(item: exportURL) {
                         SettingsRowLabel(title: "Export for AI", systemImage: "sparkles",
@@ -1185,7 +1185,7 @@ extension SettingsScreen {
                 if cloud.status != .notInBuild {
                     Divider()
                     Label("iCloud", systemImage: "icloud").font(.headline)
-                    Group {
+                    VStack(alignment: .leading, spacing: 8) {
                         switch cloud.status {
                         case .starting: Text("Checking iCloud…")
                         case .on:
@@ -1203,7 +1203,7 @@ extension SettingsScreen {
             .font(.subheadline)
             .animation(Theme.snappy, value: cloud.status)
             if cloud.status == .on {
-                Group {
+                VStack(alignment: .leading, spacing: Theme.group) {
                     Divider()
                     NavigationLink {
                         CloudCopyList()
@@ -1340,11 +1340,10 @@ private struct DayToggleStyle: ButtonStyle {
         configuration.label
             .font(.subheadline.bold())
             .fontDesign(.rounded)
-            .foregroundStyle(selected ? Theme.onText : Theme.text)
             // 44 pt tall to tap; as wide as seven fit across the row (up to 44), the glass a circle inside.
             .frame(minWidth: 32, maxWidth: Theme.tap, minHeight: Theme.tap)
             .contentShape(Rectangle())
-            .glassEffect(.choice(selected: selected), in: Circle())
+            .picked(selected, in: Circle())
             .modifier(GlassPress(isPressed: configuration.isPressed))
     }
 }

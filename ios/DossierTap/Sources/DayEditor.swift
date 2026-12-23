@@ -795,11 +795,10 @@ struct DayEditor: View {
                                     Text(name)
                                         .font(.subheadline.weight(.semibold))
                                         .fontDesign(.rounded)
-                                        .foregroundStyle(on ? Theme.onText : Theme.text)
                                         .padding(.horizontal, 16)
                                         .frame(minHeight: Theme.tap)
                                         .contentShape(Capsule())
-                                        .glassEffect(.choice(selected: on), in: Capsule())
+                                        .picked(on, in: Capsule())
                                 }
                                 .buttonStyle(.glassPress)
                             }

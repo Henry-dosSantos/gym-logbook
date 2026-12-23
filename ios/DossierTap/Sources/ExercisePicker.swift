@@ -313,10 +313,9 @@ struct ExercisePicker: View {
             Text(title)
                 .font(.headline)
                 .fontDesign(.rounded)
-                .foregroundStyle(selected ? Theme.onText : Theme.text)
                 .frame(maxWidth: .infinity, minHeight: Theme.tap)
                 .contentShape(Capsule())
-                .glassEffect(.choice(selected: selected), in: Capsule())
+                .picked(selected, in: Capsule())
         }
         .buttonStyle(.press)
         .accessibilityAddTraits(selected ? .isSelected : [])

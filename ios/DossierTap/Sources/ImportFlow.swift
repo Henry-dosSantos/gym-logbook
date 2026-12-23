@@ -61,8 +61,6 @@ struct ImportFlow: View {
     @FocusState private var editingLine: Int?
     /// Why the chosen file gave nothing to import, when it is a file Dossier can't read (an old .xls).
     @State private var emptyReason: String?
-    /// The action buttons morph between stages: Choose a file becomes Import, Back stays Back.
-    @Namespace private var glass
     @State private var way = PageWay()
     @Environment(\.horizontalSizeClass) private var hSize
 
@@ -480,7 +478,6 @@ struct ImportFlow: View {
                             }
                         }
                         .buttonStyle(.primary)
-                        .glassEffectID("main", in: glass)
                         back("Back", to: nil)
                     case .ask:
                         if aiText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -498,7 +495,6 @@ struct ImportFlow: View {
                         } else {
                             Button("Review") { show(normalizeImportedText(aiText), merge: true) }
                                 .buttonStyle(.primary)
-                                .glassEffectID("main", in: glass)
                         }
                         back("Back", to: start == .choose ? .source : nil)
                     case .preview:
@@ -510,7 +506,6 @@ struct ImportFlow: View {
                                 if model.text.isEmpty { commit() } else { confirming = true }
                             }
                             .buttonStyle(.primary)
-                            .glassEffectID("main", in: glass)
                             // Back to the AI step when that's where it came from, with the text still there to fix.
                             back("Back", to: backStep)
                         }
@@ -543,7 +538,6 @@ struct ImportFlow: View {
             if let step { withAnimation(Theme.spring) { stage = step } } else { onCancel() }
         }
         .buttonStyle(GlassCapsuleStyle())
-        .glassEffectID("back", in: glass)
     }
 
     /// A CSV (its first line is a header with an exercise column) is converted to a log first; anything else is
@@ -645,10 +639,9 @@ private struct ReviewChoiceStyle: ButtonStyle {
         configuration.label
             .font(.subheadline.weight(.semibold))
             .labelStyle(.titleAndIcon)
-            .foregroundStyle(selected ? Theme.onText : Theme.text)
             .padding(.horizontal, 14)
             .frame(minHeight: Theme.tap)
-            .background(selected ? Theme.text : Theme.background, in: Capsule())
+            .picked(selected, in: Capsule(), off: Theme.background)
             .scaleEffect(configuration.isPressed ? 0.96 : 1)
             .animation(Theme.quick, value: configuration.isPressed)
             .contentShape(Capsule())

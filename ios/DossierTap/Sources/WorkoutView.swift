@@ -661,50 +661,59 @@ struct WorkoutView: View {
         .accessibilityLabel("Finish workout")
     }
 
-    /// Rest running: the ring and the time left; compact, the ring alone. Otherwise today's date; compact, the day.
-    @ViewBuilder private var barLeading: some View {
-        if model.prefs.restTimer, model.restEnds != nil {
-            Button { cover = .rest } label: {
-                HStack(spacing: 8) {
-                    RestRing(size: 16, lineWidth: 2.5, track: Theme.text.opacity(0.3))
-                    if !barCompact {
-                        Text(RestFormat.clock(model.restRemaining))
-                            .font(.subheadline.weight(.semibold))
-                            .fontDesign(.rounded)
-                            .monospacedDigit()
-                            .contentTransition(.numericText(countsDown: true))
-                            .animation(Theme.snappy, value: model.restRemaining)
-                            .fixedSize()
-                            .transition(Theme.grow(.leading))
-                    }
-                }
-                .foregroundStyle(Theme.text)
-                .padding(.horizontal, barCompact ? 14 : 16)
-                .frame(minWidth: 44, minHeight: 44)
-                .contentShape(Capsule())
+    /// Rest running: the ring and the time left; compact, the ring alone. Otherwise today's date; compact, the day. One
+    /// pill of glass for both, and one rolls up out of it as the other comes in.
+    private var barLeading: some View {
+        let resting = model.prefs.restTimer && model.restEnds != nil
+        let date = model.sessionDate.date()
+        return Button { cover = .rest } label: {
+            ZStack {
+                if resting { barRest.transition(Theme.roll) } else { barDate(date).transition(Theme.roll) }
             }
-            .buttonStyle(.press)
-            .glassEffect(.regular.interactive(), in: Capsule())
-            .coachMark(.rest, radius: 22)
-            .accessibilityLabel("Rest timer")
-            .accessibilityValue("\(RestFormat.spoken(model.restRemaining)) left")
-            .accessibilityHint("Opens the timer")
-        } else {
-            let date = model.sessionDate.date()
-            // A long workout name takes the weekday's room.
-            (barCompact ? ordinalDay(model.sessionDate.day)
-                        : Text(date.formatted(longTitle ? Date.FormatStyle.dateTime.month(.abbreviated).day()
-                                              : Date.FormatStyle.dateTime.weekday(.abbreviated).month(.abbreviated).day())))
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Theme.text)
-                .contentTransition(.numericText())
-                .lineLimit(1)
-                .fixedSize()
-                .padding(.horizontal, barCompact ? 8 : 14)
-                .frame(minWidth: 44, minHeight: 44)
-                .glassEffect(.regular, in: Capsule())
-                .accessibilityLabel(date.formatted(date: .complete, time: .omitted))
+            .foregroundStyle(Theme.text)
+            .frame(minWidth: 44, minHeight: 44)
+            .clipShape(Capsule())
+            .contentShape(Capsule())
         }
+        .buttonStyle(.press)
+        .allowsHitTesting(resting)
+        .glassEffect(.regular.interactive(), in: Capsule())
+        .coachMark(resting ? .rest : nil, radius: 22)
+        .accessibilityLabel(resting ? "Rest timer" : date.formatted(date: .complete, time: .omitted))
+        .accessibilityValue(resting ? "\(RestFormat.spoken(model.restRemaining)) left" : "")
+        .accessibilityHint(resting ? "Opens the timer" : "")
+        .accessibilityRemoveTraits(resting ? [] : .isButton)
+    }
+
+    private var barRest: some View {
+        HStack(spacing: 8) {
+            RestRing(size: 16, lineWidth: 2.5, track: Theme.text.opacity(0.3))
+            if !barCompact {
+                Text(RestFormat.clock(model.restRemaining))
+                    .font(.subheadline.weight(.semibold))
+                    .fontDesign(.rounded)
+                    .monospacedDigit()
+                    .contentTransition(.numericText(countsDown: true))
+                    .animation(Theme.snappy, value: model.restRemaining)
+                    .fixedSize()
+                    .transition(Theme.grow(.leading))
+            }
+        }
+        .padding(.horizontal, barCompact ? 14 : 16)
+        .frame(minHeight: 44)
+    }
+
+    private func barDate(_ date: Date) -> some View {
+        // A long workout name takes the weekday's room.
+        (barCompact ? ordinalDay(model.sessionDate.day)
+                    : Text(date.formatted(longTitle ? Date.FormatStyle.dateTime.month(.abbreviated).day()
+                                          : Date.FormatStyle.dateTime.weekday(.abbreviated).month(.abbreviated).day())))
+            .font(.subheadline.weight(.semibold))
+            .lineLimit(1)
+            .fixedSize()
+            .rolls(barCompact ? 1 : longTitle ? 2 : 3, alignment: .center)
+            .padding(.horizontal, barCompact ? 8 : 14)
+            .frame(minHeight: 44)
     }
 
     /// A workout name that needs more room in the top bar than "Push" or "Full body" does. The closed iPhone Duo has
@@ -859,6 +868,8 @@ struct WorkoutView: View {
                         .multilineTextAlignment(.leading)
                         .lineLimit(3).minimumScaleFactor(0.6)
                         .fixedSize(horizontal: false, vertical: true)
+                        // "WARM UP - " comes and goes: the whole name rolls over, since its lines break elsewhere.
+                        .rolls(namePrefix)
                         // The name owns touches (at least 44 pt tall and 88 pt wide) plus a band just past its
                         // last letter, so a swipe that starts a little right of the name still changes exercise.
                         // Further right belongs to the tab pager, so a swipe there changes tabs.
@@ -1080,9 +1091,13 @@ struct WorkoutView: View {
 
     /// The exercise name; in warm-up mode "WARM UP - Bench Press", the prefix in the warm-up colour.
     private func headerName(_ name: String) -> Text {
-        guard model.warmupMode else { return Text(name) }
-        let prefix = model.warmupEditing == nil ? "WARM UP - " : "EDIT WARM UP - "
-        return Text("\(Text(prefix).foregroundStyle(Theme.warmup))\(name)")
+        guard !namePrefix.isEmpty else { return Text(name) }
+        return Text("\(Text(namePrefix).foregroundStyle(Theme.warmup))\(name)")
+    }
+
+    private var namePrefix: String {
+        guard model.warmupMode else { return "" }
+        return model.warmupEditing == nil ? "WARM UP - " : "EDIT WARM UP - "
     }
 
     private func turnPage(forward: Bool) {
@@ -1224,11 +1239,13 @@ struct WorkoutView: View {
     private func comparison(_ label: String, _ value: String) -> some View {
         VStack(spacing: 3) {
             Text(label).font(.subheadline.weight(.medium))
-                .contentTransition(.numericText())
+                .rolls(label, alignment: .center)
             Text(value).font(.headline)
+                // Another weight or unit for the same set rolls its digits; another set rolls over whole.
                 .contentTransition(.numericText())
                 .multilineTextAlignment(.center)
                 .minimumScaleFactor(0.9)
+                .rolls(label, alignment: .center)
         }
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .combine)
@@ -1662,7 +1679,6 @@ struct WorkoutView: View {
             .buttonStyle(PrimaryButtonStyle(height: logs && !warming ? Theme.actionHeight + 20 : Theme.actionHeight,
                                             haptic: logs ? nil : .impact(weight: .medium),
                                             tint: warmsUp ? Theme.warmup : Theme.text))
-            .glassEffectID("primary", in: glass)
             .coachMark(logs ? .logSet : nil, radius: Theme.radiusButton)
             .accessibilityActions {
                 if logs { Button("Log as warm-up") { enterWarmupMode() } }
@@ -2129,7 +2145,6 @@ struct FailureButton: View {
     var body: some View {
         Button(action: action) {
             PillLabel(title: "Failure", selected: selected)
-                .foregroundStyle(selected ? Theme.onText : Theme.text)
         }
         .buttonStyle(MaxCapsuleStyle(selected: selected))
         .accessibilityHint("Logs the set as taken to failure, without a rep count")
@@ -2145,7 +2160,6 @@ struct WarmupButton: View {
     var body: some View {
         Button(action: action) {
             PillLabel(title: "Warm-up", selected: selected)
-                .foregroundStyle(selected ? Theme.onText : Theme.text)
         }
         .buttonStyle(MaxCapsuleStyle(selected: selected))
         .accessibilityHint(selected ? "Makes this warm-up a regular set" : "Makes this set a warm-up")
@@ -2162,7 +2176,6 @@ struct MaxButton: View {
     var body: some View {
         Button(action: action) {
             PillLabel(title: "Max", selected: selected)
-                .foregroundStyle(selected ? Theme.onText : Theme.text)
         }
         .buttonStyle(MaxCapsuleStyle(selected: selected))
         .accessibilityHint("Logs the whole stack")
@@ -2177,9 +2190,8 @@ private struct PillLabel: View {
     let selected: Bool
 
     var body: some View {
-        if selected {
-            Label(title, systemImage: "checkmark")
-        } else {
+        HStack(spacing: 6) {
+            if selected { Image(systemName: "checkmark").transition(Theme.grow()) }
             Text(title)
         }
     }
@@ -2198,7 +2210,7 @@ private struct MaxCapsuleStyle: ButtonStyle {
             .padding(.horizontal, 14)
             .frame(minHeight: Theme.tap)
             .contentShape(Capsule())
-            .glassEffect(.choice(selected: selected), in: Capsule())
+            .picked(selected, in: Capsule())
             .modifier(GlassPress(isPressed: configuration.isPressed))
             .sensoryFeedback(.impact(weight: .light), trigger: configuration.isPressed) { old, new in !old && new }
     }

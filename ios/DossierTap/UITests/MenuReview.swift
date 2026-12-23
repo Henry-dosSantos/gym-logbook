@@ -218,7 +218,9 @@ extension LaunchTour {
         if step("morph warm-up on", ["Warm-up"]) {
             step("morph warm-up logged", ["Log warm-up", "Log set"])
             allowNotifications()
-            step("morph warm-up off", ["Done warming up"], scroll: true)
+            // Clear of the top bar first: a tap on it there opened the chart instead.
+            reveal("Done warming up", app.buttons["Done warming up"].firstMatch)
+            step("morph warm-up off", ["Done warming up"])
             let row = beginning("Warm-up, ")
             if row.exists {
                 reveal("the warm-up row", row)

@@ -115,10 +115,9 @@ struct GoalSheet: View {
             Text(title)
                 .font(.headline)
                 .fontDesign(.rounded)
-                .foregroundStyle(selected ? Theme.onText : Theme.text)
                 .frame(maxWidth: .infinity, minHeight: Theme.tap)
                 .contentShape(Capsule())
-                .glassEffect(.choice(selected: selected), in: Capsule())
+                .picked(selected, in: Capsule())
         }
         .buttonStyle(.press)
         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -231,11 +230,10 @@ struct GoalSheet: View {
                                 Text(quick.0)
                                     .font(.subheadline.weight(.semibold))
                                     .fontDesign(.rounded)
-                                    .foregroundStyle(selected ? Theme.onText : Theme.text)
                                     .padding(.horizontal, 14)
                                     .frame(minHeight: Theme.tap)
                                     .contentShape(Capsule())
-                                    .glassEffect(.choice(selected: selected), in: Capsule())
+                                    .picked(selected, in: Capsule())
                             }
                             .buttonStyle(.glassPress)
                         }

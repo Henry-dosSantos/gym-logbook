@@ -1500,12 +1500,11 @@ struct ExerciseDetail: View {
                 Image(systemName: place.symbol).frame(width: 24)
             }
             .font(.subheadline.weight(.semibold))
-            .foregroundStyle(on ? Theme.onText : Theme.text)
             .padding(.leading, 12)
             .padding(.trailing, 10)
             .frame(height: Theme.tap)
-            .background(on ? Theme.text : Color(uiColor: .tertiarySystemBackground), in: Capsule())
-            .overlay { if !on { Capsule().strokeBorder(Theme.text.opacity(0.14), lineWidth: 1) } }
+            .picked(on, in: Capsule(), off: Color(uiColor: .tertiarySystemBackground))
+            .overlay { Capsule().strokeBorder(Theme.text.opacity(0.14), lineWidth: 1) }
             .shadow(color: .black.opacity(0.35), radius: 10, y: 4)
             .contentShape(Capsule())
         }

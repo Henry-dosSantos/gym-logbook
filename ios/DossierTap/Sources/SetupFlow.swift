@@ -502,14 +502,16 @@ struct SetupChoiceRow: View {
                     if let accessory { accessory.padding(.top, 4) }
                 }
                 Spacer(minLength: 8)
-                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                    .font(.title2)
-                    .contentTransition(.symbolEffect(.replace))
+                ZStack {
+                    Image(systemName: "circle")
+                    Image(systemName: "checkmark.circle.fill").grown(selected)
+                }
+                .font(.title2)
             }
-            .foregroundStyle(selected ? Theme.onText : Theme.text)
             .padding(16)
             .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
-            .background(selected ? Theme.text : Theme.tile, in: Theme.squircle)
+            // Out of the circle that is ticked, across the card.
+            .picked(selected, in: Theme.squircle, off: Theme.tile, from: UnitPoint(x: 0.92, y: 0.5))
             .overlay {
                 if suggested {
                     Theme.squircle.strokeBorder(Theme.accent, lineWidth: 3)

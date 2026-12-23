@@ -281,8 +281,7 @@ struct RestVoicePicker: View {
                 .fixedSize()
                 .padding(.horizontal, 12)
                 .frame(minHeight: Theme.tap)
-                .foregroundStyle(on ? Theme.onText : Theme.text)
-                .background(on ? Theme.text : Theme.text.opacity(0.1), in: Capsule())
+                .picked(on, in: Capsule(), off: Theme.text.opacity(0.1))
         }
         .buttonStyle(.press)
         .accessibilityAddTraits(on ? .isSelected : [])

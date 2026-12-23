@@ -32,9 +32,8 @@ struct RPEStrip: View {
                             .monospacedDigit()
                             .lineLimit(1)
                             .minimumScaleFactor(0.7)
-                            .foregroundStyle(on ? Theme.onText : Theme.text)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .background(on ? Theme.text : Theme.tile, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .picked(on, in: RoundedRectangle(cornerRadius: 10, style: .continuous), off: Theme.tile)
                             .scaleEffect(on && startValue != nil ? 1.08 : 1)
                     }
                 }

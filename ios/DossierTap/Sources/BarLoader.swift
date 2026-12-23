@@ -320,9 +320,8 @@ private struct UnitSwitch: View {
             Text(value)
                 .font(.body.weight(.bold))
                 .fontDesign(.rounded)
-                .foregroundStyle(on ? Theme.onText : Theme.text)
                 .frame(minWidth: 48, minHeight: Theme.tap)
-                .background { if on { Capsule().fill(Theme.text) } }
+                .picked(on, in: Capsule(), off: .clear)
                 .contentShape(Capsule())
         }
         .buttonStyle(.press)
