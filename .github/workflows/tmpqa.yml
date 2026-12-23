@@ -1,0 +1,22 @@
+name: Search films (temporary)
+on:
+  push:
+    branches: [claude/project-thread-aeszhh]
+concurrency: {group: tmpsearch, cancel-in-progress: true}
+permissions: {contents: read}
+jobs:
+  film:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {rev: 6b8dd84, name: old-se-dark, dev: "iPhone SE (3rd generation)", look: dark}
+          - {rev: HEAD, name: se-dark, dev: "iPhone SE (3rd generation)", look: dark}
+          - {rev: HEAD, name: max-light, dev: "iPhone 18 Pro Max", look: light}
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - run: brew install xcodegen
+      - run: bash tools/TmpQA/run.sh "${{ matrix.rev }}" "${{ matrix.name }}" "${{ matrix.dev }}" "${{ matrix.look }}"
