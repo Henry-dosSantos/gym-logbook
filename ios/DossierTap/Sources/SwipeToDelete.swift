@@ -350,6 +350,8 @@ struct NameSwipeRow<ID: Hashable, Content: View>: View {
 
     @State private var offset: CGFloat = 0
     @State private var dragBase: CGFloat?
+    /// The buttons are there from the first swipe on.
+    @State private var swiped = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private let slot: CGFloat = 54
@@ -358,7 +360,7 @@ struct NameSwipeRow<ID: Hashable, Content: View>: View {
 
     var body: some View {
         ZStack(alignment: .trailing) {
-            if offset < 0 {
+            if swiped {
                 HStack(spacing: 0) {
                     ForEach(actions.indices, id: \.self) { i in
                         let action = actions[i]
@@ -375,14 +377,14 @@ struct NameSwipeRow<ID: Hashable, Content: View>: View {
                     }
                 }
                 .frame(width: max(reveal, -offset))
-                .transition(.asymmetric(insertion: .identity, removal: .opacity))
+                // Only the strip the name has left free: the name is clear, and the buttons showed through it as a swipe
+                // began and as it closed.
+                .mask(alignment: .trailing) { Rectangle().frame(width: max(0, -offset)) }
+                .allowsHitTesting(offset < 0)
+                .accessibilityHidden(offset == 0)
+                .transition(.identity)
             }
             content()
-                .background {
-                    // There at once: coming in with the row's glide, it let the buttons show through and then hid them.
-                    Color(uiColor: .tertiarySystemBackground).opacity(offset < 0 ? 1 : 0)
-                        .animation(offset < 0 ? nil : settle, value: offset < 0)
-                }
                 .offset(x: offset)
         }
         .clipped()
@@ -401,6 +403,7 @@ struct NameSwipeRow<ID: Hashable, Content: View>: View {
 
     private func track(_ dx: CGFloat) {
         if open != nil, open != id { open = nil }
+        if !swiped { swiped = true }
         let base = dragBase ?? (offset <= -reveal + 1 ? -reveal : 0)
         dragBase = base
         let raw = base + dx
