@@ -1,0 +1,21 @@
+	 Executed 1 test, with 0 failures (0 unexpected) in 132.198 (132.210) seconds
+	 Executed 1 test, with 0 failures (0 unexpected) in 132.198 (132.211) seconds
+	 Executed 1 test, with 0 failures (0 unexpected) in 132.198 (132.213) seconds
+	 Executed 1 test, with 1 failure (0 unexpected) in 130.396 (130.448) seconds
+	 Executed 1 test, with 1 failure (0 unexpected) in 130.396 (130.453) seconds
+	 Executed 1 test, with 1 failure (0 unexpected) in 130.396 (130.466) seconds
+/tmp/claude-504/s/884864155249/scratchpad/order2-wt/ios/DossierTap/UITests/OrderQA.swift:55: error: -[LaunchTour.OrderQA testOrder] : XCTAssertLessThanOrEqual failed: ("887.3333333333334") is greater than ("843.0") - the list is behind the tab bar
+QA 1 Today: Change workout, Pull
+QA 2 swiped left ["Change workout, Push", "Change workout, Legs", "Change workout, Cardio"] back ["Change workout, Legs", "Change workout, Push", "Change workout, Pull"]
+QA 3 after swiping back: December 23, Today, Suggested, Pull | December 25, Planned, Push | December 26, Planned, Legs | December 27, Planned, Pull | December 29, Planned, Push | December 30, Suggested, Legs | December 31, Suggested, Pull
+QA 4 Today: Change workout, Cardio
+QA 5 Cardio picked on Today: December 23, Today, Planned, Cardio | December 25, Suggested, Pull | December 26, Planned, Push | December 27, Planned, Legs | December 29, Planned, Pull | December 30, Planned, Push | December 31, Suggested, Legs
+QA 6 Legs picked in History: December 23, Today, Planned, Legs | December 25, Suggested, Pull | December 26, Planned, Push | December 27, Planned, Legs | December 29, Planned, Pull | December 30, Planned, Push | December 31, Suggested, Legs
+QA 7 Today: Change workout, Legs
+QA 8 Today reopened: Change workout, Legs
+QA 9 Rest picked on Today: December 23, Today, Rest day | December 25, Suggested, Pull | December 26, Planned, Push | December 27, Planned, Legs | December 29, Planned, Pull | December 30, Planned, Push | December 31, Suggested, Legs
+QA list ends 479.0 tab bar starts 588.0
+QA list ends 887.3333333333334 tab bar starts 843.0
+QA lists Today ["Weighted Chin Ups", "Single Arm Incline Dumbbell Rear Delt Rows", "Hammer Curls"] History ["Weighted Chin Ups", "Single Arm Incline Dumbbell Rear Delt Rows", "Hammer Curls"]
+QA widget Legs {'2026-12-26': 'Push', '2026-12-29': 'Pull', '2026-12-25': 'Pull', '2026-12-24': 'Rest', '2026-12-23': 'Rest', '2026-12-28': 'Rest', '2026-12-27': 'Legs'} {'2026-12-24': ['Rest', 'Pull'], '2026-12-26': ['Pull', 'Push'], '2026-12-25': ['Pull', 'Push']}
+QA widget Legs {'2026-12-28': 'Rest', '2026-12-25': 'Pull', '2026-12-27': 'Legs', '2026-12-29': 'Pull', '2026-12-23': 'Rest', '2026-12-24': 'Rest', '2026-12-26': 'Push'} {'2026-12-26': ['Pull', 'Push'], '2026-12-25': ['Pull', 'Push'], '2026-12-24': ['Rest', 'Pull']}
