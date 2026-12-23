@@ -235,6 +235,7 @@ walk() {
 
 case "${1:-all}" in
   build) build ;;
+  sim) make_sim ;;  # another iPhone (TOUR_DEVICE) for the app already built
   tour) tour ;;
   motion) motion ;;
   walk) walk ;;

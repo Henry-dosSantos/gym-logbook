@@ -2,18 +2,13 @@ name: Day films (temporary)
 on:
   push:
     branches: [claude/project-thread-lvrxy9]
-concurrency: {group: "peekqa-${{ github.sha }}", cancel-in-progress: false}
+concurrency: {group: peekqa, cancel-in-progress: true}
 permissions: {contents: read}
 jobs:
   film:
     runs-on: xcode-27
     timeout-minutes: 90
-    strategy:
-      fail-fast: false
-      matrix:
-        device: ["iPhone SE (3rd generation)", "iPhone 17 Pro Max"]
     env:
-      TOUR_DEVICE: ${{ matrix.device }}
       TOUR_LONG: "yes"
       TOUR_ONLY: final
       TOUR_PART: peek
@@ -22,15 +17,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: brew install xcodegen
-      - run: bash tools/LaunchTour/run-ci.sh build
-      - name: dark tour
+      - run: TOUR_DEVICE="iPhone SE (3rd generation)" bash tools/LaunchTour/run-ci.sh build
+      - name: small dark tour
         run: TOUR_LOOK=dark bash tools/LaunchTour/run-ci.sh tour
-      - name: dark films
+      - name: small dark films
         if: ${{ !cancelled() }}
         run: bash tools/LaunchTour/run-ci.sh motion
-      - name: light tour
+      - name: large light tour
         if: ${{ !cancelled() }}
-        run: TOUR_LOOK=light TOUR_LAYOUT=rows bash tools/LaunchTour/run-ci.sh tour
-      - name: light films
+        run: |
+          xcrun simctl shutdown all
+          TOUR_DEVICE="iPhone 17 Pro Max" bash tools/LaunchTour/run-ci.sh sim
+          TOUR_LOOK=light TOUR_LAYOUT=rows bash tools/LaunchTour/run-ci.sh tour
+      - name: large light films
         if: ${{ !cancelled() }}
         run: bash tools/LaunchTour/run-ci.sh motion
