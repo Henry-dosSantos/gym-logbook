@@ -11,7 +11,7 @@ se=$(make_sim q-se "iPhone SE (3rd generation)") || exit 1
 max=$(make_sim q-max "iPhone 18 Pro Max" "iPhone 17 Pro Max") || exit 1
 python3 -m venv "$qa/venv" && "$qa/venv/bin/pip" install -q numpy av pillow
 day=$(python3 "$here/make-files.py" "$qa")
-for v in after before; do
+for v in after; do
   src=$root; [ $v = before ] && src="$qa/before"
   cp "$here/ImportQA.swift" "$src/ios/DossierTap/UITests/"
   (cd "$src/ios/DossierTap" && xcodegen generate > /dev/null && xcodebuild -scheme DossierTap -configuration Release \
@@ -38,17 +38,18 @@ run() {  # <udid> <version> <name> <look> <size> <empty|full> [film]
     -derivedDataPath "$qa/run-$u-$v" -parallel-testing-enabled NO test-without-building \
     -only-testing:LaunchTour/ImportQA/testImport > "$qa/$name.log" 2>&1
   { echo "QA == $name $(date +%T)"; grep -E "^QA |error:|crashed|Executed" "$qa/$name.log" | cut -c1-600 | awk '!s[$0]++'; } > "$qa/$name.out"
-  echo "log after:"  >> "$qa/$name.out"; tail -22 "$data/Documents/Dossier log.txt" >> "$qa/$name.out" 2>&1
+  echo "log after:"  >> "$qa/$name.out"; tail -22 "$(xcrun simctl get_app_container "$u" "$bundle" data)/Documents/Dossier log.txt" >> "$qa/$name.out" 2>&1
   if [ -n "$film" ]; then
     kill -INT $film; wait $film 2>/dev/null
     sed 's/WIDTH, PER_ROW, ROWS = 116, 14, 10/WIDTH, PER_ROW, ROWS = 170, 12, 5/' "$root/tools/LookQA/strips.py" > "$qa/strips.py"
     "$qa/venv/bin/python" "$qa/strips.py" "$qa/$name.mp4" "$qa/shots/film-$name" >> "$qa/$name.out"
   fi
 }
-(run $se after se-dark dark large empty film; run $se after se-light-xxxl light extra-extra-extra-large full
- run $se before se-dark dark large full) &
-(run $max after max-light light large full film; run $max after max-dark dark large empty; run $max before max-light light large empty) &
-wait
+# One at a time: with both filmed at once GitHub's Mac froze for five minutes.
+run $se after se-light-xxxl light extra-extra-extra-large full film
+run $max after max-dark dark large full
+ls ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -i dossier
+for f in ~/Library/Logs/DiagnosticReports/Dossier*; do [ -f "$f" ] && head -c 4000 "$f"; done
 cat "$qa"/*.out
 for f in "$qa"/shots/*; do
   j="$f"; case "$f" in *.png) j="${f%.png}.jpg"; sips -Z 900 -s format jpeg -s formatOptions 45 "$f" --out "$j" > /dev/null 2>&1 || continue ;; esac

@@ -61,7 +61,7 @@ final class ImportQA: XCTestCase {
         box.tap(); box.typeText(csv); sleep(1)
         guard tap("Review") else { return }
         shot("preview")
-        if app.buttons["kg"].exists { _ = tap("kg"); shot("preview-kg"); _ = tap("lb"); _ = tap("kg") }
+        if app.buttons["kg"].exists { _ = tap("kg"); shot("preview-kg"); _ = tap("lb") }
         app.swipeUp(); sleep(1); shot("preview-end")
         guard tap("Import") else { return }
         if app.staticTexts["Add these workouts?"].exists || app.staticTexts["Add these sessions?"].exists {
@@ -73,10 +73,33 @@ final class ImportQA: XCTestCase {
         let day = env["QA_DAY"] ?? ""
         _ = tap(day, wait: 3); shot("history-day")
         for i in 0..<3 { app.swipeUp(); sleep(1); shot("history-down-\(i)") }
-        if let plank = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS '60 sec'")).allElementsBoundByIndex.first(where: \.isHittable) {
-            plank.tap(); sleep(2); shot("plank-tapped")
-            if app.keyboards.firstMatch.exists { app.typeText("0\n"); shot("plank-typed") }
-        } else { dump("60 sec") }
-        if app.buttons["Edit workout"].firstMatch.exists { app.buttons["Edit workout"].firstMatch.tap(); sleep(2); shot("edit-workout") }
+        guard let edit = app.buttons.matching(NSPredicate(format: "label == 'Edit workout'")).allElementsBoundByIndex.last(where: \.isHittable)
+        else { return dump("edit workout") }
+        edit.tap(); sleep(2); shot("edit-workout")
+        change("2 min 30 sec", field: "sec", to: "95", name: "seconds")
+        change("40 m", field: "m", to: "55.5", name: "meters")
+        guard tap("Save changes") else { return }
+        sleep(1); shot("saved")
+        app.buttons["tab.today"].tap(); sleep(2); shot("today")
+    }
+
+    private func change(_ set: String, field: String, to value: String, name: String) {
+        func row() -> XCUIElement? {
+            app.buttons.matching(NSPredicate(format: "label CONTAINS %@", set)).allElementsBoundByIndex
+                .last { $0.isHittable && $0.frame.midY < app.frame.height - 130 }
+        }
+        for _ in 0..<4 where row() == nil {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
+                .press(forDuration: 0.02, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.52, dy: 0.45)))
+            sleep(1)
+        }
+        guard let row = row() else { return dump(set) }
+        row.tap(); sleep(2); shot("\(name)-open")
+        let box = app.textFields[field]
+        guard box.exists else { return dump("field \(field)") }
+        box.tap(); usleep(700_000)
+        box.typeText(value); usleep(500_000); shot("\(name)-typed")
+        guard tap("Save") else { return }
+        sleep(1); shot("\(name)-saved")
     }
 }
