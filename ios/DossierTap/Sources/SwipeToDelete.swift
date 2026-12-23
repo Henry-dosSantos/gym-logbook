@@ -29,7 +29,11 @@ final class SidewaysDrag: UIGestureRecognizer {
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
         for touch in touches {
-            guard finger == nil else { ignore(touch, for: event); continue }
+            // The last finger can still be here: `reset()` does not always come before the next one lands.
+            if let finger, finger !== touch, finger.phase != .ended, finger.phase != .cancelled {
+                ignore(touch, for: event)
+                continue
+            }
             finger = touch
             origin = touch.location(in: nil)
             travel = .zero
@@ -93,7 +97,7 @@ final class SidewaysDrag: UIGestureRecognizer {
     }
 }
 
-/// Sliding a finger across something on a page that scrolls (the days of the calendar, a slider). It starts sideways;
+/// Sliding a finger across something on a page that scrolls (a slider). It starts sideways;
 /// from there the finger may go anywhere. A drag that starts up or down scrolls the page.
 struct SidewaysScrub: UIGestureRecognizerRepresentable {
     /// Where the finger is in this view, and how far it has gone across.

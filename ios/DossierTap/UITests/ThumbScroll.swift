@@ -75,6 +75,7 @@ extension LaunchTour {
     /// something on the page whose way tells how far it scrolled, `opened` how many rows show their Delete.
     private func scrolls(_ page: String, tab: String?, settle: Double = 1.1, spot: (_ down: Bool) -> CGPoint?,
                          place: () -> CGFloat, opened: () -> Int) {
+        var stuck = false
         for path in ThumbPath.all {
             for mirrored in [false, true] {
                 for down in [false, true] {
@@ -87,6 +88,9 @@ extension LaunchTour {
                     alive(name)
                     let moved = place() - before
                     log(String(format: "THUMB %@ from %.0f,%.0f moved %.0f", name, from.x, from.y, moved))
+                    // Nowhere to go back from.
+                    if down, stuck { stuck = false; continue }
+                    stuck = !down && moved > -40
                     if down ? moved < 40 : moved > -40 { XCTFail("BROKEN: \(name) moved \(Int(moved)) pt"); log("BROKEN \(name)") }
                     if opened() > rows { XCTFail("BROKEN: \(name) opened a row"); log("BROKEN \(name) opened a row") }
                     if let tab, !app.buttons["tab.\(tab)"].isSelected { broken("\(name) changed the tab", "thumb \(page)"); return }
@@ -115,7 +119,8 @@ extension LaunchTour {
         tab("today")
         guard open("cardio list", ["Log cardio"], scroll: true), open("morph cardio form", ["Indoor Walk", "Indoor Cycling"]) else { return }
         let tile = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Minutes'")).firstMatch
-        guard tile.waitForExistence(timeout: 3) else { return broken("no Minutes tile", "thumb cardio") }
+        dump("cardio form")
+        guard tile.waitForExistence(timeout: 3), tile.exists else { return broken("no Minutes tile", "thumb cardio") }
         func value() -> String { tile.value as? String ?? "" }
         let track = CGPoint(x: tile.frame.midX, y: tile.frame.maxY - 24)
         let first = value()
@@ -146,27 +151,48 @@ extension LaunchTour {
         shot("history")
         // Pulled down until it bounces, let go, left alone until it stands: then the days must still scroll. Every way
         // down below ends in the same bounce, so each path starts from one.
-        mark("scroll history bounce")
-        trace((0...36).map { CGPoint(x: mid + CGFloat($0) * 0.6, y: top + 30 + CGFloat($0) * 7) }, seconds: 0.3)
-        pause(2.5)
+        let land = CGPoint(x: mid + 10, y: top + 205)
+        func scrollsNow(_ name: String, _ path: ThumbPath) {
+            let from = arrow.frame.minY, day = picked
+            mark("scroll \(name)")
+            thumb(path, from: land, down: false, mirrored: false)
+            pause(1.6)
+            let moved = arrow.frame.minY - from
+            log("THUMB \(name) \(path.name) moved \(Int(moved)) day \(day == picked ? "same" : "changed to " + picked)")
+            if moved > -40 { broken("\(name): a scroll from the calendar does nothing", "thumb \(name)") }
+            app.buttons["tab.history"].tap(); pause(1.2)
+        }
+        // First on a page nobody has touched, then Henry's own steps, several times in a row.
+        for path in ThumbPath.all { scrollsNow("untouched", path) }
+        for round in 1...2 {
+            for path in ThumbPath.all {
+                mark("scroll history bounce")
+                trace((0...36).map { CGPoint(x: mid + CGFloat($0) * 0.6, y: top + 30 + CGFloat($0) * 7) }, seconds: 0.3)
+                pause(2.5)
+                scrollsNow("after bounce \(round)", path)
+            }
+        }
         scrolls("days", tab: "history", settle: 2.2, spot: { down in CGPoint(x: mid + 10, y: down ? top - 20 : top + 205) },
                 place: { arrow.frame.minY }, opened: { 0 })
-        // Across them the finger still picks days.
+        // Straight away across them: nothing is picked. Held first, the finger slides over the days.
         let before = picked
         let spot = CGPoint(x: app.frame.width * 0.2, y: arrow.frame.maxY + 130)
+        across(from: spot, by: app.frame.width * 0.5, drop: 14, seconds: 0.2)
+        if picked != before { broken("a quick sideways drag picked a day", "thumb days quick") }
         mark("drag across days")
-        across(from: spot, by: app.frame.width * 0.5, drop: 14, seconds: 0.5)
+        let held = Array(repeating: spot, count: 50)
+        trace(held + (1...60).map { CGPoint(x: spot.x + self.app.frame.width * 0.5 * CGFloat($0) / 60, y: spot.y + 4) }, seconds: 0.9)
+        pause(1.2)
+        shot("days held and slid")
         log("THUMB across days: \(before) -> \(picked)")
-        if picked == before || picked.isEmpty { broken("sliding across the days picks none", "thumb days") }
-        // One week, and back.
-        for (label, name) in [("Show one week", "one week"), ("Show whole month", "whole month")] {
-            let title = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", String(Calendar.current.component(.year, from: Date())))).firstMatch
-            guard title.exists, title.isHittable else { broken("no month title", "thumb title"); return }
-            tapMarked("morph years and months \(name)", title)
-            shot("years and months \(name)")
-            guard open("morph \(name)", [label]) else { break }
-            shot(name)
-        }
+        if picked == before || picked.isEmpty { broken("holding and sliding across the days picks none", "thumb days") }
+        // A tap picks a day, and the arrows turn the month.
+        let slid = picked
+        point(spot.x, spot.y).tap(); pause(1)
+        if picked == slid { broken("a tap on a day does not pick it", "thumb tap day") }
+        tapMarked("morph previous month", arrow)
+        tapMarked("morph next month", app.buttons["Next month"])
+        shot("back on this month")
         // A quick swipe that slants still turns the page.
         mark("swipe_tab history to progress")
         across(from: CGPoint(x: app.frame.width * 0.8, y: app.frame.height * 0.8), by: -app.frame.width * 0.55, drop: 60, seconds: 0.12)

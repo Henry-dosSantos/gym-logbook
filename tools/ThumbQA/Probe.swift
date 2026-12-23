@@ -7,6 +7,14 @@ final class Probe: NSObject {
     private var times: [Double] = [], busy: [Double] = [], from = CACurrentMediaTime(), woke = CACurrentMediaTime()
     private var link: CADisplayLink!, watch: CFRunLoopObserver!
     static func hit(_ name: String) -> Int { counts[name, default: 0] += 1; return 0 }
+    private static let notes: FileHandle? = {
+        let file = URL.documentsDirectory.appending(path: "notes.txt")
+        FileManager.default.createFile(atPath: file.path, contents: nil)
+        return try? FileHandle(forWritingTo: file)
+    }()
+    static func note(_ text: String) {
+        notes?.write(Data(String(format: "%.3f ", Date().timeIntervalSince1970).utf8 + Data((text + "\n").utf8)))
+    }
     static func start(_ what: String) {
         guard now == nil else { return }
         let probe = Probe(); now = probe; counts = [:]

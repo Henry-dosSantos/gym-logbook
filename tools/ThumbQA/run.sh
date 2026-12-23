@@ -13,6 +13,12 @@ S='ios/DossierTap/Sources/'
 sub(S+'CardCover.swift','        guard !visible else { return }\n','        guard !visible else { return }\n        Probe.start(tall ? "tall card" : "card")\n')
 sub(S+'DayEditor.swift','        editor.cardCloseGuard {','        let _ = Probe.hit("editor")\n        editor.cardCloseGuard {')
 sub(S+'DayEditor.swift','        let open = expanded == exercise.id\n','        let _ = Probe.hit("row")\n        let open = expanded == exercise.id\n')
+if 'class SidewaysDrag' in open(S+'SwipeToDelete.swift').read():
+    f=S+'SwipeToDelete.swift'
+    sub(f,'            finger = touch\n','            Probe.note("land \\(ObjectIdentifier(self).hashValue % 9973) state \\(state.rawValue) held \\(finger != nil) y \\(Int(touch.location(in: nil).y))")\n            finger = touch\n')
+    sub(f,'        case .undecided: break\n','        case .undecided: Probe.note("wait \\(Int(travel.dx)),\\(Int(travel.dy))")\n')
+    sub(f,'        case .upright: state = .failed\n','        case .upright: state = .failed; Probe.note("scroll \\(Int(travel.dx)),\\(Int(travel.dy))")\n')
+    sub(f,'        super.reset()\n','        super.reset(); Probe.note("reset")\n')
 P
 status=0
 one() {
@@ -23,12 +29,13 @@ one() {
   bash tools/LaunchTour/run-ci.sh build || { status=1; xcrun simctl delete "$(cat $QA_DIR/udid)"; return 1; }
   bash tools/LaunchTour/run-ci.sh tour || status=1
   udid=$(cat $QA_DIR/udid); d=$(xcrun simctl get_app_container "$udid" com.henrydossantos.dossier.tap data)
+  sed 's/^/QA NOTE /' "$d/Documents/notes.txt"
   sed 's/^/QA PROBE /' "$d/Documents/probe.txt"
   bash tools/LaunchTour/run-ci.sh motion || status=1
   xcrun simctl shutdown "$udid"; xcrun simctl delete "$udid"
 }
 case "${2:-both}" in se|both)
-one "iPhone SE (3rd generation)" dark yes "plan_card_opens$|days_flick_left_up|plan_slant_right_up|warm-ups_flick_right_up|one_week|whole_month|across_days" ;; esac
+one "iPhone SE (3rd generation)" dark yes "plan_card_opens$|after_bounce|days_flick_left_up|plan_slant_right_up|warm-ups_flick_right_up|across_days|previous_month" ;; esac
 case "${2:-both}" in max|both)
-one "iPhone 18 Pro Max" light "" "plan_card_opens|years_and_months" ;; esac
+one "iPhone 18 Pro Max" light "" "plan_card_opens" ;; esac
 exit $status

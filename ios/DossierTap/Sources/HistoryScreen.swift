@@ -10,8 +10,7 @@ struct HistoryScreen: View {
     @State private var year = 0
     @State private var month = 0
     @State private var selected: DayDate?
-    @State private var weekOnly = false
-    /// The month (or week) on screen as a page of the calendar: a later one comes in from the right, an earlier one
+    /// The month on screen as a page of the calendar: a later one comes in from the right, an earlier one
     /// from the left.
     @State private var page = 0
     @State private var way = PageWay()
@@ -25,7 +24,7 @@ struct HistoryScreen: View {
     @State private var planTarget: PlanTarget?
     /// The upcoming day whose workout-name list is open under its title.
     @State private var switchingName: DayDate?
-    /// Compute only through the displayed month, including trailing days in week view.
+    /// Compute only through the displayed month.
     @State private var suggestions: [DayDate: String] = [:]
     @State private var expandedExercise: String?
     @State private var editingWorkout: WorkoutEditTarget?
@@ -184,7 +183,6 @@ struct HistoryScreen: View {
         // Seven days share the width: larger than this the dates turned into dots.
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .background(Theme.tile, in: Theme.squircle)
-        .accessibilityAction(named: weekOnly ? "Show month" : "Show week") { setWeek(!weekOnly) }
     }
 
     /// The small Plan day / Edit plan button on an upcoming day's title row, above Planned or Suggested, so the plan
@@ -256,7 +254,7 @@ struct HistoryScreen: View {
     private func goToday() {
         let today = model.todayDate
         let shown = selected ?? DayDate(year: year, month: month, day: 1)
-        let turns = weekOnly ? weekStart(shown) != weekStart(today) : today.year != year || today.month != month
+        let turns = today.year != year || today.month != month
         way.forward = today > shown
         withAnimation(Theme.snappy) {
             if turns { page += 1 }
@@ -276,10 +274,6 @@ struct HistoryScreen: View {
 
     private var monthIndex: Int { year * 12 + (month - 1) }
 
-    private func weekStart(_ day: DayDate) -> DayDate {
-        day.adding(days: -((day.weekday(calendar) - calendar.firstWeekday + 7) % 7), calendar)
-    }
-
     /// From the first logged month (or this one) to two years from now.
     private func bounds(_ days: [WorkoutDay]) -> ClosedRange<Int> {
         let now = model.todayDate
@@ -295,7 +289,7 @@ struct HistoryScreen: View {
                 Image(systemName: "chevron.left").frame(width: Theme.tap, height: Theme.tap)
             }
             .disabled(!canMove(-1, range))
-            .accessibilityLabel(jumping ? "Previous year" : weekOnly ? "Previous week" : "Previous month")
+            .accessibilityLabel(jumping ? "Previous year" : "Previous month")
             Spacer()
             Button {
                 withAnimation(Theme.snappy) {
@@ -319,7 +313,7 @@ struct HistoryScreen: View {
                 Image(systemName: "chevron.right").frame(width: Theme.tap, height: Theme.tap)
             }
             .disabled(!canMove(1, range))
-            .accessibilityLabel(jumping ? "Next year" : weekOnly ? "Next week" : "Next month")
+            .accessibilityLabel(jumping ? "Next year" : "Next month")
         }
         .buttonStyle(.press)
         .font(.body.weight(.semibold))
@@ -333,9 +327,6 @@ struct HistoryScreen: View {
 
     private func canMove(_ by: Int, _ range: ClosedRange<Int>) -> Bool {
         if jumping { return (range.lowerBound / 12...range.upperBound / 12).contains(jumpYear + by) }
-        if weekOnly, let next = selected?.adding(days: by * 7) {
-            return range.contains(next.year * 12 + next.month - 1)
-        }
         return range.contains(monthIndex + by)
     }
 
@@ -343,17 +334,6 @@ struct HistoryScreen: View {
         if jumping {
             guard canMove(by, range) else { return }
             withAnimation(Theme.snappy) { jumpYear += by }
-            return
-        }
-        if weekOnly, let next = selected?.adding(days: by * 7) {
-            guard canMove(by, range) else { return }
-            way.forward = by > 0
-            withAnimation(Theme.snappy) {
-                page += 1
-                year = next.year
-                month = next.month
-                selected = next
-            }
             return
         }
         let index = monthIndex + by
@@ -366,15 +346,6 @@ struct HistoryScreen: View {
             let today = model.todayDate
             selected = year == today.year && month == today.month
                 ? today : DayDate(year: year, month: month, day: 1)
-        }
-    }
-
-    /// Just the selected week, or the whole month: the button under the years and months.
-    private func setWeek(_ week: Bool) {
-        guard week != weekOnly else { return }
-        withAnimation(reduceMotion ? nil : Theme.snappy) {
-            weekOnly = week
-            jumping = false
         }
     }
 
@@ -451,9 +422,6 @@ struct HistoryScreen: View {
                     .accessibilityAddTraits(shown ? .isSelected : [])
                 }
             }
-            Button(weekOnly ? "Show whole month" : "Show one week") { setWeek(!weekOnly) }
-                .buttonStyle(GlassCapsuleStyle(height: Theme.tap))
-                .padding(.bottom, 4)
         }
         .padding(.top, 2)
         .sensoryFeedback(.selection, trigger: jumpYear)
@@ -495,16 +463,10 @@ struct HistoryScreen: View {
         let ordered = Array(symbols[(calendar.firstWeekday - 1)...] + symbols[..<(calendar.firstWeekday - 1)])
         let columns = Array(repeating: GridItem(.flexible(), spacing: 4), count: 7)
 
-        let cells: [DayDate?]
-        if weekOnly, let selected {
-            let offset = (selected.weekday(calendar) - calendar.firstWeekday + 7) % 7
-            cells = (0..<7).map { selected.adding(days: $0 - offset, calendar) }
-        } else {
-            cells = Array(repeating: nil, count: lead) + (1...count).map { DayDate(year: year, month: month, day: $0) }
-        }
+        let cells: [DayDate?] = Array(repeating: nil, count: lead) + (1...count).map { DayDate(year: year, month: month, day: $0) }
 
         // Today lives inside the calendar, in the cells the month leaves empty: after the last day when two or more
-        // are free, else before the first day. A full grid (or the week view) gets it on a line under the days.
+        // are free, else before the first day. A full grid gets it on a line under the days.
         let rows = (cells.count + 6) / 7
         // Keep six-week months on screen with room for both headers.
         let dayHeight = !screen.wide ? Theme.tap : available > 0 ? min(74, max(leastRow, (available - 210) / CGFloat(rows))) : 54
@@ -512,7 +474,7 @@ struct HistoryScreen: View {
         // At accessibility text sizes the capsule is wider than two cells and would cover a date: it gets its own line.
         let spot: Alignment? = typeSize.isAccessibilitySize ? nil
             : rows * 7 - cells.count >= 2 ? .bottomTrailing
-            : !weekOnly && lead >= 2 ? .topLeading : nil
+            : lead >= 2 ? .topLeading : nil
 
         return VStack(spacing: 2) {
             HStack(spacing: 4) {
@@ -527,11 +489,18 @@ struct HistoryScreen: View {
                 let stride = (proxy.size.width + 4) / 7
                 // The height itself is still on its way when a month has more or fewer weeks than the last.
                 let rowHeight = dayHeight
+                let pick = { (point: CGPoint) in
+                    guard stride > 0, rowHeight > 0 else { return }
+                    let x = min(6, max(0, Int((point.x + 2) / stride)))
+                    let y = max(0, Int(point.y / rowHeight))
+                    let i = 7 * y + x
+                    guard cells.indices.contains(i), let date = cells[i], selected != date else { return }
+                    // The details crossfade while the ring glides, instead of snapping on every day crossed.
+                    withAnimation(reduceMotion ? nil : Self.scrub) { selected = date }
+                }
                 // The ring goes with its month. It glides only from day to day within one.
                 ZStack(alignment: .topLeading) {
                     LazyVGrid(columns: columns, spacing: 0) {
-                        // By day, not by place: going to one week, its days move up as the others fade. By place, every
-                        // number changed where it stood in one frame.
                         ForEach(cells.indices.map { GridDay(index: $0, day: cells[$0]) }) { cell in
                             Group {
                                 if let d = cell.day {
@@ -545,17 +514,10 @@ struct HistoryScreen: View {
                         }
                     }
                     .contentShape(Rectangle())
-                    // Across the days only. It used to take every drag, up and down too: with the page at rest, a scroll
-                    // that began on the calendar did nothing.
-                    .gesture(SidewaysScrub { point, _ in
-                        guard stride > 0, rowHeight > 0 else { return }
-                        let x = min(6, max(0, Int((point.x + 2) / stride)))
-                        let y = max(0, Int(point.y / rowHeight))
-                        let i = 7 * y + x
-                        guard cells.indices.contains(i), let date = cells[i], selected != date else { return }
-                        // The details crossfade while the ring glides, instead of snapping on every day crossed.
-                        withAnimation(reduceMotion ? nil : Self.scrub) { selected = date }
-                    })
+                    // A finger that moves right away scrolls the page. Held still for a moment, it slides over the days
+                    // instead. The days used to take every drag: with the page at rest, a scroll that began on the
+                    // calendar did nothing.
+                    .gesture(HoldToDrag(coordinateSpace: .local, began: { pick($0) }, changed: { pick($0) }, ended: { _ in }))
                     if let selected, let i = cells.firstIndex(of: selected) {
                         Circle().strokeBorder(Theme.text, lineWidth: 2.5)
                             .frame(width: min(stride - 1, min(cellSize, 36) + 7),
