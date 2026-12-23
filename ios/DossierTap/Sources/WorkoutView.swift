@@ -227,17 +227,23 @@ struct WorkoutView: View {
 
     // MARK: Layouts
 
+    /// A short phone (iPhone SE) with text larger than usual: the name, the numbers and the gaps give up some height,
+    /// or Log set reached in under the tab bar.
+    private var snug: Bool { lowPage && !columns && typeSize > .large }
+
     /// Compact width, portrait: the name, then the weight and reps with Log set toward the middle,
     /// and the sets below that.
     private var oneColumn: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Theme.group) {
+            VStack(alignment: .leading, spacing: snug ? 7 : Theme.group) {
                 pager
                 if let name = model.current, cardioSpec(name) != nil {
                     cardioLogger(name)
                         .id(name)
                 } else if model.current != nil {
                     tiles
+                        // The digits at their usual size and the lower steppers, as on a short side-by-side page.
+                        .environment(\.loggingHeight, snug ? 470 : nil)
                     rpeRow
                     lastTime
                     bottomArea
@@ -899,7 +905,7 @@ struct WorkoutView: View {
             HStack(alignment: .center, spacing: 4) {
                 if let name = model.current {
                     headerName(name)
-                        .font(.largeTitle.bold())
+                        .font((snug ? Font.title : .largeTitle).bold())
                         .fontDesign(.rounded)
                         .multilineTextAlignment(.leading)
                         .lineLimit(3).minimumScaleFactor(0.6)
@@ -1230,7 +1236,7 @@ struct WorkoutView: View {
                 .accessibilityLabel("Rep range, \(range.lowerBound) to \(range.upperBound) reps")
                 .accessibilityHint(rangeOpen ? "Hide" : "Change the rep range")
             }
-            if model.prefs.oneRMOn && !model.warmupMode {
+            if model.prefs.oneRMOn && !model.warmupMode && !model.currentAssisted {
                 // The estimate for the set on the tiles, moving with every change to the weight or reps.
                 // Tap it for the calculator, filled in with this set.
                 let set = model.displaySet(model.draft)
@@ -1250,7 +1256,7 @@ struct WorkoutView: View {
         if rangeOpen, !model.warmupMode, let name = model.current {
             VStack(alignment: .leading, spacing: 4) {
                 // What the range does, in one line, so the steppers below make sense.
-                Text("The reps you aim for on each set. When a set hits the top two workouts in a row, it goes up \(model.liftUnit == "kg" ? "2.5 kg" : "5 lb") next time.")
+                Text("The reps you aim for on each set. When a set hits the top two workouts in a row, \(model.currentAssisted ? "the help goes down" : "it goes up") \(model.liftUnit == "kg" ? "2.5 kg" : "5 lb") next time.")
                     .font(.footnote)
                     .foregroundStyle(Theme.mid)
                     .fixedSize(horizontal: false, vertical: true)
@@ -1412,7 +1418,7 @@ struct WorkoutView: View {
                 SetRows(sets: sets.map(model.displaySet), units: model.liftUnit, notes: exercise?.setNotes ?? [], onTap: { i in
                     cover = .edit(SetEdit(index: i, set: sets[i]))
                 }, highlightCurrent: true, recordIndex: model.recordIndex(entry: model.currentEntry, model.current ?? ""),
-                        rpes: model.prefs.rpeOn ? exercise?.rpes ?? [] : [], showsOneRM: model.prefs.oneRMOn)
+                        rpes: model.prefs.rpeOn ? exercise?.rpes ?? [] : [], showsOneRM: model.showsOneRM(name))
             }
             .padding(12)
             .foregroundStyle(Theme.text)
@@ -1725,7 +1731,7 @@ struct WorkoutView: View {
                     Text("Log set")
                 }
                 // No press tap: the saved set already plays the success haptic (one haptic per set).
-                .buttonStyle(PrimaryButtonStyle(height: warming ? Theme.actionHeight : Theme.actionHeight + 20,
+                .buttonStyle(PrimaryButtonStyle(height: warming || snug ? Theme.actionHeight : Theme.actionHeight + 20,
                                                 haptic: nil))
                 .glassEffectID("primary", in: glass)
                 .coachMark(.logSet, radius: Theme.radiusButton)

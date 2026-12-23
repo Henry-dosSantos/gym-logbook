@@ -643,7 +643,8 @@ private func parseWeight(_ s: String) -> (Weight, Bool)? {
 ///
 /// Maintain: set 1 repeats the reference's weight, no progression. Light: every set is the reference's weight at
 /// 85%, rounded to the weight step. Whatever the effort, falling two or more reps short of the reference's
-/// previous set drops the next weight by one step.
+/// previous set drops the next weight by one step. For an assisted exercise (`isAssisted`) the weight is help, so each
+/// of these moves goes the other way, and no help left is bodyweight.
 public func prefill(_ doc: Doc, _ settings: Settings, _ name: String, today: [SetInput], _ now: Date,
                     fallback: SetInput = SetInput(weight: nil, reps: 8), effort: Effort = .full,
                     place: Place = .gym, units: String = "lb", calendar: Calendar = .log) -> SetInput {
@@ -657,6 +658,7 @@ public func prefill(_ doc: Doc, _ settings: Settings, _ name: String, today: [Se
         ? hist[n - 1].count
         : (counted(today).last?.count ?? counted(hist).last?.count ?? fallback.count)
     let step = weightStep(doc, settings, name, units: units)
+    let assisted = isAssisted(key)
 
     var out: SetInput
     if let prev = today.last {
@@ -664,17 +666,17 @@ public func prefill(_ doc: Doc, _ settings: Settings, _ name: String, today: [Se
         var pair = prev.pair
         if effort == .light, n - 1 < hist.count {
             let ref = hist[n - 1]
-            weight = lighter(ref.weight, step)
+            weight = lighter(ref.weight, step, assisted)
             pair = ref.pair
         } else if n - 1 < hist.count, case let .number(p)? = prev.weight,
                   case let .number(a)? = hist[n - 2].weight, case let .number(b)? = hist[n - 1].weight {
-            weight = .number(max(0, p + (b - a)))
+            weight = assisted && p + (b - a) <= 0 ? nil : .number(max(0, p + (b - a)))
         }
         out = SetInput(weight: weight, pair: pair, count: reps)
         // Fell well short of the reference's last set: ease the weight rather than grind.
         if n - 2 < hist.count, !prev.failure, !hist[n - 2].failure, prev.count <= hist[n - 2].count - 2,
            case let .number(w)? = out.weight {
-            out.weight = .number(snapWeight(max(step, w - step)))
+            out.weight = .number(snapWeight(assisted ? w + step : max(step, w - step)))
         }
         return out
     }
@@ -682,14 +684,14 @@ public func prefill(_ doc: Doc, _ settings: Settings, _ name: String, today: [Se
     let rule = settings.exercises[key] ?? ExerciseSetting()
     switch effort {
     case .full:
-        if let s = suggestWeight(sessions, 1, rule, settings.defaults, units: units), let (w, pair) = parseWeight(s) {
-            return SetInput(weight: w, pair: pair, count: reps)
+        if let s = suggestWeight(sessions, 1, rule, settings.defaults, units: units, assisted: assisted), let (w, pair) = parseWeight(s) {
+            return SetInput(weight: assisted && w == .number(0) ? nil : w, pair: pair, count: reps)
         }
         if let first = hist.first { return SetInput(weight: first.weight, pair: first.pair, count: reps) }
     case .maintain:
         if let first = hist.first { return SetInput(weight: first.weight, pair: first.pair, count: reps) }
     case .light:
-        if let first = hist.first { return SetInput(weight: lighter(first.weight, step), pair: first.pair, count: reps) }
+        if let first = hist.first { return SetInput(weight: lighter(first.weight, step, assisted), pair: first.pair, count: reps) }
     }
     return SetInput(weight: fallback.weight, pair: fallback.pair, count: reps)
 }
@@ -697,15 +699,17 @@ public func prefill(_ doc: Doc, _ settings: Settings, _ name: String, today: [Se
 private func snapWeight(_ w: Double) -> Double { (w * 100).rounded() / 100 }
 
 /// One set with its weight eased to about 85% (the light-day rule). Bodyweight and Max stay as they are.
-public func lightened(_ set: SetInput, step: Double) -> SetInput {
+public func lightened(_ set: SetInput, step: Double, assisted: Bool = false) -> SetInput {
     var out = set
-    out.weight = lighter(set.weight, step)
+    out.weight = lighter(set.weight, step, assisted)
     return out
 }
 
 /// 85% of a numeric weight, to the nearest step and never below one step. Bodyweight and Max stay as they are.
-private func lighter(_ weight: Weight?, _ step: Double) -> Weight? {
+/// Help (`assisted`) grows by the same share instead, at least one step.
+private func lighter(_ weight: Weight?, _ step: Double, _ assisted: Bool) -> Weight? {
     guard case let .number(w)? = weight, step > 0 else { return weight }
+    if assisted { return .number(snapWeight(max(w + step, (w / 0.85 / step).rounded() * step))) }
     return .number(snapWeight(max(step, (w * 0.85 / step).rounded() * step)))
 }
 
@@ -717,10 +721,12 @@ public func targetSets(_ doc: Doc, _ settings: Settings, _ name: String, _ now: 
 }
 
 /// Whether a logged set fell far short of the one suggested at the same or a higher weight: three or more reps
-/// under, or half the reps or fewer. The cue to offer a lighter day.
-public func missedBadly(suggested: SetInput, logged: SetInput) -> Bool {
+/// under, or half the reps or fewer. The cue to offer a lighter day. For an assisted exercise: at the same or less help.
+public func missedBadly(suggested: SetInput, logged: SetInput, assisted: Bool = false) -> Bool {
     let weightHeld: Bool
     switch (suggested.weight, logged.weight) {
+    case let (s, l) where assisted:
+        weightHeld = (assistance(l) ?? .infinity) <= (assistance(s) ?? .infinity)
     case let (.number(s)?, .number(l)?): weightHeld = l >= s
     case (.number?, _): weightHeld = false
     default: weightHeld = true
@@ -815,7 +821,7 @@ public func newBests(_ doc: Doc, _ settings: Settings, _ now: Date, calendar: Ca
     var out: [Best] = []
     for ex in todayState(doc, settings, now, calendar: calendar).exercises {
         guard let i = stars[RecordSlot(entry: today.index, key: ex.key)], ex.sets.indices.contains(i),
-              let e = oneRm(ex.sets[i]) else { continue }
+              let e = score(ex.sets[i], assisted: isAssisted(ex.key)) else { continue }
         out.append(Best(name: ex.name, set: ex.sets[i], oneRm: e))
     }
     return out
@@ -1201,16 +1207,18 @@ public struct RecordSlot: Hashable, Sendable {
     }
 }
 
-private func oneRm(_ s: SetInput) -> Double? {
+/// What records compare: the estimated 1RM, or for an assisted exercise the least help, then the most reps.
+private func score(_ s: SetInput, assisted: Bool) -> Double? {
+    if assisted { return assistedScore(s.weight, s.count) }
     guard case let .number(w)? = s.weight else { return nil }
     return estimate1RM(w, s.count)
 }
 
-/// The set with the highest estimated 1RM in the list (the first on a tie), with its value.
-func bestByOneRm(_ sets: [SetInput]) -> (index: Int, set: SetInput, oneRm: Double)? {
+/// The set with the highest score in the list (the first on a tie), with its value.
+private func bestSet(_ sets: [SetInput], assisted: Bool) -> (index: Int, set: SetInput, oneRm: Double)? {
     var best: (index: Int, set: SetInput, oneRm: Double)?
     for (i, s) in sets.enumerated() {
-        guard let e = oneRm(s) else { continue }
+        guard let e = score(s, assisted: assisted) else { continue }
         if best == nil || e > best!.oneRm { best = (i, s, e) }
     }
     return best
@@ -1224,7 +1232,7 @@ func beatsRecord(_ best: Double, prior: Double?) -> Bool {
 }
 
 /// For every logged exercise in every entry, the index (in that exercise's displayed sets) of the set that beat
-/// every earlier session's best estimated 1RM, when there is one. Within a session only the highest such set is
+/// every earlier session's best estimated 1RM (for an assisted exercise, its least help), when there is one. Within a session only the highest such set is
 /// marked. Walks the log once, keeping a running best per exercise.
 public func recordStars(_ doc: Doc, _ settings: Settings) -> [RecordSlot: Int] {
     var running: [String: Double] = [:]
@@ -1232,9 +1240,10 @@ public func recordStars(_ doc: Doc, _ settings: Settings) -> [RecordSlot: Int] {
     var out: [RecordSlot: Int] = [:]
     for entry in doc.entries {
         for ex in exercisesOf(entry, settings) where !ex.sets.isEmpty {
-            guard let best = bestByOneRm(ex.sets) else { continue }
+            let assisted = isAssisted(ex.key)
+            guard let best = bestSet(ex.sets, assisted: assisted) else { continue }
             // An earlier session with no estimated 1RM still counts as an earlier session (its best is 0).
-            let prior: Double? = seen.contains(ex.key) ? (running[ex.key] ?? 0) : nil
+            let prior: Double? = seen.contains(ex.key) ? (running[ex.key] ?? (assisted ? -.infinity : 0)) : nil
             if beatsRecord(best.oneRm, prior: prior) {
                 out[RecordSlot(entry: entry.index, key: ex.key)] = best.index
             }

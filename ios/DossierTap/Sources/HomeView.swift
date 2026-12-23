@@ -2478,7 +2478,10 @@ private struct PlanSets: View {
     /// straight sets, where every set is the top set and saying so would only add words.
     private var topWeight: Double? {
         let weights = Set(sets.compactMap { $0.weight?.value })
-        return weights.count > 1 ? weights.max() : nil
+        guard weights.count > 1 else { return nil }
+        // Assisted: the hardest set is the one with the least help, or none.
+        if isAssisted(model.key(name)) { return sets.contains { $0.weight == nil } ? nil : weights.min() }
+        return weights.max()
     }
 
     var body: some View {

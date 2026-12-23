@@ -1103,7 +1103,8 @@ final class AppModel: ObservableObject {
         let listed = Set(workoutSteps.map { self.key($0.name) })
         let planned = match.map { plan(for: $0).map(\.name).filter { listed.contains(self.key($0)) } } ?? []
         return workoutInsight(doc, settings, now, planned: planned) { name, weight, reps in
-            let set = SetInput(weight: .number(weight), reps: reps)
+            // An assisted lift done with no help comes as 0.
+            let set = SetInput(weight: weight > 0 ? .number(weight) : nil, reps: reps)
             return Format.set(scale(for: name).set(set), units: unit(name))
         }.headline
     }
@@ -1572,6 +1573,12 @@ final class AppModel: ObservableObject {
         return logWarmup(draft, for: current, seconds: prefs.warmupSeconds)
     }
 
+    /// The exercise on screen is an assisted one: its weight is help, so less of it is progress.
+    var currentAssisted: Bool { current.map { isAssisted(key($0)) } ?? false }
+
+    /// The 1RM switch, for one exercise: help says nothing about a one-rep max.
+    func showsOneRM(_ name: String) -> Bool { prefs.oneRMOn && !isAssisted(key(name)) }
+
     // MARK: Warm-up ramp
 
     /// The ramp toward the working set on the tiles (shown units), learned from the warm-ups typed before today.
@@ -1593,6 +1600,11 @@ final class AppModel: ObservableObject {
         guard let ramp = currentRamp else { return [] }
         let logged = currentWarmups.map(displaySet)
         guard !logged.isEmpty else { return ramp.sets }
+        if currentAssisted {
+            // Help comes down through the ramp: what is left is under the least help logged.
+            let least = logged.compactMap { $0.weight?.value }.min() ?? .infinity
+            return ramp.sets.filter { ($0.weight?.value ?? 0) < least - 0.001 }
+        }
         let heaviest = logged.compactMap { $0.weight?.value }.max() ?? 0
         return ramp.sets.filter { ($0.weight?.value ?? 0) > heaviest + 0.001 }
     }
@@ -1869,7 +1881,7 @@ final class AppModel: ObservableObject {
         // The Watch and the Lock Screen log what the tiles show: in warm-up mode that is a warm-up.
         if warmupMode { logWarmupDraft(); return }
         guard let current, cardioSpec(current) == nil else { return }
-        let missed = todayEffort == .full && suggested.map { missedBadly(suggested: $0, logged: draft) } == true
+        let missed = todayEffort == .full && suggested.map { missedBadly(suggested: $0, logged: draft, assisted: currentAssisted) } == true
         let group = superset(of: current)
         apply(logSet(text, current, draft, settings, now, rpe: prefs.rpeOn ? draftRPE : nil, superset: group))
         draftRPE = nil

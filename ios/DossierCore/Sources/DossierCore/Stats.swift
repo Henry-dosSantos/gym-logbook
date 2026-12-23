@@ -40,7 +40,7 @@ public func exerciseSeries(_ doc: Doc, _ key: String, _ aliases: [[String]]) -> 
         let first = s.sets[0]
         var oneRm: Double?
         var oneRmFrom: OneRmSource?
-        for set in s.sets {
+        for set in s.sets where !isAssisted(key) {
             guard let weight = set.weight?.value, let reps = set.reps else { continue }
             guard let estimate = estimate1RM(weight, reps) else { continue }
             if let best = oneRm, estimate <= best { continue }
