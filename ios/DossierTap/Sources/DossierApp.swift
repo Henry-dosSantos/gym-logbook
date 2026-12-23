@@ -70,8 +70,7 @@ private struct AppRoot: View {
         let model = tour.sample ?? own
         RootView(intro: !tour.hasRun)
             .id(model.isSample)
-            .environmentObject(model)
-            .environment(model.route)
+            .gives(model)
     }
 }
 
@@ -418,7 +417,7 @@ private struct PhonePages<Today: View, Workout: View>: UIViewControllerRepresent
     @ViewBuilder let workout: () -> Workout
 
     private func host<V: View>(_ view: V, _ tab: AppTab, _ title: String, _ icon: String) -> UIViewController {
-        let page = PageController(rootView: view.environmentObject(model).environment(route)
+        let page = PageController(rootView: view.gives(model)
             .tint(Theme.text).scrollIndicators(.hidden, axes: .vertical)
             // No dark band at the top of any page: bars float as glass items over the content.
             .scrollEdgeEffectHidden(true, for: .top)

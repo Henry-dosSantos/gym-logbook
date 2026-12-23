@@ -212,7 +212,6 @@ struct CardStage<Card: View>: View {
                 .padding(insets)
             }
         }
-        .presentationBackground(.clear)
         .onGeometryChange(for: CGFloat.self) { geo in
             geo.safeAreaInsets.bottom + cardInsets(geo).bottom
         } action: { stands = $0 }
@@ -630,20 +629,16 @@ private struct CardCoverModifier<Item, Card: View>: ViewModifier {
     /// What the card that is closing changes once it is gone.
     @State private var change: CardChange?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.cardModel) private var cardModel
 
     func body(content: Content) -> some View {
         content
             .ignoresSafeArea(pageStays && presented ? .keyboard : [], edges: .bottom)
-            .fullScreenCover(isPresented: Binding(get: { presented }, set: { if !$0 { close() } })) {
-                if let value = item ?? shown {
-                    CardStage(tall: tall(value), backdropOpacity: backdropOpacity, closing: closing,
-                              swipeAnywhere: swipeAnywhere(value), dragToClose: dragToClose, topGap: topGap, onDismiss: close,
-                              onDismissThen: close(then:), onOpened: onOpened, onLeaving: { fallback(after: 0.8) }, onClosed: finishClosing) {
-                        card(value)
-                            .id(shownID)
-                            .transition(.opacity)
-                    }
-                }
+            .fullScreenCover(isPresented: Binding(get: { presented && duoModel == nil }, set: { if !$0 { close() } })) {
+                stage.presentationBackground(.clear)
+            }
+            .background {
+                if let duoModel { DuoCover(cover: presented ? stage : nil, model: duoModel, gone: close) }
             }
             .transaction(value: presented) { $0.disablesAnimations = true }
             .onChange(of: id, initial: true) { _, new in sync(new) }
@@ -651,6 +646,21 @@ private struct CardCoverModifier<Item, Card: View>: ViewModifier {
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
                 change?.run()
             }
+    }
+
+    /// Set on an iPhone Duo, where `DuoCover` presents the card.
+    private var duoModel: AppModel? { DuoCoverHost.needed ? cardModel : nil }
+
+    @ViewBuilder private var stage: some View {
+        if let value = item ?? shown {
+            CardStage(tall: tall(value), backdropOpacity: backdropOpacity, closing: closing,
+                      swipeAnywhere: swipeAnywhere(value), dragToClose: dragToClose, topGap: topGap, onDismiss: close,
+                      onDismissThen: close(then:), onOpened: onOpened, onLeaving: { fallback(after: 0.8) }, onClosed: finishClosing) {
+                card(value)
+                    .id(shownID)
+                    .transition(.opacity)
+            }
+        }
     }
 
     /// The owner's state changed.
@@ -716,6 +726,134 @@ private struct CardCoverModifier<Item, Card: View>: ViewModifier {
         guard closing, presented else { return }
         presented = false
         if let change { CalmFrame.run { change.run() } }
+    }
+}
+
+extension EnvironmentValues {
+    /// The model of the screen a card opens from, for the cards UIKit presents (`DuoCover`): they get nothing from the
+    /// page by themselves.
+    @Entry var cardModel: AppModel?
+}
+
+extension View {
+    /// What the app's root, each tab and each card UIKit presents hand to the views in them.
+    func gives(_ model: AppModel) -> some View {
+        environmentObject(model).environment(model.route).environment(\.cardModel, model)
+    }
+}
+
+/// A card's clear cover, presented by UIKit, on an iPhone Duo only. In SwiftUI's own full-screen cover iOS gives every
+/// text field an empty bar over the keypad, and with one there an open Duo takes the keypad off the screen in one frame
+/// as the card closes, where every other iPhone slides it away. Measured: gone after 0.04 s, 0.4 s presented like this.
+private struct DuoCover<Cover: View>: UIViewRepresentable {
+    /// Nil while the card is closed.
+    let cover: Cover?
+    let model: AppModel
+    /// The cover was taken down from outside (the walkthrough changes the app's screens).
+    let gone: () -> Void
+
+    func makeUIView(context: Context) -> DuoCoverAnchor {
+        let anchor = DuoCoverAnchor()
+        anchor.isUserInteractionEnabled = false
+        anchor.isAccessibilityElement = false
+        return anchor
+    }
+
+    func updateUIView(_ anchor: DuoCoverAnchor, context: Context) {
+        anchor.gone = gone
+        guard let cover else { return anchor.lower() }
+        // A SwiftUI cover takes these over from the page.
+        let root = AnyView(cover
+            .gives(model)
+            .tint(Theme.text)
+            .scrollIndicators(.hidden, axes: .vertical)
+            .scrollEdgeEffectHidden(true, for: .top)
+            .environment(\.barsOnSide, context.environment.barsOnSide)
+            .dynamicTypeSize(context.environment.dynamicTypeSize))
+        // With the animation the page changes with: one card giving way to the next fades over.
+        withTransaction(context.transaction) {
+            anchor.raise(root, look: context.environment.colorScheme == .dark ? .dark : .light)
+        }
+    }
+
+    static func dismantleUIView(_ anchor: DuoCoverAnchor, coordinator: ()) { anchor.lower() }
+}
+
+private final class DuoCoverHost: UIHostingController<AnyView> {
+    var gone: (() -> Void)?
+
+    /// Open or closed, a Duo's screens are far less tall for their width than any other iPhone's.
+    @MainActor static var needed: Bool {
+        if let known { return known }
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        guard UIDevice.current.userInterfaceIdiom == .phone, let size = scene?.screen.bounds.size else { return false }
+        let duo = max(size.width, size.height) < 1.6 * min(size.width, size.height)
+        known = duo
+        return duo
+    }
+    @MainActor private static var known: Bool?
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .clear
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        if isBeingDismissed { gone?() }
+    }
+}
+
+/// Stands behind the page a card opens from: its controller presents the card.
+private final class DuoCoverAnchor: UIView {
+    var gone: () -> Void = {}
+    private var host: DuoCoverHost?
+
+    func raise(_ root: AnyView, look: UIUserInterfaceStyle) {
+        if let host {
+            host.rootView = root
+            if host.overrideUserInterfaceStyle != look { host.overrideUserInterfaceStyle = look }
+            return
+        }
+        let host = DuoCoverHost(rootView: root)
+        host.modalPresentationStyle = .overFullScreen
+        host.overrideUserInterfaceStyle = look
+        host.gone = { [weak self] in self?.gone() }
+        self.host = host
+        present(host)
+    }
+
+    func lower() {
+        guard let host else { return }
+        self.host = nil
+        host.gone = nil
+        // Not in the middle of the page's own update.
+        DispatchQueue.main.async { host.presentingViewController?.dismiss(animated: false) }
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil, let host, host.presentingViewController == nil { present(host) }
+    }
+
+    /// Tried again each frame while the page can't yet: the card before this one is still coming down.
+    private func present(_ next: DuoCoverHost, tries: Int = 120) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.host === next, next.presentingViewController == nil, self.window != nil else { return }
+            if let page = self.page, page.presentedViewController == nil { page.present(next, animated: false) }
+            guard next.presentingViewController == nil else { return }
+            guard tries > 0 else { return self.gone() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.016) { [weak self] in self?.present(next, tries: tries - 1) }
+        }
+    }
+
+    private var page: UIViewController? {
+        var responder: UIResponder? = self
+        while let now = responder {
+            if let controller = now as? UIViewController { return controller }
+            responder = now.next
+        }
+        return nil
     }
 }
 
