@@ -42,7 +42,7 @@ requests. A problem report is an email the user chooses to send from their own m
 (UserDefaults CA92.1, file timestamps C617.1).
 
 Apple Health and iCloud backup (added 2026-12-20) do not change this answer: the app writes workouts to Health
-on the device and copies the log to the user's own iCloud Drive; nothing reaches the developer. Guideline 2.5.1:
+on the device and copies the log, plans, goals and settings to the user's own iCloud Drive; nothing reaches the developer. Guideline 2.5.1:
 the description must say the app works with Apple Health (see the line in the description below), and
 `privacy.html` has Health and iCloud sections.
 
@@ -86,8 +86,8 @@ A calendar of every workout. Open a day to see it, fix a set, or log one you mis
 
 YOUR LOG IS A TEXT FILE
 Everything you log is one plain text file in the Files app, with dated backup copies. Export it, read it, keep
-it. Import a CSV or Excel export from another gym app. With iCloud Drive on, your log is also copied to your own
-iCloud Drive, with a copy for each of the last 60 days.
+it. Import a CSV or Excel export from another gym app. With iCloud Drive on, your log, plans, goals and settings are
+also copied to your own iCloud Drive, with a copy for each of the last 60 days, and a new iPhone gets them back.
 
 WORKS WITH APPLE HEALTH
 Each workout you finish can be saved to the Health app, so it shows with the rest of your workouts. Off until

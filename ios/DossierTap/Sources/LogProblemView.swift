@@ -36,25 +36,29 @@ struct LogProblemView: View {
             if let note = model.logProblemNote {
                 Text(note)
                     .font(.body.weight(.semibold))
-                    .transition(.opacity)
+                    .transition(Theme.unfold)
             }
             Spacer()
-            if problem == .damaged {
-                Button("Try again") { model.retryLog() }
-                    .buttonStyle(GlassSquircleStyle())
-                Button("Keep a copy and continue") { model.setLogAside() }
-                    .buttonStyle(PrimaryButtonStyle())
-            } else if confirming {
-                Button("Go back") { confirming = false }
-                    .buttonStyle(GlassSquircleStyle())
-                Button("Keep the file and start empty") { model.setLogAside() }
-                    .buttonStyle(PrimaryButtonStyle())
-            } else {
-                Button("Start a new log") { confirming = true }
-                    .buttonStyle(GlassSquircleStyle())
-                Button("Try again") { model.retryLog() }
-                    .buttonStyle(PrimaryButtonStyle())
+            // Another choice takes over from the last one in place.
+            Group {
+                if problem == .damaged {
+                    Button("Try again") { model.retryLog() }
+                        .buttonStyle(GlassSquircleStyle())
+                    Button("Keep a copy and continue") { model.setLogAside() }
+                        .buttonStyle(PrimaryButtonStyle())
+                } else if confirming {
+                    Button("Go back") { confirming = false }
+                        .buttonStyle(GlassSquircleStyle())
+                    Button("Keep the file and start empty") { model.setLogAside() }
+                        .buttonStyle(PrimaryButtonStyle())
+                } else {
+                    Button("Start a new log") { confirming = true }
+                        .buttonStyle(GlassSquircleStyle())
+                    Button("Try again") { model.retryLog() }
+                        .buttonStyle(PrimaryButtonStyle())
+                }
             }
+            .transition(Theme.sweep)
         }
         .foregroundStyle(Theme.text)
         .padding(Theme.margin)

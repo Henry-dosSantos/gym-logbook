@@ -262,6 +262,12 @@ public func studioClasses(_ activity: CardioActivity) -> [StudioClass] {
 /// "Pilates day".
 public func classActivity(_ dayName: String?) -> CardioActivity? {
     guard let dayName, let key = normalizeDay(dayName).key else { return nil }
+    return builtInClass(dayName) ?? RenamedActivities.shared[key].flatMap(CardioActivity.init).flatMap { $0.isClass ? $0 : nil }
+}
+
+/// The class `dayName` stands for by its words alone.
+func builtInClass(_ dayName: String) -> CardioActivity? {
+    guard let key = normalizeDay(dayName).key else { return nil }
     let bare = key.replacingOccurrences(of: "[", with: "").replacingOccurrences(of: "]", with: "")
         .replacingOccurrences(of: " day", with: "").replacingOccurrences(of: " ", with: "")
     switch bare {
@@ -276,3 +282,46 @@ public func isClassDay(_ name: String?) -> Bool { classActivity(name) != nil }
 
 /// A workout with no lifting by default: cardio or a class. It plans no exercises and starts on its own card.
 public func isActivityDay(_ name: String?) -> Bool { isCardioDay(name) || isClassDay(name) }
+
+/// What a renamed cardio day or class still is. Its new name ("Reformer" for Pilates) doesn't say it, and without this
+/// it would plan sets like a lifting day. The app keeps the names in its preferences and hands them over here.
+final class RenamedActivities: @unchecked Sendable {
+    static let shared = RenamedActivities()
+    static let cardio = "cardio"
+    private let lock = NSLock()
+    private var kinds: [String: String] = [:]
+
+    subscript(key: String) -> String? {
+        lock.lock()
+        defer { lock.unlock() }
+        return kinds[key]
+    }
+
+    func learn(_ more: [String: String]) {
+        lock.lock()
+        defer { lock.unlock() }
+        kinds.merge(more) { $1 }
+    }
+
+    func forget(_ key: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        kinds[key] = nil
+    }
+}
+
+/// Tells every check for a class or a cardio day about names given by a rename (day key to kind).
+public func learnRenamedActivities(_ kinds: [String: String]) { RenamedActivities.shared.learn(kinds) }
+
+public func forgetRenamedActivity(_ key: String) { RenamedActivities.shared.forget(key) }
+
+/// The entry to remember when `old` is renamed to `new`, a name no workout has yet. Nil when the new name says what it
+/// is by itself ("Pilates", "Leg day", "Arms") or `old` is a lifting day.
+public func renamedActivity(_ old: String, to new: String) -> (key: String, kind: String)? {
+    guard let key = normalizeDay(new).key, !isActivityDay(new), !isRestDay(new), muscleParts(for: key) == nil,
+          liftingWords.isDisjoint(with: key.split(separator: " ").map(String.init)) else { return nil }
+    if let activity = classActivity(old) { return (key, activity.rawValue) }
+    return isCardioDay(old) ? (key, RenamedActivities.cardio) : nil
+}
+
+private let liftingWords: Set<String> = ["chest", "back", "arm", "arms", "shoulder", "shoulders", "biceps", "triceps", "glutes", "full"]

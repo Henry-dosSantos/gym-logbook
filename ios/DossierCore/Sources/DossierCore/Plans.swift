@@ -50,7 +50,7 @@ extension WorkoutDay {
 // MARK: - Plans
 
 extension SetInput: Codable {
-    private enum CodingKeys: String, CodingKey { case weight, max, pair, reps, failure }
+    private enum CodingKeys: String, CodingKey { case weight, max, pair, reps, failure, seconds, distance, distanceUnit }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -64,6 +64,12 @@ extension SetInput: Codable {
         }
         let failure = try c.decodeIfPresent(Bool.self, forKey: .failure) ?? false
         self.init(weight: weight, pair: pair, count: reps, failure: failure)
+        if let seconds = try c.decodeIfPresent(Double.self, forKey: .seconds) {
+            self.init(weight: weight, pair: pair, measure: .seconds(seconds))
+        } else if let distance = try c.decodeIfPresent(Double.self, forKey: .distance) {
+            let unit = try c.decodeIfPresent(String.self, forKey: .distanceUnit) ?? "m"
+            self.init(weight: weight, pair: pair, measure: .distance(distance, unit))
+        }
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -76,6 +82,13 @@ extension SetInput: Codable {
         if pair { try c.encode(true, forKey: .pair) }
         if count == count.rounded() { try c.encode(reps, forKey: .reps) } else { try c.encode(count, forKey: .reps) }
         if failure { try c.encode(true, forKey: .failure) }
+        switch measure {
+        case nil: break
+        case let .seconds(n): try c.encode(n, forKey: .seconds)
+        case let .distance(n, unit):
+            try c.encode(n, forKey: .distance)
+            try c.encode(unit, forKey: .distanceUnit)
+        }
     }
 }
 
@@ -101,12 +114,17 @@ public struct PlannedWorkout: Codable, Equatable, Hashable, Sendable {
     /// the plan follows the order when a workout is skipped or swapped (`plansFollowingSchedule`). Nil in plans
     /// saved by earlier versions.
     public var chosen: Bool?
+    /// The exercises done together (names, each group in workout order). Nil when that was never touched in the plan:
+    /// the day then pairs what its last session paired. Empty when the user took every pair apart.
+    public var supersets: [[String]]?
 
-    public init(date: DayDate, dayName: String, exercises: [PlannedExercise], chosen: Bool? = nil) {
+    public init(date: DayDate, dayName: String, exercises: [PlannedExercise], chosen: Bool? = nil,
+                supersets: [[String]]? = nil) {
         self.date = date
         self.dayName = dayName
         self.exercises = exercises
         self.chosen = chosen
+        self.supersets = supersets
     }
 
     /// The planned exercise with the same key as `name`.
@@ -292,23 +310,15 @@ public func suggestedDays(_ pattern: TrainingPattern, through: DayDate,
 
 /// What a day of type `dayName` would hold if it were done now: the exercises of its last session in order (six
 /// when it has never been done), each with as many sets as last time, every set as the workout screen would
-/// prefill it at full effort.
+/// prefill it at full effort. A plank or a carry is left out (see `measuredLastTime`).
 public func suggestedWorkout(_ doc: Doc, _ settings: Settings, dayName: String, on date: DayDate, _ now: Date,
                              effort: Effort = .full, place: Place = .gym, units: String = "lb",
                              calendar: Calendar = .log) -> PlannedWorkout {
     let key = normalizeDay(dayName).key
-    let latest = key.flatMap { k in doc.entries.last(where: { $0.dayKey == k && !countingLines($0).isEmpty }) }
     // The last session of this day type, exercise by exercise in its own order (a repeated exercise once).
     // A day type never done has no last session: six that fit it.
-    var names: [String] = []
-    if let latest {
-        var seen = Set<String>()
-        for l in countingLines(latest) where seen.insert(exerciseKey(l.name!, settings.aliases)).inserted {
-            names.append(l.name!)
-        }
-    } else {
-        names = Array(upNext(doc, settings, now, dayKey: key, limit: 6, calendar: calendar).prefix(6))
-    }
+    let names = key.flatMap { lastSuggestable(doc, settings, dayKey: $0, before: doc.entries.count) }
+        ?? Array(upNext(doc, settings, now, dayKey: key, limit: 6, calendar: calendar).prefix(6))
     let exercises = names.map { name -> PlannedExercise in
         PlannedExercise(name: properName(name), sets: plannedSuggestion(doc, settings, name, now, effort: effort,
                                                                        place: place, units: units, calendar: calendar))
@@ -421,19 +431,19 @@ public func plannedSetsSummary(_ sets: [SetInput], units: String = "lb") -> Stri
         }
     }
     let sameWeight = sets.allSatisfy { $0.weight == first.weight && $0.pair == first.pair }
-    let sameReps = sets.allSatisfy { $0.count == first.count }
+    let sameReps = sets.allSatisfy { $0.count == first.count && $0.measure == first.measure }
     let numbers = sets.compactMap { s -> Double? in if case let .number(n)? = s.weight { return n } else { return nil } }
     let repsLo = sets.map(\.reps).min() ?? first.reps
     let repsHi = sets.map(\.reps).max() ?? first.reps
     if sameWeight && sameReps {
-        if let w = weightText(first) { return "\(w)\(times)\(first.countText)" + count }
+        if let w = weightText(first) { return "\(w)\(times)\(first.measure?.phrase ?? first.countText)" + count }
         return first.repsPhrase + count
     }
     if !sameWeight, numbers.count == sets.count, let lo = numbers.min(), let hi = numbers.max(), lo != hi {
         var text = "\(jsNumber(lo))\(dash)\(jsNumber(hi)) \(units)" + (first.pair ? " each" : "")
         return text + count
     }
-    if sameWeight {
+    if sameWeight, sets.allSatisfy({ $0.measure == nil }) {
         if let w = weightText(first) { return "\(w)\(times)\(repsLo)\(dash)\(repsHi)" + count }
         return "\(repsLo)\(dash)\(repsHi) reps" + count
     }

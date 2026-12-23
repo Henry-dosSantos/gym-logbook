@@ -1,0 +1,263 @@
+import SwiftUI
+import UIKit
+
+// How things come and go. Henry, 2026-12-23: nothing in the app fades in or out. Things move, grow or take each other's
+// place in one continuous motion, as Apple's own do. Under Reduce Motion each of these is a short cross-fade instead,
+// and nowhere else: tools/UICheck/rules.py fails CI on an opacity transition.
+//
+//   a button, badge or tick              .transition(Theme.grow(.trailing))
+//   rows under a title, a row in a list  .transition(Theme.unfold)
+//   a page, a form after a list          .transition(Theme.slide(.trailing)), in something clipped
+//   rows that replace other rows         .transition(Theme.swap(.leading)) and (.trailing), in something clipped
+//   one drawing over another             .transition(Theme.sweep)
+//   words that change                    Text(words).rolls(words)
+//   a choice that is on or off           label.picked(on, in: Capsule()); a row of them, one on: ChoiceBar
+//
+// Each needs an animated change (`withAnimation`, `.animation(_, value:)`), like any transition.
+
+extension Theme {
+    /// Grows out of a point, and shrinks back into it.
+    static func grow(_ anchor: UnitPoint = .center) -> AnyTransition { transition(AnyTransition(Grow(anchor: anchor))) }
+
+    /// Uncovered from its top edge down as the page makes room for it, and covered again from the bottom up as the
+    /// room closes. It stands still meanwhile, so it never runs over what is above or below it.
+    static var unfold: AnyTransition { transition(AnyTransition(Uncover(arrives: .top, leaves: .top))) }
+
+    /// Uncovered from one edge, and covered again toward the same one.
+    static func uncover(_ edge: Edge) -> AnyTransition { transition(AnyTransition(Uncover(arrives: edge, leaves: edge))) }
+
+    /// One drawing takes over from another in the same place: a line runs across, the new one behind it and the old one
+    /// ahead of it. They are never on top of each other.
+    static var sweep: AnyTransition { transition(AnyTransition(Uncover(arrives: .leading, leaves: .trailing))) }
+
+    /// Rolls up and out as what replaces it comes up from under it. In something clipped to its own line.
+    static var roll: AnyTransition { transition(AnyTransition(Roll())) }
+
+    /// Comes in from a side of what holds it, and leaves by the same side.
+    static func slide(_ edge: Edge) -> AnyTransition { transition(.move(edge: edge)) }
+
+    /// A button pinned at the bottom of the screen: up from under the edge, past the strip below it, and back down.
+    static var rise: AnyTransition { transition(.move(edge: .bottom).combined(with: .offset(y: 60))) }
+
+    /// A whole page whose content gives way to what comes next: it goes up as the next comes up under it.
+    static var onward: AnyTransition { transition(.asymmetric(insertion: .move(edge: .bottom), removal: .move(edge: .top))) }
+
+    /// Rows that take each other's place inside a tile: one set lies to the left, the other to the right. A little
+    /// further than their own width, past the tile's padding.
+    static func swap(_ side: HorizontalEdge) -> AnyTransition {
+        transition(.move(edge: side == .leading ? .leading : .trailing)
+            .combined(with: .offset(x: side == .leading ? -32 : 32)))
+    }
+}
+
+extension View {
+    /// Words that change in place: the old ones roll up and out as the new ones come up from under them, cut off at
+    /// their own line. Set in an animated change, or with an `.animation(_, value:)` after it.
+    func rolls<Words: Hashable>(_ words: Words, alignment: Alignment = .leading) -> some View {
+        ZStack(alignment: alignment) {
+            id(words).transition(Theme.roll)
+        }
+        .clipped()
+    }
+}
+
+extension View {
+    /// `Theme.unfold` for something that stays in the layout.
+    func uncovered(_ on: Bool, from edge: Edge = .top) -> some View {
+        clipShape(Uncovered(part: on || Theme.reduceMotion ? 1 : 0, edge: edge))
+            .opacity(on || !Theme.reduceMotion ? 1 : 0)
+    }
+
+    /// `Theme.grow` for something that stays in the layout: there at full size, or shrunk to nothing.
+    func grown(_ on: Bool, _ anchor: UnitPoint = .center) -> some View {
+        modifier(GrowStep(size: on || Theme.reduceMotion ? 1 : 0, anchor: anchor))
+            .opacity(on || !Theme.reduceMotion ? 1 : 0)
+    }
+}
+
+extension View {
+    /// A choice that is on or off: the fill spreads over it from `start` and draws back into it, and what it covers is
+    /// drawn again in `ink`. Changed as colors, a pill and its words were the same gray half way. The view itself sets
+    /// no color of its own. `off`: what it stands on when off, plain glass when nil.
+    func picked<S: Shape>(_ on: Bool, in shape: S, off: Color? = nil, offInk: Color = Theme.text,
+                          fill: Color = Theme.text, ink: Color = Theme.onText,
+                          from start: UnitPoint = .center) -> some View {
+        modifier(Picked(on: on, shape: shape, off: off, offInk: offInk, fill: fill, ink: ink, start: start))
+    }
+}
+
+private struct Picked<S: Shape>: ViewModifier {
+    let on: Bool
+    let shape: S
+    let off: Color?
+    let offInk: Color
+    let fill: Color
+    let ink: Color
+    let start: UnitPoint
+
+    func body(content: Content) -> some View {
+        content
+            .foregroundStyle(offInk)
+            .modifier(PickedBase(shape: shape, color: off))
+            .overlay {
+                content
+                    .foregroundStyle(ink)
+                    .background(fill, in: shape)
+                    .clipShape(Spread(part: on || Theme.reduceMotion ? 1 : 0, start: start))
+                    .opacity(on || !Theme.reduceMotion ? 1 : 0)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+    }
+}
+
+private struct PickedBase<S: Shape>: ViewModifier {
+    let shape: S
+    let color: Color?
+
+    func body(content: Content) -> some View {
+        if let color {
+            content.background(color, in: shape)
+        } else {
+            content.glassEffect(.regular, in: shape).glassEffectTransition(.identity)
+        }
+    }
+}
+
+/// A circle around a point of its room that covers all of it at 1.
+private struct Spread: Shape {
+    var part: CGFloat
+    let start: UnitPoint
+    var animatableData: CGFloat {
+        get { part }
+        set { part = newValue }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        guard part > 0 else { return Path() }
+        let x = rect.width * start.x, y = rect.height * start.y
+        let radius = hypot(max(x, rect.width - x), max(y, rect.height - y)) * part
+        return Path(ellipseIn: CGRect(x: rect.minX + x - radius, y: rect.minY + y - radius,
+                                      width: 2 * radius, height: 2 * radius))
+    }
+}
+
+/// The part of a row of choices that the one picked takes up, as it travels to the next one.
+struct PickedWindow: Shape {
+    var place: CGRect
+    var animatableData: CGRect.AnimatableData {
+        get { place.animatableData }
+        set { place.animatableData = newValue }
+    }
+
+    // Kept inside the row: where the spring runs past its end, the pill was cut off straight.
+    func path(in rect: CGRect) -> Path {
+        let at = CGRect(x: min(max(place.minX, rect.minX), rect.maxX - place.width), y: place.minY,
+                        width: place.width, height: place.height)
+        return Capsule().path(in: at)
+    }
+}
+
+// MARK: - The moves
+
+/// Not `.scale`: a spring that bounces takes that one past nothing, and the view showed again, mirrored, as it left.
+private struct Grow: Transition {
+    let anchor: UnitPoint
+
+    func body(content: Content, phase: TransitionPhase) -> some View {
+        content.modifier(GrowStep(size: phase.isIdentity ? 1 : 0, anchor: anchor))
+    }
+}
+
+private struct GrowStep: ViewModifier, Animatable {
+    var size: CGFloat
+    let anchor: UnitPoint
+    var animatableData: CGFloat {
+        get { size }
+        set { size = newValue }
+    }
+
+    func body(content: Content) -> some View { content.scaleEffect(max(0.001, size), anchor: anchor) }
+}
+
+private struct Uncover: Transition {
+    /// The edge it is uncovered from, and the one it is covered toward.
+    let arrives: Edge
+    let leaves: Edge
+
+    func body(content: Content, phase: TransitionPhase) -> some View {
+        content.clipShape(Uncovered(part: phase.isIdentity ? 1 : 0, edge: phase == .didDisappear ? leaves : arrives))
+    }
+}
+
+/// The part of a view next to one edge. All of it once it is uncovered, and what is drawn outside it (a shadow, a badge
+/// over a corner) too.
+private struct Uncovered: Shape {
+    var part: CGFloat
+    let edge: Edge
+    var animatableData: CGFloat {
+        get { part }
+        set { part = newValue }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        guard part < 0.999 else { return Path(rect.insetBy(dx: -400, dy: -400)) }
+        let part = max(0, part)
+        var shown = rect
+        switch edge {
+        case .top: shown.size.height *= part
+        case .bottom:
+            shown.origin.y += rect.height * (1 - part)
+            shown.size.height *= part
+        case .leading: shown.size.width *= part
+        case .trailing:
+            shown.origin.x += rect.width * (1 - part)
+            shown.size.width *= part
+        }
+        return Path(shown)
+    }
+}
+
+private struct Roll: Transition {
+    func body(content: Content, phase: TransitionPhase) -> some View {
+        content.visualEffect { view, place in view.offset(y: -phase.value * place.size.height) }
+    }
+}
+
+// MARK: - A picture of the screen that gives way
+
+/// A picture of the screen as it was (`ScreenPicture.take`) leaves to show the new one under it. Core Animation runs
+/// these, so they go on while the app is busy building what they show.
+enum GiveWay {
+    /// A hole opens in `view` at `point` and grows until all of it is gone. The view is left hidden behind an empty
+    /// mask: take it away, or call `restore`.
+    @MainActor static func open(_ view: UIView, from point: CGPoint, duration: TimeInterval,
+                                then: @escaping @MainActor () -> Void = {}) {
+        let page = view.bounds
+        let reach = [CGPoint(x: page.minX, y: page.minY), CGPoint(x: page.maxX, y: page.minY),
+                     CGPoint(x: page.minX, y: page.maxY), CGPoint(x: page.maxX, y: page.maxY)]
+            .map { hypot($0.x - point.x, $0.y - point.y) }.max() ?? page.height
+        func hole(_ radius: CGFloat) -> CGPath {
+            let path = CGMutablePath()
+            path.addRect(page.insetBy(dx: -2 * reach, dy: -2 * reach))
+            path.addEllipse(in: CGRect(x: point.x - radius, y: point.y - radius, width: 2 * radius, height: 2 * radius))
+            return path
+        }
+        let mask = CAShapeLayer()
+        mask.frame = page
+        mask.fillRule = .evenOdd
+        mask.path = hole(reach + 2)
+        view.layer.mask = mask
+        CATransaction.begin()
+        CATransaction.setCompletionBlock { MainActor.assumeIsolated { then() } }
+        let grow = CABasicAnimation(keyPath: "path")
+        grow.fromValue = hole(1)
+        grow.toValue = mask.path
+        grow.duration = duration
+        grow.timingFunction = CAMediaTimingFunction(controlPoints: 0.45, 0, 0.2, 1)
+        mask.add(grow, forKey: "open")
+        CATransaction.commit()
+    }
+
+    @MainActor static func restore(_ view: UIView) { view.layer.mask = nil }
+}

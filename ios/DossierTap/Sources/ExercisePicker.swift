@@ -23,6 +23,7 @@ struct ExercisePicker: View {
     @State private var renameText = ""
     /// The exercise whose options card is up (opened by holding its row).
     @State private var optionsFor: String?
+    @State private var menuSources = MenuSources()
     /// A rename whose new name is another exercise: confirm before the two become one.
     @State private var merging: Merge?
     /// An exercise was picked and the card is closing: it goes down as it was. Now, the checkmark and Up next changed
@@ -108,6 +109,7 @@ struct ExercisePicker: View {
                 row(name, icon: "plus")
             }
         }
+        .clipped()
         .animation(Theme.snappy, value: query)
     }
 
@@ -131,18 +133,32 @@ struct ExercisePicker: View {
                 LazyVStack(alignment: .leading, spacing: Theme.section) {
                     if onPick == nil, let current = now, query.isEmpty {
                         currentCard(current)
+                            .padding(.horizontal, Theme.margin)
+                            .slidesOver(gap: Theme.section)
                     }
                     if let didYouMean {
                         row(didYouMean, icon: "sparkles", prefix: "Did you mean ")
+                            .padding(.horizontal, Theme.margin)
+                            .slidesOver(gap: Theme.section)
                     }
-                    switch tab {
-                    case .yours: yours
-                    case .catalog: catalogList
+                    // The two lists stand side by side: picking one slides it in as the other leaves.
+                    ZStack(alignment: .top) {
+                        switch tab {
+                        case .yours:
+                            VStack(alignment: .leading, spacing: Theme.section) { yours }
+                                .padding(.horizontal, Theme.margin)
+                                .transition(Theme.transition(.move(edge: .leading)))
+                        case .catalog:
+                            catalogList
+                                .padding(.horizontal, Theme.margin)
+                                .transition(Theme.transition(.move(edge: .trailing)))
+                        }
                     }
+                    .background { Theme.background.padding(.top, -Theme.section) }
                 }
-                .padding(.horizontal, Theme.margin)
                 .padding(.top, Theme.group)
                 .padding(.bottom, Theme.section)
+                .clipped()
                 .animation(Theme.snappy, value: query)
             }
             .scrollDismissesKeyboard(.interactively)
@@ -151,12 +167,12 @@ struct ExercisePicker: View {
         // The keyboard stays down until the field is tapped, so the whole list shows. With none of your own lifts
         // yet ("Yours" would hold only cardio), the picker opens on the catalog.
         .onAppear { if suggested.isEmpty && atApartment.isEmpty && rest.isEmpty { tab = .catalog } }
-        // The options card and Rename share one cover, so Rename swaps in place of the options.
-        .cardCover(item: Binding<PickerCard?>(get: { renamingFrom.map(PickerCard.rename) ?? optionsFor.map(PickerCard.options) },
-                                              set: { if $0 == nil { renamingFrom = nil; optionsFor = nil } })) { card in
-            if case let .options(name) = card {
-                options(name)
-            } else {
+        .optionsMenu(item: Binding<PickerName?>(get: { optionsFor.map(PickerName.init) },
+                                                set: { if $0 == nil { optionsFor = nil } }), sources: menuSources) {
+            options($0.id)
+        }
+        .cardCover(item: Binding<PickerName?>(get: { renamingFrom.map(PickerName.init) },
+                                              set: { if $0 == nil { renamingFrom = nil } })) { _ in
             PromptCard(title: "Rename exercise", message: "Every set logged under this name moves with it.",
                        placeholder: "Name", text: $renameText, actionTitle: "Save",
                        suggestions: renameText.isEmpty ? [] : (yourNames + exerciseCatalog).filter {
@@ -165,7 +181,6 @@ struct ExercisePicker: View {
                 if let from = renamingFrom { rename(from, to: renameText) }
                 renamingFrom = nil
             }, cancel: { renamingFrom = nil })
-            }
         }
         .cardCover(item: $merging) { merge in
             ConfirmCard(title: "Merge \(merge.from) into \(merge.into)?",
@@ -245,6 +260,7 @@ struct ExercisePicker: View {
                     }
                     .buttonStyle(.press)
                     .accessibilityLabel("Clear")
+                    .transition(Theme.transition(.scale))
                 }
             }
             .font(.title3.weight(.semibold))
@@ -258,7 +274,7 @@ struct ExercisePicker: View {
                 Button("Add", action: add)
                     .buttonStyle(PrimaryButtonStyle(fullWidth: false))
                     .accessibilityLabel(newName.map { "Add \($0)" } ?? "Add exercise")
-                    .transition(Theme.transition(.scale.combined(with: .opacity)))
+                    .transition(Theme.transition(.scale(scale: 0, anchor: .trailing)))
             }
         }
         .animation(Theme.snappy, value: canAddTypedName)
@@ -297,10 +313,9 @@ struct ExercisePicker: View {
             Text(title)
                 .font(.headline)
                 .fontDesign(.rounded)
-                .foregroundStyle(selected ? Theme.onText : Theme.text)
                 .frame(maxWidth: .infinity, minHeight: Theme.tap)
                 .contentShape(Capsule())
-                .glassEffect(.choice(selected: selected), in: Capsule())
+                .picked(selected, in: Capsule())
         }
         .buttonStyle(.press)
         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -347,6 +362,7 @@ struct ExercisePicker: View {
                                    : "None of yours match. Tap Add to make it.")
                     .font(.body)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .slidesOver(gap: Theme.section)
             }
         } else {
             section("Up next", suggested)
@@ -396,6 +412,8 @@ struct ExercisePicker: View {
                     }
                 }
             }
+            .clipped()
+            .slidesOver(gap: Theme.section)
         }
     }
 
@@ -444,30 +462,27 @@ struct ExercisePicker: View {
             .contentShape(Theme.squircleSmall)
         }
         .buttonStyle(.fluid)
-        // Hold still for Rename, Hide and Not available here, in the app's own card (no system menu).
+        // Hold still for Rename, Hide and Not available here, in a menu that grows out of the row.
         .modifier(HoldOptions(enabled: owned) { optionsFor = name })
+        .menuSource(name, in: menuSources)
         .accessibilityAction(named: "Options") { if owned { optionsFor = name } }
+        .slidesOver(gap: 8)
     }
 
-    private func options(_ name: String) -> some View {
+    private func options(_ name: String) -> OptionsMenu {
         let hidden = model.hidden.contains(model.key(name))
-        var options = [OptionsCard.Option(title: "Rename", systemImage: "pencil") {
-            startRename(name)
-            optionsFor = nil
-        }]
+        var options = [MenuOption(title: "Rename", systemImage: "pencil") { startRename(name) }]
         options.append(.init(title: hidden ? "Show in list" : "Hide from list", systemImage: hidden ? "eye" : "eye.slash") {
-            optionsFor = nil
             withAnimation(Theme.spring) { model.setHidden(name, !hidden) }
         })
         if model.place != .gym {
             let gone = unavailable(name)
             options.append(.init(title: gone ? "Available here" : "Not available here",
                                  systemImage: gone ? "checkmark.circle" : "slash.circle") {
-                optionsFor = nil
                 withAnimation(Theme.spring) { model.setUnavailable(name, !gone) }
             })
         }
-        return OptionsCard(title: name, options: options, cancel: { optionsFor = nil })
+        return OptionsMenu(title: name, options: options)
     }
 
     private func startRename(_ name: String) {
@@ -480,8 +495,8 @@ struct ExercisePicker: View {
         guard !pick.isEmpty else { return }
         if inline {
             guard cardioSpec(pick) == nil, !excludedKeys.contains(model.key(pick)) else { return }
+            // The search stays as it is: the list would fill up again while its card slides away.
             onPick?(pick)
-            search = ""
             return
         }
         if let onPick {
@@ -510,13 +525,5 @@ private struct HoldOptions: ViewModifier {
     }
 }
 
-/// What the picker's one short card shows: an exercise's options, or renaming it.
-private enum PickerCard: Identifiable, Equatable {
-    case options(String), rename(String)
-    var id: String {
-        switch self {
-        case .options(let name): return "options-" + name
-        case .rename(let name): return "rename-" + name
-        }
-    }
-}
+/// The name whose options are open, or which is being renamed.
+private struct PickerName: Identifiable { let id: String }
