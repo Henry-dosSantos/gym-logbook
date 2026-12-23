@@ -328,6 +328,22 @@ public func dayTemplate(_ doc: Doc, _ settings: Settings, day: String?, _ now: D
     return isActivityDay(day) ? [] : kept
 }
 
+/// What a workout called `day` lists at `place`, both on Today before it starts and on the workout screen through all of
+/// it: today's own sets don't change it. At the gym that is `dayTemplate`. Away from it a workout done before lists what
+/// usually fits there (`usualExercises`).
+public func workoutList(_ doc: Doc, _ settings: Settings, day: String?, _ now: Date, place: Place,
+                        unavailable: Set<String>, starter: [String]?, kept: [String],
+                        calendar: Calendar = .log) -> [String] {
+    let known = day.flatMap { normalizeDay($0).key }
+        .flatMap { lastSessionSummary(doc, settings, dayKey: $0, now, calendar: calendar) == nil ? nil : $0 }
+    if place == .gym || known == nil {
+        let list = dayTemplate(doc, settings, day: day, now, starter: starter, kept: kept, calendar: calendar)
+        if !list.isEmpty { return list }
+    }
+    guard let known else { return [] }
+    return usualExercises(doc, settings, now, dayKey: known, place: place, unavailable: unavailable, calendar: calendar)
+}
+
 // MARK: - Day types
 
 public struct DayChoice: Equatable, Hashable, Sendable {
@@ -469,16 +485,16 @@ public func fitsWorkoutDay(_ name: String, dayKey: String?, allowUnsorted: Bool 
 /// Away from the gym (apartment, home) that place's own history comes first: its last session of this day type in
 /// its order, then what its sessions usually hold (this day type first, then any), then the gym logic above.
 /// Exercises in `unavailable` (exercise keys) are never offered there, since the place lacks the equipment; at the
-/// gym `unavailable` is ignored.
+/// gym `unavailable` is ignored. `skipDone` off: what was done today is offered too.
 public func upNext(_ doc: Doc, _ settings: Settings, _ now: Date, current: String? = nil, dayKey: String? = nil,
                    place: Place = .gym, unavailable: Set<String> = [], limit: Int = 8,
-                   calendar: Calendar = .log) -> [String] {
+                   skipDone: Bool = true, calendar: Calendar = .log) -> [String] {
     let today = todayEntry(doc, now, calendar: calendar)
     let before = today?.index ?? doc.entries.count
     let aliases = settings.aliases
     let dayKey = dayKey ?? today?.dayKey
     var done: [String] = []
-    for l in today.map(countingLines) ?? [] { done += [l.name!, exerciseKey(l.name!, aliases)] }
+    for l in skipDone ? today.map(countingLines) ?? [] : [] { done += [l.name!, exerciseKey(l.name!, aliases)] }
     if let current { done += [current, exerciseKey(current, aliases)] }
     let latest = spellingIndex(doc, before, aliases).latest
 
@@ -553,12 +569,13 @@ public func typicalSessionSize(_ doc: Doc, _ now: Date, dayKey: String, calendar
 /// The exercises Home plans for a day type: as many as a session of it usually has (`typicalSessionSize`), the ones
 /// done most often in its last 12 sessions (ties: the order of `upNext`, so the last session's own order wins),
 /// shown in `upNext`'s order. Everything else `upNext` would offer (rarely done variants, exercises borrowed from
-/// other day names) stays available as Up next during the workout and in the exercise picker.
+/// other day names) stays available as Up next during the workout and in the exercise picker. Today's own sets don't
+/// change it.
 public func usualExercises(_ doc: Doc, _ settings: Settings, _ now: Date, dayKey: String, place: Place = .gym,
                            unavailable: Set<String> = [], calendar: Calendar = .log) -> [String] {
     let size = typicalSessionSize(doc, now, dayKey: dayKey, calendar: calendar)
     let ordered = upNext(doc, settings, now, dayKey: dayKey, place: place, unavailable: unavailable,
-                         limit: 50, calendar: calendar)
+                         limit: 50, skipDone: false, calendar: calendar)
     let aliases = settings.aliases
     var count: [String: Int] = [:]
     for e in doc.entries.prefix(beforeIndex(doc, now, calendar)).filter({ $0.dayKey == dayKey }).suffix(12) {

@@ -898,12 +898,13 @@ final class AppModel: ObservableObject {
         return items
     }
 
-    /// What today's `dayName` would be without a plan. At the gym that is the list Start opens and History shows, the
-    /// last session's; at another place, or for a workout never done, the few that usually fit it.
+    /// What today's `dayName` would be without a plan: the list Start opens and History shows (`workoutList`). For a
+    /// workout never done, the few that would fit it, which `start` hands on.
     func predictedItems(_ dayName: String) -> [PlanItem] {
         guard let dayKey = normalizeDay(dayName).key else { return [] }
         let now = self.now
-        var names = place == .gym ? dayTemplate(doc, settings, day: dayName, now, starter: nil, kept: []) : []
+        var names = workoutList(doc, settings, day: dayName, now, place: place, unavailable: unavailable,
+                                starter: nil, kept: [])
         if names.isEmpty {
             names = usualExercises(doc, settings, now, dayKey: dayKey, place: place, unavailable: unavailable)
         }
@@ -996,7 +997,7 @@ final class AppModel: ObservableObject {
         if atHome { leaveWorkout() }
     }
 
-    private func enter(_ staged: String, newSession: Bool) {
+    private func enter(_ staged: String, newSession: Bool, listing shown: [String] = []) {
         if newSession && opening?.newSession != true { stagedStart = now }
         stagedOrder = []
         if opening == nil { editedDrafts.removeAll() }
@@ -1015,6 +1016,15 @@ final class AppModel: ObservableObject {
             doc = parseDoc(staged)
             refresh()
         }
+        if !shown.isEmpty {
+            let session = sessionID
+            setPrefs {
+                $0.keptList = shown
+                $0.keptSupersets = []
+                $0.keptDate = session
+            }
+            cachedSteps = nil
+        }
         pickCurrent()
         // After staging, so the session counts as active and iPhone can open the Workout tab.
         atHome = false
@@ -1029,7 +1039,11 @@ final class AppModel: ObservableObject {
 
     func start(_ day: String) {
         guard !today.started else { return }
-        enter(startDay(text, day, now, effort: effort, place: place, finished: doc.finished), newSession: true)
+        let dayKey = normalizeDay(day).key
+        // Never done: the log has no list for it, so the one on Today goes with it.
+        let new = dayKey.map { lastSessionSummary(doc, settings, dayKey: $0, now) == nil } ?? false
+        let shown = new ? choices.first { $0.key == dayKey }.map { plan(for: $0).map(\.name) } ?? [] : []
+        enter(startDay(text, day, now, effort: effort, place: place, finished: doc.finished), newSession: true, listing: shown)
     }
 
     func startSession(_ day: String) {
@@ -2224,8 +2238,7 @@ final class AppModel: ObservableObject {
         // Bouts participate in navigation without counting as strength sets.
         let logged = visibleLifts.map { WorkoutStep(name: $0.name, sets: $0.sets.count) }
             + todayCardio.map { WorkoutStep(name: $0.name, sets: 0) }
-        let template = todayPlan?.exercises.map(\.name) ?? dayTemplate(
-            doc, settings, day: today.day, now, starter: starterNames(today.day, during: true), kept: keptToday)
+        let template = todayPlan?.exercises.map(\.name) ?? todayList
         // Only the day's own exercises (plan or last session), what was logged today, and the one on screen.
         // Adding the suggestions (next) pulled in exercises from other days and made the list shift as you swiped.
         let removed = Set(removedToday)
@@ -2381,7 +2394,13 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// The list this session had before it was renamed.
+    /// What this session lists without a plan.
+    var todayList: [String] {
+        workoutList(doc, settings, day: today.day, now, place: place, unavailable: unavailable,
+                    starter: starterNames(today.day, during: true), kept: keptToday)
+    }
+
+    /// The list this session had before it was renamed, or that Today showed for a workout never done before.
     var keptToday: [String] { today.started && prefs.keptDate == sessionID ? prefs.keptList : [] }
 
     private func changeHeader(_ new: String) {
