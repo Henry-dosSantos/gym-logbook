@@ -17,8 +17,6 @@ struct PageBar<Buttons: View, Search: View>: View {
     var searching = false
     @ViewBuilder var buttons: () -> Buttons
     @ViewBuilder var search: () -> Search
-    /// How far the page is scrolled down (set by `.pageBar`): the title moves up by as much.
-    @Environment(\.pageScroll) private var scrolled
     @Environment(\.unfoldPageBar) private var unfold
     /// The title's width at the top of the page.
     @State private var titleWidth: CGFloat?
@@ -42,7 +40,7 @@ struct PageBar<Buttons: View, Search: View>: View {
                         .frame(width: compact ? titleWidth : nil, alignment: .leading)
                         // Scrolls away with the page, like the content under it. The edge it goes behind stays where
                         // it is, just under the clock: the title is never see-through as a whole.
-                        .offset(y: -max(0, scrolled))
+                        .modifier(RidesWithPage())
                         .mask {
                             VStack(spacing: 0) {
                                 LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
@@ -111,20 +109,21 @@ private struct PageBarScroll<Bar: View>: ViewModifier {
     /// See `TopGlass.blurs`.
     let half: Bool
     let bar: (Bool) -> Bar
-    @State private var compact = false
-    @State private var scrolled: CGFloat = 0
+    /// Read by the views over the page only, never here: a change here updates the ScrollView itself, and updated in
+    /// the middle of its bounce at the top (the bar unfolds just then, with an animation) the page hung back.
+    @State private var place = PagePlace()
     @State private var room: CGFloat = 0
-    /// The magnifying glass was tapped: the bar opens at once and stays open while the page glides back to its top.
-    @State private var opening = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private func fold(_ down: Bool) {
-        guard down != compact else { return }
-        withAnimation(reduceMotion ? nil : SearchFold.motion) { compact = down }
+        guard down != place.compact else { return }
+        withAnimation(reduceMotion ? nil : SearchFold.motion) { place.compact = down }
     }
 
     private func isDown(_ page: ScrollGeometry) -> Bool {
-        page.contentOffset.y + page.contentInsets.top > pageBarThreshold
+        // A page that can't stay scrolled that far (a search with one result) only stretches: its bar stays open.
+        let end = page.contentSize.height + page.contentInsets.top + page.contentInsets.bottom - page.bounds.height
+        return end > pageBarThreshold && page.contentOffset.y + page.contentInsets.top > pageBarThreshold
     }
 
     func body(content: Content) -> some View {
@@ -133,18 +132,18 @@ private struct PageBarScroll<Bar: View>: ViewModifier {
             .scrollEdgeEffectHidden(true, for: .top)
             .onScrollGeometryChange(for: CGFloat.self) {
                 // Only the first stretch matters (the title is gone by then); capped so deep scrolling stays quiet.
-                min(max(0, $0.contentOffset.y + $0.contentInsets.top), 120)
+                min(max(0, $0.contentOffset.y + $0.contentInsets.top), 80)
             } action: { _, y in
-                scrolled = y
+                place.scrolled = y
             }
             .onScrollGeometryChange(for: Bool.self) { isDown($0) } action: { _, down in
-                if !down { opening = false }
-                if !opening { fold(down) }
+                if !down { place.opening = false }
+                if !place.opening { fold(down) }
             }
             // A finger that stops the glide to the top, or takes the page elsewhere, gets the bar that belongs there.
             .onScrollPhaseChange { _, phase, page in
-                guard opening, phase != .animating else { return }
-                opening = false
+                guard place.opening, phase != .animating else { return }
+                place.opening = false
                 fold(isDown(page.geometry))
             }
             // Outside the padding, so the bar sits at the true top and the padding only moves the content.
@@ -152,14 +151,14 @@ private struct PageBarScroll<Bar: View>: ViewModifier {
                 // Under the bar: fades in over the first stretch of scrolling, as content reaches the status bar.
                 // Covers the row of buttons (the title is gone by then); the search left in the layout is not covered.
                 // Out to the page's edges: as wide as a narrower list only, it stood there as a block.
-                TopGlass(amount: Double(min(1, scrolled / 24)), cover: 44, blurs: !half)
+                PageBarGlass(place: place, half: half)
                     .padding(.horizontal, -margin)
             }
             .overlay(alignment: .top) {
-                bar(compact)
-                    .environment(\.pageScroll, scrolled)
+                PlacedBar(place: place, bar: bar)
+                    .environment(\.pagePlace, place)
                     .environment(\.unfoldPageBar) {
-                        opening = true
+                        place.opening = true
                         fold(false)
                     }
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
@@ -171,9 +170,48 @@ private struct PageBarScroll<Bar: View>: ViewModifier {
     }
 }
 
+/// Where a `.pageBar` page is.
+@Observable final class PagePlace {
+    /// Scrolled down far enough for the bar to fold.
+    var compact = false
+    /// How far it is scrolled down, from 0 at the top. Only the first stretch.
+    var scrolled: CGFloat = 0
+    /// The magnifying glass was tapped: the bar opens at once and stays open while the page glides back to its top.
+    @ObservationIgnored var opening = false
+}
+
+private struct PlacedBar<Bar: View>: View {
+    let place: PagePlace
+    let bar: (Bool) -> Bar
+    var body: some View { bar(place.compact) }
+}
+
+private struct PageBarGlass: View {
+    let place: PagePlace
+    let half: Bool
+
+    var body: some View {
+        // In steps, as on the other pages: four blurs redrawn a few times and no more as the page comes to its top.
+        let amount = (min(1, Double(place.scrolled) / 24) * 12).rounded() / 12
+        TopGlass(amount: amount, cover: 44, blurs: !half)
+            .animation(nil, value: amount)
+    }
+}
+
+/// The title goes up with the page's first stretch, point for point: never with the animation of the bar that folds or
+/// unfolds at the same moment, or it trailed behind the page.
+private struct RidesWithPage: ViewModifier {
+    @Environment(\.pagePlace) private var place
+
+    func body(content: Content) -> some View {
+        let scrolled = place?.scrolled ?? 0
+        content.offset(y: -scrolled).animation(nil, value: scrolled)
+    }
+}
+
 extension EnvironmentValues {
-    /// How far a `.pageBar` page is scrolled down, from 0 at the top.
-    @Entry var pageScroll: CGFloat = 0
+    /// Where a `.pageBar` page is.
+    @Entry var pagePlace: PagePlace? = nil
     /// Opens a compact `PageBar` before the page is back at its top.
     @Entry var unfoldPageBar: @MainActor () -> Void = {}
     /// Whether the bar's search is folded into its magnifying glass (set by `PageBar`).
@@ -188,6 +226,14 @@ extension View {
     func pageBar<Bar: View>(margin: CGFloat = 0, half: Bool = false,
                             @ViewBuilder _ bar: @escaping (_ compact: Bool) -> Bar) -> some View {
         modifier(PageBarScroll(margin: margin, half: half, bar: bar))
+    }
+
+    /// A page with its own search field: the keyboard goes away the moment a finger scrolls the page.
+    func scrollingEndsSearch(_ focused: FocusState<Bool>.Binding) -> some View {
+        scrollDismissesKeyboard(.interactively)
+            .onScrollPhaseChange { _, phase in
+                if phase == .interacting, focused.wrappedValue { focused.wrappedValue = false }
+            }
     }
 
     /// On a tab page's ScrollView with no bar of its own (Today): what scrolls up under the clock blurs and fades like
