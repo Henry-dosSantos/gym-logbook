@@ -1,52 +1,168 @@
+import DossierCore
 import SwiftUI
 import UIKit.UIGestureRecognizerSubclass
 
-/// A sideways pan that decides in the first few points, from where it started: clearly sideways (and, when the row
-/// is closed, leftward) begins; anything with real up-or-down motion fails at once so the scroll view keeps it. The scroll
-/// view waits only for that decision, the same way the tab pager does.
-final class RowSwipePan: UIPanGestureRecognizer {
-    /// Rightward drags are only wanted while the Delete button is showing.
-    var allowsRightward = false
+/// A one-finger drag that is only ever sideways: it decides in the first few points, from where the finger landed
+/// (`dragWay`), and anything going up or down fails at once, so the scroll view keeps it.
+///
+/// Not a UIPanGestureRecognizer: that one starts by itself 10 pt from where the finger landed, whichever way it went.
+/// A thumb moving fast covers that between two touches, so a slanted scroll was a swipe before its direction had been
+/// looked at (Henry, build 26: the plan and the warm-ups kept sliding sideways instead of scrolling).
+final class SidewaysDrag: UIGestureRecognizer {
+    /// How far across before it is a swipe, how far up or down before it is a scroll, and how much more across than
+    /// up or down a swipe must be.
+    var reach: CGFloat = 30
+    var slack: CGFloat = 3
+    var ratio: CGFloat = 2.5
+    /// A finger that stays where it landed for this long takes it too, as a sideways one does.
+    var rest: TimeInterval?
+    /// Going back a page waits too, not only the scroll.
+    var beforeAnyPan = false
+    var allowsRightward = true
+    /// The button under the finger claims it the moment it lands, which used to end the drag before it had moved: every
+    /// swipe on a row was a tap. With this the drag stays in, and takes the finger from the button once it is sideways.
+    var overTaps = false
+    /// What claimed the finger while the drag was still deciding.
+    private let claimed = NSHashTable<UIGestureRecognizer>.weakObjects()
+    /// The finger's way so far, in the window: the view may move under it.
+    private(set) var travel = CGVector.zero
+    private var finger: UITouch?
     private var origin = CGPoint.zero
+    private var recent: [(time: TimeInterval, x: CGFloat)] = []
 
-    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
-        let first = numberOfTouches == 0 ? touches.first : nil
-        if let first { origin = first.location(in: nil) }
-        super.touchesBegan(touches, with: event)
-        // A finger that lands while the list is still moving is catching the scroll (or starting the next flick),
-        // never a swipe on the row under it.
-        if let first, Self.scrollMoving(under: first) { state = .failed }
+    /// Points a second across, over the last moments before now.
+    var speed: CGFloat {
+        guard let first = recent.first, let last = recent.last, last.time - first.time > 0.004 else { return 0 }
+        return (last.x - first.x) / (last.time - first.time)
     }
 
-    /// Whether a scroll view holding the touched view is still gliding or being dragged.
-    private static func scrollMoving(under touch: UITouch) -> Bool {
-        var view = touch.view
-        while let current = view {
-            if let scroll = current as? UIScrollView, scroll.isDecelerating || scroll.isDragging { return true }
-            view = current.superview
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        for touch in touches {
+            // The last finger can still be here: `reset()` does not always come before the next one lands.
+            if let finger, finger !== touch, finger.phase != .ended, finger.phase != .cancelled {
+                ignore(touch, for: event)
+                // Two fingers at once are a pinch.
+                if rest != nil, state == .possible { state = .failed }
+                continue
+            }
+            finger = touch
+            origin = touch.location(in: nil)
+            travel = .zero
+            recent = [(touch.timestamp, 0)]
+            NSObject.cancelPreviousPerformRequests(withTarget: self)
+            if let rest { perform(#selector(rested), with: nil, afterDelay: rest, inModes: [.common]) }
         }
-        return false
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
-        super.touchesMoved(touches, with: event)
-        guard state == .possible, let touch = touches.first else { return }
-        let point = touch.location(in: nil)
-        let dx = point.x - origin.x
-        let adx = abs(dx)
-        let dy = abs(point.y - origin.y)
-        // Going up or down: the scroll view's, at once (a thumb scroll often drifts a few points sideways first,
-        // which used to slide the row instead of scrolling the list).
-        // Any real vertical part (a quarter of the sideways travel or more) counts as a scroll.
-        if dy >= 3 && dy >= adx * 0.25 { state = .failed; return }
-        // Sideways only once it is unmistakable: 30 pt across and at least 5 times as far across as down.
-        // Thumb scrolls up the list still slid the cards open at 20 pt and 3 times.
-        guard adx >= 30 else {
-            if max(adx, dy) >= 40 { state = .failed }
+        guard let finger, touches.contains(finger) else { return }
+        let point = finger.location(in: nil)
+        travel = CGVector(dx: point.x - origin.x, dy: point.y - origin.y)
+        recent.append((finger.timestamp, travel.dx))
+        recent.removeAll { finger.timestamp - $0.time > 0.08 }
+        guard state == .possible else {
+            if state == .began || state == .changed { state = .changed }
             return
         }
-        let sideways = adx > dy * 5
-        state = sideways && (dx < 0 || allowsRightward) ? .began : .failed
+        switch dragWay(dx: travel.dx, dy: travel.dy, reach: reach, slack: slack, ratio: ratio) {
+        case .undecided: break
+        case .upright: state = .failed
+        case .sideways:
+            guard travel.dx < 0 || allowsRightward else { state = .failed; return }
+            state = .began
+            // Switched off and on: the way to cancel another recognizer's touch.
+            for other in claimed.allObjects where other.isEnabled {
+                other.isEnabled = false
+                other.isEnabled = true
+            }
+            claimed.removeAllObjects()
+        }
+    }
+
+    /// Scrolls, holds, pinches and other sideways drags still end this one.
+    override func canBePrevented(by other: UIGestureRecognizer) -> Bool {
+        let answer = super.canBePrevented(by: other)
+        guard overTaps, answer, state == .possible, !(other is UIPanGestureRecognizer), !(other is UILongPressGestureRecognizer),
+              !(other is UIPinchGestureRecognizer), !(other is SidewaysDrag) else { return answer }
+        claimed.add(other)
+        return false
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+        guard let finger, touches.contains(finger) else { return }
+        // A finger that rested before it lifted is not flicking.
+        recent.removeAll { finger.timestamp - $0.time > 0.08 }
+        state = state == .began || state == .changed ? .ended : .failed
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
+        guard let finger, touches.contains(finger) else { return }
+        state = state == .began || state == .changed ? .cancelled : .failed
+    }
+
+    override func reset() {
+        super.reset()
+        claimed.removeAllObjects()
+        NSObject.cancelPreviousPerformRequests(withTarget: self)
+        finger = nil
+    }
+
+    @objc private func rested() {
+        if state == .possible, finger != nil { state = .began }
+    }
+
+    /// The scroll view waits for this drag to decide (a few points), so a vertical one still scrolls.
+    @MainActor final class ScrollWaits: NSObject, UIGestureRecognizerDelegate {
+        /// When a row's swipe began (see `RowSwipe`).
+        var began = Date.distantPast
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                               shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+            if (gestureRecognizer as? SidewaysDrag)?.beforeAnyPan == true { return Self.oneFinger(other) }
+            return (other.view as? UIScrollView)?.panGestureRecognizer === other
+        }
+
+        private static func oneFinger(_ other: UIGestureRecognizer) -> Bool {
+            (other as? UIPanGestureRecognizer).map { $0.minimumNumberOfTouches < 2 } ?? false
+        }
+
+        /// What takes a resting finger (the chart) leaves two of them to the pinch.
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                               shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+            (gestureRecognizer as? SidewaysDrag)?.rest != nil && !Self.oneFinger(other)
+        }
+    }
+}
+
+/// Sliding a finger across something on a page that scrolls (a slider). It starts sideways;
+/// from there the finger may go anywhere. A drag that starts up or down scrolls the page.
+struct SidewaysScrub: UIGestureRecognizerRepresentable {
+    /// Where the finger is in this view, and how far it has gone across.
+    let changed: (CGPoint, CGFloat) -> Void
+    /// Where the finger lifted, or nil when the system took it away.
+    var ended: (CGPoint?) -> Void = { _ in }
+    var rest: TimeInterval?
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> SidewaysDrag.ScrollWaits { SidewaysDrag.ScrollWaits() }
+
+    func makeUIGestureRecognizer(context: Context) -> SidewaysDrag {
+        let drag = SidewaysDrag()
+        drag.reach = 8
+        drag.slack = 6
+        drag.ratio = 1.5
+        drag.rest = rest
+        drag.beforeAnyPan = true
+        drag.delegate = context.coordinator
+        return drag
+    }
+
+    func handleUIGestureRecognizerAction(_ drag: SidewaysDrag, context: Context) {
+        switch drag.state {
+        case .began, .changed: changed(context.converter.localLocation, drag.travel.dx)
+        case .ended: ended(context.converter.localLocation)
+        case .cancelled, .failed: ended(nil)
+        default: break
+        }
     }
 }
 
@@ -57,28 +173,22 @@ struct RowSwipe: UIGestureRecognizerRepresentable {
     /// Translation and velocity at release, or nil when the system cancelled the swipe.
     let ended: (CGFloat, CGFloat) -> Void
 
-    @MainActor final class Coordinator: NSObject, UIGestureRecognizerDelegate {
-        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
-                               shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
-            // The scroll view waits for this pan to decide (a few points), so a vertical drag still scrolls.
-            (other.view as? UIScrollView)?.panGestureRecognizer === other
-        }
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> SidewaysDrag.ScrollWaits { SidewaysDrag.ScrollWaits() }
+
+    /// Well across before a row moves, and more across than a thumb's scroll ever is. A thumb's sideways swipe is an arc
+    /// too: held to a straighter line than this it did nothing, and the row took it as a tap.
+    func makeUIGestureRecognizer(context: Context) -> SidewaysDrag {
+        let drag = SidewaysDrag()
+        drag.overTaps = true
+        drag.isEnabled = enabled
+        drag.allowsRightward = allowsRightward
+        drag.delegate = context.coordinator
+        return drag
     }
 
-    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
-
-    func makeUIGestureRecognizer(context: Context) -> RowSwipePan {
-        let pan = RowSwipePan()
-        pan.maximumNumberOfTouches = 1
-        pan.isEnabled = enabled
-        pan.allowsRightward = allowsRightward
-        pan.delegate = context.coordinator
-        return pan
-    }
-
-    func updateUIGestureRecognizer(_ pan: RowSwipePan, context: Context) {
-        pan.isEnabled = enabled
-        pan.allowsRightward = allowsRightward
+    func updateUIGestureRecognizer(_ drag: SidewaysDrag, context: Context) {
+        drag.isEnabled = enabled
+        drag.allowsRightward = allowsRightward
     }
 
     /// How far a row moves for a finger that has gone `dx` sideways. The swipe is only recognized 30 pt in, and the
@@ -90,11 +200,19 @@ struct RowSwipe: UIGestureRecognizerRepresentable {
         return (dx < 0 ? -1 : 1) * max(0, far - 30) * 2
     }
 
-    func handleUIGestureRecognizerAction(_ pan: RowSwipePan, context: Context) {
-        let dx = pan.translation(in: nil).x
-        switch pan.state {
-        case .began, .changed: changed(Self.follow(dx))
-        case .ended: ended(dx, pan.velocity(in: nil).x)
+    func handleUIGestureRecognizerAction(_ drag: SidewaysDrag, context: Context) {
+        let dx = drag.travel.dx
+        switch drag.state {
+        case .began, .changed:
+            if drag.state == .began { context.coordinator.began = Date() }
+            // The row glides to the finger, closer and closer behind, then stays under it: what a swipe puts behind the
+            // row can take a frame or two to draw the first time, and the row went the whole way of those in one.
+            let left = 1 - Date().timeIntervalSince(context.coordinator.began) / 0.25
+            withAnimation(left > 0 && !UIAccessibility.isReduceMotionEnabled
+                          ? .interactiveSpring(response: 0.01 + 0.14 * left, dampingFraction: 1) : nil) {
+                changed(Self.follow(dx))
+            }
+        case .ended: ended(dx, drag.speed)
         case .cancelled, .failed: ended(0, 0)
         default: break
         }
@@ -139,7 +257,7 @@ struct SwipeToDelete<ID: Hashable, Content: View>: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(deleteLabel)
-                .transition(.opacity)
+                .transition(.asymmetric(insertion: .identity, removal: .opacity))
             }
             Group {
                 if let onTap {
@@ -162,7 +280,7 @@ struct SwipeToDelete<ID: Hashable, Content: View>: View {
         .gesture(RowSwipe(allowsRightward: isOpen || offset < 0, changed: track, ended: release))
         .reservesHorizontalDrag()
         .onChange(of: open) { _, now in
-            if now != id, offset != 0, !removing { withAnimation(settle) { offset = 0 } }
+            if now != id, offset != 0, dragBase == nil, !removing { withAnimation(settle) { offset = 0 } }
         }
         .sensoryFeedback(.impact(weight: .medium), trigger: removing) { _, new in new }
         .accessibilityAction(named: deleteLabel) { delete() }
@@ -170,7 +288,9 @@ struct SwipeToDelete<ID: Hashable, Content: View>: View {
 
     private func track(_ dx: CGFloat) {
         guard !removing else { return }
-        if open != id { open = id }
+        // Another open row closes. This one is named at release: naming it here drew the whole list again just as the
+        // row started to follow the finger, and it jumped.
+        if open != nil, open != id { open = nil }
         let base = dragBase ?? (offset <= -reveal + 1 ? -reveal : 0)
         dragBase = base
         // Follows the finger to the button, then resists; rubber-bands to the right of closed.
@@ -230,6 +350,8 @@ struct NameSwipeRow<ID: Hashable, Content: View>: View {
 
     @State private var offset: CGFloat = 0
     @State private var dragBase: CGFloat?
+    /// The buttons are there from the first swipe on.
+    @State private var swiped = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private let slot: CGFloat = 54
@@ -238,7 +360,7 @@ struct NameSwipeRow<ID: Hashable, Content: View>: View {
 
     var body: some View {
         ZStack(alignment: .trailing) {
-            if offset < 0 {
+            if swiped {
                 HStack(spacing: 0) {
                     ForEach(actions.indices, id: \.self) { i in
                         let action = actions[i]
@@ -255,18 +377,21 @@ struct NameSwipeRow<ID: Hashable, Content: View>: View {
                     }
                 }
                 .frame(width: max(reveal, -offset))
-                // Uncovered by the row as it slides aside.
+                // Only the strip the name has left free: the name is clear, and the buttons showed through it as a swipe
+                // began and as it closed.
+                .mask(alignment: .trailing) { Rectangle().frame(width: max(0, -offset)) }
+                .allowsHitTesting(offset < 0)
+                .accessibilityHidden(offset == 0)
                 .transition(.identity)
             }
             content()
-                .background(offset < 0 ? Color(uiColor: .tertiarySystemBackground) : Color.clear)
                 .offset(x: offset)
         }
         .clipped()
         .gesture(RowSwipe(allowsRightward: open == id || offset < 0, changed: track, ended: release))
         .reservesHorizontalDrag()
         .onChange(of: open) { _, now in
-            if now != id, offset != 0 { withAnimation(settle) { offset = 0 } }
+            if now != id, offset != 0, dragBase == nil { withAnimation(settle) { offset = 0 } }
         }
         .sensoryFeedback(.impact(weight: .light), trigger: open == id) { _, new in new }
         .accessibilityActions {
@@ -278,7 +403,8 @@ struct NameSwipeRow<ID: Hashable, Content: View>: View {
 
     private func track(_ dx: CGFloat) {
         guard !actions.isEmpty else { return }
-        if open != id { open = id }
+        if open != nil, open != id { open = nil }
+        if !swiped { swiped = true }
         let base = dragBase ?? (offset <= -reveal + 1 ? -reveal : 0)
         dragBase = base
         let raw = base + dx

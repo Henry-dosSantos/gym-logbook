@@ -250,6 +250,14 @@ extension AppModel {
             cachedPreview = result
             return result
         }
+        // Today's is the very list Today shows.
+        if day == todayDate {
+            let result = PlannedWorkout(date: day, dayName: dayName, exercises: predictedItems(dayName).map {
+                PlannedExercise(name: $0.name, sets: $0.sets)
+            })
+            cachedPreview = result
+            return result
+        }
         // The day's own effort: a weekday with other training (Settings) starts easier, like Home does for today.
         let result = suggestedWorkout(doc, settings, dayName: dayName, on: day, now, effort: dayEffort(on: day),
                                       place: dayPlace(on: day), units: prefs.logUnit)
