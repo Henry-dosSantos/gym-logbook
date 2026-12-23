@@ -515,9 +515,15 @@ struct DayEditor: View {
                 .simultaneousGesture(TapGesture().onEnded { if !HoldGate.justHeld { hideTrash() } }, isEnabled: trashShown != nil)
             }
             .onAppear {
-                guard target.focus != nil, let expanded else { return }
-                // The tapped exercise is in view before the card starts up.
-                DispatchQueue.main.async { proxy.scrollTo(expanded) }
+                guard let focus = target.focus, focus > 0, let expanded else { return }
+                // The tapped exercise is in view before the card starts up: right under the bar if the page has to move
+                // for it, and the page stays at its top otherwise. Moved only as far as it took, it left the date half
+                // behind the bar's buttons on a small phone.
+                DispatchQueue.main.async {
+                    let end = rowFrames[expanded]?.maxY ?? .infinity
+                    guard end > (spots.page?.containerSize.height ?? 0) else { return }
+                    proxy.scrollTo(expanded, anchor: .top)
+                }
             }
             .onScrollPhaseChange { _, phase in if phase != .idle { hideTrash() } }
             .onChange(of: lifted) { _, now in if now != nil { hideTrash() } }
