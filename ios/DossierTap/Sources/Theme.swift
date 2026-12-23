@@ -80,7 +80,8 @@ enum Theme {
     /// Rows that take each other's place: the old ones are gone before the new ones can be read, or their words stood
     /// on top of each other.
     static var swap: AnyTransition {
-        .asymmetric(insertion: .opacity, removal: .opacity.animation(.easeOut(duration: 0.08)))
+        .asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.2).delay(0.08)),
+                    removal: .opacity.animation(.easeOut(duration: 0.08)))
     }
 
     /// iOS's spring-like curve, cubic-bezier(0.32, 0.72, 0, 1), for the intro fade.
@@ -125,16 +126,27 @@ private struct PageTurn: Transition {
     }
 }
 
-/// The system's push, by a `PageWay`: one thing's name slides in, fading, as the last one slides out by the other side.
-/// `.push(from:)` keeps the side a name came in with, and after a change of direction both were drawn over each other.
+/// A name that gives its place to the next one: it slides off to one side and is gone before the next slides in from the
+/// other. The system's `.push(from:)` kept the side a name came in with, so after a change of direction both were drawn
+/// over each other, and a long name slid its whole width, across the buttons beside it.
 private struct PagePush: Transition {
     let way: PageWay
 
     func body(content: Content, phase: TransitionPhase) -> some View {
-        let side = CGFloat(phase.value) * (way.forward ? -1 : 1)
-        content
-            .visualEffect { name, room in name.offset(x: side * room.size.width) }
-            .opacity(phase.isIdentity ? 1 : 0)
+        content.modifier(PushStep(side: CGFloat(phase.value) * (way.forward ? -1 : 1)))
+    }
+}
+
+private struct PushStep: ViewModifier, Animatable {
+    /// How far off its place: 0 in it, 1 away to the right, -1 to the left.
+    var side: CGFloat
+    var animatableData: CGFloat {
+        get { side }
+        set { side = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        content.offset(x: side * 64).opacity(Double(max(0, 1 - 2 * abs(side))))
     }
 }
 
@@ -424,12 +436,29 @@ enum AppearanceFade {
         window.addSubview(picture)
         let old = look(of: window)
         change()
-        afterLook(old, in: window) {
-            UIView.animate(withDuration: duration, delay: 0, options: [.curveEaseInOut, .allowUserInteraction]) {
-                picture.alpha = 0
-            } completion: { _ in
-                picture.removeFromSuperview()
-            }
+        afterLook(old, in: window) { fade(picture, duration) }
+    }
+
+    /// The same for a new screen: it is built under the picture, standing still, and shows once it is drawn. Faded in by
+    /// SwiftUI, Today came in one step after setup: building it held up the frames of its own fade.
+    @MainActor static func toNewScreen(_ change: () -> Void) {
+        var still = Transaction()
+        still.disablesAnimations = true
+        guard let window = ScreenPicture.window, let picture = ScreenPicture.take() else {
+            withTransaction(still) { change() }
+            return
+        }
+        picture.isUserInteractionEnabled = false
+        window.addSubview(picture)
+        withTransaction(still) { change() }
+        CalmFrame.run { fade(picture, 0.35) }
+    }
+
+    @MainActor private static func fade(_ picture: UIView, _ duration: TimeInterval) {
+        UIView.animate(withDuration: duration, delay: 0, options: [.curveEaseInOut, .allowUserInteraction]) {
+            picture.alpha = 0
+        } completion: { _ in
+            picture.removeFromSuperview()
         }
     }
 
