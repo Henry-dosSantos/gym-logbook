@@ -156,20 +156,24 @@ struct WorkoutView: View {
             .toolbar { barItems }
     }
 
-    private var content: some View {
+    private var coveredPage: some View {
         barredPage
             .cardCover(item: $cover, tall: { $0.tall }, swipeAnywhere: { $0.id != "calculator" }) { item in
                 coverBody(item)
             }
-            .sensoryFeedback(trigger: model.today.setCount) { old, new in
-                new > old ? SensoryFeedback.success : SensoryFeedback.impact(weight: .light)
+    }
+
+    private var content: some View {
+        coveredPage
+            .sensoryFeedback(trigger: model.today.setCount) { (old: Int, new: Int) -> SensoryFeedback? in
+                new > old ? .success : .impact(weight: .light)
             }
             // A light tick at 3, 2, 1 and a success when the rest is over.
-            .sensoryFeedback(.impact(weight: .light), trigger: model.restRemaining) { old, new in
-                (1...3).contains(new) && new < old
+            .sensoryFeedback(.impact(weight: .light), trigger: model.restRemaining) { (old: Int, new: Int) -> Bool in
+                new >= 1 && new <= 3 && new < old
             }
             .sensoryFeedback(.success, trigger: model.restFinished)
-            .sensoryFeedback(.warning, trigger: cover?.id) { _, new in new == "finish" }
+            .sensoryFeedback(.warning, trigger: cover?.id) { (_: String?, new: String?) -> Bool in new == "finish" }
             // A gentle tap when the "Tough day?" banner springs in.
             .sensoryFeedback(.impact(weight: .light), trigger: model.showLightPrompt) { _, new in new }
     }
