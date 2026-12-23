@@ -16,7 +16,21 @@ extension LaunchTour {
         if part.isEmpty || part == "extras" || part == "finish" { finalCardio(); finalNoSummary() }
         if part == "plan" { finalPlan() }
         if part.isEmpty || part == "typing" { finalPageFields() }
-        if part == "turns" { finalTurns() }
+        if part == "turns" { finalTurns(); finalSchedule() }
+    }
+
+    /// Settings > Schedule from Rotation to Weekly and back: the rows take each other's place.
+    func finalSchedule() {
+        tab("settings")
+        if step("Settings Schedule", ["Schedule"], scroll: true) {
+            marginDrag("scroll down the schedule", up: 260)
+            step("morph weekly", ["Weekly"])
+            shot("weekly")
+            if step("weekday card", ["Monday", "Tuesday"]) { shot("weekday card"); closeCard("weekday card") }
+            step("morph rotation", ["Rotation"])
+            back("Schedule")
+        }
+        recover("schedule page")
     }
 
     /// The exercise name swiped on, back and on again: each time the old one leaves by the side the new one doesn't use.
@@ -731,15 +745,7 @@ extension LaunchTour {
             back("Rest timer")
         }
         recover("rest timer page")
-        if step("Settings Schedule", ["Schedule"], scroll: true) {
-            marginDrag("scroll down the schedule", up: 260)
-            step("morph weekly", ["Weekly"])
-            shot("weekly")
-            if step("weekday card", ["Monday", "Tuesday"]) { shot("weekday card"); closeCard("weekday card") }
-            step("morph rotation", ["Rotation"])
-            back("Schedule")
-        }
-        recover("schedule page")
+        finalSchedule()
         if step("Settings Rep ranges", ["Rep ranges"], scroll: true) {
             let ranges = app.buttons.matching(NSPredicate(format: "label CONTAINS ' reps'"))
             if let first = reachable(ranges).first {

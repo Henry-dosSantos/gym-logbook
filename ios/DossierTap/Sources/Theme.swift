@@ -77,6 +77,12 @@ enum Theme {
                           removal: .opacity.animation(.easeOut(duration: 0.12)))
     }
 
+    /// Rows that take each other's place: the old ones are gone before the new ones can be read, or their words stood
+    /// on top of each other.
+    static var swap: AnyTransition {
+        .asymmetric(insertion: .opacity, removal: .opacity.animation(.easeOut(duration: 0.08)))
+    }
+
     /// iOS's spring-like curve, cubic-bezier(0.32, 0.72, 0, 1), for the intro fade.
     static func ease(_ duration: Double) -> Animation { .timingCurve(0.32, 0.72, 0, 1, duration: duration) }
 
