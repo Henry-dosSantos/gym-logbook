@@ -215,7 +215,8 @@ private struct SummaryContent: View {
     private var ready: Bool { !animate || started }
     /// The app's orange accent; a deeper orange keeps best-set text readable on white.
     private var reward: Color { scheme == .dark ? Theme.accent : Color(red: 0.78, green: 0.33, blue: 0) }
-    private var largeText: Bool { typeSize >= .xxLarge }
+    /// Too large for the table. An iPad's card is wider than an iPhone (and than an open Duo's), so it holds more.
+    private var largeText: Bool { typeSize >= (size.width >= 700 && size.height >= 690 ? .accessibility1 : .xxLarge) }
     /// The crease side to side, with room for a half of the page over and under it.
     private var above: CGRect? {
         guard case .horizontal(let crease) = fold, !largeText, !recap.steps.isEmpty,

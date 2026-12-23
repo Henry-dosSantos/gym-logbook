@@ -111,9 +111,15 @@ struct CardStage<Card: View>: View {
         return insets
     }
 
-    /// The tallest a floating card gets. On a smaller iPad held upright it ends above the page's last button, which
-    /// otherwise showed as a line under it.
-    private func floatLimit(_ height: CGFloat) -> CGFloat { height > 1000 && height < 1200 ? 840 : 900 }
+    /// The tallest a floating card gets. On a smaller iPad held upright it covers the page's large button (mini)
+    /// or ends above it (11-inch); a part of the button otherwise showed as a line under it.
+    private func floatLimit(_ height: CGFloat) -> CGFloat {
+        switch height {
+        case 1000..<1110: 840
+        case 1110..<1200: 784
+        default: 900
+        }
+    }
 
     var body: some View {
         GeometryReader { geo in

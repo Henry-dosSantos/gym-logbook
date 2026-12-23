@@ -1087,6 +1087,12 @@ struct HomeView: View {
         var upright = false
         /// Upright and under 900 pt wide: the plan's width there. It needs more than half, or its names wrap.
         var listWidth: CGFloat?
+        /// The same with two equal halves, for lists that need no more.
+        var even: WideShape {
+            var shape = self
+            shape.listWidth = listWidth.map { floor($0 * 0.9) }
+            return shape
+        }
     }
 
     /// The wide page: the workout and its list on the left; what the list is about, the week and the buttons on the
@@ -1230,7 +1236,7 @@ struct HomeView: View {
     }
 
     private func activePad(_ shape: WideShape) -> some View {
-        widePage(week: model.weekStrip(), today: activeDayToday, names: model.workoutSteps.map(\.name), shape: shape) {
+        widePage(week: model.weekStrip(), today: activeDayToday, names: model.workoutSteps.map(\.name), shape: shape.even) {
             activeHeader(tight: false)
         } main: {
             VStack(spacing: 14) {
@@ -1245,7 +1251,7 @@ struct HomeView: View {
     private func completedPad(_ shape: WideShape) -> some View {
         let byRow = model.prefs.finishedLayout == FinishedLayout.rows
         let total = byRow ? recapLineCount : model.loggedSteps.count
-        return widePage(week: model.weekStrip(), today: nil, names: model.workoutSteps.map(\.name), shape: shape) {
+        return widePage(week: model.weekStrip(), today: nil, names: model.workoutSteps.map(\.name), shape: shape.even) {
             Button { openCompleted() } label: {
                 workoutName(model.today.day ?? "Workout", tight: false)
             }
@@ -1345,7 +1351,7 @@ struct HomeView: View {
                 .buttonStyle(.fluid)
                 .accessibilityElement(children: .combine)
                 .accessibilityHint("Shows the chart")
-                .stretches(to: roomy ? 190 : nil)
+                .stretches(to: roomy ? 230 : nil)
             }
         }
     }
@@ -1523,7 +1529,7 @@ struct HomeView: View {
                 }
                 .buttonStyle(.fluid)
                 .accessibilityHint("Go to \(properName(step.name))")
-                .stretches(to: stretch ? 150 : nil)
+                .stretches(to: stretch ? 200 : nil)
             }
         }
         .padding(.horizontal, 18).padding(.top, 4).padding(.bottom, 6)

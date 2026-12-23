@@ -2236,6 +2236,7 @@ struct SetEditSheet: View {
     @EnvironmentObject private var model: AppModel
     @CloseCard private var dismiss
     @Environment(\.cardShort) private var short
+    @Environment(\.cardOverKeys) private var overKeys
     @State private var weight = ""
     @State private var reps = ""
     @State private var confirmingDelete = false
@@ -2267,7 +2268,8 @@ struct SetEditSheet: View {
             }
             // On a short screen the loader is one row, and gives its place to the RPE row when that is on: the
             // pills under it have to stay above the keypad.
-            if showsPlates, !original.pair, !(short && onRPE != nil) {
+            // On a smaller iPad on its side there is no room for it at all.
+            if showsPlates, !original.pair, !overKeys, !(short && onRPE != nil) {
                 BarLoader(weight: NumberField.typedWeight(weight).flatMap { $0?.value } ?? original.weight?.value,
                           weightUnit: displayUnit ?? model.prefs.units,
                           // With the RPE row too, the open Duo's keypad leaves room for shorter plates.

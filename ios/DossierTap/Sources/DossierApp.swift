@@ -776,7 +776,22 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         staging.isUserInteractionEnabled = false
         staging.accessibilityElementsHidden = true
         view.insertSubview(staging, at: 0)
-        defer { staging.removeFromSuperview() }
+        // A wide page finds out in its first layout that it has two halves, and builds them in the next one. Taken away
+        // before that, Progress built its list and chart as its first slide began, and the slide was cut short.
+        let settles = view.bounds.width >= 740
+        var staged: [UIView] = []
+        defer {
+            if settles {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                    // One that has been opened meanwhile is no longer here.
+                    for page in staged where page.superview === staging { page.layoutIfNeeded() }
+                    staging.removeFromSuperview()
+                    for page in staged where page.superview === staging { page.removeFromSuperview() }
+                }
+            } else {
+                staging.removeFromSuperview()
+            }
+        }
         for tab in targets {
             guard let page = self.page(for: tab), page !== selectedViewController, page.viewIfLoaded?.superview == nil else { continue }
             page.loadViewIfNeeded()
@@ -784,7 +799,7 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
             staging.addSubview(page.view)
             page.view.setNeedsLayout()
             page.view.layoutIfNeeded()
-            page.view.removeFromSuperview()
+            if settles { staged.append(page.view) } else { page.view.removeFromSuperview() }
         }
     }
 
