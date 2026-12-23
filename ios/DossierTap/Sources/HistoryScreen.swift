@@ -24,6 +24,7 @@ struct HistoryScreen: View {
     @State private var planTarget: PlanTarget?
     /// The upcoming day whose workout-name list is open under its title.
     @State private var switchingName: DayDate?
+    @State private var spots = SwitcherSpots()
     /// Compute only through the displayed month.
     @State private var suggestions: [DayDate: String] = [:]
     @State private var expandedExercise: String?
@@ -59,12 +60,13 @@ struct HistoryScreen: View {
         return NavigationStack {
             ScrollViewReader { reader in
                 page(days: days, byDate: byDate, today: today)
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { spots.clear = $0 }
                     // The list of workouts opens whole: the page moves up just enough to clear the tab bar.
                     .onChange(of: switchingName) { _, day in
-                        guard day != nil else { return }
+                        guard let day, let anchor = spots.anchor(for: Self.switcherHeight(switcherNames.count), on: day) else { return }
                         // Once the list has its place on the page.
                         Task { @MainActor in
-                            withAnimation(reduceMotion ? nil : Theme.spring) { reader.scrollTo(Self.switcherID) }
+                            withAnimation(reduceMotion ? nil : Theme.spring) { reader.scrollTo(Self.switcherID, anchor: anchor) }
                         }
                     }
             }
@@ -711,9 +713,11 @@ struct HistoryScreen: View {
                     .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 }
                 .padding(.bottom, 6)
+                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { spots.titles[day] = $0 }
                 if switchingName == day {
                     nameSwitcher(day, current: rest ? restDayName : name)
-                        .transition(Theme.transition(.scale(scale: 0.9, anchor: .top).combined(with: .opacity)))
+                        // Uncovered at the pace the rows below make room: Edit plan slid down over the names.
+                        .transition(Theme.transition(.modifier(active: UncoveredDown(part: 0), identity: UncoveredDown(part: 1))))
                 }
                 if let workout, !rest {
                     ForEach(numbered(workout.exercises, by: { $0.name })) { row in
@@ -738,16 +742,28 @@ struct HistoryScreen: View {
 
     private static let switcherID = "workoutSwitcher"
 
-    /// The workouts this day can be, one tap each. Picking one plans it with that workout's suggested exercises.
-    private func nameSwitcher(_ day: DayDate, current: String) -> some View {
+    private static let switcherRow: CGFloat = 48
+    private static let switcherInset: CGFloat = 6
+
+    /// The list's height with the space under it, known before it is laid out.
+    private static func switcherHeight(_ rows: Int) -> CGFloat {
+        CGFloat(rows) * switcherRow + 2 * switcherInset + Theme.group
+    }
+
+    private var switcherNames: [String] {
         var names = model.choices.map(\.name).filter { !isRestDay($0) }
         if !names.contains(where: { isCardioDay($0) }) { names.append("Cardio") }
         for activity in [CardioActivity.solidCore, .pilates] where !names.contains(where: { classActivity($0) == activity }) {
             names.append(activity.title)
         }
         names.append(restDayName)
-        return VStack(spacing: 0) {
-            ForEach(names, id: \.self) { name in
+        return names
+    }
+
+    /// The workouts this day can be, one tap each. Picking one plans it with that workout's suggested exercises.
+    private func nameSwitcher(_ day: DayDate, current: String) -> some View {
+        VStack(spacing: 0) {
+            ForEach(switcherNames, id: \.self) { name in
                 let on = normalizeDay(name).key == normalizeDay(current).key
                 Button { switchPlan(day, to: name, from: current) } label: {
                     HStack(spacing: 8) {
@@ -757,18 +773,19 @@ struct HistoryScreen: View {
                         else if isRestDay(name) { Image(systemName: "bed.double").font(.subheadline.weight(.semibold)) }
                     }
                     .padding(.horizontal, 18)
-                    .frame(height: 48)
+                    .frame(height: Self.switcherRow)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.fluid)
                 .accessibilityAddTraits(on ? .isSelected : [])
             }
         }
-        .padding(.vertical, 6)
-        .id(Self.switcherID)
+        .padding(.vertical, Self.switcherInset)
         .background(Color(uiColor: .tertiarySystemBackground), in: Theme.squircle)
         .overlay(Theme.squircle.strokeBorder(Theme.text.opacity(0.14), lineWidth: 1))
         .padding(.bottom, Theme.group)
+        // With the space under it, which stays between the last name and the tab bar.
+        .id(Self.switcherID)
         .sensoryFeedback(.selection, trigger: plans.plan(on: day)?.dayName)
     }
 
@@ -873,4 +890,38 @@ private struct PastEdit: Identifiable {
     let index: Int
     let set: SetInput
     var id: String { "\(entry)-\(name)-\(index)" }
+}
+
+/// Where the workout list opens and the part of the screen clear of the bars, kept outside the view's state: they
+/// change with every frame of a scroll.
+private final class SwitcherSpots {
+    /// The page inside the safe area, which ends at the tab bar.
+    var clear: CGRect = .zero
+    /// The bottom of each day's title, which the list opens under.
+    var titles: [DayDate: CGFloat] = [:]
+
+    /// The end of the list to bring into view, nil when all of it opens clear of the tab bar. `scrollTo` can't be left
+    /// to find out: it takes what is behind the bar as in view, and the page stayed where it was on a tall phone.
+    func anchor(for height: CGFloat, on day: DayDate) -> UnitPoint? {
+        guard let top = titles[day], top + height > clear.maxY else { return nil }
+        // Too many workouts for the room under the page's bar: from the first one down.
+        return height < clear.height - 64 ? .bottom : .top
+    }
+}
+
+/// The top part of a view, down to an edge that moves.
+private struct UncoveredDown: ViewModifier, Animatable {
+    var part: CGFloat
+    var animatableData: CGFloat {
+        get { part }
+        set { part = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        content.mask(alignment: .top) {
+            GeometryReader { room in
+                Rectangle().frame(height: room.size.height * min(1, max(0, part)))
+            }
+        }
+    }
 }
