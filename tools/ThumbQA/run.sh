@@ -18,6 +18,10 @@ if 'class SidewaysDrag' in open(S+'SwipeToDelete.swift').read():
     sub(f,'            finger = touch\n','            Probe.note("land \\(ObjectIdentifier(self).hashValue % 9973) state \\(state.rawValue) held \\(finger != nil) y \\(Int(touch.location(in: nil).y))")\n            finger = touch\n')
     sub(f,'        case .undecided: break\n','        case .undecided: Probe.note("wait \\(Int(travel.dx)),\\(Int(travel.dy))")\n')
     sub(f,'        case .upright: state = .failed\n','        case .upright: state = .failed; Probe.note("scroll \\(Int(travel.dx)),\\(Int(travel.dy))")\n')
+    sub(f,'        guard state == .possible else {\n','        Probe.note("move \\(Int(travel.dx)),\\(Int(travel.dy)) state \\(state.rawValue)")\n        guard state == .possible else {\n')
+    sub(f,'    override func reset() {\n','    override func canBePrevented(by other: UIGestureRecognizer) -> Bool {\n        let answer = super.canBePrevented(by: other)\n        Probe.note("prevented by \\(type(of: other)) of \\(type(of: other.view)) state \\(other.state.rawValue): \\(answer), mine \\(state.rawValue)")\n        return answer\n    }\n    override func reset() {\n')
+    sub(f,'        // A finger that rested before it lifted is not flicking.\n','        Probe.note("lift \\(Int(travel.dx)) state \\(state.rawValue)")\n        // A finger that rested before it lifted is not flicking.\n')
+    sub(f,'        let dx = drag.travel.dx\n','        let dx = drag.travel.dx\n        Probe.note("row told state \\(drag.state.rawValue) \\(Int(dx))")\n')
     sub(f,'        super.reset()\n','        super.reset(); Probe.note("reset")\n')
 P
 status=0

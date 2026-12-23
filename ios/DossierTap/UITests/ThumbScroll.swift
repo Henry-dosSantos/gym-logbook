@@ -129,6 +129,50 @@ extension LaunchTour {
         if runs("cardio") { thumbsOnCardio() }
         if runs("chart") { thumbsOnChart() }
         if runs("warm-ups") { thumbsOnWarmups() }
+        // Only when asked for: the rows of the two above, swiped in every way without the scrolls.
+        if part.contains("swipes") { thumbsOnPlan(swipesOnly: true); thumbsOnWarmups(swipesOnly: true) }
+    }
+
+    /// The same row swiped open and closed again: untouched, right after a flick up and one back down, in an arc, and
+    /// by XCTest's own finger.
+    private func swipes(_ page: String, row: () -> CGPoint?, opened: () -> Int) {
+        let height = app.frame.height
+        func swipe(_ name: String, _ go: (CGPoint) -> Void) {
+            guard let at = row() else { return broken("no row to swipe: \(name)", "thumb swipes") }
+            let had = opened()
+            mark("drag \(page) \(name)")
+            go(at)
+            pause(1.2)
+            let shows = opened() > had
+            log("THUMB \(page) swipe \(name) at \(Int(at.x)),\(Int(at.y)) \(shows ? "opened" : "did NOT open")")
+            shot("\(page) \(name)")
+            guard shows else {
+                broken("\(page) swipe \(name) shows no Delete", "thumb swipes")
+                // The swipe was a tap: whatever that opened goes away again.
+                if let away = find(["Cancel", "Close"], wait: 0.5), page != "plan" { away.tap(); pause(1) }
+                return
+            }
+            across(from: CGPoint(x: at.x - 90, y: at.y), by: 130)
+            if opened() > had { broken("\(page) swipe back after \(name) leaves Delete showing", "thumb swipes back") }
+        }
+        let flick = ThumbPath.all.last!
+        func flicked() {
+            thumb(flick, from: CGPoint(x: app.frame.midX, y: height * 0.66), down: false, mirrored: false); pause(1.1)
+            for _ in 0..<2 { thumb(flick, from: CGPoint(x: app.frame.midX, y: height * 0.4), down: true, mirrored: false); pause(1.1) }
+        }
+        swipe("untouched") { across(from: $0, by: -130) }
+        swipe("again") { across(from: $0, by: -130) }
+        flicked()
+        swipe("after a scroll") { across(from: $0, by: -130) }
+        swipe("arc") { across(from: $0, by: -130, arc: 12) }
+        flicked()
+        swipe("arc after a scroll") { across(from: $0, by: -130, arc: 12) }
+        flicked()
+        swipe("slow after a scroll") { across(from: $0, by: -130, seconds: 0.6) }
+        flicked()
+        swipe("system finger after a scroll") {
+            point($0.x, $0.y).press(forDuration: 0.02, thenDragTo: point($0.x - 130, $0.y), withVelocity: 500, thenHoldForDuration: 0)
+        }
     }
 
     /// An exercise's chart and the period slider under it: both follow a finger, and a scroll can start on either.
@@ -285,7 +329,7 @@ extension LaunchTour {
         if !app.buttons["tab.progress"].isSelected { broken("a slanted flick did not change the tab", "thumb tab") }
     }
 
-    private func thumbsOnPlan() {
+    private func thumbsOnPlan(swipesOnly: Bool = false) {
         tab("history")
         for _ in 0..<3 { app.swipeDown(velocity: .fast) }
         pause(1)
@@ -297,6 +341,15 @@ extension LaunchTour {
         let handles = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Move '"))
         let height = app.frame.height, x = app.frame.width * 0.55
         let removes = app.buttons.matching(NSPredicate(format: "label == 'Remove exercise'"))
+        if swipesOnly {
+            let rows = app.buttons.matching(NSPredicate(format: "value == 'Collapsed'"))
+            swipes("plan", row: {
+                (0..<rows.count).map { rows.element(boundBy: $0) }.first { $0.isHittable && $0.frame.maxY < height - 130 }
+                    .map { CGPoint(x: $0.frame.midX, y: $0.frame.midY) }
+            }, opened: { removes.count })
+            closeCard("plan card")
+            return recover("plan")
+        }
         scrolls("plan", tab: nil, spot: { CGPoint(x: x, y: height * ($0 ? 0.4 : 0.66)) },
                 place: { handles.element(boundBy: 0).frame.minY }, opened: { removes.count })
         // Straight across still opens a row, and back closes it.
@@ -322,7 +375,7 @@ extension LaunchTour {
         recover("plan")
     }
 
-    private func thumbsOnWarmups() {
+    private func thumbsOnWarmups(swipesOnly: Bool = false) {
         tab("today")
         for _ in 0..<2 { app.swipeDown(velocity: .fast) }
         guard open("start workout", ["Start ", "Continue workout"], scroll: true) else { return }
@@ -338,6 +391,7 @@ extension LaunchTour {
         }
         for _ in 0..<3 where seen() == nil { app.swipeUp(velocity: .slow); pause(0.8) }
         let deletes = app.buttons.matching(NSPredicate(format: "label == 'Delete warm-up'"))
+        if swipesOnly { return swipes("warm-ups", row: seen, opened: { deletes.count }) }
         scrolls("warm-ups", tab: "workout", spot: { down in
             // A row to land on may have scrolled out: any place in the middle does for the way back.
             seen() ?? (down ? CGPoint(x: self.app.frame.midX, y: height * 0.4) : nil)
