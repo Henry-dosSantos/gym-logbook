@@ -368,8 +368,22 @@ private struct CoachCard: View {
                 words("Wear your Apple Watch",
                       "Log sets and see your rest from your wrist, with the phone in your bag. If Dossier isn't on your watch yet, add it in the Watch app on this iPhone.")
             case .done:
-                words("That's Dossier",
-                      "Your own log is just as you left it. To see this again, open Settings, then Help and tips.")
+                HStack {
+                    Spacer(minLength: 0)
+                    Image(systemName: "iphone.radiowaves.left.and.right")
+                        .font(.system(size: 52, weight: .semibold))
+                        .foregroundStyle(Theme.accent)
+                        // It shakes, like the phone should.
+                        .symbolEffect(.wiggle, options: .repeat(.periodic(delay: 1.2)), isActive: tour.cardUp && !reduceMotion)
+                        .accessibilityHidden(true)
+                    Spacer(minLength: 0)
+                }
+                words("I need your feedback",
+                      "Don't like something? Need another button or a new feature? Does an animation look terrible? Whatever it is, \(tour.shakeIsOff ? "turn on Shake to report in Settings, under Feedback, then " : "")shake your \(Device.name) right on that screen and tell me.\n\nThe report shows me the screen and what you were doing. You see all of it before you send it.")
+                Text("Your own log is just as you left it. To take this tour again, open Settings, then Help and tips.")
+                    .font(.footnote)
+                    .foregroundStyle(Theme.mid)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
