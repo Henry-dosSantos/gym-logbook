@@ -27,7 +27,9 @@ def files(data):
 
 def load(data, name):
     path = files(data)[1] / f"{name}.json"
-    return json.loads(path.read_text()) if path.exists() else None
+    if not path.exists():
+        sys.exit(f"QA WRONG no {name}.json in {data}")  # never "the same" because both are missing
+    return json.loads(path.read_text())
 
 
 def day(offset):

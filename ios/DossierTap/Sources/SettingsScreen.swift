@@ -1364,10 +1364,19 @@ private struct SnapshotList: View {
                         pickedSetup = snapshot.setup != nil
                         picked = snapshot
                     } label: {
-                        HStack {
-                            Text(title(snapshot)).font(.body.weight(.semibold))
-                            Spacer()
-                            Text(detail(snapshot)).font(.body)
+                        // On the smallest iPhone the date and a long reason don't fit beside each other.
+                        ViewThatFits(in: .horizontal) {
+                            HStack {
+                                Text(title(snapshot)).font(.body.weight(.semibold)).fixedSize()
+                                Spacer()
+                                Text(detail(snapshot)).font(.body).fixedSize()
+                            }
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(title(snapshot)).font(.body.weight(.semibold))
+                                Text(detail(snapshot)).font(.body)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.vertical, 8)
                         }
                         .foregroundStyle(Theme.text)
                         .frame(minHeight: Theme.tap)

@@ -77,6 +77,8 @@ drive() {  # <udid> <test> <picture prefix>: one test, filmed
   "$qa/venv/bin/python" "$root/tools/LookQA/strips.py" "$qa/film.mp4" "$qa/shots/$3-film"
   send "$qa/shots/$3"-*.png "$qa/shots/$3"-film*.jpg
   xcrun simctl terminate "$1" "$bundle" 2>/dev/null
+  # Testing installs the app again over itself, which moves its folder.
+  data=$(xcrun simctl get_app_container "$1" "$bundle" data)
 }
 keep() { rm -rf "$2"; mkdir -p "$2/Documents" "$2/Library/Application Support"; cp "$1/Documents/Dossier log.txt" "$2/Documents/"
          cp -R "$1/Library/Application Support/Dossier" "$2/Library/Application Support/"; }
@@ -135,14 +137,16 @@ pictures() {  # <udid> <look> <prefix>
   cp "$cloud/Documents/Backups/Dossier log 2026-12-12.txt" "$cloud/Documents/Backups/Dossier setup 2026-12-12.json" "$data/Documents/Backups/"
   drive "$1" testPictures "$3"
 }
-pictures "$max" light max-light
-pictures "$max" dark max-dark
-pictures "$se" dark se-dark
+if [ -z "${BACKUP_NO_PICTURES:-}" ]; then
+  pictures "$max" light max-light
+  pictures "$max" dark max-dark
+  pictures "$se" dark se-dark
+fi
 
 # The same cards before the change (BACKUP_BEFORE: a commit), with only the stand-in folder added to it.
 if [ -n "${BACKUP_BEFORE:-}" ]; then
   git -C "$root" worktree add -f "$qa/before-src" "$BACKUP_BEFORE" > /dev/null 2>&1
-  sed -i '' 's|FileManager.default.url(forUbiquityContainerIdentifier: nil)|URL(fileURLWithPath: "'"$cloud"'")|' \
+  sed -i '' 's|FileManager.default.url(forUbiquityContainerIdentifier: nil)|Optional(URL(fileURLWithPath: "'"$cloud"'"))|' \
     "$qa/before-src/ios/DossierTap/Sources/CloudSync.swift"
   if build "$qa/before-src" "$qa/dd-before"; then
     use "$qa/dd-before"
