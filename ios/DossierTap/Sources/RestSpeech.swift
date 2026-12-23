@@ -239,7 +239,10 @@ struct RestVoicePicker: View {
                 withAnimation(Theme.snappy) { open.toggle() }
             } label: {
                 HStack(spacing: 12) {
-                    Text("Voice").foregroundStyle(Theme.text)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Voice").font(.body.weight(.semibold)).foregroundStyle(Theme.text)
+                        SettingBlurb("Who says it. Tap to change.")
+                    }
                     Spacer(minLength: 8)
                     Text(open ? "Done" : current)
                         .font(.subheadline.weight(.semibold))
@@ -262,7 +265,7 @@ struct RestVoicePicker: View {
                         .font(.footnote)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                .transition(Theme.transition(.opacity.combined(with: .move(edge: .top))))
+                .transition(Theme.unfold)
             }
         }
         .onAppear { voices = RestSpeech.choices() }
