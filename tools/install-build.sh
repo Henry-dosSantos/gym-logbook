@@ -12,7 +12,7 @@ set -euo pipefail
 
 DEVICE="${DOSSIER_DEVICE:-00008140-00145DE12E10801C}"   # Henry's iPhone (devicectl also lists simulators)
 BUNDLE=com.henrydossantos.dossier.tap
-BRANCH=claude/project-thread-981afb
+BRANCH="${DOSSIER_BRANCH:-claude/project-thread-981afb}"   # DOSSIER_BRANCH: a build before it is merged
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 APP_DIR="$REPO/ios/DossierTap"
 PRODUCTS="$APP_DIR/build/dd/Build/Products/Release-iphoneos"
