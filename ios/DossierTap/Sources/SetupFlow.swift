@@ -17,7 +17,7 @@ struct SetupFlow: View {
 
     @State private var step = Step.welcome
     /// Which way the last move went, so the pages slide the right way.
-    @State private var forward = true
+    @State private var way = PageWay()
     @State private var history = HistoryChoice.fresh
     /// The import screens, over the setup pages, while an import is under way.
     @State private var importing: ImportFlow.Start?
@@ -88,10 +88,9 @@ struct SetupFlow: View {
                 .softEdges()
                 // The whole scroll view changes, so every page comes in at its top. Sharing one, a page left
                 // scrolled down handed its position to the next, which came in partway and then slid.
-                .id(step)
-                .transition(reduceMotion ? AnyTransition.opacity : AnyTransition.push(from: forward ? .trailing : .leading))
+                .turnsPage(way.turned(to: step.rawValue), way)
             }
-            .clipped()
+            .holdsPages(way)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .safeAreaInset(edge: .bottom) {
@@ -215,8 +214,15 @@ struct SetupFlow: View {
                     SetupOption("light", "Light", symbol: "sun.max.fill"),
                     SetupOption("system", "Match my \(Device.name)", symbol: "circle.lefthalf.filled"),
                 ], suggested: "dark", selection: Binding(get: { appearance }, set: { new in
-                    appearance = new
-                    AppearanceFade.run { model.setAppearance(new) }
+                    // Picked at once under the picture: animated there, the ticks showed a colour of neither look.
+                    var still = Transaction()
+                    still.disablesAnimations = true
+                    AppearanceFade.run {
+                        withTransaction(still) {
+                            appearance = new
+                            model.setAppearance(new)
+                        }
+                    }
                 }))
                 Text("Home's week")
                     .font(.headline)
@@ -230,7 +236,7 @@ struct SetupFlow: View {
                     withAnimation(motion) { colors = new }
                     model.setWeekColors(new)
                 }))
-                .rowPreview { value in WeekPreview(colored: value) }
+                .rowPreview { value in WeekPreview(colored: value, picked: value == colors) }
                 if colors {
                     Text("Colors")
                         .font(.headline)
@@ -351,13 +357,13 @@ struct SetupFlow: View {
             go(to: .tour)
         case .tour:
             Haptics.success()
-            withAnimation(motion) { model.finishSetup(tour: tour) }
+            LaunchGate.hold()
+            AppearanceFade.toNewScreen { model.finishSetup(tour: tour) } then: { LaunchGate.open() }
         }
     }
 
     private func back() {
         guard let previous = Step(rawValue: step.rawValue - 1) else { return }
-        forward = false
         withAnimation(motion) { step = previous }
     }
 
@@ -365,7 +371,6 @@ struct SetupFlow: View {
         // An import changes what is suggested next; the pages after it start from the new suggestions. Going back
         // and on again without one keeps what was picked.
         if suggestedWithLog != hasLog { suggest() }
-        forward = true
         withAnimation(motion) { step = new }
     }
 }
@@ -536,6 +541,8 @@ struct SuggestedTag: View {
 private struct WeekPreview: View {
     @EnvironmentObject private var model: AppModel
     let colored: Bool
+    /// On the picked row, which is solid in the text colour: plain days drawn in that colour were lost on it.
+    let picked: Bool
 
     /// The user's own first three workouts, so the preview matches the split just picked.
     private var days: [String] {
@@ -551,8 +558,8 @@ private struct WeekPreview: View {
                     .font(.caption2.bold())
                     .padding(.horizontal, 8)
                     .frame(height: 22)
-                    .foregroundStyle(colored ? .black : Theme.onText)
-                    .background(colored ? scheme.color(name) : Theme.text, in: Capsule())
+                    .foregroundStyle(colored ? .black : picked ? Theme.text : Theme.onText)
+                    .background(colored ? scheme.color(name) : picked ? Theme.onText : Theme.text, in: Capsule())
             }
             Text(days[0])
                 .font(.caption2.bold())

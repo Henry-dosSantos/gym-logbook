@@ -133,6 +133,12 @@ struct Prefs: Codable, Equatable {
     /// to the session in `removedDate`.
     var removedKeys: [String] = []
     var removedDate: String = ""
+    /// The exercises on this session's list when the workout was renamed: a name never used before has no list of its
+    /// own, so this one stays. Belongs to the session in `keptDate`.
+    var keptList: [String] = []
+    /// The supersets on that list (keys).
+    var keptSupersets: [[String]] = []
+    var keptDate: String = ""
     /// When each exercise of this session was last logged or changed (key: seconds since 1970), for the time beside
     /// its name. Belongs to the session in `activityDate`.
     var lastActivity: [String: Double] = [:]
@@ -236,6 +242,9 @@ struct Prefs: Codable, Equatable {
         supersetDate = try c.decodeIfPresent(String.self, forKey: .supersetDate) ?? ""
         removedKeys = try c.decodeIfPresent([String].self, forKey: .removedKeys) ?? []
         removedDate = try c.decodeIfPresent(String.self, forKey: .removedDate) ?? ""
+        keptList = try c.decodeIfPresent([String].self, forKey: .keptList) ?? []
+        keptSupersets = try c.decodeIfPresent([[String]].self, forKey: .keptSupersets) ?? []
+        keptDate = try c.decodeIfPresent(String.self, forKey: .keptDate) ?? ""
         lastActivity = try c.decodeIfPresent([String: Double].self, forKey: .lastActivity) ?? [:]
         activityDate = try c.decodeIfPresent(String.self, forKey: .activityDate) ?? ""
         sessionStart = try c.decodeIfPresent(Double.self, forKey: .sessionStart)
@@ -265,7 +274,7 @@ struct Prefs: Codable, Equatable {
         // A new key: files from when it was on by default hold `true` without anyone having picked it.
         case cooldownButton = "cooldownChosen"
         case placeChoice, homeUnavailable, showRPE, showOneRM, dayMerges, hiddenDays
-        case pinnedKeys, lastActivity, activityDate, sessionStart, sessionStartDate, supersets, supersetDate, removedKeys, removedDate
+        case pinnedKeys, lastActivity, activityDate, sessionStart, sessionStartDate, supersets, supersetDate, removedKeys, removedDate, keptList, keptSupersets, keptDate
         case beginnerTips, beginnerTipsSeen
     }
 
@@ -967,6 +976,7 @@ final class AppModel: ObservableObject {
                               newSession: newSession)
         }
         if newSession, !prefs.removedKeys.isEmpty { setPrefs { $0.removedKeys = [] } }
+        if newSession, !prefs.keptList.isEmpty { setPrefs { $0.keptList = [] } }
         if staged != text {
             selectedDayKey = nil
             text = staged
@@ -1065,7 +1075,9 @@ final class AppModel: ObservableObject {
     var insightHeadline: String {
         let key = today.day?.lowercased()
         let match = choices.first { $0.key == key || $0.name.lowercased() == key }
-        let planned = match.map { plan(for: $0).map(\.name) } ?? []
+        // Only what is on today's list: under a new name the plan is a guess, and a deleted exercise wasn't missed.
+        let listed = Set(workoutSteps.map { self.key($0.name) })
+        let planned = match.map { plan(for: $0).map(\.name).filter { listed.contains(self.key($0)) } } ?? []
         return workoutInsight(doc, settings, now, planned: planned) { name, weight, reps in
             let set = SetInput(weight: .number(weight), reps: reps)
             return Format.set(scale(for: name).set(set), units: unit(name))
@@ -1226,6 +1238,7 @@ final class AppModel: ObservableObject {
         guard !name.isEmpty else { return }
         let next = DossierCore.renameWorkout(text, entry: entry, to: name)
         guard next != text else { return }
+        if entry == currentEntry { keepList() }
         apply(next)
         refresh()
     }
@@ -1912,11 +1925,15 @@ final class AppModel: ObservableObject {
         if let entry = todayEntry(doc, now) {
             groups = DossierCore.supersets(entry, settings.aliases).map { $0.map(key) }
         }
-        if let day = today.day, let dayKey = normalizeDay(day).key {
-            for group in lastSessionSupersets(doc, settings, dayKey: dayKey, now).map({ $0.map(key) }) {
-                let taken = Set(groups.joined())
-                if group.allSatisfy({ !taken.contains($0) }) { groups.append(group) }
-            }
+        let dayKey = today.day.flatMap { normalizeDay($0).key }
+        var last = dayKey.map { lastSessionSupersets(doc, settings, dayKey: $0, now).map { $0.map(key) } } ?? []
+        // Renamed to a name never used before: the list is the one from before, with its supersets.
+        if !keptToday.isEmpty, dayKey.flatMap({ lastSessionSummary(doc, settings, dayKey: $0, now) }) == nil {
+            last = prefs.keptSupersets.map { $0.map(key) }
+        }
+        for group in last {
+            let taken = Set(groups.joined())
+            if group.allSatisfy({ !taken.contains($0) }) { groups.append(group) }
         }
         return groups
     }
@@ -2138,6 +2155,8 @@ final class AppModel: ObservableObject {
                 $0.pinnedKeys = $0.pinnedKeys.map { $0 == oldKey ? newKey : $0 }
                 $0.removedKeys = $0.removedKeys.map { $0 == oldKey ? newKey : $0 }
                 $0.supersets = $0.supersets.map { $0.map { $0 == oldKey ? newKey : $0 } }
+                $0.keptList = $0.keptList.map { key($0) == oldKey ? name : $0 }
+                $0.keptSupersets = $0.keptSupersets.map { $0.map { $0 == oldKey ? newKey : $0 } }
                 if let time = $0.lastActivity.removeValue(forKey: oldKey) {
                     $0.lastActivity[newKey] = max(time, $0.lastActivity[newKey] ?? 0)
                 }
@@ -2172,17 +2191,8 @@ final class AppModel: ObservableObject {
         // Bouts participate in navigation without counting as strength sets.
         let logged = visibleLifts.map { WorkoutStep(name: $0.name, sets: $0.sets.count) }
             + todayCardio.map { WorkoutStep(name: $0.name, sets: 0) }
-        let template: [String]
-        if let planned = todayPlan {
-            template = planned.exercises.map(\.name)
-        } else if let day = today.day, let key = normalizeDay(day).key,
-                  let summary = lastSessionSummary(doc, settings, dayKey: key, now) {
-            template = summary.items.map(\.name)
-        } else if let starter = starterNames(today.day, during: true) {
-            template = starter
-        } else {
-            template = []
-        }
+        let template = todayPlan?.exercises.map(\.name) ?? dayTemplate(
+            doc, settings, day: today.day, now, starter: starterNames(today.day, during: true), kept: keptToday)
         // Only the day's own exercises (plan or last session), what was logged today, and the one on screen.
         // Adding the suggestions (next) pulled in exercises from other days and made the list shift as you swiped.
         let removed = Set(removedToday)
@@ -2321,7 +2331,25 @@ final class AppModel: ObservableObject {
         select(result.order[result.index].name)
     }
 
-    func rename(_ day: String) { changeHeader(setDay(text, dayName(day), now)) }
+    func rename(_ day: String) {
+        keepList()
+        changeHeader(setDay(text, dayName(day), now))
+    }
+
+    /// Before today's workout changes its name: remembers its list, for a name that has none of its own.
+    private func keepList() {
+        let names = workoutSteps.map(\.name)
+        let groups = supersets.map { $0.map(key) }
+        let session = sessionID
+        setPrefs {
+            $0.keptList = names
+            $0.keptSupersets = groups
+            $0.keptDate = session
+        }
+    }
+
+    /// The list this session had before it was renamed.
+    var keptToday: [String] { today.started && prefs.keptDate == sessionID ? prefs.keptList : [] }
 
     private func changeHeader(_ new: String) {
         guard opening?.newSession == true else { apply(new); return }

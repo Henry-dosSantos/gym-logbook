@@ -46,6 +46,36 @@ final class LastSessionSummaryTests: XCTestCase {
     }
 }
 
+/// The list after today's workout is renamed partway through.
+final class RenamedWorkoutTests: XCTestCase {
+    private let pull = ["Pull ups", "Rows"]
+
+    private func list(_ day: String?, log text: String = log, starter: [String]? = nil, kept: [String]) -> [String] {
+        dayTemplate(parseDoc(text), s, day: day, now, starter: starter, kept: kept)
+    }
+
+    func testNewNameKeepsTheList() {
+        let started = logSet(startDay(log, "Pull", now), "Pull ups", SetInput(weight: nil, reps: 10), s, now)
+        XCTAssertEqual(list("Pull", log: started, kept: []), pull)
+        let renamed = setDay(started, "Pullb", now)
+        XCTAssertEqual(todayState(parseDoc(renamed), s, now).day, "Pullb")
+        XCTAssertEqual(list("Pullb", log: renamed, kept: pull), pull)
+        // Renamed again, still never used.
+        XCTAssertEqual(list("Pullc", log: setDay(renamed, "Pullc", now), kept: pull), pull)
+    }
+
+    func testKnownNameSwitchesToItsOwnList() {
+        XCTAssertEqual(list("Push", kept: pull), ["Bench", "Incline db", "Tricep pushdowns", "Db lat raises"])
+        XCTAssertEqual(list("Legs", starter: ["Leg press"], kept: pull), ["Squat"])
+    }
+
+    func testPresetListAndClassesComeBeforeTheKeptOne() {
+        XCTAssertEqual(list("Arms", starter: ["Curl"], kept: pull), ["Curl"])
+        XCTAssertEqual(list("Cardio", kept: pull), [])
+        XCTAssertEqual(list("Arms", kept: []), [])
+    }
+}
+
 final class WorkoutTodayTests: XCTestCase {
     func testNoEntryToday() {
         let t = todayState(parseDoc(log), s, now)

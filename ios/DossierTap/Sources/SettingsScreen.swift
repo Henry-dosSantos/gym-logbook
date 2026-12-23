@@ -759,6 +759,7 @@ extension SettingsScreen {
                            canDecrease: every > 1, canIncrease: every < 7,
                            decrease: { setRestEvery(model.schedule.restEvery - 1) },
                            increase: { setRestEvery(model.schedule.restEvery + 1) })
+                    .transition(Theme.swap)
             } else {
                 let weekdays = Calendar.current.weekdaySymbols
                 ForEach(0..<7, id: \.self) { i in
@@ -772,6 +773,7 @@ extension SettingsScreen {
                             withAnimation(Theme.snappy) { model.setSchedule(next) }
                         }
                     }
+                    .transition(Theme.swap)
                 }
             }
         }
