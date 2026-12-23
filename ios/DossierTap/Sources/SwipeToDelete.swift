@@ -1,3 +1,4 @@
+import DossierCore
 import SwiftUI
 import UIKit.UIGestureRecognizerSubclass
 

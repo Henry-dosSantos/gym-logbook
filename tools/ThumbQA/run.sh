@@ -1,6 +1,7 @@
 #!/bin/bash
 # Temporary: thumbs on two iPhones, with the opening probe. $1 = before|after
 set -uo pipefail
+git checkout HEAD -- ios/DossierTap/Sources ios/DossierCore ios/DossierTap/project.yml
 if [ "$1" = before ]; then git checkout 6b8dd84 -- ios/DossierTap/Sources ios/DossierCore ios/DossierTap/project.yml; fi
 S=ios/DossierTap/Sources
 cp tools/ThumbQA/Probe.swift $S/Probe.swift
@@ -19,7 +20,7 @@ one() {
   export TOUR_FILM="${4}" TOUR_FILM_BIG="plan_card_opens"
   rm -rf /tmp/launchtour/shots /tmp/launchtour/udid
   echo "##### $1 $2"
-  bash tools/LaunchTour/run-ci.sh build || return 1
+  bash tools/LaunchTour/run-ci.sh build || { status=1; xcrun simctl delete "$(cat $QA_DIR/udid)"; return 1; }
   bash tools/LaunchTour/run-ci.sh tour || status=1
   udid=$(cat $QA_DIR/udid); d=$(xcrun simctl get_app_container "$udid" com.henrydossantos.dossier.tap data)
   sed 's/^/QA PROBE /' "$d/Documents/probe.txt"
