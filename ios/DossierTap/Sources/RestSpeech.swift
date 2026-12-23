@@ -244,7 +244,7 @@ struct RestVoicePicker: View {
                     Text(open ? "Done" : current)
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(Theme.text)
-                        .contentTransition(.opacity)
+                        .rolls(open ? "Done" : current, alignment: .trailing)
                 }
                 .frame(minHeight: Theme.tap)
                 .contentShape(Rectangle())
@@ -262,7 +262,7 @@ struct RestVoicePicker: View {
                         .font(.footnote)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                .transition(Theme.transition(.opacity.combined(with: .move(edge: .top))))
+                .transition(Theme.unfold)
             }
         }
         .onAppear { voices = RestSpeech.choices() }

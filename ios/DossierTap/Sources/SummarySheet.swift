@@ -484,8 +484,7 @@ private struct SummaryContent: View {
         .padding(.vertical, density.dense ? 3 : 6)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.tile, in: Theme.squircle)
-        .opacity(ready ? 1 : 0)
-        .animation(.easeOut(duration: 0.23).delay(Entrance.lead + 0.24), value: ready)
+        .modifier(Arrival(ready: ready, delay: 0.24))
     }
 
     private func liftRow(_ lift: Recap.Lift, _ density: Density, cell: CGFloat, table: Bool) -> some View {
@@ -568,7 +567,7 @@ private struct Arrival: ViewModifier {
     func body(content: Content) -> some View {
         content
             .offset(y: ready ? 0 : 10)
-            .opacity(ready ? 1 : 0)
+            .uncovered(ready)
             .animation(.spring(duration: 0.34, bounce: 0.09).delay(Entrance.lead + delay), value: ready)
     }
 }
@@ -587,11 +586,10 @@ private struct FinishBadge: View {
                     Capsule()
                         .fill(Theme.accent)
                         .frame(width: 2.5, height: 9)
-                        .scaleEffect(y: ready ? 0.1 : 1)
+                        .scaleEffect(y: ready ? 0 : 1)
                         .offset(y: ready ? -68 : -43)
-                        .opacity(ready ? 0 : 1)
                         .animation(.easeOut(duration: 0.36).delay(Entrance.lead + 0.42), value: ready)
-                        .opacity(ready ? 1 : 0)
+                        .scaleEffect(ready ? 1 : 0)
                         .animation(.easeOut(duration: 0.07).delay(Entrance.lead + 0.37), value: ready)
                         .rotationEffect(.degrees(Double(index) * 36))
                 }
@@ -643,7 +641,8 @@ private struct SummarySwipeDelete: ViewModifier {
                     .foregroundStyle(.white)
                     .frame(width: 64).frame(maxHeight: .infinity)
                     .background(.red, in: Theme.squircleSmall)
-                    .opacity(min(1, max(0, (-offset - 8) / 24)))
+                    // As wide as the row has made room for.
+                    .scaleEffect(x: min(1, max(0, -offset / 78)), anchor: .trailing)
                     .accessibilityHidden(true)
             }
             .contentShape(Rectangle())

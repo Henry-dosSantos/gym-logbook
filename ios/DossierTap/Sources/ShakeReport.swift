@@ -265,7 +265,7 @@ struct ShakeReportSheet: View {
                             .foregroundStyle(Theme.text)
                             .fixedSize(horizontal: false, vertical: true)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .transition(Theme.transition(.opacity))
+                            .transition(Theme.unfold)
                     }
 
                     Button { zoom = true } label: {

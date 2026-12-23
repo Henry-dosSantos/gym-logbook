@@ -7,7 +7,7 @@ struct NoteDeleteSwipe<Content: View>: View {
     let noteLabel: String
     let deleteLabel: String
     /// False for a row with nothing logged yet: no swipe, but the same view, so the first set changes the row in place
-    /// instead of cross-fading it with another.
+    /// instead of being replaced by another.
     var enabled = true
     let onNote: () -> Void
     let onDelete: () -> Void
@@ -47,7 +47,6 @@ struct NoteDeleteSwipe<Content: View>: View {
         let fill: Color = deleting ? .red : Theme.text.opacity(0.17)
         let ink: Color = deleting ? .white : Theme.text
         let reveal: CGFloat = max(0, -offset - 8)
-        let fade: Double = Double(min(1, -offset / noteStop))
         return Image(systemName: deleting ? "trash.fill" : "square.and.pencil")
             .font(.title3.weight(.semibold))
             .foregroundStyle(ink)
@@ -56,7 +55,6 @@ struct NoteDeleteSwipe<Content: View>: View {
             .frame(maxHeight: .infinity)
             .background(fill, in: Theme.squircleSmall)
             .clipShape(Theme.squircleSmall)
-            .opacity(fade)
             .animation(reduceMotion ? nil : Theme.snappy, value: stage)
             .accessibilityHidden(true)
     }

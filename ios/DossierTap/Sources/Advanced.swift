@@ -413,7 +413,7 @@ struct OneRMCalculator: View {
             .background(Theme.tile, in: Theme.squircleSmall)
             .animation(reduceMotion ? nil : Theme.quick, value: oneRM)
             .animation(reduceMotion ? nil : Theme.pop, value: typedReps)
-            .transition(.opacity)
+            .transition(Theme.sweep)
         } else {
             Text("Type a weight and reps to see the weight for 1 to 15 reps.")
                 .font(.footnote)
@@ -422,7 +422,7 @@ struct OneRMCalculator: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(14)
                 .background(Theme.tile, in: Theme.squircleSmall)
-                .transition(.opacity)
+                .transition(Theme.sweep)
         }
     }
 

@@ -351,10 +351,10 @@ struct DayEditor: View {
                                 }
                                 picking = false
                             }
-                            .transition(Theme.transition(.move(edge: .trailing).combined(with: .opacity)))
+                            .transition(Theme.slide(.trailing))
                         } else {
                             ExercisePicker(onPick: add, dismissesOnPick: false)
-                                .transition(Theme.transition(.move(edge: .leading).combined(with: .opacity)))
+                                .transition(Theme.slide(.leading))
                         }
                     }
                     .animation(reduceMotion ? nil : Theme.snappy, value: cardioPick)
@@ -405,6 +405,7 @@ struct DayEditor: View {
                 if !addsToWorkout { dayField }
                 if resting && (!exercises.isEmpty || !bouts.isEmpty) {
                     Text("Remove the entries below to save a rest day.")
+                        .transition(Theme.unfold)
                 }
                 ForEach(numbered(bouts, by: { "\($0)" })) { item in
                     let index = item.index
@@ -422,7 +423,7 @@ struct DayEditor: View {
                     }
                     .padding(16)
                     .background(Theme.tile, in: Theme.squircle)
-                    .transition(Theme.transition(.opacity.combined(with: .scale(scale: 0.97))))
+                    .transition(Theme.unfold)
                 }
                 // A class day logs the class (type, time, level) on the same card as cardio.
                 if let activity = classActivity(dayName), !resting, bouts.isEmpty {
@@ -431,9 +432,11 @@ struct DayEditor: View {
                         picking = true
                     }
                     .buttonStyle(.glassSquircle)
+                    .transition(Theme.unfold)
                 }
                 ForEach(Array(exercises.enumerated()), id: \.element.id) { index, exercise in
                     exerciseCard(index, exercise)
+                        .transition(Theme.unfold)
                 }
                 Button("Add exercise", systemImage: "plus") { picking = true }
                     .buttonStyle(.glassSquircle)
@@ -501,6 +504,7 @@ struct DayEditor: View {
                                     rowFrames[exercise.id] = $0
                                 }
                                 .id(exercise.id)
+                                .transition(Theme.unfold)
                                 // Outermost, or the row goes under the ones it passes.
                                 .zIndex(lifted == exercise.id ? 1 : 0)
                             }
@@ -654,6 +658,7 @@ struct DayEditor: View {
                 .accessibilityLabel("Search exercises")
                 .padding(.top, 4)
                 .frame(maxWidth: widePlan ? 320 : .infinity)
+                .transition(Theme.unfold)
             }
         }
     }
@@ -670,7 +675,7 @@ struct DayEditor: View {
                     HStack(spacing: 8) {
                         Text(resting ? "Rest day" : dayName.isEmpty ? "Workout" : dayName)
                             .font(.largeTitle.bold()).fontDesign(.rounded)
-                            .contentTransition(.opacity)
+                            .rolls(resting ? "Rest day" : dayName)
                         Image(systemName: "chevron.down").font(.headline)
                     }
                     .frame(minHeight: Theme.tap)
@@ -683,15 +688,20 @@ struct DayEditor: View {
             if resting {
                 if let previousDay {
                     Text("Your \(previousDay) edits are kept until you save.")
+                        .transition(Theme.unfold)
                     Button("Restore \(previousDay)", systemImage: "arrow.uturn.backward") {
                         pickDay(previousDay)
                     }
                     .buttonStyle(.glassCapsule)
+                    .transition(Theme.grow(.leading))
                 }
             } else {
                 if isActivityDay(dayName), exercises.isEmpty {
                     Text(isClassDay(dayName) ? "Log it when class ends: which one, when, how long." : "Choose the activity and duration when you train.").font(.subheadline)
-                } else if let basis = basisText { Text(basis).font(.subheadline) }
+                        .transition(Theme.sweep)
+                } else if let basis = basisText {
+                    Text(basis).rolls(basis).font(.subheadline).transition(Theme.sweep)
+                }
             }
         }
     }
@@ -708,23 +718,28 @@ struct DayEditor: View {
                         .frame(minHeight: Theme.tap)
                 }
                 .accessibilityElement(children: .contain)
+                .transition(Theme.uncover(.bottom))
             }
             if saveFailed {
                 Text("Couldn’t save the plan. Your edits are still here.")
                     .font(.subheadline.weight(.semibold))
                     .padding(.vertical, 8)
+                    .transition(Theme.uncover(.bottom))
             }
             // Typing a weight or reps: Done keeps the number and stays here. Save plan comes back after. One button for
             // both; on a phone the keypad covers this one, and Done rides on it (`KeypadDone`).
             let done = typing && !movesForPad
             if done || canSave {
                 Button { if done { finishTyping() } else { save() } } label: {
-                    Label(done ? "Done" : saveButton, systemImage: "checkmark")
-                        .contentTransition(.opacity)
+                    Label {
+                        Text(done ? "Done" : saveButton).rolls(done ? "Done" : saveButton)
+                    } icon: {
+                        Image(systemName: "checkmark")
+                    }
                 }
                 .buttonStyle(.primary)
                 .padding(.bottom, 8)
-                .transition(.opacity)
+                .transition(Theme.rise)
             }
         }
         .padding(.horizontal, Theme.margin)
@@ -732,7 +747,7 @@ struct DayEditor: View {
         // With nothing pinned there is nothing to end at.
         .fadesListAbove(canSave || saveFailed || typing || (removed != nil && !resting))
         // It keeps its place under the keypad: taken out as the keypad came up, the page jumped.
-        .opacity(typing && lowPage ? 0 : 1)
+        .offset(y: typing && lowPage ? 240 : 0)
         .allowsHitTesting(!(typing && movesForPad))
         .accessibilityHidden(typing && movesForPad)
         .animation(reduceMotion ? nil : Theme.quick, value: focused == nil)
@@ -1032,7 +1047,7 @@ struct DayEditor: View {
                         }
                         .buttonStyle(.press)
                         .accessibilityLabel("Set \(index + 1) done")
-                        .transition(Theme.transition(.scale(scale: 0.6).combined(with: .opacity)))
+                        .transition(Theme.grow())
                     } else {
                         Button {
                             focused = nil
@@ -1047,7 +1062,7 @@ struct DayEditor: View {
                         }
                         .buttonStyle(.press)
                         .accessibilityLabel(row.sets.count == 1 ? "Remove exercise" : "Remove set \(index + 1)")
-                        .transition(Theme.transition(.scale(scale: 0.6).combined(with: .opacity)))
+                        .transition(Theme.grow())
                     }
                 }
                 .animation(reduceMotion ? nil : Theme.quick, value: focused)
@@ -1315,8 +1330,11 @@ private final class KeypadRider: UIView {
 
         var body: some View {
             Button { face.done() } label: {
-                Label(face.typing ? "Done" : face.atRest, systemImage: "checkmark")
-                    .contentTransition(.opacity)
+                Label {
+                    Text(face.typing ? "Done" : face.atRest).rolls(face.typing ? "Done" : face.atRest)
+                } icon: {
+                    Image(systemName: "checkmark")
+                }
             }
             .buttonStyle(.primary)
             .animation(Theme.quick, value: face.typing)

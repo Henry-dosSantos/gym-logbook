@@ -263,6 +263,7 @@ struct ImportFlow: View {
                 }
                 .buttonStyle(GlassCapsuleStyle())
                 .padding(.top, 4)
+                .transition(Theme.grow(.leading))
             }
             LazyVStack(alignment: .leading, spacing: 10) {
                 ForEach(fixes) { fix in
@@ -327,6 +328,7 @@ struct ImportFlow: View {
                             refreshSummary()
                         }
                         .buttonStyle(ReviewChoiceStyle(selected: isApproved))
+                        .transition(Theme.grow(.leading))
                     }
                     Button("Keep as written") {
                         withAnimation(Theme.quick) {
@@ -423,6 +425,7 @@ struct ImportFlow: View {
                 if !aiText.isEmpty {
                     Button("Clear", systemImage: "xmark.circle") { aiText = "" }
                         .buttonStyle(GlassCapsuleStyle())
+                        .transition(Theme.grow(.leading))
                 }
             }
             .padding(.vertical, Theme.section)
@@ -464,54 +467,58 @@ struct ImportFlow: View {
     private var actions: some View {
         GlassEffectContainer(spacing: Theme.group) {
             VStack(spacing: Theme.group) {
-                switch stage {
-                case .source:
-                    Button("Continue") {
-                        if choice == .ai {
-                            mergeOnImport = true
-                            withAnimation(Theme.spring) { stage = .ask }
-                        } else {
-                            choosing = true
-                        }
-                    }
-                    .buttonStyle(.primary)
-                    .glassEffectID("main", in: glass)
-                    back("Back", to: nil)
-                case .ask:
-                    if aiText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        // Fills the box with the chatbot's answer; becomes Review once there is something to read.
-                        PasteButton(payloadType: String.self) { strings in
-                            let text = strings.joined(separator: "\n")
-                            Task { @MainActor in aiText = text }
-                        }
-                        .buttonBorderShape(.roundedRectangle(radius: Theme.radiusButton))
-                        // Follows the appearance: white in Dark Mode, black in Light (white on white was invisible).
-                        .tint(Theme.text)
-                        .labelStyle(.titleAndIcon)
-                        .controlSize(.large)
-                        .frame(maxWidth: .infinity, minHeight: Theme.actionHeight)
-                    } else {
-                        Button("Review") { show(normalizeImportedText(aiText), merge: true) }
-                            .buttonStyle(.primary)
-                            .glassEffectID("main", in: glass)
-                    }
-                    back("Back", to: start == .choose ? .source : nil)
-                case .preview:
-                    if editingLine != nil {
-                        Button("Done") { editingLine = nil }
-                            .buttonStyle(.primary)
-                    } else {
-                        Button("Import") {
-                            if model.text.isEmpty { commit() } else { confirming = true }
+                // Another step's buttons take over from the last one's, under a line that runs across.
+                Group {
+                    switch stage {
+                    case .source:
+                        Button("Continue") {
+                            if choice == .ai {
+                                mergeOnImport = true
+                                withAnimation(Theme.spring) { stage = .ask }
+                            } else {
+                                choosing = true
+                            }
                         }
                         .buttonStyle(.primary)
                         .glassEffectID("main", in: glass)
-                        // Back to the AI step when that's where it came from, with the text still there to fix.
+                        back("Back", to: nil)
+                    case .ask:
+                        if aiText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            // Fills the box with the chatbot's answer; becomes Review once there is something to read.
+                            PasteButton(payloadType: String.self) { strings in
+                                let text = strings.joined(separator: "\n")
+                                Task { @MainActor in aiText = text }
+                            }
+                            .buttonBorderShape(.roundedRectangle(radius: Theme.radiusButton))
+                            // Follows the appearance: white in Dark Mode, black in Light (white on white was invisible).
+                            .tint(Theme.text)
+                            .labelStyle(.titleAndIcon)
+                            .controlSize(.large)
+                            .frame(maxWidth: .infinity, minHeight: Theme.actionHeight)
+                        } else {
+                            Button("Review") { show(normalizeImportedText(aiText), merge: true) }
+                                .buttonStyle(.primary)
+                                .glassEffectID("main", in: glass)
+                        }
+                        back("Back", to: start == .choose ? .source : nil)
+                    case .preview:
+                        if editingLine != nil {
+                            Button("Done") { editingLine = nil }
+                                .buttonStyle(.primary)
+                        } else {
+                            Button("Import") {
+                                if model.text.isEmpty { commit() } else { confirming = true }
+                            }
+                            .buttonStyle(.primary)
+                            .glassEffectID("main", in: glass)
+                            // Back to the AI step when that's where it came from, with the text still there to fix.
+                            back("Back", to: backStep)
+                        }
+                    case .empty:
                         back("Back", to: backStep)
                     }
-                case .empty:
-                    back("Back", to: backStep)
                 }
+                .transition(Theme.sweep)
             }
         }
         .frame(maxWidth: columnWidth)

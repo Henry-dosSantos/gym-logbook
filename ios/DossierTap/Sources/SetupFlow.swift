@@ -54,10 +54,10 @@ struct SetupFlow: View {
                                go(to: .units)
                            },
                            start: importing)
-                    .transition(Theme.transition(.move(edge: .trailing).combined(with: .opacity)))
+                    .transition(Theme.slide(.trailing))
             } else {
                 pages
-                    .transition(Theme.transition(.move(edge: .leading).combined(with: .opacity)))
+                    .transition(Theme.slide(.leading))
             }
         }
         .background(Theme.background)
@@ -95,7 +95,9 @@ struct SetupFlow: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .safeAreaInset(edge: .bottom) {
             // Always here, always the same size: tapping it again and again walks the whole setup.
-            Button(step == .tour ? "Start" : "Continue", action: next)
+            Button(action: next) {
+                Text(step == .tour ? "Start" : "Continue").rolls(step == .tour, alignment: .center)
+            }
                 .buttonStyle(.primary)
                 .frame(maxWidth: columnWidth)
                 .padding(.horizontal, margin)
@@ -103,7 +105,6 @@ struct SetupFlow: View {
                 .padding(.bottom, 8)
                 .frame(maxWidth: .infinity)
                 .background(Theme.background.ignoresSafeArea(edges: .bottom))
-                .contentTransition(.opacity)
         }
         .sensoryFeedback(.selection, trigger: step)
     }
@@ -113,7 +114,7 @@ struct SetupFlow: View {
             if step != .welcome {
                 Button("Back") { back() }
                     .buttonStyle(GlassCapsuleStyle())
-                    .transition(Theme.transition(.scale.combined(with: .opacity)))
+                    .transition(Theme.grow(.leading))
             }
             Spacer()
             HStack(spacing: 6) {
@@ -242,7 +243,7 @@ struct SetupFlow: View {
                         .font(.headline)
                         .padding(.top, Theme.section)
                     WorkoutColorPicker()
-                        .transition(.opacity)
+                        .transition(Theme.unfold)
                 }
             }
         case .tour:
