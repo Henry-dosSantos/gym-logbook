@@ -958,11 +958,11 @@ extension LaunchTour {
         }
     }
 
-    /// Settings > Finished workout > Summary after Finish off: Finish goes straight to Today.
+    /// Settings > Today's workout > Summary after Finish off: Finish goes straight to Today.
     func finalNoSummary() {
         tab("settings")
         top(2)
-        if step("Settings Finished workout", ["Finished workout"], scroll: true) {
+        if step("Settings Today's workout", ["Today's workout"], scroll: true) {
             let t = app.switches["Summary after Finish"].firstMatch
             if t.exists {
                 mark("morph summary off")
@@ -970,7 +970,7 @@ extension LaunchTour {
                 pause(settle)
                 shot("summary off")
             } else { log("NOT FOUND Summary after Finish"); dump("summary switch") }
-            back("Finished workout")
+            back("Today's workout")
         }
         recover("finished workout page")
         // A workout with nothing logged ended when its tab was left, so there may be none to go back to.

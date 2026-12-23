@@ -83,7 +83,7 @@ struct SettingsScreen: View {
         let live = matches("live activity activities lock screen lockscreen dynamic island timer workout")
         let timer = matches("training rest timer notifications voice speak")
         let warmups = matches("training warm-up rest timer warm-ups warmups")
-        let appearance = matches("display appearance light dark system week strip colors calendar finished workout completed sets today summary cooldown stretching stretch")
+        let appearance = matches("display appearance light dark system week strip colors calendar finished workout completed plan sets today summary cooldown stretching stretch")
         let units = matches("display powerlifter? units lb kg weight pounds kilograms cardio speed mph km/h pace")
         let ordering = matches("training workout order exercises by completion finished first keep my order drag")
         let log = matches("workout data your log import export AI view")
@@ -300,7 +300,7 @@ extension SettingsScreen {
         SettingsGroup(title: "Look and devices") {
             destination("Workout colors", "paintpalette", colorsValue) { colorsCard }
             rowDivider()
-            destination("Finished workout", "checkmark.square",
+            destination("Today's workout", "checkmark.square",
                         model.prefs.finishedLayout == FinishedLayout.rows ? "Set by set" : "In a line") { finishedCard }
             rowDivider()
             destination("Live Activity", "platter.filled.top.iphone", liveValue) { liveCard }
@@ -644,10 +644,10 @@ extension SettingsScreen {
     }
 
     fileprivate var finishedCard: some View {
-        SettingsCard(title: "Finished workout",
+        SettingsCard(title: "Today's workout",
                      explain: model.prefs.finishedLayout == FinishedLayout.rows
-                        ? "Today lists every set on its own line. A long workout ends in a \"+ more\" row so the week still fits."
-                        : "Today shows each exercise's sets in one line, so most workouts fit on the screen whole.") {
+                        ? "Today lists every set on its own line, in the plan before a workout and in the recap after it. A long recap ends in a \"+ more\" row so the week still fits."
+                        : "Today shows each exercise's sets in one line, in the plan before a workout and in the recap after it.") {
             HStack(spacing: 12) {
                 finishedChoice(FinishedLayout.line, "Sets in a line")
                 finishedChoice(FinishedLayout.rows, "Set by set")
@@ -942,7 +942,7 @@ extension SettingsScreen {
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 
-    /// One of Today's two finished-workout layouts, drawn small with sample sets, so both can be compared here.
+    /// One of Today's two workout layouts, drawn small with sample sets, so both can be compared here.
     private func finishedChoice(_ value: String, _ name: String) -> some View {
         let on = model.prefs.finishedLayout == value
         return Button {

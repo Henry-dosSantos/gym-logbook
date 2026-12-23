@@ -269,7 +269,7 @@ struct RootView: View {
     private var tourIsDue: Bool { model.showTutorial && !model.isSample && !showIntro && !model.hasUnreadFiles }
 
     private func finishWorkout() {
-        // Settings > Finished workout > Summary after Finish. Off: Finish lands straight on Today.
+        // Settings > Today's workout > Summary after Finish. Off: Finish lands straight on Today.
         guard model.prefs.showSummary else { return }
         finishedScreen = ScreenPicture.take()
         celebrateSummary = true

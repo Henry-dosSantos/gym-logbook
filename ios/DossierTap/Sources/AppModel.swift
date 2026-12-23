@@ -12,7 +12,7 @@ struct ExtraTraining: Codable, Equatable, Identifiable {
 }
 
 /// Small app state that is not part of the log.
-/// Settings > Finished workout: the two looks of Today's Completed card.
+/// Settings > Today's workout: the two looks of Today's Plan and Completed cards.
 enum FinishedLayout {
     static let line = "line"
     static let rows = "rows"
@@ -163,7 +163,7 @@ struct Prefs: Codable, Equatable {
     /// The workout color palette (`DayPalette.id`) and the user's own color per day (day key to palette slot).
     var colorPalette = DayPalette.classic.id
     var dayColors: [String: Int] = [:]
-    /// How Today's Completed card lists a finished workout: `FinishedLayout.line` (each exercise's sets as one row
+    /// How Today's Plan and Completed cards list a workout: `FinishedLayout.line` (each exercise's sets as one row
     /// of pills, the default) or `FinishedLayout.rows` (one numbered line per set).
     var finishedLayout = FinishedLayout.line
     /// Lifting basics for brand new lifters: a small button on Today opens them. Off unless turned on in Settings or
