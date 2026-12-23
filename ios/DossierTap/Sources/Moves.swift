@@ -55,9 +55,29 @@ extension View {
     /// their own line. Set in an animated change, or with an `.animation(_, value:)` after it.
     func rolls<Words: Hashable>(_ words: Words, alignment: Alignment = .leading) -> some View {
         ZStack(alignment: alignment) {
-            id(words).transition(Theme.roll)
+            RoomForWords { self }.id(words).transition(Theme.roll)
         }
         .clipped()
+    }
+}
+
+/// A stack lays words out a second time in the room they took, rounded to the screen's pixels. A hair less than they
+/// need cut them short: "Set 1 · to be…" on an iPhone 16 Pro and a folded iPhone Duo. In here they get a point more, and
+/// what is around them doesn't see it.
+private struct RoomForWords: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        subviews.first?.sizeThatFits(proposal) ?? .zero
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let room = ProposedViewSize(width: proposal.width.map { $0 + 1 }, height: proposal.height.map { $0 + 1 })
+        subviews.first?.place(at: bounds.origin, proposal: room)
+    }
+
+    // The words' own lines, for a row that sets its texts on one line.
+    func explicitAlignment(of guide: VerticalAlignment, in bounds: CGRect, proposal: ProposedViewSize,
+                           subviews: Subviews, cache: inout ()) -> CGFloat? {
+        subviews.first?.dimensions(in: proposal)[explicit: guide]
     }
 }
 
