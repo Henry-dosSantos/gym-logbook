@@ -119,7 +119,7 @@ private struct GoalTarget: View {
 
 struct ProgressScreen: View {
     @EnvironmentObject private var model: AppModel
-    @ObservedObject private var goals = GoalStore.shared
+    private var goals: GoalStore { model.goals }
     @Environment(\.horizontalSizeClass) private var hSize
     @Environment(\.verticalSizeClass) private var vSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -298,7 +298,7 @@ struct ProgressScreen: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Theme.tile, in: Theme.squircle)
             Button {
-                AppRoute.shared.startWorkout()
+                model.route.startWorkout()
             } label: {
                 Text("Start a workout")
             }
@@ -666,6 +666,7 @@ struct ProgressScreen: View {
                         }
                         .accessibilityAction(named: "Combine") { combine = CombineTarget(name: item.name) }
                         .accessibilityAction(named: "Muscle groups") { panel = .edit(item) }
+                        .coachMark(item.key == layout.pins.first ? .lift : nil)
                     }
                 }
             }
@@ -1275,7 +1276,7 @@ struct ExerciseDetail: View {
     var beside = false
 
     @EnvironmentObject private var model: AppModel
-    @ObservedObject private var goals = GoalStore.shared
+    private var goals: GoalStore { model.goals }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.horizontalSizeClass) private var hSize
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -1536,7 +1537,7 @@ struct ExerciseDetail: View {
         let workouts = model.historyByDate[DayDate(date)] ?? []
         guard let workout = entryIndex(on: date).flatMap(model.workout(entry:))
                 ?? workouts.last(where: { $0.exercises.contains { $0.key == key } }) ?? workouts.last else { return }
-        let route = AppRoute.shared
+        let route = model.route
         // Over a workout the chart is a card: it closes as History slides in.
         route.progressExercise = nil
         route.showWorkout(workout, exercise: workout.exercises.first { $0.key == key }?.key)
@@ -1544,7 +1545,7 @@ struct ExerciseDetail: View {
     /// A session card: that workout opened in History on its day, this exercise expanded.
     private func openWorkout(entry: Int) {
         guard let workout = model.workout(entry: entry) else { return }
-        let route = AppRoute.shared
+        let route = model.route
         route.progressExercise = nil
         route.showWorkout(workout, exercise: workout.exercises.first { $0.key == key }?.key)
     }
@@ -1806,6 +1807,7 @@ struct ExerciseDetail: View {
         } else {
             Button { showGoal = true } label: { Label("Set a goal", systemImage: "target") }
                 .buttonStyle(.glassSquircle)
+                .coachMark(.goal, radius: Theme.radiusButton)
         }
     }
 
@@ -1992,11 +1994,11 @@ struct ExerciseDetail: View {
     /// draws, with the finish reward's haptics.
     private func startCelebration() {
         guard let goal, goalStatus(goal, series, now) == .reached,
-              GoalStore.shared.celebrated[key] != true else { return }
+              model.goals.celebrated[key] != true else { return }
         badgePhase = 0
-        GoalStore.shared.markCelebrated(key)
+        model.goals.markCelebrated(key)
         if model.logProblem == nil, !model.doc.entries.isEmpty {
-            GoalStore.shared.recordReached(model.doc, model.settings, now)
+            model.goals.recordReached(model.doc, model.settings, now)
         }
         Task { @MainActor in
             Haptics.prepare()
@@ -2197,15 +2199,22 @@ private struct TrendExplorer: View {
                     if let held { open?(held.date) }
                 } label: {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(readout)
-                            .font(Theme.number(regular ? 40 : 30)).monospacedDigit()
-                            .contentTransition(.numericText())
-                            .foregroundStyle(held == nil && !onGoal ? Theme.text : Theme.accent)
-                            .lineLimit(1).minimumScaleFactor(0.46)
-                        Text(readoutSubtitle)
-                            .font(regular ? .headline : .subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
-                            .contentTransition(.opacity)
-                            .foregroundStyle(Theme.text)
+                        // Both keep their line's height when they shrink beside a button, or the chart under them moves.
+                        ZStack(alignment: .leading) {
+                            Text("0").font(Theme.number(regular ? 40 : 30)).hidden()
+                            Text(readout)
+                                .font(Theme.number(regular ? 40 : 30)).monospacedDigit()
+                                .contentTransition(.numericText())
+                                .foregroundStyle(held == nil && !onGoal ? Theme.text : Theme.accent)
+                                .lineLimit(1).minimumScaleFactor(0.46)
+                        }
+                        ZStack(alignment: .leading) {
+                            Text("0").font(regular ? .headline : .subheadline.weight(.semibold)).hidden()
+                            Text(readoutSubtitle)
+                                .font(regular ? .headline : .subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
+                                .contentTransition(.opacity)
+                                .foregroundStyle(Theme.text)
+                        }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
@@ -2229,8 +2238,10 @@ private struct TrendExplorer: View {
                     .buttonStyle(GlassCircleStyle())
                     .accessibilityLabel(layout == .full ? "Close full screen" : "Full screen")
                 }
-                VStack(alignment: .trailing, spacing: 8) {
-                    if held != nil {
+                // One button at a time, so the row is never taller than the readout and the chart under it stays put.
+                // Zoomed in on days gone by, the way back is out first, then to today.
+                ZStack(alignment: .trailing) {
+                    if held != nil, zoom == nil {
                         Button("Today") { withAnimation(Theme.snappy) { pinned = nil } }
                             .buttonStyle(GlassCapsuleStyle(height: Theme.tap))
                             .transition(Theme.transition(.opacity.combined(with: .scale(scale: 0.8))))
@@ -2247,6 +2258,7 @@ private struct TrendExplorer: View {
             }
             .animation(Theme.snappy, value: held == nil)
             .animation(Theme.snappy, value: zoom == nil)
+            .coachMark(.readout, radius: 24)
             VStack(spacing: 8) {
                 // Another unit or place is another line: it fades in over the old one (a canvas can't bend between them).
                 ZStack {
@@ -2274,6 +2286,7 @@ private struct TrendExplorer: View {
                         }
                     }
                     .reservesHorizontalDrag()
+                    .coachMark(.plot)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel("\(name), \(visible.count) sessions, \(dateText) to \(endText)")
                     .accessibilityChartDescriptor(OneRMChartDescriptor(name: name, units: units, points: visible))
@@ -2313,6 +2326,7 @@ private struct TrendExplorer: View {
                 switch layout {
                 case .regular:
                     PeriodSlider(stops: stops, selected: current, dragPosition: $position) { period = $0 }
+                        .coachMark(.period)
                         .transition(.opacity)
                 case .side:
                     PeriodPills(stops: stops, selected: current) { period = $0 }
@@ -2337,8 +2351,13 @@ private struct TrendExplorer: View {
         }
         .onChange(of: focusDate, initial: true) { _, date in focus = date }
         // A new period (or sliding to one) shows the whole of it.
-        .onChange(of: period) { _, _ in zoomOut() }
-        .onChange(of: position != nil) { _, sliding in if sliding { zoomOut() } }
+        .onChange(of: period) { _, _ in
+            zoomOut()
+            Walkthrough.shared.note(.changedPeriod)
+        }
+        .onChange(of: position != nil) { _, sliding in
+            if sliding { zoomOut() } else { Walkthrough.shared.note(.changedPeriod) }
+        }
         .onChange(of: first) { _, date in scale = PeriodScale(now: now, first: date) }
         .onChange(of: DayDate(now)) { _, _ in scale = PeriodScale(now: now, first: first) }
     }
@@ -2425,6 +2444,7 @@ private struct TrendExplorer: View {
         zoomTrail.append(zoom)
         withAnimation(reduceMotion ? nil : .smooth(duration: 0.5)) { zoom = ZoomWindow(start: start, end: end) }
         zoomTick += 1
+        Walkthrough.shared.note(.zoomedChart)
     }
 
     /// The chart's touch layer: one finger is the dot (hold still to zoom), two fingers pinch and slide. Split out of
@@ -2448,6 +2468,7 @@ private struct TrendExplorer: View {
             .onEnded { value in
                 endHold()
                 if pinched { pinched = false; return }
+                if abs(value.translation.width) > 30 { Walkthrough.shared.note(.slidChart) }
                 // Lifting the finger leaves the point it was on. The latest one is today's reading anyway, so
                 // nothing stays pinned there.
                 // Let go on the goal: nothing stays pinned (the goal is always there to drag back to).
@@ -2531,7 +2552,10 @@ private struct TrendExplorer: View {
         panShift = 0
         let total = bounds.upperBound.timeIntervalSince(bounds.lowerBound)
         if let zoom, zoom.end.timeIntervalSince(zoom.start) > total * 0.85 { zoomOut() }
-        if abs(pinchScale - 1) > 0.02 { zoomTick += 1 }
+        if abs(pinchScale - 1) > 0.02 {
+            zoomTick += 1
+            if zoom != nil { Walkthrough.shared.note(.zoomedChart) }
+        }
         pinchScale = 1
     }
 

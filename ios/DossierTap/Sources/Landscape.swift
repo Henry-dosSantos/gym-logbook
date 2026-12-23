@@ -5,7 +5,7 @@ import UIKit
 // MARK: - Orientation
 
 /// A regular iPhone stays in portrait. iPad and a foldable's inner screen turn, except during the first-run setup and
-/// the tutorial, which are laid out for portrait only: while one of those is up the app holds portrait.
+/// the walkthrough, which are laid out for portrait only: while one of those is up the app holds portrait.
 @MainActor
 enum OrientationLock {
     private(set) static var portraitOnly = false
@@ -25,7 +25,7 @@ enum OrientationLock {
 
     /// iPad: every way. A regular iPhone: portrait only (Henry, 2026-12-21: landscape on a 400 pt tall screen was
     /// cramped everywhere). A big iPhone screen (the iPhone Duo opened) turns like an iPad, unless setup or the
-    /// tutorial holds portrait.
+    /// walkthrough holds portrait.
     static func mask(for window: UIWindow?) -> UIInterfaceOrientationMask {
         if UIDevice.current.userInterfaceIdiom == .pad { return .all }
         if portraitOnly { return .portrait }

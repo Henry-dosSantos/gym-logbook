@@ -10,11 +10,14 @@ import SwiftUI
 struct AgeCheck: ViewModifier {
     /// The app is on screen, past the opening animation.
     let ready: Bool
+    /// Once per launch: the walkthrough swaps the app for its sample and back, which would ask twice more.
+    @MainActor private static var asked = false
     @Environment(\.requestAgeRange) private var requestAgeRange
 
     func body(content: Content) -> some View {
         content.task(id: ready) {
-            guard ready, #available(iOS 26.2, *) else { return }
+            guard ready, !Self.asked, #available(iOS 26.2, *) else { return }
+            Self.asked = true
             guard (try? await AgeRangeService.shared.isEligibleForAgeFeatures) == true else { return }
             _ = try? await requestAgeRange(ageGates: 13, 16, 18)
         }
