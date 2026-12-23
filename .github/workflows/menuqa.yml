@@ -2,7 +2,7 @@ name: Menu films (temporary)
 on:
   push:
     branches: [claude/project-thread-nfsptv]
-concurrency: {group: menuqa, cancel-in-progress: false}
+concurrency: {group: "menuqa-${{ github.sha }}", cancel-in-progress: false}
 permissions: {contents: read}
 jobs:
   film:
