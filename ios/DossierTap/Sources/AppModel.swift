@@ -133,8 +133,8 @@ struct Prefs: Codable, Equatable {
     /// to the session in `removedDate`.
     var removedKeys: [String] = []
     var removedDate: String = ""
-    /// The exercises (names) on the list as this session was renamed, for a name with no earlier workout to take them
-    /// from. Belongs to the session in `keptDate`.
+    /// The exercises on this session's list when the workout was renamed: a name never used before has no list of its
+    /// own, so this one stays. Belongs to the session in `keptDate`.
     var keptList: [String] = []
     var keptDate: String = ""
     /// When each exercise of this session was last logged or changed (key: seconds since 1970), for the time beside
@@ -972,12 +972,8 @@ final class AppModel: ObservableObject {
             opening = Opening(text: text, doc: doc, selected: selectedDayKey, current: current,
                               newSession: newSession)
         }
-        if newSession, !prefs.removedKeys.isEmpty || !prefs.keptList.isEmpty {
-            setPrefs {
-                $0.removedKeys = []
-                $0.keptList = []
-            }
-        }
+        if newSession, !prefs.removedKeys.isEmpty { setPrefs { $0.removedKeys = [] } }
+        if newSession, !prefs.keptList.isEmpty { setPrefs { $0.keptList = [] } }
         if staged != text {
             selectedDayKey = nil
             text = staged
@@ -1237,6 +1233,7 @@ final class AppModel: ObservableObject {
         guard !name.isEmpty else { return }
         let next = DossierCore.renameWorkout(text, entry: entry, to: name)
         guard next != text else { return }
+        if entry == currentEntry { keepList() }
         apply(next)
         refresh()
     }
@@ -2149,6 +2146,7 @@ final class AppModel: ObservableObject {
                 $0.pinnedKeys = $0.pinnedKeys.map { $0 == oldKey ? newKey : $0 }
                 $0.removedKeys = $0.removedKeys.map { $0 == oldKey ? newKey : $0 }
                 $0.supersets = $0.supersets.map { $0.map { $0 == oldKey ? newKey : $0 } }
+                $0.keptList = $0.keptList.map { key($0) == oldKey ? name : $0 }
                 if let time = $0.lastActivity.removeValue(forKey: oldKey) {
                     $0.lastActivity[newKey] = max(time, $0.lastActivity[newKey] ?? 0)
                 }
@@ -2183,17 +2181,8 @@ final class AppModel: ObservableObject {
         // Bouts participate in navigation without counting as strength sets.
         let logged = visibleLifts.map { WorkoutStep(name: $0.name, sets: $0.sets.count) }
             + todayCardio.map { WorkoutStep(name: $0.name, sets: 0) }
-        let template: [String]
-        if let planned = todayPlan {
-            template = planned.exercises.map(\.name)
-        } else if let day = today.day, let key = normalizeDay(day).key,
-                  let summary = lastSessionSummary(doc, settings, dayKey: key, now) {
-            template = summary.items.map(\.name)
-        } else if let starter = starterNames(today.day, during: true) {
-            template = starter
-        } else {
-            template = prefs.keptDate == sessionID ? prefs.keptList : []
-        }
+        let template = todayPlan?.exercises.map(\.name) ?? dayTemplate(
+            doc, settings, day: today.day, now, starter: starterNames(today.day, during: true), kept: keptToday)
         // Only the day's own exercises (plan or last session), what was logged today, and the one on screen.
         // Adding the suggestions (next) pulled in exercises from other days and made the list shift as you swiped.
         let removed = Set(removedToday)
@@ -2332,15 +2321,20 @@ final class AppModel: ObservableObject {
         select(result.order[result.index].name)
     }
 
-    /// Renames today's workout. A name you have used brings that day's exercises; under a new one the list stays as it is.
     func rename(_ day: String) {
-        let list = workoutSteps.map(\.name), session = sessionID
-        setPrefs {
-            $0.keptList = list
-            $0.keptDate = session
-        }
+        keepList()
         changeHeader(setDay(text, dayName(day), now))
     }
+
+    /// Before today's workout changes its name: remembers its list, for a name that has none of its own.
+    private func keepList() {
+        let names = workoutSteps.map(\.name)
+        let session = sessionID
+        setPrefs { $0.keptList = names; $0.keptDate = session }
+    }
+
+    /// The list this session had before it was renamed.
+    var keptToday: [String] { today.started && prefs.keptDate == sessionID ? prefs.keptList : [] }
 
     private func changeHeader(_ new: String) {
         guard opening?.newSession == true else { apply(new); return }

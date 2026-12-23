@@ -315,6 +315,19 @@ public func lastSessionSummary(_ doc: Doc, _ settings: Settings, dayKey: String,
                               items: order.map { .init(name: names[$0]!, first: first[$0]) })
 }
 
+/// The exercises a workout called `day` lists before anything is logged: what it had last time, else the preset's
+/// `starter` list, else the list it had before it was renamed (`kept`), so a name never used before keeps it.
+/// A class or sport has no list to keep.
+public func dayTemplate(_ doc: Doc, _ settings: Settings, day: String?, _ now: Date, starter: [String]?,
+                        kept: [String], calendar: Calendar = .log) -> [String] {
+    if let day, let key = normalizeDay(day).key,
+       let last = lastSessionSummary(doc, settings, dayKey: key, now, calendar: calendar) {
+        return last.items.map(\.name)
+    }
+    if let starter { return starter }
+    return isActivityDay(day) ? [] : kept
+}
+
 // MARK: - Day types
 
 public struct DayChoice: Equatable, Hashable, Sendable {
