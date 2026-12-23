@@ -215,4 +215,17 @@ final class ImportEverythingTests: XCTestCase {
         XCTAssertEqual(parseDoc(merged).entries.count, 3)
         XCTAssertEqual(mergeLogs(merged, log, now), merged)
     }
+
+    /// An imported plank and carry are not borrowed for another day, where they read "8 reps". On their own day they stay.
+    func testTimedExercisesAreNotBorrowedByOtherDays() {
+        let log = "11/15/26\nPull\nRow-135-8/135-8/\n\n11/18/26\nPull\nRow-135-8/135-8/\n\n"
+            + "11/21/26\nCore and carries\nPlank-60s/25-150s/\nFarmers Walk-70-40m/\nLat Pulldown-100-10/\n"
+        let doc = parseDoc(log)
+        XCTAssertEqual(upNext(doc, defaultSettings, now, dayKey: "pull"), ["Row", "Lat Pulldown"])
+        XCTAssertEqual(Array(upNext(doc, defaultSettings, now, dayKey: "core and carries").prefix(3)),
+                       ["Plank", "Farmers Walk", "Lat Pulldown"])
+        // Done for reps the last time: an exercise like any other again.
+        let reps = parseDoc(log + "\n11/22/26\nCore and carries\nPlank-15/\n")
+        XCTAssertTrue(upNext(reps, defaultSettings, now, dayKey: "pull").contains("Plank"))
+    }
 }

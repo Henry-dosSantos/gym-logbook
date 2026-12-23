@@ -433,7 +433,10 @@ public func weekStrip(_ doc: Doc, _ settings: Settings, _ schedule: Schedule, _ 
 
     var done: [DayDate: String] = [:]
     let dates = entryDays(doc, now, calendar: calendar)
+    // A day with two workouts shows the one done most often: Push, with a core class after it.
+    let main = workoutDates(doc, now, calendar: calendar).compactMapValues { $0.count > 1 ? $0.first : nil }
     for (i, e) in doc.entries.enumerated() where !countingLines(e).isEmpty && dates.indices.contains(i) {
+        if let key = main[dates[i]], key != e.dayKey ?? "" { continue }
         if let raw = e.dayRaw, !raw.trimmingCharacters(in: .whitespaces).isEmpty {
             done[dates[i]] = raw
         } else {

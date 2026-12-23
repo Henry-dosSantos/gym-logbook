@@ -506,6 +506,9 @@ public func upNext(_ doc: Doc, _ settings: Settings, _ now: Date, current: Strin
     func offer(_ name: String, fromThisDay: Bool) {
         guard fitsWorkoutDay(name, dayKey: dayKey, allowUnsorted: fromThisDay) else { return }
         let key = exerciseKey(name, aliases)
+        // A plank or a carry stays with the day it is done on: borrowed for Pull, it was planned as "8 reps".
+        if !fromThisDay, let sets = sessionsOf(doc, key, before, aliases, true).last?.sets, !sets.isEmpty,
+           sets.allSatisfy({ $0.measure != nil }) { return }
         let spelling = latest[key] ?? name
         if seen.contains(key) || (place != .gym && unavailable.contains(key)) || done.contains(where: { related($0, key) || related($0, spelling) }) { return }
         seen.insert(key)

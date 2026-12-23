@@ -348,6 +348,14 @@ final class WeekStripTests: XCTestCase {
         XCTAssertEqual(state(w, day(2026, 12, 16)), .planned("Legs"))
     }
 
+    /// Push with a core class after it, still Push in the strip.
+    func testADayWithTwoWorkoutsShowsTheUsualOne() {
+        let log: [(DayDate, String)] = [(day(2026, 12, 7), "Push"), (day(2026, 12, 14), "Push"), (day(2026, 12, 14), "Core")]
+        let w = weekStrip(parseDoc(logText(log)), s, Schedule(mode: .rotation), local(2026, 12, 15, 9),
+                          calendar: calendar(firstWeekday: 1))
+        XCTAssertEqual(w[1].state, .done("Push"))
+    }
+
     func testRotationHasNothingToSuggestWithoutHistory() {
         let w = weekStrip(parseDoc(""), s, Schedule(mode: .rotation), now, calendar: calendar(firstWeekday: 1))
         XCTAssertEqual(state(w, day(2026, 12, 16)), WeekDay.State.none)
