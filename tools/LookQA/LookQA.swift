@@ -142,6 +142,13 @@ final class LookQA: XCTestCase {
     }
 
     /// Today, History, Progress and Settings with the cards they open.
+    /// Log set stands clear of the tab bar on a page that is not scrolled, at every standard text size.
+    private func logSetClear(_ file: String) {
+        let log = app.buttons["Log set"].firstMatch, bar = app.tabBars.firstMatch
+        guard log.exists, bar.exists else { return }
+        XCTAssertLessThanOrEqual(log.frame.maxY, bar.frame.minY, "\(prefix) \(file): Log set reaches in under the tab bar")
+    }
+
     func testPages() {
         start()
         shot("today"); scrolled("today", pages: 1)
@@ -183,7 +190,7 @@ final class LookQA: XCTestCase {
     func testWorkout() {
         start()
         guard tap(["Start ", "Continue workout", "Back to workout", "Train anyway"]) else { shot("no-start"); return }
-        shot("workout")
+        shot("workout"); logSetClear("workout")
         // A little way down: the solid Log set button right under the top bar.
         let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.7))
         from.press(forDuration: 0.02, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -90)), withVelocity: .slow, thenHoldForDuration: 0.2)
@@ -193,7 +200,7 @@ final class LookQA: XCTestCase {
         if tap(["Warm-up"]) { shot("warmup-mode"); reach(["Done warming up"], swipes: 2); tab("workout") }
         if tap(["Plates"]) { shot("weight-card"); close() }
         if tap(["Fill warm-up ramp"]) { shot("ramp") }
-        if tap(["Log set"]) { shot("logged") }
+        if tap(["Log set"]) { shot("logged"); logSetClear("logged") }
         let set = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Set 1,'")).firstMatch
         if set.exists, set.isHittable { set.tap(); sleep(2); shot("set-card"); close() } else if reach(["Set 1,"], swipes: 2) { shot("set-card"); close() }
         tab("workout")

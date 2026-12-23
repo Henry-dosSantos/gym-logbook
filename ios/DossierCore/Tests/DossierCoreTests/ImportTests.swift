@@ -135,6 +135,7 @@ final class CSVImportTests: XCTestCase {
         Leg Day
         Barbell Squat (warm-up)-95-5/
         Barbell Squat-225-5/102.5-5/
+        Plank-60s/
 
         """)
 
@@ -149,7 +150,7 @@ final class CSVImportTests: XCTestCase {
                                    SetInput(weight: .number(185), reps: 5)])
         XCTAssertEqual(push[2].1, [SetInput(weight: nil, reps: 12)], "weight 0 is bodyweight")
         XCTAssertTrue(doc.entries[0].lines.contains { $0.kind == .note && $0.text == "Note: Felt strong new belt" })
-        XCTAssertEqual(exercises(doc.entries[1]).map(\.0), ["Barbell Squat"])
+        XCTAssertEqual(exercises(doc.entries[1]).map(\.0), ["Barbell Squat", "Plank"])
         XCTAssertEqual(exercises(doc.entries[1])[0].1, [SetInput(weight: .number(225), reps: 5),
                                                          SetInput(weight: .number(102.5), reps: 5)])
 
@@ -157,7 +158,7 @@ final class CSVImportTests: XCTestCase {
         XCTAssertEqual(summary.workouts, 2)
         XCTAssertEqual(summary.first, local(2026, 1, 15))
         XCTAssertEqual(summary.last, local(2026, 1, 17))
-        XCTAssertEqual(summary.exercises, 4)
+        XCTAssertEqual(summary.exercises, 5)
     }
 
     func testHevyExport() throws {

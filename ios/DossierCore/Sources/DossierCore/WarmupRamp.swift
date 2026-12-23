@@ -16,7 +16,8 @@ public struct WarmupRamp: Equatable, Sendable {
         case suggested
     }
 
-    /// In the unit the ramp was asked in (the one shown), lightest first, every one under the working weight.
+    /// In the unit the ramp was asked in (the one shown), lightest first, every one under the working weight. For an
+    /// assisted exercise, the most help first, every one with more than the working set.
     public let sets: [SetInput]
     public let source: Source
 
@@ -33,6 +34,7 @@ public func warmupRamp(_ doc: Doc, _ settings: Settings, _ name: String, toward 
     let barbell = equipment(name) == .barbell
     let step = unit == "kg" ? 2.5 : 5
     let lightest = barbell ? Plates.bar(unit) : step
+    let assisted = isAssisted(key)
     let end = min(max(entryIndex, 0), doc.entries.count)
     let earlier = doc.entries[..<end].reversed()
 
@@ -41,8 +43,19 @@ public func warmupRamp(_ doc: Doc, _ settings: Settings, _ name: String, toward 
         let warm = warmups(entry, name, settings)
         guard !warm.isEmpty, let top = firstWorkingWeight(entry, key, settings) else { continue }
         let sets = scaled(warm, from: scale.shown(top), to: target, scale: scale, step: step, lightest: lightest,
-                          pair: working.pair)
+                          pair: working.pair, assisted: assisted)
         if !sets.isEmpty { return WarmupRamp(sets: sets, source: .yours(entry: entry.index)) }
+    }
+
+    // Assisted: a warm-up is the same lift with more help, easiest first.
+    if assisted {
+        var sets: [SetInput] = []
+        for (ratio, reps) in [(1.5, 8), (1.25, 5)] {
+            let w = roundTo(ratio * target, step)
+            guard w > target + 0.001, w < (sets.last?.weight?.value ?? .infinity) else { continue }
+            sets.append(SetInput(weight: .number(w), pair: working.pair, reps: reps))
+        }
+        return sets.isEmpty ? nil : WarmupRamp(sets: sets, source: .suggested)
     }
 
     // 2. The shape of their warm-ups on another lift done with the same kind of equipment.
@@ -51,7 +64,7 @@ public func warmupRamp(_ doc: Doc, _ settings: Settings, _ name: String, toward 
         for line in entry.lines where isWarmupLine(line) && line.shorthand == nil {
             guard let other = line.name else { continue }
             let otherKey = exerciseKey(other, settings.aliases)
-            guard otherKey != key, seen.insert(otherKey).inserted, (equipment(other) == .barbell) == barbell,
+            guard otherKey != key, !isAssisted(otherKey), seen.insert(otherKey).inserted, (equipment(other) == .barbell) == barbell,
                   let top = firstWorkingWeight(entry, otherKey, settings) else { continue }
             let warm = warmups(entry, other, settings)
             // Another lift's weights mean nothing here: only its percentages and reps carry over.
@@ -90,9 +103,9 @@ private func firstWorkingWeight(_ entry: Entry, _ key: String, _ settings: Setti
 
 /// Typed warm-ups moved from a working weight of `from` to `to` (both shown). The same working weight keeps
 /// them exactly as typed; another one keeps each warm-up's share of it and its reps, rounded to the plate step,
-/// never under the bar (or one step) and never at or over the working weight.
+/// never under the bar (or one step) and never at or over the working weight (at or under it when `assisted`).
 private func scaled(_ warm: [SetInput], from: Double, to: Double, scale: WeightScale, step: Double,
-                    lightest: Double, pair: Bool, copyWhenSame: Bool = true) -> [SetInput] {
+                    lightest: Double, pair: Bool, copyWhenSame: Bool = true, assisted: Bool = false) -> [SetInput] {
     let shown = warm.map(scale.set)
     if copyWhenSame, abs(from - to) < 0.01 { return shown }
     guard from > 0 else { return [] }
@@ -102,7 +115,7 @@ private func scaled(_ warm: [SetInput], from: Double, to: Double, scale: WeightS
         case let .number(w)?:
             // The empty bar (or anything at or under it) stays the empty bar.
             let moved = w <= lightest + 0.001 ? lightest : max(lightest, roundTo(w / from * to, step))
-            guard moved < to - 0.001 else { continue }
+            guard assisted ? moved > to + 0.001 : moved < to - 0.001 else { continue }
             var copy = set
             copy.weight = .number(moved)
             copy.pair = pair

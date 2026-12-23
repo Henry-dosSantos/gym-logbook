@@ -1,3 +1,4 @@
+import DossierLink
 import SwiftUI
 
 /// A small drawing of the Apple Watch app's logging screen, for Settings and the walkthrough. Black screen, gray round

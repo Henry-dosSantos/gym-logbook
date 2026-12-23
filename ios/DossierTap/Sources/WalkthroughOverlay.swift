@@ -1,4 +1,5 @@
 import DossierCore
+import DossierLink
 import SwiftUI
 
 /// What the walkthrough draws over the app: the dimming with a hole on the highlighted control, a dot that shows the
@@ -17,7 +18,7 @@ struct CoachOverlay: View {
                     CoachBubble(step: step, offersNext: tour.offersNext, progress: tour.progress)
                 }
                 .id(step.id)
-                .transition(Theme.transition(.opacity.combined(with: .scale(scale: 0.94))))
+                .transition(Theme.grow())
                 // Set out loud: on its way out a view without one drops under the dimming.
                 .zIndex(1)
             }
@@ -58,7 +59,8 @@ private struct CoachSpotlight: View {
                 if let step = tour.step, step.waits, !tour.handsOn, tour.touch.width > 1 {
                     GestureDot(gesture: step.gesture, area: tour.touch)
                         .id(step.id)
-                        .transition(.opacity)
+                        // It shrinks away by itself (`Spot`).
+                        .transition(.identity)
                 }
             }
         .opacity(tour.dim)
@@ -115,7 +117,8 @@ private struct GestureDot: View {
     private struct Spot {
         let point: CGPoint
         let scale: CGFloat
-        let opacity: Double
+        /// 0 gone, 1 there.
+        let shown: Double
     }
 
     private func dot(_ spot: Spot) -> some View {
@@ -124,8 +127,8 @@ private struct GestureDot: View {
             .overlay { Circle().strokeBorder(.white, lineWidth: 2.5) }
             .shadow(color: .black.opacity(0.35), radius: 5, y: 2)
             .frame(width: 30, height: 30)
-            .scaleEffect(spot.scale)
-            .opacity(spot.opacity)
+            // Comes and goes by its size.
+            .scaleEffect(max(0.001, spot.scale * spot.shown))
             .offset(x: spot.point.x - 15, y: spot.point.y - 15)
     }
 
@@ -137,20 +140,20 @@ private struct GestureDot: View {
             // Off the label: toward the trailing end of a wide button, the lower corner of a small one.
             let point = CGPoint(x: area.width > 120 ? area.maxX - min(40, area.width * 0.16) : area.midX + 9, y: area.width > 120 ? area.midY : area.midY + 11)
             let press = Self.ease(t, 0.18, 0.34) - Self.ease(t, 0.42, 0.56)
-            return [Spot(point: point, scale: 1.15 - 0.35 * press, opacity: Self.shown(t, 0, 0.14, 0.62, 0.78))]
+            return [Spot(point: point, scale: 1.15 - 0.35 * press, shown: Self.shown(t, 0, 0.14, 0.62, 0.78))]
         case .swipe:
             let start = area.minX + min(area.width * 0.72, 210)
             let travel = min(area.width * 0.55, 150) * Self.ease(t, 0.2, 0.62)
-            return [Spot(point: CGPoint(x: start - travel, y: middle.y), scale: 1, opacity: Self.shown(t, 0, 0.16, 0.56, 0.72))]
+            return [Spot(point: CGPoint(x: start - travel, y: middle.y), scale: 1, shown: Self.shown(t, 0, 0.16, 0.56, 0.72))]
         case .slide:
             let reach = area.width * 0.3
             let x = middle.x + reach * cos(t * 2 * .pi)
-            return [Spot(point: CGPoint(x: x, y: middle.y), scale: 1, opacity: 1)]
+            return [Spot(point: CGPoint(x: x, y: middle.y), scale: 1, shown: 1)]
         case .pinch:
             let apart = 22 + min(70, area.width * 0.2) * Self.ease(t, 0.18, 0.66)
             let shown = Self.shown(t, 0, 0.16, 0.72, 0.88)
             return [-1.0, 1.0].map { side in
-                Spot(point: CGPoint(x: middle.x + side * apart, y: middle.y - side * apart * 0.45), scale: 1, opacity: shown)
+                Spot(point: CGPoint(x: middle.x + side * apart, y: middle.y - side * apart * 0.45), scale: 1, shown: shown)
             }
         case .look:
             return []
@@ -191,15 +194,25 @@ private struct CoachPlacement: Layout {
         // Clear of an iPhone Duo's strip with the clock and the tabs, too.
         let left = insets.left + Self.edge
         let right = bounds.width - insets.right - Self.edge
-        let width = min(right - left, 400)
-        let fitting = bubble.sizeThatFits(ProposedViewSize(width: width, height: nil))
-        let height = min(fitting.height, bottom - top)
-        let x = min(max(focus.midX - width / 2, left), right - width)
+        var width = min(right - left, 400)
+        func tall(_ width: CGFloat) -> CGFloat {
+            min(bubble.sizeThatFits(ProposedViewSize(width: width, height: nil)).height, bottom - top)
+        }
+        var height = tall(width)
+        var x = min(max(focus.midX - width / 2, left), right - width)
         let y: CGFloat
+        // The room beside the control, for one too tall to leave any over or under it (the calendar of an open Duo).
+        let after = right - focus.maxX - Self.gap
+        let before = focus.minX - Self.gap - left
         if focus.maxY + Self.gap + height <= bottom {
             y = focus.maxY + Self.gap
         } else if focus.minY - Self.gap - height >= top {
             y = focus.minY - Self.gap - height
+        } else if max(after, before) >= 260 {
+            width = min(max(after, before), 400)
+            height = tall(width)
+            x = after >= before ? focus.maxX + Self.gap : focus.minX - Self.gap - width
+            y = min(max(touch.midY - height / 2, top), bottom - height)
         } else if touch.midY < bounds.height / 2 {
             y = bottom - height
         } else {
@@ -233,7 +246,7 @@ private struct CoachBubble: View {
                     Button("Next") { Walkthrough.shared.next() }
                         .buttonStyle(PrimaryButtonStyle(height: Theme.tap, fullWidth: false, radius: Theme.tap / 2))
                         .fixedSize()
-                        .transition(Theme.transition(.opacity.combined(with: .scale(scale: 0.8, anchor: .trailing))))
+                        .transition(Theme.grow(.trailing))
                         .accessibilityIdentifier("coach.next")
                 }
             }
@@ -406,13 +419,12 @@ private struct CoachCard: View {
                 .font(.subheadline.weight(.semibold))
                 .fontDesign(.rounded)
                 .contentTransition(.symbolEffect(.replace))
-                .foregroundStyle(on ? Theme.onText : Theme.text)
                 .lineLimit(2)
                 .minimumScaleFactor(0.8)
                 .padding(.horizontal, 16)
                 .frame(maxWidth: .infinity, minHeight: 48)
                 .contentShape(Capsule())
-                .glassEffect(.choice(selected: on), in: Capsule())
+                .picked(on, in: Capsule())
         }
         .buttonStyle(.glassPress)
         .accessibilityAddTraits(on ? .isSelected : [])

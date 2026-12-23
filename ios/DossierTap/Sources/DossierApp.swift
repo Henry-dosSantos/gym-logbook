@@ -81,7 +81,7 @@ struct RootView: View {
     @State private var showIntro: Bool
     @Environment(\.colorScheme) private var colorScheme
     @State private var showSummary = false
-    /// The lifting basics may open: what was on screen before has faded out.
+    /// The lifting basics may open: what was on screen before has gone.
     @State private var basicsReady = false
     @State private var celebrateSummary = true
     /// The workout as it looked when Finish was tapped.
@@ -96,7 +96,7 @@ struct RootView: View {
         ZStack {
             if model.showWelcome {
                 SetupFlow()
-                    .transition(.opacity)
+                    .transition(Theme.slide(.leading))
             } else {
                 // Every device uses the phone's tabs and paging, iPad and a foldable's inner screen included, so
                 // opening the phone or resizing a window changes the layout inside each tab, never where things live.
@@ -122,7 +122,8 @@ struct RootView: View {
                     .ignoresSafeArea()
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
-                    .transition(.opacity)
+                    // Down behind the summary, which covers all but a dimmed strip of it.
+                    .transition(Theme.slide(.bottom))
             }
 
             if showIntro {
@@ -146,12 +147,12 @@ struct RootView: View {
         // The guided walkthrough, once, over the app it is about.
         .task(id: tourIsDue) {
             guard tourIsDue else { return }
-            // Today stands for a moment once setup has faded out to it.
+            // Today stands for a moment once setup has given way to it.
             await LaunchGate.opened()
             try? await Task.sleep(for: .milliseconds(300))
             if !Task.isCancelled { Walkthrough.shared.begin(model) }
         }
-        // Brand new lifters: the lifting basics once, right after the walkthrough, or once setup has faded out.
+        // Brand new lifters: the lifting basics once, right after the walkthrough, or once setup has gone.
         .task(id: basicsAreDue) {
             basicsReady = false
             guard basicsAreDue else { return }
@@ -168,7 +169,7 @@ struct RootView: View {
         .cardCover(isPresented: $showSummary, tall: true, backdropOpacity: colorScheme == .dark ? 1 : 0.12,
                    // The summary covers the workout's picture now, and closing the summary shows Today. By a clock
                    // from the tap, a slow phone took the picture away first and showed Today before the summary.
-                   onOpened: { withAnimation(Theme.fade) { finishedScreen = nil } }) {
+                   onOpened: { withAnimation(Theme.pop) { finishedScreen = nil } }) {
             SummarySheet(celebrate: celebrateSummary)
                 .environmentObject(model)
         }
@@ -183,7 +184,8 @@ struct RootView: View {
                     // Not interactive: it is a message, not a control.
                     .glassEffect(.regular, in: Capsule())
                     .padding(.top, 8)
-                    .transition(.move(edge: .top).combined(with: .opacity))
+                    // Past the status bar too.
+                    .transition(Theme.transition(.move(edge: .top).combined(with: .offset(y: -80))))
             }
         }
         .animation(Theme.spring, value: model.saveError)
@@ -191,7 +193,7 @@ struct RootView: View {
             // Covers everything: nothing can be logged until the log on disk is safe.
             if let problem = model.logProblem {
                 LogProblemView(problem: problem)
-                    .transition(.opacity)
+                    .transition(Theme.rise)
             }
         }
         .animation(Theme.spring, value: model.logProblem)
@@ -856,7 +858,13 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         }
         // Workout asked for before its tab exists (or after it is gone) falls back to Today.
         let target = self.page(for: tab) ?? self.page(for: .today)
-        if let target, selectedViewController !== target { slide(to: target) }
+        if let target, selectedViewController !== target {
+            if tab == .history, route.historyDay != nil, target.viewIfLoaded?.window == nil, viewIfLoaded?.window != nil {
+                openDay(on: target)
+                return
+            }
+            slide(to: target)
+        }
         // The bar stays visible while logging; it hides only for the keyboard.
         // Typing on a card leaves it alone: the card is already over it.
         let hideBar = typing && presentedViewController == nil
@@ -930,6 +938,28 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         }
         catchUp = glide
         glide.startAnimation()
+    }
+
+    /// A day was asked for: History finds it behind the page on screen, then slides in with it. Asked as the slide
+    /// began, the page came in at its top and jumped to the day half way.
+    private func openDay(on history: UIViewController) {
+        barChanging = true
+        let staging = stage(history)
+        var gone = false
+        let go: () -> Void = { [weak self] in
+            guard let self, !gone else { return }
+            gone = true
+            self.route.historyStands = nil
+            self.barChanging = false
+            // Not taken in time: it slides in all the same, and is never waited for twice.
+            let day = self.route.historyDay
+            self.route.historyDay = nil
+            self.show(self.route.tab)
+            if let day { self.route.historyDay = day }
+            staging.removeFromSuperview()
+        }
+        route.historyStands = go
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { go() }
     }
 
     /// Shows `target` at once (no UIKit transition, so touches keep working), then slides it in from its side over

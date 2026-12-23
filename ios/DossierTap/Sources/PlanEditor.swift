@@ -1,0 +1,1647 @@
+import Accessibility
+import DossierCore
+import SwiftUI
+
+// Edit plan (Henry's pick, 2026-12-23): every set of every exercise in large text. A tap on a set brings up the logging
+// screen's big boxes at the bottom while the list stays where it is; a number is held and slid there, or in the list.
+// Every change is kept as it is made, so there is no Save and no Discard: Undo takes them back one by one.
+
+struct PlanTarget: Identifiable {
+    let date: DayDate
+    var dayName: String? = nil
+    /// Home can preview a specific selection, including apartment substitutions.
+    var preview: PlannedWorkout? = nil
+    /// The exercise that was tapped: the editor opens with its first set picked.
+    var focus: String? = nil
+    var id: DayDate { date }
+}
+
+private struct PlanEditorPresentation: ViewModifier {
+    @Binding var target: PlanTarget?
+    @EnvironmentObject private var model: AppModel
+
+    func body(content: Content) -> some View {
+        // A very large card: the page shows dimmed above it. A drag down on its top edge (or a tap above it) closes it.
+        content.cardCover(item: $target, tall: true, topGap: 14) { target in
+            PlanPage(target: target).environmentObject(model)
+        }
+    }
+}
+
+/// Works out what the editor opens with once. Asked for by the card itself it was worked out again, and the whole page
+/// drawn again, in every frame of a pull on the card.
+private struct PlanPage: View {
+    private final class Once { var start: PlanStart? }
+
+    let target: PlanTarget
+    @EnvironmentObject private var model: AppModel
+    @State private var once = Once()
+
+    var body: some View {
+        if once.start == nil { once.start = start(target) }
+        return PlanEditor(start: once.start ?? start(target))
+    }
+
+    private func start(_ target: PlanTarget) -> PlanStart {
+        var plan = plan(target)
+        let saved = model.plans.plan(on: target.date)
+        if plan.supersets == nil, let saved, normalizeDay(saved.dayName).key == normalizeDay(plan.dayName).key {
+            plan.supersets = saved.supersets
+        }
+        let focus = target.focus.map(model.key)
+        return PlanStart(plan: plan, groups: model.supersets(in: plan), saved: saved,
+                         focus: focus.flatMap { key in plan.exercises.firstIndex { model.key($0.name) == key } })
+    }
+
+    private func plan(_ target: PlanTarget) -> PlannedWorkout {
+        if let preview = target.preview, preview.date == target.date { return preview }
+        if let name = target.dayName, !name.isEmpty {
+            if let saved = model.savedPlan(on: target.date),
+               normalizeDay(name).key == normalizeDay(saved.dayName).key {
+                return saved
+            }
+            if isRestDay(name) {
+                return PlannedWorkout(date: target.date, dayName: restDayName, exercises: [])
+            }
+            return model.suggestedPlan(name, on: target.date)
+        }
+        switch model.dayContents(target.date) {
+        case let .workout(plan, _): return plan
+        case .rest: return PlannedWorkout(date: target.date, dayName: restDayName, exercises: [])
+        default: return PlannedWorkout(date: target.date, dayName: "", exercises: [])
+        }
+    }
+}
+
+extension View {
+    func planEditor(_ target: Binding<PlanTarget?>) -> some View {
+        modifier(PlanEditorPresentation(target: target))
+    }
+}
+
+/// What the editor opens with.
+struct PlanStart {
+    let plan: PlannedWorkout
+    /// Its supersets, as places in its exercises.
+    let groups: [[Int]]
+    /// The plan the day had of its own, if any.
+    let saved: PlannedWorkout?
+    /// The exercise that was tapped, by its place.
+    let focus: Int?
+}
+
+// MARK: - The plan on screen
+
+private struct PlanSet: Identifiable, Equatable {
+    let id = UUID()
+    var value: SetInput
+}
+
+private struct PlanRow: Identifiable, Equatable {
+    let id = UUID()
+    let name: String
+    var sets: [PlanSet]
+
+    init(_ exercise: PlannedExercise) {
+        name = exercise.name
+        sets = exercise.sets.map { PlanSet(value: $0) }
+    }
+
+    var planned: PlannedExercise { PlannedExercise(name: name, sets: sets.map(\.value)) }
+}
+
+/// Everything the editor changes. One of these is one step of Undo.
+private struct PlanDraft: Equatable {
+    var dayName: String
+    var rows: [PlanRow]
+    /// Exercises done together, each group in the plan's order.
+    var supersets: [[UUID]]
+    /// Rep ranges and units changed here, by exercise key.
+    var ranges: [String: ClosedRange<Int>] = [:]
+    var units: [String: String] = [:]
+    /// The day has no plan of its own any more: it follows the schedule again.
+    var follows = false
+
+    init(_ plan: PlannedWorkout, _ groups: [[Int]]) {
+        let rows = plan.exercises.map(PlanRow.init)
+        dayName = plan.dayName
+        self.rows = rows
+        supersets = groups.map { $0.map { rows[$0].id } }
+        tidy()
+    }
+
+    /// Each superset stands together where its first exercise is, in the plan's order. One exercise alone is none.
+    mutating func tidy() {
+        let ids = rows.map(\.id)
+        supersets = supersets.map { group in ids.filter(group.contains) }.filter { $0.count > 1 }
+        var order: [PlanRow] = []
+        for row in rows where !order.contains(where: { $0.id == row.id }) {
+            let group = supersets.first { $0.contains(row.id) } ?? [row.id]
+            order += group.compactMap { id in rows.first { $0.id == id } }
+        }
+        rows = order
+    }
+
+    mutating func edit(_ row: UUID, _ change: (inout PlanRow) -> Void) {
+        guard let i = rows.firstIndex(where: { $0.id == row }) else { return }
+        change(&rows[i])
+    }
+}
+
+/// The set in the big boxes, or every set of its exercise.
+private struct PlanPick: Equatable {
+    let row: UUID
+    var set: UUID?
+}
+
+/// What the page keeps outside its state: none of it is drawn.
+private final class PlanMemo {
+    /// The change being made: several in a row on the same number are one step of Undo.
+    var run: (tag: String, at: Date)?
+    /// A number is held: all of its slide is one step, however long it takes.
+    var holding = false
+    var slides = 0
+    /// The sets being slid, as they were when the hold began.
+    var held: [UUID: SetInput] = [:]
+    /// Where the finger was when a number of the list was held, how many steps it has gone since, and the last tick felt.
+    var slideStart: CGFloat = 0
+    var slideStep = 0
+    var ticked = Date.distantPast
+    /// Writes the plan to disk, a moment after the last change.
+    var keeping: Task<Void, Never>?
+    var kept = false
+    /// The app was left with the editor open, and the changes were saved then; what they replaced.
+    var committed = false
+    var units: [String: String] = [:]
+    var ranges: [String: ClosedRange<Int>] = [:]
+    /// Where the list and its sets are: it changes with every frame of a scroll.
+    var page: ScrollGeometry?
+    var spots: [UUID: CGRect] = [:]
+    var proxy: ScrollViewProxy?
+    /// Takes the boxes' room away once the list has glided out of it.
+    var rooming: Task<Void, Never>?
+    /// What the page asks of the whole log, looked up once. Asked at every step of a slide, it went through every workout
+    /// ever logged each time.
+    private var facts: [String: Any] = [:]
+
+    func fact<Fact>(_ name: String, _ find: () -> Fact) -> Fact {
+        if let known = facts[name] as? Fact { return known }
+        let found = find()
+        facts[name] = found
+        return found
+    }
+}
+
+/// The picked set's frame, for the outline that goes from one set to the next.
+private struct PickedFrame: PreferenceKey {
+    static let defaultValue: Anchor<CGRect>? = nil
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) { value = value ?? nextValue() }
+}
+
+/// A number in the list.
+private struct PlanNumber: Equatable {
+    let set: UUID
+    let weight: Bool
+}
+
+// MARK: - The screen
+
+struct PlanEditor: View {
+    let start: PlanStart
+    @EnvironmentObject private var model: AppModel
+    @CloseCard private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.horizontalSizeClass) private var hSize
+    @Environment(\.verticalSizeClass) private var vSize
+
+    @State private var draft: PlanDraft
+    /// As it opened.
+    @State private var base: PlanDraft
+    @State private var saved: PlannedWorkout?
+    /// What Undo goes back through.
+    @State private var steps: [PlanDraft] = []
+    @State private var memo = PlanMemo()
+    @State private var pick: PlanPick?
+    /// Workouts tried for this day and left again: picking one brings back its own changes.
+    @State private var others: [String: PlanDraft] = [:]
+    @State private var saveFailed = false
+    @State private var discarding = false
+    @State private var choosingDay = false
+    @State private var customDay = ""
+    @State private var picking = false
+    @State private var typing: Typing?
+    @State private var rangeFor: RangeEdit?
+    @State private var swipeOpen: UUID?
+    /// The number of the list a finger holds.
+    @State private var sliding: PlanNumber?
+
+    /// The home indicator's strip, the boxes' height, and the room kept for them at the end of the list.
+    private let homeStrip: CGFloat
+    private var strip: CGFloat { floats ? 0 : homeStrip }
+    /// Open, an iPhone Duo shows the card in the middle, clear of the screen's edges (`CardStage`).
+    private var floats: Bool { hSize == .regular && vSize == .regular }
+    @State private var dockHeight: CGFloat = 0
+    @State private var room: CGFloat = 0
+    /// A short phone (iPhone SE): lower boxes, so a few sets stay in view above them.
+    @State private var lowPage = false
+    @State private var opened = Date()
+
+    // Moving an exercise, as in the workout's own list (`WorkoutList`).
+    @State private var frames: [UUID: CGRect] = [:]
+    @State private var lifted: UUID?
+    @State private var destination = 0
+    @State private var holdStart: CGFloat = 0
+    @State private var translation: CGFloat = 0
+    /// The exercise the lifted one is over: letting go there makes them a superset.
+    @State private var joinTarget: UUID?
+    /// The supersets as drawn from the moment the exercise is let go, and the rows' heights with them.
+    @State private var landing: (groups: [[UUID]], heights: [UUID: CGFloat])?
+    @State private var drop: (() -> Void)?
+    /// Counts saved drops: each one is drawn with no animation.
+    @State private var landed = 0
+
+    @ScaledMetric(relativeTo: .title3) private var repsWidth: CGFloat = 112
+
+    private struct Typing: Identifiable {
+        let pick: PlanPick
+        let weight: Bool
+        var id: String { "\(pick.row)-\(weight)" }
+    }
+
+    private struct RangeEdit: Identifiable {
+        let name: String
+        var id: String { name }
+    }
+
+    /// Everything is there in the first frame: filled in as the card came up, the page was laid out again in every frame
+    /// of its slide.
+    init(start: PlanStart) {
+        self.start = start
+        // Asked of the window: the page's own changes in every frame of the card's way up, and drew the page again each time.
+        homeStrip = min(40, ShakeCapture.keyWindow()?.safeAreaInsets.bottom ?? 0)
+        let draft = PlanDraft(start.plan, start.groups)
+        _draft = State(initialValue: draft)
+        _base = State(initialValue: draft)
+        _saved = State(initialValue: start.saved)
+        if let focus = start.focus {
+            let name = start.plan.exercises[focus].name
+            _pick = State(initialValue: draft.rows.first { $0.name == name }.flatMap { row in
+                row.sets.first.map { PlanPick(row: row.id, set: $0.id) }
+            })
+        }
+    }
+
+    private var date: DayDate { start.plan.date }
+    private var resting: Bool { isRestDay(draft.dayName) }
+    private var glide: Animation { reduceMotion ? Theme.fade : .smooth(duration: 0.34) }
+    private var settle: Animation? { reduceMotion ? nil : .smooth(duration: 0.28) }
+    private let pillFill = Color(uiColor: .tertiarySystemBackground)
+
+    var body: some View {
+        VStack(spacing: 0) {
+            header.readableColumn()
+            list
+        }
+        .overlay(alignment: .bottom) {
+            if floats {
+                // Up from behind the card's own lower edge, not from the screen's: they ran on below the card.
+                dock.frame(maxHeight: .infinity, alignment: .bottom)
+                    .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+            } else {
+                dock
+            }
+        }
+        // The page and the boxes run on under the home indicator, and a number pad on a card over them moves nothing.
+        .ignoresSafeArea(.all, edges: .bottom)
+        .onGeometryChange(for: Bool.self) { $0.size.height < 620 } action: { lowPage = $0 }
+        .background(Theme.background)
+        .movesForKeypad()
+        .cardCloseGuard({
+            guard !hasEdits || keep() else { discarding = true; return false }
+            return true
+        }, change: leaving)
+        .onChange(of: draft) { keepSoon() }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
+            // Left for good from here, nothing is lost.
+            guard hasEdits || memo.committed else { return }
+            commitment()()
+            memo.committed = true
+        }
+        .cardCover(isPresented: $discarding) {
+            ConfirmCard(title: "Couldn’t save the plan",
+                        message: "Your changes are still here. Closing leaves them out.",
+                        confirmTitle: "Close anyway", cancelTitle: "Keep editing",
+                        confirm: { discarding = false; dismiss() }, cancel: { discarding = false })
+        }
+        .cardCover(isPresented: $choosingDay, pageStays: true) { ClosesCard { dayPicker($0) } }
+        .cardCover(isPresented: $picking, tall: true, pageStays: true) { ClosesCard { exercisePicker($0) } }
+        .cardCover(item: $rangeFor, pageStays: true) { edit in
+            RepRangeSheet(name: edit.name, range: range(edit.name)) { range in
+                if range != self.range(edit.name) { change { $0.ranges[model.key(edit.name)] = range } }
+            }
+        }
+        .cardCover(item: $typing, pageStays: true) { typing in numberCard(typing) }
+    }
+
+    // MARK: Header
+
+    private var header: some View {
+        ZStack {
+            Text(base.dayName.isEmpty && base.rows.isEmpty ? "Plan workout" : "Edit plan")
+                .font(.headline)
+                .fontDesign(.rounded)
+                .accessibilityAddTraits(.isHeader)
+            HStack {
+                if !steps.isEmpty {
+                    Button("Undo", systemImage: "arrow.uturn.backward", action: undo)
+                        .buttonStyle(.glassCapsule)
+                        .transition(Theme.grow(.leading))
+                }
+                Spacer(minLength: 0)
+                Button("Done", action: finish)
+                    .font(.subheadline.weight(.bold))
+                    .buttonStyle(PrimaryButtonStyle(height: Theme.tap, fullWidth: false, radius: Theme.tap / 2))
+            }
+            // Its own time: a number changes faster than the button can be seen to grow.
+            .animation(glide, value: steps.isEmpty)
+        }
+        // The title and its two buttons share one line.
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
+        .padding(.horizontal, 16)
+        .padding(.bottom, 8)
+    }
+
+    // MARK: List
+
+    private var list: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    title
+                        .padding(.horizontal, 6)
+                        .padding(.bottom, 6)
+                    if !resting {
+                        let ids = draft.rows.map(\.id)
+                        VStack(spacing: 10) {
+                            ForEach(draft.rows) { row in exercise(row, ids) }
+                        }
+                        .transaction(value: landed) { $0.animation = nil }
+                        .animation(reduceMotion ? nil : Theme.snappy, value: lifted)
+                        .transition(Theme.unfold)
+                        if draft.rows.isEmpty, !isActivityDay(draft.dayName) {
+                            Text("No exercises yet. Left empty, this day keeps its usual ones.")
+                                .font(.body)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .padding(.horizontal, 6)
+                                .transition(Theme.unfold)
+                        }
+                        Button("Add exercise", systemImage: "plus") { picking = true }
+                            .buttonStyle(.glassSquircle)
+                            .padding(.top, 2)
+                            .transition(Theme.unfold)
+                    }
+                    Color.clear.frame(height: 0).id(Self.end).accessibilityHidden(true)
+                }
+                .padding(.horizontal, 16)
+                .padding(.bottom, max(strip + Theme.section, room))
+                .frame(maxWidth: .infinity)
+                .readableColumn()
+                .coordinateSpace(name: "planRows")
+                .overlayPreferenceValue(PickedFrame.self) { spot in outline(spot) }
+            }
+            .softEdges()
+            .onAppear { memo.proxy = proxy }
+            .onScrollGeometryChange(for: ScrollGeometry.self) { $0 } action: { _, now in memo.page = now }
+            .onScrollPhaseChange { _, phase in if phase == .interacting, swipeOpen != nil { swipeOpen = nil } }
+            .onChange(of: pick) { _, now in
+                guard lifted == nil else { return }
+                makeRoom()
+                if now != nil { revealSoon() }
+            }
+            .onChange(of: dockHeight) {
+                makeRoom()
+                revealSoon()
+            }
+        }
+        .sensoryFeedback(.impact(weight: .medium), trigger: lifted) { _, new in new != nil }
+        .sensoryFeedback(.selection, trigger: destination)
+        .sensoryFeedback(.selection, trigger: joinTarget) { _, new in new != nil }
+    }
+
+    /// Room for the boxes at the end of the list. Not while an exercise is carried: the page would move under it.
+    private func makeRoom() {
+        guard lifted == nil else { return }
+        let next = pick == nil ? 0 : dockHeight + 16
+        guard next != room else { return }
+        let least = strip + Theme.section
+        let lost = max(least, room) - max(least, next)
+        if lost > 0, let page = memo.page, let proxy = memo.proxy {
+            // Scrolled down into the room that goes, the list would jump up by it in one frame. It glides back to its
+            // end first, and the room goes when nobody sees it.
+            let height = page.containerSize.height
+            if height > 0, page.contentOffset.y > max(0, page.contentSize.height - lost - height) + 1 {
+                withAnimation(glide) {
+                    proxy.scrollTo(Self.end, anchor: UnitPoint(x: 0.5, y: 1 - max(least, next) / height))
+                }
+                memo.rooming?.cancel()
+                memo.rooming = Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(400))
+                    if !Task.isCancelled { makeRoom() }
+                }
+                return
+            }
+        }
+        // More room is under the page's end, where it is not seen. Growing over many frames, it came too late for the
+        // list to glide a low set up into it.
+        withAnimation(justOpened || lost <= 0 ? nil : glide) { room = next }
+    }
+
+    /// Once the room is there.
+    private func revealSoon() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { reveal() }
+    }
+
+    /// Once more when a new set or exercise stands: the list is told where it is only as it comes in.
+    private func revealNew(_ row: UUID) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+            if pick?.row == row, sliding == nil { reveal() }
+        }
+    }
+
+    private static let end = "planEnd"
+
+    private var justOpened: Bool { Date().timeIntervalSince(opened) < 0.25 }
+
+    /// Glides the list only as far as it takes to see the picked set over the boxes, with the one after it (or all of
+    /// them, when all are picked), and not at all when they are in view.
+    private func reveal() {
+        guard let pick, let proxy = memo.proxy, lifted == nil, dockHeight > 0, let page = memo.page,
+              let sets = draft.rows.first(where: { $0.id == pick.row })?.sets,
+              let first = pick.set.map({ id in sets.firstIndex { $0.id == id } }) ?? 0, sets.indices.contains(first),
+              let frame = memo.spots[sets[first].id] else { return }
+        let last = pick.set == nil ? sets.count - 1 : min(first + 1, sets.count - 1)
+        let end = memo.spots[sets[last].id]?.maxY ?? frame.maxY
+        let height = page.containerSize.height, highest: CGFloat = 32
+        let lowest = max(highest, height - dockHeight - (end - frame.minY) - 14)
+        let top = frame.minY - page.contentOffset.y
+        var place = min(max(highest, top), lowest)
+        guard height > frame.height, abs(place - top) > 1 else { return }
+        // A short phone has to move for most sets: then the exercise comes up whole under the bar, not the day's name cut
+        // in half by it.
+        if lowPage, let card = frames[pick.row] {
+            let whole = frame.minY - card.minY + 14
+            if (highest...lowest).contains(whole) { place = whole }
+        }
+        withAnimation(justOpened ? nil : glide) {
+            proxy.scrollTo(sets[first].id, anchor: UnitPoint(x: 0.5, y: place / (height - frame.height)))
+        }
+    }
+
+    private func outline(_ spot: Anchor<CGRect>?) -> some View {
+        GeometryReader { geo in
+            if let spot {
+                let frame = geo[spot].insetBy(dx: -5, dy: -4)
+                RoundedRectangle(cornerRadius: 17, style: .continuous)
+                    .strokeBorder(Theme.text, lineWidth: 2)
+                    .frame(width: frame.width, height: frame.height)
+                    .offset(x: frame.minX, y: frame.minY)
+                    // Out of the set's own middle: the anchor counts from where it stood before the offset.
+                    .transition(Theme.grow(UnitPoint(x: frame.midX / max(1, frame.width),
+                                                     y: frame.midY / max(1, frame.height))))
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private var title: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(date.date().formatted(.dateTime.weekday(.wide).month(.abbreviated).day()))
+                .font(.subheadline.weight(.semibold))
+            Button {
+                customDay = ""
+                choosingDay = true
+            } label: {
+                HStack(spacing: 8) {
+                    let name = resting ? "Rest day" : draft.dayName.isEmpty ? "Workout" : draft.dayName
+                    Text(name)
+                        .font(.largeTitle.bold()).fontDesign(.rounded)
+                        .multilineTextAlignment(.leading)
+                        .rolls(name)
+                    Image(systemName: "chevron.down").font(.headline)
+                }
+                .frame(minHeight: Theme.tap)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.press)
+            .accessibilityHint("Choose workout or name this day")
+            if let line = underTitle {
+                Text(line)
+                    .rolls(line)
+                    .font(.subheadline)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .transition(Theme.unfold)
+            }
+            if saveFailed {
+                Text("Couldn’t save the plan. Your changes are still here.")
+                    .font(.subheadline.weight(.semibold))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .transition(Theme.unfold)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// "Same exercises as Dec 14", or what a class or cardio day asks for.
+    private var underTitle: String? {
+        let name = draft.dayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, !resting else { return nil }
+        if isActivityDay(name), draft.rows.isEmpty {
+            return isClassDay(name) ? "Log it when class ends: which one, when, how long."
+                                    : "Choose the activity and duration when you train."
+        }
+        let basis = memo.fact("basis " + name) { model.suggestionLabel(name) }
+        return basis.isEmpty ? nil : basis
+    }
+
+    // MARK: Exercise
+
+    /// The room a superset's title takes above its first exercise.
+    private static let titleRoom: CGFloat = 44
+    /// How far a superset's exercises sit in from the edge.
+    private static let indent: CGFloat = 14
+
+    private func exercise(_ row: PlanRow, _ ids: [UUID]) -> some View {
+        let groups = landing?.groups ?? draft.supersets
+        let group = groups.first { $0.contains(row.id) }
+        let joined = group != nil
+        let raised = lifted == row.id && drop == nil
+        // Pulled out while lifted: it already looks like a single exercise. Only drawn so: the layout keeps its room, or
+        // every row would move under the finger and the drop would land elsewhere.
+        let pulled = joined && lifted == row.id && drop == nil && leaves(row.id, ids, groups)
+        return SwipeToDelete(id: row.id, open: $swipeOpen, deleteLabel: "Remove exercise", onTap: nil,
+                             onDelete: { remove(row.id) }) {
+            card(row, ids)
+        }
+        .overlay {
+            // Always there, a line that gains and loses its width: taken away as the exercise is let go, it stayed behind
+            // where the card had been.
+            Theme.squircle.strokeBorder(Theme.text, lineWidth: joinTarget == row.id ? 2.5 : 0).allowsHitTesting(false)
+        }
+        .offset(x: pulled ? -Self.indent : 0)
+        .padding(.leading, joined ? Self.indent : 0)
+        .overlay(alignment: .topLeading) {
+            // A bar down the left, through the gap to the next one, so they read as one.
+            if joined, let group {
+                Capsule()
+                    .fill(Theme.text)
+                    .frame(width: 4)
+                    .padding(.bottom, group.last == row.id ? 0 : -10)
+                    .grown(!pulled, .top)
+                    .transition(Theme.unfold)
+                    .accessibilityHidden(true)
+            }
+        }
+        .padding(.top, group?.first == row.id ? Self.titleRoom : 0)
+        .overlay(alignment: .top) {
+            if let group, group.first == row.id {
+                HStack {
+                    Text("SUPERSET")
+                        .font(.caption.weight(.bold))
+                        .tracking(0.6)
+                    Spacer()
+                    Button("Split") { split(group) }
+                        .buttonStyle(.glassCapsule)
+                        .accessibilityLabel("Split superset")
+                }
+                .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+                .frame(height: Self.titleRoom)
+                .padding(.bottom, 4)
+                .grown(!pulled, .leading)
+                .transition(Theme.unfold)
+            }
+        }
+        .contentShape(Rectangle())
+        // Around the swipe, not in it: a hold on the name or on a number kept the whole card from being swiped.
+        .gesture(HoldToDrag(scrollsOver: sliding == nil ? span : nil, coordinateSpace: .named("planRows"),
+                            began: { beginHold(row, ids, at: $0) },
+                            changed: { moveHold(row.id, ids, to: $0) },
+                            ended: { endHold(row.id, ids, cancelled: $0) }))
+        // Over the finger: the exercise underneath, outline and all, can be hidden by the lifted one.
+        .overlay(alignment: .topLeading) {
+            ZStack(alignment: .bottomLeading) {
+                if raised, let onto = joinTarget, let other = draft.rows.first(where: { $0.id == onto }) {
+                    Text("Superset with \(properName(other.name))")
+                        .font(.subheadline.weight(.semibold))
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .foregroundStyle(Theme.onText)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background(Theme.text, in: Theme.squircleSmall)
+                        .transition(Theme.grow(.bottomLeading))
+                }
+            }
+            // Stands on the card's top edge, however many lines it takes.
+            .frame(height: 0, alignment: .bottomLeading)
+            .offset(y: -8)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+        // A superset's title and bar come in where the exercise is on its way, not where it will land.
+        .geometryGroup()
+        .offset(y: offset(row.id, ids))
+        .scaleEffect(raised ? 1.02 : 1)
+        .shadow(color: .black.opacity(raised ? 0.35 : 0), radius: 14, y: 6)
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("planRows")) } action: { frames[row.id] = $0 }
+        .transition(Theme.unfold)
+        // Outermost, or the row goes under the ones it passes.
+        .zIndex(lifted == row.id ? 2 : 0)
+    }
+
+    private func card(_ row: PlanRow, _ ids: [UUID]) -> some View {
+        let open = pick?.row == row.id
+        let name = properName(row.name)
+        return VStack(spacing: 6) {
+            Button {
+                guard !HoldGate.justHeld else { return }
+                swipeOpen = nil
+                withAnimation(glide) { pick = open ? nil : row.sets.first.map { PlanPick(row: row.id, set: $0.id) } }
+            } label: {
+                HStack(spacing: 8) {
+                    Text(name)
+                        .font(.title3.weight(.semibold))
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.down")
+                        .font(.subheadline.weight(.bold))
+                        .rotationEffect(.degrees(open ? 180 : 0))
+                        .accessibilityHidden(true)
+                }
+                .padding(.horizontal, 6)
+                // Only felt by a name on two or three lines, which stood against the card's edge.
+                .padding(.vertical, 6)
+                .frame(maxWidth: .infinity, minHeight: Theme.tap)
+                .contentShape(Rectangle())
+            }
+            // No press: a hold, to move the exercise, must not look like a tap.
+            .buttonStyle(StillButtonStyle())
+            .accessibilityLabel(name)
+            .accessibilityValue(open ? "Open" : "Closed")
+            .accessibilityHint("Shows its first set in the large boxes. Hold to move it.")
+            .accessibilityIdentifier("planRow." + model.key(row.name))
+            .accessibilityAction(named: "Move up") { shift(row.id, by: -1) }
+            .accessibilityAction(named: "Move down") { shift(row.id, by: 1) }
+            .accessibilityAction(named: "Superset with the one below") {
+                if let i = ids.firstIndex(of: row.id), i + 1 < ids.count { join(row.id, onto: ids[i + 1]) }
+            }
+            .accessibilityAction(named: "Remove exercise") { remove(row.id) }
+            VStack(spacing: 6) {
+                ForEach(Array(row.sets.enumerated()), id: \.element.id) { index, set in
+                    setRow(row, index, set).transition(Theme.unfold)
+                }
+            }
+            .transformAnchorPreference(key: PickedFrame.self, value: .bounds) { spot, all in
+                if open, pick?.set == nil { spot = all }
+            }
+            if row.sets.isEmpty {
+                Button("Add set", systemImage: "plus") { addSet(row.id) }.buttonStyle(.glassSquircle)
+                    .transition(Theme.unfold)
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.top, 4)
+        .padding(.bottom, 10)
+        .foregroundStyle(Theme.text)
+        .background(Theme.tile, in: Theme.squircle)
+        .unfolds(in: Theme.squircle)
+    }
+
+    private func setRow(_ row: PlanRow, _ index: Int, _ set: PlanSet) -> some View {
+        let picked = pick?.row == row.id && (pick?.set == nil || pick?.set == set.id)
+        let one = PlanPick(row: row.id, set: set.id)
+        return HStack(spacing: 8) {
+            Button { choose(one) } label: {
+                Text("\(index + 1)")
+                    .font(.subheadline.weight(.bold))
+                    .monospacedDigit()
+                    .contentTransition(.numericText())
+                    .frame(width: 30, height: 30)
+                    .picked(picked, in: Circle(), off: pillFill)
+                    .frame(width: 36, height: Theme.tap)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.press)
+            .accessibilityHidden(true)
+            number(weightText(set.value, row.name), numeric: scale(row.name).weight(set.value.weight)?.value ?? 0,
+                   label: "Set \(index + 1) weight", one, weight: true)
+            number(set.value.failure ? "Failure" : set.value.repsPhrase, numeric: set.value.count,
+                   label: "Set \(index + 1) reps", one, weight: false)
+                .frame(width: repsWidth)
+        }
+        .anchorPreference(key: PickedFrame.self, value: .bounds) { pick == one ? $0 : nil }
+        .background {
+            Color.clear
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("planRows")) } action: { memo.spots[set.id] = $0 }
+        }
+        // Three columns on one line: larger than this the numbers would shrink again to fit.
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+    }
+
+    /// A number in the list: a tap brings its set into the boxes, a hold slides it right there.
+    private func number(_ text: String, numeric: Double, label: String, _ one: PlanPick, weight: Bool) -> some View {
+        let held = sliding == PlanNumber(set: one.set ?? UUID(), weight: weight)
+        return Button { choose(one) } label: {
+            Text(text)
+                .font(.title3.weight(.semibold))
+                .monospacedDigit()
+                .contentTransition(.numericText(value: numeric))
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .padding(.horizontal, 8)
+                .frame(maxWidth: .infinity, minHeight: Theme.tap)
+                .background(pillFill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.press)
+        // As the big numbers look while they are held (`DragAdjust`).
+        .scaleEffect(held && !reduceMotion ? 1.05 : 1)
+        .background {
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .fill(Theme.text.opacity(held ? 0.12 : 0))
+                .padding(-4)
+        }
+        .animation(reduceMotion ? nil : Theme.pop, value: held)
+        .accessibilityLabel(label)
+        .accessibilityValue(text)
+        .accessibilityHint("Shows this set in the large boxes. Hold and slide to change it.")
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: step(one, weight: weight, up: true)
+            case .decrement: step(one, weight: weight, up: false)
+            @unknown default: break
+            }
+        }
+    }
+
+    private func choose(_ one: PlanPick) {
+        guard !HoldGate.justHeld else { return }
+        withAnimation(glide) {
+            swipeOpen = nil
+            pick = pick == one ? nil : one
+        }
+    }
+
+    // MARK: The boxes
+
+    @ViewBuilder private var dock: some View {
+        ZStack(alignment: .bottom) {
+            if let pick, let row = draft.rows.first(where: { $0.id == pick.row }), !row.sets.isEmpty {
+                boxes(pick, row)
+                    .transition(Theme.rise)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .bottom)
+    }
+
+    private func boxes(_ pick: PlanPick, _ row: PlanRow) -> some View {
+        let index = row.sets.firstIndex { $0.id == pick.set }
+        let sets = index.map { [row.sets[$0].value] } ?? row.sets.map(\.value)
+        let every = pick.set == nil
+        let supportsEach = memo.fact("each " + row.name) { DossierCore.supportsEach(row.name, doc: model.doc, model.settings) }
+        let pair = sets.first?.pair ?? false
+        let range = range(row.name)
+        let weight = boxWeight(sets, row.name), reps = boxReps(sets)
+        let label = every ? "All sets" : "Set \((index ?? 0) + 1)"
+        return VStack(spacing: lowPage ? 8 : 10) {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(properName(row.name))
+                        .rolls(row.id)
+                        .font(.headline)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(label).contentTransition(.numericText()).rolls(every).font(.subheadline)
+                }
+                Spacer(minLength: 0)
+                Button("Close", systemImage: "chevron.down") { withAnimation(glide) { self.pick = nil } }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(GlassCircleStyle())
+                    .accessibilityLabel("Close the boxes")
+            }
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+            HStack(spacing: Theme.group) {
+                ValueTile(
+                    label: unit(row.name), value: weight.text, numeric: weight.numeric,
+                    labelAction: supportsEach ? { togglePair(row.id, to: !pair) } : nil,
+                    tap: { typing = Typing(pick: pick, weight: true) },
+                    minus: { step(pick, weight: true, up: false) },
+                    plus: { step(pick, weight: true, up: true) },
+                    noun: "weight", spoken: weight.spoken, tapHint: "Type the weight",
+                    switchTitle: supportsEach ? (pair ? "Each" : "Total") : nil,
+                    unitAction: { switchUnit(row.name) },
+                    dragBegin: { hold(pick, weight: true) },
+                    dragApply: { slide(pick, weight: true, steps: $0) },
+                    platesAction: loadsPlates(row.name) && !pair ? { typing = Typing(pick: pick, weight: true) } : nil
+                )
+                ValueTile(
+                    label: "reps", value: reps.text, numeric: reps.numeric,
+                    labelAction: { rangeFor = RangeEdit(name: row.name) },
+                    tap: { typing = Typing(pick: pick, weight: false) },
+                    minus: { step(pick, weight: false, up: false) },
+                    plus: { step(pick, weight: false, up: true) },
+                    noun: "reps", spoken: reps.spoken, tapHint: "Type the reps, or choose Failure",
+                    switchTitle: "Range \(range.lowerBound)\u{2013}\(range.upperBound)",
+                    labelHint: "Changes the rep range",
+                    labelFill: Theme.text.opacity(0.1),
+                    dragBegin: { hold(pick, weight: false) },
+                    dragApply: { slide(pick, weight: false, steps: $0) }
+                )
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            // Lower boxes on a short phone, as on the logging screen.
+            .environment(\.loggingHeight, lowPage ? 465 : 495)
+            ViewThatFits(in: .horizontal) {
+                boxButtons(pick, row, index, short: false)
+                boxButtons(pick, row, index, short: true)
+            }
+            .dynamicTypeSize(...DynamicTypeSize.xLarge)
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, lowPage ? 8 : 14)
+        .padding(.bottom, max(strip, 10) + 2)
+        .readableColumn()
+        .background {
+            let shape = UnevenRoundedRectangle(topLeadingRadius: Theme.radiusLarge, topTrailingRadius: Theme.radiusLarge,
+                                               style: .continuous)
+            shape.fill(Theme.background)
+                .overlay { shape.strokeBorder(Theme.text.opacity(0.16), lineWidth: 1) }
+                // Its lower edge is never seen, also as it comes up.
+                .padding(.bottom, -60)
+                .padding(.horizontal, -1)
+        }
+        // A touch between the boxes is not one for the list under them.
+        .contentShape(Rectangle())
+        .onTapGesture {}
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { dockHeight = $0 }
+        .accessibilityElement(children: .contain)
+    }
+
+    private func boxButtons(_ pick: PlanPick, _ row: PlanRow, _ index: Int?, short: Bool) -> some View {
+        let every = pick.set == nil
+        let last = every || row.sets.count == 1
+        return HStack(spacing: 8) {
+            if row.sets.count > 1 {
+                Button {
+                    withAnimation(glide) { self.pick?.set = every ? row.sets.first?.id : nil }
+                } label: {
+                    Text("All sets")
+                        .font(.subheadline.weight(.semibold))
+                        .fontDesign(.rounded)
+                        .padding(.horizontal, 16)
+                        .frame(maxWidth: .infinity, minHeight: Theme.tap)
+                        .contentShape(Capsule())
+                        .picked(every, in: Capsule())
+                }
+                .buttonStyle(.glassPress)
+                .accessibilityAddTraits(every ? .isSelected : [])
+                .fixedSize(horizontal: !short, vertical: false)
+                .transition(Theme.grow(.leading))
+            }
+            Button { addSet(row.id) } label: { Text("Add set") }
+                .buttonStyle(GlassCapsuleStyle(fullWidth: true))
+                .fixedSize(horizontal: !short, vertical: false)
+            Button {
+                if last { remove(row.id) } else if let id = pick.set { removeSet(row.id, id) }
+            } label: {
+                Text(short ? "Remove" : last ? "Remove exercise" : "Remove set \((index ?? 0) + 1)")
+                    .contentTransition(.numericText())
+                    .rolls(last, alignment: .center)
+            }
+            .buttonStyle(GlassCapsuleStyle(fullWidth: true))
+            .accessibilityLabel(last ? "Remove exercise" : "Remove set \((index ?? 0) + 1)")
+        }
+    }
+
+    // MARK: What the numbers say
+
+    private func unit(_ name: String) -> String { draft.units[model.key(name)] ?? model.unit(name) }
+    private func scale(_ name: String) -> WeightScale { WeightScale(from: model.prefs.logUnit, to: unit(name)) }
+    private func range(_ name: String) -> ClosedRange<Int> { draft.ranges[model.key(name)] ?? model.repRange(name) }
+    private func allowsBodyweight(_ name: String) -> Bool {
+        memo.fact("bodyweight " + name) { bodyweightPossible(model.doc, model.settings, name) }
+    }
+
+    private func weightText(_ set: SetInput, _ name: String) -> String {
+        Format.weight(scale(name).set(set), units: unit(name)) ?? (allowsBodyweight(name) ? "Bodyweight" : "\u{2013}")
+    }
+
+    /// One weight, or the lightest and the heaviest of several.
+    private func boxWeight(_ sets: [SetInput], _ name: String) -> (text: String, numeric: Double, spoken: String) {
+        let shown = sets.map { scale(name).weight($0.weight) }
+        func short(_ weight: Weight?) -> String {
+            weight == nil && !allowsBodyweight(name) ? "\u{2013}" : Format.weight(weight)
+        }
+        let numbers = shown.compactMap { $0?.value }
+        if Set(shown).count > 1 {
+            guard numbers.count == shown.count, let low = numbers.min(), let high = numbers.max() else {
+                return ("Mixed", numbers.first ?? 0, "Different weights")
+            }
+            return ("\(jsNumber(low))\u{2013}\(jsNumber(high))", low, "\(jsNumber(low)) to \(jsNumber(high)) \(unit(name))")
+        }
+        guard let first = sets.first else { return ("\u{2013}", 0, "No weight yet") }
+        return (short(shown[0]), numbers.first ?? 0,
+                first.weight == nil && !allowsBodyweight(name) ? "No weight yet" : weightText(first, name))
+    }
+
+    private func boxReps(_ sets: [SetInput]) -> (text: String, numeric: Double, spoken: String) {
+        guard let first = sets.first else { return ("\u{2013}", 0, "") }
+        if sets.contains(where: { $0.failure }) {
+            return sets.allSatisfy(\.failure) ? ("Fail", 0, "To failure") : ("Mixed", 0, "Different reps")
+        }
+        let counts = sets.map(\.count)
+        if let low = counts.min(), let high = counts.max(), low != high {
+            return ("\(jsNumber(low))\u{2013}\(jsNumber(high))", low, "\(jsNumber(low)) to \(jsNumber(high)) reps")
+        }
+        return (first.countText, first.count, first.repsPhrase)
+    }
+
+    // MARK: Changing numbers
+
+    /// Makes one change. Changes with the same `tag`, one right after the other, are one step of Undo; so is all of a
+    /// slide. Back where it started, there is no step left to undo.
+    private func change(_ tag: String? = nil, _ animation: Animation? = Theme.snappy, _ edit: (inout PlanDraft) -> Void) {
+        var next = draft
+        edit(&next)
+        guard next != draft else { return }
+        if next.follows == draft.follows { next.follows = false }
+        let now = Date()
+        let same = tag != nil && memo.run?.tag == tag && !steps.isEmpty
+            && (memo.holding || now.timeIntervalSince(memo.run?.at ?? .distantPast) < 0.9)
+        if let tag { memo.run = (tag, now) } else { memo.run = nil }
+        withAnimation(animation) {
+            if !same { steps = Array(steps.suffix(99)) + [draft] }
+            draft = next
+            if steps.last == next {
+                steps.removeLast()
+                memo.run = nil
+            }
+        }
+    }
+
+    private func undo() {
+        guard let last = steps.last else { return }
+        memo.run = nil
+        withAnimation(glide) {
+            steps.removeLast()
+            draft = last
+            swipeOpen = nil
+            settlePick()
+        }
+        Haptics.lightTap()
+    }
+
+    /// The boxes stay on a set that is still there.
+    private func settlePick() {
+        guard let now = pick else { return }
+        guard let row = draft.rows.first(where: { $0.id == now.row }), !row.sets.isEmpty, !resting else { return pick = nil }
+        if let set = now.set, !row.sets.contains(where: { $0.id == set }) { pick?.set = row.sets.last?.id }
+    }
+
+    /// Changes the numbers of the picked set, or of every one.
+    private func set(_ pick: PlanPick, _ tag: String?, _ edit: (inout SetInput, UUID) -> Void) {
+        change(tag, Theme.quick) { draft in
+            draft.edit(pick.row) { row in
+                for i in row.sets.indices where pick.set == nil || row.sets[i].id == pick.set {
+                    edit(&row.sets[i].value, row.sets[i].id)
+                }
+            }
+        }
+    }
+
+    private func name(_ pick: PlanPick) -> String { draft.rows.first { $0.id == pick.row }?.name ?? "" }
+    private func increment(_ name: String) -> Double { unit(name) == "kg" ? 2.5 : 5 }
+
+    /// The minus and plus buttons: the next 5 lb (2.5 kg), or the next whole rep.
+    private func step(_ pick: PlanPick, weight: Bool, up: Bool) {
+        let before = draft, name = name(pick), scale = scale(name), size = increment(name)
+        set(pick, "\(weight)-\(pick.row)-\(pick.set?.uuidString ?? "all")") { set, _ in
+            guard weight else {
+                if set.failure {
+                    set.failure = false
+                    set.count = max(set.count, 1)
+                } else {
+                    set.count = up ? min(set.count.rounded(.down) + 1, 100) : max(set.count.rounded(.up) - 1, 1)
+                }
+                return
+            }
+            switch scale.weight(set.weight) {
+            case nil: if up { set.weight = scale.input(.number(size)) }
+            case .max: if !up { set.weight = .number(heaviest(model.doc, model.settings, name) ?? 100) }
+            case let .number(w)?:
+                let next = steppedValue(w, up: up, step: size, converted: unit(name) != model.prefs.logUnit)
+                set.weight = next > 0 ? scale.input(.number(min(next, 2000)))
+                    : allowsBodyweight(name) ? nil : scale.input(.number(size))
+            }
+        }
+        if draft != before { UISelectionFeedbackGenerator().selectionChanged() }
+    }
+
+    /// A number is held. False when there is nothing to slide (Max).
+    private func hold(_ pick: PlanPick, weight: Bool) -> Bool {
+        guard lifted == nil, let row = draft.rows.first(where: { $0.id == pick.row }) else { return false }
+        let held = row.sets.filter { pick.set == nil || $0.id == pick.set }
+        guard !weight || held.contains(where: { $0.value.weight != .max }) else { return false }
+        memo.held = Dictionary(held.map { ($0.id, $0.value) }, uniquingKeysWith: { a, _ in a })
+        memo.slides += 1
+        return true
+    }
+
+    /// A card held: one of its numbers slides, anywhere else the exercise is lifted.
+    private func beginHold(_ row: PlanRow, _ ids: [UUID], at point: CGPoint) {
+        guard swipeOpen != row.id else { return }
+        guard let set = row.sets.first(where: { memo.spots[$0.id]?.insetBy(dx: 0, dy: -3).contains(point) == true }),
+              let frame = memo.spots[set.id], point.x > frame.minX + 40
+        else { return beginMove(row.id, ids, at: point.y) }
+        let weight = point.x < frame.maxX - repsWidth - 4
+        guard sliding == nil, hold(PlanPick(row: row.id, set: set.id), weight: weight) else { return }
+        HoldGate.began()
+        swipeOpen = nil
+        memo.slideStart = point.y
+        memo.slideStep = 0
+        sliding = PlanNumber(set: set.id, weight: weight)
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+    }
+
+    private func moveHold(_ row: UUID, _ ids: [UUID], to point: CGPoint) {
+        guard let sliding else { return move(row, ids, to: point.y) }
+        let next = dragStep(travel: Double(memo.slideStart - point.y), current: memo.slideStep, pointsPerStep: 14)
+        guard next != memo.slideStep else { return }
+        memo.slideStep = next
+        slide(PlanPick(row: row, set: sliding.set), weight: sliding.weight, steps: next)
+        if Date().timeIntervalSince(memo.ticked) > 0.05 {
+            UISelectionFeedbackGenerator().selectionChanged()
+            memo.ticked = Date()
+        }
+    }
+
+    private func endHold(_ row: UUID, _ ids: [UUID], cancelled: Bool) {
+        guard let held = sliding else { return endMove(row, ids, cancelled: cancelled) }
+        if cancelled, memo.slideStep != 0 { slide(PlanPick(row: row, set: held.set), weight: held.weight, steps: 0) }
+        sliding = nil
+        HoldGate.ended()
+    }
+
+    /// Every held set `steps` steps from where it was when the hold began.
+    private func slide(_ pick: PlanPick, weight: Bool, steps: Int) {
+        let name = name(pick), scale = scale(name), size = increment(name)
+        memo.holding = true
+        defer { memo.holding = false }
+        set(pick, "slide-\(memo.slides)") { set, id in
+            guard let from = memo.held[id] else { return }
+            guard steps != 0 else { set = from; return }
+            guard weight else {
+                set.failure = false
+                set.count = dragAdjustedValue(start: max(from.count, 1), steps: steps, increment: 0.5, lower: 1, upper: 100)
+                return
+            }
+            guard from.weight != .max else { return }
+            let value = dragAdjustedValue(start: scale.weight(from.weight)?.value ?? 0, steps: steps, increment: size,
+                                          lower: allowsBodyweight(name) ? 0 : size, upper: 2000)
+            set.weight = value > 0 ? scale.input(.number((value * 100).rounded() / 100), original: from.weight) : nil
+        }
+    }
+
+    private func switchUnit(_ name: String) {
+        change(nil, Theme.quick) { $0.units[model.key(name)] = unit(name) == "lb" ? "kg" : "lb" }
+    }
+
+    private func togglePair(_ row: UUID, to pair: Bool) {
+        change(nil, Theme.quick) { draft in
+            draft.edit(row) { row in for i in row.sets.indices { row.sets[i].value.pair = pair } }
+        }
+    }
+
+    private func numberCard(_ typing: Typing) -> some View {
+        let name = name(typing.pick), row = draft.rows.first { $0.id == typing.pick.row }
+        let index = row?.sets.firstIndex { $0.id == typing.pick.set }
+        let first = scale(name).set((index.flatMap { row?.sets[$0] } ?? row?.sets.first)?.value ?? SetInput(weight: nil, reps: 8))
+        return PlanNumberCard(weight: typing.weight, set: first, name: name, unit: unit(name),
+                              which: index.map { "Set \($0 + 1)" } ?? "All sets",
+                              allowsBodyweight: allowsBodyweight(name)) { new in
+            let scale = scale(name)
+            set(typing.pick, nil) { set, _ in
+                switch new {
+                case let .weight(weight): set.weight = scale.input(weight, original: set.weight)
+                case let .reps(count): set.failure = false; set.count = count
+                case .failure: set = SetInput(weight: set.weight, pair: set.pair, count: 0, failure: true)
+                }
+            }
+        }
+    }
+
+    // MARK: Sets and exercises
+
+    /// Another set like the last one (or the suggested first set when there is none), and the boxes go to it.
+    private func addSet(_ id: UUID) {
+        guard let row = draft.rows.first(where: { $0.id == id }) else { return }
+        let new = PlanSet(value: row.sets.last?.value ?? model.suggestedSets(row.name).first ?? SetInput(weight: nil, reps: 8))
+        change(nil, glide) { draft in
+            draft.edit(id) { $0.sets.append(new) }
+        }
+        // With all the sets picked, the new one is one of them.
+        if pick?.row != id || pick?.set != nil { withAnimation(glide) { pick = PlanPick(row: id, set: new.id) } }
+        revealNew(id)
+    }
+
+    private func removeSet(_ row: UUID, _ id: UUID) {
+        guard let sets = draft.rows.first(where: { $0.id == row })?.sets, let i = sets.firstIndex(where: { $0.id == id })
+        else { return }
+        let next = i + 1 < sets.count ? sets[i + 1].id : sets[max(0, i - 1)].id
+        withAnimation(glide) { pick = PlanPick(row: row, set: next) }
+        change(nil, glide) { $0.edit(row) { $0.sets.remove(at: i) } }
+    }
+
+    private func remove(_ id: UUID) {
+        if pick?.row == id { withAnimation(glide) { pick = nil } }
+        change(nil, glide) { draft in
+            draft.rows.removeAll { $0.id == id }
+            draft.tidy()
+        }
+    }
+
+    private func add(_ name: String) {
+        guard cardioSpec(name) == nil else { return }
+        let key = model.key(name)
+        guard !draft.rows.contains(where: { model.key($0.name) == key }) else { return }
+        let row = PlanRow(PlannedExercise(name: name, sets: model.suggestedSets(name)))
+        change(nil, glide) { draft in
+            if resting || draft.dayName.isEmpty { draft.dayName = "Workout" }
+            draft.rows.append(row)
+        }
+        withAnimation(glide) { pick = row.sets.first.map { PlanPick(row: row.id, set: $0.id) } }
+        revealNew(row.id)
+    }
+
+    private func split(_ group: [UUID]) {
+        change(nil, glide) { $0.supersets.removeAll { $0 == group } }
+    }
+
+    private func join(_ id: UUID, onto target: UUID) {
+        change(nil, glide) { draft in
+            let ids = draft.rows.map(\.id)
+            draft.supersets = supersets(draft.supersets, moving: id, onto: target, leaving: false, order: ids)
+            draft.tidy()
+        }
+    }
+
+    private func shift(_ id: UUID, by step: Int) {
+        change(nil, glide) { draft in
+            guard let i = draft.rows.firstIndex(where: { $0.id == id }), draft.rows.indices.contains(i + step) else { return }
+            draft.rows.swapAt(i, i + step)
+            draft.tidy()
+        }
+    }
+
+    /// What a card brings in is put on the page once the card is gone (`CloseCard`).
+    private func exercisePicker(_ close: CloseCard.Action) -> some View {
+        VStack(alignment: .leading, spacing: Theme.group) {
+            HStack {
+                Text("Add exercise").font(.title2.bold())
+                Spacer()
+                Button("Close", systemImage: "xmark") { close() }
+                    .labelStyle(.iconOnly).frame(width: Theme.tap, height: Theme.tap)
+            }
+            ScrollView {
+                ExercisePicker(onPick: { name in close { add(name) } }, inline: true,
+                               excludedKeys: Set(draft.rows.map { model.key($0.name) }))
+            }
+        }
+        .padding(20).background(Theme.background, in: Theme.squircle)
+    }
+
+    // MARK: Moving an exercise
+
+    private func offset(_ id: UUID, _ ids: [UUID]) -> CGFloat {
+        guard let lifted, let from = ids.firstIndex(of: lifted), let i = ids.firstIndex(of: id),
+              let height = landing?.heights[lifted] ?? frames[lifted]?.height else { return 0 }
+        if lifted == id { return translation }
+        if i > from && i <= destination { return -height - 10 }
+        if i < from && i >= destination { return height + 10 }
+        return 0
+    }
+
+    /// From the first exercise to the last: how far carrying one scrolls the page.
+    private var span: ClosedRange<CGFloat>? {
+        let shown = draft.rows.compactMap { frames[$0.id] }
+        guard let top = shown.map(\.minY).min(), let bottom = shown.map(\.maxY).max() else { return nil }
+        return top...bottom
+    }
+
+    /// The order with `id` moved to where it would land now.
+    private func order(_ id: UUID, _ ids: [UUID], at place: Int) -> [UUID] {
+        var out = ids.filter { $0 != id }
+        out.insert(id, at: max(0, min(place, out.count)))
+        return out
+    }
+
+    /// Lifted, `id` would land away from every other exercise of its superset: letting go takes it out.
+    private func leaves(_ id: UUID, _ ids: [UUID], _ groups: [[UUID]]) -> Bool {
+        guard joinTarget == nil, let group = groups.first(where: { $0.contains(id) }) else { return false }
+        let order = order(id, ids, at: destination)
+        guard let i = order.firstIndex(of: id) else { return false }
+        return ![i - 1, i + 1].contains { order.indices.contains($0) && group.contains(order[$0]) }
+    }
+
+    /// The exercise under the lifted one's middle, when it is well inside it (the middle half): a drop there joins them.
+    private func under(_ id: UUID, _ ids: [UUID], center: CGFloat) -> UUID? {
+        let own = draft.supersets.first { $0.contains(id) } ?? []
+        return ids.first { other in
+            guard other != id, !own.contains(other), let frame = frames[other] else { return false }
+            let top = frame.minY + offset(other, ids)
+            return center > top + frame.height * 0.25 && center < top + frame.height * 0.75
+        }
+    }
+
+    private func beginMove(_ id: UUID, _ ids: [UUID], at y: CGFloat) {
+        guard lifted == nil, let from = ids.firstIndex(of: id) else { return }
+        HoldGate.began()
+        swipeOpen = nil
+        destination = from
+        holdStart = y
+        translation = 0
+        landing = nil
+        lifted = id
+        // The boxes go down out of the way; the room for them stays until the exercise is let go.
+        withAnimation(glide) { pick = nil }
+    }
+
+    private func move(_ id: UUID, _ ids: [UUID], to y: CGFloat) {
+        guard lifted == id, drop == nil, let from = ids.firstIndex(of: id), let frame = frames[id] else { return }
+        translation = y - holdStart
+        // Over the middle of another: it is outlined, and the others hold still until the exercise moves on.
+        let target = under(id, ids, center: frame.midY + translation)
+        if target != joinTarget { withAnimation(settle) { joinTarget = target } }
+        guard target == nil else { return }
+        let mids = ids.map { Double(frames[$0]?.midY ?? .infinity) }
+        guard mids.allSatisfy(\.isFinite) else { return }
+        let next = reorderDestination(mids: mids, from: from, current: destination, center: Double(frame.midY + translation))
+        if next != destination { withAnimation(reduceMotion ? nil : Theme.snappy) { destination = next } }
+    }
+
+    /// The finger is up: see `ReorderDrop`.
+    private func endMove(_ id: UUID, _ ids: [UUID], cancelled: Bool) {
+        HoldGate.ended()
+        guard lifted == id, drop == nil, let from = ids.firstIndex(of: id) else { return }
+        let groups = draft.supersets
+        let leaving = !cancelled && leaves(id, ids, groups)
+        let hover = order(id, ids, at: destination)
+        // Let go between two exercises of another superset: it joins that one.
+        var onto = cancelled ? nil : joinTarget
+        if !cancelled, onto == nil, let i = hover.firstIndex(of: id), i > 0, i + 1 < hover.count,
+           let group = groups.first(where: { $0.contains(hover[i - 1]) && $0.contains(hover[i + 1]) }), !group.contains(id) {
+            onto = hover[i - 1]
+        }
+        let place = cancelled ? from : onto.map { joinPlace(id, onto: $0, ids, groups) } ?? destination
+        let final = order(id, ids, at: place)
+        // A superset made or split opens or closes its title, its bar and its indent as the exercise glides, not after.
+        let after = cancelled ? groups : supersets(groups, moving: id, onto: onto, leaving: leaving, order: final)
+        let heights = Dictionary(ids.map { ($0, (frames[$0]?.height ?? 0) + titleRoom($0, after) - titleRoom($0, groups)) },
+                                 uniquingKeysWith: { a, _ in a })
+        let save: () -> Void = {
+            // Everything is where the glide left it, unless a name wrapped onto another line in the narrower card.
+            let steady = ids.allSatisfy { abs((frames[$0]?.height ?? 0) - (heights[$0] ?? 0)) < 1 }
+            withAnimation(steady ? nil : settle) {
+                if steady { landed += 1 }
+                lifted = nil
+                translation = 0
+                landing = nil
+            }
+            change(nil, steady ? nil : settle) { draft in
+                draft.rows = final.compactMap { id in draft.rows.first { $0.id == id } }
+                draft.supersets = after
+            }
+            makeRoom()
+        }
+        withAnimation(ReorderDrop.glide) {
+            drop = save
+            joinTarget = nil
+            destination = place
+            landing = (after, heights)
+            translation = ReorderDrop.pull(from: from, to: place, heights: ids.map { heights[$0] ?? 0 }, spacing: 10)
+        } completion: {
+            saveDrop()
+        }
+    }
+
+    private func saveDrop() {
+        guard let save = drop else { return }
+        drop = nil
+        save()
+    }
+
+    private func titleRoom(_ id: UUID, _ groups: [[UUID]]) -> CGFloat {
+        groups.contains { $0.first == id } ? Self.titleRoom : 0
+    }
+
+    /// The supersets once `id` has joined `onto`'s, left its own, or only moved: each in the plan's order.
+    private func supersets(_ groups: [[UUID]], moving id: UUID, onto: UUID?, leaving: Bool, order: [UUID]) -> [[UUID]] {
+        var out = groups
+        if onto != nil || leaving { out = out.map { $0.filter { $0 != id } }.filter { $0.count > 1 } }
+        if let onto {
+            if let i = out.firstIndex(where: { $0.contains(onto) }) { out[i].append(id) } else { out.append([onto, id]) }
+        }
+        return out.map { group in order.filter(group.contains) }
+    }
+
+    /// Where `id` goes when it joins `target`: right after the last exercise of that superset.
+    private func joinPlace(_ id: UUID, onto target: UUID, _ ids: [UUID], _ groups: [[UUID]]) -> Int {
+        let rest = ids.filter { $0 != id }
+        let group = groups.first { $0.contains(target) } ?? [target]
+        return (group.compactMap { rest.firstIndex(of: $0) }.max() ?? rest.count - 1) + 1
+    }
+
+    // MARK: Which workout
+
+    /// The user's own list of workouts, with Push, Pull, Legs unless taken off it, and rest.
+    private var dayTypes: [String] {
+        var names: [String] = []
+        let usual = ["Push", "Pull", "Legs"].filter { !model.isDayRemoved($0) }
+        for name in model.workoutNames + usual + [restDayName] where !names.contains(where: { key(ofDay: $0) == key(ofDay: name) }) {
+            names.append(name)
+        }
+        return names
+    }
+
+    private func dayPicker(_ close: CloseCard.Action) -> some View {
+        VStack(alignment: .leading, spacing: Theme.group) {
+            Text("Workout").font(.title2.bold())
+            HStack {
+                TextField("Custom workout name", text: $customDay)
+                    .textInputAutocapitalization(.words)
+                    .padding(.horizontal, 14).frame(minHeight: 48)
+                    .background(Theme.tile, in: Theme.squircleSmall)
+                    .submitLabel(.done)
+                    .onSubmit { nameDay(close) }
+                Button("Done") { nameDay(close) }.buttonStyle(.glassCapsule)
+            }
+            ScrollView {
+                VStack(spacing: 0) {
+                    // Typing narrows the list to the names that hold it, so an existing one is a tap away.
+                    let typed = customDay.lowercased().filter { !$0.isWhitespace }
+                    ForEach(dayTypes.filter {
+                        typed.isEmpty || $0.lowercased().filter { !$0.isWhitespace }.contains(typed)
+                    }, id: \.self) { name in
+                        Button {
+                            close { pickDay(name) }
+                        } label: {
+                            HStack {
+                                Text(name).font(.headline)
+                                Spacer()
+                                if normalizeDay(draft.dayName).key == normalizeDay(name).key {
+                                    Image(systemName: "checkmark")
+                                }
+                            }
+                            .frame(minHeight: 48).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.press)
+                    }
+                }
+            }
+            .frame(maxHeight: 320)
+            HStack {
+                Button("Cancel") { close() }.buttonStyle(.glassCapsule)
+                Spacer(minLength: 8)
+                // Takes the day's own plan back out.
+                if (saved != nil || !steps.isEmpty) && !draft.follows {
+                    Button("Reset this day", systemImage: "arrow.counterclockwise") {
+                        close { followSchedule() }
+                    }
+                    .buttonStyle(.glassCapsule)
+                    .accessibilityHint("Puts back the workout your schedule has for this day")
+                }
+            }
+        }
+        .padding(20)
+        .padding(.top, 4)
+        .cardSurface()
+    }
+
+    private func key(ofDay name: String) -> String { normalizeDay(name).key ?? name.lowercased() }
+
+    /// A name typed by hand: one of the usual workouts brings its exercises, a new one keeps those that are here.
+    private func nameDay(_ close: CloseCard.Action) {
+        let name = customDay.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        close {
+            let known = dayTypes.contains { key(ofDay: $0) == key(ofDay: name) } || others[key(ofDay: name)] != nil
+                || model.isDayName(name)
+            if known || resting || draft.rows.isEmpty { pickDay(name) } else { change(nil, glide) { $0.dayName = name } }
+        }
+    }
+
+    private func pickDay(_ name: String) {
+        let old = draft.dayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard key(ofDay: old) != key(ofDay: name) else { return }
+        others[key(ofDay: old)] = draft
+        show(others[key(ofDay: name)] ?? fresh(isRestDay(name) ? PlannedWorkout(date: date, dayName: restDayName, exercises: [])
+                                                               : model.suggestedPlan(name, on: date)))
+    }
+
+    private func followSchedule() {
+        var next = fresh(model.scheduledPlan(on: date) ?? PlannedWorkout(date: date, dayName: "", exercises: []))
+        next.follows = true
+        others = [:]
+        show(next)
+    }
+
+    private func fresh(_ plan: PlannedWorkout) -> PlanDraft { PlanDraft(plan, model.supersets(in: plan)) }
+
+    /// Another workout takes the page over. Units and rep ranges belong to the exercises, whatever the workout.
+    private func show(_ other: PlanDraft) {
+        change(nil, glide) { draft in
+            let ranges = draft.ranges, units = draft.units
+            draft = other
+            draft.ranges.merge(ranges) { _, new in new }
+            draft.units.merge(units) { _, new in new }
+        }
+        withAnimation(glide) { pick = nil }
+    }
+
+    // MARK: Keeping it
+
+    private func names(_ draft: PlanDraft) -> [[String]] {
+        draft.supersets.map { $0.compactMap { id in draft.rows.first { $0.id == id }?.name } }
+    }
+
+    /// The plan as it is on screen. An exercise with no sets is left out.
+    private var planned: PlannedWorkout {
+        let name = draft.dayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        var plan = PlannedWorkout(date: date, dayName: resting ? restDayName : name.isEmpty ? "Workout" : name,
+                                  exercises: resting ? [] : draft.rows.filter { !$0.sets.isEmpty }.map(\.planned), chosen: true)
+        // Pairs that are only the ones from last time stay last time's: a plan of its own is saved for a change to them.
+        let usual = model.supersets(in: plan).map { $0.map { plan.exercises[$0].name } }
+        let own = names(draft)
+        if start.plan.supersets != nil || Set(usual) != Set(own) { plan.supersets = own }
+        return plan
+    }
+
+    /// Whether the day's plan differs from what the editor opened with. A change that was undone is none.
+    private var planEdited: Bool {
+        if draft.follows { return saved != nil }
+        return key(ofDay: draft.dayName) != key(ofDay: base.dayName) || draft.rows.map(\.planned) != base.rows.map(\.planned)
+            || names(draft) != names(base)
+    }
+
+    private func unitBefore(_ key: String) -> String { memo.units[key] ?? model.unit(key) }
+    private func rangeBefore(_ key: String) -> ClosedRange<Int> { memo.ranges[key] ?? model.repRange(key) }
+
+    private var hasEdits: Bool {
+        planEdited || draft.units.contains { $0.value != unitBefore($0.key) }
+            || draft.ranges.contains { $0.value != rangeBefore($0.key) }
+    }
+
+    private func keepSoon() {
+        memo.keeping?.cancel()
+        memo.keeping = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(500))
+            guard !Task.isCancelled else { return }
+            keep()
+        }
+    }
+
+    /// Writes the plan to disk as it is now, with nothing changed behind the card. False when it can't be.
+    @discardableResult private func keep() -> Bool {
+        guard planEdited || memo.kept else { return true }
+        let plan = planEdited && !draft.follows ? planned : nil, gone = planEdited && draft.follows
+        do {
+            try model.plans.keep { plans in
+                if let plan { plans[date] = plan } else if gone { plans[date] = nil } else { plans[date] = saved }
+            }
+            memo.kept = true
+            if saveFailed { withAnimation(glide) { saveFailed = false } }
+            return true
+        } catch {
+            if !saveFailed { withAnimation(glide) { saveFailed = true } }
+            AccessibilityNotification.Announcement("Couldn’t save the plan. Your changes are still here.").post()
+            return false
+        }
+    }
+
+    /// Saves everything for the rest of the app, worked out now and run when it can be seen.
+    private func commitment() -> () -> Void {
+        memo.keeping?.cancel()
+        let plan = planEdited ? planned : nil, gone = planEdited && draft.follows
+        let back = !planEdited && memo.committed
+        for key in draft.units.keys where memo.units[key] == nil { memo.units[key] = model.unit(key) }
+        for key in draft.ranges.keys where memo.ranges[key] == nil { memo.ranges[key] = model.repRange(key) }
+        let units = memo.units.merging(draft.units) { _, new in new }.filter { model.unit($0.key) != $0.value }
+        let ranges = memo.ranges.merging(draft.ranges) { _, new in new }.filter { model.repRange($0.key) != $0.value }
+        let app = model, before = saved, day = date
+        return {
+            do {
+                if gone { try app.removePlan(on: day) } else if let plan { try app.savePlan(plan) }
+                else if back { try app.putBackPlan(before, on: day) }
+            } catch { StorageProblem.saveFailed("plans", error) }
+            if !units.isEmpty { app.saveUnits(units) }
+            for (key, range) in ranges { app.setRepRange(key, range) }
+        }
+    }
+
+    /// What closing the card changes on the page behind it.
+    private func leaving() -> (() -> Void)? {
+        saveDrop()
+        guard hasEdits || memo.committed else {
+            memo.keeping?.cancel()
+            // Changes that were kept and then undone.
+            if memo.kept { keep() }
+            return nil
+        }
+        return commitment()
+    }
+
+    private func finish() {
+        saveDrop()
+        guard !hasEdits || keep() else { return }
+        if let change = leaving() { dismiss(then: change) } else { dismiss() }
+    }
+}
+
+// MARK: - Typing a number
+
+/// The number pad for one of the boxes: the logging screen's own weight and reps cards, for a set of the plan.
+private struct PlanNumberCard: View {
+    enum Change {
+        case weight(Weight?)
+        case reps(Double)
+        case failure
+    }
+
+    let weight: Bool
+    /// The set as shown, in `unit`.
+    let set: SetInput
+    let name: String
+    let unit: String
+    /// "Set 1", "All sets".
+    let which: String
+    let allowsBodyweight: Bool
+    let save: (Change) -> Void
+    @CloseCard private var dismiss
+    @Environment(\.cardShort) private var short
+    @State private var text = ""
+    @FocusState private var focused: Bool
+
+    private var showsMax: Bool { weight && (set.weight == .max || offersMax(name)) }
+
+    /// The weight as typed so far, for the bar loader; what the set had until a key is pressed.
+    private var typed: Double? {
+        if let w = NumberField.typedWeight(text) { return w?.value }
+        return text.isEmpty ? nil : set.weight?.value
+    }
+
+    var body: some View {
+        SheetCard(title: weight ? "Weight" : "Reps", onCancel: { dismiss() }, onConfirm: confirm) {
+            Text("\(properName(name)), \(which)")
+                .font(.subheadline.weight(.semibold))
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                NumberField(label: weight ? "Weight" : "Reps", text: $text,
+                            start: weight ? NumberField.weightText(set.weight) : set.failure ? "" : set.countText,
+                            decimal: weight, size: 56, onSubmit: confirm)
+                    .focused($focused)
+                Text(weight ? (set.pair ? "\(unit) each" : unit) : "reps")
+                    .font(.title3.weight(.semibold))
+                    .fixedSize()
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 6)
+            .background(Theme.tile, in: Theme.squircleSmall)
+            .contentShape(Theme.squircleSmall)
+            .onTapGesture { focused = true }
+            if weight, loadsPlates(name), !set.pair {
+                BarLoader(weight: typed, weightUnit: unit, fit: short ? .row : .full)
+            }
+            if showsMax {
+                MaxButton(selected: set.weight == .max) { save(.weight(.max)); dismiss() }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if !weight {
+                FailureButton(selected: set.failure) { save(set.failure ? .reps(1) : .failure); dismiss() }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .opensKeypad($focused)
+        .ridesKeyboard()
+    }
+
+    private func confirm() {
+        if weight {
+            // 0 means bodyweight, only for an exercise that can be done that way.
+            if let new = NumberField.typedWeight(text), new != nil || allowsBodyweight, new != set.weight { save(.weight(new)) }
+        } else if let reps = NumberField.typedReps(text) {
+            save(.reps(reps))
+        }
+        dismiss()
+    }
+}

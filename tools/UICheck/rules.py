@@ -15,8 +15,9 @@ found = []
 RULES = [
     ("interactive glass in scrolling content bulges when a scroll starts on it, then snaps back: use plain glass with "
      ".glassPress (Theme.swift, GlassPress). Only the top bars' buttons keep it",
-     r"\.interactive\(\)", {"WorkoutView.swift": 5, "PageBar.swift": 1, "SettingsScreen.swift": 1}),
-    ("system sheets, alerts and menus are not used: cardCover, ConfirmCard and OptionsCard (CardCover.swift)",
+     r"\.interactive\(\)", {"WorkoutView.swift": 5, "SettingsScreen.swift": 1}),
+    ("system sheets, alerts and menus are not used: cardCover and ConfirmCard (CardCover.swift), "
+     "optionsMenu and GrowingMenu (MenuMotion.swift)",
      r"\.(sheet|alert|contextMenu|confirmationDialog|popover|actionSheet)\s*[({]|(?<![\w.])Menu\s*[({]",
      {"ShakeReport.swift": 1}),  # the mail composer
     ("nothing is cut off with \"...\": let text wrap, or shrink it with minimumScaleFactor",
@@ -25,6 +26,11 @@ RULES = [
      r"SheetCard\(title: (properName\(|[\w.]*[nN]ame\b)", {}),
     ("no disclosure arrows on things that open", r'"chevron\.(right|forward)"',
      {"HistoryScreen.swift": 1, "GoalSheet.swift": 1}),  # next month
+    ("nothing fades in or out: use one of the moves in Moves.swift (Theme.grow, .unfold, .sweep, .slide, .rolls). A fade "
+     "is only for Reduce Motion, which Theme.transition sees to",
+     r"\.transition\(.*\.opacity|\.combined\(with: \.opacity\)|[?:] \.opacity\b|\.contentTransition\(\.(opacity|interpolate)\)"
+     r"|\.blurReplace|: AnyTransition = \.opacity",
+     {"Theme.swift": 1}),  # Theme.transition itself
 ]
 
 for path in sorted(root.rglob("*.swift")):

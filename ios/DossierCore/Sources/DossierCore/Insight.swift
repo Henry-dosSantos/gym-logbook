@@ -97,12 +97,15 @@ private func comparableEntries(_ doc: Doc, _ current: Entry, _ prior: [Entry], _
     }
 }
 
-private func workingSets(_ entry: Entry) -> [(name: String, key: String, weight: Double, reps: Int, pair: Bool)] {
+/// The counted sets with a weight; for an assisted exercise a bodyweight set too, as one with no help (0).
+private func workingSets(_ entry: Entry, _ settings: Settings) -> [(name: String, key: String, weight: Double, reps: Int, pair: Bool)] {
     var out: [(String, String, Double, Int, Bool)] = []
     for line in countingLines(entry) {
         guard let name = line.name else { continue }
+        let assisted = isAssisted(exerciseKey(name, settings.aliases))
         for set in line.sets ?? [] {
-            guard set.seconds == nil, let reps = set.reps, reps >= 1, let weight = set.weight?.value, weight > 0 else { continue }
+            guard set.seconds == nil, let reps = set.reps, reps >= 1, let weight = assisted ? assistance(set.weight) : set.weight?.value,
+                  weight > 0 || assisted else { continue }
             out.append((name, exerciseKey(name, []), weight, Int(reps), set.pair))
         }
     }
@@ -110,17 +113,23 @@ private func workingSets(_ entry: Entry) -> [(name: String, key: String, weight:
 }
 
 private func keyedSets(_ entry: Entry, _ settings: Settings) -> [(name: String, key: String, weight: Double, reps: Int, pair: Bool)] {
-    workingSets(entry).map { ($0.name, exerciseKey($0.name, settings.aliases), $0.weight, $0.reps, $0.pair) }
+    workingSets(entry, settings).map { ($0.name, exerciseKey($0.name, settings.aliases), $0.weight, $0.reps, $0.pair) }
 }
 
 private func volume(of sets: [(name: String, key: String, weight: Double, reps: Int, pair: Bool)]) -> Double {
-    sets.reduce(0) { $0 + $1.weight * Double($1.reps) * ($1.pair ? 2 : 1) }
+    // Help isn't work done.
+    sets.filter { !isAssisted($0.key) }.reduce(0) { $0 + $1.weight * Double($1.reps) * ($1.pair ? 2 : 1) }
+}
+
+/// What a set is judged by: the estimated 1RM, or for an assisted exercise the least help.
+private func liftScore(_ key: String, _ weight: Double, _ reps: Int) -> Double? {
+    isAssisted(key) ? assistedScore(.number(weight), Double(reps)) : epley1RM(weight, Double(reps))
 }
 
 private func bestLift(_ sets: [(name: String, key: String, weight: Double, reps: Int, pair: Bool)]) -> [String: LiftSet] {
     var best: [String: LiftSet] = [:]
     for set in sets {
-        guard let estimate = epley1RM(set.weight, Double(set.reps)) else { continue }
+        guard let estimate = liftScore(set.key, set.weight, set.reps) else { continue }
         let lift = LiftSet(name: set.name, key: set.key, weight: set.weight, reps: set.reps, estimate: estimate)
         if let old = best[set.key] {
             if estimate > old.estimate + 0.01 || (abs(estimate - old.estimate) <= 0.01 && set.weight > old.weight) {
@@ -141,8 +150,8 @@ private func prLine(_ current: Entry, _ prior: [Entry], _ settings: Settings,
     var history: [String: (estimate: Double, repsAt: [Double: Int])] = [:]
     for entry in prior {
         for set in keyedSets(entry, settings) {
-            var slot = history[set.key] ?? (0, [:])
-            if let estimate = epley1RM(set.weight, Double(set.reps)) { slot.estimate = max(slot.estimate, estimate) }
+            var slot = history[set.key] ?? (-.infinity, [:])
+            if let estimate = liftScore(set.key, set.weight, set.reps) { slot.estimate = max(slot.estimate, estimate) }
             slot.repsAt[set.weight] = max(slot.repsAt[set.weight] ?? 0, set.reps)
             history[set.key] = slot
         }
@@ -186,7 +195,7 @@ private func stallLine(_ current: Entry, _ comparable: [Entry], _ settings: Sett
         }
         guard run >= 3 else { continue }
         let drop = top.weight >= 20 ? 5.0 : 2.5
-        let nextWeight = top.weight - drop
+        let nextWeight = top.weight + (isAssisted(key) ? drop : -drop)
         let nextReps = top.reps + 2
         let line = "\(top.name) stalled at \(formatSet(top.name, top.weight, top.reps)) for \(run) sessions; try \(formatSet(top.name, nextWeight, nextReps)) next time."
         return Scored(score: 70, rank: 1, headline: line)

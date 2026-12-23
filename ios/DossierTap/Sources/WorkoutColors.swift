@@ -134,8 +134,7 @@ struct WorkoutColorPicker: View {
                         }
                         .padding(.horizontal, 12)
                         .frame(minHeight: Theme.tap)
-                        .foregroundStyle(on ? Theme.onText : Theme.text)
-                        .background(on ? Theme.text : Theme.text.opacity(0.1), in: Capsule())
+                        .picked(on, in: Capsule(), off: Theme.text.opacity(0.1))
                     }
                     .buttonStyle(.press)
                     .accessibilityAddTraits(on ? .isSelected : [])
@@ -161,7 +160,7 @@ struct WorkoutColorPicker: View {
                     Text(name).foregroundStyle(Theme.text)
                     Spacer(minLength: 8)
                     Text(isOpen ? "Done" : "Change").font(.subheadline).foregroundStyle(Theme.text)
-                        .contentTransition(.opacity)
+                        .rolls(isOpen, alignment: .trailing)
                 }
                 .frame(minHeight: Theme.tap)
                 .contentShape(Rectangle())
@@ -177,7 +176,7 @@ struct WorkoutColorPicker: View {
                         } label: {
                             Circle().fill(colors.palette.colors[slot])
                                 .frame(width: 28, height: 28)
-                                .overlay { if picked { Circle().strokeBorder(Theme.text, lineWidth: 3) } }
+                                .overlay { if picked { Circle().strokeBorder(Theme.text, lineWidth: 3).transition(Theme.grow()) } }
                                 .frame(maxWidth: .infinity, minHeight: Theme.tap)
                                 .contentShape(Rectangle())
                         }

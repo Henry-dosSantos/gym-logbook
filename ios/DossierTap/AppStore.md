@@ -14,7 +14,7 @@ Screen name "Dossier", and 4.99 USD once with no subscription, not sold in the E
 | --- | --- | --- |
 | Name | Dossier: Gym Log (Henry, 2026-12-22). The Home Screen says Dossier. Apple accepts or refuses it when the record is created | 30 (16 used) |
 | Subtitle | One tap per set, nothing extra (the name already says Gym Log) | 30 (30 used) |
-| Bundle ID | `com.henrydossantos.dossier.tap` (confirm before the first upload; it cannot change after) | |
+| Bundle ID | `com.henrydossantos.dossiergymlog` if the paid Team ID differs from the free one (`tools/paid-identity.py`), else `com.henrydossantos.dossier.tap`. It cannot change after the first upload | |
 | SKU | dossier-tap-1 | any, private |
 | Primary category | Health & Fitness | |
 | Content rights | Contains no third-party content | |
@@ -42,7 +42,7 @@ requests. A problem report is an email the user chooses to send from their own m
 (UserDefaults CA92.1, file timestamps C617.1).
 
 Apple Health and iCloud backup (added 2026-12-20) do not change this answer: the app writes workouts to Health
-on the device and copies the log to the user's own iCloud Drive; nothing reaches the developer. Guideline 2.5.1:
+on the device and copies the log, plans, goals and settings to the user's own iCloud Drive; nothing reaches the developer. Guideline 2.5.1:
 the description must say the app works with Apple Health (see the line in the description below), and
 `privacy.html` has Health and iCloud sections.
 
@@ -86,8 +86,8 @@ A calendar of every workout. Open a day to see it, fix a set, or log one you mis
 
 YOUR LOG IS A TEXT FILE
 Everything you log is one plain text file in the Files app, with dated backup copies. Export it, read it, keep
-it. Import a CSV or Excel export from another gym app. With iCloud Drive on, your log is also copied to your own
-iCloud Drive, with a copy for each of the last 60 days.
+it. Import a CSV or Excel export from another gym app. With iCloud Drive on, your log, plans, goals and settings are
+also copied to your own iCloud Drive, with a copy for each of the last 60 days, and a new iPhone gets them back.
 
 WORKS WITH APPLE HEALTH
 Each workout you finish can be saved to the Health app, so it shows with the rest of your workouts. Off until
@@ -147,7 +147,9 @@ chatbot; the app does not send anything to one.
 
 ## Before submitting
 
-- [ ] Paid team: `bash tools/release.sh TEAMID --upload` sets it, turns iCloud backup and the age check on, checks the build and sends it.
+- [ ] Paid team: `python3 tools/paid-identity.py TEAMID` once, on the final build: the free team keeps the old app id reserved, and iOS
+      never installs another team's app over an existing one. Henry's log is copied to the new app over the cable before
+      the old app is deleted and before any TestFlight build. Then `bash tools/release.sh TEAMID --upload` turns iCloud backup and the age check on, checks the build and sends it.
       The bundle id cannot change after the first upload. Test one iCloud restore in TestFlight. If iCloud is left out of 1.0, take the iCloud lines out of the description and `privacy.html`.
 - [ ] Both URLs above open and show the current pages.
 - [ ] App Privacy: "Data Not Collected". Age rating and regulated medical device answered as in the table above.

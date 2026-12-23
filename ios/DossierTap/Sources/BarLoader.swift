@@ -92,11 +92,11 @@ struct BarLoader: View {
         VStack(alignment: .leading, spacing: 4) {
             Text(sum)
                 .font(.title3.weight(.bold))
-                .contentTransition(.interpolate)
+                .contentTransition(.numericText())
             Text(status)
                 .font(.body.weight(.medium))
-                .contentTransition(.interpolate)
                 .fixedSize(horizontal: false, vertical: true)
+                .rolls(status)
         }
         .fontDesign(.rounded)
         .animation(Theme.quick, value: sum)
@@ -122,8 +122,8 @@ struct BarLoader: View {
                         .fontDesign(.rounded)
                         .foregroundStyle(Theme.mid)
                         .fixedSize()
-                        .contentTransition(.opacity)
-                        .transition(.opacity)
+                        .contentTransition(.numericText())
+                        .transition(Theme.grow(.trailing))
                 }
             }
             .animation(Theme.quick, value: light)
@@ -221,8 +221,7 @@ private struct BarDrawing: View {
                 .frame(height: tallest)
             ForEach(plates) { plate in
                 column(plate.spec)
-                    .transition(Theme.transition(.asymmetric(insertion: .offset(x: 44).combined(with: .opacity),
-                                            removal: .offset(x: 56).combined(with: .opacity))))
+                    .transition(Theme.transition(.offset(x: 56).combined(with: Theme.grow())))
             }
             // The sleeve ends just past the last plate.
             Color.clear.frame(width: 12, height: tallest)
@@ -321,9 +320,8 @@ private struct UnitSwitch: View {
             Text(value)
                 .font(.body.weight(.bold))
                 .fontDesign(.rounded)
-                .foregroundStyle(on ? Theme.onText : Theme.text)
                 .frame(minWidth: 48, minHeight: Theme.tap)
-                .background { if on { Capsule().fill(Theme.text) } }
+                .picked(on, in: Capsule(), off: .clear)
                 .contentShape(Capsule())
         }
         .buttonStyle(.press)

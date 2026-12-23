@@ -1,3 +1,4 @@
+import DossierLink
 import SwiftUI
 import WatchKit
 
@@ -49,7 +50,18 @@ private struct WatchPress: ButtonStyle {
     }
 }
 
-/// Watch motion: the curve, or none under Reduce Motion (the screens are crossfades already).
+private extension View {
+    /// Words that change in place: the old ones roll up and out as the new ones come up from under them. The phone's
+    /// `rolls` (Sources/Moves.swift): nothing fades on the watch either.
+    func rolls<Words: Hashable>(_ words: Words, alignment: Alignment = .leading) -> some View {
+        ZStack(alignment: alignment) {
+            id(words).transition(.asymmetric(insertion: .move(edge: .bottom), removal: .move(edge: .top)))
+        }
+        .clipped()
+    }
+}
+
+/// Watch motion: the curve, or none under Reduce Motion.
 private func watchMotion(_ animation: Animation) -> Animation? {
     WKAccessibilityIsReduceMotionEnabled() ? nil : animation
 }
@@ -67,22 +79,26 @@ struct WatchRoot: View {
         NavigationStack {
         ZStack {
             if !state.active {
-                IdleScreen(reachable: link.reachable)
-                    .transition(.opacity)
+                IdleScreen(reachable: link.reachable, waiting: link.waiting)
+                    .transition(.move(edge: .bottom))
             } else if state.cardio {
                 MessageScreen(title: state.exercise, message: "Log cardio on your iPhone.")
-                    .transition(.opacity)
+                    .transition(.move(edge: .bottom))
             } else if state.resting, let end = state.restEnd {
-                RestScreen(state: state, end: end, reachable: link.reachable, send: link.send)
-                    .transition(.opacity)
+                RestScreen(state: state, end: end, reachable: link.reachable, waiting: link.waiting, send: link.send)
+                    .transition(.move(edge: .trailing))
+            } else if state.held {
+                MessageScreen(title: link.waiting == 1 ? "Set saved here" : "\(link.waiting) sets saved here",
+                              message: "What's next shows up when your iPhone answers.")
+                    .transition(.move(edge: .bottom))
             } else {
                 Group {
                     if state.layout == WatchLayout.both {
                         BothScreen(state: state, logging: link.logging, send: link.send)
-                            .transition(.opacity)
+                            .transition(.move(edge: .top))
                     } else {
                         OneScreen(state: state, logging: link.logging, send: link.send)
-                            .transition(.opacity)
+                            .transition(.move(edge: .bottom))
                     }
                 }
                 // Use the whole screen: the navigation container's top band is taller than the set count beside the
@@ -93,10 +109,11 @@ struct WatchRoot: View {
                 // (Henry, build 23: the watch is too small to give a line to it).
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
-                        SetTitle(state: state, reachable: link.reachable)
+                        SetTitle(state: state, reachable: link.reachable, waiting: link.waiting)
                     }
                 }
-                .transition(.opacity)
+                // The rest lies to the right of the set: each comes in from its side as the other leaves by its own.
+                .transition(.move(edge: .leading))
             }
         }
         }
@@ -104,6 +121,7 @@ struct WatchRoot: View {
         .animation(watchMotion(.snappy(duration: 0.25)), value: state.cardio)
         .animation(watchMotion(.snappy(duration: 0.25)), value: state.layout)
         .animation(watchMotion(.snappy(duration: 0.25)), value: state.resting)
+        .animation(watchMotion(.snappy(duration: 0.25)), value: state.held)
         .animation(watchMotion(.snappy(duration: 0.25)), value: restOver)
         // Labels follow the wearer's text size; the fixed-height rows still fit up to this size.
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
@@ -129,19 +147,22 @@ private struct RestScreen: View {
     let state: WatchState
     let end: Date
     let reachable: Bool
+    let waiting: Int
     let send: (WatchCommand) -> Void
 
-    /// Out of reach, +30 and Skip can't get to the phone: say so, as the logging screens do.
+    /// Out of reach, +30 and Skip can't get to the phone: say so, as the logging screens do. After a set the phone has
+    /// not confirmed they work here.
     private var title: String {
-        reachable ? "Rest · then \(state.warmup.map { "warm-up \($0)" } ?? "set \(state.setNumber)")" : "No iPhone"
+        if waiting > 0 { return waitingText(waiting) }
+        return reachable ? "Rest · then \(state.warmup.map { "warm-up \($0)" } ?? "set \(state.setNumber)")" : "No iPhone"
     }
 
     var body: some View {
         VStack(spacing: 6) {
             Text(title)
-                .contentTransition(.opacity)
+                .contentTransition(.numericText())
                 .font(.footnote.weight(.semibold))
-                .foregroundStyle(reachable ? midInk : timerOrange)
+                .foregroundStyle(reachable && waiting == 0 ? midInk : timerOrange)
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
                 .animation(watchMotion(.snappy(duration: 0.25)), value: title)
@@ -255,7 +276,7 @@ private struct BothScreen: View {
                     .animation(watchMotion(.snappy(duration: 0.2)), value: value)
                 if let unit {
                     Text(unit)
-                        .contentTransition(.opacity)
+                        .contentTransition(.numericText())
                         .animation(watchMotion(.snappy(duration: 0.2)), value: unit)
                         .font(.footnote.weight(.medium))
                         .foregroundStyle(midInk)
@@ -356,7 +377,7 @@ private struct OneScreen: View {
                     .animation(watchMotion(.snappy(duration: 0.2)), value: value)
                 if let unit {
                     Text(unit)
-                        .contentTransition(.opacity)
+                        .contentTransition(.numericText())
                         .animation(watchMotion(.snappy(duration: 0.2)), value: unit)
                         .font(.footnote.weight(.bold))
                         .lineLimit(1)
@@ -395,9 +416,8 @@ private struct ExerciseName: View {
                     .fixedSize()
             }
         }
-        // The next exercise's name fades in over the last one.
-        .id(name)
-        .transition(.opacity)
+        // The next exercise's name rolls in from under the last one.
+        .rolls(name)
         .animation(watchMotion(.snappy(duration: 0.25)), value: name)
         .foregroundStyle(.white)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -405,6 +425,9 @@ private struct ExerciseName: View {
         .accessibilityAddTraits(.isHeader)
     }
 }
+
+/// Sets kept on the watch until the iPhone has them.
+private func waitingText(_ count: Int) -> String { count == 1 ? "1 set to send" : "\(count) sets to send" }
 
 private extension WatchState {
     var repsUnit: String { failure ? "failure" : (reps == "1" ? "rep" : "reps") }
@@ -414,20 +437,18 @@ private extension WatchState {
 private struct SetTitle: View {
     let state: WatchState
     let reachable: Bool
+    let waiting: Int
 
     var body: some View {
         // Beside the clock: just the set count, so the time keeps its place. The exercise name runs full width
         // under the bar (`ExerciseName`).
-        Group {
-            if reachable {
-                Text(set).contentTransition(.numericText())
-            } else {
-                Text("No iPhone")
-            }
-        }
+        Text(waiting > 0 ? waitingText(waiting) : reachable ? set : "No iPhone")
+        .contentTransition(.numericText())
+        // Sets to send, the set and no iPhone take each other's place; within one only the number changes.
+        .rolls(waiting > 0 ? 0 : reachable ? 1 : 2)
         .font(.headline.weight(.bold))
         .fontDesign(.rounded)
-        .foregroundStyle(reachable ? .white : timerOrange)
+        .foregroundStyle(reachable && waiting == 0 ? .white : timerOrange)
         .lineLimit(1)
         .minimumScaleFactor(0.6)
         // Up to the clock: any wider and watchOS hides the time (about 110 pt on 46 mm).
@@ -436,6 +457,7 @@ private struct SetTitle: View {
         .offset(y: -9)
         .animation(watchMotion(.snappy(duration: 0.25)), value: set)
         .animation(watchMotion(.snappy(duration: 0.25)), value: reachable)
+        .animation(watchMotion(.snappy(duration: 0.25)), value: waiting)
         .accessibilityElement(children: .combine)
     }
 
@@ -478,7 +500,7 @@ private struct LogButton: View {
                 .frame(height: height)
                 .background(state.needsWeight ? buttonGray : .white, in: Capsule())
                 .contentShape(Capsule())
-                .contentTransition(.opacity)
+                .contentTransition(.numericText())
                 .animation(watchMotion(.snappy(duration: 0.25)), value: state.needsWeight)
                 .animation(watchMotion(.snappy(duration: 0.25)), value: state.warmup == nil)
                 .opacity(logging ? 0.6 : 1)
@@ -562,10 +584,12 @@ private struct BigButton: View {
 
 private struct IdleScreen: View {
     let reachable: Bool
+    let waiting: Int
 
     var body: some View {
-        MessageScreen(title: "Dossier",
-                      message: reachable ? "Start a workout on your iPhone. The rest timer and your sets show up here."
+        MessageScreen(title: waiting == 0 ? "Dossier" : waitingText(waiting),
+                      message: waiting > 0 ? "Saved on your Watch until your iPhone has \(waiting == 1 ? "it" : "them")."
+                          : reachable ? "Start a workout on your iPhone. The rest timer and your sets show up here."
                                          : "Open Dossier on your iPhone to connect.")
     }
 }
@@ -577,12 +601,14 @@ private struct MessageScreen: View {
     var body: some View {
         VStack(spacing: 8) {
             Text(title)
+                .rolls(title, alignment: .center)
+                .animation(watchMotion(.snappy(duration: 0.25)), value: title)
                 .font(.title3.weight(.heavy))
                 .fontDesign(.rounded)
                 .lineLimit(2)
                 .multilineTextAlignment(.center)
             Text(message)
-                .contentTransition(.opacity)
+                .rolls(message, alignment: .center)
                 .animation(watchMotion(.snappy(duration: 0.25)), value: message)
                 .font(.body)
                 .multilineTextAlignment(.center)

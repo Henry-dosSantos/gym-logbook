@@ -131,7 +131,7 @@ final class ImportedTableTests: XCTestCase {
         }
     }
 
-    func testRowsWithoutRepsAreCounted() throws {
+    func testRowsWithATimeInPlaceOfRepsAreKept() throws {
         let text = """
         Date,Workout Name,Exercise Name,Set Order,Weight,Reps,Seconds
         2026-02-10,Pull,Row,1,100,8,0
@@ -140,7 +140,8 @@ final class ImportedTableTests: XCTestCase {
         2026-02-10,Pull,Farmer carry,1,70,,40
         """
         let csv = try XCTUnwrap(convertCSV(text, units: "lb"))
-        XCTAssertEqual(csv.noRepsRows, 2)
+        XCTAssertEqual(csv.log, "2/10/26\nPull\nRow-100-8/\nPlank-60s/\nFarmer carry-70-40s/\n")
+        XCTAssertEqual(csv.noRepsRows, 0)
         XCTAssertEqual(csv.skippedRows, 0)
         XCTAssertEqual(csv.workouts, 1)
     }
