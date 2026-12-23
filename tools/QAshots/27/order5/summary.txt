@@ -1,0 +1,36 @@
+Workout list in History, b5de605 + history.patch. Pro Max Dark, SE Light. Made-up data.
+== max
+	 Executed 1 test, with 0 failures (0 unexpected) in 109.901 (109.912) seconds
+	 Executed 1 test, with 0 failures (0 unexpected) in 109.901 (109.920) seconds
+	 Executed 1 test, with 0 failures (0 unexpected) in 109.901 (109.925) seconds
+QA before opening: page at 343.6666666666667
+QA list ends 820.9999999999999 tab bar starts 843.0
+QA open again: list ends 820.9999999999999 bar 843.0 page at 273.3333333333333
+QA open on a rest day: list ends 820.9999999999999 bar 843.0 page at 273.3333333333333
+QA rests after closing by the title: page at 343.6666666666667 Edit plan ends 621.3333333333333 bar 843.0
+QA rests after picking Legs: page at 343.6666666666667 Edit plan ends 764.0 bar 843.0
+QA rests after picking Rest: page at 343.6666666666667 Edit plan ends 621.3333333333333 bar 843.0
+== se
+	 Executed 1 test, with 0 failures (0 unexpected) in 104.783 (104.795) seconds
+	 Executed 1 test, with 0 failures (0 unexpected) in 104.783 (104.797) seconds
+	 Executed 1 test, with 0 failures (0 unexpected) in 104.783 (104.803) seconds
+QA before opening: page at 302.0
+QA list ends 566.0 tab bar starts 588.0
+QA open again: list ends 566.0 bar 588.0 page at 18.0
+QA open on a rest day: list ends 566.0 bar 588.0 page at 18.0
+QA rests after closing by the title: page at 302.0 Edit plan ends 580.0 bar 588.0
+QA rests after picking Legs: page at 302.0 Edit plan ends 722.0 bar 588.0
+QA rests after picking Rest: page at 302.0 Edit plan ends 580.0 bar 588.0
+== page movement in points per film frame
+max 1-opens: -1 -4 -5 -6 -7 -6 -6 -5 -5 -4 -3 -3 -2 -1 -1 -1 -1 
+max 2-title-closes: 1 4 5 6 7 6 6 5 5 4 3 3 2 2 1 1 1 
+max 3-opens-again: -3 -5 -6 -7 -6 -6 -5 -5 -4 -3 -3 -2 -2 -1 -1 -1 -1 
+max 4-Rest-picked: 1 4 5 6 7 6 6 5 5 4 3 3 2 2 1 1 1 
+max 5-opens-on-rest: -2 -4 -6 -6 -7 -6 -6 -5 -5 -4 -3 -3 -2 -1 -1 -1 -1 
+max 6-Legs-picked: 1 4 5 6 6 6 6 5 5 4 3 3 2 1 1 1 1 
+se 1-opens: -7 -18 -26 -29 -30 -29 -27 -25 -21 -18 -15 -12 -9 -7 -5 -4 -2 -1 -1 
+se 2-title-closes: 11 21 27 30 30 29 26 24 20 17 14 11 9 6 5 3 2 1 -1 
+se 3-opens-again: -10 -20 -27 -29 -30 -29 -27 -24 -21 -17 -14 -11 -9 -7 -5 -3 -2 -1 -1 
+se 4-Rest-picked: 7 19 26 29 30 30 27 24 21 18 14 12 9 7 5 3 2 1 1 
+se 5-opens-on-rest: -3 -15 -24 -29 -30 -30 -28 -25 -22 -19 -15 -13 -10 -8 -6 -4 -3 -1 -1 1 
+se 6-Legs-picked: 6 18 26 29 30 30 27 25 21 18 15 12 9 7 5 4 3 1 1 
