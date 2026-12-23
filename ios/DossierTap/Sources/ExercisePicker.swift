@@ -495,8 +495,8 @@ struct ExercisePicker: View {
         guard !pick.isEmpty else { return }
         if inline {
             guard cardioSpec(pick) == nil, !excludedKeys.contains(model.key(pick)) else { return }
+            // The search stays as it is: the list would fill up again while its card slides away.
             onPick?(pick)
-            search = ""
             return
         }
         if let onPick {

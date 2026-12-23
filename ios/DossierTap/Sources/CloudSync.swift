@@ -17,7 +17,7 @@ import Foundation
 /// setup only holds the settings listed in `Prefs` and `DeviceChoices`.
 ///
 /// Needs the iCloud capability (iCloud Documents with a container), which Apple only gives a paid developer team:
-/// see the commented lines under the app's entitlements in project.yml. Without it
+/// see the app's entitlements in project.yml. Without it
 /// `url(forUbiquityContainerIdentifier:)` returns nil, the status says so, and nothing else changes.
 @MainActor
 final class CloudSync: ObservableObject {

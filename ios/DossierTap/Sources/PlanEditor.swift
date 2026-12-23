@@ -333,8 +333,8 @@ struct PlanEditor: View {
                         confirmTitle: "Close anyway", cancelTitle: "Keep editing",
                         confirm: { discarding = false; dismiss() }, cancel: { discarding = false })
         }
-        .cardCover(isPresented: $choosingDay, pageStays: true) { dayPicker }
-        .cardCover(isPresented: $picking, tall: true, pageStays: true) { exercisePicker }
+        .cardCover(isPresented: $choosingDay, pageStays: true) { ClosesCard { dayPicker($0) } }
+        .cardCover(isPresented: $picking, tall: true, pageStays: true) { ClosesCard { exercisePicker($0) } }
         .cardCover(item: $rangeFor, pageStays: true) { edit in
             RepRangeSheet(name: edit.name, range: range(edit.name)) { range in
                 if range != self.range(edit.name) { change { $0.ranges[model.key(edit.name)] = range } }
@@ -461,6 +461,13 @@ struct PlanEditor: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { reveal() }
     }
 
+    /// Once more when a new set or exercise stands: the list is told where it is only as it comes in.
+    private func revealNew(_ row: UUID) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+            if pick?.row == row, sliding == nil { reveal() }
+        }
+    }
+
     private static let end = "planEnd"
 
     private var justOpened: Bool { Date().timeIntervalSince(opened) < 0.25 }
@@ -528,6 +535,12 @@ struct PlanEditor: View {
             }
             .buttonStyle(.press)
             .accessibilityHint("Choose workout or name this day")
+            // A sideways swipe anywhere on the name's line steps through the workouts, as on Today.
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+            .gesture(RowSwipe(allowsRightward: true, changed: { _ in }, ended: { dx, _ in
+                if abs(dx) > 38 { stepDay(dx < 0 ? 1 : -1) }
+            }))
             if let line = underTitle {
                 Text(line)
                     .rolls(line)
@@ -622,20 +635,24 @@ struct PlanEditor: View {
                             ended: { endHold(row.id, ids, cancelled: $0) }))
         // Over the finger: the exercise underneath, outline and all, can be hidden by the lifted one.
         .overlay(alignment: .topLeading) {
-            if raised, let onto = joinTarget, let other = draft.rows.first(where: { $0.id == onto }) {
-                Text("Superset with \(properName(other.name))")
-                    .font(.subheadline.weight(.semibold))
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .foregroundStyle(Theme.onText)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    .background(Theme.text, in: Theme.squircleSmall)
-                    .alignmentGuide(.top) { $0[.bottom] + 8 }
-                    .transition(Theme.grow(.bottomLeading))
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
+            ZStack(alignment: .bottomLeading) {
+                if raised, let onto = joinTarget, let other = draft.rows.first(where: { $0.id == onto }) {
+                    Text("Superset with \(properName(other.name))")
+                        .font(.subheadline.weight(.semibold))
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .foregroundStyle(Theme.onText)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background(Theme.text, in: Theme.squircleSmall)
+                        .transition(Theme.grow(.bottomLeading))
+                }
             }
+            // Stands on the card's top edge, however many lines it takes.
+            .frame(height: 0, alignment: .bottomLeading)
+            .offset(y: -8)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
         }
         // A superset's title and bar come in where the exercise is on its way, not where it will land.
         .geometryGroup()
@@ -1140,6 +1157,7 @@ struct PlanEditor: View {
         }
         // With all the sets picked, the new one is one of them.
         if pick?.row != id || pick?.set != nil { withAnimation(glide) { pick = PlanPick(row: id, set: new.id) } }
+        revealNew(id)
     }
 
     private func removeSet(_ row: UUID, _ id: UUID) {
@@ -1161,7 +1179,6 @@ struct PlanEditor: View {
     private func add(_ name: String) {
         guard cardioSpec(name) == nil else { return }
         let key = model.key(name)
-        picking = false
         guard !draft.rows.contains(where: { model.key($0.name) == key }) else { return }
         let row = PlanRow(PlannedExercise(name: name, sets: model.suggestedSets(name)))
         change(nil, glide) { draft in
@@ -1169,6 +1186,7 @@ struct PlanEditor: View {
             draft.rows.append(row)
         }
         withAnimation(glide) { pick = row.sets.first.map { PlanPick(row: row.id, set: $0.id) } }
+        revealNew(row.id)
     }
 
     private func split(_ group: [UUID]) {
@@ -1191,16 +1209,18 @@ struct PlanEditor: View {
         }
     }
 
-    private var exercisePicker: some View {
+    /// What a card brings in is put on the page once the card is gone (`CloseCard`).
+    private func exercisePicker(_ close: CloseCard.Action) -> some View {
         VStack(alignment: .leading, spacing: Theme.group) {
             HStack {
                 Text("Add exercise").font(.title2.bold())
                 Spacer()
-                Button("Close", systemImage: "xmark") { picking = false }
+                Button("Close", systemImage: "xmark") { close() }
                     .labelStyle(.iconOnly).frame(width: Theme.tap, height: Theme.tap)
             }
             ScrollView {
-                ExercisePicker(onPick: add, inline: true, excludedKeys: Set(draft.rows.map { model.key($0.name) }))
+                ExercisePicker(onPick: { name in close { add(name) } }, inline: true,
+                               excludedKeys: Set(draft.rows.map { model.key($0.name) }))
             }
         }
         .padding(20).background(Theme.background, in: Theme.squircle)
@@ -1349,15 +1369,17 @@ struct PlanEditor: View {
 
     // MARK: Which workout
 
+    /// The user's own list of workouts, with Push, Pull, Legs unless taken off it, and rest.
     private var dayTypes: [String] {
-        var names = ["Push", "Pull", "Legs", "Cardio", restDayName]
-        for usual in model.choices.map(\.name) where !names.contains(where: { normalizeDay($0).key == normalizeDay(usual).key }) {
-            names.append(usual)
+        var names: [String] = []
+        let usual = ["Push", "Pull", "Legs"].filter { !model.isDayRemoved($0) }
+        for name in model.workoutNames + usual + [restDayName] where !names.contains(where: { key(ofDay: $0) == key(ofDay: name) }) {
+            names.append(name)
         }
         return names
     }
 
-    private var dayPicker: some View {
+    private func dayPicker(_ close: CloseCard.Action) -> some View {
         VStack(alignment: .leading, spacing: Theme.group) {
             Text("Workout").font(.title2.bold())
             HStack {
@@ -1366,8 +1388,8 @@ struct PlanEditor: View {
                     .padding(.horizontal, 14).frame(minHeight: 48)
                     .background(Theme.tile, in: Theme.squircleSmall)
                     .submitLabel(.done)
-                    .onSubmit(nameDay)
-                Button("Done", action: nameDay).buttonStyle(.glassCapsule)
+                    .onSubmit { nameDay(close) }
+                Button("Done") { nameDay(close) }.buttonStyle(.glassCapsule)
             }
             ScrollView {
                 VStack(spacing: 0) {
@@ -1377,8 +1399,7 @@ struct PlanEditor: View {
                         typed.isEmpty || $0.lowercased().filter { !$0.isWhitespace }.contains(typed)
                     }, id: \.self) { name in
                         Button {
-                            choosingDay = false
-                            pickDay(name)
+                            close { pickDay(name) }
                         } label: {
                             HStack {
                                 Text(name).font(.headline)
@@ -1395,13 +1416,12 @@ struct PlanEditor: View {
             }
             .frame(maxHeight: 320)
             HStack {
-                Button("Cancel") { choosingDay = false }.buttonStyle(.glassCapsule)
+                Button("Cancel") { close() }.buttonStyle(.glassCapsule)
                 Spacer(minLength: 8)
                 // Takes the day's own plan back out.
                 if (saved != nil || !steps.isEmpty) && !draft.follows {
                     Button("Reset this day", systemImage: "arrow.counterclockwise") {
-                        choosingDay = false
-                        followSchedule()
+                        close { followSchedule() }
                     }
                     .buttonStyle(.glassCapsule)
                     .accessibilityHint("Puts back the workout your schedule has for this day")
@@ -1416,20 +1436,44 @@ struct PlanEditor: View {
     private func key(ofDay name: String) -> String { normalizeDay(name).key ?? name.lowercased() }
 
     /// A name typed by hand: one of the usual workouts brings its exercises, a new one keeps those that are here.
-    private func nameDay() {
+    private func nameDay(_ close: CloseCard.Action) {
         let name = customDay.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { return }
-        choosingDay = false
-        let known = dayTypes.contains { key(ofDay: $0) == key(ofDay: name) } || others[key(ofDay: name)] != nil
-        if known || resting || draft.rows.isEmpty { pickDay(name) } else { change(nil, glide) { $0.dayName = name } }
+        close {
+            let known = dayTypes.contains { key(ofDay: $0) == key(ofDay: name) } || others[key(ofDay: name)] != nil
+                || model.isDayName(name)
+            if known || resting || draft.rows.isEmpty { pickDay(name) } else { change(nil, glide) { $0.dayName = name } }
+        }
     }
 
-    private func pickDay(_ name: String) {
+    /// What a swipe on the name goes through: Today's names in Today's order, then rest. A name of this day's own (typed,
+    /// or since taken off the list) stands before rest, so a swipe away from it can come back.
+    private var swipeNames: [String] {
+        var names = model.workoutNames
+        for name in ([base.dayName, draft.dayName] + others.values.map(\.dayName)).sorted()
+        where !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !isRestDay(name)
+            && !names.contains(where: { key(ofDay: $0) == key(ofDay: name) }) {
+            names.append(name)
+        }
+        return names + [restDayName]
+    }
+
+    /// The next workout (1) or the one before (-1), round and round. Several quick swipes are one step of Undo.
+    private func stepDay(_ way: Int) {
+        guard lifted == nil, sliding == nil else { return }
+        let names = swipeNames
+        let now = resting ? names.count - 1 : names.firstIndex { key(ofDay: $0) == key(ofDay: draft.dayName) }
+        // A day with no name yet starts at either end.
+        let next = now.map { ($0 + way + names.count) % names.count } ?? (way > 0 ? 0 : names.count - 1)
+        pickDay(names[next], "day")
+    }
+
+    private func pickDay(_ name: String, _ tag: String? = nil) {
         let old = draft.dayName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard key(ofDay: old) != key(ofDay: name) else { return }
         others[key(ofDay: old)] = draft
         show(others[key(ofDay: name)] ?? fresh(isRestDay(name) ? PlannedWorkout(date: date, dayName: restDayName, exercises: [])
-                                                               : model.suggestedPlan(name, on: date)))
+                                                               : model.suggestedPlan(name, on: date)), tag)
     }
 
     private func followSchedule() {
@@ -1442,8 +1486,8 @@ struct PlanEditor: View {
     private func fresh(_ plan: PlannedWorkout) -> PlanDraft { PlanDraft(plan, model.supersets(in: plan)) }
 
     /// Another workout takes the page over. Units and rep ranges belong to the exercises, whatever the workout.
-    private func show(_ other: PlanDraft) {
-        change(nil, glide) { draft in
+    private func show(_ other: PlanDraft, _ tag: String? = nil) {
+        change(tag, glide) { draft in
             let ranges = draft.ranges, units = draft.units
             draft = other
             draft.ranges.merge(ranges) { _, new in new }

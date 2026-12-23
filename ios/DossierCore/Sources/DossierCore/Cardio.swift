@@ -302,15 +302,26 @@ final class RenamedActivities: @unchecked Sendable {
         defer { lock.unlock() }
         kinds.merge(more) { $1 }
     }
+
+    func forget(_ key: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        kinds[key] = nil
+    }
 }
 
 /// Tells every check for a class or a cardio day about names given by a rename (day key to kind).
 public func learnRenamedActivities(_ kinds: [String: String]) { RenamedActivities.shared.learn(kinds) }
 
+public func forgetRenamedActivity(_ key: String) { RenamedActivities.shared.forget(key) }
+
 /// The entry to remember when `old` is renamed to `new`, a name no workout has yet. Nil when the new name says what it
-/// is by itself ("Pilates", "Leg day") or `old` is a lifting day.
+/// is by itself ("Pilates", "Leg day", "Arms") or `old` is a lifting day.
 public func renamedActivity(_ old: String, to new: String) -> (key: String, kind: String)? {
-    guard let key = normalizeDay(new).key, !isActivityDay(new), !isRestDay(new), muscleParts(for: key) == nil else { return nil }
+    guard let key = normalizeDay(new).key, !isActivityDay(new), !isRestDay(new), muscleParts(for: key) == nil,
+          liftingWords.isDisjoint(with: key.split(separator: " ").map(String.init)) else { return nil }
     if let activity = classActivity(old) { return (key, activity.rawValue) }
     return isCardioDay(old) ? (key, RenamedActivities.cardio) : nil
 }
+
+private let liftingWords: Set<String> = ["chest", "back", "arm", "arms", "shoulder", "shoulders", "biceps", "triceps", "glutes", "full"]

@@ -670,7 +670,7 @@ struct HomeView: View {
         RenameDayCard(name: day.name) { new in
             renaming = nil
             guard let new else { return }
-            let isMerge = model.isDayName(new)
+            let isMerge = model.isNameTaken(new)
             withAnimation(Theme.snappy) {
                 if isMerge {
                     if let merge = model.mergeDayName(day.name, into: new) { undo = .merge(merge) }
@@ -1808,11 +1808,19 @@ struct WorkoutList: View {
     /// The card the lifted one is over: letting go there makes them a superset.
     @State private var joinTarget: String?
 
+    /// What Today planned for the workout under way, also for one that was taken off the list.
+    private var todayPlan: [PlanItem] {
+        guard let name = model.today.day, let key = normalizeDay(name).key else { return [] }
+        let day = model.choices.first { $0.key == key }
+            ?? (model.isDayRemoved(name) ? DayChoice(key: key, name: name, last: nil, exerciseCount: 0) : nil)
+        return day.map { model.plan(for: $0) } ?? []
+    }
+
     var body: some View {
         let steps = model.workoutSteps
         let bouts = model.todayCardio
         let current = model.current.map(model.key)
-        let plan = model.choices.first { $0.key == normalizeDay(model.today.day ?? "").key }.map { model.plan(for: $0) } ?? []
+        let plan = todayPlan
         let keys = steps.map { model.key($0.name) }
         let groups = model.supersets.map { $0.map(model.key) }
         VStack(spacing: 0) {
