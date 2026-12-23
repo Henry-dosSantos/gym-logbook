@@ -22,7 +22,7 @@ extension LaunchTour {
         }
         shot("after the slides")
         mark("morph closes by a tap beside")
-        point(app.frame.width / 2, 96).tap(); pause(1.3)
+        point(6, app.frame.height * 0.4).tap(); pause(1.3)
         shot("closed beside")
         // Faster than it moves.
         mark("drag five days in a row")
@@ -48,16 +48,36 @@ extension LaunchTour {
         peekInWorkout()
     }
 
-    /// The seven days, left to right.
+    /// The seven days, left to right, scrolled clear of the button pinned under the page and the tabs.
     private func weekOnToday() -> [XCUICoordinate]? {
         let names = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
         let days = app.buttons.matching(NSPredicate(format: names.map { "label BEGINSWITH '\($0), '" }.joined(separator: " OR ")))
         guard days.firstMatch.waitForExistence(timeout: 4) else { broken("no week on Today", "week"); dump("week"); return nil }
-        var frames = days.allElementsBoundByIndex.map(\.frame).filter { $0.width > 20 }
-        frames.sort { $0.minX < $1.minX }
+        var frames = weekFrames(days)
+        for _ in 0..<5 {
+            let over = (frames.map(\.maxY).max() ?? 0) - weekFloor()
+            guard over > 0 else { break }
+            // A thumb's swipe: slanted, over the plan.
+            let from = point(app.frame.width * 0.6, app.frame.height * 0.52)
+            let to = point(app.frame.width * 0.7, app.frame.height * 0.52 - min(220, max(60, over + 30)))
+            from.press(forDuration: 0.03, thenDragTo: to, withVelocity: 600, thenHoldForDuration: 0.1)
+            pause(1)
+            frames = weekFrames(days)
+        }
         guard frames.count == 7 else { broken("\(frames.count) days in the week", "week"); dump("week"); return nil }
+        if let low = frames.map(\.maxY).max(), low > weekFloor() { broken("the week can't be scrolled into view", "week") }
         log("WEEK " + frames.map { "\(Int($0.minX)),\(Int($0.minY)),\(Int($0.width)),\(Int($0.height))" }.joined(separator: " "))
         return frames.map { point($0.midX, $0.midY) }
+    }
+
+    private func weekFrames(_ days: XCUIElementQuery) -> [CGRect] {
+        days.allElementsBoundByIndex.map(\.frame).filter { $0.width > 20 }.sorted { $0.minX < $1.minX }
+    }
+
+    /// The top of what covers the page's foot: the pinned button where there is one, or the tabs.
+    private func weekFloor() -> CGFloat {
+        let pinned = ["Start ", "Train anyway", "Back to workout"].map { button($0) }.filter { $0.exists }.map(\.frame.minY)
+        return min(app.buttons["tab.today"].frame.minY - 6, pinned.min() ?? .infinity)
     }
 
     private func peekInWorkout() {

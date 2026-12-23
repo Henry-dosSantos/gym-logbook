@@ -138,7 +138,7 @@ struct CardStage<Card: View>: View {
                 Color.black.opacity(shown ? (backdropOpacity ?? (scheme == .dark ? 0.72 : 0.4))
                                         * (1 - min(1, pull / max(screen, 1))) : 0)
                     .ignoresSafeArea()
-                    .onTapGesture { if dragToClose, closeGuard.allows() { onDismiss() } }
+                    .onTapGesture { if dragToClose, closeGuard.allows() { closeByHand() } }
                     .accessibilityLabel("Close")
                     .accessibilityAddTraits(.isButton)
                 VStack(spacing: 0) {
@@ -301,7 +301,7 @@ struct CardStage<Card: View>: View {
             .frame(width: 36, height: 5)
             .accessibilityLabel("Dismiss")
             .accessibilityAddTraits(.isButton)
-            .accessibilityAction { onDismiss() }
+            .accessibilityAction { if closeGuard.allows() { closeByHand() } }
             .accessibilityHidden(!dragToClose)
     }
 
@@ -323,8 +323,13 @@ struct CardStage<Card: View>: View {
                 guard !closing, grip.holds, travel >= 84 || flick, closeGuard.allows() else { return springBack() }
                 letGo = true
                 speed = value.velocity.height
-                onDismiss()
+                closeByHand()
             }
+    }
+
+    /// A drag down or a tap outside: what the card has to save is saved as its own Done would.
+    private func closeByHand() {
+        if let change = closeGuard.change?() { onDismissThen(change) } else { onDismiss() }
     }
 
     private func springBack() {
@@ -437,6 +442,8 @@ private final class CardGrip {
 /// shows its own question and answers false when there is something to lose.
 final class CardCloseGuard {
     var check: (() -> Bool)?
+    /// What closing the card changes on the page behind it, for once it is gone. Nil for nothing.
+    var change: (() -> (() -> Void)?)?
     func allows() -> Bool { check?() ?? true }
 }
 
@@ -454,8 +461,12 @@ extension EnvironmentValues {
 private struct CardCloseGuardSetter: ViewModifier {
     @Environment(\.cardCloseGuard) private var closeGuard
     let check: () -> Bool
+    var change: (() -> (() -> Void)?)?
     func body(content: Content) -> some View {
-        content.onAppear { closeGuard?.check = check }
+        content.onAppear {
+            closeGuard?.check = check
+            closeGuard?.change = change
+        }
     }
 }
 
@@ -464,6 +475,11 @@ extension View {
     /// The card's own Close and Cancel buttons are not affected.
     func cardCloseGuard(_ check: @escaping () -> Bool) -> some View {
         modifier(CardCloseGuardSetter(check: check))
+    }
+
+    /// For a card that keeps its changes however it is closed: `change` gives what to do once it is gone.
+    func cardCloseGuard(_ check: @escaping () -> Bool, change: @escaping () -> (() -> Void)?) -> some View {
+        modifier(CardCloseGuardSetter(check: check, change: change))
     }
 }
 
@@ -644,7 +660,7 @@ private struct CardCoverModifier<Item, Card: View>: ViewModifier {
                               onDismissThen: close(then:), onOpened: onOpened, onLeaving: { fallback(after: 0.8) }, onClosed: finishClosing) {
                         card(value)
                             .id(shownID)
-                            .transition(.opacity)
+                            .transition(Theme.rise)
                     }
                 }
             }
@@ -984,7 +1000,7 @@ struct PromptCard: View {
                                     if let onPick { onPick(name) } else { text = name }
                                 }
                                 .buttonStyle(.glassCapsule)
-                                .transition(.opacity.combined(with: .scale(scale: 0.9)))
+                                .transition(Theme.grow(.leading))
                             }
                         }
                         .padding(.vertical, 2)
@@ -992,7 +1008,7 @@ struct PromptCard: View {
                 }
                 .scrollIndicators(.hidden)
                 .scrollClipDisabled()
-                .transition(.opacity)
+                .transition(Theme.unfold)
             }
             Button(actionTitle, action: action)
                 .buttonStyle(.primary)

@@ -68,7 +68,7 @@ import SwiftUI
     @ObservationIgnored private var top = 0.0
 
     private static let rise = Animation.spring(duration: 0.6, bounce: 0.12)
-    private static let sink = Animation.spring(duration: 0.46, bounce: 0)
+    private static let sink = Animation.spring(duration: 0.56, bounce: 0)
     private static let slide = Animation.spring(duration: 0.46, bounce: 0.06)
 
     /// A day tapped: opened, closed again, or changed to.
@@ -604,8 +604,8 @@ private struct PeekPiece: ViewModifier, Animatable {
 struct PeekFit {
     /// Clear space between the box and the week.
     static let gap: CGFloat = 12
-    /// How far the box shows around its tile. The tiles are 4 pt apart.
-    private static let ring: CGFloat = 1.5
+    /// How far the box's line stands around its tile, clear of the tiles beside it: they are 4 pt apart.
+    private static let ring: CGFloat = 0.5
     /// How much of the movement is the way straight up.
     private static let straight: CGFloat = 0.42
 

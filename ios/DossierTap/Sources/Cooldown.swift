@@ -23,18 +23,19 @@ struct CooldownCard: View {
         ZStack {
             switch page {
             case .menu:
-                menu.transition(Theme.transition(.move(edge: .leading).combined(with: .opacity)))
+                menu.transition(Theme.slide(.leading))
             case .cardio(let name):
                 CardioForm(name: name, standalone: true, startMinutes: 10) { entry in
                     model.logCardio(entry)
                     dismiss()
                 }
-                .transition(Theme.transition(.move(edge: .trailing).combined(with: .opacity)))
+                .transition(Theme.slide(.trailing))
             case .routine(let kind):
                 CooldownRoutine(kind: kind, moves: kind.moves(lower: lower), back: { go(.menu) })
-                    .transition(Theme.transition(.move(edge: .trailing).combined(with: .opacity)))
+                    .transition(Theme.slide(.trailing))
             }
         }
+        .clipped()
         .background(Theme.background)
     }
 
@@ -199,6 +200,8 @@ private struct CooldownRoutine: View {
     /// Bumped when back restarts the move in place, so the countdown starts its second over.
     @State private var restart = 0
 
+    @State private var way = PageWay()
+
     private var done: Bool { index == moves.count }
 
     var body: some View {
@@ -222,6 +225,9 @@ private struct CooldownRoutine: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            // The list, the moves and the end are three pages.
+            .turnsPage(way.turned(to: done ? 2 : index == nil ? 0 : 1), way)
+            .holdsPages(way, margin: 20)
             .animation(reduceMotion ? nil : Theme.spring, value: index)
             controls
         }
@@ -264,12 +270,11 @@ private struct CooldownRoutine: View {
                 .fontDesign(.rounded)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
-                .id(index)
-                .transition(Theme.transition(.push(from: .trailing)))
+                .rolls(index, alignment: .center)
             if move.eachSide {
                 Text(switched ? "Second side" : "First side")
                     .font(.headline)
-                    .contentTransition(.opacity)
+                    .rolls(switched, alignment: .center)
                     .animation(reduceMotion ? nil : Theme.snappy, value: switched)
             }
             // The rest timer's ring around the countdown, filling as the move runs (not a stock progress bar).
@@ -312,7 +317,6 @@ private struct CooldownRoutine: View {
             Image(systemName: "checkmark.circle.fill")
                 .font(.system(size: 64, weight: .semibold))
                 .foregroundStyle(Theme.reward)
-                .transition(Theme.transition(.scale.combined(with: .opacity)))
             Text("Cooldown done").font(.title2.bold()).fontDesign(.rounded)
         }
         .frame(maxWidth: .infinity)

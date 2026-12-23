@@ -39,6 +39,17 @@ final class NumericAdjustTests: XCTestCase {
         XCTAssertEqual(dragAdjustedValue(start: 122, steps: 0, increment: 5, lower: 0, upper: 2000), 122)
     }
 
+    func testButtonsGoToTheNextStep() {
+        XCTAssertEqual(steppedValue(122, up: true, step: 5), 125)
+        XCTAssertEqual(steppedValue(122, up: false, step: 5), 120)
+        XCTAssertEqual(steppedValue(125, up: true, step: 5), 130)
+        XCTAssertEqual(steppedValue(125, up: false, step: 5), 120)
+        XCTAssertEqual(steppedValue(137.5, up: true, step: 2.5), 140)
+        // Kept in the other unit and rounded, 100 can come back as 99.99: still on the grid.
+        XCTAssertEqual(steppedValue(99.99, up: true, step: 2.5, converted: true), 102.5)
+        XCTAssertEqual(steppedValue(99.99, up: true, step: 2.5), 100)
+    }
+
     func testBoundsHold() {
         XCTAssertEqual(dragAdjustedValue(start: 3, steps: -10, increment: 1, lower: 1, upper: 100), 1)
         XCTAssertEqual(dragAdjustedValue(start: 98, steps: 10, increment: 1, lower: 1, upper: 100), 100)

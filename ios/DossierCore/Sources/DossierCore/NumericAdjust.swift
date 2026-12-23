@@ -37,6 +37,16 @@ public func dragAdjustedValue(start: Double, steps: Int, increment: Double, lowe
     return min(upper, max(lower, value))
 }
 
+/// The next multiple of `step` above `value`, or the one below it: 122 goes to 125 or 120, 125 to 130 or 120.
+/// `converted`: the value was changed from another unit and rounded to two places, so a hundredth off the grid is on it.
+public func steppedValue(_ value: Double, up: Bool, step: Double, converted: Bool = false) -> Double {
+    guard step > 0 else { return value }
+    var ratio = value / step
+    if converted, abs(value - ratio.rounded() * step) <= 0.015 { ratio = ratio.rounded() }
+    let next = up ? ratio.rounded(.down) + 1 : ratio.rounded(.up) - 1
+    return (next * step * 100).rounded() / 100
+}
+
 /// Which whole step a vertical drag is on. `travel` is points moved upward since the hold began (down is
 /// negative); `pointsPerStep` the travel per increment. A dead zone of `deadZone` points around the start ignores
 /// finger jitter, and once on step `current` the finger must go `hysteresis` points past a boundary before the step
