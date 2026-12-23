@@ -17,6 +17,7 @@ extension LaunchTour {
         if part == "plan" { finalPlan() }
         if part.isEmpty || part == "typing" { finalPageFields() }
         if part == "turns" { finalTurns(); finalSchedule() }
+        if part == "menus" { menuReview() }
     }
 
     /// Settings > Schedule from Rotation to Weekly and back: the rows take each other's place.
