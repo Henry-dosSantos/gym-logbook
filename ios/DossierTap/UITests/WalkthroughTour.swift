@@ -221,7 +221,7 @@ final class WalkthroughTour: XCTestCase {
         press("Continue", "on to history")
         press("Continue", "on to units")
         press("Continue", "to split")
-        press("Beginner", "picks beginner")
+        press("Brand new lifter", "picks beginner")
         press("Continue", "to rest")
         press("2:00", "picks 2:00")
         press("Continue", "to tracking")
