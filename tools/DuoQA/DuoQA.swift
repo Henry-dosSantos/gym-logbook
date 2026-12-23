@@ -331,7 +331,7 @@ final class DuoQA: XCTestCase {
         print("QA windows \(app.windows.allElementsBoundByIndex.map { "\($0.frame)" })")
         shot("today"); frames("today"); scrolled("today")
         tab("history"); shot("history"); scrolled("history")
-        if tapFirst(["Edit plan", "Plan day", "Plan"]) { shot("plan-editor"); frames("plan-editor"); tapFirst(["Cancel", "Done", "Close"]) }
+        if tapFirst(["Edit plan", "Plan day", "Plan"]) { shot("plan-editor"); frames("plan-editor"); tapFirst(["Done", "Cancel", "Close"]) }
         tab("progress"); shot("progress"); frames("progress"); scrolled("progress")
         if tapFirst(["Bench", "Squats", "RDLs"]) {
             sleep(1); shot("chart"); frames("chart"); scrolled("chart")
@@ -417,7 +417,7 @@ final class DuoQA: XCTestCase {
         let groups: [(String, () -> Void)] = [
             ("a-today-scroll", { self.go("today"); self.scroll(.up, .slow); self.scroll(.down, .fast) }),
             ("b-history-plan", { self.go("history"); self.scroll(.up, .slow); self.scroll(.down, .fast)
-                if self.tapFirst(["Edit plan", "Plan day", "Plan"]) { self.tapFirst(["Cancel", "Done", "Close"]) } }),
+                if self.tapFirst(["Edit plan", "Plan day", "Plan"]) { self.tapFirst(["Done", "Cancel", "Close"]) } }),
             ("c-progress-list", { self.go("progress"); self.scroll(.up, .slow); self.scroll(.down, .fast) }),
             ("d1-chart-open", { _ = self.tapFirst(["Bench", "Squats", "RDLs"]) }),
             ("d2-chart-scrub", { self.scroll(.up, .slow); self.scroll(.down, .fast) }),

@@ -163,7 +163,7 @@ struct Prefs: Codable, Equatable {
     /// Cardio speed: "mph" or "km/h". Nil until chosen in Settings: it follows the weight units.
     var speedUnit: String?
     /// Home's week strip colors each workout (Push, Pull, Legs...). Off by default: done and planned days are told
-    /// apart by solid and dashed chips alone.
+    /// apart by filled and outlined chips alone.
     var weekColors = false
     /// The workout color palette (`DayPalette.id`) and the user's own color per day (day key to palette slot).
     var colorPalette = DayPalette.classic.id
@@ -1094,7 +1094,7 @@ final class AppModel: ObservableObject {
             }
             return PlannedExercise(name: name, sets: sets)
         }
-        return changed ? PlannedWorkout(date: todayDate, dayName: day, exercises: exercises) : nil
+        return changed ? PlannedWorkout(date: todayDate, dayName: day, exercises: exercises, supersets: supersets) : nil
     }
 
     /// Back to Home. A session with nothing logged yet is discarded; a logged one waits.
@@ -2072,6 +2072,8 @@ final class AppModel: ObservableObject {
         if !keptToday.isEmpty, dayKey.flatMap({ lastSessionSummary(doc, settings, dayKey: $0, now) }) == nil {
             last = prefs.keptSupersets.map { $0.map(key) }
         }
+        // Paired, or taken apart, in today's plan.
+        if let planned = todayPlan?.supersets { last = planned.map { $0.map(key) } }
         for group in last {
             let taken = Set(groups.joined())
             if group.allSatisfy({ !taken.contains($0) }) { groups.append(group) }
@@ -2719,7 +2721,7 @@ final class AppModel: ObservableObject {
     func weightUp() {
         switch displayWeight(draft.weight) {
         case nil: draft.weight = logWeight(.number(liftStep))
-        case let .number(w): draft.weight = logWeight(.number(snap((steps(w).rounded(.down) + 1) * liftStep)))
+        case let .number(w): draft.weight = logWeight(.number(stepped(w, up: true)))
         case .max: break
         }
     }
@@ -2756,19 +2758,15 @@ final class AppModel: ObservableObject {
         switch displayWeight(draft.weight) {
         case nil: break
         case let .number(w):
-            let next = snap((steps(w).rounded(.up) - 1) * liftStep)
+            let next = stepped(w, up: false)
             if next > 0 { draft.weight = logWeight(.number(next)) }
             else { draft.weight = bodyweightOK ? nil : logWeight(.number(liftStep)) }
         case .max: draft.weight = .number(heaviest(doc, settings, current ?? "") ?? 100)
         }
     }
 
-    /// `w` in steps, with float noise taken off (137.5 / 2.5 is exactly 55, not 54.999...).
-    private func steps(_ w: Double) -> Double {
-        // Allow for a converted display value rounded to two decimal places.
-        let ratio = w / liftStep
-        if liftUnit != prefs.logUnit, abs(w - ratio.rounded() * liftStep) <= 0.015 { return ratio.rounded() }
-        return ratio
+    private func stepped(_ w: Double, up: Bool) -> Double {
+        steppedValue(w, up: up, step: liftStep, converted: liftUnit != prefs.logUnit)
     }
 
     /// The exercise on screen can be done without weight ("Pull ups", "Dips"), so Bodyweight is offered.

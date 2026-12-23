@@ -1832,11 +1832,10 @@ struct WorkoutList: View {
                     } label: {
                         row(step.name, selected: selected, joined: joined, logged: logged, planned: planned, cardio: cardio)
                             .overlay {
-                                if joinTarget == key {
-                                    Theme.squircleSmall
-                                        .strokeBorder(Theme.text, style: StrokeStyle(lineWidth: 2, dash: [7, 5]))
-                                        .transition(Theme.sweep)
-                                }
+                                // Gains and loses its width in place, as in the plan (`PlanEditor`).
+                                Theme.squircleSmall
+                                    .strokeBorder(Theme.text, style: StrokeStyle(lineWidth: joinTarget == key ? 2 : 0, dash: [7, 5]))
+                                    .allowsHitTesting(false)
                             }
                     }
                         // No press darkening: a hold (to reorder) must not look like a change.
@@ -2495,7 +2494,7 @@ struct PillFlow: Layout {
     }
 }
 
-/// A set in a pill: filled once logged, an outline while it is only planned.
+/// A set in a pill: filled once logged, a solid outline while it is only planned.
 private struct SetPill: View {
     let text: String
     var dim = false
@@ -2615,39 +2614,37 @@ private struct WeekCell: View {
         let date = day.date.date().formatted(.dateTime.weekday(.wide).month(.wide).day())
         switch state {
         case let .done(name): return "\(date), \(name), done"
-        case let .planned(name): return "\(date), \(name)"
+        case let .planned(name): return "\(date), \(name), planned"
         case .rest: return "\(date), rest day"
         case .none: return "\(date), nothing planned"
         }
     }
 
-    private func tint(_ name: String) -> Color? { day.isToday ? nil : colors?.color(name) }
+    /// The tile under the chip.
+    private var ground: Color { day.isToday ? Theme.ink : Theme.tile }
 
-    /// A done day's color, washed over its tile.
-    private var doneTint: Color? {
-        if case let .done(name) = state { return tint(name) }
+    /// Today's workout is logged.
+    private var loggedToday: String? {
+        if day.isToday, case let .done(name) = state { return name }
         return nil
     }
 
-    /// The workout's name in a chip: solid once done, dashed while planned (the Plan card's mark for a target).
-    /// Plain and Color differ only in color.
+    /// The workout's name in a chip: filled with its solid color once done, a solid outline while it is coming
+    /// (`DayMark`). Plain and Color differ only in color.
     private func chip(_ name: String, done: Bool) -> some View {
-        let ink = day.isToday ? Theme.onText : Theme.text
-        let color = tint(name)
+        let color = colors?.color(name)
+        let fill = color ?? .plainDay
+        let line = color?.readable(on: ground) ?? (day.isToday ? Theme.onText : Theme.mid)
+        let word = color == nil ? (day.isToday ? Theme.onText : Theme.text) : line
         return Text(name.split(separator: " ").first.map(String.init) ?? name)
             .lineLimit(1)
             // "Upper" and "Shoulders" stay whole in a small iPhone's narrow tile.
             .minimumScaleFactor(0.5)
             .dynamicTypeSize(...DynamicTypeSize.large)
-            .foregroundStyle(color ?? (done || day.isToday ? ink : Theme.mid))
+            .foregroundStyle(done ? fill.inkOnTop : word)
             .padding(.horizontal, 5)
             .padding(.vertical, 2)
-            .background { if done { Capsule().fill((color ?? ink).opacity(color == nil ? 0.16 : 0.26)) } }
-            .overlay {
-                if !done {
-                    Capsule().strokeBorder((color ?? ink).opacity(0.75), style: StrokeStyle(lineWidth: 1, dash: [2.5, 2]))
-                }
-            }
+            .background { DayMark(shape: Capsule(), done: done, fill: fill, line: line, behind: ground) }
             .padding(.horizontal, 2)
     }
 
@@ -2670,9 +2667,14 @@ private struct WeekCell: View {
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
         .foregroundStyle(day.isToday ? Theme.onText : Theme.text)
         .frame(maxWidth: .infinity, minHeight: big ? 108 : tight ? 68 : 80)
-        .background {
-            shape.fill(day.isToday ? Theme.text : Theme.tile)
-            if let tint = doneTint { shape.fill(tint.opacity(0.2)) }
+        .background(ground, in: shape)
+        .overlay(alignment: .topTrailing) {
+            if let loggedToday {
+                let color = colors?.color(loggedToday) ?? .plainDay
+                DayCheck(color: color, ink: color.inkOnTop, behind: Theme.background)
+                    .offset(x: 4, y: -6)
+                    .transition(Theme.grow())
+            }
         }
         .contentShape(shape)
         .accessibilityElement(children: .ignore)

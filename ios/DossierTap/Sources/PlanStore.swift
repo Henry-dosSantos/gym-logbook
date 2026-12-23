@@ -65,6 +65,14 @@ final class PlanStore: ObservableObject {
         try update(nil, on: day)
     }
 
+    /// Keeps a plan still being edited, on disk only: nothing on screen changes with it, and if the app is closed for
+    /// good meanwhile it is there at the next start. With nothing changed, the file is as it was.
+    func keep(_ change: (inout [DayDate: PlannedWorkout]) -> Void) throws {
+        var next = plans
+        change(&next)
+        try write(next)
+    }
+
     private func update(_ plan: PlannedWorkout?, on date: DayDate) throws {
         var next = plans
         next[date] = plan
@@ -72,11 +80,14 @@ final class PlanStore: ObservableObject {
     }
 
     private func save(_ next: [DayDate: PlannedWorkout]) throws {
-        if !inMemory {
-            guard let store, !locked else { throw CocoaError(.fileWriteUnknown) }
-            let data = try JSONEncoder().encode(next.values.sorted { $0.date < $1.date })
-            try store.saveData("plans", data)
-        }
+        try write(next)
         plans = next
+    }
+
+    private func write(_ next: [DayDate: PlannedWorkout]) throws {
+        guard !inMemory else { return }
+        guard let store, !locked else { throw CocoaError(.fileWriteUnknown) }
+        let data = try JSONEncoder().encode(next.values.sorted { $0.date < $1.date })
+        try store.saveData("plans", data)
     }
 }

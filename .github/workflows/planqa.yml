@@ -1,0 +1,37 @@
+name: Plan films (temporary)
+on:
+  push:
+    branches: [claude/project-thread-dibxj8]
+concurrency: {group: planqa, cancel-in-progress: true}
+permissions: {contents: read}
+jobs:
+  film:
+    runs-on: macos-26-intel
+    timeout-minutes: 230
+    env:
+      TOUR_LONG: "yes"
+      TOUR_ONLY: final
+      TOUR_PART: planner
+      TOUR_FILM: "morph|drag|drop|close|opens|pad|card"
+    steps:
+      - uses: actions/checkout@v4
+      - run: which xcodegen || brew install xcodegen
+      - run: python3 tools/MovesQA/sdk26.py
+      - name: smallest iPhone, Dark
+        env: {TOUR_DEVICE: "iPhone SE (3rd generation)", TOUR_LOOK: dark}
+        run: |
+          bash tools/LaunchTour/run-ci.sh build || exit 1
+          s=0
+          bash tools/LaunchTour/run-ci.sh tour || s=1
+          bash tools/LaunchTour/run-ci.sh motion || s=1
+          xcrun simctl shutdown all
+          exit $s
+      - name: largest iPhone, Light
+        if: ${{ !cancelled() }}
+        env: {TOUR_DEVICE: "iPhone 17 Pro Max", TOUR_LOOK: light, TOUR_COLOR: "yes"}
+        run: |
+          bash tools/LaunchTour/run-ci.sh build || exit 1
+          s=0
+          bash tools/LaunchTour/run-ci.sh tour || s=1
+          bash tools/LaunchTour/run-ci.sh motion || s=1
+          exit $s

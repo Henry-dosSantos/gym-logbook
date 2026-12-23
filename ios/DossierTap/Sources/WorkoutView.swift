@@ -1792,7 +1792,7 @@ enum NoteTarget: Identifiable {
 
 // MARK: - Number tile
 
-private extension EnvironmentValues {
+extension EnvironmentValues {
     /// Nil outside the side-by-side workout. Phone tiles retain their original dimensions.
     @Entry var loggingHeight: CGFloat? = nil
 }
@@ -1815,6 +1815,9 @@ struct ValueTile: View {
     var tapHint = "Type the value"
     /// When set, the label is a Total / Each switch with this title.
     var switchTitle: String? = nil
+    /// What the switch does, for VoiceOver, and its colour.
+    var labelHint = "Switches between the total weight and the weight in each hand"
+    var labelFill: Color = Theme.tile
     var unitAction: (() -> Void)? = nil
     /// Hold and drag the number: capture the start (false = not now), then show the value n steps from it.
     var dragBegin: (() -> Bool)? = nil
@@ -1859,12 +1862,14 @@ struct ValueTile: View {
                             .rolls(switchTitle ?? label, alignment: .center)
                             .padding(.horizontal, 14)
                             .frame(minHeight: Theme.tap)
+                            .contentTransition(.numericText())
                             .contentShape(Capsule())
-                            .background(Theme.tile, in: Capsule())
+                            .background(labelFill, in: Capsule())
                     }
                     .buttonStyle(.press)
+                    .transition(Theme.grow())
                     .accessibilityLabel(switchTitle ?? label)
-                    .accessibilityHint("Switches between the total weight and the weight in each hand")
+                    .accessibilityHint(labelHint)
                 } else if unitAction == nil {
                     Text(label)
                         .textCase(.uppercase)
@@ -1879,6 +1884,7 @@ struct ValueTile: View {
                             .contentShape(Circle())
                     }
                     .buttonStyle(.press)
+                    .transition(Theme.grow())
                     .accessibilityLabel("Plates")
                     .accessibilityHint("Shows the plates to load for this weight")
                 }
@@ -2095,7 +2101,7 @@ struct WeightEntrySheet: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-        .onAppear { focused = true }
+        .opensKeypad($focused)
         .ridesKeyboard()
     }
 
@@ -2148,7 +2154,7 @@ struct RepsEntrySheet: View {
                 Spacer(minLength: 0)
             }
         }
-        .onAppear { focused = true }
+        .opensKeypad($focused)
         .ridesKeyboard()
     }
 
@@ -2457,10 +2463,8 @@ struct NoteSheet: View {
                 .padding(16)
                 .background(Theme.tile, in: Theme.squircle)
         }
-        .onAppear {
-            text = model.note ?? ""
-            focused = true
-        }
+        .onAppear { text = model.note ?? "" }
+        .opensKeypad($focused)
         .ridesKeyboard()
     }
 }
@@ -2491,10 +2495,8 @@ struct TextNoteSheet: View {
                 .padding(16)
                 .background(Theme.tile, in: Theme.squircle)
         }
-        .onAppear {
-            text = initial
-            focused = true
-        }
+        .onAppear { text = initial }
+        .opensKeypad($focused)
         .ridesKeyboard()
     }
 }
