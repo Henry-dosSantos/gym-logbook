@@ -10,10 +10,11 @@ jobs:
     timeout-minutes: 90
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         include:
-          - {device: "iPhone SE (3rd generation)", look: dark, long: "yes"}
-          - {device: "iPhone 17 Pro Max", look: light, long: "yes"}
+          - {device: "iPhone SE (3rd generation)", look: light, long: "yes"}
+          - {device: "iPhone 17 Pro Max", look: dark, long: "yes"}
     env:
       TOUR_DEVICE: ${{ matrix.device }}
       TOUR_LOOK: ${{ matrix.look }}

@@ -10,7 +10,7 @@ extension LaunchTour {
         menusWorkout()
     }
 
-    /// Opened, closed again, closed while it opens, opened while it closes, and opened by three quick taps.
+    /// Opened, closed again, closed while it opens, and opened while it closes.
     /// `open` is the button's own place: it does not move while its menu does.
     private func turnRound(_ name: String, _ open: XCUICoordinate) {
         mark("morph \(name) opens"); open.tap(); pause(1.6)
@@ -18,11 +18,13 @@ extension LaunchTour {
         shot("\(name) open")
         mark("morph \(name) closes"); open.tap(); pause(1.4)
         shot("\(name) closed")
-        mark("drag \(name) turned round"); open.tap(); open.tap(); pause(1.4)
+        // Two `tap()`s come almost a second apart, after the menu is open: only a double tap turns it round on its way.
+        mark("drag \(name) turned round"); open.doubleTap(); pause(1.6)
         shot("\(name) turned round")
-        mark("drag \(name) three taps"); open.tap(); open.tap(); open.tap(); pause(1.6)
-        shot("\(name) after three taps")
-        mark("morph \(name) closes after three"); open.tap(); pause(1.4)
+        mark("morph \(name) opens again"); open.tap(); pause(1.4)
+        mark("drag \(name) turned round open"); open.doubleTap(); pause(1.6)
+        shot("\(name) turned round open")
+        mark("morph \(name) closes at last"); open.tap(); pause(1.4)
         alive(name)
     }
 
@@ -68,6 +70,11 @@ extension LaunchTour {
         title.tap(); pause(1.4)
         if let legs = exact("Legs") {
             sideways("name row", legs, by: -170)
+            // On a slow Mac the swipe can come through as a tap, which picks the name and closes the list.
+            if exact("New workout", wait: 0.5) == nil {
+                title.tap(); pause(1.6)
+                if let once = exact("Legs") { sideways("name row once more", once, by: -170) }
+            }
             if step("morph name hidden", ["Hide", "Remove"]) {
                 shot("name hidden")
                 step("morph name hidden undo", ["Undo"])
@@ -97,7 +104,7 @@ extension LaunchTour {
                 mark("morph \(control.lowercased()) picked"); c.tap(); pause(1.8)
                 shot("\(control.lowercased()) picked")
                 at.tap(); pause(1.2)
-                if let first = exact(control == "Place" ? "Gym" : "Full") {
+                if let first = exact(control == "Place" ? "Gym" : "Normal") {
                     let f = middle(first)
                     f.tap(); pause(1.4)
                     mark("drag \(control.lowercased()) picked while opening"); at.tap(); f.tap(); pause(1.8)

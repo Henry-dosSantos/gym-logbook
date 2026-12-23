@@ -483,12 +483,16 @@ struct ProgressScreen: View {
                 searching = false
                 withAnimation(motion) { filtersOpen.toggle() }
             } label: {
-                Label(filtersOpen ? "Done" : hasFilters ? "Filters \(filters.count)" : "Filters",
-                      systemImage: filtersOpen ? "chevron.up" : "slider.horizontal.3")
-                    .font(.subheadline.weight(.semibold))
-                    .contentTransition(.numericText())
-                    .padding(.horizontal, 12).frame(minHeight: 46)
-                    .modifier(ChipStyle(active: hasFilters && !filtersOpen))
+                let words = filtersOpen ? "Done" : hasFilters ? "Filters \(filters.count)" : "Filters"
+                ZStack(alignment: .leading) {
+                    Label(words, systemImage: filtersOpen ? "chevron.up" : "slider.horizontal.3")
+                        .font(.subheadline.weight(.semibold))
+                        .id(words)
+                        .transition(Theme.transition(.menuWords))
+                }
+                .clipped()
+                .padding(.horizontal, 12).frame(minHeight: 46)
+                .modifier(ChipStyle(active: hasFilters && !filtersOpen))
             }
             .buttonStyle(.fluid)
             .fixedSize(horizontal: true, vertical: false)
@@ -1131,11 +1135,7 @@ struct ChipStyle: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .foregroundStyle(active ? Color.black : Theme.text)
-            .background(active ? Color.white : Theme.tile, in: Capsule())
-            .overlay {
-                if active && scheme == .light { Capsule().strokeBorder(Color.black, lineWidth: 1.5) }
-            }
+            .spreads(active, off: Theme.tile, fill: .white, ink: .black, edge: scheme == .light ? .black : nil)
             .animation(Theme.quick, value: active)
     }
 }

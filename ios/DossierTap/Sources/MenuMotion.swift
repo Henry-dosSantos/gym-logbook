@@ -233,10 +233,10 @@ private struct MenuCapsule: ViewModifier {
     func body(content: Content) -> some View {
         let shape = MenuShape(share: grown || reduceMotion ? 1 : 0, start: start, radius: 100, bend: 2)
         content
-            .foregroundStyle(selected ? Theme.onText : Theme.text)
+            .spreads(selected, off: MenuMotion.fill)
             .clipShape(shape)
-            .background(selected ? Theme.text : MenuMotion.fill, in: shape)
-            .overlay { shape.strokeBorder(Theme.text.opacity(selected ? 0 : 0.14), lineWidth: 1) }
+            // Not seen on the chosen one, which is filled with the same color.
+            .overlay { shape.strokeBorder(Theme.text.opacity(0.14), lineWidth: 1) }
             .contentShape(Capsule())
     }
 }
@@ -274,10 +274,72 @@ private struct MenuCorner: ViewModifier {
     }
 }
 
-/// A line that comes into an open menu unrolls from its top edge as the lines under it make room, and rolls up again.
+/// A line that comes into an open menu is uncovered from its top edge as the lines under it make room, and covered
+/// again as they come back up. It stands still and keeps its height: squeezed flat, its words were a smear.
 private struct MenuLine: Transition {
     func body(content: Content, phase: TransitionPhase) -> some View {
-        content.scaleEffect(x: 1, y: phase.isIdentity ? 1 : 0.01, anchor: .top)
+        content.clipShape(TopPart(share: phase.isIdentity ? 1 : 0))
+    }
+}
+
+private struct TopPart: Shape {
+    var share: CGFloat
+    var animatableData: CGFloat {
+        get { share }
+        set { share = newValue }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        Path(CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: rect.height * min(1, max(0, share))))
+    }
+}
+
+/// The old words roll up and out as the new ones come up from under them. Belongs in something clipped.
+private struct MenuWords: Transition {
+    func body(content: Content, phase: TransitionPhase) -> some View {
+        content.visualEffect { view, place in view.offset(y: -phase.value * place.size.height) }
+    }
+}
+
+/// On and off without a fade: the fill spreads from the middle, and what it covers is drawn again in the other color.
+/// Faded, a button and its icon were the same gray half way.
+private struct Spreads: ViewModifier {
+    let on: Bool
+    let off: Color
+    let fill: Color
+    let ink: Color
+    let edge: Color?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
+            .foregroundStyle(Theme.text)
+            .background(off, in: Capsule())
+            .overlay {
+                content
+                    .foregroundStyle(ink)
+                    .background(fill, in: Capsule())
+                    .overlay { if let edge { Capsule().strokeBorder(edge, lineWidth: 1.5) } }
+                    .mask { Spot(share: on || reduceMotion ? 1 : 0) }
+                    .opacity(on || !reduceMotion ? 1 : 0)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+    }
+}
+
+/// A circle in the middle that covers all of its room at 1.
+private struct Spot: Shape {
+    var share: CGFloat
+    var animatableData: CGFloat {
+        get { share }
+        set { share = newValue }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        guard share > 0 else { return Path() }
+        let radius = hypot(rect.width, rect.height) / 2 * share
+        return Path(ellipseIn: CGRect(x: rect.midX - radius, y: rect.midY - radius, width: 2 * radius, height: 2 * radius))
     }
 }
 
@@ -285,6 +347,8 @@ extension AnyTransition {
     @MainActor static var menuLine: AnyTransition { AnyTransition(MenuLine()) }
     /// The checkmark of the row just picked.
     static var menuMark: AnyTransition { .scale(scale: 0.01) }
+    /// Words that take each other's place on a button.
+    @MainActor static var menuWords: AnyTransition { AnyTransition(MenuWords()) }
 }
 
 extension View {
@@ -303,6 +367,12 @@ extension View {
     }
 
     func menuGrows(from anchor: UnitPoint) -> some View { modifier(MenuCorner(anchor: anchor)) }
+
+    /// A round button or a capsule that is on or off. Set in an animated change.
+    func spreads(_ on: Bool, off: Color, fill: Color = Theme.text, ink: Color = Theme.onText,
+                 edge: Color? = nil) -> some View {
+        modifier(Spreads(on: on, off: off, fill: fill, ink: ink, edge: edge))
+    }
 }
 
 // MARK: - Actions under a row

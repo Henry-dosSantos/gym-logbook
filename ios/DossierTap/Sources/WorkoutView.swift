@@ -2463,9 +2463,8 @@ private struct PlaceButton: View {
             SymbolWheel(symbols: Place.allCases.map(\.symbol), index: Place.allCases.firstIndex(of: model.place) ?? 0,
                         size: 22)
                 .font(.subheadline.weight(.semibold))
-                .foregroundStyle(isOpen ? Theme.onText : Theme.text)
                 .frame(width: 32, height: 32)
-                .background(isOpen ? Theme.text : Color.clear, in: Circle())
+                .spreads(isOpen, off: .clear)
                 .overlay { Circle().strokeBorder(Theme.text.opacity(0.35), lineWidth: 1) }
                 .animation(Theme.snappy, value: isOpen)
                 .frame(width: Theme.tap, height: Theme.tap)

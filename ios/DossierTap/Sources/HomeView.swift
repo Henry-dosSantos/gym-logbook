@@ -2252,9 +2252,8 @@ private struct PopOutControl<Value: Hashable>: View {
                 else { Image(systemName: current.symbol).contentTransition(.symbolEffect(.replace)) }
             }
                 .font(.body.weight(.semibold))
-                .foregroundStyle(isOpen ? Theme.onText : Theme.text)
                 .frame(width: Theme.tap, height: Theme.tap)
-                .background(isOpen ? Theme.text : Theme.tile, in: Circle())
+                .spreads(isOpen, off: Theme.tile)
                 .animation(Theme.snappy, value: isOpen)
         }
         .buttonStyle(.fluid)
