@@ -6,6 +6,35 @@ import Foundation
 extension AppModel {
     var todayDate: DayDate { DayDate(now) }
 
+    /// The plan saved for `day`. One where only the workout was picked comes with the suggested exercises.
+    func savedPlan(on day: DayDate) -> PlannedWorkout? {
+        guard let plan = plans.plan(on: day) else { return nil }
+        guard plan.exercises.isEmpty, !plan.isRest else { return plan }
+        return suggestedPlan(plan.dayName, on: day)
+    }
+
+    /// Makes `name` (or Rest) the workout of a coming day, for Today, History, the widgets and what follows. Going
+    /// through several names one after the other counts from the plans before the first of them, so only the last one
+    /// is kept and going back to the first puts every plan back as it was.
+    func pickWorkout(_ name: String, on day: DayDate) {
+        let before: [DayDate: PlannedWorkout]
+        if let run = pickRun, run.day == day, run.after == plans.plans { before = run.before } else { before = plans.plans }
+        let next = pickingWorkout(name, on: day, before, schedule, doc, settings, now, split: rotationDays)
+        do { try plans.replace(next) } catch { StorageProblem.saveFailed("plans", error) }
+        if day == todayDate { restOverride = nil }
+        refreshAll()
+        pickRun = (day, before, plans.plans)
+    }
+
+    /// Picks today's workout by its key on Today (nil for Rest). The list keeps its order while names are swiped
+    /// through.
+    func pickToday(_ key: String?) {
+        let lead = pickLead?.name ?? choices.first { !isRestDay($0.name) }?.name
+        guard let name = key == nil ? restDayName : offeredDays.first(where: { $0.key == key })?.name else { return }
+        pickLead = lead.map { (todayDate, $0) }
+        pickWorkout(name, on: todayDate)
+    }
+
     /// The plan for today, while it still fits: before starting, or once started on the planned day type.
     var todayPlan: PlannedWorkout? {
         guard let planned = plans.plan(on: today.started ? sessionDate : todayDate),
@@ -70,6 +99,8 @@ extension AppModel {
     // MARK: Plans
 
     func savePlan(_ plan: PlannedWorkout) throws {
+        var plan = plan
+        plan.chosen = true  // cleared by `followSchedule` when it is what the schedule has that day anyway
         try plans.set(plan)
         if plan.date == todayDate { selectDay(nil) }
         refreshAll()
@@ -90,6 +121,35 @@ extension AppModel {
                                  beforeEffort: efforts[plan.date], place: dayPlace(on: plan.date), units: prefs.logUnit)
         }
         do { try plans.set(changed) } catch { StorageProblem.saveFailed("plans", error) }
+    }
+
+    /// Brings the coming plans back in the rotation's order after a workout was skipped, moved or logged out of turn
+    /// (`plansFollowingSchedule`). Not during a workout, so the plan being worked through never changes, and not
+    /// before the log has loaded, which would read as nothing ever done.
+    func followSchedule() {
+        guard !sessionActive, logProblem == nil, !doc.entries.isEmpty else { return }
+        let old = plans.plans
+        var next = plansFollowingSchedule(old, schedule, doc, now, split: rotationDays)
+        guard next != old else { return }
+        // A plan's untouched sets follow the effort and the place of the day it moved to.
+        for (day, plan) in next where old[day]?.exercises != plan.exercises {
+            guard let from = old.values.first(where: { $0.dayName == plan.dayName && $0.exercises == plan.exercises
+                && next[$0.date]?.exercises != $0.exercises })?.date else { continue }
+            next[day] = refreshedPlan(plan, before: doc, after: doc, settings, now, effort: dayEffort(on: day),
+                                      beforeEffort: dayEffort(on: from), place: dayPlace(on: day),
+                                      units: prefs.logUnit) ?? plan
+        }
+        do { try plans.replace(next) } catch { StorageProblem.saveFailed("plans", error) }
+    }
+
+    /// What a day and the one after it hold if nothing more is logged before it: for the widgets, which cross
+    /// midnight while the app is closed.
+    func daysIfNothingLogged(by day: DayDate) -> [String?] {
+        let then = day.date()
+        let coming = plansFollowingSchedule(plans.plans, schedule, doc, then, split: rotationDays).mapValues(\.dayName)
+        let next = day.adding(days: 1)
+        let suggested = scheduleSuggestions(schedule, doc, settings, then, split: rotationDays, planned: coming, through: next)
+        return [day, next].map { coming[$0] ?? suggested[$0] }
     }
 
     /// Each coming plan's day effort now, to hand to `refreshPlans` after a Settings change.
@@ -148,7 +208,7 @@ extension AppModel {
         let logged = history.filter { $0.date == date }
         if !logged.isEmpty { return .logged(logged) }
         if date < todayDate { return .missed }
-        if let plan = plans.plan(on: date) {
+        if let plan = savedPlan(on: date) {
             return plan.isRest ? .rest(planned: true) : .workout(plan, planned: true)
         }
         if let suggestion = suggestedDayTypes(through: date)[date] {

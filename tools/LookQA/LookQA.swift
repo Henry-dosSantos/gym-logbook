@@ -168,7 +168,7 @@ final class LookQA: XCTestCase {
         }
 
         tab("settings"); shot("settings"); scrolled("settings", pages: 3)
-        for page in env["LOOK_SHORT"] == "1" ? ["Rest timer"] : ["Schedule", "Progression", "Rep ranges", "Rest timer", "Units", "Workout colors", "Finished workout",
+        for page in env["LOOK_SHORT"] == "1" ? ["Rest timer"] : ["Schedule", "Progression", "Rep ranges", "Rest timer", "Units", "Workout colors", "Today's workout",
                      "Live Activity", "Apple Watch", "Apple Health", "Your log", "Backups", "Help and tips", "Feedback"] {
             tab("settings")
             for _ in 0..<5 { scroll(up: false, fast: true) }

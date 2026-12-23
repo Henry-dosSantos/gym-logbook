@@ -84,7 +84,7 @@ struct SettingsScreen: View {
         let live = matches("live activity activities lock screen lockscreen dynamic island timer workout")
         let timer = matches("training rest timer notifications voice speak")
         let warmups = matches("training warm-up rest timer warm-ups warmups")
-        let appearance = matches("display appearance light dark system week strip colors calendar finished workout completed sets today summary cooldown stretching stretch")
+        let appearance = matches("display appearance light dark system week strip colors calendar finished workout completed plan sets today summary cooldown stretching stretch")
         let units = matches("display powerlifter? units lb kg weight pounds kilograms cardio speed mph km/h pace")
         let ordering = matches("training workout order exercises by completion finished first keep my order drag")
         let log = matches("workout data your log import export AI view")
@@ -302,7 +302,7 @@ extension SettingsScreen {
         SettingsGroup(title: "Look and devices") {
             destination("Workout colors", "paintpalette", colorsValue) { colorsCard }
             rowDivider()
-            destination("Finished workout", "checkmark.square",
+            destination("Today's workout", "checkmark.square",
                         model.prefs.finishedLayout == FinishedLayout.rows ? "Set by set" : "In a line") { finishedCard }
             rowDivider()
             destination("Live Activity", "platter.filled.top.iphone", liveValue) { liveCard }
@@ -382,9 +382,12 @@ extension SettingsScreen {
                                          set: { value in AppearanceFade.run { model.setAppearance(value) } }))
         }
         let orderTile = QuickTile(title: "Exercise order") {
-            ChoiceBar(options: [("Auto", "auto"), ("Mine", "manual")],
-                      selection: Binding(get: { model.prefs.automaticOrder ? "auto" : "manual" },
-                                         set: { model.setAutomaticOrder($0 == "auto") }))
+            orderChoice
+            Text(orderExplain)
+                .font(.footnote)
+                .foregroundStyle(Theme.text)
+                .fixedSize(horizontal: false, vertical: true)
+                .contentTransition(.opacity)
         }
         return VStack(alignment: .leading, spacing: 10) {
             if typeSize.isAccessibilitySize {
@@ -418,11 +421,11 @@ extension SettingsScreen {
                     }))
                     .toggleStyle(.dossier)
                 Divider()
-                Toggle("RPE", isOn: Binding(get: { model.prefs.showRPE },
+                Toggle("Show RPE in logging screen", isOn: Binding(get: { model.prefs.showRPE },
                                             set: { on in withAnimation(Theme.snappy) { model.setShowRPE(on) } }))
                     .toggleStyle(.dossier)
                 Divider()
-                Toggle("1RM", isOn: Binding(get: { model.prefs.showOneRM },
+                Toggle("Show 1RM in logging screen", isOn: Binding(get: { model.prefs.showOneRM },
                                             set: { on in withAnimation(Theme.snappy) { model.setShowOneRM(on) } }))
                     .toggleStyle(.dossier)
             }
@@ -568,11 +571,11 @@ extension SettingsScreen {
     fileprivate var advancedCard: some View {
         SettingsCard(title: "RPE and 1RM",
                      explain: "RPE adds a 6 to 10 row under the weight and reps, and shows on logged sets. 1RM shows the estimate for the set you're on and for every logged set.") {
-            Toggle("RPE", isOn: Binding(get: { model.prefs.showRPE },
+            Toggle("Show RPE in logging screen", isOn: Binding(get: { model.prefs.showRPE },
                                         set: { on in withAnimation(Theme.snappy) { model.setShowRPE(on) } }))
                 .toggleStyle(.dossier)
             Divider()
-            Toggle("1RM", isOn: Binding(get: { model.prefs.showOneRM },
+            Toggle("Show 1RM in logging screen", isOn: Binding(get: { model.prefs.showOneRM },
                                         set: { on in withAnimation(Theme.snappy) { model.setShowOneRM(on) } }))
                 .toggleStyle(.dossier)
         }
@@ -597,14 +600,20 @@ extension SettingsScreen {
     }
 
     private var orderCard: some View {
-        SettingsCard(title: "Workout order",
-                     explain: model.prefs.automaticOrder
-                        ? "Finished exercises move up. One you drag into place stays there once it has a set logged."
-                        : "Exercises stay in the order you set. Hold and drag one to move it.") {
-            ChoiceBar(options: [("Finished first", "auto"), ("Keep my order", "manual")],
-                      selection: Binding(get: { model.prefs.automaticOrder ? "auto" : "manual" },
-                                         set: { model.setAutomaticOrder($0 == "auto") }))
-        }
+        SettingsCard(title: "Exercise order", explain: orderExplain) { orderChoice }
+    }
+
+    private var orderChoice: some View {
+        ChoiceBar(options: [("Finished first", "auto"), ("Keep my order", "manual")],
+                  selection: Binding(get: { model.prefs.automaticOrder ? "auto" : "manual" },
+                                     set: { model.setAutomaticOrder($0 == "auto") }))
+    }
+
+    /// What the choice does to the workout's list, for whichever one is on.
+    private var orderExplain: String {
+        model.prefs.automaticOrder
+            ? "When you finish an exercise, it moves above the ones you have left. One you drag stays put once it has a set logged."
+            : "Exercises never move by themselves. Hold and drag one to move it."
     }
 
     @ViewBuilder
@@ -637,10 +646,10 @@ extension SettingsScreen {
     }
 
     fileprivate var finishedCard: some View {
-        SettingsCard(title: "Finished workout",
+        SettingsCard(title: "Today's workout",
                      explain: model.prefs.finishedLayout == FinishedLayout.rows
-                        ? "Today lists every set on its own line. A long workout ends in a \"+ more\" row so the week still fits."
-                        : "Today shows each exercise's sets in one line, so most workouts fit on the screen whole.") {
+                        ? "Today lists every set on its own line, in the plan before a workout and in the recap after it. A long recap ends in a \"+ more\" row so the week still fits."
+                        : "Today shows each exercise's sets in one line, in the plan before a workout and in the recap after it.") {
             HStack(spacing: 12) {
                 finishedChoice(FinishedLayout.line, "Sets in a line")
                 finishedChoice(FinishedLayout.rows, "Set by set")
@@ -957,7 +966,7 @@ extension SettingsScreen {
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 
-    /// One of Today's two finished-workout layouts, drawn small with sample sets, so both can be compared here.
+    /// One of Today's two workout layouts, drawn small with sample sets, so both can be compared here.
     private func finishedChoice(_ value: String, _ name: String) -> some View {
         let on = model.prefs.finishedLayout == value
         return Button {
@@ -1212,7 +1221,7 @@ extension SettingsScreen {
     /// Write-only link to Apple Health: each finished workout is saved there.
     fileprivate var healthCard: some View {
         SettingsCard(title: "Apple Health",
-                     explain: "Each workout you finish is saved to Health with its start and end time. Your log is never changed.") {
+                     explain: "Dossier uses Apple Health for one thing: saving a copy of each workout you finish, so it is listed with your other workouts there. The copy has the kind of workout, its name, the start and end time and the number of sets. Your exercises, weights and reps stay in Dossier. It reads nothing from Health.") {
             Toggle("Save workouts to Health", isOn: Binding(
                 get: { healthOn && health.status != .unavailable },
                 set: { on in Task { await health.setEnabled(on) } }
@@ -1434,14 +1443,14 @@ struct WarmupDuration: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        VStack {
+        VStack(alignment: .leading) {
             ViewThatFits(in: .horizontal) {
                 HStack {
                     label.fixedSize()
                     Spacer()
                     controls
                 }
-                VStack { label; controls }
+                VStack(alignment: .leading) { label; controls }.frame(maxWidth: .infinity, alignment: .leading)
             }
             if let editing, WarmupRest.parse(editing) == nil {
                 Text("Enter seconds, 1:15, or 0 for Off.").font(.subheadline)

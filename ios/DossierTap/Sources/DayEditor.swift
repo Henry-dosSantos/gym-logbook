@@ -29,7 +29,7 @@ private struct PlanEditorPresentation: ViewModifier {
     private func start(_ target: PlanTarget) -> PlannedWorkout {
         if let preview = target.preview, preview.date == target.date { return preview }
         if let name = target.dayName, !name.isEmpty {
-            if let saved = model.plans.plan(on: target.date),
+            if let saved = model.savedPlan(on: target.date),
                normalizeDay(name).key == normalizeDay(saved.dayName).key {
                 return saved
             }
@@ -306,9 +306,9 @@ struct DayEditor: View {
                 ConfirmCard(title: "Discard changes?", confirmTitle: "Discard changes",
                             confirm: { discarding = false; dismiss() }, cancel: { discarding = false })
             }
-            .cardCover(isPresented: $choosingDay) { dayPicker }
+            .cardCover(isPresented: $choosingDay, pageStays: true) { dayPicker }
 
-            .cardCover(isPresented: $picking, tall: true) {
+            .cardCover(isPresented: $picking, tall: true, pageStays: true) {
                 if planning {
                     VStack(alignment: .leading, spacing: Theme.group) {
                         HStack {
@@ -344,7 +344,7 @@ struct DayEditor: View {
                 }
             }
             .onChange(of: picking) { _, open in if !open { cardioPick = nil } }
-            .cardCover(item: $editingSet) { edit in
+            .cardCover(item: $editingSet, pageStays: true) { edit in
                 SetEditSheet(index: edit.index, original: model.scale(for: edit.name).set(edit.set),
                              allowsBodyweight: bodyweightPossible(model.doc, model.settings, edit.name), displayUnit: model.unit(edit.name),
                              allowsMax: offersMax(edit.name)) { set in
@@ -353,7 +353,7 @@ struct DayEditor: View {
                 .environmentObject(model)
             }
             .sensoryFeedback(.selection, trigger: exercises.count)
-            .cardCover(item: $rangeEdit) { edit in
+            .cardCover(item: $rangeEdit, pageStays: true) { edit in
                 if let row = edit.menu {
                     ClosesCard { exerciseOptions(row, name: edit.name, dismiss: $0) }
                 } else {
