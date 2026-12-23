@@ -383,19 +383,25 @@ private final class KeypadWatch: NSObject {
     }
 
     /// Open, an iPhone Duo slides the keypad away once after the app starts and then only takes it off the screen, in
-    /// Apple's own text field too (iOS 27.2). Under a bar with any height it slides every time: a clear one, 1 pt high.
+    /// Apple's own text field too (iOS 27.2). Under a bar with any height it slides every time. SwiftUI gives its fields
+    /// a bar, empty and 0 high: it stays, since a toolbar's buttons come into it, and is at least 1 pt high from now on.
     @objc private func typing(_ note: Notification) {
         guard let field = note.object as? UIView, Self.isDuo(field) else { return }
-        // SwiftUI gives its fields an empty bar. One with something in it (the plan editor's) stays.
-        guard (field.inputAccessoryView?.frame.height ?? 0) == 0 else { return }
+        if let bar = field.inputAccessoryView {
+            guard !bar.constraints.contains(where: { $0.identifier == Self.pixel }) else { return }
+            let least = bar.heightAnchor.constraint(greaterThanOrEqualToConstant: 1)
+            least.identifier = Self.pixel
+            least.isActive = true
+            return
+        }
         let bar = UIView(frame: CGRect(x: 0, y: 0, width: 100, height: 1))
-        bar.backgroundColor = .clear
         bar.isUserInteractionEnabled = false
         bar.accessibilityElementsHidden = true
         if let field = field as? UITextField { field.inputAccessoryView = bar }
         else if let field = field as? UITextView { field.inputAccessoryView = bar }
         field.reloadInputViews()
     }
+    private static let pixel = "keypad pixel"
 
     /// Open or closed, its screens are far less tall for their width than any other iPhone's.
     private static func isDuo(_ view: UIView) -> Bool {
