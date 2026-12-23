@@ -68,9 +68,10 @@ struct ImportFlow: View {
     /// The summary of the text as it would be imported, approved fixes included.
     @State private var fixedSummary: LogSummary?
     @FocusState private var editingLine: Int?
-    /// Typing in the chatbot's box. Let go before the page turns, so the keyboard slides away with it: taken off the
-    /// screen along with the box, it was gone from one frame to the next.
+    /// Typing in the chatbot's box. See `keyboardAway`.
     @FocusState private var pasting: Bool
+    /// The keyboard is on its way out and the page turns next.
+    @State private var leaving = false
     /// Why the chosen file gave nothing to import, when it is a file Dossier can't read (an old .xls).
     @State private var emptyReason: String?
     /// The action buttons morph between stages: Choose a file becomes Import, Back stays Back.
@@ -528,8 +529,7 @@ struct ImportFlow: View {
                         .frame(maxWidth: .infinity, minHeight: Theme.actionHeight)
                     } else {
                         Button("Review") {
-                            pasting = false
-                            show(normalizeImportedText(aiText), ai: true)
+                            keyboardAway { show(normalizeImportedText(aiText), ai: true) }
                         }
                         .buttonStyle(.primary)
                         .glassEffectID("main", in: glass)
@@ -569,11 +569,26 @@ struct ImportFlow: View {
         return start == .choose ? .source : nil
     }
 
+    /// The keyboard slides away first, then the page turns. Taken off the screen along with its box it was gone from one
+    /// frame to the next, and leaving during the turn it made the old page jump.
+    private func keyboardAway(then turn: @escaping () -> Void) {
+        guard !leaving else { return }
+        guard pasting else { return turn() }
+        leaving = true
+        pasting = false
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(250))
+            leaving = false
+            turn()
+        }
+    }
+
     /// A small glass capsule: one step back, or out of the flow when `step` is nil.
     private func back(_ title: String, to step: Stage?) -> some View {
         Button(title) {
-            pasting = false
-            if let step { withAnimation(Theme.spring) { stage = step } } else { onCancel() }
+            keyboardAway {
+                if let step { withAnimation(Theme.spring) { stage = step } } else { onCancel() }
+            }
         }
         .buttonStyle(GlassCapsuleStyle())
         .glassEffectID("back", in: glass)
