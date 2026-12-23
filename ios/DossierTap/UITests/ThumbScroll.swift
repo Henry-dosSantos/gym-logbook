@@ -105,7 +105,8 @@ extension LaunchTour {
                     stuck = !down && moved > -40
                     if down ? moved < 40 : moved > -40 { XCTFail("BROKEN: \(name) moved \(Int(moved)) pt"); log("BROKEN \(name)") }
                     if opened() > rows { XCTFail("BROKEN: \(name) opened a row"); log("BROKEN \(name) opened a row") }
-                    if let tab, !app.buttons["tab.\(tab)"].isSelected { broken("\(name) changed the tab", "thumb \(page)"); return }
+                    // The Workout tab sometimes has its name only.
+                    if let tab, !app.buttons.matching(NSPredicate(format: "identifier == %@ OR label ==[c] %@", "tab.\(tab)", tab)).firstMatch.isSelected { broken("\(name) changed the tab", "thumb \(page)"); return }
                 }
             }
         }
@@ -173,7 +174,8 @@ extension LaunchTour {
         let slid = value()
         across(from: CGPoint(x: track.x, y: track.y), by: 8, drop: -120)
         let up = value()
-        point(tile.frame.minX + 60, track.y).tap(); pause(1)
+        // The drag up may have scrolled the card: where the slider is now.
+        point(tile.frame.minX + 60, tile.frame.maxY - 24).tap(); pause(1)
         let tapped = value()
         log("THUMB cardio slider \(first), slid \(slid), up \(up), tapped \(tapped)")
         if slid == first || up != slid || tapped == up { broken("the cardio slider", "thumb cardio slider") }
@@ -194,6 +196,8 @@ extension LaunchTour {
         let folded = app.buttons["Previous week"]
         guard arrow.waitForExistence(timeout: 5) else { return broken("no calendar", "thumb history") }
         let top = arrow.frame.maxY, mid = app.frame.midX
+        let heading = app.staticTexts["History"].firstMatch
+        let title = heading.exists && heading.frame.midY < top ? heading.frame.midY : 58
         shot("history")
         // Pulled down until it bounces, let go, left alone until it stands: then the days must still scroll. Every way
         // down below ends in the same bounce, so each path starts from one.
@@ -218,7 +222,8 @@ extension LaunchTour {
         for round in 1...2 {
             for path in ThumbPath.all {
                 mark("scroll history bounce")
-                trace((0...36).map { CGPoint(x: mid + CGFloat($0) * 0.6, y: top + 30 + CGFloat($0) * 7) }, seconds: 0.3)
+                // From the title, not the calendar: until build 26 the calendar took the finger and the page never bounced.
+                trace((0...36).map { CGPoint(x: mid + CGFloat($0) * 0.6, y: title + CGFloat($0) * 7) }, seconds: 0.3)
                 pause(2.5)
                 scrollsNow("after bounce \(round)", path)
             }
@@ -231,7 +236,10 @@ extension LaunchTour {
         let before = picked
         let spot = CGPoint(x: app.frame.width * 0.2, y: arrow.frame.maxY + 130)
         across(from: spot, by: app.frame.width * 0.5, drop: 14, seconds: 0.2)
-        if picked != before { broken("a quick sideways drag picked a day", "thumb days quick") }
+        if !app.buttons["tab.history"].isSelected {
+            // It turned the page, as a quick sideways swipe may. Back, or everything below would touch another tab.
+            log("THUMB quick sideways drag turned the page"); tab("history")
+        } else if picked != before { broken("a quick sideways drag picked a day", "thumb days quick") }
         mark("drag across days")
         let held = Array(repeating: spot, count: 50)
         trace(held + (1...60).map { CGPoint(x: spot.x + self.app.frame.width * 0.5 * CGFloat($0) / 60, y: spot.y + 4) }, seconds: 0.9)
