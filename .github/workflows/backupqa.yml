@@ -1,0 +1,26 @@
+# TEMPORARY, never merged: the backup check (tools/BackupQA). Runs only when tools/BackupQA/run.txt changes.
+name: Backup check (temporary)
+
+on:
+  push:
+    branches: [claude/project-thread-uilayw]
+    paths: [tools/BackupQA/run.txt]
+
+concurrency:
+  group: backupqa-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    name: Backup check
+    runs-on: xcode-27
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: brew install xcodegen
+      - run: BACKUP_BEFORE=21f642b bash tools/BackupQA/run-ci.sh

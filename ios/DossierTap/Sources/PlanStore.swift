@@ -21,7 +21,7 @@ final class PlanStore: ObservableObject {
     }
 
     /// The file was there but locked when the app opened (before the first unlock): read later, never saved over.
-    private var locked = false
+    private(set) var locked = false
 
     init() {
         inMemory = false
@@ -53,6 +53,14 @@ final class PlanStore: ObservableObject {
         var next = plans
         for plan in changed { next[plan.date] = plan }
         try save(next)
+    }
+
+    /// The plans of a backup in place of these, less the days that have passed since (as `read` does).
+    func putBack(_ saved: [PlannedWorkout]) throws {
+        let today = DayDate(Date())
+        var next: [DayDate: PlannedWorkout] = [:]
+        for p in saved where p.date >= today || p.isRest { next[p.date] = p }
+        try replace(next)
     }
 
     /// Every plan at once (plans moved to other days).
