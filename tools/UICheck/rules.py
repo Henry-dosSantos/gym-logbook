@@ -46,6 +46,13 @@ for path in sorted(root.rglob("*.swift")):
                     found.append(f"{path.name}:{i + 1}: this frame is read inside the scaleEffect below it and grows "
                                  "with it: read it after")
                     break
+    # A page that fills the screen shares out its height, and a name with no height of its own is cut to one line.
+    for i, l in enumerate(lines):
+        if re.match(r"\s*nameLayout \{", l):
+            name = "\n".join(lines[i + 1:i + 6]).split("Spacer(")[0]
+            if "fixedSize(horizontal: false, vertical: true)" not in name:
+                found.append(f"{path.name}:{i + 1}: a long exercise name here can be cut off with \"...\": give it "
+                             ".fixedSize(horizontal: false, vertical: true)")
     # Small pictures of a layout in Settings: their text is drawn at 8 pt on purpose and never holds a real name.
     if path.name == "FinishedLayoutPreview.swift":
         continue

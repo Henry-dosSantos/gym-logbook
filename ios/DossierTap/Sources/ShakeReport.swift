@@ -259,15 +259,6 @@ struct ShakeReportSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.section) {
-                    if !model.prefs.shakeToReport {
-                        Text("Shake to report is off. You can turn it back on in Settings, under Feedback.")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(Theme.text)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .transition(Theme.transition(.opacity))
-                    }
-
                     Button { zoom = true } label: {
                         Image(uiImage: draft.image)
                             .resizable()
@@ -301,6 +292,16 @@ struct ShakeReportSheet: View {
                     .font(.footnote)
                     .foregroundStyle(Theme.text)
                     .frame(maxWidth: .infinity, alignment: .leading)
+
+                    // Always here: a line that came with the button's tap pushed the note under Submit.
+                    Label {
+                        Text("Shaking the \(Device.name) opens this page. Turn that off or on with the button at the top, or in Settings, under Feedback.")
+                    } icon: {
+                        Image(systemName: "iphone.radiowaves.left.and.right")
+                    }
+                    .font(.footnote)
+                    .foregroundStyle(Theme.text)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .padding(20)
             }
@@ -314,7 +315,7 @@ struct ShakeReportSheet: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button(model.prefs.shakeToReport ? "Turn off shake" : "Turn on shake") {
                         Haptics.lightTap()
-                        withAnimation(Theme.spring) { model.setShakeToReport(!model.prefs.shakeToReport) }
+                        model.setShakeToReport(!model.prefs.shakeToReport)
                     }
                 }
             }

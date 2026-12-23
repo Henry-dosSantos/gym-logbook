@@ -273,8 +273,11 @@ private struct SettingsPage: View {
                 .animation(Theme.spring, value: speaks)
                 .frame(maxWidth: columnWidth)
                 .padding(.horizontal, margin)
-                .padding(.vertical, Theme.group)
+                .padding(.top, Theme.group)
         }
+        // iOS lifts a typed field just clear of the keyboard: this much more, so that the taller buttons beside it
+        // (Warm-up rest) are clear of it too.
+        .safeAreaPadding(.bottom, 24)
         .scrollIndicators(scrollBar ? .visible : .hidden, axes: .vertical)
         .returnToTop(on: .settings)
         .pageTitle(name)
@@ -1417,17 +1420,19 @@ struct WarmupDuration: View {
     var invalid: Binding<Bool> = .constant(false)
     @State private var editing: String?
     @State private var selection: TextSelection?
+    /// The rest the field was opened with: deleting everything goes back to it, not to the last digit left.
+    @State private var opened: Int?
     @FocusState private var focused: Bool
 
     var body: some View {
-        VStack {
+        VStack(alignment: .leading) {
             ViewThatFits(in: .horizontal) {
                 HStack {
                     label.fixedSize()
                     Spacer()
                     controls
                 }
-                VStack { label; controls }
+                VStack(alignment: .leading) { label; controls }.frame(maxWidth: .infinity, alignment: .leading)
             }
             if let editing, WarmupRest.parse(editing) == nil {
                 Text("Enter seconds, 1:15, or 0 for Off.").font(.subheadline)
@@ -1448,9 +1453,11 @@ struct WarmupDuration: View {
             }, set: {
                 editing = $0
                 invalid.wrappedValue = WarmupRest.parse($0) == nil
-                if let value = WarmupRest.parse($0) { seconds = value }
+                if let value = WarmupRest.parse($0) ?? ($0.isEmpty ? opened : nil) { seconds = value }
             }), selection: $selection)
+            // Not the number pad: "1:15" needs the colon. No suggestions: their bar covered the buttons beside the field.
             .keyboardType(.numbersAndPunctuation)
+            .autocorrectionDisabled()
             .multilineTextAlignment(.center)
             .font(.headline.monospacedDigit()).fontDesign(.rounded)
             .modifier(RollingDigits(text: editing ?? (seconds == 0 ? "Off" : RestFormat.clock(seconds)),
@@ -1461,6 +1468,7 @@ struct WarmupDuration: View {
             .onSubmit { focused = false }
             .onChange(of: focused) { _, active in
                 if active {
+                    opened = seconds
                     let text = editing ?? (seconds == 0 ? "Off" : RestFormat.clock(seconds))
                     selection = TextSelection(range: text.startIndex..<text.endIndex)
                 } else if !invalid.wrappedValue {
