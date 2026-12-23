@@ -33,16 +33,20 @@ extension LaunchTour {
         typealias Make = @convention(c) (AnyObject, Selector) -> Unmanaged<AnyObject>
         typealias Named = @convention(c) (AnyObject, Selector, NSString, Int) -> Unmanaged<AnyObject>
         typealias Down = @convention(c) (AnyObject, Selector, CGPoint, TimeInterval) -> Unmanaged<AnyObject>
-        typealias Up = @convention(c) (AnyObject, Selector, TimeInterval) -> Void
+        typealias At = @convention(c) (AnyObject, Selector, TimeInterval) -> Void
+        typealias Move = @convention(c) (AnyObject, Selector, CGPoint, TimeInterval) -> Void
         typealias Add = @convention(c) (AnyObject, Selector, AnyObject) -> Void
         typealias Send = @convention(c) (AnyObject, Selector, UnsafeMutableRawPointer?) -> Bool
         let alloc = NSSelectorFromString("alloc"), named = NSSelectorFromString("initWithName:interfaceOrientation:")
         let down = NSSelectorFromString("initForTouchAtPoint:offset:"), up = NSSelectorFromString("liftUpAtOffset:")
+        let again = NSSelectorFromString("pressDownAtOffset:"), to = NSSelectorFromString("moveToPoint:atOffset:")
         let add = NSSelectorFromString("addPointerEventPath:"), send = NSSelectorFromString("synthesizeWithError:")
-        guard let records = NSClassFromString("XCSynthesizedEventRecord"), let paths = NSClassFromString("XCPointerEventPath"),
+        guard let first = places.first,
+              let records = NSClassFromString("XCSynthesizedEventRecord"), let paths = NSClassFromString("XCPointerEventPath"),
               let makeRecord = class_getClassMethod(records, alloc), let makePath = class_getClassMethod(paths, alloc),
               let nameIt = class_getInstanceMethod(records, named), let press = class_getInstanceMethod(paths, down),
-              let lift = class_getInstanceMethod(paths, up), let addIt = class_getInstanceMethod(records, add),
+              let lift = class_getInstanceMethod(paths, up), let repress = class_getInstanceMethod(paths, again),
+              let move = class_getInstanceMethod(paths, to), let addIt = class_getInstanceMethod(records, add),
               let sendIt = class_getInstanceMethod(records, send) else {
             log("NOT FOUND timed taps: tapped one after the other")
             for place in places { place.tap() }
@@ -51,12 +55,18 @@ extension LaunchTour {
         func code<F>(_ method: Method, _ type: F.Type) -> F { unsafeBitCast(method_getImplementation(method), to: type) }
         let blank = code(makeRecord, Make.self)(records as AnyObject, alloc).takeUnretainedValue()
         let record = code(nameIt, Named.self)(blank, named, "taps", 1).takeUnretainedValue()
-        for (i, place) in places.enumerated() {
-            let empty = code(makePath, Make.self)(paths as AnyObject, alloc).takeUnretainedValue()
-            let path = code(press, Down.self)(empty, down, place.screenPoint, Double(i) * gap).takeUnretainedValue()
-            code(lift, Up.self)(path, up, Double(i) * gap + 0.05)
-            code(addIt, Add.self)(record, add, path)
+        // One finger for all of them: a path of its own for each tap is played right after the one before, whatever its
+        // times say, and no finger is that fast.
+        let empty = code(makePath, Make.self)(paths as AnyObject, alloc).takeUnretainedValue()
+        let path = code(press, Down.self)(empty, down, first.screenPoint, 0).takeUnretainedValue()
+        code(lift, At.self)(path, up, 0.05)
+        for (i, place) in places.enumerated().dropFirst() {
+            let at = Double(i) * gap
+            if place.screenPoint != first.screenPoint { code(move, Move.self)(path, to, place.screenPoint, at - 0.02) }
+            code(repress, At.self)(path, again, at)
+            code(lift, At.self)(path, up, at + 0.05)
         }
+        code(addIt, Add.self)(record, add, path)
         if !code(sendIt, Send.self)(record, send, nil) { log("NOT SENT timed taps") }
     }
 
@@ -199,8 +209,7 @@ extension LaunchTour {
         } else { log("NOT FOUND a row's actions"); dump("row actions") }
         let groups = app.buttons.matching(NSPredicate(format: "value ENDSWITH 'collapsed' AND NOT (label BEGINSWITH 'Actions for ')"))
         if let group = reachable(groups).first {
-            // Up from the tab bar, or what opens under it is not on film.
-            raise("the group", group)
+            // On a small iPhone it stands just over the tab bar: the page moves up with what opens.
             let at = middle(group)
             mark("drag group held"); at.press(forDuration: 0.8); pause(1.8)
             shot("group actions")
@@ -222,7 +231,8 @@ extension LaunchTour {
             reveal(day, e)
             mark("card \(name) opens"); middle(e).tap(); pause(1.8)
             shot(name)
-            mark("card \(name) closes"); point(app.frame.midX, app.frame.height * 0.06).tap(); pause(1.6)
+            // Beside it: near the bottom the menu opens upward and can reach the top bar.
+            mark("card \(name) closes"); point(app.frame.width * 0.1, app.frame.height * 0.45).tap(); pause(1.6)
             if !tabBarReady { closeCard(name) }
             mark("card \(name) opens to pick"); middle(e).tap(); pause(1.6)
             step("card \(name) picked", ["Cardio", "Rest"])
