@@ -1523,9 +1523,13 @@ struct HomeView: View {
                 // Right under the name; room to spare is all below it.
                 // The first that fits: everything, then one line (or exercise) fewer at a time.
                 ViewThatFits(in: .vertical) {
-                    if !byRow { finishedCard(byRow: false, shown: total, total: total, roomy: true) }
+                    if !byRow {
+                        finishedCard(byRow: false, shown: total, total: total, roomy: true)
+                        finishedCard(byRow: false, shown: total, total: total, roomy: false)
+                    }
+                    // Exercises come closer together before one is left out.
                     ForEach(Array(stride(from: total, through: 0, by: -1)), id: \.self) { shown in
-                        finishedCard(byRow: byRow, shown: shown, total: total, roomy: false)
+                        finishedCard(byRow: byRow, shown: shown, total: total, roomy: false, close: true)
                     }
                 }
                 .padding(.top, 14)
@@ -1555,7 +1559,7 @@ struct HomeView: View {
     }
 
     /// `shown` lines (Set by set) or exercises (Sets in a line) of `total`; the rest are counted in a last row.
-    private func finishedCard(byRow: Bool, shown: Int, total: Int, roomy: Bool) -> some View {
+    private func finishedCard(byRow: Bool, shown: Int, total: Int, roomy: Bool, close: Bool = false) -> some View {
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
         let steps = model.loggedSteps
         return VStack(alignment: .leading, spacing: 0) {
@@ -1579,7 +1583,7 @@ struct HomeView: View {
                     if budgets[index] > 0 { stepRows(step, lines: budgets[index]) }
                 }
             } else {
-                ForEach(Array(steps.prefix(shown))) { step in stepLine(step, roomy: roomy) }
+                ForEach(Array(steps.prefix(shown))) { step in stepLine(step, roomy: roomy, close: close) }
             }
             if steps.isEmpty {
                 Divider()
@@ -1646,7 +1650,7 @@ struct HomeView: View {
 
     /// Sets in a line (option B): the exercise, then its sets as small pills that wrap.
     @ViewBuilder
-    private func stepLine(_ step: AppModel.LoggedStep, roomy: Bool) -> some View {
+    private func stepLine(_ step: AppModel.LoggedStep, roomy: Bool, close: Bool) -> some View {
         if let exercise = step.lift {
             let scale = model.scale(for: exercise.name)
             let unit = model.unit(exercise.name)
@@ -1666,7 +1670,7 @@ struct HomeView: View {
                             .foregroundStyle(Theme.mid)
                     }
                     .font(.subheadline)
-                    .padding(.top, roomy ? 20 : 13)
+                    .padding(.top, roomy ? 20 : close ? 9 : 13)
                     PillFlow(spacing: roomy ? 10 : 8) {
                         ForEach(Array(warmups.enumerated()), id: \.offset) { _, set in
                             SetPill(text: "W " + Format.short(scale.set(set)), dim: true, roomy: roomy)
@@ -1675,8 +1679,8 @@ struct HomeView: View {
                             SetPill(text: Format.short(scale.set(set)), roomy: roomy)
                         }
                     }
-                    .padding(.top, roomy ? 13 : 9)
-                    .padding(.bottom, roomy ? 22 : 14)
+                    .padding(.top, roomy ? 13 : close ? 6 : 9)
+                    .padding(.bottom, roomy ? 22 : close ? 9 : 14)
                 }
                 .contentShape(Rectangle())
             }
@@ -1756,6 +1760,9 @@ struct HomeView: View {
             Text(value).foregroundStyle(Theme.mid).multilineTextAlignment(.trailing)
         }
         .font(.subheadline)
+        // A name on two lines is taller than the row's least height: it keeps its distance from the line above it and
+        // from its first set.
+        .padding(.vertical, 8)
         .frame(minHeight: minHeight)
         .accessibilityElement(children: .combine)
     }
@@ -2322,6 +2329,7 @@ private struct PopOutControl<Value: Hashable>: View {
                 }
                 .font(.subheadline.weight(.semibold)).frame(width: 24)
             }
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             .padding(.leading, 16)
             .padding(.trailing, 10)
             .frame(height: Theme.tap)
@@ -2493,18 +2501,30 @@ private struct SetLine: View {
     let number: Int
     let text: String
     var planned = false
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        HStack(spacing: 10) {
-            Text("\(number)").font(.caption2.bold())
-                .frame(width: 22, height: 22)
-                .background { if !planned { Circle().fill(Theme.text.opacity(0.12)) } }
-                .overlay {
-                    if planned { Circle().strokeBorder(Theme.mid, lineWidth: 1) }
-                }
+        // At accessibility sizes the text takes two lines: the number stays beside the first.
+        HStack(alignment: typeSize.isAccessibilitySize ? .firstTextBaseline : .center, spacing: 10) {
+            SetNumber(number: number, planned: planned)
+                .dynamicTypeSize(...DynamicTypeSize.accessibility2)
             Text(text).font(.subheadline.monospacedDigit())
         }
         .padding(.bottom, 6)
+    }
+}
+
+/// The number in its circle, which grows with it.
+private struct SetNumber: View {
+    let number: Int
+    let planned: Bool
+    @ScaledMetric(relativeTo: .caption2) private var size: CGFloat = 22
+
+    var body: some View {
+        Text("\(number)").font(.caption2.bold())
+            .frame(width: size, height: size)
+            .background { if !planned { Circle().fill(Theme.text.opacity(0.12)) } }
+            .overlay { if planned { Circle().strokeBorder(Theme.mid, lineWidth: 1) } }
     }
 }
 

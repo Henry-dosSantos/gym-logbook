@@ -331,6 +331,8 @@ struct GlassCircleStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.body.weight(.semibold))
+            // The circle keeps its size, so its icon stops growing where it still fits.
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             .foregroundStyle(Theme.text)
             .frame(width: size, height: size)
             .contentShape(Circle())

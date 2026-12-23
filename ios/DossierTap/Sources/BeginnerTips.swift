@@ -88,6 +88,7 @@ struct BeginnerTipsButton: View {
         Button { open = true } label: {
             Image(systemName: "lightbulb")
                 .font(.body.weight(.semibold))
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 .foregroundStyle(Theme.text)
                 .frame(width: Theme.tap, height: Theme.tap)
                 .background(Theme.tile, in: Circle())

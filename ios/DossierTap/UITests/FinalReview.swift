@@ -34,13 +34,12 @@ extension LaunchTour {
             box(name)
             keys(name, text)
             keys(name, String(repeating: "<", count: text.count))
-            let f = app.textFields.matching(NSPredicate(format: "hasKeyboardFocus == true")).firstMatch
-            guard f.exists else { return }
-            mark("drag \(name) fast"); f.typeText(text); pause(1.2)
-            mark("drag \(name) fastdel")
-            f.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: text.count)); pause(1.2)
-            keys(name, String(text.prefix(2)))
+            // On the keypad's own keys: `typeText` sends the simulator's keypad away and back, and the card with it.
+            keys(name, text, fast: true)
             shot("\(name) typed")
+            keys(name, String(repeating: "<", count: text.count), fast: true)
+            // Emptied: the number the box was opened with, dimmed, with no cursor through it.
+            shot("\(name) emptied typed")
         }
         tab("today")
         guard step("start workout", ["Start ", "Continue workout"], scroll: true) else { return }
@@ -147,21 +146,26 @@ extension LaunchTour {
     }
 
     /// Keys pressed one at a time on the keypad, each marked, so every digit's roll is on film.
-    func keys(_ name: String, _ text: String) {
+    /// `fast`: one after another without a rest, under one mark.
+    func keys(_ name: String, _ text: String, fast: Bool = false) {
+        if fast { mark("drag \(name) fast\(text.hasPrefix("<") ? "del" : "")") }
+        defer { if fast { pause(1.2) } }
         for (i, c) in text.enumerated() {
             let label = c == "<" ? "Delete" : String(c)
             // The first letter of a name: the keyboard shows capitals.
             let capital = app.keyboards.keys[label.uppercased()].firstMatch
             var k = app.keyboards.keys[label].firstMatch
             if label.count == 1, !k.waitForExistence(timeout: 1), capital.exists { k = capital }
+            // The full keyboard's own is called "delete".
+            if label == "Delete", !k.waitForExistence(timeout: 1) { k = app.keyboards.keys["delete"].firstMatch }
             guard k.waitForExistence(timeout: 3), k.isHittable else {
                 log("NOT FOUND key \(label) for \(name)"); dump("keypad \(name)"); return
             }
             let at = k.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
             _ = at.screenPoint
-            mark("drag \(name) key\(i) \(label == "Delete" ? "del" : label)")
+            if !fast { mark("drag \(name) key\(i) \(label == "Delete" ? "del" : label)") }
             at.tap()
-            pause(1.1)
+            if !fast { pause(1.1) }
         }
         alive(name)
     }
