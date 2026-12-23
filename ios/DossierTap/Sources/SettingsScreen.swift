@@ -1,4 +1,5 @@
 import DossierCore
+import DossierLink
 import DossierStore
 import SwiftUI
 

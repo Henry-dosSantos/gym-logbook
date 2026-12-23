@@ -160,9 +160,11 @@ if [ -n "${wrt:-}" ]; then
   cold "cold-start-mid-workout"
   cold "second-start-mid-workout"
   crashes
-  # testClosed three times: one early run left a crash report there.
-  for t in testFlow testClosed testClosed testClosed; do
+  # testClosed many times: one early run left a crash report there, and another lost a tap.
+  for t in ${PAIR_TESTS:-testFlow testClosed testClosed testClosed testClosed testClosed testClosed testAway testBack}; do
     if [ $t = testClosed ]; then sleep 2; xcrun simctl terminate "$phone" "$bundle"; sleep 2; fi
+    if [ $t = testAway ]; then xcrun simctl shutdown "$phone"; fi
+    if [ $t = testBack ]; then xcrun simctl boot "$phone"; xcrun simctl bootstatus "$phone" -b > /dev/null 2>&1; sleep 10; fi
     echo "QA == $t"
     xcodebuild -scheme WatchTaps -destination "platform=watchOS Simulator,id=$watch" -derivedDataPath "$qa/ddw" \
       test-without-building -only-testing:"WatchTaps/WatchTaps/$t" > "$qa/$t.log" 2>&1

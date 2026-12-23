@@ -84,6 +84,34 @@ final class WatchTaps: XCTestCase {
         }
     }
 
+    private func waiting(_ wait: Double) -> Bool {
+        app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "to send")).firstMatch.waitForExistence(timeout: wait)
+    }
+
+    /// The iPhone is switched off: two sets are logged and kept, with their rests. pair.sh switches it on again.
+    func testAway() {
+        app.launch()
+        check(set("Set ", 60) || app.buttons["Skip rest"].exists, "iPhone off: the workout still shows")
+        if app.buttons["Skip rest"].exists { sleep(80) }
+        for n in 1...2 {
+            check(tap("Log set") && app.buttons["Skip rest"].waitForExistence(timeout: 12), "iPhone off: tap \(n) is kept, its rest runs")
+            check(waiting(3), "iPhone off: says what waits"); shot("kept-\(n)"); dump()
+            check(tap("Skip rest"), "iPhone off: Skip works")
+            sleep(2); shot("after-\(n)"); dump()
+            if !app.buttons["Log set"].exists { print("QA watch: held after tap \(n)"); break }
+        }
+    }
+
+    /// The iPhone is back, its app still closed, and the watch app was closed in between.
+    func testBack() {
+        app.launch()
+        shot("back")
+        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "count == 0"),
+                                             object: app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "to send")))
+        check(XCTWaiter.wait(for: [gone], timeout: 150) == .completed, "iPhone back: nothing waits any more")
+        shot("sent"); dump()
+    }
+
     /// The iPhone app is not running: a tap has to wake it.
     func testClosed() {
         app.launch()

@@ -29,6 +29,7 @@ struct WorkoutEditor: View {
     @FocusState private var nameFocused: Bool
     /// The log as it was when the screen opened, put back by X.
     @State private var original: String?
+    @State private var opened = Date()
     @State private var discarding = false
     /// The card swiped open to show Delete: "ex-<key>" or "bout-<n>".
     @State private var swipeOpen: String?
@@ -174,7 +175,7 @@ struct WorkoutEditor: View {
                 ConfirmCard(title: "Discard changes?", confirmTitle: "Discard changes",
                             confirm: { discarding = false; discard() }, cancel: { discarding = false })
             }
-            .onAppear { if original == nil { original = model.text } }
+            .onAppear { if original == nil { (original, opened) = (model.text, Date()) } }
             .cardCover(isPresented: $picking, tall: true, pageStays: true) {
                 ZStack {
                     if let cardioPick {
@@ -234,7 +235,7 @@ struct WorkoutEditor: View {
     private func discard() {
         renaming = false
         nameFocused = false
-        if let original { withAnimation(animation) { model.revertLog(to: original) } }
+        if let original { withAnimation(animation) { model.revertLog(to: original, since: opened) } }
         dismiss()
     }
 

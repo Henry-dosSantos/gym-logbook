@@ -164,7 +164,7 @@ private func tagGroups(_ text: String) -> (tags: DayTags, ranges: [Range<String.
 
 /// The tags as written after the day name, in one group: " (light)", " (light, apartment)", nothing when both are
 /// the defaults.
-private func tagText(_ tags: DayTags) -> String {
+func tagText(_ tags: DayTags) -> String {
     var words: [String] = []
     if tags.effort != .full { words.append(tags.effort.rawValue) }
     if tags.place != .gym { words.append(tags.place.rawValue) }
@@ -926,8 +926,20 @@ private func appendSession(_ text: String, _ day: String, _ now: Date, _ session
 /// `superset`: the exercises it is done with today (itself included), so its first line goes into their block.
 public func logSet(_ text: String, _ name: String, _ set: SetInput, _ settings: Settings, _ now: Date,
                    rpe: Double? = nil, superset: [String] = [], calendar: Calendar = .log) -> String {
+    guard let entry = todayEntry(parseDoc(text), now, calendar: calendar) else { return text }
+    return logSet(text, entry, name, set, settings, rpe: rpe, superset: superset)
+}
+
+/// `logSet` for any workout: `entry` is its position in `Doc.entries`.
+public func logSet(_ text: String, entry entryIndex: Int, _ name: String, _ set: SetInput, _ settings: Settings,
+                   rpe: Double? = nil, superset: [String] = []) -> String {
     let doc = parseDoc(text)
-    guard let entry = todayEntry(doc, now, calendar: calendar) else { return text }
+    guard doc.entries.indices.contains(entryIndex) else { return text }
+    return logSet(text, doc.entries[entryIndex], name, set, settings, rpe: rpe, superset: superset)
+}
+
+private func logSet(_ text: String, _ entry: Entry, _ name: String, _ set: SetInput, _ settings: Settings,
+                    rpe: Double?, superset: [String]) -> String {
     let key = exerciseKey(name, settings.aliases)
     let last = countingLines(entry).last(where: { exerciseKey($0.name!, settings.aliases) == key })
     let written = set.logText + (RPE.join(rpe, nil).map { " (\($0))" } ?? "") + "/"
@@ -999,8 +1011,19 @@ func warmupLines(_ entry: Entry, _ key: String, _ settings: Settings) -> [Line] 
 /// "Name (warm-up)-95-10/" line at the end of the entry. Warm-ups never count as sets.
 public func logWarmup(_ text: String, _ name: String, _ set: SetInput, _ settings: Settings, _ now: Date,
                       calendar: Calendar = .log) -> String {
+    guard let entry = todayEntry(parseDoc(text), now, calendar: calendar) else { return text }
+    return logWarmup(text, entry, name, set, settings)
+}
+
+/// `logWarmup` for any workout: `entry` is its position in `Doc.entries`.
+public func logWarmup(_ text: String, entry entryIndex: Int, _ name: String, _ set: SetInput,
+                      _ settings: Settings) -> String {
     let doc = parseDoc(text)
-    guard let entry = todayEntry(doc, now, calendar: calendar) else { return text }
+    guard doc.entries.indices.contains(entryIndex) else { return text }
+    return logWarmup(text, doc.entries[entryIndex], name, set, settings)
+}
+
+private func logWarmup(_ text: String, _ entry: Entry, _ name: String, _ set: SetInput, _ settings: Settings) -> String {
     let key = exerciseKey(name, settings.aliases)
     if let line = warmupLines(entry, key, settings).last, line.text.jsTrimEnd().hasSuffixUnit(0x2F) {
         let trimmed = line.text.jsTrimEnd()
