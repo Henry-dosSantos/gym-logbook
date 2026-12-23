@@ -227,6 +227,8 @@ struct PlanEditor: View {
     @State private var saveFailed = false
     @State private var discarding = false
     @State private var choosingDay = false
+    /// The name on its way as it is swiped.
+    @State private var nameSlide = NameSlide()
     @State private var customDay = ""
     @State private var picking = false
     @State private var typing: Typing?
@@ -514,6 +516,27 @@ struct PlanEditor: View {
         .accessibilityHidden(true)
     }
 
+    private var shownName: String { shown(resting ? restDayName : draft.dayName) }
+    private var shownNames: [String] { swipeNames.map(shown) }
+
+    private func shown(_ name: String) -> String {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return name.isEmpty ? "Workout" : isRestDay(name) ? "Rest day" : name
+    }
+
+    /// One line, as on Today.
+    private func nameLine(_ name: String) -> some View {
+        HStack(spacing: 8) {
+            Text(name)
+                .font(.largeTitle.bold()).fontDesign(.rounded)
+                .lineLimit(1)
+                .minimumScaleFactor(0.35)
+                .rolls(name)
+            Image(systemName: "chevron.down").font(.headline)
+        }
+        .foregroundStyle(Theme.text)
+    }
+
     private var title: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(date.date().formatted(.dateTime.weekday(.wide).month(.abbreviated).day()))
@@ -522,25 +545,23 @@ struct PlanEditor: View {
                 customDay = ""
                 choosingDay = true
             } label: {
-                HStack(spacing: 8) {
-                    let name = resting ? "Rest day" : draft.dayName.isEmpty ? "Workout" : draft.dayName
-                    Text(name)
-                        .font(.largeTitle.bold()).fontDesign(.rounded)
-                        .multilineTextAlignment(.leading)
-                        .rolls(name)
-                    Image(systemName: "chevron.down").font(.headline)
-                }
-                .frame(minHeight: Theme.tap)
-                .contentShape(Rectangle())
+                nameLine(shownName).hidden()
+                    .frame(maxWidth: .infinity, minHeight: Theme.tap, alignment: .leading)
+                    // 22: the page's margin beside the name.
+                    .overlay {
+                        SwipedNames(slide: nameSlide, title: shownName, names: { shownNames }, lead: 22, trail: 22) { nameLine($0) }
+                    }
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.press)
+            .accessibilityLabel(shownName)
             .accessibilityHint("Choose workout or name this day")
             // A sideways swipe anywhere on the name's line steps through the workouts, as on Today.
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
-            .gesture(RowSwipe(allowsRightward: true, changed: { _ in }, ended: { dx, _ in
-                if abs(dx) > 38 { stepDay(dx < 0 ? 1 : -1) }
-            }))
+            .swipesNames(nameSlide, title: shownName, names: { shownNames }, enabled: lifted == nil && sliding == nil) { i in
+                let names = swipeNames
+                // Several quick swipes are one step of Undo.
+                if names.indices.contains(i) { pickDay(names[i], "day") }
+            }
             if let line = underTitle {
                 Text(line)
                     .rolls(line)
@@ -1456,16 +1477,6 @@ struct PlanEditor: View {
             names.append(name)
         }
         return names + [restDayName]
-    }
-
-    /// The next workout (1) or the one before (-1), round and round. Several quick swipes are one step of Undo.
-    private func stepDay(_ way: Int) {
-        guard lifted == nil, sliding == nil else { return }
-        let names = swipeNames
-        let now = resting ? names.count - 1 : names.firstIndex { key(ofDay: $0) == key(ofDay: draft.dayName) }
-        // A day with no name yet starts at either end.
-        let next = now.map { ($0 + way + names.count) % names.count } ?? (way > 0 ? 0 : names.count - 1)
-        pickDay(names[next], "day")
     }
 
     private func pickDay(_ name: String, _ tag: String? = nil) {
