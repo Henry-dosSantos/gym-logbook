@@ -7,10 +7,10 @@ permissions: {contents: read}
 jobs:
   film:
     runs-on: macos-26-intel
-    timeout-minutes: 200
+    timeout-minutes: 340
     steps:
       - uses: actions/checkout@v4
       - run: which xcodegen || brew install xcodegen
-      - run: MOVES_ONLY="se-dark" bash tools/MovesQA/run-mac.sh /tmp/moves-films
+      - run: MOVES_ONLY="max-light se-light" bash tools/MovesQA/run-mac.sh /tmp/moves-films
       - if: ${{ !cancelled() }}
         run: for f in /tmp/moves-films/*.log.gz; do gunzip -c "$f"; done
