@@ -1,0 +1,27 @@
+# TEMPORARY, never merged: pictures of the import screens. Runs only when ci-run.txt changes.
+name: Import pictures (temporary)
+
+on:
+  push:
+    branches: [claude/project-thread-jw245e]
+    paths: [tools/ImportQA/ci-run.txt]
+
+concurrency:
+  group: importqa-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  pictures:
+    runs-on: xcode-27
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: brew install xcodegen
+      - run: |
+          set -a; . tools/ImportQA/ci-run.txt; set +a
+          bash tools/ImportQA/run-ci.sh
