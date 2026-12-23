@@ -1373,11 +1373,8 @@ struct ExerciseDetail: View {
     /// The day to open once the full-screen chart has finished closing.
     @State private var revealAfterFullChart: Date?
     @Namespace private var chartSpace
-    /// Scrolled well past the chart: the back-to-top button shows.
-    @State private var scrolledDown = false
     /// Beside the exercise list: the end of the page is on screen.
     @State private var ends = false
-    private static let topID = "exercise-top"
 
     init(key: String, name: String, points: [ProgressPoint], recent: [RecentSession], reps: [RepsPoint] = [],
          firstDate: Date?, showsCombine: Bool = true, scrolls: Bool = true, beside: Bool = false) {
@@ -1391,8 +1388,9 @@ struct ExerciseDetail: View {
         self.scrolls = scrolls
         self.beside = beside
         let now = Date()
-        let start = periodStart(.threeMonths, now: now, first: firstDate)
-        let offered = availablePeriods(now: now, first: firstDate ?? points.first?.date).contains(.threeMonths)
+        let first = points.first?.date ?? firstDate
+        let start = periodStart(.threeMonths, now: now, first: first)
+        let offered = availablePeriods(now: now, first: first).contains(.threeMonths)
         _period = State(initialValue: offered && points.filter { $0.date >= start }.count >= 2 ? .threeMonths : .all)
     }
 
@@ -1429,13 +1427,9 @@ struct ExerciseDetail: View {
             .sorted { $0.date < $1.date }
     }
 
-    /// Where All starts. The default line: the first workout in the whole log. Filtered to other places (Home
-    /// only, say): that filter's own first session, so All spans the filtered sessions, not the gym's years.
-    private var chartFirst: Date? {
-        let filtered = placeFilter.map { $0 != [defaultPlace] && places.count > 1 } ?? false
-        if filtered, let first = points.first?.date { return first }
-        return firstDate ?? points.first?.date
-    }
+    /// Where All starts: the first session the filter shows, never the log's first workout or another place's, or the
+    /// line began after months of empty chart (Henry, build 29).
+    private var chartFirst: Date? { series.first?.date ?? points.first?.date ?? firstDate }
 
     /// The line the chart draws: its unit and its places.
     private var chartLine: String { units + places.filter(shownPlaces.contains).map(\.title).joined(separator: ",") }
@@ -1617,7 +1611,7 @@ struct ExerciseDetail: View {
 
     private func explorer(_ layout: ChartLayout, height: CGFloat) -> some View {
         TrendExplorer(name: name, units: units, line: chartLine, series: displayedSeries, goal: displayedGoal, assisted: assisted,
-                      first: firstDate ?? points.first?.date, now: now,
+                      first: chartFirst, now: now,
                       height: height, period: $period, focus: $focus,
                       open: { date in
                           // From full screen, back beside the sessions first, then on to the session's card.
@@ -1693,44 +1687,15 @@ struct ExerciseDetail: View {
                 GeometryReader { geo in
                     ScrollViewReader { proxy in
                         ScrollView {
-                            Color.clear.frame(height: 0).id(Self.topID)
                             sections(available: geo.size.height, width: geo.size.width)
+                                .padding(.top, 8)
                                 .background(alignment: .bottom) { if beside { ScrollEnd(shown: $ends) } }
                         }
                             .softBottom(beside, ended: ends)
                             // The app hides scroll bars; this list can run to hundreds of sessions, so its bar shows
                             // (hold it to drag through the list fast).
                             .scrollIndicators(.visible, axes: .vertical)
-                            // Past the chart: a button that glides back up to it.
-                            .onScrollGeometryChange(for: Bool.self) { geometry in
-                                geometry.contentOffset.y + geometry.contentInsets.top > max(320, geometry.containerSize.height * 0.6)
-                            } action: { _, far in
-                                withAnimation(reduceMotion ? nil : Theme.spring) { scrolledDown = far }
-                            }
-                            .overlay(alignment: .bottomTrailing) {
-                                if scrolledDown {
-                                    Button {
-                                        withAnimation(reduceMotion ? nil : .smooth(duration: 0.7)) {
-                                            proxy.scrollTo(Self.topID, anchor: .top)
-                                        }
-                                    } label: {
-                                        Image(systemName: "arrow.up")
-                                            .font(.body.weight(.bold))
-                                            .frame(width: 20)
-                                    }
-                                    .buttonStyle(GlassCapsuleStyle(height: 52))
-                                    .padding(.trailing, screen.margin)
-                                    .padding(.bottom, 12)
-                                    .accessibilityLabel("Back to top")
-                                    .transition(Theme.grow(.bottomTrailing))
-                                }
-                            }
-                            .onChange(of: reveal) { _, request in
-                                guard let request else { return }
-                                withAnimation(reduceMotion ? nil : .smooth(duration: 0.6)) {
-                                    proxy.scrollTo(request.entry, anchor: .center)
-                                }
-                            }
+                            .modifier(BackToTop(margin: screen.margin, reveal: reveal, proxy: proxy))
                     }
                 }
             } else {
@@ -2156,6 +2121,53 @@ private struct GoalCheckmark: Shape {
 }
 
 
+/// Past the chart: a button that glides back up to it. Also the glide down to a session's card. Its state is its own:
+/// kept by the page, the button leaving half way up laid the whole page out again, in a spring, under the glide.
+private struct BackToTop: ViewModifier {
+    let margin: CGFloat
+    let reveal: RevealRequest?
+    let proxy: ScrollViewProxy
+    @State private var position = ScrollPosition()
+    @State private var scrolledDown = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
+            .scrollPosition($position)
+            .onScrollGeometryChange(for: Bool.self) { geometry in
+                geometry.contentOffset.y + geometry.contentInsets.top > max(320, geometry.containerSize.height * 0.6)
+            } action: { _, far in
+                withAnimation(reduceMotion ? nil : Theme.spring) { scrolledDown = far }
+            }
+            .overlay(alignment: .bottomTrailing) {
+                if scrolledDown {
+                    Button {
+                        // To the edge, not to a view at the top: that one's place was worked out at the tap, and the
+                        // cards change their guessed heights on the way up.
+                        withAnimation(reduceMotion ? nil : .smooth(duration: 0.7)) { position.scrollTo(edge: .top) }
+                    } label: {
+                        Image(systemName: "arrow.up")
+                            .font(.body.weight(.bold))
+                            .frame(width: 20)
+                    }
+                    .buttonStyle(GlassCapsuleStyle(height: 52))
+                    .padding(.trailing, margin)
+                    .padding(.bottom, 12)
+                    .accessibilityLabel("Back to top")
+                    .transition(Theme.grow(.bottomTrailing))
+                }
+            }
+            .onChange(of: reveal) { _, request in
+                guard let request else { return }
+                // Lets go of the top edge, which would hold the page there.
+                position = ScrollPosition()
+                withAnimation(reduceMotion ? nil : .smooth(duration: 0.6)) {
+                    proxy.scrollTo(request.entry, anchor: .center)
+                }
+            }
+    }
+}
+
 /// Drag state stays local to the graph. Scrubbing never reloads exercise history or goal cards.
 private struct TrendExplorer: View {
     let name: String
@@ -2214,7 +2226,10 @@ private struct TrendExplorer: View {
     private var target: Date? { goal.flatMap { $0.date > now ? $0.date : nil } }
 
     var body: some View {
-        let timeline = scale ?? PeriodScale(now: now, first: first)
+        // The kept scale only while it is this line's: with another place or goal the old one drew a frame of its dates.
+        let last = series.last?.date
+        let timeline = scale.flatMap { $0.first == first && $0.last == last ? $0 : nil }
+            ?? PeriodScale(now: now, first: first, last: last)
         let stops = timeline.stops
         // A period the log no longer offers (the stops follow how long the log runs) shows as All.
         let current = stops.contains { $0.period == period } ? period : .all
@@ -2223,7 +2238,8 @@ private struct TrendExplorer: View {
         // While dragging, the stop under the finger; else the chosen one.
         let showing = position.flatMap { nearestStop(stops, to: $0)?.period } ?? current
         let wholeLog = showing == .all && first != nil && zoom == nil
-        let periodEnd = target ?? now
+        // All ends at the last session charted: a lift not done for months left the rest of the chart empty.
+        let periodEnd = target ?? timeline.end(at: raw)
         // Zoomed in: only that stretch of time; else the whole period.
         let start = zoom?.start ?? periodStart
         let end = zoom?.end ?? periodEnd
@@ -2249,12 +2265,18 @@ private struct TrendExplorer: View {
         let readout: String = onGoal ? goalText : shown.map { Format.set($0.best, units: units) }
             ?? unmetReps.map { "No sets of \($0) reps yet" } ?? "No sets in this period"
         let dateText = zoom != nil ? fullDate(start) : wholeLog && position == nil ? fullDate(start) : formatted(start)
-        let endText = zoom != nil ? fullDate(end) : target.map(formatted) ?? "Today"
+        let endText = zoom != nil ? fullDate(end) : target.map(formatted)
+            ?? (Calendar.log.isDate(end, inSameDayAs: now) ? "Today" : formatted(end))
         let place: String? = inspection != nil || held != nil ? shown.flatMap { order?($0.date) } : nil
         let detail: String = held.map { fullDate($0.date) } ?? subtitle(visible, shown: shown, start: dateText)
         let readoutSubtitle: String = onGoal ? goalSubtitle : [detail, place].compactMap { $0 }.joined(separator: " \u{00B7} ")
         // All, down to the day: "2 years, 3 months, 5 days".
-        let span = first.map { spanText(from: $0, to: now) }
+        // Nothing for a single day gone by: a span of no days reads "Today".
+        let span: String? = first.flatMap { first in
+            let last = last ?? now
+            let oneDay = Calendar.log.isDate(first, inSameDayAs: last) && !Calendar.log.isDate(last, inSameDayAs: now)
+            return oneDay ? nil : spanText(from: first, to: last)
+        }
         let regular = layout == .regular
         return VStack(alignment: .leading, spacing: regular ? 14 : 8) {
             HStack(alignment: .top, spacing: 8) {
@@ -2284,10 +2306,11 @@ private struct TrendExplorer: View {
                 }
                 .buttonStyle(.press)
                 .accessibilityHint(held == nil ? "" : "Opens this workout")
-                // Under a finger the numbers keep up with it; any other change (Today, a period, lb or kg) rolls.
+                // Under a finger the words keep up with it; any other change (Today, a period, lb or kg) rolls. Inside
+                // the animations: outside them it was overruled, and a slide piled up a roll for every new date.
+                .transaction { if inspection != nil || position != nil { $0.animation = nil } }
                 .animation(reduceMotion ? nil : Theme.snappy, value: readout)
                 .animation(reduceMotion ? nil : Theme.snappy, value: readoutSubtitle)
-                .transaction { if inspection != nil || position != nil { $0.animation = nil } }
                 // Full screen has the width for the periods beside the readout.
                 if layout == .full, stops.count > 1 {
                     PeriodPills(stops: stops, selected: current) { period = $0 }
@@ -2363,6 +2386,7 @@ private struct TrendExplorer: View {
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 8) {
                         Text(dateText).contentTransition(.numericText())
+                            .transaction { if position != nil { $0.animation = nil } }
                         Spacer(minLength: 4)
                         if wholeLog, let span {
                             Label(span, systemImage: "calendar")
@@ -2376,6 +2400,7 @@ private struct TrendExplorer: View {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
                             Text(dateText).contentTransition(.numericText())
+                                .transaction { if position != nil { $0.animation = nil } }
                             Spacer(minLength: 4)
                             Text(endText).multilineTextAlignment(.trailing)
                         }
@@ -2426,8 +2451,8 @@ private struct TrendExplorer: View {
         .onChange(of: position != nil) { _, sliding in
             if sliding { zoomOut() } else { Walkthrough.shared.note(.changedPeriod) }
         }
-        .onChange(of: first) { _, date in scale = PeriodScale(now: now, first: date) }
-        .onChange(of: DayDate(now)) { _, _ in scale = PeriodScale(now: now, first: first) }
+        .onChange(of: [first, last]) { _, _ in scale = PeriodScale(now: now, first: first, last: last) }
+        .onChange(of: DayDate(now)) { _, _ in scale = PeriodScale(now: now, first: first, last: series.last?.date) }
     }
 
     /// An actual-lift goal's reps when no set in the log has that many: the line is empty in every period then, and

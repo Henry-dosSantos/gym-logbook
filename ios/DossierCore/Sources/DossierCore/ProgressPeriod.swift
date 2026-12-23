@@ -197,11 +197,16 @@ public func nearestStop(_ stops: [PeriodStop], to position: Double) -> PeriodSto
 /// near 1M has the same feel as one near 3Y. Named stops keep their exact calendar dates.
 public struct PeriodScale: Sendable {
     public let stops: [PeriodStop]
+    public let first: Date?
+    public let last: Date?
     private let starts: [Date]
     private let now: Date
 
-    public init(now: Date, first: Date?, calendar: Calendar = .log) {
+    /// `first` and `last`: the first and last session charted.
+    public init(now: Date, first: Date?, last: Date? = nil, calendar: Calendar = .log) {
         self.now = now
+        self.first = first
+        self.last = last
         stops = periodStops(now: now, first: first, calendar: calendar)
         starts = stops.map { periodStart($0.period, now: now, first: first, calendar: calendar) }
     }
@@ -214,5 +219,15 @@ public struct PeriodScale: Sendable {
         let a = log1p(max(0, now.timeIntervalSince(starts[lo])) / 86400)
         let b = log1p(max(0, now.timeIntervalSince(starts[hi])) / 86400)
         return now.addingTimeInterval(-86400 * expm1(a + (b - a) * fraction))
+    }
+
+    /// The right edge: today for every period, the last session for All, and gliding from one to the other between
+    /// All and the stop before it. Never before `start(at:)`.
+    public func end(at position: Double) -> Date {
+        guard let last, let all = stops.last else { return now }
+        let before = stops.dropLast().last?.position ?? all.position
+        let part = all.position > before ? min(1, max(0, (position - before) / (all.position - before))) : 1
+        let sinceLast = max(0, now.timeIntervalSince(last))
+        return now.addingTimeInterval(-part * min(sinceLast, max(0, now.timeIntervalSince(start(at: position)))))
     }
 }
