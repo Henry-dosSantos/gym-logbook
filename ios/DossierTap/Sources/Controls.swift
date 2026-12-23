@@ -109,6 +109,8 @@ struct SymbolWheel: View {
                 Image(systemName: symbol).frame(width: size, height: size)
             }
         }
+        // The window keeps its size: grown with the text, the icons ran into each other in it.
+        .dynamicTypeSize(...DynamicTypeSize.large)
         .frame(width: size, height: size, alignment: .top)
         .offset(y: -CGFloat(index) * size)
         .clipped()
@@ -172,13 +174,16 @@ struct RollingDigits: ViewModifier {
     var selected = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    /// Emptied, a centred field would draw its cursor through the middle of the dimmed number: the dimming says it.
+    private var hidesCursor: Bool { selected || (text.isEmpty && !placeholder.isEmpty && alignment == .center) }
+
     /// Quick enough to keep up with typing, long enough to be seen.
     static let roll = Animation.snappy(duration: 0.2)
 
     func body(content: Content) -> some View {
         content
             .foregroundStyle(.clear)
-            .tint(selected ? Color.clear : Theme.text)
+            .tint(hidesCursor ? Color.clear : Theme.text)
             .overlay {
                 Text(text.isEmpty ? placeholder : text)
                     .font(font)

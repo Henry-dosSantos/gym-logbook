@@ -519,9 +519,15 @@ struct DayEditor: View {
                 .simultaneousGesture(TapGesture().onEnded { if !HoldGate.justHeld { hideTrash() } }, isEnabled: trashShown != nil)
             }
             .onAppear {
-                guard target.focus != nil, let expanded else { return }
-                // The tapped exercise is in view before the card starts up.
-                DispatchQueue.main.async { proxy.scrollTo(expanded) }
+                guard let focus = target.focus, focus > 0, let expanded else { return }
+                // The tapped exercise is in view before the card starts up: right under the bar if the page has to move
+                // for it, and the page stays at its top otherwise. Moved only as far as it took, it left the date half
+                // behind the bar's buttons on a small phone.
+                DispatchQueue.main.async {
+                    let end = rowFrames[expanded]?.maxY ?? .infinity
+                    guard end > (spots.page?.containerSize.height ?? 0) else { return }
+                    proxy.scrollTo(expanded, anchor: .top)
+                }
             }
             .onScrollPhaseChange { _, phase in if phase != .idle { hideTrash() } }
             .onChange(of: lifted) { _, now in if now != nil { hideTrash() } }
@@ -1021,12 +1027,18 @@ struct DayEditor: View {
                 let weight = set.weight == nil && !allowsBW ? "–" : Format.weight(scale.weight(set.weight))
                 HStack(spacing: 6) {
                     Text("\(index + 1)").contentTransition(.numericText()).frame(width: 38)
-                    PlanNumberField(value: weight, field: weightField, focus: $focused) { text in
+                    PlanNumberField(value: weight, field: weightField, focus: $focused, keep: {
+                        let opened = set.weight
+                        return { changeSet(weightField) { $0.weight = opened } }
+                    }) { text in
                         guard let w = NumberField.typedWeight(text), w != nil || allowsBW else { return false }
                         changeSet(weightField) { $0.weight = scale.input(w, original: $0.weight) }
                         return true
                     }
-                    PlanNumberField(value: set.countText, field: repsField, focus: $focused) { text in
+                    PlanNumberField(value: set.countText, field: repsField, focus: $focused, keep: {
+                        let opened = set.count
+                        return { changeSet(repsField) { $0.count = opened } }
+                    }) { text in
                         guard let reps = NumberField.typedReps(text) else { return false }
                         changeSet(repsField) { $0.count = reps }
                         return true
@@ -1436,7 +1448,11 @@ private struct PlanNumberField: View {
     let value: String
     let field: PlanField
     let focus: FocusState<PlanField?>.Binding
+    /// Takes note of the number now, and gives back what puts it back.
+    let keep: () -> () -> Void
     let apply: (String) -> Bool
+    /// Deleting everything goes back to the number the field was opened with, not to the last digit left.
+    @State private var putBack: (() -> Void)?
     @State private var buffer: String?
     @State private var selection: TextSelection?
 
@@ -1445,6 +1461,7 @@ private struct PlanNumberField: View {
         let font = Font.body.weight(.semibold)
         TextField("", text: Binding(get: { active ? buffer ?? value : value }, set: { text in
             let number = text.replacingOccurrences(of: ",", with: ".")
+            if text.isEmpty { putBack?() }
             if text.isEmpty || apply(text) || (field.weight && ["0", ".", "0."].contains(number)) {
                 buffer = text
             }
@@ -1461,6 +1478,7 @@ private struct PlanNumberField: View {
         .overlay { if active { RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous).stroke(Theme.text, lineWidth: 1.5) } }
         .onChange(of: active) { _, editing in
             buffer = nil
+            putBack = editing ? keep() : nil
             selection = editing ? TextSelection(range: value.startIndex..<value.endIndex) : nil
         }
         .accessibilityLabel("Set \(field.index + 1) \(field.weight ? "weight" : "reps")")
