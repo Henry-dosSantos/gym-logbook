@@ -262,7 +262,7 @@ struct CardStage<Card: View>: View {
                 guard rides, !reduceMotion else {
                     // What the card builds as it appears is drawn first, off screen. A whole page (the finish summary)
                     // stopped the slide half way while it was laid out.
-                    CalmFrame.run { open(reduceMotion ? .easeOut(duration: 0.15) : CardMotion.open) }
+                    CalmFrame.run { open(reduceMotion ? .easeOut(duration: 0.15) : tall ? CardMotion.openTall : CardMotion.open) }
                     return
                 }
                 // The keypad says when it starts (below). None comes with a hardware keyboard: the card opens alone.
@@ -586,6 +586,9 @@ extension View {
 
 enum CardMotion {
     static let open = Animation.spring(duration: 0.38, bounce: 0.08)
+    /// A tall card has the whole screen to cross: at the short cards' pace it came up in a few big steps, and it has no
+    /// room to spring past its place.
+    static let openTall = Animation.smooth(duration: 0.46)
     /// The keypad's own curve.
     static let keypad = Animation.smooth(duration: 0.34)
     static let close = Animation.smooth(duration: 0.26)
