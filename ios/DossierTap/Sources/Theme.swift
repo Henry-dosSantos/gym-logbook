@@ -493,19 +493,6 @@ struct ScreenPicture: UIViewRepresentable {
     }
     @MainActor static func take() -> UIView? { window?.snapshotView(afterScreenUpdates: false) }
 
-    /// The keypad, `height` high at the bottom of the screen. It isn't in any window of the app's, so it is cut out of a
-    /// picture of the whole screen.
-    @MainActor static func keypad(_ height: CGFloat) -> UIView? {
-        guard height > 0, let window, let screen = window.windowScene?.screen else { return nil }
-        let whole = screen.snapshotView(afterScreenUpdates: false)
-        guard abs(whole.bounds.width - window.bounds.width) < 1 else { return nil }
-        let strip = UIView(frame: CGRect(x: 0, y: 0, width: whole.bounds.width, height: height))
-        strip.clipsToBounds = true
-        whole.frame.origin = CGPoint(x: 0, y: height - whole.bounds.height)
-        strip.addSubview(whole)
-        return strip
-    }
-
     func makeUIView(context: Context) -> UIView { picture }
     func updateUIView(_ view: UIView, context: Context) {}
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: UIView, context: Context) -> CGSize? {
