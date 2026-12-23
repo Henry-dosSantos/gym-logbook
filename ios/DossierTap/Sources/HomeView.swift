@@ -26,6 +26,8 @@ struct HomeView: View {
     @State private var listFloor = ListFloor()
     /// The day of the week that is open over the page.
     @State private var peek = DayPeek()
+    /// The name on its way as it is swiped.
+    @State private var nameSlide = NameSlide()
     /// The current touch on the name pulled the list open by sliding down.
     @State private var nameDragOpened = false
     /// The workout name list: the row whose actions are showing, the name being merged or renamed, and the last
@@ -408,30 +410,53 @@ struct HomeView: View {
 
     /// The workout name. A tap drops the app's own list of workouts from it; pressing and sliding down opens it
     /// too and lights each name under the finger with a tick, and letting go picks it. A sideways swipe steps
-    /// through the names.
+    /// through the names. All of it anywhere on the name's line, up to the buttons beside it: the same room for a short
+    /// name as for a long one, so a thumb can stay where it is.
     private func workoutPicker(_ choice: DayChoice?, tight: Bool, title: String? = nil) -> some View {
-        workoutName(title ?? choice?.name ?? "Workout", tight: tight)
-        .contentShape(Rectangle())
-        .gesture(nameDrag(choice))
-        .accessibilityAddTraits(.isButton)
-        .accessibilityAction { toggle(.name) }
-        // Reserve the visible name only, then fill the row: a swipe beside it pages tabs.
-        .reservesHorizontalDrag()
-        // Behind the name: the list comes out from behind the words, as wide as they are, and its top edge comes to
-        // rest just under them.
-        .background(alignment: .topLeading) {
-            GeometryReader { name in
-                let drop = name.size.height + 4
-                StateMenu(state: menus, key: .name, onClosed: nameMenuClosed) {
-                    nameMenu(choice, from: CGRect(x: 0, y: name.size.height / 2 - drop, width: name.size.width, height: 0),
-                             room: listFloor.y(inCard: trainAnyway) - name.frame(in: .global).minY - drop - 8)
+        let shown = title ?? choice?.name ?? "Workout"
+        // Rest comes after the last workout.
+        let days = trainingChoices
+        return ZStack(alignment: .leading) {
+            // The line's height, whatever the name on it.
+            workoutName("Ag", tight: tight).hidden()
+            // The name's own size and place. Drawn over it, where it can move.
+            workoutName(shown, tight: tight).hidden()
+                // Behind the name: the list comes out from behind the words, as wide as they are, and its top edge comes
+                // to rest just under them.
+                .background(alignment: .topLeading) {
+                    GeometryReader { name in
+                        let drop = name.size.height + 4
+                        StateMenu(state: menus, key: .name, onClosed: nameMenuClosed) {
+                            nameMenu(choice, from: CGRect(x: 0, y: name.size.height / 2 - drop, width: name.size.width, height: 0),
+                                     room: listFloor.y(inCard: trainAnyway) - name.frame(in: .global).minY - drop - 8)
+                        }
+                        .fixedSize()
+                        .offset(y: drop)
+                    }
                 }
-                .fixedSize()
-                .offset(y: drop)
-            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityLabel("Change workout, \(title ?? choice?.name ?? "New workout")")
+        .overlay {
+            SwipedNames(slide: nameSlide, title: shown, names: { days.map(\.name) + ["Rest day"] }) {
+                workoutName($0, tight: tight)
+            }
+            .contentShape(Rectangle())
+            .gesture(nameDrag(choice))
+            .swipesNames(nameSlide, title: shown, names: { days.map(\.name) + ["Rest day"] }, began: {
+                // The swipe took the finger: what the touch had begun is off.
+                nameDragOpened = false
+                menus.highlighted = nil
+                closeControls()
+            }) { i in
+                chooseName(days.indices.contains(i) ? days[i].key : nil)
+            }
+            // The whole line is the name's: tabs are paged beside and below it.
+            .reservesHorizontalDrag()
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Change workout, \(title ?? choice?.name ?? "New workout")")
+            .accessibilityAddTraits([.isButton, .isHeader])
+            .accessibilityAction { toggle(.name) }
+        }
     }
 
     /// Every row of the name list, in order: index -> its action. The last one, Edit list, stands still under the ones
@@ -460,8 +485,8 @@ struct HomeView: View {
         return rowIndex(at: y, merging: false, count: count - 1)
     }
 
-    /// One gesture for the name: tap opens or closes the list, a slide down opens it and picks on release, a
-    /// sideways swipe steps through the names.
+    /// One gesture for the name: tap opens or closes the list, a slide down opens it and picks on release. A sideways
+    /// swipe takes the finger from it (`swipesNames`).
     private func nameDrag(_ choice: DayChoice?) -> some Gesture {
         DragGesture(minimumDistance: 0, coordinateSpace: .global)
             .onChanged { value in
@@ -486,13 +511,6 @@ struct HomeView: View {
                     return
                 }
                 let d = value.translation
-                if abs(d.width) > 38, abs(d.width) > 1.4 * abs(d.height) {
-                    guard !PageGesture.ownsRecentTouch else { return }
-                    let options: [String?] = trainingChoices.map { $0.key } + [nil]
-                    let index = options.firstIndex(of: choice?.key) ?? options.count - 1
-                    chooseName(options[(index + (d.width < 0 ? 1 : -1) + options.count) % options.count])
-                    return
-                }
                 // A tap. A slide that opened the list and let go off it leaves the list open.
                 if !opened, hypot(d.width, d.height) < 12 { toggle(.name) }
             }
@@ -611,8 +629,10 @@ struct HomeView: View {
                 return
             }
             // Through chooseName so a rest day switches back to training.
+            nameSlide.way.forward = false
             pick { chooseName(day.key) }
         case .rest:
+            nameSlide.way.forward = false
             pick { chooseName(nil) }
         case .new:
             closeControls()
@@ -827,7 +847,7 @@ struct HomeView: View {
                 }
             }
             .id(plan.dayName)
-            .transition(Theme.sweep)
+            .transition(Theme.sweep(along: nameSlide.way))
         }
         .padding(.horizontal, 18).padding(.top, 16).padding(.bottom, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -2290,7 +2310,7 @@ private struct PopOutOption<Value: Hashable> {
 }
 
 /// A choice waits on the icon itself, `back` points above its own place.
-private struct PopOutDrop: ViewModifier {
+struct PopOutDrop: ViewModifier {
     let back: CGFloat
     @Environment(\.menuGrown) private var grown
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -2678,7 +2698,7 @@ struct WeekCell: View {
                 .font(big ? .subheadline.weight(.semibold) : .caption.weight(.medium))
             Text("\(day.date.day)").font(big ? .title.bold() : .body.bold()).fontDesign(.rounded)
             // One chip for a planned and a done day, so its outline fills up (`DayMark`). Another word rolls in.
-            ZStack {
+            Group {
                 switch state {
                 case let .done(name), let .planned(name): chip(name, done: isDone)
                 case .rest: Text("Rest").foregroundStyle(day.isToday ? Theme.onText : Theme.mid).padding(.vertical, 2)

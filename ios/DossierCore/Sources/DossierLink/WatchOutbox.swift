@@ -14,7 +14,7 @@ public struct WatchSet: Codable, Equatable, Identifiable, Sendable {
     /// The numbers on screen were the phone's last word. False when a − or + tap was still on its way: the phone, which
     /// gets the taps in order, then knows better than the watch.
     public let settled: Bool
-    /// When its rest ends, once Skip or +30 was tapped with the set still here; nil leaves it to the phone.
+    /// When its rest ends, once Skip or +15 was tapped with the set still here; nil leaves it to the phone.
     public var restEnd: Date?
 }
 
@@ -73,7 +73,7 @@ public struct WatchOutbox: Codable, Equatable, Sendable {
         return out
     }
 
-    /// Skip or +30 while the rest on screen belongs to a kept set, which the phone knows nothing of yet. `seconds` nil
+    /// Skip or +15 while the rest on screen belongs to a kept set, which the phone knows nothing of yet. `seconds` nil
     /// skips. False when the rest is the phone's.
     @discardableResult
     public mutating func changeRest(_ phone: WatchState, by seconds: Double?, now: Date = Date()) -> Bool {

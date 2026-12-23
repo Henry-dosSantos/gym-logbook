@@ -30,6 +30,9 @@ extension Theme {
     /// ahead of it. They are never on top of each other.
     static var sweep: AnyTransition { transition(AnyTransition(Uncover(arrives: .leading, leaves: .trailing))) }
 
+    /// `sweep` the way a name was swiped (`NameSlide`): the line runs with the finger.
+    static func sweep(along way: SwipeWay) -> AnyTransition { transition(AnyTransition(SweepAlong(way: way))) }
+
     /// Rolls up and out as what replaces it comes up from under it. In something clipped to its own line.
     static var roll: AnyTransition { transition(AnyTransition(Roll())) }
 
@@ -55,9 +58,32 @@ extension View {
     /// their own line. Set in an animated change, or with an `.animation(_, value:)` after it.
     func rolls<Words: Hashable>(_ words: Words, alignment: Alignment = .leading) -> some View {
         ZStack(alignment: alignment) {
-            id(words).transition(Theme.roll)
+            RoomForWords { self }.id(words).transition(Theme.roll)
         }
         .clipped()
+    }
+}
+
+/// A stack lays words out a second time in the room they took, rounded to the screen's pixels. A hair less than they
+/// need cut them short: "Set 1 · to be…" on an iPhone 16 Pro and a folded iPhone Duo. In here they always get a point
+/// more than that. What is in `rolls` is one view with no stack of its own around the words, or it does the same again.
+private struct RoomForWords: Layout {
+    private func roomy(_ room: ProposedViewSize) -> ProposedViewSize {
+        ProposedViewSize(width: room.width.map { $0 + 1 }, height: room.height.map { $0 + 1 })
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        subviews.first?.sizeThatFits(roomy(proposal)) ?? .zero
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: roomy(proposal))
+    }
+
+    // The words' own lines, for a row that sets its texts on one line.
+    func explicitAlignment(of guide: VerticalAlignment, in bounds: CGRect, proposal: ProposedViewSize,
+                           subviews: Subviews, cache: inout ()) -> CGFloat? {
+        subviews.first?.dimensions(in: roomy(proposal))[explicit: guide]
     }
 }
 
@@ -187,6 +213,15 @@ private struct Uncover: Transition {
 
     func body(content: Content, phase: TransitionPhase) -> some View {
         content.clipShape(Uncovered(part: phase.isIdentity ? 1 : 0, edge: phase == .didDisappear ? leaves : arrives))
+    }
+}
+
+private struct SweepAlong: Transition {
+    let way: SwipeWay
+
+    func body(content: Content, phase: TransitionPhase) -> some View {
+        let new: Edge = way.forward ? .trailing : .leading, old: Edge = way.forward ? .leading : .trailing
+        content.clipShape(Uncovered(part: phase.isIdentity ? 1 : 0, edge: phase == .didDisappear ? old : new))
     }
 }
 

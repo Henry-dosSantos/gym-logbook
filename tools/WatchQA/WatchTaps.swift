@@ -69,7 +69,7 @@ final class WatchTaps: XCTestCase {
             check(app.buttons["Skip rest"].waitForExistence(timeout: 30), "set \(n) logged, rest starts")
             if n <= 2 { dump(); shot("rest-\(n)") }
             if n == 1 { check(text("Rest · then set 3", 3), "one tap logged one set") }
-            if n == 2 { _ = tap("Add 30 seconds"); sleep(1); shot("rest-plus30") }
+            if n == 2 { _ = tap("Add 15 seconds"); sleep(1); shot("rest-plus30") }
             check(tap("Skip rest"), "Skip rest works")
             _ = app.buttons["Log set"].waitForExistence(timeout: 30)
             print("QA watch after set \(n): \(app.staticTexts.allElementsBoundByIndex.map(\.label))")
