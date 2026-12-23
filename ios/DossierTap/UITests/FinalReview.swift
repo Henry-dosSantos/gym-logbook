@@ -16,9 +16,10 @@ extension LaunchTour {
         if part.isEmpty || part == "extras" || part == "finish" { finalCardio(); finalNoSummary() }
         if part == "plan" { finalPlan() }
         if part.isEmpty || part == "typing" { finalPageFields() }
+        if part == "days" { finalDayList() }
         if part == "turns" { finalTurns(); finalSchedule() }
-        if part == "menus" { menuReview() }
         if part == "digits" { finalDigits() }
+        if part == "menus" { menuReview() }
     }
 
     /// Every number box typed in and cleared, one key at a time and then fast. Each box's place is logged, so a film can
@@ -270,13 +271,13 @@ extension LaunchTour {
         if name.waitForExistence(timeout: 4) {
             let at = point(name.frame.minX + 40, name.frame.midY)
             mark("morph names open"); at.tap(); pause(settle)
-            // A name's own actions: swiped out, Hide, Undo.
+            // A name's own actions: swiped out, Remove, Undo.
             if let legs = exact("Legs") {
                 sideways("name row", legs, by: -170)
                 shot("name row actions")
-                if step("morph name hidden", ["Hide"]) {
-                    shot("name hidden")
-                    step("morph name hidden undo", ["Undo"])
+                if step("morph name removed", ["Remove"]) {
+                    shot("name removed")
+                    step("morph name removed undo", ["Undo"])
                 }
             }
             if step("new workout card", ["New workout"]) {

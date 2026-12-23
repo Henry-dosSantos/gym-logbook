@@ -86,6 +86,7 @@ struct HistoryScreen: View {
             .onChange(of: model.prefs.split) { _, _ in refreshSuggestions() }
             .onChange(of: model.prefs.customSplit) { _, _ in refreshSuggestions() }
             .onChange(of: model.prefs.schedule) { _, _ in refreshSuggestions() }
+            .onChange(of: model.prefs.dayList) { _, _ in refreshSuggestions() }
             .onChange(of: plans.plans) { _, _ in refreshSuggestions() }
             .onChange(of: selected) { _, day in
                 Walkthrough.shared.note(.pickedDay)
@@ -820,15 +821,7 @@ struct HistoryScreen: View {
         CGFloat(rows) * switcherRow + 2 * switcherInset + Theme.group
     }
 
-    private var switcherNames: [String] {
-        var names = model.choices.map(\.name).filter { !isRestDay($0) }
-        if !names.contains(where: { isCardioDay($0) }) { names.append("Cardio") }
-        for activity in [CardioActivity.solidCore, .pilates] where !names.contains(where: { classActivity($0) == activity }) {
-            names.append(activity.title)
-        }
-        names.append(restDayName)
-        return names
-    }
+    private var switcherNames: [String] { model.workoutNames + [restDayName] }
 
     /// The workouts this day can be, one tap each. Picking one plans it with that workout's suggested exercises.
     private func nameSwitcher(_ day: DayDate, current: String) -> some View {

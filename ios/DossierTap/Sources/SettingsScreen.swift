@@ -16,6 +16,7 @@ struct SettingsScreen: View {
     @State private var search = ""
     @State private var exportURL: URL?
     @State private var addingDay = false
+    @State private var editingList = false
     @State private var newDay = ""
     @State private var beginnerTips = false
     /// Units tapped in the picker, waiting for the confirm (switching only relabels the numbers).
@@ -91,7 +92,7 @@ struct SettingsScreen: View {
     }
 
     @ViewBuilder private var matchingCards: some View {
-        let schedule = matches("training schedule other training sport BJJ split days repeat rotation weekly beginner brand new lifter preset")
+        let schedule = matches("training schedule other training sport BJJ split days list names remove add rename order repeat rotation weekly beginner brand new lifter preset")
         let progression = matches("training progression weight reps")
         let live = matches("live activity activities lock screen lockscreen dynamic island timer workout")
         let timer = matches("training rest timer notifications voice speak")
@@ -106,7 +107,7 @@ struct SettingsScreen: View {
         let beginner = matches("beginner tips brand new lifter lifting basics help")
         if schedule {
             SettingsCard(title: "Workout setup") {
-                destination("Schedule", "calendar", blurb: "Your workout days, rest days and other training.") { splitCard; scheduleCard; sportCard }
+                destination("Schedule", "calendar", blurb: "Your workout days, rest days and other training.") { dayListCard; splitCard; scheduleCard; sportCard }
             }
         }
         if units { unitsCard }
@@ -248,6 +249,7 @@ struct SettingsScreen: View {
             .cardCover(isPresented: $beginnerTips, tall: true) {
                 BeginnerTipsView(onDone: { beginnerTips = false })
             }
+            .cardCover(isPresented: $editingList, tall: true) { DayListCard().environmentObject(model) }
             .cardCover(isPresented: $addingDay) {
                 PromptCard(title: "New day", placeholder: "Name", text: $newDay, actionTitle: "Add",
                            suggestions: model.workoutNames.filter { name in
@@ -304,7 +306,7 @@ extension SettingsScreen {
     /// row per subject, showing its current value, opening its own page.
     @ViewBuilder private var settingsGroups: some View {
         SettingsGroup(title: "Training") {
-            destination("Schedule", "calendar", blurb: "Your workout days, rest days and other training.", value: scheduleValue) { splitCard; scheduleCard; sportCard }
+            destination("Schedule", "calendar", blurb: "Your workout days, rest days and other training.", value: scheduleValue) { dayListCard; splitCard; scheduleCard; sportCard }
             rowDivider()
             destination("Progression", "chart.line.uptrend.xyaxis", blurb: "When the suggested reps and weight go up.", value: progressionValue) { progressionCard; advancedCard }
             rowDivider()
@@ -845,13 +847,35 @@ extension SettingsScreen {
         }
     }
 
-    /// The day types a weekday can be set to: the ones in use, Push, Pull and Legs, then Rest.
+    /// The day types a weekday can be set to: the ones on Today's list, Push, Pull and Legs unless taken off it, then Rest.
     private func scheduleDayOptions(including current: String) -> [String] {
         var names: [String] = []
-        for name in model.choices.map(\.name) + ["Push", "Pull", "Legs", "Cardio", current] where !isRestDay(name) {
+        let usual = ["Push", "Pull", "Legs", "Cardio"].filter { !model.isDayRemoved($0) }
+        for name in model.workoutNames + usual + [current] where !isRestDay(name) {
             if !names.contains(where: { normalizeDay($0).key == normalizeDay(name).key }) { names.append(name) }
         }
         return names + [restDayName]
+    }
+
+    /// Which workouts Today offers, edited on its own card (also opened from the name list on Today).
+    fileprivate var dayListCard: some View {
+        SettingsCard(title: "Your workouts",
+                     explain: "What you swipe through on Today. Removing one keeps its workouts in History.") {
+            Button { editingList = true } label: {
+                HStack(spacing: 12) {
+                    Text(model.workoutNames.joined(separator: ", ")).font(.body.weight(.semibold))
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Image(systemName: "pencil").font(.body.weight(.semibold))
+                }
+                .foregroundStyle(Theme.text)
+                .frame(minHeight: Theme.tap)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.press)
+            .accessibilityLabel("Edit your workouts")
+        }
     }
 
     @ViewBuilder

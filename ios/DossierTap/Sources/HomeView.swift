@@ -22,18 +22,20 @@ struct HomeView: View {
     /// by the menus themselves (see `MenuState`).
     @State private var menus = MenuState<HomeControl>()
     @State private var remembered = PreparationMemory()
-    /// The workout name list: the row whose actions are showing, the name being merged or renamed, the last change
-    /// (for Undo), and whether merged and hidden names are listed.
+    /// How far down the name list may reach: over nothing that is pinned, so its last row can be tapped.
+    @State private var listFloor = ListFloor()
     /// The current touch on the name pulled the list open by sliding down.
     @State private var nameDragOpened = false
+    /// The workout name list: the row whose actions are showing, the name being merged or renamed, and the last
+    /// change (for Undo).
     @State private var nameSwipeOpen: String?
     @State private var merging: DayChoice?
     @State private var renaming: DayChoice?
-    @State private var renameText = ""
     /// The name the rename card is for, kept while the card slides away.
     @State private var renameShown: DayChoice?
     @State private var undo: NameUndo?
-    @State private var showSetAside = false
+    /// The card that edits the list itself.
+    @State private var editingList = false
     /// Height of the Start / Train anyway button pinned under Today's plan, so a short day still fills the page.
     @State private var pinnedActionHeight: CGFloat = 74
     @Environment(AppRoute.self) private var route
@@ -96,6 +98,7 @@ struct HomeView: View {
                 .transition(Theme.onward)
             }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { listFloor.page = $0 }
         // Finishing (with the summary off), starting and discarding a workout move Today from one state to the next.
         .animation(Theme.spring, value: model.workoutFinished)
         .animation(Theme.spring, value: showsActiveWorkout)
@@ -105,6 +108,7 @@ struct HomeView: View {
         .toolbar(.hidden, for: .navigationBar)
         .cardCover(isPresented: $trainAnyway, tall: true) {
             trainToday.cardCover(isPresented: $naming) { namePrompt }
+                .cardCover(isPresented: $editingList, tall: true) { DayListCard().environmentObject(model) }
                 .cardCover(isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
                     if let day = renaming ?? renameShown { renamePrompt(day) }
                 }
@@ -131,6 +135,9 @@ struct HomeView: View {
         .onChange(of: route.tab) { _, _ in menus.open = nil }
         .animation(Theme.spring, value: model.place)
         .cardCover(isPresented: Binding(get: { naming && !trainAnyway }, set: { naming = $0 })) { namePrompt }
+        .cardCover(isPresented: Binding(get: { editingList && !trainAnyway }, set: { editingList = $0 }), tall: true) {
+            DayListCard().environmentObject(model)
+        }
         .cardCover(isPresented: Binding(get: { renaming != nil && !trainAnyway }, set: { if !$0 { renaming = nil } })) {
             if let day = renaming ?? renameShown { renamePrompt(day) }
         }
@@ -187,7 +194,6 @@ struct HomeView: View {
     private func nameMenuClosed() {
         merging = nil
         nameSwipeOpen = nil
-        showSetAside = false
         undo = nil
     }
 
@@ -263,12 +269,13 @@ struct HomeView: View {
                               exercises: items.map { PlannedExercise(name: $0.name, sets: $0.sets) })
     }
 
-    private var trainingChoices: [DayChoice] {
-        model.offeredDays
-    }
+    private var trainingChoices: [DayChoice] { model.offeredDays }
 
     private var currentChoice: DayChoice? {
-        trainingChoices.first { $0.key == model.selectedDayKey } ?? trainingChoices.first
+        let options = trainingChoices
+        // The list goes by the user's order; what comes next is the first of the model's choices.
+        let next = model.choices.first { !isRestDay($0.name) }?.key
+        return options.first { $0.key == model.selectedDayKey } ?? options.first { $0.key == next } ?? options.first
     }
 
     private func upcomingLabel(_ date: DayDate) -> String {
@@ -363,6 +370,8 @@ struct HomeView: View {
                 .fadesOutAtBottom(Self.pinnedGap)
                 preparationPrimary(plan, resting: resting, choice: choice)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { pinnedActionHeight = $0 }
+                    .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { listFloor.button = $0 }
+                    .onDisappear { listFloor.button = .infinity }
             }
             .padding(.bottom, 10)
             .frame(maxWidth: 640)
@@ -409,7 +418,8 @@ struct HomeView: View {
             GeometryReader { name in
                 let drop = name.size.height + 4
                 StateMenu(state: menus, key: .name, onClosed: nameMenuClosed) {
-                    nameMenu(choice, from: CGRect(x: 0, y: name.size.height / 2 - drop, width: name.size.width, height: 0))
+                    nameMenu(choice, from: CGRect(x: 0, y: name.size.height / 2 - drop, width: name.size.width, height: 0),
+                             room: listFloor.y(inCard: trainAnyway) - name.frame(in: .global).minY - drop - 8)
                 }
                 .fixedSize()
                 .offset(y: drop)
@@ -419,18 +429,30 @@ struct HomeView: View {
         .accessibilityLabel("Change workout, \(title ?? choice?.name ?? "New workout")")
     }
 
-    /// Every row of the name list, in order: index -> its action.
+    /// Every row of the name list, in order: index -> its action. The last one, Edit list, stands still under the ones
+    /// that scroll.
     private var nameRows: [NameMenuRow] {
         let days = trainingChoices
         return merging != nil
             ? days.filter { $0.key != merging?.key }.map { .day($0) }
-            : days.map { .day($0) } + [.rest, .new]
+            : days.map { .day($0) } + [.rest, .new, .edit]
     }
 
     /// The list row under a point on screen, if the list is open and the point is on it.
     private func nameRow(atGlobal point: CGPoint) -> Int? {
         guard menus.open == .name, menus.frame.contains(point) else { return nil }
-        return rowIndex(at: point.y - menus.frame.minY + menus.scrolled, merging: merging != nil, count: nameRows.count)
+        return heldRow(at: point.y - menus.frame.minY + menus.scrolled)
+    }
+
+    /// The row a finger is over, `y` down the scrolled rows. Past the end of what shows of them it is on Edit list.
+    private func heldRow(at y: CGFloat) -> Int? {
+        let count = nameRows.count
+        guard merging == nil else { return rowIndex(at: y, merging: true, count: count) }
+        let past = y - menus.scrolled - (menus.frame.height - 48)
+        if past >= 0 { return past < 48 ? count - 1 : nil }
+        // Undo stands between the two.
+        if undo != nil, past >= -48 { return nil }
+        return rowIndex(at: y, merging: false, count: count - 1)
     }
 
     /// One gesture for the name: tap opens or closes the list, a slide down opens it and picks on release, a
@@ -471,90 +493,99 @@ struct HomeView: View {
             }
     }
 
-    /// `start`: the name, in the list's own coordinates.
-    private func nameMenu(_ choice: DayChoice?, from start: CGRect) -> some View {
+    /// `start`: the name, in the list's own coordinates. `room`: the height left for the list.
+    private func nameMenu(_ choice: DayChoice?, from start: CGRect, room: CGFloat) -> some View {
         // Every row, in order, for the hold-and-slide: index -> its action.
         let rows = nameRows
-        let extras = (undo != nil ? 1 : 0) + (merging != nil ? 1 : 0)
-            + (merging == nil && hasSetAside ? 1 : 0)
-        return ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                if let merging {
-                    HStack {
-                        Text("Merge \(merging.name) into\u{2026}").font(.subheadline.weight(.semibold)).lineLimit(2).minimumScaleFactor(0.6)
-                        Spacer(minLength: 8)
-                        Button("Cancel") { withAnimation(Theme.snappy) { self.merging = nil } }
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(Theme.text)
-                            .frame(minHeight: Theme.tap)
-                            .contentShape(Rectangle())
-                            .buttonStyle(.press)
-                    }
-                    .padding(.horizontal, 18)
-                    .frame(height: 48)
-                    .transition(Theme.transition(.menuLine))
-                }
-                ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                    nameMenuRow(row, choice: choice, highlighted: menus.highlighted == index)
-                        .menuRow(index)
+        let scrolled = merging == nil ? rows.count - 1 : rows.count + 1
+        let pinned = (merging == nil ? 1 : 0) + (undo == nil ? 0 : 1)
+        return VStack(spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    if let merging {
+                        HStack {
+                            Text("Merge \(merging.name) into\u{2026}").font(.subheadline.weight(.semibold)).lineLimit(2).minimumScaleFactor(0.6)
+                            Spacer(minLength: 8)
+                            Button("Cancel") { withAnimation(Theme.snappy) { self.merging = nil } }
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(Theme.text)
+                                .frame(minHeight: Theme.tap)
+                                .contentShape(Rectangle())
+                                .buttonStyle(.press)
+                        }
+                        .padding(.horizontal, 18)
+                        .frame(height: 48)
                         .transition(Theme.transition(.menuLine))
-                }
-                if let undo {
-                    // One short line and a glass Undo, so it reads at a glance in the narrow list.
-                    HStack(spacing: 8) {
-                        Text(undo.title)
-                            .font(.subheadline.weight(.semibold))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        Button("Undo") { undoNameChange(undo) }
-                            .buttonStyle(.glassCapsule)
                     }
-                    .padding(.leading, 18)
-                    .padding(.trailing, 4)
-                    .frame(height: 48)
+                    ForEach(Array((merging == nil ? rows.dropLast() : rows[...]).enumerated()), id: \.element.id) { index, row in
+                        nameMenuRow(row, choice: choice, highlighted: menus.highlighted == index)
+                            .menuRow(index)
+                            .transition(Theme.transition(.menuLine))
+                    }
+                }
+                .padding(.vertical, 6)
+                .coordinateSpace(name: "nameMenu")
+                // Hold, then slide over the names: each one lights up with a tick, and letting go picks it. A drag that
+                // starts moving at once still scrolls the list.
+                .gesture(HoldToDrag(coordinateSpace: .named("nameMenu"),
+                                    began: { menus.highlighted = heldRow(at: $0.y) },
+                                    changed: {
+                                        let row = heldRow(at: $0.y)
+                                        if row != menus.highlighted { menus.highlighted = row }
+                                    },
+                                    ended: { cancelled in
+                                        let picked = menus.highlighted
+                                        menus.highlighted = nil
+                                        guard !cancelled, let picked, rows.indices.contains(picked) else { return }
+                                        act(rows[picked], choice: choice)
+                                    }))
+            }
+            .scrollIndicators(.hidden)
+            .scrollBounceBehavior(.basedOnSize)
+            .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, y in
+                menus.scrolled = y
+            }
+            .frame(height: Self.listHeight(rows: scrolled, room: room - CGFloat(pinned) * 48))
+            // Undo and Edit list stay in view under a list long enough to scroll.
+            if let undo {
+                // One short line and a glass Undo, so it reads at a glance in the narrow list.
+                HStack(spacing: 8) {
+                    Text(undo.title)
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Button("Undo") { undoNameChange(undo) }
+                        .buttonStyle(.glassCapsule)
+                }
+                .padding(.leading, 18)
+                .padding(.trailing, 4)
+                .frame(height: 48)
+                .menuRow(rows.count - 1)
+                .transition(Theme.transition(.menuLine))
+            }
+            if merging == nil, let edit = rows.last {
+                nameMenuRow(edit, choice: choice, highlighted: menus.highlighted == rows.count - 1)
+                    .overlay(alignment: .top) { Divider() }
                     .menuRow(rows.count)
                     .transition(Theme.transition(.menuLine))
-                }
-                if merging == nil && hasSetAside {
-                    nameRow(showSetAside ? "Hide merged and hidden" : "Merged and hidden",
-                            symbol: showSetAside ? "chevron.up" : "arrow.uturn.backward", closes: false) {
-                        withAnimation(Theme.snappy) { showSetAside.toggle() }
-                    }
-                    .menuRow(rows.count + 1)
-                    .transition(Theme.transition(.menuLine))
-                    if showSetAside { setAsideRows }
-                }
             }
-            .padding(.vertical, 6)
-            .coordinateSpace(name: "nameMenu")
-            // Hold, then slide over the names: each one lights up with a tick, and letting go picks it. A drag that
-            // starts moving at once still scrolls the list.
-            .gesture(HoldToDrag(coordinateSpace: .named("nameMenu"),
-                                began: { menus.highlighted = rowIndex(at: $0.y, merging: merging != nil, count: rows.count) },
-                                changed: {
-                                    let row = rowIndex(at: $0.y, merging: merging != nil, count: rows.count)
-                                    if row != menus.highlighted { menus.highlighted = row }
-                                },
-                                ended: { cancelled in
-                                    let picked = menus.highlighted
-                                    menus.highlighted = nil
-                                    guard !cancelled, let picked, rows.indices.contains(picked) else { return }
-                                    act(rows[picked], choice: choice)
-                                }))
-        }
-        .scrollIndicators(.hidden)
-        .scrollBounceBehavior(.basedOnSize)
-        .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, y in
-            menus.scrolled = y
         }
         // Rows of one height (the slide over them counts on it), so the text stops growing where it fits them.
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-        .frame(width: 260, height: min(CGFloat(rows.count + extras + (showSetAside ? setAsideCount : 0)) * 48 + 12, 396))
+        .frame(width: 260)
+        // Its rows are controls of their own, not part of the name they come out of.
+        .accessibilityElement(children: .contain)
         .menuPanel(from: start)
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { menus.frame = $0 }
         .sensoryFeedback(.selection, trigger: menus.highlighted) { _, new in new != nil }
         .animation(Theme.snappy, value: undo?.title)
+    }
+
+    /// The height of the rows that scroll. A list too long for it ends half way down a row, so it shows that it goes on.
+    private static func listHeight(rows: Int, room: CGFloat) -> CGFloat {
+        let whole = CGFloat(rows) * 48 + 12, most = min(396, max(156, room))
+        return whole <= most ? whole : 6 + (((most - 6) / 48 - 0.5).rounded(.down) + 0.5) * 48
     }
 
     /// The row under `y` in the menu's own space (6 pt padding, 48 pt rows, the merge header first when merging).
@@ -581,6 +612,9 @@ struct HomeView: View {
         case .new:
             closeControls()
             naming = true
+        case .edit:
+            closeControls()
+            editingList = true
         }
     }
 
@@ -599,39 +633,38 @@ struct HomeView: View {
             nameRow("Rest", symbol: "bed.double", highlighted: highlighted) { act(row, choice: choice) }
         case .new:
             nameRow("New workout", symbol: "plus", highlighted: highlighted) { act(row, choice: choice) }
+        case .edit:
+            nameRow("Edit list", symbol: "pencil", highlighted: highlighted) { act(row, choice: choice) }
         }
     }
 
-    /// Swipe left on a name for Rename, Merge and Hide. One never logged and not in the split (Cardio and the classes
-    /// are always offered) has nothing to rename.
+    /// Swipe left on a name for Rename, Merge and Remove. One never logged and not in the split (Cardio, a class) has
+    /// nothing in the log to rename: Edit list does that.
     private func nameActions(_ day: DayChoice) -> [NameSwipeAction] {
-        let hide = NameSwipeAction(label: "Hide \(day.name)", symbol: "eye.slash") {
+        // Today always has a workout to start.
+        let remove = trainingChoices.count < 2 ? [] : [NameSwipeAction(label: "Remove \(day.name) from the list", symbol: "minus") {
+            let before = model.dayList
             withAnimation(Theme.snappy) {
-                model.setDayHidden(day.key, true)
-                undo = .hide(day.key, day.name)
+                model.changeDayList { $0.remove(day.name) }
+                undo = .remove(before)
             }
-        }
-        guard model.isDayName(day.name) else { return [hide] }
+        }]
+        guard model.isDayName(day.name) else { return remove }
         return [
             NameSwipeAction(label: "Rename \(day.name)", symbol: "pencil") {
-                renameText = day.name
                 renameShown = day
                 renaming = day
             },
             NameSwipeAction(label: "Merge \(day.name) into another", symbol: "arrow.triangle.merge") {
                 withAnimation(Theme.snappy) { merging = day; undo = nil }
-            },
-            hide
-        ]
+            }
+        ] + remove
     }
 
     private func renamePrompt(_ day: DayChoice) -> some View {
-        PromptCard(title: "Rename \(day.name)", message: "Every \(day.name) workout in your log gets the new name.",
-                   placeholder: "Name", text: $renameText, actionTitle: "Rename",
-                   suggestions: model.workoutNames.filter { normalizeDay($0).key != day.key }, action: {
-            let new = renameText.trimmingCharacters(in: .whitespaces)
+        RenameDayCard(name: day.name) { new in
             renaming = nil
-            guard !new.isEmpty, new != day.name else { return }
+            guard let new else { return }
             let isMerge = model.isDayName(new)
             withAnimation(Theme.snappy) {
                 if isMerge {
@@ -641,47 +674,14 @@ struct HomeView: View {
                     undo = .rename(old: day.name, new: new)
                 }
             }
-        }, cancel: { renaming = nil })
         }
-
-    private var hasSetAside: Bool { !model.prefs.dayMerges.isEmpty || !model.prefs.hiddenDays.isEmpty }
-    private var setAsideCount: Int { model.prefs.dayMerges.count + model.prefs.hiddenDays.count }
-
-    /// Merges that can be undone and names that were hidden, newest first.
-    @ViewBuilder private var setAsideRows: some View {
-        ForEach(model.prefs.dayMerges.reversed()) { merge in
-            setAsideRow("\(merge.from) \u{2192} \(merge.into)", action: "Unmerge") {
-                withAnimation(Theme.snappy) { model.unmerge(merge) }
-            }
-        }
-        ForEach(model.prefs.hiddenDays.reversed(), id: \.self) { key in
-            setAsideRow("\(properName(key)) (hidden)", action: "Show") {
-                withAnimation(Theme.snappy) { model.setDayHidden(key, false) }
-            }
-        }
-    }
-
-    private func setAsideRow(_ title: String, action: String, perform: @escaping () -> Void) -> some View {
-        HStack(spacing: 8) {
-            Text(title)
-                .font(.subheadline.weight(.semibold))
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Button(action, action: perform)
-                .buttonStyle(.glassCapsule)
-        }
-        .padding(.leading, 18)
-        .padding(.trailing, 4)
-        .frame(height: 48)
-        .transition(Theme.transition(.menuLine))
     }
 
     private func undoNameChange(_ change: NameUndo) {
         withAnimation(Theme.snappy) {
             switch change {
             case let .merge(merge): model.unmerge(merge)
-            case let .hide(key, _): model.setDayHidden(key, false)
+            case let .remove(before): model.setDayList(before)
             case let .rename(old, new): model.renameDayName(new, to: old)
             }
             undo = nil
@@ -924,6 +924,7 @@ struct HomeView: View {
             }
             .scrollBounceBehavior(.basedOnSize)
             startButton(choice)
+                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { listFloor.card = $0 }
             Button("Keep rest day") { trainAnyway = false }
                 .buttonStyle(GlassCapsuleStyle(fullWidth: true))
         }
@@ -2224,12 +2225,13 @@ private enum HomeControl { case name, place, effort }
 
 /// A row of the workout name list.
 private enum NameMenuRow: Identifiable {
-    case day(DayChoice), rest, new
+    case day(DayChoice), rest, new, edit
     var id: String {
         switch self {
         case let .day(d): return "day-" + d.key
         case .rest: return "rest"
         case .new: return "new"
+        case .edit: return "edit"
         }
     }
 }
@@ -2237,13 +2239,14 @@ private enum NameMenuRow: Identifiable {
 /// The last change to a workout name, for the list's Undo.
 private enum NameUndo {
     case merge(DayMerge)
-    case hide(String, String)
+    /// The list as it was.
+    case remove(DayList)
     case rename(old: String, new: String)
 
     var title: String {
         switch self {
         case let .merge(m): return "Merged into \(m.into)"
-        case .hide: return "Hidden"
+        case .remove: return "Removed"
         case let .rename(_, new): return "Renamed to \(new)"
         }
     }
@@ -2257,6 +2260,17 @@ private final class PreparationMemory {
     var plan: PlannedWorkout?
     var week: [WeekDay] = []
     var date: DayDate?
+}
+
+/// See `HomeView.listFloor`. On screen; a reference, so measuring never redraws Today.
+private final class ListFloor {
+    /// The end of the page, and the button pinned above it while there is one.
+    var page = CGFloat.infinity
+    var button = CGFloat.infinity
+    /// The Start button of the Train today card.
+    var card = CGFloat.infinity
+
+    func y(inCard: Bool) -> CGFloat { inCard ? card : min(page, button) }
 }
 
 private struct PopOutOption<Value: Hashable> {
