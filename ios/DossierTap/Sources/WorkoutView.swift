@@ -117,8 +117,7 @@ struct WorkoutView: View {
             .animation(reduceMotion ? nil : Theme.snappy, value: model.warmupEditing)
     }
 
-    @ViewBuilder
-    private var content: some View {
+    private var page: some View {
         Group {
             if columns {
                 twoColumns
@@ -138,93 +137,104 @@ struct WorkoutView: View {
         .overlay(alignment: .top) { placeDrop }
         .overlay(alignment: .bottom) { undoBar }
         .animation(reduceMotion ? nil : Theme.spring, value: shownDelete?.id)
-        // iPhone: the app's own top bar, so its items can morph and glide as the screen scrolls (see `morphBar`).
-        // No band behind it: the glass items float over the content, and once content scrolls under them,
-        // `TopGlass` blurs it in a gradient under the status bar and the bar (Henry, build 23).
-        .safeAreaInset(edge: .top, spacing: 0) {
-            if usesMorphBar {
-                morphBar.background(alignment: .top) { TopGlass(amount: barGlass ? 1 : 0, cover: 48) }
+    }
+
+    private var barredPage: some View {
+        page
+            // iPhone: the app's own top bar, so its items can morph and glide as the screen scrolls (see `morphBar`).
+            // No band behind it: the glass items float over the content, and once content scrolls under them,
+            // `TopGlass` blurs it in a gradient under the status bar and the bar (Henry, build 23).
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if usesMorphBar {
+                    morphBar.background(alignment: .top) { TopGlass(amount: barGlass ? 1 : 0, cover: 48) }
+                }
             }
-        }
-        // The system bar holds only Note and Finish then, and stands them on the side: the row above keeps the top.
-        .ignoresSafeArea(.container, edges: buttonsOnSide ? .top : [])
-        .toolbarVisibility(usesMorphBar && !buttonsOnSide ? .hidden : .automatic, for: .navigationBar)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            if !buttonsOnSide {
-                ToolbarItem(placement: .principal) {
-                    HStack(spacing: 6) {
-                        Button {
-                            cover = .options
-                        } label: {
-                            Text(titleText)
-                                .font(.headline)
-                                .foregroundStyle(Theme.text)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.8)
-                                .wordReach()
-                        }
-                        .accessibilityLabel("Workout options")
-                        .accessibilityHint("Opens the list of changes for this workout")
-                        placeMenu
+            // The system bar holds only Note and Finish then, and stands them on the side: the row above keeps the top.
+            .ignoresSafeArea(.container, edges: buttonsOnSide ? .top : [])
+            .toolbarVisibility(usesMorphBar && !buttonsOnSide ? .hidden : .automatic, for: .navigationBar)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { barItems }
+    }
+
+    private var content: some View {
+        barredPage
+            .cardCover(item: $cover, tall: { $0.tall }, swipeAnywhere: { $0.id != "calculator" }) { item in
+                coverBody(item)
+            }
+            .sensoryFeedback(trigger: model.today.setCount) { old, new in
+                new > old ? SensoryFeedback.success : SensoryFeedback.impact(weight: .light)
+            }
+            // A light tick at 3, 2, 1 and a success when the rest is over.
+            .sensoryFeedback(.impact(weight: .light), trigger: model.restRemaining) { old, new in
+                (1...3).contains(new) && new < old
+            }
+            .sensoryFeedback(.success, trigger: model.restFinished)
+            .sensoryFeedback(.warning, trigger: cover?.id) { _, new in new == "finish" }
+            // A gentle tap when the "Tough day?" banner springs in.
+            .sensoryFeedback(.impact(weight: .light), trigger: model.showLightPrompt) { _, new in new }
+    }
+
+    @ToolbarContentBuilder
+    private var barItems: some ToolbarContent {
+        if !buttonsOnSide {
+            ToolbarItem(placement: .principal) {
+                HStack(spacing: 6) {
+                    Button {
+                        cover = .options
+                    } label: {
+                        Text(titleText)
+                            .font(.headline)
+                            .foregroundStyle(Theme.text)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                            .wordReach()
                     }
-                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { titleWidth = $0 }
-                    // The bar centres this on the page: half open as a book, room at its end moves it off the crease.
-                    .padding(.trailing, bookFold.map { 2 * max(0, $0.center + titleWidth / 2 + 12 - $0.crease) } ?? 0)
+                    .accessibilityLabel("Workout options")
+                    .accessibilityHint("Opens the list of changes for this workout")
+                    placeMenu
                 }
-                if model.prefs.restTimer, model.restEnds != nil {
-                    ToolbarItem(placement: .topBarLeading) { restCapsule }
-                } else {
-                    // Today's date in the corner the rest timer uses, while no rest runs.
-                    ToolbarItem(placement: .topBarLeading) {
-                        Text(model.sessionDate.date().formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(Theme.mid)
-                            .fixedSize()
-                            .padding(.leading, 4)
-                    }
-                    .sharedBackgroundVisibility(.hidden)
-                }
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { titleWidth = $0 }
+                // The bar centres this on the page: half open as a book, room at its end moves it off the crease.
+                .padding(.trailing, bookFold.map { 2 * max(0, $0.center + titleWidth / 2 + 12 - $0.crease) } ?? 0)
             }
-            ToolbarItem(placement: .topBarTrailing) {
-                // Icon only, so a long day title keeps its room.
-                Button { cover = .note } label: {
-                    Label("Note", systemImage: model.note == nil ? "square.and.pencil" : "pencil.line")
-                        .labelStyle(.iconOnly)
+            if model.prefs.restTimer, model.restEnds != nil {
+                ToolbarItem(placement: .topBarLeading) { restCapsule }
+            } else {
+                // Today's date in the corner the rest timer uses, while no rest runs.
+                ToolbarItem(placement: .topBarLeading) {
+                    Text(model.sessionDate.date().formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Theme.mid)
+                        .fixedSize()
+                        .padding(.leading, 4)
                 }
-                .accessibilityLabel(model.note == nil ? "Add note" : "Edit note")
-            }
-            // Its own glass, apart from Note, so the two never read as one control.
-            ToolbarSpacer(.fixed, placement: .topBarTrailing)
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    finish()
-                } label: {
-                    Label("Finish", systemImage: "flag.checkered")
-                        .labelStyle(.titleAndIcon)
-                        .fontWeight(.bold)
-                        .foregroundStyle(Theme.onText)
-                }
-                .buttonStyle(.glassProminent)
-                .tint(Theme.text)
-                .coachMark(.finish, radius: 22)
-                .accessibilityLabel("Finish workout")
+                .sharedBackgroundVisibility(.hidden)
             }
         }
-        .cardCover(item: $cover, tall: { $0.tall }, swipeAnywhere: { $0.id != "calculator" }) { item in
-            coverBody(item)
+        ToolbarItem(placement: .topBarTrailing) {
+            // Icon only, so a long day title keeps its room.
+            Button { cover = .note } label: {
+                Label("Note", systemImage: model.note == nil ? "square.and.pencil" : "pencil.line")
+                    .labelStyle(.iconOnly)
+            }
+            .accessibilityLabel(model.note == nil ? "Add note" : "Edit note")
         }
-        .sensoryFeedback(trigger: model.today.setCount) { old, new in
-            new > old ? SensoryFeedback.success : SensoryFeedback.impact(weight: .light)
+        // Its own glass, apart from Note, so the two never read as one control.
+        ToolbarSpacer(.fixed, placement: .topBarTrailing)
+        ToolbarItem(placement: .topBarTrailing) {
+            Button {
+                finish()
+            } label: {
+                Label("Finish", systemImage: "flag.checkered")
+                    .labelStyle(.titleAndIcon)
+                    .fontWeight(.bold)
+                    .foregroundStyle(Theme.onText)
+            }
+            .buttonStyle(.glassProminent)
+            .tint(Theme.text)
+            .coachMark(.finish, radius: 22)
+            .accessibilityLabel("Finish workout")
         }
-        // A light tick at 3, 2, 1 and a success when the rest is over.
-        .sensoryFeedback(.impact(weight: .light), trigger: model.restRemaining) { old, new in
-            (1...3).contains(new) && new < old
-        }
-        .sensoryFeedback(.success, trigger: model.restFinished)
-        .sensoryFeedback(.warning, trigger: cover?.id) { _, new in new == "finish" }
-        // A gentle tap when the "Tough day?" banner springs in.
-        .sensoryFeedback(.impact(weight: .light), trigger: model.showLightPrompt) { _, new in new }
     }
 
     // MARK: Layouts
@@ -902,8 +912,7 @@ struct WorkoutView: View {
                         .accessibilityHint("Tap to change exercise or swipe for the next or previous exercise")
                         .accessibilityIdentifier("workout.exercise")
                         // Where it is in today's workout ("2 of 5"), read with the swipe up/down hint.
-                        .accessibilityValue(model.workoutSteps.count > 1 ? model.workoutIndex
-                            .map { "\($0 + 1) of \(model.workoutSteps.count)" } ?? "" : "")
+                        .accessibilityValue(placeInWorkout)
                         .accessibilityAction(named: "Delete \(name) from today") { askDelete(name) }
                         .accessibilityAdjustableAction { direction in
                             switch direction {
@@ -1098,6 +1107,11 @@ struct WorkoutView: View {
     private var namePrefix: String {
         guard model.warmupMode else { return "" }
         return model.warmupEditing == nil ? "WARM UP - " : "EDIT WARM UP - "
+    }
+
+    private var placeInWorkout: String {
+        guard model.workoutSteps.count > 1, let i = model.workoutIndex else { return "" }
+        return "\(i + 1) of \(model.workoutSteps.count)"
     }
 
     private func turnPage(forward: Bool) {

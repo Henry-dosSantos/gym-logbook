@@ -6,7 +6,7 @@ concurrency: {group: movesqa, cancel-in-progress: true}
 permissions: {contents: read}
 jobs:
   film:
-    runs-on: xcode-27
+    runs-on: macos-26
     timeout-minutes: 170
     strategy:
       fail-fast: false
@@ -15,8 +15,8 @@ jobs:
         include:
           - {device: "iPhone SE (3rd generation)", look: dark, parts: "workout settings"}
           - {device: "iPhone SE (3rd generation)", look: light, parts: "progress turns", walk: "yes"}
-          - {device: "iPhone 18 Pro Max", look: light, parts: "rows extras"}
-          - {device: "iPhone 18 Pro Max", look: dark, parts: "history"}
+          - {device: "iPhone 17 Pro Max", look: light, parts: "rows extras"}
+          - {device: "iPhone 17 Pro Max", look: dark, parts: "history"}
     env:
       TOUR_DEVICE: ${{ matrix.device }}
       TOUR_LOOK: ${{ matrix.look }}
@@ -25,7 +25,9 @@ jobs:
       TOUR_FILM: "."
     steps:
       - uses: actions/checkout@v4
-      - run: brew install xcodegen
+      - run: which xcodegen || brew install xcodegen
+      # These Macs have Xcode 26: the few iOS 27 lines (Duo crease, a widget size) are taken out of the copy.
+      - run: python3 tools/MovesQA/sdk26.py
       - run: bash tools/LaunchTour/run-ci.sh build
       - run: |
           s=0
