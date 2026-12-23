@@ -1,8 +1,8 @@
-# 1 (again, no Mac was free): every screen, both ways up, Dark and Light, long names
+# 2: after the first round of fixes. Every screen, both ways up, Dark and Light, long names
 LOOK_SKIP_OPENING=1
 LOOK_PIXELS=1300
 LOOK_SMALL="iPad mini (A17 Pro)"
 LOOK_LARGE="iPad Pro 13-inch (M5)"
-LOOK_RUNS="max:pro-side:dark:large:testWorkout,testPages:short+side max:pro-up:light:large:testWorkout,testPages:short+long se:mini-up:dark:large:testWorkout,testPages:short+long se:mini-side:light:large:testWorkout,testPages:short+side"
+LOOK_RUNS="max:pro-up:light:large:testWorkout,testPages:short+long se:mini-side:dark:large:testWorkout,testPages:short+side+long se:mini-up:light:large:testWorkout,testPages:short max:pro-side:dark:large:testWorkout,testPages:short+side"
 LOOK_BEFORE=726866d338d158379ecdeb1772d49c2462b45937
-LOOK_BEFORE_RUNS="max:before-side:dark:large:testWorkout,testPages:short+side max:before-up:dark:large:testWorkout,testPages:short"
+LOOK_BEFORE_RUNS="max:before-up:light:large:testWorkout,testPages:short+long"
