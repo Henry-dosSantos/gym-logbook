@@ -179,7 +179,7 @@ struct RollingDigits: ViewModifier {
         content
             .foregroundStyle(.clear)
             .tint(selected ? Color.clear : Theme.text)
-            .overlay(alignment: alignment) {
+            .overlay {
                 Text(text.isEmpty ? placeholder : text)
                     .font(font)
                     .monospacedDigit()
@@ -196,6 +196,11 @@ struct RollingDigits: ViewModifier {
                     .padding(.trailing, alignment == .trailing ? 3 : 0)
                     .animation(reduceMotion ? Theme.fade : Self.roll, value: text)
                     .animation(reduceMotion ? Theme.fade : Self.roll, value: selected)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
+                    // Rolling digits travel past their line: kept in the field (and the highlight's own margin), and
+                    // tied to it when the card moves, so none is ever drawn outside the box.
+                    .geometryGroup()
+                    .clipShape(Rectangle().inset(by: -5))
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
