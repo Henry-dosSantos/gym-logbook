@@ -57,9 +57,11 @@ ok "$(key "$app" UIDeviceFamily | tr -dc 0-9)" 1 "iPhone only"
 ok "$(key "$app" UIBackgroundModes)" missing "background modes"
 [ "$(key "$app" CFBundleIcons:CFBundlePrimaryIcon:CFBundleIconName)" = AppIcon ] && echo "ok    app icon" || { echo "WRONG no app icon"; bad=1; }
 [ -f "$app/PrivacyInfo.xcprivacy" ] && echo "ok    privacy manifest" || { echo "WRONG no privacy manifest"; bad=1; }
-[ "$(key "$app" NSHealthUpdateUsageDescription)" != missing ] && echo "ok    Health permission text" || { echo "WRONG no Health text"; bad=1; }
+for k in NSHealthUpdateUsageDescription NSHealthShareUsageDescription; do
+  [ "$(key "$app" $k)" != missing ] && echo "ok    $k" || { echo "WRONG no $k"; bad=1; }
+done
 echo "      built with $(key "$app" DTXcode) / $(key "$app" DTSDKName), needs iOS $(key "$app" MinimumOSVersion)"
-if strings "$app/Dossier" | grep -qE -- '^-qa(Summary|PlanIcon|Cooldown)$'; then echo "WRONG test switches are in the release build"; bad=1; fi
+if [ "$(strings "$app/Dossier" | grep -cE -- '^-qa(Summary|PlanIcon|Cooldown)$')" != 0 ]; then echo "WRONG test switches are in the release build"; bad=1; fi
 if [ "$team" != --check ]; then
   signed="$(codesign -d --entitlements - --xml "$app" 2>/dev/null | plutil -convert xml1 -o - -)"
   grep -q iCloud."$id" <<< "$signed" \

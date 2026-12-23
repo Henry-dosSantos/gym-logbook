@@ -157,5 +157,3 @@ chatbot; the app does not send anything to one.
 - [ ] Age check (`AgeCheck.swift`) tried with a sandbox age range on a real iPhone, once the paid team is set: the app
       opens as usual for an adult and for someone under 13. Required in Texas now and in California from 2027-01-01.
 - [ ] Opened once on an iPad: iPhone-only apps still run there, and App Review may use one.
-- [ ] If the upload is refused for a missing `NSHealthShareUsageDescription` (ITMS-90683), add the string; the app
-      still reads nothing from Health.
