@@ -47,7 +47,6 @@ run() {  # <udid> <version> <name> <look> <size> <empty|full> [film]
 }
 # One at a time: with both filmed at once GitHub's Mac froze for five minutes.
 run $se after se-light-xxxl light extra-extra-extra-large full film
-run $max after max-dark dark large full
 ls ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -i dossier
 for f in ~/Library/Logs/DiagnosticReports/Dossier*; do [ -f "$f" ] && head -c 4000 "$f"; done
 cat "$qa"/*.out

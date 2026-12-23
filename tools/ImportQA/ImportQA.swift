@@ -58,7 +58,12 @@ final class ImportQA: XCTestCase {
         guard tap("Continue") else { return }
         let box = app.textViews["The chatbot's log"]
         guard box.waitForExistence(timeout: 5) else { return dump("box") }
-        box.tap(); box.typeText(csv); sleep(1)
+        sleep(1); shot("ask")
+        // Large text puts the box under the buttons: scroll to it first, as a person would.
+        for _ in 0..<4 where box.frame.minY > app.frame.height - 230 { app.swipeUp(); sleep(1) }
+        shot("ask-box")
+        box.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).tap(); sleep(1)
+        app.typeText(csv); sleep(1); shot("ask-typed")
         guard tap("Review") else { return }
         shot("preview")
         if app.buttons["kg"].exists { _ = tap("kg"); shot("preview-kg"); _ = tap("lb") }
