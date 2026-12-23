@@ -14,6 +14,31 @@ extension LaunchTour {
         if part.isEmpty || part == "settings" { finalSettings(); finalInterruptions() }
         if part.isEmpty || part == "extras" { finalLists(); finalGroups() }
         if part.isEmpty || part == "extras" || part == "finish" { finalCardio(); finalNoSummary() }
+        if part == "plan" { finalPlan() }
+        if part.isEmpty || part == "typing" { finalPageFields() }
+    }
+
+    /// Fields on a Settings page, tapped low on the screen: the page must glide up for the keyboard and back down.
+    func finalPageFields() {
+        tab("settings")
+        for (page, label) in [("Rest timer", "phrase"), ("Schedule", "sport")] {
+            guard step("Settings \(page)", [page], scroll: true) else { continue }
+            let foot = app.frame.height - 100
+            let low = NSPredicate(format: page == "Schedule" ? "label BEGINSWITH 'Sport' OR placeholderValue BEGINSWITH 'Sport'"
+                                                              : "NOT (label BEGINSWITH 'Warm-up')")
+            let f = app.textFields.matching(low).firstMatch
+            for _ in 0..<8 where !(f.exists && f.isHittable && f.frame.maxY < foot) { marginDrag("scroll to the \(label) field", up: 120) }
+            guard f.exists, f.isHittable else { log("NOT FOUND the \(label) field"); dump("\(label) field"); back(page); continue }
+            log("the \(label) field at y \(Int(f.frame.minY)) to \(Int(f.frame.maxY))")
+            tapMarked("morph \(label) field", f)
+            pause(1)
+            shot("\(label) field typing")
+            mark("morph \(label) field done")
+            f.typeText("\n")
+            pause(settle)
+            back(page)
+            recover("\(page) page")
+        }
     }
 
     // MARK: Helpers
@@ -306,12 +331,25 @@ extension LaunchTour {
         }
         // The bar while scrolled down: its name must take a tap anywhere in its pill.
         marginDrag("scroll down for options", up: 260)
+        if let o = button("Workout options") as XCUIElement?, !(o.exists && o.isHittable) {
+            marginDrag("scroll further down for options", up: 200)
+        }
         if let o = button("Workout options") as XCUIElement?, o.exists {
             log("RECT bar_title \(Int(o.frame.minX)) \(Int(o.frame.minY)) \(Int(o.frame.width)) \(Int(o.frame.height))")
             if o.isHittable {
                 tapMarked("options card", o)
                 shot("options card")
-                closeCard("options card")
+                // Renamed on a card: the new name comes in at the top once the card is gone.
+                if step("morph rename card", ["Rename"]) {
+                    let name = app.textFields.firstMatch
+                    if name.waitForExistence(timeout: 2) {
+                        tapMarked("rename keypad", name)
+                        app.typeText("b")
+                        step("close day renamed", ["Save"])
+                        shot("day renamed")
+                    }
+                }
+                if !tabBarReady { closeCard("options card") }
             } else { log("NOT HITTABLE workout options") }
         }
         // A row of the workout's list, swiped to its buttons and back.
@@ -496,6 +534,20 @@ extension LaunchTour {
         shot("plan card")
         // The first exercise opens with the card and fills a small screen: closed, the next ones are in reach.
         let first = app.buttons.matching(NSPredicate(format: "value == 'Expanded'")).firstMatch
+        // Its first number, with the list at its top.
+        let top = app.textFields["Set 1 weight"].firstMatch
+        if first.exists, top.exists, top.isHittable {
+            log("the first cell at y \(Int(top.frame.minY)) to \(Int(top.frame.maxY))")
+            tapMarked("morph plan top cell", top)
+            // Another one while the keypad is up: Done over the keypad must not take the list's touches.
+            let below = app.textFields["Set 1 reps"].firstMatch
+            if below.exists, below.isHittable {
+                tapMarked("morph plan next cell", below)
+                let typed = app.textFields.matching(NSPredicate(format: "hasKeyboardFocus == true")).firstMatch
+                if !typed.exists || typed.label != below.label { log("NOT FOCUSED the second cell") }
+            }
+            step("morph plan top cell done", ["Done"])
+        }
         if first.exists, first.isHittable { tapMarked("morph plan row closes", first); shot("plan rows") }
         let handles = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Move '"))
         if handles.count > 2, handles.element(boundBy: 2).isHittable {
@@ -522,13 +574,39 @@ extension LaunchTour {
                     shot("plan reps typed")
                 } else { log("NOT FOUND Next over the keypad"); dump("plan next") }
                 step("morph plan done typing", ["Done"])
+                // One the keypad covers: the list must glide it up.
+                let low = (1...5).map { app.textFields["Set \($0) weight"].firstMatch }
+                    .last { $0.exists && $0.isHittable && $0.frame.maxY < app.frame.height - 75 }
+                if let low {
+                    log("the low cell at y \(Int(low.frame.minY)) to \(Int(low.frame.maxY))")
+                    tapMarked("morph plan low cell", low)
+                    log("the low cell is now at y \(Int(low.frame.minY)) to \(Int(low.frame.maxY))")
+                    shot("plan low cell")
+                    step("morph plan low cell done", ["Done"])
+                }
+                // The list pulled down while typing: it springs back, and the keypad and Done stay where they are.
+                if w.exists, w.isHittable {
+                    tapMarked("morph plan cell again", w)
+                    drag("drag plan list while typing", from: point(40, w.frame.midY), to: point(40, app.frame.height - 40), velocity: 500)
+                    shot("plan list pulled while typing")
+                    if app.keyboards.firstMatch.exists { step("morph plan cell again done", ["Done"]) }
+                }
             } else { log("NOT FOUND plan cell"); dump("plan cell") }
-            step("morph plan set added", ["Add set"])
+            step("morph plan set added", ["Add set"], scroll: true)
             shot("plan set added")
             step("morph plan set removed", ["Remove set 2", "Remove set 1"])
             shot("plan set removed")
             if step("plan range card", ["Rep range"]) { shot("plan range card"); closeCard("plan range card") }
         } else { log("NOT FOUND a plan row"); dump("plan row") }
+        // Asked while typing: the keypad goes before the question comes, and nothing of it comes back over the page.
+        func type(_ name: String) {
+            if let cell = app.textFields.allElementsBoundByIndex.first(where: { $0.isHittable }) {
+                tapMarked(name, cell)
+            } else { log("NOT FOUND a plan cell for \(name)") }
+        }
+        type("morph plan cell before remove")
+        if step("plan remove question", ["Remove plan"]) { closeCard("plan remove question") }
+        type("morph plan cell before leaving")
         if step("plan discard question", ["Cancel"]) { step("close plan discarded", ["Discard changes"]) }
         recover("plan card")
     }

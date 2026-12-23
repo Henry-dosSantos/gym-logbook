@@ -222,9 +222,8 @@ struct CardioForm: View {
                             pickType(new)
                         }
                     }
-                    typedName = ""
                     addingType = false
-                }, cancel: { typedName = ""; addingType = false })
+                }, cancel: { addingType = false })
             }
             .cardCover(item: $renaming) { item in
                 PromptCard(title: "Rename class", message: "\(item.name) · \(jsNumber(item.minutes)) min",
@@ -235,9 +234,8 @@ struct CardioForm: View {
                             if classType == item.name { classType = new.name }
                         }
                     }
-                    typedName = ""
                     renaming = nil
-                }, cancel: { typedName = ""; renaming = nil })
+                }, cancel: { renaming = nil })
             }
         }
         if activity == .pilates {

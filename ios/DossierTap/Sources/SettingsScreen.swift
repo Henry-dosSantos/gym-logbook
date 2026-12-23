@@ -240,16 +240,14 @@ struct SettingsScreen: View {
                                !model.prefs.customSplit.contains { normalizeDay($0).key == normalizeDay(name).key }
                            }, onPick: { day in
                     withAnimation(Theme.spring) { model.setCustomSplit(model.prefs.customSplit + [day]) }
-                    newDay = ""
                     addingDay = false
                 }, action: {
                     let day = newDay.trimmingCharacters(in: .whitespaces)
                     if !day.isEmpty {
                         withAnimation(Theme.spring) { model.setCustomSplit(model.prefs.customSplit + [day]) }
                     }
-                    newDay = ""
                     addingDay = false
-                }, cancel: { newDay = ""; addingDay = false })
+                }, cancel: { addingDay = false })
             }
         }
         .presentationSizing(.form)
@@ -1282,7 +1280,8 @@ private struct CloudCopyList: View {
                 }
             }, cancel: { picked = nil })
         }
-        .onChange(of: picked) { _, _ in restoreFailed = false }
+        // On opening: set back as the card closed, its title changed while it slid away.
+        .onChange(of: picked) { _, now in if now != nil { restoreFailed = false } }
         .sensoryFeedback(.success, trigger: restored)
     }
 }
@@ -1375,7 +1374,8 @@ private struct SnapshotList: View {
                 }
             }, cancel: { picked = nil })
         }
-        .onChange(of: picked) { _, _ in restoreFailed = false }
+        // On opening: set back as the card closed, its title changed while it slid away.
+        .onChange(of: picked) { _, now in if now != nil { restoreFailed = false } }
         .sensoryFeedback(.success, trigger: restored)
     }
 

@@ -246,8 +246,9 @@ struct HoldToDrag<Space: CoordinateSpaceProtocol>: UIGestureRecognizerRepresenta
         guard let page else { return stop() }
         let limits = Self.limits(page), now = page.contentOffset.y
         let time = min(link.targetTimestamp - link.timestamp, 1 / 30)
-        // Slower over the last stretch, so the page comes to rest instead of stopping dead.
-        let left = speed > 0 ? limits.upperBound - now : now - limits.lowerBound
+        // Slower over the last stretch, of the page or of the list, so the page comes to rest instead of stopping dead.
+        let left = speed > 0 ? min(limits.upperBound - now, range.upperBound - point.y)
+                             : min(now - limits.lowerBound, point.y - range.lowerBound)
         let pace = min(abs(speed), max(24, left * 9)) * (speed < 0 ? -1 : 1)
         let next = min(limits.upperBound, max(limits.lowerBound, now + pace * time))
         guard next != now else { return stop() }

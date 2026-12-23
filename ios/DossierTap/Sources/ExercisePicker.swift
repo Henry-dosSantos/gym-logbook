@@ -13,6 +13,8 @@ struct ExercisePicker: View {
     var excludedKeys: Set<String> = []
     /// Off when the screen that opened the picker closes it itself (it may show more on the same card).
     var dismissesOnPick = true
+    /// Just before a pick changes the workout screen.
+    var willPick: ((String) -> Void)? = nil
     @EnvironmentObject private var model: AppModel
     @CloseCard private var dismiss
     @State private var search = ""
@@ -27,10 +29,16 @@ struct ExercisePicker: View {
     /// to the pick under the finger, and names wrapped anew and rows moved as the card left.
     @State private var atClose: Shown?
     @FocusState private var searching: Bool
+    @Environment(\.horizontalSizeClass) private var hSize
+    @Environment(\.verticalSizeClass) private var vSize
 
-    private struct Merge {
+    /// On an open Duo the card floats, with the page around it in view.
+    private var seenBehind: Bool { hSize == .regular && vSize == .regular }
+
+    private struct Merge: Identifiable {
         let from: String
         let into: String
+        var id: String { from + "\n" + into }
     }
 
     private struct Shown {
@@ -159,13 +167,11 @@ struct ExercisePicker: View {
             }, cancel: { renamingFrom = nil })
             }
         }
-        .cardCover(isPresented: Binding(get: { merging != nil }, set: { if !$0 { merging = nil } })) {
-            ConfirmCard(title: merging.map { "Merge \($0.from) into \($0.into)?" } ?? "Merge these?",
+        .cardCover(item: $merging) { merge in
+            ConfirmCard(title: "Merge \(merge.from) into \(merge.into)?",
                         message: "Every set of the first moves into the second. A backup in Settings is the way back.",
                         confirmTitle: "Merge", confirm: {
-                if let merging {
-                    withAnimation(Theme.spring) { model.renameExercise(merging.from, to: merging.into) }
-                }
+                withAnimation(Theme.spring) { model.renameExercise(merge.from, to: merge.into) }
                 merging = nil
             }, cancel: { merging = nil })
         }
@@ -394,7 +400,6 @@ struct ExercisePicker: View {
     }
 
     @Environment(\.dynamicTypeSize) private var typeSize
-    @Environment(\.horizontalSizeClass) private var hSize
 
     /// Preserve reading order and give long names one column as text grows.
     @ViewBuilder
@@ -484,7 +489,12 @@ struct ExercisePicker: View {
             if dismissesOnPick { dismiss() }
         } else {
             atClose = Shown(now: model.current, next: model.next)
-            withAnimation(Theme.spring) { model.select(pick) }
+            willPick?(pick)
+            // The workout screen changes in one go, unseen behind the card, and stands still as the card goes down. With
+            // both at once a large iPhone could not keep up: the card stood still, then left in a few steps.
+            var change = Transaction(animation: seenBehind ? Theme.spring : nil)
+            change.disablesAnimations = !seenBehind
+            withTransaction(change) { model.select(pick) }
             dismiss()
         }
     }

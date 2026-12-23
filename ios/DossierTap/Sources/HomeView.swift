@@ -143,14 +143,12 @@ struct HomeView: View {
                        placeholder: "Abs, Arms, Cardio\u{2026}", text: $sessionName, actionTitle: "Start",
                        suggestions: model.workoutNames, onPick: { day in
                 withAnimation(Theme.spring) { model.begin(day, newSession: true) }
-                sessionName = ""
                 namingSession = false
             }, action: {
                 let day = sessionName.trimmingCharacters(in: .whitespaces)
                 if !day.isEmpty { withAnimation(Theme.spring) { model.begin(day, newSession: true) } }
-                sessionName = ""
                 namingSession = false
-            }, cancel: { sessionName = ""; namingSession = false })
+            }, cancel: { namingSession = false })
         }
     }
 
@@ -169,14 +167,12 @@ struct HomeView: View {
                        text: $newDay, actionTitle: "Start", suggestions: model.workoutNames, onPick: { day in
                 trainAnyway = false
                 withAnimation(Theme.spring) { model.begin(day) }
-                newDay = ""
                 naming = false
             }, action: {
                 let day = newDay.trimmingCharacters(in: .whitespaces)
                 if !day.isEmpty { trainAnyway = false; withAnimation(Theme.spring) { model.begin(day) } }
-                newDay = ""
                 naming = false
-            }, cancel: { newDay = ""; naming = false })
+            }, cancel: { naming = false })
     }
 
     // MARK: Homepage
@@ -2080,10 +2076,12 @@ struct WorkoutList: View {
         let changed = stamp.flatMap { $0.key == model.key(name) ? $0.at : nil } ?? model.lastActivity(name)
         // It runs on after the name, so its coming never sends the name's words to another line.
         let title: Text = changed.map { (at: Date) -> Text in
-            let time: Text = Text(at, format: .dateTime.hour().minute())
+            // Written out: a time saved a moment after the one shown in the glide is the same words, no change to fade.
+            let clock = at.formatted(date: .omitted, time: .shortened)
+            let time: Text = Text(clock)
                 .font(.caption.weight(.medium))
                 .foregroundStyle(Theme.mid)
-                .accessibilityLabel("Last changed \(at.formatted(date: .omitted, time: .shortened))")
+                .accessibilityLabel("Last changed \(clock)")
             return Text("\(Text(name))\u{2002}\(time)")
         } ?? Text(name)
         let sets = logged.isEmpty ? planned : logged
@@ -2092,9 +2090,13 @@ struct WorkoutList: View {
             VStack(alignment: .leading, spacing: 5) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     title.font(.headline).contentTransition(.opacity)
-                    // A card in a superset is 14 pt narrower. The name keeps the same room in and out of one: broken
-                    // into other lines on the way, its words ran over each other.
-                    Spacer(minLength: joined ? 2 : 16)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        // The words change inside the card. Without a group of their own they came from where they last
+                        // stood on the page, before the drag or a scroll: a dropped card's name flew in over the others.
+                        .geometryGroup()
+                        // A card in a superset is 14 pt narrower. The name keeps the same room in and out of one:
+                        // broken into other lines on the way, its words ran over each other.
+                        .padding(.trailing, joined ? 8 : 22)
                     if selected {
                         Text("Now").font(.subheadline.bold())
                     } else if done {

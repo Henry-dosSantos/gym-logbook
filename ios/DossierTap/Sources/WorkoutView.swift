@@ -68,6 +68,8 @@ struct WorkoutView: View {
     @State private var sessionName = ""
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var scrollPosition = ScrollPosition()
+    /// The exercise is about to change behind the picker's card: at once, with the page at its top.
+    @State private var pickedBehindCard = false
     /// The warm-up row whose Delete is showing (one at a time).
     @State private var openWarmup: Int?
     /// The warm-up whose options card is up (opened by holding its row).
@@ -281,7 +283,8 @@ struct WorkoutView: View {
             }
         }
         .onChange(of: model.current) { _, _ in
-            withAnimation(reduceMotion ? nil : Theme.snappy) { scrollPosition.scrollTo(edge: .top) }
+            withAnimation(reduceMotion || pickedBehindCard ? nil : Theme.snappy) { scrollPosition.scrollTo(edge: .top) }
+            pickedBehindCard = false
         }
         .onReceive(NotificationCenter.default.publisher(for: .repeatTab)) { event in
             guard event.object as? String == AppTab.workout.rawValue else { return }
@@ -544,7 +547,7 @@ struct WorkoutView: View {
             WorkoutOptionsSheet(cover: $cover, newDay: $newDay, sessionName: $sessionName)
                 .environmentObject(model)
         case .picker:
-            ExercisePicker().environmentObject(model)
+            ExercisePicker(willPick: { pickedBehindCard = !columns && $0 != model.current }).environmentObject(model)
         case .edit(let edit):
             SetEditSheet(index: edit.index, original: model.displaySet(edit.set), allowsBodyweight: model.bodyweightOK, displayUnit: model.liftUnit,
                          allowsMax: model.current.map(offersMax) ?? true,
@@ -594,25 +597,24 @@ struct WorkoutView: View {
                 }
             }
         case .rename:
-            PromptCard(title: "Rename day", placeholder: "Name", text: $newDay, actionTitle: "Save",
-                       suggestions: model.workoutNames, action: {
-                let day = newDay.trimmingCharacters(in: .whitespaces)
-                if !day.isEmpty { withAnimation(Theme.spring) { model.rename(day) } }
-                cover = nil
-            }, cancel: { cover = nil })
+            ClosesCard { dismiss in
+                PromptCard(title: "Rename day", placeholder: "Name", text: $newDay, actionTitle: "Save",
+                           suggestions: model.workoutNames, action: {
+                    let day = newDay.trimmingCharacters(in: .whitespaces)
+                    dismiss { if !day.isEmpty { withAnimation(Theme.spring) { model.rename(day) } } }
+                }, cancel: { dismiss() })
+            }
         case .session:
-            PromptCard(title: "Add another workout today", message: "A separate workout, same day.",
-                       placeholder: "Abs, Arms, Cardio\u{2026}", text: $sessionName, actionTitle: "Start",
-                       suggestions: model.workoutNames, onPick: { day in
-                withAnimation(Theme.spring) { model.begin(day, newSession: true) }
-                sessionName = ""
-                cover = nil
-            }, action: {
-                let day = sessionName.trimmingCharacters(in: .whitespaces)
-                if !day.isEmpty { withAnimation(Theme.spring) { model.begin(day, newSession: true) } }
-                sessionName = ""
-                cover = nil
-            }, cancel: { sessionName = ""; cover = nil })
+            ClosesCard { dismiss in
+                PromptCard(title: "Add another workout today", message: "A separate workout, same day.",
+                           placeholder: "Abs, Arms, Cardio\u{2026}", text: $sessionName, actionTitle: "Start",
+                           suggestions: model.workoutNames, onPick: { day in
+                    dismiss { withAnimation(Theme.spring) { model.begin(day, newSession: true) } }
+                }, action: {
+                    let day = sessionName.trimmingCharacters(in: .whitespaces)
+                    dismiss { if !day.isEmpty { withAnimation(Theme.spring) { model.begin(day, newSession: true) } } }
+                }, cancel: { dismiss() })
+            }
         }
     }
 
@@ -1493,23 +1495,26 @@ struct WorkoutView: View {
             warmupOptions.flatMap { i in rows.first { $0.index == i }.map { WarmupPick(index: i, set: $0.set) } }
         }, set: { if $0 == nil { warmupOptions = nil } })) { row in
             let index = row.index
-            OptionsCard(title: "Warm-up", message: Format.set(model.displaySet(row.set), units: model.liftUnit), options: [
+            // Each change once the card is gone: the last warm-up made a regular set takes this list off the page, and the
+            // card went with it in one frame.
+            ClosesCard { dismiss in
+                OptionsCard(title: "Warm-up", message: Format.set(model.displaySet(row.set), units: model.liftUnit), options: [
                     .init(title: "Edit warm-up", systemImage: "pencil") {
-                        warmupOptions = nil
-                        withAnimation(reduceMotion ? nil : Theme.snappy) {
-                            model.beginEditingWarmup(index)
-                            scrollPosition.scrollTo(edge: .top)
+                        dismiss {
+                            withAnimation(reduceMotion ? nil : Theme.snappy) {
+                                model.beginEditingWarmup(index)
+                                scrollPosition.scrollTo(edge: .top)
+                            }
                         }
                     },
                     .init(title: "Make regular set", systemImage: "arrow.uturn.down") {
-                        warmupOptions = nil
-                        makeWorking(index)
+                        dismiss { makeWorking(index) }
                     },
                     .init(title: "Delete warm-up", systemImage: "trash", destructive: true) {
-                        warmupOptions = nil
-                        deleteWarmup(index, row.set)
+                        dismiss { deleteWarmup(index, row.set) }
                     },
-                ], cancel: { warmupOptions = nil })
+                ], cancel: { dismiss() })
+            }
         }
     }
 
@@ -2086,10 +2091,13 @@ struct WeightEntrySheet: View {
 
         if logAfter, !model.needsWeight {
             let first = model.today.setCount == 0
-            withAnimation(Theme.spring) { model.logDraft() }
-            if first, model.prefs.restTimer, !model.isSample { RestNotifications.requestPermission() }
+            dismiss {
+                withAnimation(Theme.spring) { model.logDraft() }
+                if first, model.prefs.restTimer, !model.isSample { RestNotifications.requestPermission() }
+            }
+        } else {
+            dismiss()
         }
-        dismiss()
     }
 }
 
@@ -2326,8 +2334,7 @@ struct SetEditSheet: View {
                         message: Format.set(original, units: (displayUnit ?? model.prefs.units)),
                         confirmTitle: "Delete \(kind.lowercased())", confirm: {
                 confirmingDelete = false
-                withAnimation(Theme.spring) { onSave(nil) }
-                dismiss()
+                dismiss { withAnimation(Theme.spring) { onSave(nil) } }
             }, cancel: { confirmingDelete = false })
         }
         .onAppear {
@@ -2362,7 +2369,7 @@ struct SetEditSheet: View {
             }
             Spacer(minLength: 0)
             Button(role: .destructive) {
-                confirmingDelete = true
+                Keypad.away { confirmingDelete = true }
             } label: {
                 if deleteWord {
                     Label("Delete \(kind.lowercased())", systemImage: "trash")
@@ -2408,13 +2415,13 @@ struct SetEditSheet: View {
             set.failure = !original.failure
             if !set.failure { set.count = max(set.count, 1) }
         }
-        if set != original {
-            withAnimation(Theme.spring) { onSave(set) }
-        }
-        if let onNote, cleanNote(noteText) != cleanNote(note ?? "") { withAnimation(Theme.spring) { onNote(noteText) } }
-        if let onRPE, rpeValue != rpe { withAnimation(Theme.spring) { onRPE(rpeValue) } }
-        if switching, let onSwitch { withAnimation(Theme.spring) { onSwitch() } }
-        dismiss()
+        var changes: [() -> Void] = []
+        if set != original { changes.append { [set] in onSave(set) } }
+        if let onNote, cleanNote(noteText) != cleanNote(note ?? "") { changes.append { [noteText] in onNote(noteText) } }
+        if let onRPE, rpeValue != rpe { changes.append { [rpeValue] in onRPE(rpeValue) } }
+        if switching, let onSwitch { changes.append(onSwitch) }
+        guard !changes.isEmpty else { return dismiss() }
+        dismiss { for change in changes { withAnimation(Theme.spring) { change() } } }
     }
 }
 
@@ -2429,8 +2436,7 @@ struct NoteSheet: View {
 
     var body: some View {
         SheetCard(title: "Note", onCancel: { dismiss() }, onConfirm: {
-            withAnimation(Theme.spring) { model.saveNote(text) }
-            dismiss()
+            dismiss { [text] in withAnimation(Theme.spring) { model.saveNote(text) } }
         }) {
             TextField("Note for this workout", text: $text, axis: .vertical)
                 .font(.body)
@@ -2459,8 +2465,7 @@ struct TextNoteSheet: View {
 
     var body: some View {
         SheetCard(title: "Note", onCancel: { dismiss() }, onConfirm: {
-            if text != initial { onSave(text) }
-            dismiss()
+            dismiss { [text] in if text != initial { onSave(text) } }
         }) {
             // The name on its own line: an exercise name is too long for the title between the two buttons.
             Text(title)
@@ -2495,10 +2500,7 @@ struct DeleteExerciseSheet: View {
                     message: sets == 0 ? "It comes off today's workout."
                         : "\(Format.setCount(sets)) from today will be deleted.",
                     confirmTitle: "Yes, delete",
-                    confirm: {
-                        onConfirm()
-                        dismiss()
-                    },
+                    confirm: { dismiss { onConfirm() } },
                     cancel: { dismiss() })
     }
 }
