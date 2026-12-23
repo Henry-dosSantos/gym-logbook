@@ -928,12 +928,11 @@ struct WorkoutView: View {
                         }
                         // Hold still: the trash pops in beside the name (a moving finger still swipes or scrolls).
                         .gesture(HoldToDrag(minimumDuration: 0.4, coordinateSpace: .local, began: { _ in
-                            HoldGate.began()
                             guard cardioSpec(name) == nil else { return }
                             withAnimation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.62)) {
                                 trashShown = true
                             }
-                        }, changed: { _ in }, ended: { _ in HoldGate.ended() }))
+                        }, changed: { _ in }, ended: { _ in }))
                         .scaleEffect(trashShown ? 0.97 : 1, anchor: .leading)
                         .simultaneousGesture(pageSwipe)
                         .reservesHorizontalDrag()

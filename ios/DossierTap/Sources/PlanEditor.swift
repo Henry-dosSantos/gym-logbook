@@ -219,7 +219,7 @@ struct PlanEditor: View {
     @State private var sliding: PlanNumber?
 
     /// The home indicator's strip, the boxes' height, and the room kept for them at the end of the list.
-    @State private var strip: CGFloat = 0
+    private let strip: CGFloat
     @State private var dockHeight: CGFloat = 0
     @State private var room: CGFloat = 0
     /// A short phone (iPhone SE): lower boxes, so a few sets stay in view above them.
@@ -257,6 +257,8 @@ struct PlanEditor: View {
     /// of its slide.
     init(start: PlanStart) {
         self.start = start
+        // Asked of the window: the page's own changes in every frame of the card's way up, and drew the page again each time.
+        strip = min(40, ShakeCapture.keyWindow()?.safeAreaInsets.bottom ?? 0)
         let draft = PlanDraft(start.plan, start.groups)
         _draft = State(initialValue: draft)
         _base = State(initialValue: draft)
@@ -283,7 +285,6 @@ struct PlanEditor: View {
         .overlay(alignment: .bottom) { dock }
         // The page and the boxes run on under the home indicator, and a number pad on a card over them moves nothing.
         .ignoresSafeArea(.all, edges: .bottom)
-        .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { if $0 <= 40 { strip = $0 } }
         .onGeometryChange(for: Bool.self) { $0.size.height < 620 } action: { lowPage = $0 }
         .background(Theme.background)
         .movesForKeypad()

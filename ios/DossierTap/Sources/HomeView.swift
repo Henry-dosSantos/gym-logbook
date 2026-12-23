@@ -695,7 +695,8 @@ struct HomeView: View {
     private func nameRow(_ title: String, symbol: String?, highlighted: Bool = false, closes: Bool = true,
                          action: @escaping () -> Void) -> some View {
         Button {
-            action()
+            // A hold over the names picks the one it was let go on, not this one, where it began.
+            if !HoldGate.justHeld { action() }
         } label: {
             HStack(spacing: 12) {
                 Text(title).font(.body.weight(.semibold)).lineLimit(2).minimumScaleFactor(0.6)
@@ -778,6 +779,8 @@ struct HomeView: View {
                                 nameLayout {
                                     Text(properName(exercise.name)).font(big ? .title3.weight(.semibold) : .body.weight(.medium))
                                         .multilineTextAlignment(.leading)
+                                        // Its own height: the page's spare room is shared out, and a long name lost its end to it.
+                                        .fixedSize(horizontal: false, vertical: true)
                                     Spacer(minLength: 8)
                                     Text(verbatim: planCount(exercise.name, exercise.sets, byRow: byRow))
                                         .font(.subheadline).foregroundStyle(Theme.mid)
@@ -1642,6 +1645,8 @@ struct HomeView: View {
                     Divider()
                     nameLayout {
                         Text(exercise.name).font(roomy ? .title3.weight(.medium) : .body.weight(.medium))
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 0)
                         Text(verbatim: exercise.sets.isEmpty ? "Warm-up" : Format.setCount(exercise.sets.count) + (weighed ? " · \(unit)" : ""))
                             .foregroundStyle(Theme.mid)
@@ -1732,6 +1737,7 @@ struct HomeView: View {
         Divider()
         nameLayout {
             Text(name).font(.body.weight(.medium))
+                .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
             Text(value).foregroundStyle(Theme.mid).multilineTextAlignment(.trailing)
         }

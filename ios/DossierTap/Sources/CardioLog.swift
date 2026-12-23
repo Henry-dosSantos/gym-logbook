@@ -551,7 +551,7 @@ private struct CardioSlider: View {
                 }
                 guard let start else { return }
                 value = start + Double((across - grip) / width) * span
-            } ended: {
+            } ended: { _ in
                 withAnimation(reduceMotion ? nil : Theme.quick) { start = nil }
                 sliding = false
             })
