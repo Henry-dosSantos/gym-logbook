@@ -461,61 +461,72 @@ struct ImportFlow: View {
 
     // MARK: Actions
 
-    @ViewBuilder
-    private var actions: some View {
-        GlassEffectContainer(spacing: Theme.group) {
-            VStack(spacing: Theme.group) {
-                // Another step's buttons take over from the last one's, under a line that runs across.
-                Group {
-                    switch stage {
-                    case .source:
-                        Button("Continue") {
-                            if choice == .ai {
-                                mergeOnImport = true
-                                withAnimation(Theme.spring) { stage = .ask }
-                            } else {
-                                choosing = true
-                            }
-                        }
-                        .buttonStyle(.primary)
-                        back("Back", to: nil)
-                    case .ask:
-                        if aiText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                            // Fills the box with the chatbot's answer; becomes Review once there is something to read.
-                            PasteButton(payloadType: String.self) { strings in
-                                let text = strings.joined(separator: "\n")
-                                Task { @MainActor in aiText = text }
-                            }
-                            .buttonBorderShape(.roundedRectangle(radius: Theme.radiusButton))
-                            // Follows the appearance: white in Dark Mode, black in Light (white on white was invisible).
-                            .tint(Theme.text)
-                            .labelStyle(.titleAndIcon)
-                            .controlSize(.large)
-                            .frame(maxWidth: .infinity, minHeight: Theme.actionHeight)
-                        } else {
-                            Button("Review") { show(normalizeImportedText(aiText), merge: true) }
-                                .buttonStyle(.primary)
-                        }
-                        back("Back", to: start == .choose ? .source : nil)
-                    case .preview:
-                        if editingLine != nil {
-                            Button("Done") { editingLine = nil }
-                                .buttonStyle(.primary)
-                        } else {
-                            Button("Import") {
-                                if model.text.isEmpty { commit() } else { confirming = true }
-                            }
-                            .buttonStyle(.primary)
-                            // Back to the AI step when that's where it came from, with the text still there to fix.
-                            back("Back", to: backStep)
-                        }
-                    case .empty:
-                        back("Back", to: backStep)
-                    }
+    /// What the solid button does now. One button whatever it says: its words roll over.
+    private var mainAction: (words: String, press: () -> Void)? {
+        switch stage {
+        case .source:
+            return ("Continue", {
+                if choice == .ai {
+                    mergeOnImport = true
+                    withAnimation(Theme.spring) { stage = .ask }
+                } else {
+                    choosing = true
                 }
-                .transition(Theme.sweep)
+            })
+        case .ask:
+            return asksForPaste ? nil : ("Review", { show(normalizeImportedText(aiText), merge: true) })
+        case .preview:
+            if editingLine != nil { return ("Done", { editingLine = nil }) }
+            return ("Import", { if model.text.isEmpty { commit() } else { confirming = true } })
+        case .empty:
+            return nil
+        }
+    }
+
+    /// Nothing to read yet: the button fills the box with the chatbot's answer.
+    private var asksForPaste: Bool {
+        if case .ask = stage { return aiText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        return false
+    }
+
+    private var backTarget: Stage? {
+        switch stage {
+        case .source: return nil
+        case .ask: return start == .choose ? .source : nil
+        case .preview, .empty: return backStep
+        }
+    }
+
+    // No glass container: in one, the buttons blurred and faded in whatever their transition said.
+    private var actions: some View {
+        VStack(spacing: Theme.group) {
+            ZStack {
+                if let main = mainAction {
+                    Button(action: main.press) { Text(main.words).rolls(main.words, alignment: .center) }
+                        .buttonStyle(.primary)
+                        .transition(Theme.sweep)
+                } else if asksForPaste {
+                    PasteButton(payloadType: String.self) { strings in
+                        let text = strings.joined(separator: "\n")
+                        Task { @MainActor in aiText = text }
+                    }
+                    .buttonBorderShape(.roundedRectangle(radius: Theme.radiusButton))
+                    // Follows the appearance: white in Dark Mode, black in Light (white on white was invisible).
+                    .tint(Theme.text)
+                    .labelStyle(.titleAndIcon)
+                    .controlSize(.large)
+                    .frame(maxWidth: .infinity, minHeight: Theme.actionHeight)
+                    .transition(Theme.sweep)
+                }
+            }
+            if editingLine == nil {
+                // One Back through every step. In the preview it goes to the AI step when that's where it came from,
+                // with the text still there to fix.
+                back("Back", to: backTarget)
+                    .transition(Theme.grow(.bottom))
             }
         }
+        .animation(Theme.snappy, value: asksForPaste)
         .frame(maxWidth: columnWidth)
         .padding(.horizontal, margin)
         .padding(.top, 12)

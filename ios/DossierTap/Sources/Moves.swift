@@ -150,7 +150,12 @@ struct PickedWindow: Shape {
         set { place.animatableData = newValue }
     }
 
-    func path(in rect: CGRect) -> Path { Capsule().path(in: place) }
+    // Kept inside the row: where the spring runs past its end, the pill was cut off straight.
+    func path(in rect: CGRect) -> Path {
+        let at = CGRect(x: min(max(place.minX, rect.minX), rect.maxX - place.width), y: place.minY,
+                        width: place.width, height: place.height)
+        return Capsule().path(in: at)
+    }
 }
 
 // MARK: - The moves
