@@ -3013,11 +3013,13 @@ final class AppModel: ObservableObject {
             StorageProblem.report("The plans, goals and settings in this backup couldn’t be read, so yours were kept.")
             return
         }
+        let restored = prefs.restoring(saved.prefs)
+        // Before anything is worked out again, or a renamed class in the log is taken for a lifting day.
+        learnRenamedActivities(restored.renamedActivities)
         if let rules = saved.settings {
             settings = rules
             persist("settings", rules)
         }
-        let restored = prefs.restoring(saved.prefs)
         if restored.appearance != prefs.appearance {
             // As when it is picked in Settings, so Dark never cuts to Light.
             AppearanceFade.run { setPrefs { $0 = restored } }
