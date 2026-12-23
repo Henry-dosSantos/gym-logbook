@@ -11,14 +11,6 @@ struct DayPalette: Identifiable, Equatable {
     ])
     static let all: [DayPalette] = [
         classic,
-        DayPalette(id: "soft", name: "Soft", colors: [
-            Color(hex: 0xE07A68), Color(hex: 0x7BA4E0), Color(hex: 0x8CC58A), Color(hex: 0xB79BE0),
-            Color(hex: 0x6FC2BB), Color(hex: 0xE3C878), Color(hex: 0xE08FB0), Color(hex: 0xA3AEBE)
-        ]),
-        DayPalette(id: "neon", name: "Neon", colors: [
-            Color(hex: 0xFF2D78), Color(hex: 0x00D8FF), Color(hex: 0xA6FF3B), Color(hex: 0xA15CFF),
-            Color(hex: 0xFFD23F), Color(hex: 0x2BFFC6), Color(hex: 0xFF7A4D), Color(hex: 0x5A8CFF)
-        ]),
         // Deep gem tones in Light, lit up in Dark so they still read on a dark tile.
         DayPalette(id: "jewel", name: "Jewel", colors: [
             Color(light: 0xB0122B, dark: 0xE0405A), Color(light: 0x0F4FB8, dark: 0x4C86F0),
@@ -37,11 +29,8 @@ struct DayPalette: Identifiable, Equatable {
         ]),
     ]
 
-    /// Pastel was removed (too close to Soft); anyone who had it gets Soft.
-    static func named(_ id: String) -> DayPalette {
-        let id = id == "pastel" ? "soft" : id
-        return all.first { $0.id == id } ?? classic
-    }
+    /// Pastel, Soft and Neon were removed; anyone who had one gets Classic, with their own color per day kept.
+    static func named(_ id: String) -> DayPalette { all.first { $0.id == id } ?? classic }
 }
 
 /// Which palette color each workout gets: the user's own picks first, then a color by meaning (Push red, Pull

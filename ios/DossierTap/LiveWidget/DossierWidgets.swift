@@ -324,11 +324,11 @@ private struct ScheduleWidgetView: View {
             let small = family == .systemSmall
             let date = entry.date
             let next = Calendar.current.date(byAdding: .day, value: 1, to: date) ?? date
-            let today = Text(snapshot.workout(on: date))
+            let today = Text(snapshot.workout(on: date, today: date))
                 .font(.system(size: small ? 35 : 40, weight: .bold, design: .rounded))
                 .lineLimit(2).minimumScaleFactor(0.47)
                 .multilineTextAlignment(.leading)
-            let tomorrow = snapshot.workout(on: next)
+            let tomorrow = snapshot.workout(on: next, today: date)
             VStack(alignment: .leading, spacing: 2) {
                 Text("Today").font(.system(.headline, design: .rounded, weight: .bold))
                 Text(date.formatted(.dateTime.weekday(small ? .abbreviated : .wide)

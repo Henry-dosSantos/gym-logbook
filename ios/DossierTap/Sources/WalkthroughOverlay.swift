@@ -190,10 +190,13 @@ private struct CoachPlacement: Layout {
         guard let bubble = subviews.first else { return }
         let top = insets.top + 4
         let bottom = bounds.height - max(insets.bottom, 8) - 8
-        let width = min(bounds.width - 2 * Self.edge, 400)
+        // Clear of an iPhone Duo's strip with the clock and the tabs, too.
+        let left = insets.left + Self.edge
+        let right = bounds.width - insets.right - Self.edge
+        let width = min(right - left, 400)
         let fitting = bubble.sizeThatFits(ProposedViewSize(width: width, height: nil))
         let height = min(fitting.height, bottom - top)
-        let x = min(max(focus.midX - width / 2, Self.edge), bounds.width - Self.edge - width)
+        let x = min(max(focus.midX - width / 2, left), right - width)
         let y: CGFloat
         if focus.maxY + Self.gap + height <= bottom {
             y = focus.maxY + Self.gap

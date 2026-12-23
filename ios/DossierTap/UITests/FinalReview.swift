@@ -17,6 +17,63 @@ extension LaunchTour {
         if part == "plan" { finalPlan() }
         if part.isEmpty || part == "typing" { finalPageFields() }
         if part == "turns" { finalTurns(); finalSchedule() }
+        if part == "digits" { finalDigits() }
+    }
+
+    /// Every number box typed in and cleared, one key at a time and then fast. Each box's place is logged, so a film can
+    /// be searched for digits drawn outside it.
+    func finalDigits() {
+        func box(_ name: String) {
+            let f = app.textFields.matching(NSPredicate(format: "hasKeyboardFocus == true")).firstMatch
+            guard f.waitForExistence(timeout: 2) else { log("NOT FOUND the typed box for \(name)"); dump(name); return }
+            let r = f.frame
+            log("BOX \(name.replacingOccurrences(of: " ", with: "_")) \(r.minX) \(r.minY) \(r.width) \(r.height) \(app.frame.width) \(app.frame.height)")
+        }
+        func enter(_ name: String, _ text: String) {
+            box(name)
+            keys(name, text)
+            keys(name, String(repeating: "<", count: text.count))
+            let f = app.textFields.matching(NSPredicate(format: "hasKeyboardFocus == true")).firstMatch
+            guard f.exists else { return }
+            mark("drag \(name) fast"); f.typeText(text); pause(1.2)
+            mark("drag \(name) fastdel")
+            f.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: text.count)); pause(1.2)
+            keys(name, String(text.prefix(2)))
+            shot("\(name) typed")
+        }
+        tab("today")
+        guard step("start workout", ["Start ", "Continue workout"], scroll: true) else { return }
+        workoutTop()
+        if number("weight card opens", "Weight") { enter("weight", "142.5"); step("close weight card done", ["Done"]) }
+        if number("reps card opens", "Reps") { enter("reps", "12"); step("close reps card done", ["Done"]) }
+        step("morph log set a", ["Log set"])
+        allowNotifications()
+        workoutTop()
+        let set1 = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Set 1, '")).firstMatch
+        if set1.exists { tapMarked("set card opens", set1); enter("set", "95"); step("close set card", ["Save"]) }
+        recover("set card")
+        tab("settings")
+        if step("Settings Rest timer", ["Rest timer"], scroll: true) {
+            let f = app.textFields.matching(NSPredicate(format: "label BEGINSWITH 'Warm-up'")).firstMatch
+            if f.waitForExistence(timeout: 2) { tapMarked("warm-up rest", f); enter("rest", "90"); f.typeText("\n"); pause(1) }
+            back("Rest timer")
+        }
+        recover("rest page")
+        tab("progress")
+        if step("exercise chart", ["Bench", "Squats", "RDLs"], scroll: true),
+           step("goal card opens", ["Set a goal", "Edit the goal", "Goal:"], scroll: true), let w = field("Weight in") {
+            tapMarked("morph goal weight", w); enter("goal", "315")
+        }
+        recover("goal")
+        tab("history")
+        top()
+        let upcoming = app.buttons.matching(NSPredicate(format: "(label CONTAINS[c] 'suggested' OR label CONTAINS[c] 'planned') AND NOT (label CONTAINS ', Today')")).firstMatch
+        if upcoming.exists, upcoming.isHittable { tapMarked("morph upcoming day", upcoming) }
+        if step("plan card opens", ["Plan day", "Edit plan"]) {
+            let w = app.textFields["Set 1 weight"].firstMatch
+            if w.waitForExistence(timeout: 3), w.isHittable { tapMarked("morph plan cell", w); enter("plan", "165") }
+            else { log("NOT FOUND plan cell"); dump("plan cell") }
+        }
     }
 
     /// Settings > Schedule from Rotation to Weekly and back: the rows take each other's place.
@@ -758,7 +815,7 @@ extension LaunchTour {
         recover("rep ranges page")
         if step("Settings Workout colors", ["Workout colors"], scroll: true) {
             step("morph colors", ["Color"])
-            step("morph palette", ["Neon", "Soft"])
+            step("morph palette", ["Jewel"])
             step("morph color row", ["Push", "Legs"])
             shot("color row")
             step("morph color row swapped", ["Pull", "Legs", "Cardio"])
@@ -901,11 +958,11 @@ extension LaunchTour {
         }
     }
 
-    /// Settings > Finished workout > Summary after Finish off: Finish goes straight to Today.
+    /// Settings > Today's workout > Summary after Finish off: Finish goes straight to Today.
     func finalNoSummary() {
         tab("settings")
         top(2)
-        if step("Settings Finished workout", ["Finished workout"], scroll: true) {
+        if step("Settings Today's workout", ["Today's workout"], scroll: true) {
             let t = app.switches["Summary after Finish"].firstMatch
             if t.exists {
                 mark("morph summary off")
@@ -913,7 +970,7 @@ extension LaunchTour {
                 pause(settle)
                 shot("summary off")
             } else { log("NOT FOUND Summary after Finish"); dump("summary switch") }
-            back("Finished workout")
+            back("Today's workout")
         }
         recover("finished workout page")
         // A workout with nothing logged ended when its tab was left, so there may be none to go back to.

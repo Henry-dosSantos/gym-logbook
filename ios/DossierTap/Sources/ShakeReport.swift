@@ -74,7 +74,7 @@ enum ShakeCapture {
         NotificationCenter.default.post(name: .dossierShake, object: shot)
     }
 
-    private static func keyWindow() -> UIWindow? {
+    static func keyWindow() -> UIWindow? {
         let windows = UIApplication.shared.connectedScenes
             .compactMap { $0 as? UIWindowScene }
             .flatMap(\.windows)
@@ -246,6 +246,7 @@ final class FeedbackLibrary: ObservableObject {
 struct ShakeReportSheet: View {
     @CloseCard private var dismiss
     let draft: ShakeDraft
+    @EnvironmentObject private var model: AppModel
     @ObservedObject private var library = FeedbackLibrary.shared
     @State private var note = ""
     @State private var zoom = false
@@ -291,6 +292,16 @@ struct ShakeReportSheet: View {
                     .font(.footnote)
                     .foregroundStyle(Theme.text)
                     .frame(maxWidth: .infinity, alignment: .leading)
+
+                    // Always here: a line that came with the button's tap pushed the note under Submit.
+                    Label {
+                        Text("Shaking the \(Device.name) opens this page. Turn that off or on with the button at the top, or in Settings, under Feedback.")
+                    } icon: {
+                        Image(systemName: "iphone.radiowaves.left.and.right")
+                    }
+                    .font(.footnote)
+                    .foregroundStyle(Theme.text)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .padding(20)
             }
@@ -299,6 +310,13 @@ struct ShakeReportSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Close") { dismiss() }
+                }
+                // For someone who set this off by accident: off in one tap, and back on with the next.
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(model.prefs.shakeToReport ? "Turn off shake" : "Turn on shake") {
+                        Haptics.lightTap()
+                        model.setShakeToReport(!model.prefs.shakeToReport)
+                    }
                 }
             }
             .safeAreaInset(edge: .bottom) {
@@ -408,12 +426,15 @@ private struct MailComposer: UIViewControllerRepresentable {
 }
 
 struct FeedbackList: View {
+    @EnvironmentObject private var model: AppModel
     @ObservedObject private var library = FeedbackLibrary.shared
 
     var body: some View {
         Group {
             if library.reports.isEmpty {
-                Text("Nothing saved yet. Shake the phone to write one.")
+                Text(model.prefs.shakeToReport
+                     ? "Nothing saved yet. Shake the phone to write one."
+                     : "Nothing saved yet. Turn on Shake to report, then shake the phone to write one.")
                     .font(.body.weight(.semibold))
                     .foregroundStyle(Theme.mid)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)

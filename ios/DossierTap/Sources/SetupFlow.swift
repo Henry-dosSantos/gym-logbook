@@ -189,7 +189,7 @@ struct SetupFlow: View {
             }
         case .rest:
             SetupPage(paired: paired, title: "Rest between sets",
-                      line: "The timer starts by itself when you log a set and buzzes when it's time, even with the screen off.") {
+                      line: "Log each set as soon as you finish it: the timer starts then, and buzzes when it's time, even with the screen off.") {
                 SetupChoices(options: [
                     SetupOption(60, "1:00", symbol: "timer"),
                     SetupOption(90, "1:30", symbol: "timer"),
