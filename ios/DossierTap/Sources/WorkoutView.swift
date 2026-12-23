@@ -82,7 +82,7 @@ struct WorkoutView: View {
     @State private var weightDragStart: Double = 0
     @State private var repsDragStart: Double = 8
     /// Which way the name last moved, so the slide comes from that side.
-    @State private var pageForward = true
+    @State private var way = PageWay()
     /// The rep range steppers are open under "Set N · to beat".
     @State private var rangeOpen = false
     @Environment(AppRoute.self) private var route
@@ -627,7 +627,7 @@ struct WorkoutView: View {
     private func logSet() {
         let first = model.today.setCount == 0
         // A superset turns the page to the next exercise of the round: slide the way it goes.
-        if let forward = model.pageAfterLog() { pageForward = forward }
+        if let forward = model.pageAfterLog() { way.forward = forward }
         withAnimation(Theme.spring) { model.logDraft() }
         if first, model.prefs.restTimer, !model.isSample { RestNotifications.requestPermission() }
     }
@@ -865,7 +865,7 @@ struct WorkoutView: View {
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Theme.text)
                     .id("superset-" + name)
-                    .transition(reduceMotion ? .opacity : .push(from: pageForward ? .trailing : .leading))
+                    .transition(reduceMotion ? .opacity : .push(way))
                 }
             }
         }
@@ -922,7 +922,7 @@ struct WorkoutView: View {
                         // beside it (drawn above) keep their taps.
                         .padding(.trailing, -Self.nameSwipeReach)
                         .id(name)
-                        .transition(reduceMotion ? .opacity : .push(from: pageForward ? .trailing : .leading))
+                        .transition(reduceMotion ? .opacity : .push(way))
                         .accessibilityAddTraits([.isHeader, .isButton])
                         .accessibilityHint("Tap to change exercise or swipe for the next or previous exercise")
                         .accessibilityIdentifier("workout.exercise")
@@ -1121,7 +1121,7 @@ struct WorkoutView: View {
     }
 
     private func turnPage(forward: Bool) {
-        pageForward = forward
+        way.forward = forward
         withAnimation(reduceMotion ? nil : Theme.spring) { model.pageWorkout(forward: forward) }
     }
 
@@ -1369,7 +1369,7 @@ struct WorkoutView: View {
                             .accessibilityLabel(exercise?.note == nil ? "Add a note to \(name)" : "Edit the note on \(name)")
                         }
                         Button {
-                            if let forward = model.undoPageForward() { pageForward = forward }
+                            if let forward = model.undoPageForward() { way.forward = forward }
                             withAnimation(reduceMotion ? nil : Theme.spring) { model.undo() }
                         } label: {
                             Label("Undo", systemImage: "arrow.uturn.backward")

@@ -16,6 +16,15 @@ extension LaunchTour {
         if part.isEmpty || part == "extras" || part == "finish" { finalCardio(); finalNoSummary() }
         if part == "plan" { finalPlan() }
         if part.isEmpty || part == "typing" { finalPageFields() }
+        if part == "turns" { finalTurns() }
+    }
+
+    /// The exercise name swiped on, back and on again: each time the old one leaves by the side the new one doesn't use.
+    func finalTurns() {
+        tab("today")
+        guard step("start workout", ["Start ", "Continue workout"], scroll: true) else { return }
+        workoutGestures()
+        workoutGestures()
     }
 
     /// Fields on a Settings page, tapped low on the screen: the page must glide up for the keyboard and back down.

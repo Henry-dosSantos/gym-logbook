@@ -92,7 +92,7 @@ enum Theme {
 
 // MARK: - Turning pages
 
-/// Which way a calendar's page last turned, and how far a page travels. A class: a page on its way out reads the
+/// Which way a page last turned, and how far a page travels. A class: a page on its way out reads the
 /// direction as it leaves. Held as a value it would keep the one it came in with, and leave by the wrong side after a
 /// change of direction.
 @MainActor final class PageWay {
@@ -117,6 +117,23 @@ private struct PageTurn: Transition {
     func body(content: Content, phase: TransitionPhase) -> some View {
         content.offset(x: phase.value * (way.forward ? -1 : 1) * way.width)
     }
+}
+
+/// The system's push, by a `PageWay`: one thing's name slides in, fading, as the last one slides out by the other side.
+/// `.push(from:)` keeps the side a name came in with, and after a change of direction both were drawn over each other.
+private struct PagePush: Transition {
+    let way: PageWay
+
+    func body(content: Content, phase: TransitionPhase) -> some View {
+        let side = CGFloat(phase.value) * (way.forward ? -1 : 1)
+        content
+            .visualEffect { name, room in name.offset(x: side * room.size.width) }
+            .opacity(phase.isIdentity ? 1 : 0)
+    }
+}
+
+extension AnyTransition {
+    @MainActor static func push(_ way: PageWay) -> AnyTransition { AnyTransition(PagePush(way: way)) }
 }
 
 extension View {

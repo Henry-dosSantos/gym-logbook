@@ -17,7 +17,7 @@ struct SetupFlow: View {
 
     @State private var step = Step.welcome
     /// Which way the last move went, so the pages slide the right way.
-    @State private var forward = true
+    @State private var way = PageWay()
     @State private var history = HistoryChoice.fresh
     /// The import screens, over the setup pages, while an import is under way.
     @State private var importing: ImportFlow.Start?
@@ -88,10 +88,9 @@ struct SetupFlow: View {
                 .softEdges()
                 // The whole scroll view changes, so every page comes in at its top. Sharing one, a page left
                 // scrolled down handed its position to the next, which came in partway and then slid.
-                .id(step)
-                .transition(reduceMotion ? AnyTransition.opacity : AnyTransition.push(from: forward ? .trailing : .leading))
+                .turnsPage(way.turned(to: step.rawValue), way)
             }
-            .clipped()
+            .holdsPages(way)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .safeAreaInset(edge: .bottom) {
@@ -357,7 +356,6 @@ struct SetupFlow: View {
 
     private func back() {
         guard let previous = Step(rawValue: step.rawValue - 1) else { return }
-        forward = false
         withAnimation(motion) { step = previous }
     }
 
@@ -365,7 +363,6 @@ struct SetupFlow: View {
         // An import changes what is suggested next; the pages after it start from the new suggestions. Going back
         // and on again without one keeps what was picked.
         if suggestedWithLog != hasLog { suggest() }
-        forward = true
         withAnimation(motion) { step = new }
     }
 }

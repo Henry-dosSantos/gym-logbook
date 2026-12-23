@@ -165,11 +165,7 @@ final class WalkthroughTour: XCTestCase {
     func test5FromSetup() {
         app.terminate()
         guard let home = self.home() else { return fail("found none of the app's files") }
-        let fm = FileManager.default
-        for folder in ["Documents", "Library/Application Support/Dossier"] {
-            let at = home.appendingPathComponent(folder)
-            for item in (try? fm.contentsOfDirectory(at: at, includingPropertiesForKeys: nil)) ?? [] { try? fm.removeItem(at: item) }
-        }
+        empty(home)
         app.launch()
         let go = app.buttons["Continue"]
         guard go.waitForExistence(timeout: 30) else { return fail("no setup on a new phone") }
@@ -192,6 +188,65 @@ final class WalkthroughTour: XCTestCase {
         XCTAssertFalse(app.buttons["tab.workout"].exists, "the sample's workout is still going after Skip")
         same(before, "Skip on a new phone", home)
         app.terminate()
+    }
+
+    /// Setup's own movements, for a film: a pick on every page, Back and on again, the import and out of it.
+    func test6SetupPages() {
+        app.terminate()
+        guard let home = self.home() else { return fail("found none of the app's files") }
+        empty(home)
+        app.launch()
+        guard app.buttons["Continue"].waitForExistence(timeout: 30) else { return fail("no setup on a new phone") }
+        pause(2)
+        func press(_ label: String, _ step: String) {
+            // Lower choices of a long page lie behind Continue on a small phone.
+            for _ in 0..<4 where !["Continue", "Start"].contains(label) && button(label).frame.midY > app.frame.height - 110 {
+                app.swipeUp(velocity: .slow)
+                pause(0.4)
+            }
+            mark("setup \(step)")
+            tap(button(label))
+            pause(1.2)
+            shot("setup \(step)")
+        }
+        press("Continue", "to history")
+        press("Import with AI", "picks AI")
+        press("Continue", "opens the import")
+        press("Back", "leaves the import")
+        press("Start fresh", "picks fresh")
+        press("Continue", "to units")
+        press("Kilograms", "picks kg")
+        press("Back", "back to history")
+        press("Back", "back to welcome")
+        press("Continue", "on to history")
+        press("Continue", "on to units")
+        press("Continue", "to split")
+        press("Beginner", "picks beginner")
+        press("Continue", "to rest")
+        press("2:00", "picks 2:00")
+        press("Continue", "to tracking")
+        press("Add RPE", "picks RPE")
+        press("Continue", "to look")
+        press("Light", "picks light")
+        press("Dark", "picks dark")
+        press("Plain", "picks plain")
+        press("Colored", "picks colored")
+        press("Back", "back to tracking")
+        press("Continue", "on to look")
+        press("Continue", "to the last page")
+        press("Skip the tour", "skips the tour")
+        press("Start", "ends")
+        XCTAssertTrue(app.buttons["tab.today"].waitForExistence(timeout: 10), "setup did not end on Today")
+        app.terminate()
+    }
+
+    /// The app as on a phone it was never on.
+    private func empty(_ home: URL) {
+        let fm = FileManager.default
+        for folder in ["Documents", "Library/Application Support/Dossier"] {
+            let at = home.appendingPathComponent(folder)
+            for item in (try? fm.contentsOfDirectory(at: at, includingPropertiesForKeys: nil)) ?? [] { try? fm.removeItem(at: item) }
+        }
     }
 
     // MARK: Steps
@@ -372,12 +427,15 @@ final class WalkthroughTour: XCTestCase {
 
     // MARK: Files
 
-    /// The app's own folder: the one the log was put in.
+    /// The app's own folder: the one the log was put in, or, emptied by an earlier test, the one with the app's settings.
     private func home() -> URL? {
         let fm = FileManager.default
         let apps = URL(fileURLWithPath: NSHomeDirectory()).resolvingSymlinksInPath().deletingLastPathComponent()
-        return (try? fm.contentsOfDirectory(at: apps, includingPropertiesForKeys: nil))?
-            .first { fm.fileExists(atPath: $0.appendingPathComponent("Documents/Dossier log.txt").path) }
+        let all = (try? fm.contentsOfDirectory(at: apps, includingPropertiesForKeys: nil)) ?? []
+        for path in ["Documents/Dossier log.txt", "Library/Application Support/Dossier"] {
+            if let own = all.first(where: { fm.fileExists(atPath: $0.appendingPathComponent(path).path) }) { return own }
+        }
+        return nil
     }
 
     /// Every file the app keeps, and the copy it hands its widgets. The simulator's apps share one folder on the Mac, so
