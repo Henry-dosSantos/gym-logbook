@@ -1,0 +1,10 @@
+1: first compile and first run
+2: fixes from run 1, two iPhones, setup, largest text
+3: cards raised by the frame clock; light run on its own; dark again (no Mac was free for it in 2)
+4: on the frozen build 8d75c2f; both iPhones
+5: day names inside the ring, quicker fade, the pinned tile tapped; dark again (no Mac was free in 4)
+6: one Mac for both iPhones (no Mac was free for 5)
+7: largest text laid out again, the period step without the readout
+8: merged into build 26 (ab8cd1a); second class card, Settings row at the largest text
+9: build 26 up to dfbf237 (no Mac took 8)
+10: SE only: the ring at Set a goal, controls further down the page, largest text (Settings scrolled all the way)
