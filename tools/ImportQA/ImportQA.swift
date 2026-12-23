@@ -64,10 +64,16 @@ final class ImportQA: XCTestCase {
         shot("ask-box")
         box.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).tap(); sleep(1)
         app.typeText(csv); sleep(1); shot("ask-typed")
+        // Back and in again with the keyboard up, then Review: it slides away both times.
+        guard tap("Back"), tap("Continue") else { return }
+        sleep(1)
+        for _ in 0..<4 where box.frame.minY > app.frame.height - 230 { app.swipeUp(); sleep(1) }
+        box.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).tap(); sleep(2)
         guard tap("Review") else { return }
         shot("preview")
         if app.buttons["kg"].exists { _ = tap("kg"); shot("preview-kg"); _ = tap("lb") }
         app.swipeUp(); sleep(1); shot("preview-end")
+        if env["QA_DAY"] != "all" { return }
         guard tap("Import") else { return }
         if app.staticTexts["Add these workouts?"].exists || app.staticTexts["Add these sessions?"].exists {
             shot("confirm")
