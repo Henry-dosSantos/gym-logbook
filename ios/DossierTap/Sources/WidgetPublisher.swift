@@ -129,6 +129,13 @@ final class WidgetPublisher {
             }
         }
         s.schedule = schedule
+        // A workout skipped while the app is closed is still the next one.
+        s.unopened = (1...3).reduce(into: [:]) { out, offset in
+            let date = today.adding(days: offset)
+            out[WidgetSnapshot.dayKey(date.date())] = model.daysIfNothingLogged(by: date).map {
+                $0.map { isRestDay($0) ? restDayName : $0 } ?? "Unplanned"
+            }
+        }
         let cutoff = calendar.date(byAdding: .day, value: -60, to: calendar.startOfDay(for: .now)) ?? .distantPast
         s.workoutDays = model.history.compactMap {
             calendar.date(from: DateComponents(year: $0.year, month: $0.month, day: $0.day))
