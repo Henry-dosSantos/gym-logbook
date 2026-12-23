@@ -34,7 +34,7 @@ final class ImportQA: XCTestCase {
     }
 
     private func reach(_ label: String) -> Bool {
-        for _ in 0..<8 {
+        for _ in 0..<24 {
             if let b = find(label), b.frame.midY > 70, b.frame.midY < app.frame.height - 100 { b.tap(); usleep(1_500_000); return true }
             let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.75))
             from.press(forDuration: 0.02, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.4)),
@@ -103,17 +103,20 @@ final class ImportQA: XCTestCase {
         sleep(3)
         var name: XCUIElement { app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Change workout, '")).firstMatch }
         func go(to day: String) -> Bool {
-            for _ in 0..<8 where !name.label.hasSuffix(", " + day) {
+            for i in 0..<8 {
+                guard name.waitForExistence(timeout: 6) else { print("QA no name after swipe", i); dump(day); return false }
+                if name.label.hasSuffix(", " + day) { break }
                 let from = app.coordinate(withNormalizedOffset: .zero)
                     .withOffset(CGVector(dx: name.frame.minX + 100, dy: name.frame.midY))
                 from.press(forDuration: 0.02, thenDragTo: from.withOffset(CGVector(dx: -90, dy: 0)), withVelocity: .fast,
                            thenHoldForDuration: 0)
                 sleep(2)
             }
+            guard name.waitForExistence(timeout: 6) else { dump(day); return false }
             print("QA today shows", name.label, "| wanted", day)
             return name.label.hasSuffix(", " + day)
         }
-        print("QA today opens on", name.label)
+        print("QA today opens on", name.label, name.frame); shot("today-first")
         for day in ["Core and carries", "Planks", "Pull"] {
             if go(to: day) { shot("today-" + day.replacingOccurrences(of: " ", with: "-")) } else { dump(day) }
         }
