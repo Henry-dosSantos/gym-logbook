@@ -80,7 +80,11 @@ extension AppModel {
         } else if let starter = starterNames(today.started ? today.day : selectedChoice?.name, during: today.started) {
             lead = starter
         } else if !keptToday.isEmpty {
-            lead = dayTemplate(doc, settings, day: today.day, now, starter: nil, kept: keptToday)
+            lead = todayList
+        } else if today.started, place != .gym {
+            // The workout's own exercises before the others the place offers.
+            let offered = Set(names.map(key))
+            lead = todayList.filter { offered.contains(key($0)) }
         } else {
             return names
         }
