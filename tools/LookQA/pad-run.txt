@@ -1,4 +1,4 @@
-# 4: why the first slide to Progress jumps (every frame logged), and the workout pages on a 13-inch
+# 4, started again: why the first slide to Progress jumps (every frame logged), and the workout pages on a 13-inch
 LOOK_SKIP_OPENING=1
 LOOK_SLIDES=1
 LOOK_PIXELS=1100
