@@ -35,9 +35,10 @@ final class BackupQA: XCTestCase {
     }
 
     /// Scrolls to the button and taps it.
-    private func tap(_ text: String) {
+    private func tap(_ text: String, picture: String? = nil) {
         for _ in 0..<10 {
             if let b = button(text), b.frame.midY > 60, b.frame.midY < app.frame.height - 90 {
+                if let picture { shot(picture) }
                 b.tap(); usleep(1_300_000); return
             }
             scroll()
@@ -55,7 +56,7 @@ final class BackupQA: XCTestCase {
         let tab = app.buttons["tab.settings"]
         XCTAssert(tab.waitForExistence(timeout: 120))
         tab.tap(); sleep(2)
-        tap("Backups")
+        tap("Backups", picture: "settings")
     }
 
     /// Every setup page with Continue alone, as someone in a hurry does.

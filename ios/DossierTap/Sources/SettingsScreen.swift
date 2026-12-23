@@ -318,7 +318,7 @@ extension SettingsScreen {
         SettingsGroup(title: "Data and help") {
             destination("Your log", "doc.text", blurb: "Import, export or read your whole log.") { logExportCard }
             rowDivider()
-            destination("Backups", "icloud", blurb: "Put your log back as it was on an earlier day.", value: cloud.status == .on ? "iCloud" : "Daily") { backupCard }
+            destination("Backups", "icloud", blurb: "Put everything back as it was on an earlier day.", value: cloud.status == .on ? "iCloud" : "Daily") { backupCard }
             rowDivider()
             destination("Help and tips", "questionmark.circle", blurb: "The tour, the first setup and the lifting basics.") { tutorialRow; beginnerCard }
             rowDivider()
