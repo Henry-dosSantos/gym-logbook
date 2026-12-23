@@ -18,6 +18,14 @@ struct ClassGroup: Identifiable, Equatable {
 extension AppModel {
     /// The class kinds the log has, each with its classes. Empty without any class.
     var classGroups: [ClassGroup] {
+        let day = todayDate
+        if let hit = classCache, hit.day == day { return hit.groups }
+        let groups = findClassGroups()
+        classCache = (day, groups)
+        return groups
+    }
+
+    private func findClassGroups() -> [ClassGroup] {
         var found: [CardioActivity: [ClassGroup.Item]] = [:]
         var titles: [CardioActivity: String] = [:]
         for day in history.reversed() {

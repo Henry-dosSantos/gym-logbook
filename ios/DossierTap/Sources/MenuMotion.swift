@@ -10,9 +10,9 @@ import UIKit
 // without delays of their own. Nothing fades, except under Reduce Motion, where the menu stands still and only fades.
 
 enum MenuMotion {
-    static let open = Animation.spring(duration: 0.32, bounce: 0.16)
+    static let open = Animation.spring(duration: 0.26, bounce: 0.14)
     /// It has an end: a spring is still a point or two away when it says it is done.
-    static let close = Animation.timingCurve(0.3, 0.15, 0.2, 1, duration: 0.22)
+    static let close = Animation.timingCurve(0.3, 0.15, 0.2, 1, duration: 0.18)
 
     /// What is drawn over a page or a tile: one step lighter than the tile.
     static let fill = Color(uiColor: .tertiarySystemBackground)

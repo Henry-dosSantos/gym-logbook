@@ -341,7 +341,7 @@ struct PlanItem: Identifiable {
 @MainActor
 final class AppModel: ObservableObject {
     @Published private(set) var text: String
-    @Published private(set) var settings: Settings { didSet { progressCache = nil; historyCache = nil; chartCache.removeAll(); entryCache = nil } }
+    @Published private(set) var settings: Settings { didSet { progressCache = nil; historyCache = nil; chartCache.removeAll(); classCache = nil; entryCache = nil } }
     @Published private(set) var prefs: Prefs
     @Published private(set) var saveError: String?
     /// The class whose card is open on Today (Start on "Solid Core", "Pilates"). Set by `begin`.
@@ -426,7 +426,7 @@ final class AppModel: ObservableObject {
     /// was changed by hand.
     private var filled: SetInput?
 
-    private(set) var doc: Doc { didSet { syncFinished(); progressCache = nil; historyCache = nil; chartCache.removeAll(); entryCache = nil; rampCache.removeAll() } }
+    private(set) var doc: Doc { didSet { syncFinished(); progressCache = nil; historyCache = nil; chartCache.removeAll(); classCache = nil; entryCache = nil; rampCache.removeAll() } }
 
     // A query, filter change or tab swipe should never rescan all sessions.
     private var progressCache: (day: DayDate, items: [ExerciseProgress])?
@@ -685,6 +685,10 @@ final class AppModel: ObservableObject {
         let reps: [RepsPoint]
         let history: [RecentSession]
         let firstDate: Date?
+        /// The places it was logged at (Gym, Apartment, Home order).
+        let places: [Place]
+        /// One place's own line, once it has been picked in the filter.
+        var byPlace: [Place: [ProgressPoint]] = [:]
     }
     private var chartCache: [String: ChartData] = [:]
     func chart(for key: String) -> ChartData {
@@ -693,18 +697,25 @@ final class AppModel: ObservableObject {
         let data = ChartData(points: progressPoints(doc, settings, key, date),
                              reps: repsPoints(doc, settings, key, date),
                              history: exerciseHistory(doc, settings, key, date),
-                             firstDate: entryDates(doc, date).first)
+                             firstDate: entryDates(doc, date).first,
+                             places: progressPlaces(doc, settings, key))
         chartCache[key] = data
         return data
     }
 
     /// The places an exercise was logged at (Gym, Apartment, Home order), for Progress's place filter.
-    func places(for key: String) -> [Place] { progressPlaces(doc, settings, key) }
+    func places(for key: String) -> [Place] { chart(for: key).places }
 
     /// One place's progress line for an exercise: only sessions done there.
     func chartPoints(for key: String, at place: Place) -> [ProgressPoint] {
-        progressPoints(doc, settings, key, now, place: place)
+        if let hit = chart(for: key).byPlace[place] { return hit }
+        let points = progressPoints(doc, settings, key, now, place: place)
+        chartCache[key]?.byPlace[place] = points
+        return points
     }
+
+    /// `classGroups`, until the log changes.
+    var classCache: (day: DayDate, groups: [ClassGroup])?
 
     var visibleLifts: [TodayExercise] {
         guard let index = currentEntry else { return today.exercises }
