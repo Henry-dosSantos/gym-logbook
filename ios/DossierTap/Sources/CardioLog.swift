@@ -16,6 +16,9 @@ struct CardioForm: View {
     let logged: Bool
     /// A short phone (iPhone SE): lower tiles, so all of them and Log stand above the tab bar.
     let tight: Bool
+    /// During a workout: the exercise after this one, for the round skip button beside Log. Nil on the last.
+    let skipTo: String?
+    let onSkip: () -> Void
     let onLog: (CardioEntry) -> Void
     @EnvironmentObject private var model: AppModel
     @CloseCard private var dismiss
@@ -57,7 +60,8 @@ struct CardioForm: View {
     }
 
     init(name: String, title: String? = nil, standalone: Bool, logged: Bool = false, tight: Bool = false,
-         startMinutes: Double? = nil, onCooldown: ((CardioEntry) -> Void)? = nil, onLog: @escaping (CardioEntry) -> Void) {
+         skipTo: String? = nil, onSkip: @escaping () -> Void = {}, startMinutes: Double? = nil,
+         onCooldown: ((CardioEntry) -> Void)? = nil, onLog: @escaping (CardioEntry) -> Void) {
         let spec = cardioSpec(name) ?? (.walk, .indoor)
         self.name = cardioName(spec.activity, spec.place)
         self.title = title
@@ -65,6 +69,8 @@ struct CardioForm: View {
         self.standalone = standalone
         self.logged = logged
         self.tight = tight
+        self.skipTo = skipTo
+        self.onSkip = onSkip
         self.onLog = onLog
         activity = spec.activity
         place = spec.place
@@ -149,6 +155,10 @@ struct CardioForm: View {
                 .buttonStyle(.primary)
                 .disabled(minutes < 1)
                 .coachMark(.logClass, radius: Theme.radiusButton)
+                if let skipTo {
+                    SkipExerciseButton(next: skipTo, action: onSkip)
+                        .transition(Theme.grow(.trailing))
+                }
             }
             if standalone {
                 Button("Close") { dismiss() }

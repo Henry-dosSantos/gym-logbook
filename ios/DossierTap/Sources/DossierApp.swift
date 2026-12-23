@@ -157,6 +157,8 @@ struct RootView: View {
             basicsReady = false
             guard basicsAreDue else { return }
             await LaunchGate.opened()
+            // After a report opened by a shake on the walkthrough's last card.
+            while shakeDraft != nil, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(200)) }
             try? await Task.sleep(for: .milliseconds(300))
             if !Task.isCancelled { basicsReady = true }
         }
@@ -225,7 +227,8 @@ struct RootView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .dossierShake)) { note in
             guard model.prefs.shakeToReport, shakeDraft == nil, let image = note.object as? UIImage else { return }
-            shakeDraft = ShakeDraft(image: image, context: ShakeContext.describe(model: model, route: route), when: Date())
+            let draft = ShakeDraft(image: image, context: ShakeContext.describe(model: model, route: route), when: Date())
+            Walkthrough.shared.makeWay { shakeDraft = draft }
         }
         .cardCover(item: $shakeDraft, tall: true) { draft in
             ShakeReportSheet(draft: draft)

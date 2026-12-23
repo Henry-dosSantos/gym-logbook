@@ -20,6 +20,8 @@ enum Theme {
     static let reward = success
     /// Shared with the rest timer and Live Activity.
     static let accent = LivePalette.timer
+    /// "Completed" on Today: the finish summary's orange, darker in Light Mode so it stays readable on a tile.
+    static let finished = Color(light: 0xC75400, dark: 0xFF9F0A)
     /// Warm-up mode on the workout screen: its title prefix, tiles and button.
     static let warmup = LivePalette.timer
     static let timer = LivePalette.timer

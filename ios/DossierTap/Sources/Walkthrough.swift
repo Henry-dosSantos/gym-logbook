@@ -152,7 +152,7 @@ struct CoachStep: Identifiable, Equatable {
 @Observable final class Walkthrough {
     static let shared = Walkthrough()
 
-    /// The big cards: at the start, for the Apple Watch, and at the end.
+    /// The big cards: at the start, for the Apple Watch, and at the end, which asks for feedback.
     enum Card: Equatable { case welcome, watch, done }
 
     /// How things stood when a step came up.
@@ -207,6 +207,9 @@ struct CoachStep: Identifiable, Equatable {
     /// 0 at the first step, 1 at the last.
     var progress: Double { steps.count > 1 ? Double(index) / Double(steps.count - 1) : 0 }
 
+    /// The user turned Shake to report off: the last card says where to turn it on.
+    var shakeIsOff: Bool { own?.prefs.shakeToReport == false }
+
     // Its own workings.
 
     @ObservationIgnored private var own: AppModel?
@@ -225,6 +228,8 @@ struct CoachStep: Identifiable, Equatable {
     @ObservationIgnored private var before = Before()
     @ObservationIgnored private var signals: Set<CoachSignal> = []
     @ObservationIgnored private var ending = false
+    /// Runs once the walkthrough is off the screen.
+    @ObservationIgnored private var whenClosed: (@MainActor () -> Void)?
     /// Frames until the card laid out below the edge comes up.
     @ObservationIgnored private var rising = 0
     @ObservationIgnored private var late = 0
@@ -464,6 +469,18 @@ struct CoachStep: Identifiable, Equatable {
         steps = []
         ending = false
         isRunning = false
+        let next = whenClosed
+        whenClosed = nil
+        next?()
+    }
+
+    /// The last card asks for a shake, so one made right there opens the report, once the card is out of its way.
+    /// Anywhere else in the walkthrough the report would open unseen, under the walkthrough's window, so none does.
+    func makeWay(_ open: @escaping @MainActor () -> Void) {
+        guard isRunning else { open(); return }
+        guard card == .done, cardUp, !ending else { return }
+        whenClosed = open
+        end()
     }
 
     /// Something the user did, told by the screen it happened on.
