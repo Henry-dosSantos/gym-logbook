@@ -892,6 +892,8 @@ struct HistoryScreen: View {
             .padding(.vertical, 15)
             .frame(minHeight: Theme.tap)
         }
+        // Always as tall as its text: a day with two workouts squeezed the longer one's rows together.
+        .fixedSize(horizontal: false, vertical: true)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }

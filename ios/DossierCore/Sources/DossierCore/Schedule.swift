@@ -72,7 +72,6 @@ func rotationCycle(_ doc: Doc, split: [String]?, rotated: Bool = true) -> [Strin
         done.append(e)
         if let k = e.dayKey, let raw = e.dayRaw, !isRestDay(raw) { latestName[k] = raw }
     }
-    let lastKey = done.last(where: { $0.dayKey != nil && !isRestDay($0.dayRaw) })?.dayKey
     var cycle: [String] = []
     if let split, !split.isEmpty {
         var keys: [(key: String, name: String)] = []
@@ -80,7 +79,9 @@ func rotationCycle(_ doc: Doc, split: [String]?, rotated: Bool = true) -> [Strin
             let name = d.trimmingCharacters(in: .whitespacesAndNewlines)
             if let k = normalizeDay(name).key, !isRestDay(name), !keys.contains(where: { $0.key == k }) { keys.append((k, name)) }
         }
-        let start = lastKey.flatMap { k in keys.firstIndex(where: { $0.key == k }) }.map { ($0 + 1) % keys.count } ?? 0
+        // The last workout of the split, whatever was done after it (a core class is not a step in the split).
+        let start = done.reversed().lazy.compactMap { e in keys.firstIndex { $0.key == e.dayKey } }.first
+            .map { ($0 + 1) % keys.count } ?? 0
         if !keys.isEmpty { cycle = (rotated ? Array(keys[start...] + keys[..<start]) : keys).map(\.name) }
         return cycle
     }
@@ -96,19 +97,29 @@ func rotationCycle(_ doc: Doc, split: [String]?, rotated: Bool = true) -> [Strin
     return keys.sorted { lastAt[$0]! < lastAt[$1]! }.map { latestName[$0] ?? $0 }
 }
 
-/// The day (with its day type key) of each logged workout, by date, and the first and last such date.
-private func workoutDates(_ doc: Doc, _ now: Date, calendar: Calendar) -> [DayDate: String] {
+/// The day type keys of the workouts logged on each date, the one done most often in the log first: a second workout
+/// on a day (a core class after Push) must not hide the first one from the schedule.
+private func workoutDates(_ doc: Doc, _ now: Date, calendar: Calendar) -> [DayDate: [String]] {
     let dates = entryDays(doc, now, calendar: calendar)
-    var out: [DayDate: String] = [:]
+    var out: [DayDate: [String]] = [:]
+    var times: [String: Int] = [:]
     for (i, e) in doc.entries.enumerated() where !countingLines(e).isEmpty {
-        out[dates[i]] = e.dayKey ?? ""
+        let key = e.dayKey ?? ""
+        out[dates[i], default: []].append(key)
+        if !key.isEmpty { times[key, default: 0] += 1 }
+    }
+    for (date, keys) in out where keys.count > 1 {
+        out[date] = keys.enumerated().sorted {
+            let a = times[$0.element] ?? 0, b = times[$1.element] ?? 0
+            return a != b ? a > b : $0.offset < $1.offset
+        }.map(\.element)
     }
     return out
 }
 
 /// What each weekday (Sunday first) usually was over the last four weeks: the most common day type, or Rest when
 /// most of them had no workout. `reliable` when every weekday had the same outcome in at least three of its four.
-private func weeklyGuess(_ worked: [DayDate: String], _ latestName: [String: String], _ today: DayDate,
+private func weeklyGuess(_ worked: [DayDate: [String]], _ latestName: [String: String], _ today: DayDate,
                          _ calendar: Calendar) -> (weekly: [String], reliable: Bool) {
     var weekly: [String] = []
     var reliable = true
@@ -116,7 +127,7 @@ private func weeklyGuess(_ worked: [DayDate: String], _ latestName: [String: Str
         var count: [String: Int] = [:]
         for back in 1...28 {
             let d = today.adding(days: -back, calendar)
-            if d.weekday(calendar) == weekday { count[worked[d].map { $0.isEmpty ? "?" : $0 } ?? "rest", default: 0] += 1 }
+            if d.weekday(calendar) == weekday { count[worked[d]?.first.map { $0.isEmpty ? "?" : $0 } ?? "rest", default: 0] += 1 }
         }
         guard let top = count.max(by: { $0.value != $1.value ? $0.value < $1.value : $0.key > $1.key }) else {
             weekly.append(restDayName)
@@ -235,7 +246,7 @@ private struct RotationWalk {
     private var lastSeen: [String: DayDate] = [:]
 
     /// Nil when there is no day type to rotate through yet.
-    init?(_ schedule: Schedule, _ doc: Doc, _ worked: [DayDate: String], from: DayDate, split: [String]?,
+    init?(_ schedule: Schedule, _ doc: Doc, _ worked: [DayDate: [String]], from: DayDate, split: [String]?,
           _ calendar: Calendar) {
         restEvery = schedule.restEvery
         cycle = rotationCycle(doc, split: split)
@@ -246,8 +257,10 @@ private struct RotationWalk {
             streak += 1
             back = back.adding(days: -1, calendar)
         }
-        for (d, k) in worked where d < from && keys.contains(k) {
-            if lastSeen[k].map({ d > $0 }) ?? true { lastSeen[k] = d }
+        for (d, done) in worked where d < from {
+            for k in done where keys.contains(k) {
+                if lastSeen[k].map({ d > $0 }) ?? true { lastSeen[k] = d }
+            }
         }
     }
 

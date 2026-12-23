@@ -58,7 +58,7 @@ struct ImportFlow: View {
     @State private var unit = "lb"
     /// The CSV as it came in, converted again when the unit is picked.
     @State private var csvText: String?
-    /// How much of it the log doesn't have yet.
+    /// How much of it the log doesn't have yet; nil into an empty log, where all of it is new.
     @State private var counts: ImportCounts?
     /// The import review: per flagged line, the text the user is approving (the proposed fix or their own edit),
     /// whether it is approved, and what is still wrong with it. Only approved lines change.
@@ -204,6 +204,8 @@ struct ImportFlow: View {
                         }
                         if let distance = csv.assumedDistance {
                             Text("Distances have no unit in the file, so they were read as \(distance).")
+                                // The unit picked below changes the word at once: "miles" was drawn over "kilometers".
+                                .contentTransition(.identity)
                                 .font(.subheadline.weight(.semibold))
                                 .fixedSize(horizontal: false, vertical: true)
                         }
@@ -228,7 +230,7 @@ struct ImportFlow: View {
                     }
                     Text(s.exercises == 1 ? "1 exercise" : "\(s.exercises) exercises")
                         .font(.headline)
-                    if !model.text.isEmpty, let counts {
+                    if let counts {
                         let known = counts.sessions - counts.newSessions
                         Text("\(counts.newSessions) new" + (known > 0 ? ", \(known) already in your log" : ""))
                             .font(.subheadline.weight(.semibold))
@@ -403,11 +405,15 @@ struct ImportFlow: View {
         let edits = approvedEdits
         let edited = applyLineEdits(text, edits)
         let summary = edits.isEmpty ? nil : summarize(edited, Date())
-        let added = importCounts(model.text, edited, Date())
+        let fresh = added(edited)
         withAnimation(Theme.quick) {
             fixedSummary = summary
-            counts = added
+            counts = fresh
         }
+    }
+
+    private func added(_ text: String) -> ImportCounts? {
+        model.text.isEmpty ? nil : importCounts(model.text, text, Date())
     }
 
     private func resetReview() {
@@ -580,7 +586,7 @@ struct ImportFlow: View {
         if let csv = convertCSV(text, units: unit, storeIn: model.text.isEmpty ? nil : model.prefs.logUnit) {
             csvText = text
             let summary = summarize(csv.log, Date())
-            counts = importCounts(model.text, csv.log, Date())
+            counts = added(csv.log)
             let distance = csv.assumedDistanceUnit.map { ["mi": "miles", "km": "kilometers"][$0] ?? "meters" }
             withAnimation(Theme.spring) {
                 stage = csv.workouts == 0
@@ -592,7 +598,7 @@ struct ImportFlow: View {
             return
         }
         let summary = summarize(text, Date())
-        counts = importCounts(model.text, text, Date())
+        counts = added(text)
         withAnimation(Theme.spring) {
             stage = summary.workouts == 0 ? .empty : .preview(text, summary, nil, importReview(text))
         }
