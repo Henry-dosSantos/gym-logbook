@@ -305,7 +305,7 @@ public func suggestedDays(_ pattern: TrainingPattern, through: DayDate,
 
 /// What a day of type `dayName` would hold if it were done now: the exercises of its last session in order (six
 /// when it has never been done), each with as many sets as last time, every set as the workout screen would
-/// prefill it at full effort.
+/// prefill it at full effort. A plank or a carry is left out (see `measuredLastTime`).
 public func suggestedWorkout(_ doc: Doc, _ settings: Settings, dayName: String, on date: DayDate, _ now: Date,
                              effort: Effort = .full, place: Place = .gym, units: String = "lb",
                              calendar: Calendar = .log) -> PlannedWorkout {
@@ -316,7 +316,10 @@ public func suggestedWorkout(_ doc: Doc, _ settings: Settings, dayName: String, 
     var names: [String] = []
     if let latest {
         var seen = Set<String>()
-        for l in countingLines(latest) where seen.insert(exerciseKey(l.name!, settings.aliases)).inserted {
+        for l in countingLines(latest) {
+            let k = exerciseKey(l.name!, settings.aliases)
+            guard seen.insert(k).inserted,
+                  !measuredLastTime(doc, k, doc.entries.count, settings.aliases) else { continue }
             names.append(l.name!)
         }
     } else {

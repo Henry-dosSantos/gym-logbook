@@ -337,15 +337,32 @@ public func lastSessionSummary(_ doc: Doc, _ settings: Settings, dayKey: String,
 
 /// The exercises a workout called `day` lists before anything is logged: what it had last time, else the preset's
 /// `starter` list, else the list it had before it was renamed (`kept`), so a name never used before keeps it.
-/// A class or sport has no list to keep.
+/// A class or sport has no list to keep. A plank or a carry is left out (see `measuredLastTime`).
 public func dayTemplate(_ doc: Doc, _ settings: Settings, day: String?, _ now: Date, starter: [String]?,
                         kept: [String], calendar: Calendar = .log) -> [String] {
     if let day, let key = normalizeDay(day).key,
        let last = lastSessionSummary(doc, settings, dayKey: key, now, calendar: calendar) {
+        let before = beforeIndex(doc, now, calendar)
         return last.items.map(\.name)
+            .filter { !measuredLastTime(doc, exerciseKey($0, settings.aliases), before, settings.aliases) }
     }
     if let starter { return starter }
     return isActivityDay(day) ? [] : kept
+}
+
+/// Whether every set of the exercise's last session was a time or a distance ("60s", "40m"). A suggestion is a number
+/// of reps, so these are never suggested: a plank was planned as "8 reps". Done for reps again, it is suggested again.
+func measuredLastTime(_ doc: Doc, _ key: String, _ before: Int, _ aliases: [[String]]) -> Bool {
+    guard let sets = sessionsOf(doc, key, before, aliases, true).last?.sets, !sets.isEmpty else { return false }
+    return sets.allSatisfy { $0.measure != nil }
+}
+
+/// The exercises of a session that count towards what its day usually holds: not the timed and measured ones.
+private func suggestable(_ entry: Entry) -> [Line] {
+    countingLines(entry).filter { line in
+        guard let sets = line.sets, !sets.isEmpty else { return true }
+        return !sets.allSatisfy { $0.measure != nil }
+    }
 }
 
 // MARK: - Day types
@@ -484,7 +501,8 @@ public func fitsWorkoutDay(_ name: String, dayKey: String?, allowUnsorted: Bool 
 /// whatever else is usually done on this day type, then recent exercises that work the same muscles.
 /// A push day does not pick up leg extensions from other days, but what this day has regularly stays on it whatever
 /// muscle it is filed under (rear delt rows on Pull). Nothing already done today, nor
-/// `current`, nor anything related to them (Chin ups and Weighted chin ups).
+/// `current`, nor anything related to them (Chin ups and Weighted chin ups), nor a plank or a carry
+/// (`measuredLastTime`).
 ///
 /// Away from the gym (apartment, home) that place's own history comes first: its last session of this day type in
 /// its order, then what its sessions usually hold (this day type first, then any), then the gym logic above.
@@ -507,9 +525,7 @@ public func upNext(_ doc: Doc, _ settings: Settings, _ now: Date, current: Strin
     func offer(_ name: String, fromThisDay: Bool, regular: Bool = false) {
         guard regular || fitsWorkoutDay(name, dayKey: dayKey, allowUnsorted: fromThisDay) else { return }
         let key = exerciseKey(name, aliases)
-        // A plank or a carry stays with the day it is done on: borrowed for Pull, it was planned as "8 reps".
-        if !fromThisDay, let sets = sessionsOf(doc, key, before, aliases, true).last?.sets, !sets.isEmpty,
-           sets.allSatisfy({ $0.measure != nil }) { return }
+        if measuredLastTime(doc, key, before, aliases) { return }
         let spelling = latest[key] ?? name
         if seen.contains(key) || (place != .gym && unavailable.contains(key)) || done.contains(where: { related($0, key) || related($0, spelling) }) { return }
         seen.insert(key)
@@ -565,7 +581,7 @@ public func typicalSessionSize(_ doc: Doc, _ now: Date, dayKey: String, calendar
     let before = beforeIndex(doc, now, calendar)
     let sizes = doc.entries.prefix(before)
         .filter { $0.dayKey == dayKey }
-        .map { countingLines($0).count }
+        .map { suggestable($0).count }
         .filter { $0 > 0 }
         .suffix(5)
         .sorted()
@@ -576,9 +592,13 @@ public func typicalSessionSize(_ doc: Doc, _ now: Date, dayKey: String, calendar
 /// The exercises Home plans for a day type: as many as a session of it usually has (`typicalSessionSize`), the ones
 /// done most often in its last 12 sessions (ties: the order of `upNext`, so the last session's own order wins),
 /// shown in `upNext`'s order. Everything else `upNext` would offer (rarely done variants, exercises borrowed from
-/// other day names) stays available as Up next during the workout and in the exercise picker.
+/// other day names) stays available as Up next during the workout and in the exercise picker. Empty for a day that only
+/// ever has planks or carries, rather than filled with other days' lifts.
 public func usualExercises(_ doc: Doc, _ settings: Settings, _ now: Date, dayKey: String, place: Place = .gym,
                            unavailable: Set<String> = [], calendar: Calendar = .log) -> [String] {
+    let sessions = doc.entries.prefix(beforeIndex(doc, now, calendar))
+        .filter { $0.dayKey == dayKey && !countingLines($0).isEmpty }.suffix(12)
+    if !sessions.isEmpty, sessions.allSatisfy({ suggestable($0).isEmpty }) { return [] }
     let size = typicalSessionSize(doc, now, dayKey: dayKey, calendar: calendar)
     let ordered = upNext(doc, settings, now, dayKey: dayKey, place: place, unavailable: unavailable,
                          limit: 50, calendar: calendar)
