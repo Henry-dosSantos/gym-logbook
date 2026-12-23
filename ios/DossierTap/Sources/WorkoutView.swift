@@ -43,7 +43,6 @@ struct WorkoutView: View {
 
     /// The one card over this workout.
     @State private var cover: WorkoutCover?
-    /// The place choices dropped down under the top bar from the icon beside the workout name.
     /// The place button and its choices: read only by the two of them (see `MenuState`).
     @State private var placeState = MenuState<Bool>()
     /// Scrolled down past the logging area: the top bar's items morph small and glide to the left.

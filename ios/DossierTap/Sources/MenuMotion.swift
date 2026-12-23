@@ -432,6 +432,8 @@ enum ActionsRowSpace { static let name = "actionsRow" }
     /// How far the page was moved up for this row, and where that left it.
     private var moved: CGFloat = 0
     private var left: CGFloat = 0
+    /// How much of the row itself was out of view as its actions began to open.
+    private var behind: CGFloat = 0
 
     /// Called on every frame on which that room grows or shrinks.
     func room(_ now: CGFloat, opening: Bool) {
@@ -441,8 +443,11 @@ enum ActionsRowSpace { static let name = "actionsRow" }
         // Scrolled by hand since: the page stays where the finger left it.
         if page.isDragging || page.isDecelerating || abs(page.contentOffset.y - left) > 1 { moved = 0 }
         if opening {
-            let over = head.convert(head.bounds, to: nil).maxY + now - lowest(page)
-            guard over > 0, !page.isDragging else { return }
+            let hidden = head.convert(head.bounds, to: nil).maxY - lowest(page)
+            if before <= 0 { behind = max(0, hidden) }
+            // The row's own hidden part comes up over the first 44 points, not all in the first frame.
+            let over = hidden + now - behind * (1 - min(1, now / 44))
+            guard over > 0, !page.isDragging, !page.isDecelerating else { return }
             page.contentOffset.y += over
             moved += over
         } else if moved > 0, now < before {
@@ -450,6 +455,7 @@ enum ActionsRowSpace { static let name = "actionsRow" }
             page.contentOffset.y -= back
             moved -= back
         }
+        if now <= 0 { moved = 0 }
         left = page.contentOffset.y
     }
 
