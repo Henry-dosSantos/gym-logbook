@@ -236,22 +236,29 @@ struct DayEditor: View {
                 page.size.height + page.safeAreaInsets.top + page.safeAreaInsets.bottom < 700
             } action: { lowPage = $0 }
             .scrollDismissesKeyboard(.interactively)
+            // The keypad covers it.
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 saveActions.readableColumn()
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { barHeight = $0 }
-                    // On a short phone the keypad covers it.
-                    .modifier(RidesKeypad(on: ownsPad && !lowPage, strip: strip))
+            }
+            .overlay {
+                // A short phone has no room for a button over the keypad: the checkmark beside the set does the same.
+                if movesForPad && !lowPage {
+                    KeypadDone(on: ownsPad, atRest: saveButton, done: finishTyping)
+                        .ignoresSafeArea(edges: .bottom)
+                        .allowsHitTesting(typing)
+                }
             }
             .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { strip = $0 }
             .ignoresSafeArea(movesForPad ? .keyboard : [], edges: .bottom)
             .onReceive(Keypad.changes) { height in
                 let room = ownsPad ? height : 0
                 guard room != padRoom else { return }
-                // On the next turn: laying out the list held up the bar's start, and the keypad passed it.
+                // On the next turn: the list is laid out again for it, and Done must be on its way by then.
                 DispatchQueue.main.async {
                     if room > 0 { padRoom = room; return }
                     // Taken back slowly: at the end of the list, the page comes down with the keypad.
-                    withAnimation(reduceMotion ? nil : Keypad.down) { padRoom = 0 }
+                    withAnimation(reduceMotion ? nil : Keypad.motion) { padRoom = 0 }
                 }
             }
             .animation(Theme.spring, value: canSave)
@@ -544,8 +551,10 @@ struct DayEditor: View {
         .sensoryFeedback(.selection, trigger: dropIndex)
     }
 
-    /// How much of the list a keypad this high covers: the bar under the list already takes some of it.
-    private func covered(by pad: CGFloat) -> CGFloat { max(0, pad - strip - (lowPage ? barHeight : 0)) }
+    /// How much of the list a keypad this high covers, with the Done on it: the bar under the list already takes some.
+    private func covered(by pad: CGFloat) -> CGFloat {
+        max(0, pad - strip - (lowPage ? barHeight : max(0, barHeight - Theme.actionHeight - 8)))
+    }
 
     /// Glides the list only as far as it takes to see the set over the keypad, and not at all when it is in view.
     private func reveal(_ set: TypedSet, _ proxy: ScrollViewProxy) {
@@ -557,7 +566,7 @@ struct DayEditor: View {
         NSLog("QA PLAN %.3f the set is at %.1f, goes to %.1f", CACurrentMediaTime(), top, place)
         #endif
         guard clear > 0, abs(place - top) > 1 else { return }
-        withAnimation(reduceMotion ? nil : Keypad.up) {
+        withAnimation(reduceMotion ? nil : Keypad.motion) {
             proxy.scrollTo(set, anchor: UnitPoint(x: 0.5, y: place / (page.containerSize.height - frame.height)))
         }
     }
@@ -712,11 +721,11 @@ struct DayEditor: View {
                     .padding(.vertical, 8)
             }
             // Typing a weight or reps: Done keeps the number and stays here. Save plan comes back after. One button for
-            // both: it rides the keypad up and down, and only its word changes.
-            let done = typing && !lowPage
+            // both; on a phone the keypad covers this one, and Done rides on it (`KeypadDone`).
+            let done = typing && !movesForPad
             if done || canSave {
                 Button { if done { finishTyping() } else { save() } } label: {
-                    Label(done ? "Done" : saveFailed ? "Try again" : saveLabel, systemImage: "checkmark")
+                    Label(done ? "Done" : saveButton, systemImage: "checkmark")
                         .contentTransition(.opacity)
                 }
                 .buttonStyle(.primary)
@@ -725,17 +734,17 @@ struct DayEditor: View {
             }
         }
         .padding(.horizontal, Theme.margin)
-        // Down behind the keypad while it stands on it.
-        .background { Theme.background.padding(.bottom, movesForPad ? -500 : 0).ignoresSafeArea(edges: .bottom) }
+        .background { Theme.background.ignoresSafeArea(edges: .bottom) }
         // With nothing pinned there is nothing to end at.
         .fadesListAbove(canSave || saveFailed || typing || (removed != nil && !resting))
-        // A short phone has no room for a button over the keypad: the checkmark beside the set does the same. The bar only
-        // fades, and keeps its place under the keypad: taken out as the keypad came up, the page jumped.
+        // It keeps its place under the keypad: taken out as the keypad came up, the page jumped.
         .opacity(typing && lowPage ? 0 : 1)
-        .allowsHitTesting(!(typing && lowPage))
-        .accessibilityHidden(typing && lowPage)
+        .allowsHitTesting(!(typing && movesForPad))
+        .accessibilityHidden(typing && movesForPad)
         .animation(reduceMotion ? nil : Theme.quick, value: focused == nil)
     }
+
+    private var saveButton: String { saveFailed ? "Try again" : saveLabel }
 
     /// A plan's weight or reps is being typed.
     private var typing: Bool { planning && focused != nil }
@@ -1268,9 +1277,8 @@ private struct PlanField: Hashable {
 
 /// The system keypad's comings and goings, for a page that moves for it by itself.
 private enum Keypad {
-    static let up = Animation.smooth(duration: 0.3)
-    /// It leaves faster than it comes.
-    static let down = Animation.smooth(duration: 0.2)
+    /// Measured on film, up and down.
+    static let motion = Animation.smooth(duration: 0.26)
 
     /// Its height as it starts to come up, 0 as it starts to leave.
     static let changes: AnyPublisher<CGFloat, Never> = {
@@ -1282,24 +1290,142 @@ private enum Keypad {
     }()
 }
 
-/// Keeps the bar at the bottom of the page on top of the keypad. Its own state, so it starts with the keypad and doesn't
-/// wait for the page to be worked out again.
-private struct RidesKeypad: ViewModifier {
+/// Done over the keypad while a number is typed. It is the page's big button to the eye: from the same place it rides up
+/// on the keypad, its word changing, and back down onto it.
+///
+/// UIKit moves it, by the keypad's own curve and on the system's clock. Moved by SwiftUI, it waited while the page was
+/// laid out for the typing: the keypad passed over it on the way up, and left it standing over nothing on the way down.
+private struct KeypadDone: UIViewRepresentable {
+    /// A keypad coming up is this page's own.
     let on: Bool
-    let strip: CGFloat
-    @State private var height: CGFloat = 0
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The big button's word under it.
+    let atRest: String
+    let done: () -> Void
 
-    func body(content: Content) -> some View {
-        content
-            // As one piece: its word changes on a clock of its own.
-            .geometryGroup()
-            .offset(y: -max(0, height - strip))
-            .onReceive(Keypad.changes) { now in
-                let next = on ? now : 0
-                guard next != height else { return }
-                withAnimation(reduceMotion ? nil : next > height ? Keypad.up : Keypad.down) { height = next }
+    func makeUIView(context: Context) -> KeypadRider { KeypadRider() }
+
+    func updateUIView(_ rider: KeypadRider, context: Context) {
+        rider.on = on
+        rider.face.done = done
+        if rider.face.atRest != atRest { rider.face.atRest = atRest }
+    }
+}
+
+private final class KeypadRider: UIView {
+    /// What the button shows and does.
+    final class Face: ObservableObject {
+        @Published var typing = false
+        @Published var atRest = ""
+        var done: () -> Void = {}
+    }
+
+    private struct Bar: View {
+        @ObservedObject var face: Face
+
+        var body: some View {
+            Button { face.done() } label: {
+                Label(face.typing ? "Done" : face.atRest, systemImage: "checkmark")
+                    .contentTransition(.opacity)
             }
+            .buttonStyle(.primary)
+            .animation(Theme.quick, value: face.typing)
+            .padding(.horizontal, Theme.margin)
+            .padding(.bottom, 8)
+            .readableColumn()
+            .fadesListAbove()
+        }
+    }
+
+    var on = false
+    let face = Face()
+    /// The button on the page's colour, which goes on down behind the keypad.
+    private let bar = UIView()
+    private lazy var button = UIHostingConfiguration { Bar(face: self.face) }.margins(.all, 0).makeContentView()
+    /// How far the keypad has lifted the bar, once it stands.
+    private var lift: CGFloat = 0
+    /// It stands on the keypad, and the system's guide agrees: from here on it follows the guide, so it also goes down
+    /// with a keypad pulled down by the finger.
+    private var stands = false
+    /// Tied to the guide, so the rider is laid out again whenever the keypad moves.
+    private let probe = UIView()
+
+    init() {
+        super.init(frame: .zero)
+        bar.backgroundColor = UIColor(Theme.background)
+        bar.alpha = 0
+        bar.addSubview(button)
+        addSubview(bar)
+        probe.isHidden = true
+        probe.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(probe)
+        NSLayoutConstraint.activate([
+            probe.topAnchor.constraint(equalTo: keyboardLayoutGuide.topAnchor),
+            probe.leadingAnchor.constraint(equalTo: leadingAnchor),
+            probe.widthAnchor.constraint(equalToConstant: 1),
+            probe.heightAnchor.constraint(equalToConstant: 1),
+        ])
+        for name in [UIResponder.keyboardWillShowNotification, UIResponder.keyboardWillHideNotification] {
+            NotificationCenter.default.addObserver(self, selector: #selector(keypad(_:)), name: name, object: nil)
+        }
+    }
+
+    required init?(coder: NSCoder) { return nil }
+
+    /// The bottom of the page's big button and the space under it: just above the home indicator.
+    private var foot: CGFloat { bounds.maxY - (window?.safeAreaInsets.bottom ?? 0) }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let fit = CGSize(width: bounds.width, height: UIView.layoutFittingCompressedSize.height)
+        let height = button.systemLayoutSizeFitting(fit, withHorizontalFittingPriority: .required,
+                                                    verticalFittingPriority: .fittingSizeLevel).height
+        // By bounds and center: a view that is moved has no frame to set.
+        bar.bounds = CGRect(x: 0, y: 0, width: bounds.width, height: height + 600)
+        bar.center = CGPoint(x: bounds.midX, y: foot - height + bar.bounds.height / 2)
+        button.frame = CGRect(x: 0, y: 0, width: bounds.width, height: height)
+        guard stands else { return }
+        bar.transform = CGAffineTransform(translationX: 0, y: -min(lift, max(0, foot - keyboardLayoutGuide.layoutFrame.minY)))
+    }
+
+    /// Only the button and what is under it take a touch; the list around them keeps its own.
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        let hit = super.hitTest(point, with: event)
+        return hit === self ? nil : hit
+    }
+
+    @objc private func keypad(_ note: Notification) {
+        guard let window else { return }
+        let info = note.userInfo
+        let frame = info?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect ?? .zero
+        let shows = note.name == UIResponder.keyboardWillShowNotification && frame.height > 0 && on
+        let next = shows ? max(0, foot - convert(frame, from: window.screen.coordinateSpace).minY) : 0
+        guard next != lift else { return }
+        #if DEBUG
+        NSLog("QA PLAN %.3f Done goes from %.1f to %.1f", CACurrentMediaTime(), lift, next)
+        #endif
+        lift = next
+        stands = false
+        face.typing = shows
+        // The keypad's own curve has a number of its own, which only fits in as an option.
+        let curve = UIView.AnimationOptions(rawValue: (info?[UIResponder.keyboardAnimationCurveUserInfoKey] as? UInt ?? 7) << 16)
+        // The same button in the same place: nothing shows but the word.
+        if shows { UIView.performWithoutAnimation { bar.alpha = 1 } }
+        UIView.animate(withDuration: info?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0.25, delay: 0,
+                       options: [curve, .beginFromCurrentState, .allowUserInteraction]) {
+            self.bar.transform = CGAffineTransform(translationX: 0, y: -next)
+        } completion: { _ in
+            guard self.lift == next else { return }
+            if next == 0 {
+                self.bar.alpha = 0
+            } else {
+                self.stands = abs(self.foot - self.keyboardLayoutGuide.layoutFrame.minY - next) < 2
+            }
+        }
+        // Now, before the page is laid out for the typing: the keypad doesn't wait for that either.
+        CATransaction.flush()
+        #if DEBUG
+        NSLog("QA PLAN %.3f Done is on its way", CACurrentMediaTime())
+        #endif
     }
 }
 

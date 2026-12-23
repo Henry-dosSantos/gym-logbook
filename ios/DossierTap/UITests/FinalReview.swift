@@ -536,6 +536,13 @@ extension LaunchTour {
         if first.exists, top.exists, top.isHittable {
             log("the first cell at y \(Int(top.frame.minY)) to \(Int(top.frame.maxY))")
             tapMarked("morph plan top cell", top)
+            // Another one while the keypad is up: Done over the keypad must not take the list's touches.
+            let below = app.textFields["Set 2 weight"].firstMatch
+            if below.exists, below.isHittable {
+                tapMarked("morph plan next cell", below)
+                let typed = app.textFields.matching(NSPredicate(format: "hasKeyboardFocus == true")).firstMatch
+                if !typed.exists || typed.label != below.label { log("NOT FOCUSED the second cell") }
+            }
             step("morph plan top cell done", ["Done"])
         }
         if first.exists, first.isHittable { tapMarked("morph plan row closes", first); shot("plan rows") }

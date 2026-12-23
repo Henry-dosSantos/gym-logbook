@@ -605,12 +605,14 @@ private struct CardCoverModifier<Item, Card: View>: ViewModifier {
             if presented {
                 // One card to the next (or reopened while sliding away): swap in place.
                 change?.run()
+                change = nil
                 withAnimation(reduceMotion ? nil : Theme.snappy) {
                     shown = item
                     shownID = new
                     closing = false
                 }
             } else {
+                change = nil
                 shown = item
                 shownID = new
                 closing = false
@@ -630,7 +632,8 @@ private struct CardCoverModifier<Item, Card: View>: ViewModifier {
 
     /// As above, with a change to the page behind for when the card is gone.
     private func close(then work: @escaping () -> Void) {
-        guard presented, !closing else { return }
+        // One each time it is open: a second tap on Save changes nothing. A card already on its way still saves.
+        guard presented, change == nil else { return }
         let change = CardChange(work)
         self.change = change
         close()
