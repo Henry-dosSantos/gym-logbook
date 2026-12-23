@@ -30,6 +30,8 @@ struct GoalSheet: View {
     /// 5 lb or 2.5 kg, the same step as the workout's − and +.
     private var step: Double { units == "kg" ? 2.5 : 5 }
     private var units: String { model.unit(key) }
+    /// The weight is help: less is the goal, down to none, and there is nothing to estimate.
+    private var assisted: Bool { isAssisted(key) }
     private var existing: Goal? { goals.goals[key] }
     private var calendar: Calendar { .current }
     private var tomorrow: Date {
@@ -41,7 +43,7 @@ struct GoalSheet: View {
             header
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.section) {
-                    modeSwitch
+                    if assisted { assistedExplanation } else { modeSwitch }
                     numbers
                     dates
                     Text(summary)
@@ -74,7 +76,7 @@ struct GoalSheet: View {
             Spacer()
             Button("Save") { save() }
                 .buttonStyle(PrimaryButtonStyle(height: Theme.tap, haptic: nil, fullWidth: false, radius: Theme.tap / 2))
-                .disabled(weight <= 0)
+                .disabled(weight <= 0 && !assisted)
         }
         .padding(.horizontal, Theme.margin)
         .padding(.top, 16)
@@ -99,8 +101,19 @@ struct GoalSheet: View {
         .sensoryFeedback(.selection, trigger: mode)
     }
 
+    private var assistedExplanation: some View {
+        Text(weight > 0 ? "Reached when you do \(Format.set(SetInput(weight: nil, reps: reps), units: units)) with \(Format.weight(.number(weight))) \(units) of help or less."
+             : "Reached when you do \(goalSet) with no help.")
+            .font(.subheadline)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var goalSet: String {
+        Format.set(SetInput(weight: assisted && weight <= 0 ? nil : .number(weight), reps: reps), units: units)
+    }
+
     private var modeExplanation: String {
-        let set = Format.set(SetInput(weight: .number(weight), reps: reps), units: units)
+        let set = goalSet
         switch mode {
         case .estimated:
             return "Reached when any set you log works out to \(set) or better on paper."
@@ -265,12 +278,13 @@ struct GoalSheet: View {
 
     // MARK: Summary and remove
 
-    private var current: Goal { Goal(weight: model.scale(for: key).stored(weight, original: existing?.weight), reps: reps, date: date, mode: mode) }
+    private var current: Goal { Goal(weight: model.scale(for: key).stored(weight, original: existing?.weight), reps: reps, date: date, mode: assisted ? .actual : mode) }
 
     /// "315 lb for 3 reps by May 1 ≈ 333 lb est. 1RM", or "315 lb for 1 rep on the bar by Dec 31".
     private var summary: String {
-        let set = Format.set(SetInput(weight: .number(weight), reps: reps), units: units)
+        let set = goalSet
         let day = date.formatted(.dateTime.month(.abbreviated).day())
+        if assisted { return weight > 0 ? "\(set) by \(day)" : "\(set) with no help by \(day)" }
         if mode == .actual { return "\(set) on the bar by \(day)" }
         return "\(set) by \(day)"
     }
@@ -299,7 +313,8 @@ struct GoalSheet: View {
         } else {
             let latest = points.last
             let w = latest?.best.weight?.value ?? 0
-            setWeight(roundedUp(model.scale(for: key).shown(w)))
+            let shown = model.scale(for: key).shown(w)
+            setWeight(assisted ? roundedDown(shown) : roundedUp(shown))
             reps = min(30, max(1, latest?.best.reps ?? 5))
             date = calendar.date(byAdding: .weekOfYear, value: 12, to: tomorrow) ?? tomorrow
         }
@@ -307,7 +322,7 @@ struct GoalSheet: View {
     }
 
     private func save() {
-        guard weight > 0 else { return }
+        guard weight > 0 || assisted else { return }
         Haptics.success()
         dismiss { [current] in withAnimation(Theme.spring) { model.goals.set(current, for: key) } }
     }

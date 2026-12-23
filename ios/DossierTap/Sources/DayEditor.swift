@@ -1514,7 +1514,7 @@ private struct RepRangeSheet: View {
                     Text(properName(name))
                         .font(.headline)
                         .fixedSize(horizontal: false, vertical: true)
-                    Text("Reach the top of this range to increase the suggested weight.")
+                    Text("Reach the top of this range to \(isAssisted(name) ? "lower the suggested help" : "increase the suggested weight").")
                         .font(.subheadline)
                         .foregroundStyle(Theme.mid)
                         .fixedSize(horizontal: false, vertical: true)
