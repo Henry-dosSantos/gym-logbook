@@ -18,9 +18,6 @@ struct HistoryScreen: View {
     /// The month title was tapped: years and months show in place of the days, to jump far back fast.
     @State private var jumping = false
     @State private var jumpYear = 0
-    /// The day selected when a drag on the days began, put back if the drag turns out to be a swipe up or down.
-    /// Keyed by where the drag started, so a drag the system cancelled (no end) never leaves a stale one.
-    @State private var scrubOrigin: (start: CGPoint, day: DayDate?)?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var scrollPosition = ScrollPosition(idType: DayDate.self)
     @State private var editing: PastEdit?
@@ -372,10 +369,13 @@ struct HistoryScreen: View {
         }
     }
 
-    /// Swipe up on the days: just the selected week. Swipe down: the whole month.
+    /// Just the selected week, or the whole month: the button under the years and months.
     private func setWeek(_ week: Bool) {
         guard week != weekOnly else { return }
-        withAnimation(reduceMotion ? nil : Theme.snappy) { weekOnly = week }
+        withAnimation(reduceMotion ? nil : Theme.snappy) {
+            weekOnly = week
+            jumping = false
+        }
     }
 
     // MARK: Jump
@@ -451,6 +451,9 @@ struct HistoryScreen: View {
                     .accessibilityAddTraits(shown ? .isSelected : [])
                 }
             }
+            Button(weekOnly ? "Show whole month" : "Show one week") { setWeek(!weekOnly) }
+                .buttonStyle(GlassCapsuleStyle(height: Theme.tap))
+                .padding(.bottom, 4)
         }
         .padding(.top, 2)
         .sensoryFeedback(.selection, trigger: jumpYear)
@@ -542,26 +545,16 @@ struct HistoryScreen: View {
                         }
                     }
                     .contentShape(Rectangle())
-                    .highPriorityGesture(DragGesture(minimumDistance: 7).onChanged { value in
+                    // Across the days only. It used to take every drag, up and down too: with the page at rest, a scroll
+                    // that began on the calendar did nothing.
+                    .gesture(SidewaysScrub { point, _ in
                         guard stride > 0, rowHeight > 0 else { return }
-                        if scrubOrigin?.start != value.startLocation { scrubOrigin = (value.startLocation, selected) }
-                        // A quick flick up or down is a swipe (week or month), not a scrub across the days.
-                        if isSwipe(value.translation, value.velocity) { return }
-                        let x = min(6, max(0, Int((value.location.x + 2) / stride)))
-                        let y = max(0, Int(value.location.y / rowHeight))
+                        let x = min(6, max(0, Int((point.x + 2) / stride)))
+                        let y = max(0, Int(point.y / rowHeight))
                         let i = 7 * y + x
                         guard cells.indices.contains(i), let date = cells[i], selected != date else { return }
                         // The details crossfade while the ring glides, instead of snapping on every day crossed.
                         withAnimation(reduceMotion ? nil : Self.scrub) { selected = date }
-                    }.onEnded { value in
-                        let origin = scrubOrigin?.start == value.startLocation ? scrubOrigin?.day : nil
-                        scrubOrigin = nil
-                        guard isSwipe(value.predictedEndTranslation, value.velocity) else { return }
-                        // The days the finger crossed on the way do not count.
-                        if let origin, selected != origin {
-                            withAnimation(reduceMotion ? nil : Self.scrub) { selected = origin }
-                        }
-                        setWeek(value.predictedEndTranslation.height < 0)
                     })
                     if let selected, let i = cells.firstIndex(of: selected) {
                         Circle().strokeBorder(Theme.text, lineWidth: 2.5)
@@ -592,12 +585,6 @@ struct HistoryScreen: View {
             }
         }
         .coachMark(.days)
-    }
-
-    /// Mostly vertical and fast.
-    private func isSwipe(_ translation: CGSize, _ velocity: CGSize) -> Bool {
-        abs(velocity.height) > 450 && abs(translation.height) > abs(translation.width) * 1.6
-            && abs(velocity.height) > abs(velocity.width) * 1.6
     }
 
     /// Each corner has its own: moved from one to the other, it flew across the days.

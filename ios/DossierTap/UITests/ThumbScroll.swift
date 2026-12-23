@@ -1,0 +1,235 @@
+import XCTest
+
+/// Scrolls the way a thumb does: slanted, in an arc, starting a little sideways, and fast enough to cover 20 pt
+/// between two touches. XCTest's own swipes are dead straight and start slowly, so they passed while Henry's thumb
+/// slid rows open and could not scroll the calendar at all. Run with TOUR_ONLY=thumbs.
+extension LaunchTour {
+    /// One finger's way, from where it lands: x, y and the time, in points and seconds. Up the screen, by the right
+    /// thumb; `mirrored` and `down` turn it round.
+    struct ThumbPath {
+        let name: String
+        let height: CGFloat
+        let seconds: Double
+        /// How far across at each part of the way (0 to 1).
+        let across: (CGFloat) -> CGFloat
+
+        static let all = [
+            ThumbPath(name: "arc", height: 190, seconds: 0.35) { 46 * sin($0 * .pi * 0.6) },
+            ThumbPath(name: "hook", height: 190, seconds: 0.3) { $0 < 0.05 ? 180 * $0 : 9 + 40 * $0 },
+            ThumbPath(name: "slant", height: 180, seconds: 0.22) { 100 * $0 },
+            ThumbPath(name: "flick", height: 190, seconds: 0.075) { 85 * $0 }
+        ]
+    }
+
+    /// Lets the finger land at `from` and go `path`. Not XCTest's own drag, which only goes straight.
+    func thumb(_ path: ThumbPath, from: CGPoint, down: Bool, mirrored: Bool) {
+        let steps = max(2, Int((path.seconds * 120).rounded()))
+        let points = (0...steps).map { i -> CGPoint in
+            let part = CGFloat(i) / CGFloat(steps)
+            return CGPoint(x: from.x + path.across(part) * (mirrored ? -1 : 1),
+                           y: from.y + path.height * part * (down ? 1 : -1))
+        }
+        trace(points, seconds: path.seconds)
+    }
+
+    /// A finger through `points`, evenly over `seconds`.
+    func trace(_ points: [CGPoint], seconds: Double) {
+        typealias Alloc = @convention(c) (AnyClass, Selector) -> Unmanaged<NSObject>
+        typealias InitPath = @convention(c) (NSObject, Selector, CGPoint, Double) -> Unmanaged<NSObject>
+        typealias Move = @convention(c) (NSObject, Selector, CGPoint, Double) -> Void
+        typealias Lift = @convention(c) (NSObject, Selector, Double) -> Void
+        typealias InitRecord = @convention(c) (NSObject, Selector, NSString, Int) -> Unmanaged<NSObject>
+        typealias Add = @convention(c) (NSObject, Selector, NSObject) -> Void
+        typealias Send = @convention(c) (NSObject, Selector, UnsafeMutablePointer<NSError?>?) -> Bool
+        guard let pathClass = NSClassFromString("XCPointerEventPath"), let recordClass = NSClassFromString("XCSynthesizedEventRecord"),
+              let first = points.first else { return XCTFail("THUMB: this Xcode has no pointer paths") }
+        func alloc(_ type: AnyClass) -> NSObject {
+            let selector = NSSelectorFromString("alloc")
+            return unsafeBitCast(method_getImplementation(class_getClassMethod(type, selector)!), to: Alloc.self)(type, selector)
+                .takeUnretainedValue()
+        }
+        func call<T>(_ object: NSObject, _ name: String, _ type: T.Type) -> (T, Selector) {
+            let selector = NSSelectorFromString(name)
+            guard object.responds(to: selector) else { fatalError("THUMB: no \(name)") }
+            return (unsafeBitCast(object.method(for: selector), to: type), selector)
+        }
+        let landing = 0.02
+        let (start, startName) = call(alloc(pathClass), "initForTouchAtPoint:offset:", InitPath.self)
+        let path = start(alloc(pathClass), startName, first, 0).takeUnretainedValue()
+        let (move, moveName) = call(path, "moveToPoint:atOffset:", Move.self)
+        for (i, point) in points.enumerated().dropFirst() {
+            move(path, moveName, point, landing + seconds * Double(i) / Double(points.count - 1))
+        }
+        let (lift, liftName) = call(path, "liftUpAtOffset:", Lift.self)
+        lift(path, liftName, landing + seconds + 0.004)
+        let (make, makeName) = call(alloc(recordClass), "initWithName:interfaceOrientation:", InitRecord.self)
+        let record = make(alloc(recordClass), makeName, "thumb", 1).takeUnretainedValue()
+        let (add, addName) = call(record, "addPointerEventPath:", Add.self)
+        add(record, addName, path)
+        var problem: NSError?
+        let (send, sendName) = call(record, "synthesizeWithError:", Send.self)
+        if !send(record, sendName, &problem) { XCTFail("THUMB: not sent: \(String(describing: problem))") }
+    }
+
+    /// Every path, both thumbs, up and back down. `spot` is where the finger lands (nil: nothing to land on), `place`
+    /// something on the page whose way tells how far it scrolled, `opened` how many rows show their Delete.
+    private func scrolls(_ page: String, tab: String?, settle: Double = 1.1, spot: (_ down: Bool) -> CGPoint?,
+                         place: () -> CGFloat, opened: () -> Int) {
+        for path in ThumbPath.all {
+            for mirrored in [false, true] {
+                for down in [false, true] {
+                    let name = "\(page) \(path.name) \(mirrored ? "left" : "right") \(down ? "down" : "up")"
+                    guard let from = spot(down) else { broken("nothing to land on: \(name)", "thumb \(page)"); return }
+                    let before = place(), rows = opened()
+                    mark("scroll \(name)")
+                    thumb(path, from: from, down: down, mirrored: mirrored)
+                    pause(settle)
+                    alive(name)
+                    let moved = place() - before
+                    log(String(format: "THUMB %@ from %.0f,%.0f moved %.0f", name, from.x, from.y, moved))
+                    if down ? moved < 40 : moved > -40 { XCTFail("BROKEN: \(name) moved \(Int(moved)) pt"); log("BROKEN \(name)") }
+                    if opened() > rows { XCTFail("BROKEN: \(name) opened a row"); log("BROKEN \(name) opened a row") }
+                    if let tab, !app.buttons["tab.\(tab)"].isSelected { broken("\(name) changed the tab", "thumb \(page)"); return }
+                }
+            }
+        }
+    }
+
+    /// Straight across, a few points off level.
+    private func across(from: CGPoint, by dx: CGFloat, drop: CGFloat = 6, seconds: Double = 0.25) {
+        let steps = max(2, Int(seconds * 120))
+        trace((0...steps).map { let p = CGFloat($0) / CGFloat(steps); return CGPoint(x: from.x + dx * p, y: from.y + drop * p) },
+              seconds: seconds)
+        pause(1.1)
+    }
+
+    func thumbs() {
+        thumbsOnHistory()
+        thumbsOnPlan()
+        thumbsOnCardio()
+        thumbsOnWarmups()
+    }
+
+    /// The sliders of the cardio card: they follow a finger across, jump to a tap, and leave one going up or down alone.
+    private func thumbsOnCardio() {
+        tab("today")
+        guard open("cardio list", ["Log cardio"], scroll: true), open("morph cardio form", ["Indoor Walk", "Indoor Cycling"]) else { return }
+        let tile = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Minutes'")).firstMatch
+        guard tile.waitForExistence(timeout: 3) else { return broken("no Minutes tile", "thumb cardio") }
+        func value() -> String { tile.value as? String ?? "" }
+        let track = CGPoint(x: tile.frame.midX, y: tile.frame.maxY - 24)
+        let first = value()
+        mark("drag cardio slider")
+        across(from: track, by: 90)
+        let slid = value()
+        across(from: CGPoint(x: track.x, y: track.y), by: 8, drop: -120)
+        let up = value()
+        point(tile.frame.minX + 60, track.y).tap(); pause(1)
+        let tapped = value()
+        log("THUMB cardio minutes \(first), slid \(slid), up \(up), tapped \(tapped)")
+        if slid == first || up != slid || tapped == up { broken("the cardio slider", "thumb cardio slider") }
+        shot("cardio slider")
+        closeCard("cardio form")
+        recover("cardio")
+    }
+
+    private var picked: String {
+        let days = app.buttons.matching(NSPredicate(format: "selected == true AND NOT (identifier BEGINSWITH 'tab.')"))
+        return days.count > 0 ? days.element(boundBy: 0).label : ""
+    }
+
+    private func thumbsOnHistory() {
+        tab("history")
+        let arrow = app.buttons["Previous month"]
+        guard arrow.waitForExistence(timeout: 5) else { return broken("no calendar", "thumb history") }
+        let top = arrow.frame.maxY, mid = app.frame.midX
+        shot("history")
+        // Pulled down until it bounces, let go, left alone until it stands: then the days must still scroll. Every way
+        // down below ends in the same bounce, so each path starts from one.
+        mark("scroll history bounce")
+        trace((0...36).map { CGPoint(x: mid + CGFloat($0) * 0.6, y: top + 30 + CGFloat($0) * 7) }, seconds: 0.3)
+        pause(2.5)
+        scrolls("days", tab: "history", settle: 2.2, spot: { down in CGPoint(x: mid + 10, y: down ? top - 20 : top + 205) },
+                place: { arrow.frame.minY }, opened: { 0 })
+        // Across them the finger still picks days.
+        let before = picked
+        let spot = CGPoint(x: app.frame.width * 0.2, y: arrow.frame.maxY + 130)
+        mark("drag across days")
+        across(from: spot, by: app.frame.width * 0.5, drop: 14, seconds: 0.5)
+        log("THUMB across days: \(before) -> \(picked)")
+        if picked == before || picked.isEmpty { broken("sliding across the days picks none", "thumb days") }
+        // One week, and back.
+        for (label, name) in [("Show one week", "one week"), ("Show whole month", "whole month")] {
+            let title = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", String(Calendar.current.component(.year, from: Date())))).firstMatch
+            guard title.exists, title.isHittable else { broken("no month title", "thumb title"); return }
+            tapMarked("morph years and months \(name)", title)
+            shot("years and months \(name)")
+            guard open("morph \(name)", [label]) else { break }
+            shot(name)
+        }
+        // A quick swipe that slants still turns the page.
+        mark("swipe_tab history to progress")
+        across(from: CGPoint(x: app.frame.width * 0.8, y: app.frame.height * 0.8), by: -app.frame.width * 0.55, drop: 60, seconds: 0.12)
+        if !app.buttons["tab.progress"].isSelected { broken("a slanted flick did not change the tab", "thumb tab") }
+    }
+
+    private func thumbsOnPlan() {
+        tab("history")
+        for _ in 0..<3 { app.swipeDown(velocity: .fast) }
+        pause(1)
+        let upcoming = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Suggested' OR label CONTAINS[c] 'Planned'"))
+        guard upcoming.count > 0 else { return broken("no upcoming day", "thumb plan") }
+        tapMarked("morph upcoming day", upcoming.element(boundBy: 0))
+        guard open("plan card opens", ["Plan day", "Edit plan"]) else { return }
+        shot("plan card")
+        let handles = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Move '"))
+        let height = app.frame.height, x = app.frame.width * 0.55
+        let removes = app.buttons.matching(NSPredicate(format: "label == 'Remove exercise'"))
+        scrolls("plan", tab: nil, spot: { CGPoint(x: x, y: height * ($0 ? 0.4 : 0.66)) },
+                place: { handles.element(boundBy: 0).frame.minY }, opened: { removes.count })
+        // Straight across still opens a row, and back closes it.
+        let closed = app.buttons.matching(NSPredicate(format: "value == 'Collapsed'"))
+        if let row = (0..<closed.count).map({ closed.element(boundBy: $0) }).first(where: { $0.isHittable && $0.frame.maxY < height - 130 }) {
+            let had = removes.count, from = CGPoint(x: row.frame.midX, y: row.frame.midY)
+            mark("drag plan row open")
+            across(from: from, by: -130)
+            shot("plan row swiped")
+            if removes.count <= had { broken("a swipe across a plan row shows no Delete", "thumb plan swipe") }
+            across(from: CGPoint(x: from.x - 90, y: from.y), by: 130)
+            if removes.count > had { broken("a swipe back leaves Delete showing", "thumb plan swipe back") }
+        }
+        closeCard("plan card")
+        recover("plan")
+        guard open("plan card opens again", ["Plan day", "Edit plan"]) else { return }
+        closeCard("plan card again")
+        recover("plan")
+    }
+
+    private func thumbsOnWarmups() {
+        tab("today")
+        for _ in 0..<2 { app.swipeDown(velocity: .fast) }
+        guard open("start workout", ["Start ", "Continue workout"], scroll: true) else { return }
+        guard open("fill ramp", ["Fill warm-up ramp"], scroll: true) else { return }
+        shot("ramp")
+        let rows = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Warm-up, '"))
+        let height = app.frame.height
+        func seen() -> CGPoint? {
+            let mids = (0..<rows.count).map { rows.element(boundBy: $0).frame }.filter { $0.height > 0 }
+                .map { CGPoint(x: $0.midX, y: $0.midY) }
+            log("warm-ups at \(mids.map { Int($0.y) })")
+            return mids.filter { $0.y > 130 && $0.y < height - 130 }.min { abs($0.y - height * 0.55) < abs($1.y - height * 0.55) }
+        }
+        for _ in 0..<3 where seen() == nil { app.swipeUp(velocity: .slow); pause(0.8) }
+        let deletes = app.buttons.matching(NSPredicate(format: "label == 'Delete warm-up'"))
+        scrolls("warm-ups", tab: "workout", spot: { down in
+            // A row to land on may have scrolled out: any place in the middle does for the way back.
+            seen() ?? (down ? CGPoint(x: self.app.frame.midX, y: height * 0.4) : nil)
+        }, place: { rows.element(boundBy: 0).frame.minY }, opened: { deletes.count })
+        shot("ramp after")
+        if let at = seen() {
+            mark("drag warm-up open")
+            across(from: at, by: -130)
+            shot("warm-up swiped")
+        }
+    }
+}

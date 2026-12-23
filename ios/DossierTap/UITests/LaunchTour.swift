@@ -306,6 +306,11 @@ final class LaunchTour: XCTestCase {
             log("opened \(opened) screens and cards")
             return
         }
+        if ProcessInfo.processInfo.environment["TOUR_ONLY"] == "thumbs" {
+            thumbs()
+            log("opened \(opened) screens and cards")
+            return
+        }
         if ProcessInfo.processInfo.environment["TOUR_ONLY"] == "final" {
             finalReview()
             log("opened \(opened) screens and cards")

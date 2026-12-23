@@ -475,14 +475,15 @@ private final class PageDrag: UIPanGestureRecognizer {
         let dx = abs(point.x - origin.x)
         let dy = abs(point.y - origin.y)
         guard max(dx, dy) >= 4 else { return }
-        // Clearly sideways: take it at once. A quick flick often starts on a slant, so anything else gets until
-        // 10 pt (where a scroll view would start anyway) to show which way it is going.
-        if dx > dy * 1.35 { state = .began }
+        // Nothing but sideways: take it at once. Anything else gets until 10 pt (where a scroll view would start
+        // anyway) to show which way it is going: a thumb about to scroll often drifts a few points across first, and
+        // a quick flick often starts on a slant.
+        if dx > dy * 3 { state = .began }
         else if max(dx, dy) >= 10 { state = dx > dy * PageDrag.slant ? .began : .failed }
     }
 
     /// How much more sideways than vertical a drag must be to page.
-    static let slant: CGFloat = 1.2
+    static let slant: CGFloat = 1.4
 }
 
 /// Which gesture owns the current touch. A page drag claims it at recognition, so a control under the finger

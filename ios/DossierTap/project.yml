@@ -41,6 +41,9 @@ targets:
         CFBundleURLTypes:
           - CFBundleURLName: com.henrydossantos.dossier.tap
             CFBundleURLSchemes: [dossier]
+        # A 120 Hz iPhone draws the app's own movements at 120 a second too. Without this iOS holds them at 60 while
+        # scrolling runs at 120, so cards looked rougher than the lists on them.
+        CADisableMinimumFrameDurationOnPhone: true
         # A plain launch screen in the app's own background (Resources/Assets.xcassets/LaunchBackground): black, the
         # default appearance, so a phone in Light Mode does not flash white before the app draws.
         UILaunchScreen:
