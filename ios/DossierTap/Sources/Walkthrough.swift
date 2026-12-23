@@ -732,7 +732,7 @@ struct CoachStep: Identifiable, Equatable {
         case .marks(let marks):
             let views = marks.compactMap(CoachMarkView.find)
             let frames = views.compactMap(Self.frame)
-            if marks == [.finish], views.isEmpty { return barButton("Finish workout") }
+            if marks == [.finish], views.isEmpty { return barButton("Finish") }
             guard views.count == marks.count, frames.count == marks.count, let view = views.first else { return nil }
             let frame = frames.dropFirst().reduce(frames[0]) { $0.union($1) }
             if !onScreen(frame) {
@@ -762,16 +762,29 @@ struct CoachStep: Identifiable, Equatable {
     }
 
     /// A button in the system's bar, which UIKit draws itself: the marker behind it is gone. Finish on an iPhone Duo.
-    private func barButton(_ label: String) -> Found? {
-        guard let main else { return nil }
+    /// Known by its item's title; its accessibility label is only there while something like VoiceOver is on.
+    private func barButton(_ title: String) -> Found? {
+        guard let main, let root = main.rootViewController else { return nil }
+        var pages = [root]
+        var place: CGRect?
+        while place == nil, let page = pages.popLast() {
+            pages += page.children
+            if let shown = page.presentedViewController, shown.presentingViewController === page { pages.append(shown) }
+            guard page.viewIfLoaded?.window === main else { continue }
+            let items = page.navigationItem.trailingItemGroups.flatMap(\.barButtonItems)
+            place = items.first { $0.title == title || $0.style == .prominent }?.frame(in: main)
+        }
+        guard let place, !place.isNull, !place.isEmpty else { return nil }
+        // The button there, and the glass around it.
         var button: UIView?
         Self.walk(main) { view in
-            guard button == nil, let control = view as? UIControl, !control.isHidden, control.window != nil else { return }
-            let items = control.allTargets.compactMap { $0 as? UIBarButtonItem }
-            if control.accessibilityLabel == label || items.contains(where: { $0.accessibilityLabel == label }) { button = control }
+            guard button == nil, view is UIControl, !view.isHidden else { return }
+            if Self.near(view.convert(view.bounds, to: main), place, 2) { button = view }
         }
-        guard var whole = button else { return nil }
-        // The glass around it.
+        guard var whole = button else {
+            let frame = place.insetBy(dx: -5, dy: -5)
+            return onScreen(frame) ? Found(frame: frame, radius: min(frame.width, frame.height) / 2) : nil
+        }
         while let up = whole.superview, up.bounds.width >= whole.bounds.width, up.bounds.height >= whole.bounds.height,
               max(up.bounds.width, up.bounds.height) <= 64 { whole = up }
         guard let frame = Self.frame(of: whole), onScreen(frame) else { return nil }
