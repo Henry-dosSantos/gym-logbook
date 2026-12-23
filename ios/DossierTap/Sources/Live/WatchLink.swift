@@ -51,6 +51,7 @@ final class WatchLink: NSObject {
     /// here, with no `await`: messages run in the order they came, and a set is in the log file before the watch
     /// hears so.
     private func take(_ message: WatchMessage) -> [String: Any] {
+        var dealtWith: [String] = []
         var skipped: [String] = []
         LiveWorkoutController.change { model in
             switch message.command {
@@ -58,7 +59,12 @@ final class WatchLink: NSObject {
             case .weightDown: model.weightDown()
             case .repsUp: model.repsUp()
             case .repsDown: model.repsDown()
-            case .log: skipped = message.sets.filter { model.receive($0) == .skipped }.map(\.id)
+            case .log:
+                for set in message.sets {
+                    let receipt = model.receive(set)
+                    if receipt != .later { dealtWith.append(set.id) }
+                    if receipt == .skipped { skipped.append(set.id) }
+                }
             case .addRest: model.addRest(30)
             case .skipRest: model.skipRest()
             // Nothing to change, but a new day may have started since the app last ran.
@@ -66,7 +72,10 @@ final class WatchLink: NSObject {
             }
         }
         let state = state
-        var payload = state.payload(done: done)
+        // The sets just sent are always named, also one from so long ago that it is no longer among the last ones: the
+        // watch would keep it for good.
+        let recent = done
+        var payload = state.payload(done: recent + dealtWith.filter { !recent.contains($0) })
         // The saved context follows too: it is what the watch app draws first the next time it opens, and how it hears
         // of a set that reached the phone after it closed.
         if state != lastSent || !message.sets.isEmpty { try? WCSession.default.updateApplicationContext(payload) }
