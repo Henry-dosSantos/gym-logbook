@@ -14,14 +14,17 @@ enum AppTab: String, Hashable {
 @MainActor
 @Observable final class AppRoute {
     static let shared = AppRoute()
+    /// The model this route belongs to when it isn't the app's own: the walkthrough's sample.
+    @ObservationIgnored weak var sample: AppModel?
+    private var model: AppModel { sample ?? AppModel.shared }
     var tab: AppTab = .today {
         didSet {
             // Leaving the Workout tab with nothing logged ends the provisional workout (its changes become today's plan).
             guard oldValue == .workout, tab != .workout else { return }
             Task { @MainActor in
                 // Straight back on it (a Start link or quick action mid-workout, see `startWorkout`): it was never left.
-                guard AppRoute.shared.tab != .workout else { return }
-                AppModel.shared.leftWorkoutTab()
+                guard self.tab != .workout else { return }
+                self.model.leftWorkoutTab()
             }
         }
     }
@@ -51,6 +54,7 @@ enum AppTab: String, Hashable {
     /// `dossier://settings`. Unknown links are ignored.
     func open(_ url: URL) {
         guard url.scheme == "dossier" else { return }
+        leaveTour()
         switch url.host() ?? "" {
         case "start": startWorkout()
         case "today": tab = .today
@@ -65,7 +69,8 @@ enum AppTab: String, Hashable {
     /// Today, in the workout: back into it when one is going, otherwise start the day Home suggests. After Finish
     /// it only shows Today (Home has Keep going).
     func startWorkout() {
-        let model = AppModel.shared
+        leaveTour()
+        let model = self.model
         // The app may still hold yesterday: a widget's link can arrive before the app has picked up the new day.
         model.wakeIfDayChanged()
         // A workout is going: straight to it. Passing through Today counted as leaving it, which ended a workout
@@ -79,6 +84,11 @@ enum AppTab: String, Hashable {
         if !model.today.started, let day = model.selectedChoice {
             withAnimation(Theme.spring) { model.begin(day.name) }
         }
+    }
+
+    /// Something outside the app asks for a place in it: the walkthrough makes way.
+    func leaveTour() {
+        if sample == nil { Walkthrough.shared.end() }
     }
 
     /// A Home Screen quick action (long press on the icon); its type is the link's host ("start", "history", ...).
@@ -111,7 +121,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         return config
     }
 
-    /// Portrait and landscape, except while setup or the tutorial holds portrait (`OrientationLock`).
+    /// Portrait and landscape, except while setup or the walkthrough holds portrait (`OrientationLock`).
     func application(_ application: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?)
         -> UIInterfaceOrientationMask {
         OrientationLock.mask(for: window)
@@ -151,6 +161,7 @@ struct OpenHistoryIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult {
+        AppRoute.shared.leaveTour()
         AppRoute.shared.tab = .history
         return .result()
     }
@@ -164,6 +175,7 @@ struct OpenProgressIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult {
+        AppRoute.shared.leaveTour()
         AppRoute.shared.tab = .progress
         return .result()
     }

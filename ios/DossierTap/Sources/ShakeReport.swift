@@ -124,7 +124,7 @@ enum ShakeContext {
 
     private static func screen(model: AppModel, route: AppRoute) -> String {
         if model.showWelcome { return "Welcome" }
-        if model.showTutorial { return "Tutorial" }
+        if model.showTutorial { return "Tour" }
         if model.inWorkout { return "Workout" }
         switch route.tab {
         case .today:

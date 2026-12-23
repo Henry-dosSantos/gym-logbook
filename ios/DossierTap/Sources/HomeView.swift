@@ -6,8 +6,8 @@ import SwiftUI
 struct HomeView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dynamicTypeSize) private var typeSize
-    @ObservedObject private var plans = PlanStore.shared
-    @ObservedObject private var goals = GoalStore.shared
+    private var plans: PlanStore { model.plans }
+    private var goals: GoalStore { model.goals }
     @State private var trainAnyway = false
     @State private var overrideKey: String?
     @State private var naming = false
@@ -123,10 +123,7 @@ struct HomeView: View {
         .cardCover(isPresented: $showCooldown, tall: true) {
             CooldownCard().environmentObject(model)
         }
-        .cardCover(isPresented: Binding(get: { model.classToLog != nil }, set: { if !$0 { model.classToLog = nil } }),
-                   tall: true) {
-            ClassLogCard(name: model.classToLog ?? CardioActivity.pilates.title).environmentObject(model)
-        }
+        .cardCover(item: $model.classToLog, tall: true) { ClassLogCard(name: $0.name).environmentObject(model) }
         .planEditor($planTarget)
         .toolbar(model.inWorkout ? .hidden : .visible, for: .tabBar)
         .onChange(of: model.todayDate) { _, _ in
@@ -878,7 +875,7 @@ struct HomeView: View {
             guard let choice else { naming = true; return }
             trainAnyway = false
             if classActivity(choice.name) != nil, model.plan(for: choice).isEmpty {
-                model.classToLog = choice.name
+                model.classToLog = ClassToLog(name: choice.name)
             } else if isCardioDay(choice.name), model.plan(for: choice).isEmpty {
                 showCardio = true
             } else {
@@ -886,6 +883,7 @@ struct HomeView: View {
             }
         }
         .buttonStyle(PrimaryButtonStyle(height: 74, radius: 30))
+        .coachMark(.start, radius: 30)
     }
 
     /// Choosing an extra workout doesn't edit tomorrow or turn the rest day into a saved plan.
@@ -2442,6 +2440,9 @@ private struct PlanTargets: View {
         let scale = model.scale(for: name)
         let unit = model.unit(name)
         let top = topWeight
+        // A new lifter's bench has no weight yet; only a lift done without weight says so.
+        let noWeight = sets.contains { $0.weight == nil } && bodyweightPossible(model.doc, model.settings, name)
+            ? "Bodyweight" : nil
         VStack(alignment: .trailing, spacing: 6) {
             if sets.isEmpty {
                 Text("No sets yet").font(.subheadline)
@@ -2453,7 +2454,7 @@ private struct PlanTargets: View {
                 let isTop = top != nil && planned.weight?.value == top
                 HStack(spacing: 8) {
                     // Each piece keeps its one-line size, so a long name squeezes the name, never the numbers.
-                    Text([isTop ? "Top" : nil, Format.weight(set, units: unit) ?? "Bodyweight"]
+                    Text([isTop ? "Top" : nil, Format.weight(set, units: unit) ?? noWeight]
                         .compactMap { $0 }.joined(separator: " · "))
                         .font(.subheadline.weight(.semibold))
                         .lineLimit(1)

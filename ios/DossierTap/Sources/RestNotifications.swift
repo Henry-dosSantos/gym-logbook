@@ -20,7 +20,7 @@ enum RestNotifications {
 
     /// Idempotent. Follows the rest's end, and the Settings switch for these notifications.
     static func observe(_ model: AppModel) {
-        guard watching == nil else { return }
+        guard watching == nil, !model.isSample else { return }
         watching = model.$restEnds
             .combineLatest(model.$prefs.map(\.restNotify).removeDuplicates())
             .sink { [weak model] end, notify in

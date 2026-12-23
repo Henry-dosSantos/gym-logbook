@@ -6,7 +6,7 @@ struct HistoryScreen: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @EnvironmentObject private var model: AppModel
     @Environment(AppRoute.self) private var route
-    @ObservedObject private var plans = PlanStore.shared
+    private var plans: PlanStore { model.plans }
     @State private var year = 0
     @State private var month = 0
     @State private var selected: DayDate?
@@ -84,6 +84,7 @@ struct HistoryScreen: View {
             .onChange(of: model.prefs.schedule) { _, _ in refreshSuggestions() }
             .onChange(of: plans.plans) { _, _ in refreshSuggestions() }
             .onChange(of: selected) { _, day in
+                Walkthrough.shared.note(.pickedDay)
                 if day != route.historyDay && route.historyExercise == nil { expandedExercise = nil }
             }
             .onChange(of: today) { old, new in
@@ -590,6 +591,7 @@ struct HistoryScreen: View {
                 .transition(.opacity)
             }
         }
+        .coachMark(.days)
     }
 
     /// Mostly vertical and fast.

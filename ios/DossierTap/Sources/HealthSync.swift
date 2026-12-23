@@ -52,6 +52,7 @@ final class HealthSync: ObservableObject {
 
     /// Called from the root views' `.task`; safe to call more than once.
     func attach(_ model: AppModel) {
+        guard !model.isSample else { return }
         refreshStatus()
         guard !attached else { return }
         attached = true

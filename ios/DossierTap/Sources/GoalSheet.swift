@@ -10,7 +10,7 @@ struct GoalSheet: View {
     let points: [ProgressPoint]
 
     @EnvironmentObject private var model: AppModel
-    @ObservedObject private var goals = GoalStore.shared
+    private var goals: GoalStore { model.goals }
     @CloseCard private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -274,7 +274,7 @@ struct GoalSheet: View {
     private var removeButton: some View {
         Button(confirmRemove ? "Tap again to remove" : "Remove goal") {
             if confirmRemove {
-                withAnimation(Theme.spring) { GoalStore.shared.remove(for: key) }
+                withAnimation(Theme.spring) { model.goals.remove(for: key) }
                 dismiss()
             } else {
                 withAnimation(Theme.snappy) { confirmRemove = true }
@@ -305,7 +305,7 @@ struct GoalSheet: View {
 
     private func save() {
         guard weight > 0 else { return }
-        withAnimation(Theme.spring) { GoalStore.shared.set(current, for: key) }
+        withAnimation(Theme.spring) { model.goals.set(current, for: key) }
         Haptics.success()
         dismiss()
     }

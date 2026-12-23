@@ -202,6 +202,7 @@ struct WorkoutView: View {
                 }
                 .buttonStyle(.glassProminent)
                 .tint(Theme.text)
+                .coachMark(.finish, radius: 22)
                 .accessibilityLabel("Finish workout")
             }
         }
@@ -629,7 +630,7 @@ struct WorkoutView: View {
         // A superset turns the page to the next exercise of the round: slide the way it goes.
         if let forward = model.pageAfterLog() { pageForward = forward }
         withAnimation(Theme.spring) { model.logDraft() }
-        if first, model.prefs.restTimer { RestNotifications.requestPermission() }
+        if first, model.prefs.restTimer, !model.isSample { RestNotifications.requestPermission() }
     }
 
     /// One column draws its own bar; two columns (landscape, iPad, a foldable's inner screen) keep the system toolbar.
@@ -700,6 +701,7 @@ struct WorkoutView: View {
         }
         .buttonStyle(.press)
         .glassEffect(.regular.tint(Theme.text).interactive(), in: Circle())
+        .coachMark(.finish, radius: 22)
         .accessibilityLabel("Finish workout")
     }
 
@@ -727,6 +729,7 @@ struct WorkoutView: View {
             }
             .buttonStyle(.press)
             .glassEffect(.regular.interactive(), in: Capsule())
+            .coachMark(.rest, radius: 22)
             .accessibilityLabel("Rest timer")
             .accessibilityValue("\(RestFormat.spoken(model.restRemaining)) left")
             .accessibilityHint("Opens the timer")
@@ -807,6 +810,7 @@ struct WorkoutView: View {
             }
             .foregroundStyle(Theme.text)
         }
+        .coachMark(.rest, radius: 22)
         .accessibilityLabel("Rest timer")
         .accessibilityValue("\(RestFormat.spoken(model.restRemaining)) left")
         .accessibilityHint("Opens the timer")
@@ -898,6 +902,7 @@ struct WorkoutView: View {
                         .frame(minWidth: Theme.tap * 2, minHeight: Theme.tap, alignment: .leading)
                         .padding(.vertical, 4)
                         .padding(.trailing, Self.nameSwipeReach)
+                        .coachMark(.exercise)
                         .contentShape(Rectangle())
                         .onTapGesture {
                             guard !HoldGate.justHeld else { return }
@@ -1710,6 +1715,7 @@ struct WorkoutView: View {
                 .buttonStyle(PrimaryButtonStyle(height: warming ? Theme.actionHeight : Theme.actionHeight + 20,
                                                 haptic: nil))
                 .glassEffectID("primary", in: glass)
+                .coachMark(.logSet, radius: Theme.radiusButton)
                 .accessibilityAction(named: "Log as warm-up") {
                     enterWarmupMode()
                 }
@@ -1909,6 +1915,7 @@ struct ValueTile: View {
         }
         .frame(maxWidth: .infinity)
         .background(tint ?? Theme.tile, in: Theme.squircleLarge)
+        .coachMark(noun == "weight" ? .weight : nil, radius: Theme.radiusLarge)
     }
 
     private func step(_ symbol: String, _ action: @escaping () -> Void) -> some View {
@@ -1919,6 +1926,7 @@ struct ValueTile: View {
         .buttonStyle(GlassSquircleStyle(height: (loggingHeight ?? 500) < 490 ? 48 : 58, radius: Theme.radiusSmall + 6, haptic: nil))
         // Tap: one step. Hold: repeat, faster the longer it's held (no haptic: the value already ticks).
         .holdToRepeat(haptic: false, action)
+        .coachMark(noun == "weight" && symbol == "plus" ? .plus : nil, radius: Theme.radiusSmall + 6)
         .accessibilityLabel("\(symbol == "plus" ? "Increase" : "Decrease") \(noun)")
     }
 }
@@ -2082,7 +2090,7 @@ struct WeightEntrySheet: View {
         if logAfter, !model.needsWeight {
             let first = model.today.setCount == 0
             withAnimation(Theme.spring) { model.logDraft() }
-            if first, model.prefs.restTimer { RestNotifications.requestPermission() }
+            if first, model.prefs.restTimer, !model.isSample { RestNotifications.requestPermission() }
         }
         dismiss()
     }

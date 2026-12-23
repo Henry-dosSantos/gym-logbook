@@ -2,7 +2,7 @@ import DossierCore
 import SwiftUI
 
 /// Lifting basics for brand new lifters, grouped by subject (`beginnerTips` in core). Opens once after the
-/// tutorial when the brand new lifter preset is picked, then from the small tips button on Today, and from
+/// walkthrough when the brand new lifter preset is picked, then from the small tips button on Today, and from
 /// Settings > Beginner tips at any time.
 struct BeginnerTipsView: View {
     /// "Start lifting" the first time, "Done" after.
