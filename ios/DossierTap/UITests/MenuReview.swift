@@ -21,7 +21,7 @@ extension LaunchTour {
         mark("drag \(name) turned round"); quickTaps([open, open]); pause(1.6)
         shot("\(name) turned round")
         mark("morph \(name) opens again"); open.tap(); pause(1.4)
-        mark("drag \(name) turned round open"); quickTaps([open, open]); pause(1.6)
+        mark("drag \(name) turned round open"); quickTaps([open, open], gap: 0.3); pause(1.6)
         shot("\(name) turned round open")
         mark("morph \(name) closes at last"); open.tap(); pause(1.4)
         alive(name)
