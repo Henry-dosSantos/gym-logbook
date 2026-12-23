@@ -1595,7 +1595,12 @@ struct HomeView: View {
         return VStack(alignment: .leading, spacing: 0) {
             Button { openCompleted() } label: {
                 layout {
-                    Text("Completed").font(.headline)
+                    HStack(spacing: 8) {
+                        Image(systemName: "checkmark.circle.fill").accessibilityHidden(true)
+                        Text("Completed")
+                    }
+                    .font(.title3.bold())
+                    .foregroundStyle(Theme.finished)
                     Spacer(minLength: 4)
                     if !model.today.exercises.isEmpty {
                         Text("\(countText(model.today.exercises.count))")
