@@ -32,8 +32,16 @@ struct SettingsScreen: View {
     private var margin: CGFloat { hSize == .regular ? 32 : Theme.margin }
     private var columnWidth: CGFloat { hSize == .regular ? 640 : .infinity }
 
-    /// The rest lengths offered, in seconds.
-    private static let restChoices = [60, 90, 120, 150, 180, 240, 300]
+    /// The rest lengths offered, in seconds, 15 apart.
+    private static let restRange = 60...300
+
+    /// To the next quarter minute that way, from whatever is set.
+    private func stepRest(_ way: Int) {
+        let now = model.prefs.restSeconds
+        let next = way > 0 ? (now / 15 + 1) * 15 : ((now + 14) / 15 - 1) * 15
+        let seconds = min(Self.restRange.upperBound, max(Self.restRange.lowerBound, next))
+        if seconds != now { model.setRestSeconds(seconds) }
+    }
 
     // Preparing a share file should not run every time a set changes on another tab.
     private struct ExportKey: Equatable {
@@ -365,13 +373,12 @@ extension SettingsScreen {
     /// Rest length, units, look and exercise order as four small tiles, then the switches used most.
     private var quickSection: some View {
         let seconds = model.prefs.restSeconds
-        let choices = Self.restChoices
-        let index = choices.firstIndex(of: seconds) ?? choices.firstIndex(where: { $0 >= seconds }) ?? choices.count - 1
         let restTile = QuickTile(title: "Rest between sets", blurb: "The timer after each working set.") {
             HStack(spacing: 6) {
-                Button { model.setRestSeconds(choices[max(0, index - 1)]) } label: { Image(systemName: "minus") }
+                Button { stepRest(-1) } label: { Image(systemName: "minus") }
                     .buttonStyle(QuickStepStyle())
-                    .disabled(index == 0)
+                    .disabled(seconds <= Self.restRange.lowerBound)
+                    .holdToRepeat { stepRest(-1) }
                     .accessibilityLabel("Shorter rest")
                 Text(RestFormat.clock(seconds))
                     .font(.title3.bold())
@@ -380,9 +387,10 @@ extension SettingsScreen {
                     .contentTransition(.numericText())
                     .fixedSize()
                     .frame(maxWidth: .infinity)
-                Button { model.setRestSeconds(choices[min(choices.count - 1, index + 1)]) } label: { Image(systemName: "plus") }
+                Button { stepRest(1) } label: { Image(systemName: "plus") }
                     .buttonStyle(QuickStepStyle())
-                    .disabled(index == choices.count - 1)
+                    .disabled(seconds >= Self.restRange.upperBound)
+                    .holdToRepeat { stepRest(1) }
                     .accessibilityLabel("Longer rest")
             }
             .animation(Theme.quick, value: seconds)
@@ -1041,8 +1049,6 @@ extension SettingsScreen {
     @ViewBuilder
     fileprivate var restCard: some View {
         let seconds = model.prefs.restSeconds
-        let choices = Self.restChoices
-        let index = choices.firstIndex(of: seconds) ?? choices.firstIndex(where: { $0 >= seconds }) ?? choices.count - 1
         SettingsCard(title: "Rest timer",
                      explain: "Counts down after each working set, so you know when to go again.") {
             SettingToggle("Rest timer", "Starts by itself when you log a set.", isOn: Binding(
@@ -1117,9 +1123,8 @@ extension SettingsScreen {
                     }
                     Divider()
                     StepperRow(title: "Rest between sets", blurb: "How long the timer runs.", value: RestFormat.clock(seconds),
-                               canDecrease: index > 0, canIncrease: index < choices.count - 1,
-                               decrease: { model.setRestSeconds(choices[max(0, index - 1)]) },
-                               increase: { model.setRestSeconds(choices[min(choices.count - 1, index + 1)]) })
+                               canDecrease: seconds > Self.restRange.lowerBound, canIncrease: seconds < Self.restRange.upperBound,
+                               decrease: { stepRest(-1) }, increase: { stepRest(1) })
                 }
                 .transition(Theme.unfold)
             }

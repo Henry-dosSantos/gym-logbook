@@ -60,11 +60,11 @@ struct PreviousExerciseIntent: LiveActivityIntent {
 }
 
 struct AddRestIntent: LiveActivityIntent {
-    static var title: LocalizedStringResource = "Add 30 seconds of rest"
+    static var title: LocalizedStringResource = "Add 15 seconds of rest"
     init() {}
     func perform() async throws -> some IntentResult {
         #if !LIVE_EXTENSION
-        await LiveWorkoutController.run(saves: false) { $0.addRest(30) }
+        await LiveWorkoutController.run(saves: false) { $0.addRest(15) }
         #endif
         return .result()
     }
