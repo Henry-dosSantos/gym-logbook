@@ -27,8 +27,10 @@ extension LaunchTour {
         if let push, let legs, let pull {
             let ends = [push, legs, pull].sorted { $0.frame.midY < $1.frame.midY }
             reorder("row down", middle(ends[0]), past: middle(ends[1]).withOffset(CGVector(dx: 0, dy: 14)))
+            landed("row down", [push, legs, pull])
             let first = [push, legs, pull].min { $0.frame.midY < $1.frame.midY }!, last = [push, legs, pull].max { $0.frame.midY < $1.frame.midY }!
             reorder("row up", middle(last), past: middle(first).withOffset(CGVector(dx: 0, dy: -14)))
+            landed("row up", [push, legs, pull])
             let y = legs.frame.midY
             mark("drag scroll from a handle")
             middle(legs).press(forDuration: 0.01, thenDragTo: point(app.frame.width - 40, y - 120), withVelocity: .fast, thenHoldForDuration: 0)
@@ -45,11 +47,13 @@ extension LaunchTour {
         shot("today after")
         // Every name the swipe goes through.
         var names: [String] = []
-        for i in 0..<9 {
+        for i in 0..<8 {
+            guard workoutName.exists else { broken("the swipe left Today", "swiped"); tab("today"); break }
             names.append(workoutName.label)
-            let f = workoutName.frame
-            let from = point(f.minX + 150, f.midY)
-            drag(i == 0 ? "drag name swiped" : "scroll name swiped", from: from, to: point(f.minX + 30, f.midY), velocity: 600)
+            // On the name itself: a swipe beside it turns the page.
+            let f = workoutName.frame, y = f.midY
+            drag(i == 0 ? "drag name swiped" : "scroll name swiped", from: point(f.maxX - 8, y),
+                 to: point(max(4, f.maxX - 120), y), velocity: 600)
         }
         print("QA swiped:", names.joined(separator: " | "))
         // Slid down from the name to Edit list, which stands still under the rows.
@@ -107,6 +111,16 @@ extension LaunchTour {
     private func handle(_ name: String) -> XCUIElement? {
         let e = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Move \(name)")).firstMatch
         return e.waitForExistence(timeout: 2) ? e : nil
+    }
+
+    /// A row still lifted is drawn larger and off its place, so its handle is out of line with the others.
+    private func landed(_ name: String, _ handles: [XCUIElement]) {
+        let spots = handles.map(\.frame).sorted { $0.midY < $1.midY }
+        let gaps = zip(spots.dropFirst(), spots).map { $0.midY - $1.midY }
+        print("QA DROP \(name): x \(spots.map(\.midX)), gaps \(gaps)")
+        if abs(gaps[0] - gaps[1]) > 1 || abs((spots.map(\.midX).max() ?? 0) - (spots.map(\.midX).min() ?? 0)) > 1 {
+            broken("\(name): a row is still lifted", name)
+        }
     }
 
     private func middle(_ e: XCUIElement) -> XCUICoordinate {

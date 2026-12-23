@@ -104,7 +104,8 @@ struct DayListCard: View {
     }
 
     /// Rows come from the side and leave by it, whole: nothing fades.
-    private static var aside: AnyTransition { Theme.transition(.offset(x: -900)) }
+    /// Without the bounce of what closes up around them: over that way it carried a row past the edge of the screen.
+    private static var aside: AnyTransition { Theme.transition(.offset(x: -900).animation(.smooth(duration: 0.4))) }
 
     private var header: some View {
         HStack(alignment: .center, spacing: 12) {

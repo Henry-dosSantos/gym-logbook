@@ -544,7 +544,7 @@ struct HomeView: View {
             .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, y in
                 menus.scrolled = y
             }
-            .frame(height: min(CGFloat(scrolled) * 48 + 12, 396, max(156, room - CGFloat(pinned) * 48)))
+            .frame(height: Self.listHeight(rows: scrolled, room: room - CGFloat(pinned) * 48))
             // Undo and Edit list stay in view under a list long enough to scroll.
             if let undo {
                 // One short line and a glass Undo, so it reads at a glance in the narrow list.
@@ -579,6 +579,12 @@ struct HomeView: View {
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { menus.frame = $0 }
         .sensoryFeedback(.selection, trigger: menus.highlighted) { _, new in new != nil }
         .animation(Theme.snappy, value: undo?.title)
+    }
+
+    /// The height of the rows that scroll. A list too long for it ends half way down a row, so it shows that it goes on.
+    private static func listHeight(rows: Int, room: CGFloat) -> CGFloat {
+        let whole = CGFloat(rows) * 48 + 12, most = min(396, max(156, room))
+        return whole <= most ? whole : 6 + (((most - 6) / 48 - 0.5).rounded(.down) + 0.5) * 48
     }
 
     /// The row under `y` in the menu's own space (6 pt padding, 48 pt rows, the merge header first when merging).
