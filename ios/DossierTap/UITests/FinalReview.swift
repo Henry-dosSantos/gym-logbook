@@ -323,6 +323,8 @@ extension LaunchTour {
                 step("morph picker clear", ["Clear"])
                 step("morph picker catalog", ["Catalog"])
                 step("morph picker yours", ["Yours"])
+                // On a busy Mac iOS asks this late, over the keyboard.
+                allowNotifications()
                 keys("picker new name", "zz")
                 step("exercise added", ["Add zz", "Add exercise", "Add"])
                 shot("exercise added")
