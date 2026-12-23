@@ -378,6 +378,29 @@ private final class KeypadWatch: NSObject {
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(shows(_:)), name: UIResponder.keyboardWillShowNotification, object: nil)
         center.addObserver(self, selector: #selector(gone), name: UIResponder.keyboardDidHideNotification, object: nil)
+        center.addObserver(self, selector: #selector(typing(_:)), name: UITextField.textDidBeginEditingNotification, object: nil)
+        center.addObserver(self, selector: #selector(typing(_:)), name: UITextView.textDidBeginEditingNotification, object: nil)
+    }
+
+    /// Open, an iPhone Duo slides the keypad away once after the app starts and then only takes it off the screen, in
+    /// Apple's own text field too (iOS 27.2). Under a bar with any height it slides every time: a clear one, 1 pt high.
+    @objc private func typing(_ note: Notification) {
+        guard let field = note.object as? UIView, Self.isDuo(field) else { return }
+        // SwiftUI gives its fields an empty bar. One with something in it (the plan editor's) stays.
+        guard (field.inputAccessoryView?.frame.height ?? 0) == 0 else { return }
+        let bar = UIView(frame: CGRect(x: 0, y: 0, width: 100, height: 1))
+        bar.backgroundColor = .clear
+        bar.isUserInteractionEnabled = false
+        bar.accessibilityElementsHidden = true
+        if let field = field as? UITextField { field.inputAccessoryView = bar }
+        else if let field = field as? UITextView { field.inputAccessoryView = bar }
+        field.reloadInputViews()
+    }
+
+    /// Open or closed, its screens are far less tall for their width than any other iPhone's.
+    private static func isDuo(_ view: UIView) -> Bool {
+        guard view.traitCollection.userInterfaceIdiom == .phone, let size = view.window?.screen.bounds.size else { return false }
+        return max(size.width, size.height) < 1.6 * min(size.width, size.height)
     }
 
     func away(_ then: @escaping () -> Void) {
