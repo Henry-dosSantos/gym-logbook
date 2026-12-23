@@ -93,6 +93,14 @@ private struct PinReorder: DropDelegate {
     }
 }
 
+/// See `slidesOver`.
+private struct SearchedRow: ViewModifier {
+    let on: Bool
+    func body(content: Content) -> some View {
+        if on { content.slidesOver(fill: Theme.tile) } else { content }
+    }
+}
+
 /// The exercise the Combine card is open for.
 private struct CombineTarget: Identifiable {
     let name: String
@@ -150,6 +158,9 @@ struct ProgressScreen: View {
     /// The pinned tile being dragged to a new place among the pins.
     @State private var draggingPin: String?
     @FocusState private var searching: Bool
+    /// The search field's size and the Filters button's width: the field folds over the button.
+    @State private var searchSize: CGSize = .zero
+    @State private var filtersWidth: CGFloat = 0
 
     private var screen: ScreenSize { ScreenSize(horizontal: hSize, vertical: vSize) }
     /// List and chart side by side (iPad, a foldable open). Never on a turned iPhone, even a large one: there the
@@ -316,53 +327,51 @@ struct ProgressScreen: View {
                         // Classes only, no lifts yet: the class lists are still a tap away.
                         ClassChips(groups: model.classGroups) { classGroup = $0 }
                         emptyProgress
-                    } else if items.isEmpty {
-                        Text("No exercises match")
-                            .font(.body.weight(.semibold)).padding(.vertical, 18)
                     } else if hasFilters || !query.trimmingCharacters(in: .whitespaces).isEmpty {
-                        if screen.short && items.count > 1 {
-                            // A turned iPhone: the matches in two cards side by side.
-                            let half = (items.count + 1) / 2
-                            HStack(alignment: .top, spacing: Theme.group) {
-                                exerciseRows(Array(items.prefix(half)))
-                                    .background(Theme.tile, in: Theme.squircleSmall)
-                                exerciseRows(Array(items.dropFirst(half)))
-                                    .background(Theme.tile, in: Theme.squircleSmall)
+                        VStack(spacing: 0) {
+                            if screen.short && items.count > 1 {
+                                // A turned iPhone: the matches in two cards side by side.
+                                let half = (items.count + 1) / 2
+                                HStack(alignment: .top, spacing: Theme.group) {
+                                    matches(Array(items.prefix(half)))
+                                    matches(Array(items.dropFirst(half)))
+                                }
+                            } else {
+                                matches(items)
                             }
-                            .transition(.opacity)
-                        } else {
-                            exerciseRows(items)
-                                .background(Theme.tile, in: Theme.squircleSmall)
-                                .transition(.opacity)
                         }
+                        .risesOver()
                     } else {
                         let groups = sections(all)
-                        pinSection(all)
-                        HStack {
-                            Text("By muscle group").font(.headline)
-                            Spacer()
-                            Text("\(all.count) \(all.count == 1 ? "exercise" : "exercises")")
-                                .font(.subheadline).foregroundStyle(Theme.mid)
-                        }
-                        .padding(.vertical, 4)
-                        if screen.short {
-                            // A turned iPhone: the muscle groups in two columns, alternating, so both columns
-                            // start with the groups trained most.
-                            HStack(alignment: .top, spacing: Theme.group) {
-                                ForEach(0..<2, id: \.self) { column in
-                                    VStack(spacing: 9) {
-                                        ForEach(Array(groups.enumerated()).filter { $0.offset % 2 == column }, id: \.element.id) { _, group in
-                                            groupView(group, first: groups.first?.id)
+                        Group {
+                            pinSection(all)
+                            HStack {
+                                Text("By muscle group").font(.headline)
+                                Spacer()
+                                Text("\(all.count) \(all.count == 1 ? "exercise" : "exercises")")
+                                    .font(.subheadline).foregroundStyle(Theme.mid)
+                            }
+                            .padding(.vertical, 4)
+                            if screen.short {
+                                // A turned iPhone: the muscle groups in two columns, alternating, so both columns
+                                // start with the groups trained most.
+                                HStack(alignment: .top, spacing: Theme.group) {
+                                    ForEach(0..<2, id: \.self) { column in
+                                        VStack(spacing: 9) {
+                                            ForEach(Array(groups.enumerated()).filter { $0.offset % 2 == column }, id: \.element.id) { _, group in
+                                                groupView(group, first: groups.first?.id)
+                                            }
                                         }
+                                        .frame(maxWidth: .infinity)
                                     }
-                                    .frame(maxWidth: .infinity)
+                                }
+                            } else {
+                                ForEach(groups) { group in
+                                    groupView(group, first: groups.first?.id)
                                 }
                             }
-                        } else {
-                            ForEach(groups) { group in
-                                groupView(group, first: groups.first?.id)
-                            }
                         }
+                        .staysUnderResults()
                     }
                     if splits { ScrollEnd(shown: $listEnds) }
                 }
@@ -457,7 +466,7 @@ struct ProgressScreen: View {
                                                : AnyLayout(HStackLayout(spacing: 8))
         return row {
             HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass").foregroundStyle(Theme.mid)
+                Image(systemName: "magnifyingglass").fontWeight(.semibold)
                 // The narrow column beside the chart has room for "Search" only; the full prompt was cut with "…".
                 TextField("Search exercises", text: $query, prompt: Text(splits ? "Search" : "Search exercises"))
                     .autocorrectionDisabled()
@@ -468,11 +477,15 @@ struct ProgressScreen: View {
                 if !query.isEmpty {
                     Button("Clear search", systemImage: "xmark.circle.fill") { query = "" }
                         .labelStyle(.iconOnly).frame(minWidth: 36, minHeight: Theme.tap)
+                        .transition(Theme.transition(.scale))
                 }
             }
             .padding(.horizontal, 12)
             .frame(minHeight: 46)
-            .background(Theme.tile, in: Capsule())
+            .foldingSearch(past: typeSize.isAccessibilitySize ? 0 : filtersWidth + 8)
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { searchSize = $0 }
+            // Folding, it passes in front of Filters.
+            .zIndex(1)
             // Opens the chips in place, under the search: no sheet, and each pick filters the list at once.
             Button {
                 searching = false
@@ -487,6 +500,8 @@ struct ProgressScreen: View {
             }
             .buttonStyle(.fluid)
             .fixedSize(horizontal: true, vertical: false)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { filtersWidth = $0 }
+            .foldsBehindSearch(searchSize, gap: 8, below: typeSize.isAccessibilitySize)
             .accessibilityValue(hasFilters ? "\(filters.count) on" : "")
         }
     }
@@ -744,20 +759,37 @@ struct ProgressScreen: View {
     }
 
     @ViewBuilder
-    private func exerciseRows(_ items: [ExerciseProgress], lazy: Bool = true) -> some View {
+    private func exerciseRows(_ items: [ExerciseProgress], lazy: Bool = true, searched: Bool = false) -> some View {
         if lazy {
-            LazyVStack(spacing: 0) { exerciseRowList(items) }
+            LazyVStack(spacing: 0) { exerciseRowList(items, searched: searched) }
         } else {
             VStack(spacing: 0) { exerciseRowList(items) }
         }
     }
 
-    private func exerciseRowList(_ items: [ExerciseProgress]) -> some View {
+    /// The search's results, or that there are none, in one tile that closes and opens as the rows do.
+    private func matches(_ items: [ExerciseProgress]) -> some View {
+        VStack(spacing: 0) {
+            if items.isEmpty {
+                Text("No exercises match")
+                    .font(.body.weight(.semibold))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(16)
+                    .slidesOver(fill: Theme.tile)
+            }
+            exerciseRows(items, searched: true)
+        }
+        .background(Theme.tile)
+        .clipShape(Theme.squircleSmall)
+    }
+
+    /// `searched`: the rows a search narrows as it is typed.
+    private func exerciseRowList(_ items: [ExerciseProgress], searched: Bool = false) -> some View {
             ForEach(items, id: \.key) { item in
-                if item.key != items.first?.key { Divider().padding(.leading, 16) }
                 let open = menuKey == item.key
                 let pinned = layout.pins.contains(item.key)
                 VStack(spacing: 0) {
+                    if item.key != items.first?.key { Divider().padding(.leading, 16) }
                     HStack(spacing: 0) {
                         exerciseLink(item) { row(item) }
                             // Hold still: the actions open under the row. Hold, then move: drag it to the pin.
@@ -790,6 +822,7 @@ struct ProgressScreen: View {
                 // The actions travel with their row when another row's close above it.
                 .geometryGroup()
                 .opacity(hold?.item.key == item.key && hold?.dragging == true ? 0.45 : 1)
+                .modifier(SearchedRow(on: searched))
             }
     }
 
@@ -1001,6 +1034,7 @@ private struct ProgressOrganizer: View {
                 Button { query = "" } label: { Image(systemName: "xmark.circle.fill") }
                     .buttonStyle(.press)
                     .accessibilityLabel("Clear search")
+                    .transition(Theme.transition(.scale))
             }
         }
         .padding(.horizontal, 16)
@@ -1010,23 +1044,24 @@ private struct ProgressOrganizer: View {
 
     /// One tile of rows, divided like GroupSheet's list.
     private func tile<Row: View>(_ items: [ExerciseProgress], @ViewBuilder row: @escaping (ExerciseProgress) -> Row) -> some View {
-        Group {
+        LazyVStack(spacing: 0) {
             if items.isEmpty {
                 Text("No exercises match")
                     .font(.body.weight(.semibold))
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(20)
-                    .background(Theme.tile, in: Theme.squircle)
-            } else {
-                LazyVStack(spacing: 0) {
-                    ForEach(Array(items.enumerated()), id: \.element.key) { i, item in
-                        if i > 0 { Divider().padding(.leading, 18) }
-                        row(item)
-                    }
+                    .slidesOver(fill: Theme.tile)
+            }
+            ForEach(Array(items.enumerated()), id: \.element.key) { i, item in
+                VStack(spacing: 0) {
+                    if i > 0 { Divider().padding(.leading, 18) }
+                    row(item)
                 }
-                .background(Theme.tile, in: Theme.squircle)
+                .slidesOver(fill: Theme.tile)
             }
         }
+        .background(Theme.tile)
+        .clipShape(Theme.squircle)
     }
 
     private func rowLabel(_ text: String, symbol: String?) -> some View {
