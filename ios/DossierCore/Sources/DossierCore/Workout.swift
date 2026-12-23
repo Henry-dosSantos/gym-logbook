@@ -482,7 +482,8 @@ public func fitsWorkoutDay(_ name: String, dayKey: String?, allowUnsorted: Bool 
 
 /// Exercises to do next, likeliest first: the rest of the last session of today's day type in its order, then
 /// whatever else is usually done on this day type, then recent exercises that work the same muscles.
-/// A push day does not pick up leg extensions from other days. Nothing already done today, nor
+/// A push day does not pick up leg extensions from other days, but what this day has regularly stays on it whatever
+/// muscle it is filed under (rear delt rows on Pull). Nothing already done today, nor
 /// `current`, nor anything related to them (Chin ups and Weighted chin ups).
 ///
 /// Away from the gym (apartment, home) that place's own history comes first: its last session of this day type in
@@ -503,8 +504,8 @@ public func upNext(_ doc: Doc, _ settings: Settings, _ now: Date, current: Strin
 
     var out: [String] = []
     var seen = Set<String>()
-    func offer(_ name: String, fromThisDay: Bool) {
-        guard fitsWorkoutDay(name, dayKey: dayKey, allowUnsorted: fromThisDay) else { return }
+    func offer(_ name: String, fromThisDay: Bool, regular: Bool = false) {
+        guard regular || fitsWorkoutDay(name, dayKey: dayKey, allowUnsorted: fromThisDay) else { return }
         let key = exerciseKey(name, aliases)
         // A plank or a carry stays with the day it is done on: borrowed for Pull, it was planned as "8 reps".
         if !fromThisDay, let sets = sessionsOf(doc, key, before, aliases, true).last?.sets, !sets.isEmpty,
@@ -516,20 +517,29 @@ public func upNext(_ doc: Doc, _ settings: Settings, _ now: Date, current: Strin
     }
 
     /// Offers the exercises of `entries`' most recent one in order, then all of them by how often they appear in
-    /// the last 12.
+    /// the last 12. One done in two of those 12 sessions, or in the only one there is, belongs to this day.
     func offerFrom(_ entries: [Entry], reference: Bool, fromThisDay: Bool) {
-        if reference, let ref = entries.last { for l in countingLines(ref) { offer(l.name!, fromThisDay: fromThisDay) } }
         var count: [String: Int] = [:]
+        var sessions: [String: Int] = [:]
         var name: [String: String] = [:]
-        for e in entries.suffix(12) {
+        let recent = entries.suffix(12)
+        for e in recent {
+            var here = Set<String>()
             for l in countingLines(e) {
                 let k = exerciseKey(l.name!, aliases)
                 count[k, default: 0] += 1
+                if here.insert(k).inserted { sessions[k, default: 0] += 1 }
                 name[k] = l.name!
             }
         }
+        func regular(_ k: String) -> Bool { fromThisDay && sessions[k, default: 0] >= min(2, recent.count) }
+        if reference, let ref = entries.last {
+            for l in countingLines(ref) {
+                offer(l.name!, fromThisDay: fromThisDay, regular: regular(exerciseKey(l.name!, aliases)))
+            }
+        }
         for k in count.keys.sorted(by: { count[$0]! != count[$1]! ? count[$0]! > count[$1]! : $0 < $1 }) {
-            offer(name[k]!, fromThisDay: fromThisDay)
+            offer(name[k]!, fromThisDay: fromThisDay, regular: regular(k))
         }
     }
     let past = doc.entries.prefix(before).filter { !countingLines($0).isEmpty }
