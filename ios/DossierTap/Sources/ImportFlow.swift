@@ -68,6 +68,9 @@ struct ImportFlow: View {
     /// The summary of the text as it would be imported, approved fixes included.
     @State private var fixedSummary: LogSummary?
     @FocusState private var editingLine: Int?
+    /// Typing in the chatbot's box. Let go before the page turns, so the keyboard slides away with it: taken off the
+    /// screen along with the box, it was gone from one frame to the next.
+    @FocusState private var pasting: Bool
     /// Why the chosen file gave nothing to import, when it is a file Dossier can't read (an old .xls).
     @State private var emptyReason: String?
     /// The action buttons morph between stages: Choose a file becomes Import, Back stays Back.
@@ -444,6 +447,7 @@ struct ImportFlow: View {
                 .buttonStyle(.glassSquircle)
                 .padding(.top, 4)
                 TextEditor(text: $aiText)
+                    .focused($pasting)
                     .font(.system(.footnote, design: .monospaced))
                     .scrollContentBackground(.hidden)
                     .autocorrectionDisabled()
@@ -523,9 +527,12 @@ struct ImportFlow: View {
                         .controlSize(.large)
                         .frame(maxWidth: .infinity, minHeight: Theme.actionHeight)
                     } else {
-                        Button("Review") { show(normalizeImportedText(aiText), ai: true) }
-                            .buttonStyle(.primary)
-                            .glassEffectID("main", in: glass)
+                        Button("Review") {
+                            pasting = false
+                            show(normalizeImportedText(aiText), ai: true)
+                        }
+                        .buttonStyle(.primary)
+                        .glassEffectID("main", in: glass)
                     }
                     back("Back", to: start == .choose ? .source : nil)
                 case .preview:
@@ -565,6 +572,7 @@ struct ImportFlow: View {
     /// A small glass capsule: one step back, or out of the flow when `step` is nil.
     private func back(_ title: String, to step: Stage?) -> some View {
         Button(title) {
+            pasting = false
             if let step { withAnimation(Theme.spring) { stage = step } } else { onCancel() }
         }
         .buttonStyle(GlassCapsuleStyle())
@@ -687,7 +695,8 @@ struct ImportFlow: View {
 
     /// "Mar 3, 2025".
     private static func day(_ date: Date) -> String {
-        date.formatted(.dateTime.month(.abbreviated).day().year())
+        // Wraps between two dates, never inside one.
+        date.formatted(.dateTime.month(.abbreviated).day().year()).replacingOccurrences(of: " ", with: "\u{A0}")
     }
 }
 
