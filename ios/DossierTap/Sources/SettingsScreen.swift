@@ -42,6 +42,8 @@ struct SettingsScreen: View {
 
     private var logExportCard: some View {
         logCard
+            // So the Rest timer page has the voice's name when it opens.
+            .onAppear { RestSpeech.prepare() }
             .task(id: ExportKey(log: model.text, unit: model.prefs.units, stored: model.prefs.logUnit)) {
                 guard !model.sessionActive else { return }
                 await prepareExport()
@@ -671,7 +673,7 @@ extension SettingsScreen {
             TextField("Sport", text: Binding(
                 get: { model.prefs.sportName },
                 set: { model.setSportName($0) }
-            ), prompt: Text("Sport, e.g. BJJ, soccer, running"))
+            ), prompt: Text("Sport, e.g. BJJ"))
             .font(.body.weight(.semibold))
             .textInputAutocapitalization(.words)
             .frame(minHeight: Theme.tap)
