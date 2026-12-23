@@ -191,12 +191,13 @@ struct SettingsScreen: View {
             .frame(maxWidth: .infinity)
         }
         .returnToTop(on: .settings)
-        // At once, not with the finger: the field folds away as the page scrolls.
-        .scrollDismissesKeyboard(.immediately)
+        .scrollDismissesKeyboard(.interactively)
         // The app's own bar: the title gets a glass border and the search folds into a magnifying glass on
         // scroll, everything gliding left. The title keeps its size.
         .pageBar { compact in
             settingsBar(compact: compact)
+                // The keyboard doesn't stay up for a field that has folded away.
+                .onChange(of: compact) { _, folded in if folded { searchFocused = false } }
                 .frame(maxWidth: columnWidth)
                 .padding(.horizontal, margin)
                 .padding(.top, Theme.group)

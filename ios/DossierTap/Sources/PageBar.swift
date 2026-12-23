@@ -262,10 +262,11 @@ private struct PageTitle: ViewModifier {
 }
 
 enum PageSearch {
-    /// The magnifying glass: the page glides to `tab`'s top as the field opens and the keyboard comes, all at once.
+    /// The magnifying glass: the page glides to `tab`'s top as the field opens, then the keyboard comes. Not at once:
+    /// iOS builds the first keyboard on the main thread, and the page and the field stood still for as long, then jumped.
     @MainActor static func open(_ tab: AppTab, focus: @escaping @MainActor () -> Void) {
         NotificationCenter.default.post(name: .repeatTab, object: tab.rawValue)
-        focus()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { focus() }
     }
 }
 
