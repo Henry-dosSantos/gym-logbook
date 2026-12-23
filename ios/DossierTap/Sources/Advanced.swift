@@ -12,7 +12,6 @@ struct RPEStrip: View {
     @ScaledMetric(relativeTo: .subheadline) private var height: CGFloat = 44
     /// What was picked when the finger came down, so a plain tap on it clears it while a slide never does.
     @State private var startValue: Double??
-    @State private var slid = false
 
     private let scale = RPE.scale
 
@@ -38,21 +37,19 @@ struct RPEStrip: View {
                     }
                 }
                 .contentShape(Rectangle())
-                .gesture(
-                    DragGesture(minimumDistance: 0)
-                        .onChanged { drag in
-                            if startValue == nil { startValue = .some(selection); slid = false }
-                            let value = value(at: drag.location.x, width: geo.size.width)
-                            if abs(drag.translation.width) > 8 { slid = true }
-                            if selection != value { pick(value) }
-                        }
-                        .onEnded { drag in
-                            let value = value(at: drag.location.x, width: geo.size.width)
-                            // A plain tap on the RPE that was already picked clears it.
-                            if !slid, startValue == .some(value) { pick(nil) }
-                            withAnimation(reduceMotion ? nil : Theme.quick) { startValue = nil }
-                        }
-                )
+                // A tap picks, and a tap on the RPE that was already picked clears it. A drag up or down that starts
+                // here scrolls the page.
+                .onTapGesture { point in
+                    let value = value(at: point.x, width: geo.size.width)
+                    pick(selection == value ? nil : value)
+                }
+                .gesture(SidewaysScrub { point, _ in
+                    if startValue == nil { startValue = .some(selection) }
+                    let value = value(at: point.x, width: geo.size.width)
+                    if selection != value { pick(value) }
+                } ended: { _ in
+                    withAnimation(reduceMotion ? nil : Theme.quick) { startValue = nil }
+                })
             }
             .frame(height: height)
         }

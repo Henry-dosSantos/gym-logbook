@@ -503,7 +503,7 @@ struct CardioForm: View {
     }
 }
 
-/// A slider that moves the moment the finger does: the drag is relative (grab anywhere, no jump), a tap jumps to
+/// A slider that follows a finger going sideways: the drag is relative (grab anywhere, no jump), a tap jumps to
 /// the spot, and the thumb is always drawn at the value, so it never stops short of the number. A light tick on
 /// every step.
 private struct CardioSlider: View {
@@ -513,6 +513,8 @@ private struct CardioSlider: View {
     var empty = false
     @Binding var sliding: Bool
     @State private var start: Double?
+    /// How far across the finger was when the slider took it: the value goes on from there, with no jump.
+    @State private var grip: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -535,24 +537,23 @@ private struct CardioSlider: View {
             }
             .frame(width: geo.size.width, height: geo.size.height)
             .contentShape(Rectangle())
-            .highPriorityGesture(DragGesture(minimumDistance: 0, coordinateSpace: .local)
-                .onChanged { drag in
-                    if start == nil {
-                        withAnimation(reduceMotion ? nil : Theme.quick) { start = empty ? range.lowerBound : value }
-                        sliding = true
-                    }
-                    guard let start, abs(drag.translation.width) > 0.5 else { return }
-                    value = start + Double(drag.translation.width / width) * span
+            // A tap jumps the thumb to where it landed. A drag up or down that starts here scrolls the card.
+            .onTapGesture { point in
+                let target = range.lowerBound + Double(min(1, max(0, (point.x - 12) / width))) * span
+                withAnimation(reduceMotion ? nil : Theme.snappy) { value = target }
+            }
+            .gesture(SidewaysScrub { _, across in
+                if start == nil {
+                    withAnimation(reduceMotion ? nil : Theme.quick) { start = empty ? range.lowerBound : value }
+                    grip = across
+                    sliding = true
                 }
-                .onEnded { drag in
-                    // A tap (no travel) jumps the thumb to where it landed.
-                    if abs(drag.translation.width) < 3 {
-                        let target = range.lowerBound + Double((drag.location.x - 12) / width) * span
-                        withAnimation(reduceMotion ? nil : Theme.snappy) { value = target }
-                    }
-                    withAnimation(reduceMotion ? nil : Theme.quick) { start = nil }
-                    sliding = false
-                })
+                guard let start else { return }
+                value = start + Double((across - grip) / width) * span
+            } ended: { _ in
+                withAnimation(reduceMotion ? nil : Theme.quick) { start = nil }
+                sliding = false
+            })
         }
         .frame(height: Theme.tap)
         .reservesHorizontalDrag()

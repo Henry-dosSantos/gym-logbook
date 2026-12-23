@@ -1004,7 +1004,7 @@ struct CoachStep: Identifiable, Equatable {
                       done: { model, _ in model.route.tab == .history },
                       perform: { $0.route.tab = .history }),
             CoachStep(id: "days", target: .marks([.days]), title: "Pick a day",
-                      text: "A dot is a workout. Tap one, or slide a finger across the days.",
+                      text: "A dot is a workout. Tap one, or hold a day and slide across the others.",
                       tab: .history, pause: 1.5,
                       done: { _, _ in shared.signals.contains(.pickedDay) },
                       perform: { $0.route.openDay(DayDate($0.now).adding(days: -2)) }),

@@ -533,30 +533,17 @@ extension LaunchTour {
             shot("month picked")
         }
         backToToday()
-        // Month to week and back, by a drag on the days.
         let logged = app.buttons.matching(NSPredicate(format: "(label CONTAINS ', Push' OR label CONTAINS ', Pull' OR label CONTAINS ', Legs') AND NOT (label CONTAINS 'Planned') AND NOT (label CONTAINS 'Suggested')"))
         if logged.count > 0 {
             let day = logged.element(boundBy: logged.count - 1)
             if day.isHittable { tapMarked("morph day picked", day) }
             let f = day.frame
-            // Slowly: the ring follows the finger from day to day.
-            drag("drag across the days", from: point(f.midX, f.midY), to: point(f.midX, f.midY - 150), velocity: 300)
-            // A flick: the month folds into the week, and out again.
-            func flick(_ name: String, up: Bool) {
-                let from = point(app.frame.midX, up ? 330 : 190), to = point(app.frame.midX, up ? 190 : 330)
-                mark("drag \(name)")
-                from.press(forDuration: 0.01, thenDragTo: to, withVelocity: XCUIGestureVelocity(rawValue: 1800), thenHoldForDuration: 0)
-                pause(settle)
-                alive(name)
-                shot(name)
-            }
-            flick("month to week", up: true)
-            if exact("Next week") != nil {
-                step("morph next week", ["Next week"])
-                step("morph previous week", ["Previous week"])
-                shot("previous week")
-            } else { log("NOT FOUND the week after a flick up") }
-            flick("week to month", up: false)
+            // Held first, the ring follows the finger from day to day. (Scrolls from the days: ThumbScroll.swift.)
+            mark("drag across the days")
+            point(f.midX, f.midY).press(forDuration: 0.5, thenDragTo: point(f.midX, f.midY - 150),
+                                        withVelocity: XCUIGestureVelocity(rawValue: 300), thenHoldForDuration: 0)
+            pause(settle)
+            shot("days slid across")
             backToToday()
             // A day with a workout, so there is one to edit.
             let past = logged.firstMatch
