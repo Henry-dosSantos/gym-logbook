@@ -502,3 +502,14 @@ Walkthrough:
 Remark: with a hardware keyboard, digits typed very fast while the pad is hiding can be lost (265 gave 2, 275 gave 27). With the pad
   already hidden 285 arrived whole. Typed by the tool at machine speed; not seen with the pad's own keys.
 NOT DONE on 2c96338: Light, open flat, a drag downward, the walkthrough's fallback frame, a real iPhone Duo.
+
+24. Number pad open flat, f80da4e and the one-pixel bar (Dec 23, 12:36 to 1:24 PM ET). Duo simulator, iOS 27.2, Release, Dark, made-up log. Pictures: f80da/.
+Correction to 22: those bare-cover runs measured only the first close after a start. They do not prove that UIKit's present() slides.
+f80da4e (DuoCover): FAILS. First close 544 ms, later ones 23, 18, 29, 28 ms. DuoCoverHost is presented, no accessory view.
+Bare UIKit app, five closes, ms: open flat 406 12 10 14 13; bar 0 high 10 12 14 8 10; bar 0.34 high 404 403 397 396 395; bar 1 high 400 396 396 397 396. Closed: all slide.
+Apple's Contacts, search, open flat: 412 400 401 402 416. Why it does not cut is not known.
+One-pixel bar in KeypadWatch, second version (SwiftUI's own bar kept, at least 1 pt high), on df011f1 with SwiftUI's own cover:
+  open flat: Weight 441 439 440 431 432; Set card 567 434 454 442 444; Reps 447; plan editor fields 503 480 477. Weight open and Done, and set card Save, read frame by frame.
+  closed: Weight 425 425 410, one Done read frame by frame.
+Plan editor's Max, BW, Next over the pad: missing on the Duo, open flat now and closed on 2c96338. Regular iPhone: NOT checked, stopped before.
+NOT DONE on the second version: name card, workout note, Light, VoiceOver, folding, half open, walkthrough, search fields, set card closed, regular iPhone.
