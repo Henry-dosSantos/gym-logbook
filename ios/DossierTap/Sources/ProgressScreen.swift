@@ -624,7 +624,9 @@ struct ProgressScreen: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .transition(.opacity)
             } else {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 144), spacing: 10)], spacing: 10) {
+                // One pin a row at accessibility text sizes: in half the width a short name broke inside the word.
+                LazyVGrid(columns: [typeSize.isAccessibilitySize ? GridItem(.flexible())
+                                        : GridItem(.adaptive(minimum: 144), spacing: 10)], spacing: 10) {
                     ForEach(pinned, id: \.key) { item in
                         exerciseLink(item) {
                             VStack(alignment: .leading, spacing: 6) {

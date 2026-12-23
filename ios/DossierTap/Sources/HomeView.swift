@@ -1635,9 +1635,9 @@ struct HomeView: View {
             } label: {
                 VStack(alignment: .leading, spacing: 0) {
                     Divider()
-                    HStack(alignment: .firstTextBaseline) {
+                    nameLayout {
                         Text(exercise.name).font(roomy ? .title3.weight(.medium) : .body.weight(.medium))
-                        Spacer()
+                        Spacer(minLength: 0)
                         Text(verbatim: exercise.sets.isEmpty ? "Warm-up" : Format.setCount(exercise.sets.count) + (weighed ? " · \(unit)" : ""))
                             .foregroundStyle(Theme.mid)
                     }
@@ -1725,12 +1725,19 @@ struct HomeView: View {
         }
     }
 
+    /// A finished exercise's name and its set count: side by side, or at accessibility text sizes the count under the
+    /// name, which would otherwise break inside a short word ("Benc" / "h").
+    private var nameLayout: AnyLayout {
+        typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+                                     : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
+    }
+
     @ViewBuilder
     private func recapRow(_ name: String, _ value: String, minHeight: CGFloat = 45) -> some View {
         Divider()
-        HStack(alignment: .firstTextBaseline) {
+        nameLayout {
             Text(name).font(.body.weight(.medium))
-            Spacer()
+            Spacer(minLength: 0)
             Text(value).foregroundStyle(Theme.mid).multilineTextAlignment(.trailing)
         }
         .font(.subheadline)
