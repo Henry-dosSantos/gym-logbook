@@ -38,7 +38,6 @@ extension LaunchTour {
             mark("drag \(name) fast"); f.typeText(text); pause(1.2)
             mark("drag \(name) fastdel")
             f.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: text.count)); pause(1.2)
-            keys(name, String(text.prefix(2)))
             shot("\(name) typed")
         }
         tab("today")

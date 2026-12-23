@@ -20,31 +20,39 @@ def crop(img, name, pad):
     s = img.shape[1] / W
     return img[max(0, int((y - pad) * s)):int((y + h + pad) * s)], s
 
+def moved(a, b, s):
+    """Where two frames differ, or None when it is only the blinking cursor (one narrow column) or nothing."""
+    d = np.abs(a.astype(np.int16) - b).max(2) > 24
+    cols = np.flatnonzero(d.sum(0) > 1)
+    return d if len(cols) and np.ptp(cols) > 14 * s else None
+
 def flush(name, key, frames):
-    # From the first frame that changed much more than a blinking cursor does.
-    first = next((i for i in range(1, len(frames))
-                  if (np.abs(frames[i].astype(np.int16) - frames[i-1]).max(2) > 40).sum() > 500), None)
-    if first is None:
-        print(f"QA {label} {name} {key}: no change seen"); return
-    used = frames[first-1:first+14]
     x, y, w, h, W, H = boxes[name]
-    s = used[0].shape[1] / W
+    if not frames: print(f"QA {label} {name} {key}: no frames"); return
+    s = frames[0].shape[1] / W
     tile = 6 if h > 40 else 11
     top, bottom = int((60 - tile - 9) * s), int((60 - tile - 1.5) * s)
     low, lower = int((60 + h + tile + 1.5) * s), int((60 + h + tile + 9) * s)
-    outside = 0
-    for a, b in zip(used, used[1:]):
-        d = np.abs(a.astype(np.int16) - b).max(2) > 24
-        outside = max(outside, int(d[top:bottom].sum() + d[low:lower].sum()))
-    print(f"QA {label} {name} {key}: {len(used)} frames, most pixels changed just above or below the box {outside}")
+    # Beside the field, in its own rows: the box's padding and the unit written next to it.
+    rows = slice(int(56 * s), int((64 + h) * s))
+    left, right = slice(0, int(max(0, x - 7) * s)), slice(int((x + w + 7) * s), None)
+    used, worst, side = [], 0, 0
+    for a, b in zip(frames, frames[1:]):
+        d = moved(a, b, s)
+        if d is None: continue
+        if not used: used.append(a)
+        used.append(b)
+        worst = max(worst, int(d[top:bottom].sum() + d[low:lower].sum()))
+        side = max(side, int(d[rows, left].sum() + d[rows, right].sum()))
+    if not used: print(f"QA {label} {name} {key}: only the cursor moved in {len(frames)} frames"); return
+    print(f"QA {label} {name} {key}: {len(used)} moving frames, most pixels changed above or below the box {worst}, beside it {side}")
+    if len(used) > 15: used = [used[round(i * (len(used) - 1) / 14)] for i in range(15)]
     hh, ww = used[0].shape[:2]
     small = [Image.fromarray(f).resize((330, hh * 330 // ww)) for f in used]
     sheet = Image.new("RGB", (330 * 5 + 16, (small[0].height + 4) * 3), (255, 0, 120))
     for i, f in enumerate(small): sheet.paste(f, ((i % 5) * 334, (i // 5) * (f.height + 4)))
     sheet.save(f"{out}/{label}-{name}-{key}.jpg", quality=60)
 
-i, kept, waiting = 0, [], list(keys)
-seen = {}
 order = sorted(range(len(keys)), key=lambda k: keys[k][2])
 live = {k: [] for k in order}
 done = set()
