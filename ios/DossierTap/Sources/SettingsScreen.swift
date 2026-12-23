@@ -1427,43 +1427,44 @@ struct WarmupDuration: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        VStack(alignment: .leading) {
-            ViewThatFits(in: .horizontal) {
-                HStack {
-                    label.fixedSize()
-                    Spacer()
-                    controls
-                }
-                VStack(alignment: .leading) { label; controls }.frame(maxWidth: .infinity, alignment: .leading)
+        ViewThatFits(in: .horizontal) {
+            HStack {
+                label.fixedSize()
+                Spacer()
+                controls
             }
-            if let editing, WarmupRest.parse(editing) == nil {
-                Text("Enter seconds, 1:15, or 0 for Off.").font(.subheadline)
-            }
+            VStack(alignment: .leading) { label; controls }.frame(maxWidth: .infinity, alignment: .leading)
         }
-        .animation(Theme.quick, value: editing.map { WarmupRest.parse($0) == nil } ?? false)
     }
 
     private var label: some View {
-        Label("Warm-up rest", systemImage: "clock").font(.body.weight(.semibold))
+        VStack(alignment: .leading, spacing: 2) {
+            Label("Warm-up rest", systemImage: "clock").font(.body.weight(.semibold))
+            // How to type it, always there: as a line under the box, it came while typing, behind the keyboard.
+            SettingBlurb("90 or 1:30. 0 is Off.")
+        }
     }
+
+    private func shown(_ seconds: Int) -> String { seconds == 0 ? "Off" : RestFormat.clock(seconds) }
 
     private var controls: some View {
         HStack(spacing: 0) {
             step(-15)
-            TextField("Off", text: Binding(get: {
-                editing ?? (seconds == 0 ? "Off" : RestFormat.clock(seconds))
+            TextField("Warm-up rest", text: Binding(get: {
+                editing ?? shown(seconds)
             }, set: {
                 editing = $0
                 invalid.wrappedValue = WarmupRest.parse($0) == nil
-                if let value = WarmupRest.parse($0) ?? ($0.isEmpty ? opened : nil) { seconds = value }
-            }), selection: $selection)
+                // Emptied, or not a time yet ("1:"): the rest it was opened with.
+                if let value = WarmupRest.parse($0) ?? opened { seconds = value }
+            }), selection: $selection, prompt: Text(verbatim: " "))
             // Not the number pad: "1:15" needs the colon. No suggestions: their bar covered the buttons beside the field.
             .keyboardType(.numbersAndPunctuation)
             .autocorrectionDisabled()
             .multilineTextAlignment(.center)
             .font(.headline.monospacedDigit()).fontDesign(.rounded)
-            .modifier(RollingDigits(text: editing ?? (seconds == 0 ? "Off" : RestFormat.clock(seconds)),
-                                    font: .headline.monospacedDigit(), alignment: .center))
+            .modifier(RollingDigits(text: editing ?? shown(seconds), font: .headline.monospacedDigit(), alignment: .center,
+                                    placeholder: shown(seconds)))
             .fontDesign(.rounded)
             .frame(width: 66, height: 44)
             .focused($focused)
@@ -1471,7 +1472,7 @@ struct WarmupDuration: View {
             .onChange(of: focused) { _, active in
                 if active {
                     opened = seconds
-                    let text = editing ?? (seconds == 0 ? "Off" : RestFormat.clock(seconds))
+                    let text = editing ?? shown(seconds)
                     selection = TextSelection(range: text.startIndex..<text.endIndex)
                 } else if !invalid.wrappedValue {
                     editing = nil
