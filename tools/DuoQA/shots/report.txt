@@ -465,3 +465,40 @@ Power and load (EST)
 f345657: compiles. Weight card, Done, open flat: the pad is gone in one frame. Closed: the pad slides.
 Cause: SwiftUI puts an empty inputAccessoryView (RootUIView, height 0) on the text field; still there as the pad closes open flat, UIKit ends the pad's slide at once.
 834639e: compiles, FAILS. UIScreen.snapshotView has no pad in it: a second copy of the dimmed page slides down over the page instead (pad8346/weight-done-open-flat.jpg). One film, Dark. X, drag, Reps, set, note, Light, closed, upright and folding were not tested on it.
+
+The pad open flat, how it was found (f345657 with local prints, Debug, Duo simulator, iOS 27.2). Measured: keyboardWillHide to
+keyboardDidHide. About 400 ms: slides. 10 to 15 ms: cut. Both poses are told duration 0.3833, curve 7, animations enabled.
+Real Weight card, Done:  closed 448 ms (filmed, slides);  open flat 41 ms (filmed, gone in one frame).
+Bare cover with one TextField, open flat, nothing else in it:
+  SwiftUI cover inside the tabs, opaque                               cut
+  the same, tabs' size class override off                             cut
+  the same, PhoneTabs' keyboard observer off                          cut
+  the same, resign inside UIView.animate(0.25)                        cut
+  the same, cover or tab pages ignoring the keyboard's area           cut
+  the same, accessory set to nil before the resign or after DidShow   cut
+  SwiftUI cover at the app's root, opaque                             slides
+  SwiftUI cover at the app's root, .presentationBackground(.clear)    cut
+  UIKit present(), from the root, the tab controller or a tab page    slides (opaque and clear)
+  SwiftUI cover inside the tabs, accessory never let onto the field   slides (one run, 403 ms; replaces a private setter)
+Not run on the real card: FocusState instead of sendAction, no staysPutBehindCards, no clear background, the setter.
+Decision: waits until after 1.0, cards presented through UIKit. 834639e is reverted.
+
+23. 2c96338, the build to hand over (Dec 23, until 2:35 AM ET). Duo simulator, iOS 27.2, Release, Dark, made-up log. Pictures: f2c96/.
+First Finish, closed (f345657, Release, 3 fresh starts): longest time without a new frame 25, 23, 24 ms. PASS.
+Walkthrough:
+  f345657: the Finish, History and Progress rings were missing or in the wrong place and their taps did nothing. FAIL.
+  73436e3: History and Progress right; Finish only right under XCTest, which loads accessibility labels. By hand: no ring. FAIL.
+  With the lines now in 2c96338, by hand, accessibility off: closed Finish, History, Progress; open flat Finish. PASS.
+  2c96338, test3EveryStep, closed: 0 failures, log unchanged. PASS.
+  Open flat, all steps: run on 73436e3 only, before the last Finish lines. Rings right, bubble clear of clock and tabs. "Open a lift"
+    is skipped there because the chart is already open; the test counts that as a failure. Test adapted locally, not pushed.
+    Small fault: the "Pick a day" bubble covers the calendar's last week (27 to 31). Any other day can still be tapped.
+  iPhone SE (3rd generation), 73436e3 plus the Finish lines: all 6 walkthrough tests, 0 failures. PASS.
+2c96338, closed, read frame by frame:
+  Edit workout, set card, 265 typed on the pad, Save: card and pad leave together, page still, Save changes does not move. The set's
+    number fades from 260 to 265 in place about 0.4 s after the card is gone. PASS.
+  Plan editor, a weight, pad in and out: Save plan does not move, fades back in place. PASS.
+  Plan editor, Underhand Rows dragged above Weighted Chin Ups: the drop starts slowly and settles, no jump. One drag upward. PASS.
+Remark: with a hardware keyboard, digits typed very fast while the pad is hiding can be lost (265 gave 2, 275 gave 27). With the pad
+  already hidden 285 arrived whole. Typed by the tool at machine speed; not seen with the pad's own keys.
+NOT DONE on 2c96338: Light, open flat, a drag downward, the walkthrough's fallback frame, a real iPhone Duo.
