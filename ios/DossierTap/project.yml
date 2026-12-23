@@ -15,7 +15,7 @@ settings:
   base:
     SWIFT_VERSION: "5.0"
     MARKETING_VERSION: "1.0.0"
-    CURRENT_PROJECT_VERSION: "29" # last device install: build 28
+    CURRENT_PROJECT_VERSION: "30" # last device install: build 29
     DEVELOPMENT_TEAM: R723VG82L9 # paid since 2026-12-23; the free Personal Team had the same id
 targets:
   DossierTap:
@@ -96,7 +96,8 @@ targets:
         INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace: YES
         INFOPLIST_KEY_NSSupportsLiveActivities: YES # lock screen logging (Live Activity)
         INFOPLIST_KEY_NSHealthUpdateUsageDescription: "Dossier saves each workout you finish to Health, with its start and end time."
-        # No NSHealthShareUsageDescription: 1.0 reads nothing from Health (the heart rate read code was removed for 1.0).
+        # Nothing is read from Health, but App Store Connect refuses an app with HealthKit without this text.
+        INFOPLIST_KEY_NSHealthShareUsageDescription: "Dossier does not read your Health data. It only saves the workouts you finish."
         GENERATE_INFOPLIST_FILE: YES
         # Empty everywhere except CI's launch tour, which passes QA_STACK_FLAGS=-Wl,-stack_size,0x100000: the
         # simulator then gets the iPhone's 1 MB main-thread stack instead of the Mac's 8 MB, so a view type too deep
