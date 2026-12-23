@@ -2310,7 +2310,7 @@ private struct PopOutOption<Value: Hashable> {
 }
 
 /// A choice waits on the icon itself, `back` points above its own place.
-private struct PopOutDrop: ViewModifier {
+struct PopOutDrop: ViewModifier {
     let back: CGFloat
     @Environment(\.menuGrown) private var grown
     @Environment(\.accessibilityReduceMotion) private var reduceMotion

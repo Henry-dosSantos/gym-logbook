@@ -28,6 +28,8 @@ struct SettingsScreen: View {
     @AppStorage(RestSpeech.phraseKey) private var restPhrase = RestSpeech.defaultPhrase
     @FocusState private var phraseFocused: Bool
     @FocusState private var searchFocused: Bool
+    /// The keyboard is up for a field on the page, not for the search.
+    @State private var makesRoom = false
 
     private var margin: CGFloat { hSize == .regular ? 32 : Theme.margin }
     private var columnWidth: CGFloat { hSize == .regular ? 640 : .infinity }
@@ -199,13 +201,11 @@ struct SettingsScreen: View {
             .frame(maxWidth: .infinity)
         }
         .returnToTop(on: .settings)
-        .scrollDismissesKeyboard(.interactively)
+        .scrollingEndsSearch($searchFocused)
         // The app's own bar: the title gets a glass border and the search folds into a magnifying glass on
         // scroll, everything gliding left. The title keeps its size.
         .pageBar { compact in
             settingsBar(compact: compact)
-                // The keyboard doesn't stay up for a field that has folded away.
-                .onChange(of: compact) { _, folded in if folded { searchFocused = false } }
                 .frame(maxWidth: columnWidth)
                 .padding(.horizontal, margin)
                 .padding(.top, Theme.group)
@@ -238,7 +238,7 @@ struct SettingsScreen: View {
                             }
                             .softEdges()
                             .returnToTop(on: .settings)
-                            .scrollDismissesKeyboard(.interactively)
+                            .scrollingEndsSearch($searchFocused)
                         }
                         .paneInset()
                     }
@@ -247,6 +247,13 @@ struct SettingsScreen: View {
                     compactSettings
                 }
             }
+            // The search's keyboard goes over the page: made longer under the finger that puts it away, the page jumped.
+            // Only a field on the page itself (the spoken phrase, Warm-up rest) needs room above it.
+            .ignoresSafeArea(makesRoom ? [] : .keyboard, edges: .bottom)
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+                if !searchFocused { makesRoom = true }
+            }
+            .onChange(of: searchFocused) { _, focused in if focused { makesRoom = false } }
             .background(Theme.background)
             .tint(Theme.text)
             .navigationTitle("Settings")
