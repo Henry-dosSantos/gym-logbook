@@ -234,6 +234,15 @@ final class ImportEverythingTests: XCTestCase {
         XCTAssertEqual(dayTemplate(reps, defaultSettings, day: "Core and carries", now, starter: nil, kept: []), ["Plank"])
     }
 
+    /// Today, History and Start read these three: they must agree when the last Pull was planks alone.
+    func testAPlankOnlySessionDoesNotHideTheLiftsBeforeIt() {
+        let doc = parseDoc("11/15/26\nPull\nRow-135-8/135-8/\nPull ups-10/\n\n11/18/26\nPull\nPlank-60s/60s/\n")
+        let day = DayDate(year: 2026, month: 12, day: 1)
+        XCTAssertEqual(dayTemplate(doc, defaultSettings, day: "Pull", now, starter: nil, kept: []), ["Row", "Pull ups"])
+        XCTAssertEqual(suggestedWorkout(doc, defaultSettings, dayName: "Pull", on: day, now).exercises.map(\.name), ["Row", "Pull Ups"])
+        XCTAssertEqual(Set(usualExercises(doc, defaultSettings, now, dayKey: "pull")), ["Row", "Pull ups"])
+    }
+
     func testADayOfPlanksAloneSuggestsNothingFromOtherDays() {
         let doc = parseDoc("11/15/26\nPush\nBench-135-8/\n\n11/18/26\nPush\nBench-135-8/\n\n"
             + "11/21/26\nPlanks\nPlank-60s/60s/\nSide Plank-30s/\n")

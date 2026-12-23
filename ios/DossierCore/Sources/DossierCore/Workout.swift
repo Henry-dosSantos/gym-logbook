@@ -341,10 +341,8 @@ public func lastSessionSummary(_ doc: Doc, _ settings: Settings, dayKey: String,
 public func dayTemplate(_ doc: Doc, _ settings: Settings, day: String?, _ now: Date, starter: [String]?,
                         kept: [String], calendar: Calendar = .log) -> [String] {
     if let day, let key = normalizeDay(day).key,
-       let last = lastSessionSummary(doc, settings, dayKey: key, now, calendar: calendar) {
-        let before = beforeIndex(doc, now, calendar)
-        return last.items.map(\.name)
-            .filter { !measuredLastTime(doc, exerciseKey($0, settings.aliases), before, settings.aliases) }
+       let names = lastSuggestable(doc, settings, dayKey: key, before: beforeIndex(doc, now, calendar)) {
+        return names
     }
     if let starter { return starter }
     return isActivityDay(day) ? [] : kept
@@ -355,6 +353,22 @@ public func dayTemplate(_ doc: Doc, _ settings: Settings, day: String?, _ now: D
 func measuredLastTime(_ doc: Doc, _ key: String, _ before: Int, _ aliases: [[String]]) -> Bool {
     guard let sets = sessionsOf(doc, key, before, aliases, true).last?.sets, !sets.isEmpty else { return false }
     return sets.allSatisfy { $0.measure != nil }
+}
+
+/// The exercises, in order, of the last session of a day type that has any to suggest: a Pull of planks alone doesn't
+/// hide the lifts of the one before. Empty when none of its last 12 has; nil when the day was never done.
+func lastSuggestable(_ doc: Doc, _ settings: Settings, dayKey: String, before: Int) -> [String]? {
+    let sessions = doc.entries.prefix(before).filter { $0.dayKey == dayKey && !countingLines($0).isEmpty }.suffix(12)
+    guard !sessions.isEmpty else { return nil }
+    for session in sessions.reversed() {
+        var seen = Set<String>()
+        let names = countingLines(session).map { $0.name! }.filter {
+            let key = exerciseKey($0, settings.aliases)
+            return seen.insert(key).inserted && !measuredLastTime(doc, key, before, settings.aliases)
+        }
+        if !names.isEmpty { return names }
+    }
+    return []
 }
 
 /// The exercises of a session that count towards what its day usually holds: not the timed and measured ones.

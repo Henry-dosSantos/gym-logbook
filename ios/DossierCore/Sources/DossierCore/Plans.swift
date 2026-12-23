@@ -310,21 +310,10 @@ public func suggestedWorkout(_ doc: Doc, _ settings: Settings, dayName: String, 
                              effort: Effort = .full, place: Place = .gym, units: String = "lb",
                              calendar: Calendar = .log) -> PlannedWorkout {
     let key = normalizeDay(dayName).key
-    let latest = key.flatMap { k in doc.entries.last(where: { $0.dayKey == k && !countingLines($0).isEmpty }) }
     // The last session of this day type, exercise by exercise in its own order (a repeated exercise once).
     // A day type never done has no last session: six that fit it.
-    var names: [String] = []
-    if let latest {
-        var seen = Set<String>()
-        for l in countingLines(latest) {
-            let k = exerciseKey(l.name!, settings.aliases)
-            guard seen.insert(k).inserted,
-                  !measuredLastTime(doc, k, doc.entries.count, settings.aliases) else { continue }
-            names.append(l.name!)
-        }
-    } else {
-        names = Array(upNext(doc, settings, now, dayKey: key, limit: 6, calendar: calendar).prefix(6))
-    }
+    let names = key.flatMap { lastSuggestable(doc, settings, dayKey: $0, before: doc.entries.count) }
+        ?? Array(upNext(doc, settings, now, dayKey: key, limit: 6, calendar: calendar).prefix(6))
     let exercises = names.map { name -> PlannedExercise in
         PlannedExercise(name: properName(name), sets: plannedSuggestion(doc, settings, name, now, effort: effort,
                                                                        place: place, units: units, calendar: calendar))
