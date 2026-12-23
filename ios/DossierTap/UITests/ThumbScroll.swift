@@ -298,6 +298,29 @@ extension LaunchTour {
         }
         guard list() else { return broken("the name list closed", "thumb names") }
         oneOpen("names", first, second, opened: { hides.count })
+        // One of the buttons, tapped once a swipe has uncovered it.
+        guard list() else { return broken("the name list closed", "thumb names") }
+        mark("drag names for a button")
+        across(from: first, by: -130)
+        let rename = app.buttons.matching(NSPredicate(format: "label == %@", "Rename \(others[0])")).firstMatch
+        if rename.exists, rename.isHittable {
+            let up = cards, middle = CGPoint(x: rename.frame.midX, y: rename.frame.midY)
+            mark("tap names button"); point(middle.x, middle.y).tap(); pause(1.2)
+            let asks = app.textFields.count > 0
+            log("THUMB names Rename tapped: \(asks)")
+            shot("names rename")
+            if !asks { broken("Rename behind a name does nothing", "thumb names button") }
+            if cards > up { closeCard("rename card") } else if let away = exact("Cancel", wait: 1) { away.tap(); pause(1) }
+        } else { broken("Rename behind a name is out of reach", "thumb names button") }
+        // The list closes with a name still open, and comes back with none.
+        guard list() else { return broken("the name list closed", "thumb names") }
+        mark("drag names before closing")
+        across(from: first, by: -130)
+        mark("morph names close with one open"); at.tap(); pause(settle)
+        let gone = exact("New workout", wait: 0.4) == nil
+        guard list() else { return broken("the name list does not open again", "thumb names") }
+        log("THUMB names list closed with one open: \(gone), open after: \(hides.count)")
+        if !gone || hides.count > 0 { broken("the name list closed with a name open leaves it open", "thumb names close") }
         // Held, the finger slides over the names and picks the one it leaves.
         guard list() else { return broken("the name list closed", "thumb names") }
         mark("drag hold names and slide")
