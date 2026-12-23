@@ -1,0 +1,93 @@
+QA se: iPhone SE (3rd generation) on com.apple.CoreSimulator.SimRuntime.iOS-27-2, dark
+	 Executed 1 test, with 0 failures (0 unexpected) in 387.053 (387.067) seconds
+	 Executed 1 test, with 0 failures (0 unexpected) in 387.053 (387.074) seconds
+	 Executed 1 test, with 0 failures (0 unexpected) in 387.053 (387.075) seconds
+QA BOX goal 36.0 268.0 129.5 54.5 375.0 667.0
+QA BOX plan 71.25 329.25 111.0 45.5 375.0 667.0
+QA BOX reps 44.0 273.5 240.0 68.5 375.0 667.0
+QA BOX rest 88.0 388.0 66.0 22.0 375.0 667.0
+QA BOX set 28.0 193.0 153.5 97.0 375.0 667.0
+QA BOX weight 44.0 329.5 264.0 68.5 375.0 667.0
+QA se 46 keys, ['weight', 'reps', 'set', 'rest', 'goal', 'plan']
+QA se weight 00-key0_1: 27 moving frames, most pixels changed above or below the box 0, beside it 0
+QA se weight 01-key1_4: 31 moving frames, most pixels changed above or below the box 0, beside it 0
+QA se weight 02-key2_2: 3 moving frames, most pixels changed above or below the box 0, beside it 0
+QA se weight 03-key3_.: 11 moving frames, most pixels changed above or below the box 0, beside it 0
+QA se weight 04-key4_5: 30 moving frames, most pixels changed above or below the box 0, beside it 0
+QA se weight 05-key0_del: 12 moving frames, most pixels changed above or below the box 0, beside it 0
+QA se weight 06-key1_del: 11 moving frames, most pixels changed above or below the box 0, beside it 0
+QA se weight 07-key2_del: 12 moving frames, most pixels changed above or below the box 0, beside it 0
+QA se weight 08-key3_del: 11 moving frames, most pixels changed above or below the box 0, beside it 0
+QA se weight 09-key4_del: 27 moving frames, most pixels changed above or below the box 0, beside it 0
+QA se weight 10-fast: 33 moving frames, most pixels changed above or below the box 0, beside it 0
+QA se weight 11-fastdel: 16 moving frames, most pixels changed above or below the box 0, beside it 0
+QA se reps 12-key0_1: 26 moving frames, most pixels changed above or below the box 0, beside it 0
+QA se reps 13-key1_2: 31 moving frames, most pixels changed above or below the box 0, beside it 0
+QA se reps 14-key0_del: 13 moving frames, most pixels changed above or below the box 0, beside it 0
+QA se reps 15-key1_del: 20 moving frames, most pixels changed above or below the box 0, beside it 1
+QA se reps 16-fast: 29 moving frames, most pixels changed above or below the box 0, beside it 0
+QA se reps 17-fastdel: 17 moving frames, most pixels changed above or below the box 0, beside it 0
+QA se set 18-key0_9: 27 moving frames, most pixels changed above or below the box 193, beside it 0
+QA se set 19-key1_5: 30 moving frames, most pixels changed above or below the box 0, beside it 21
+QA se set 20-key0_del: 15 moving frames, most pixels changed above or below the box 0, beside it 24
+QA se set 21-key1_del: 29 moving frames, most pixels changed above or below the box 0, beside it 20
+QA se set 22-fast: 32 moving frames, most pixels changed above or below the box 0, beside it 18
+QA se set 23-fastdel: 15 moving frames, most pixels changed above or below the box 0, beside it 20
+QA se rest 24-key0_9: 11 moving frames, most pixels changed above or below the box 1635, beside it 5310
+QA se rest 25-key1_0: 10 moving frames, most pixels changed above or below the box 1650, beside it 5360
+QA se rest 26-key0_del: 6 moving frames, most pixels changed above or below the box 0, beside it 0
+QA se rest 27-key1_del: 7 moving frames, most pixels changed above or below the box 269, beside it 7
+QA se rest 28-fast: 8 moving frames, most pixels changed above or below the box 1635, beside it 5310
+QA se rest 29-fastdel: 7 moving frames, most pixels changed above or below the box 0, beside it 0
+QA se goal 30-key0_3: 29 moving frames, most pixels changed above or below the box 301, beside it 0
+QA se goal 31-key1_1: 20 moving frames, most pixels changed above or below the box 0, beside it 0
+QA se goal 32-key2_5: 28 moving frames, most pixels changed above or below the box 0, beside it 0
+QA se goal 33-key0_del: 12 moving frames, most pixels changed above or below the box 0, beside it 0
+QA se goal 34-key1_del: 10 moving frames, most pixels changed above or below the box 0, beside it 0
+QA se goal 35-key2_del: 33 moving frames, most pixels changed above or below the box 0, beside it 0
+QA se goal 36-fast: 30 moving frames, most pixels changed above or below the box 0, beside it 0
+QA se goal 37-fastdel: 14 moving frames, most pixels changed above or below the box 0, beside it 0
+QA se plan 38-key0_1: 10 moving frames, most pixels changed above or below the box 0, beside it 1
+QA se plan 39-key1_6: 7 moving frames, most pixels changed above or below the box 0, beside it 1
+QA se plan 40-key2_5: 15 moving frames, most pixels changed above or below the box 0, beside it 1
+QA se plan 41-key0_del: 11 moving frames, most pixels changed above or below the box 0, beside it 1
+QA se plan 42-key1_del: 7 moving frames, most pixels changed above or below the box 0, beside it 1
+QA se plan 43-key2_del: 3 moving frames, most pixels changed above or below the box 0, beside it 1
+QA se plan 44-fast: 10 moving frames, most pixels changed above or below the box 0, beside it 1
+QA se plan 45-fastdel: 12 moving frames, most pixels changed above or below the box 0, beside it 1
+QA max: iPhone 17 Pro Max on com.apple.CoreSimulator.SimRuntime.iOS-27-2, light
+	 Executed 1 test, with 1 failure (0 unexpected) in 247.029 (247.085) seconds
+	 Executed 1 test, with 1 failure (0 unexpected) in 247.029 (247.086) seconds
+	 Executed 1 test, with 1 failure (0 unexpected) in 247.029 (247.088) seconds
+ios/DossierTap/UITests/FinalReview.swift:57: error: -[LaunchTour.LaunchTour testTour] : Failed to get matching snapshot: No matches found for first query match sequence: `Descendants matching type TextField` -> `Elements matching predicate 'label BEGINSWITH "Warm-up"'`, given input App element pid: 16660
+QA BOX reps 44.0 476.3333435058594 305.3333435058594 68.66665649414062 440.0 956.0
+QA BOX set 28.0 396.3333333333333 186.0 96.66666666666669 440.0 956.0
+QA BOX weight 44.0 532.3333129882812 329.0 68.66668701171875 440.0 956.0
+QA NOT FOUND key 9 for rest
+QA NOT FOUND key Delete for rest
+QA NOT FOUND the typed box for rest
+QA max 24 keys, ['weight', 'reps', 'set']
+QA max weight 00-key0_1: 24 moving frames, most pixels changed above or below the box 0, beside it 82
+QA max weight 01-key1_4: 30 moving frames, most pixels changed above or below the box 0, beside it 18
+QA max weight 02-key2_2: 27 moving frames, most pixels changed above or below the box 0, beside it 32
+QA max weight 03-key3_.: 12 moving frames, most pixels changed above or below the box 0, beside it 18
+QA max weight 04-key4_5: 9 moving frames, most pixels changed above or below the box 0, beside it 18
+QA max weight 05-key0_del: 16 moving frames, most pixels changed above or below the box 0, beside it 32
+QA max weight 06-key1_del: 12 moving frames, most pixels changed above or below the box 0, beside it 32
+QA max weight 07-key2_del: 17 moving frames, most pixels changed above or below the box 0, beside it 18
+QA max weight 08-key3_del: 18 moving frames, most pixels changed above or below the box 0, beside it 18
+QA max weight 09-key4_del: 28 moving frames, most pixels changed above or below the box 0, beside it 32
+QA max weight 10-fast: 44 moving frames, most pixels changed above or below the box 0, beside it 82
+QA max weight 11-fastdel: 21 moving frames, most pixels changed above or below the box 0, beside it 82
+QA max reps 12-key0_1: 33 moving frames, most pixels changed above or below the box 0, beside it 4
+QA max reps 13-key1_2: 39 moving frames, most pixels changed above or below the box 0, beside it 4
+QA max reps 14-key0_del: 18 moving frames, most pixels changed above or below the box 0, beside it 4
+QA max reps 15-key1_del: 23 moving frames, most pixels changed above or below the box 0, beside it 4
+QA max reps 16-fast: 39 moving frames, most pixels changed above or below the box 0, beside it 4
+QA max reps 17-fastdel: 21 moving frames, most pixels changed above or below the box 0, beside it 4
+QA max set 18-key0_9: 32 moving frames, most pixels changed above or below the box 308, beside it 10
+QA max set 19-key1_5: 31 moving frames, most pixels changed above or below the box 0, beside it 9
+QA max set 20-key0_del: 18 moving frames, most pixels changed above or below the box 0, beside it 10
+QA max set 21-key1_del: 34 moving frames, most pixels changed above or below the box 0, beside it 9
+QA max set 22-fast: 38 moving frames, most pixels changed above or below the box 0, beside it 10
+QA max set 23-fastdel: 29 moving frames, most pixels changed above or below the box 0, beside it 10
