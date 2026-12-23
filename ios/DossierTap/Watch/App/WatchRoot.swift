@@ -79,7 +79,7 @@ struct WatchRoot: View {
             } else if state.held {
                 MessageScreen(title: link.waiting == 1 ? "Set saved here" : "\(link.waiting) sets saved here",
                               message: "What's next shows up when your iPhone answers.")
-                    .transition(.opacity)
+                    .transition(.move(edge: .bottom))
             } else {
                 Group {
                     if state.layout == WatchLayout.both {
