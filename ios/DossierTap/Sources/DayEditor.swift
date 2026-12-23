@@ -208,6 +208,7 @@ struct DayEditor: View {
     var body: some View {
         editor.cardCloseGuard {
             guard losesWork else { return true }
+            putPadAway()
             discarding = true
             return false
         }
@@ -269,7 +270,9 @@ struct DayEditor: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel", systemImage: "xmark") {
-                        if losesWork { discarding = true } else { dismiss() }
+                        guard losesWork else { return dismiss() }
+                        putPadAway()
+                        discarding = true
                     }
                 }
                 ToolbarItemGroup(placement: .keyboard) {
@@ -295,6 +298,7 @@ struct DayEditor: View {
                 if hasPlan {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button("Remove plan", systemImage: "trash") {
+                            putPadAway()
                             removeFailed = false
                             removing = true
                         }
@@ -354,7 +358,7 @@ struct DayEditor: View {
             .sensoryFeedback(.selection, trigger: exercises.count)
             .cardCover(item: $rangeEdit) { edit in
                 if let row = edit.menu {
-                    exerciseOptions(row, name: edit.name)
+                    ClosesCard { exerciseOptions(row, name: edit.name, dismiss: $0) }
                 } else {
                     RepRangeSheet(name: edit.name, range: range(for: edit.name)) { range in
                         if planning {
@@ -488,6 +492,7 @@ struct DayEditor: View {
                                 }
                                 .holdForTrash(id: exercise.id, shown: $trashShown, label: "Delete \(properName(exercise.name))",
                                               allowed: lifted == nil) {
+                                    putPadAway()
                                     trashAsk = exercise
                                 }
                                 .offset(y: dragOffset(exercise.id, ids))
@@ -514,13 +519,12 @@ struct DayEditor: View {
             .onScrollPhaseChange { _, phase in if phase != .idle { hideTrash() } }
             .onChange(of: lifted) { _, now in if now != nil { hideTrash() } }
             .cardCover(item: $trashAsk) { row in
-                ConfirmCard(title: "Delete \(properName(row.name))?",
-                            message: row.sets.count == 1 ? "Its set comes off this day."
-                                : row.sets.isEmpty ? nil : "Its \(row.sets.count) sets come off this day.",
-                            confirmTitle: "Delete", confirm: {
-                    trashAsk = nil
-                    remove(row.id)
-                }, cancel: { trashAsk = nil })
+                ClosesCard { dismiss in
+                    ConfirmCard(title: "Delete \(properName(row.name))?",
+                                message: row.sets.count == 1 ? "Its set comes off this day."
+                                    : row.sets.isEmpty ? nil : "Its \(row.sets.count) sets come off this day.",
+                                confirmTitle: "Delete", confirm: { dismiss { remove(row.id) } }, cancel: { dismiss() })
+                }
             }
             .onScrollGeometryChange(for: ScrollGeometry.self) { $0 } action: { _, now in spots.page = now }
             .onChange(of: expanded) { _, id in
@@ -631,7 +635,10 @@ struct DayEditor: View {
         return layout {
             planTitle
             if !resting {
-                Button { picking = true } label: {
+                Button {
+                    putPadAway()
+                    picking = true
+                } label: {
                     HStack {
                         Image(systemName: "magnifyingglass")
                         Text("Search exercises")
@@ -656,6 +663,7 @@ struct DayEditor: View {
                 .font(.subheadline.weight(.semibold))
             HStack {
                 Button {
+                    putPadAway()
                     customDay = ""
                     choosingDay = true
                 } label: {
@@ -742,6 +750,12 @@ struct DayEditor: View {
     private func finishTyping() {
         focused = nil
         Haptics.row()
+    }
+
+    /// Before a card opens over the page. Left to the system, the number gets the keypad back as that card closes:
+    /// after Discard changes its Max and Next flashed over the page behind.
+    private func putPadAway() {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }
 
     private var addsToWorkout: Bool {
@@ -1023,7 +1037,7 @@ struct DayEditor: View {
                                 .frame(width: Theme.tap, height: Theme.tap).contentShape(Rectangle())
                         }
                         .buttonStyle(.press)
-                        .accessibilityLabel("Done")
+                        .accessibilityLabel("Set \(index + 1) done")
                         .transition(Theme.transition(.scale(scale: 0.6).combined(with: .opacity)))
                     } else {
                         Button {
@@ -1056,6 +1070,7 @@ struct DayEditor: View {
                 Button("Add set", systemImage: "plus") { addSet(row.id) }
                 Spacer()
                 Button("Rep range \(reps.lowerBound)–\(reps.upperBound)") {
+                    putPadAway()
                     rangeEdit = RangeEdit(name: row.name)
                 }
             }
@@ -1073,7 +1088,7 @@ struct DayEditor: View {
     }
 
     /// An exercise's options (what the system menu held): rep range, move up or down, remove.
-    private func exerciseOptions(_ row: UUID, name: String) -> some View {
+    private func exerciseOptions(_ row: UUID, name: String, dismiss: CloseCard.Action) -> some View {
         let i = exercises.firstIndex { $0.id == row }
         let range = model.repRange(name)
         var options = [OptionsCard.Option(title: "Rep range \(range.lowerBound)\u{2013}\(range.upperBound)",
@@ -1082,21 +1097,18 @@ struct DayEditor: View {
         }]
         if let i, i > 0 {
             options.append(.init(title: "Move up", systemImage: "arrow.up") {
-                rangeEdit = nil
-                move(i, by: -1)
+                dismiss { move(i, by: -1) }
             })
         }
         if let i, i < exercises.count - 1 {
             options.append(.init(title: "Move down", systemImage: "arrow.down") {
-                rangeEdit = nil
-                move(i, by: 1)
+                dismiss { move(i, by: 1) }
             })
         }
         options.append(.init(title: "Remove", systemImage: "trash", destructive: true) {
-            rangeEdit = nil
-            remove(row)
+            dismiss { remove(row) }
         })
-        return OptionsCard(title: properName(name), options: options, cancel: { rangeEdit = nil })
+        return OptionsCard(title: properName(name), options: options, cancel: { dismiss() })
     }
 
     private func exerciseCard(_ i: Int, _ ex: DraftExercise) -> some View {

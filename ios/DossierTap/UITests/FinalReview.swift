@@ -598,6 +598,10 @@ extension LaunchTour {
             shot("plan set removed")
             if step("plan range card", ["Rep range"]) { shot("plan range card"); closeCard("plan range card") }
         } else { log("NOT FOUND a plan row"); dump("plan row") }
+        // Left while typing: the keypad goes with the question, and nothing of it comes back over the page behind.
+        if let cell = app.textFields.allElementsBoundByIndex.first(where: { $0.isHittable }) {
+            tapMarked("morph plan cell before leaving", cell)
+        } else { log("NOT FOUND a plan cell to leave from") }
         if step("plan discard question", ["Cancel"]) { step("close plan discarded", ["Discard changes"]) }
         recover("plan card")
     }
