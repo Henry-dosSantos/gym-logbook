@@ -254,7 +254,10 @@ struct HistoryScreen: View {
         route.historyEntry = nil
         Task { @MainActor in
             await Task.yield()
-            guard selected == day else { return }
+            guard selected == day else {
+                route.historyStands?()
+                return
+            }
             expandedExercise = exercise
             route.historyExercise = nil
             if let entry {
@@ -262,6 +265,9 @@ struct HistoryScreen: View {
             } else {
                 scrollPosition.scrollTo(id: day, anchor: .top)
             }
+            // Two frames later the scroll is on screen.
+            try? await Task.sleep(for: .milliseconds(34))
+            route.historyStands?()
         }
     }
 
