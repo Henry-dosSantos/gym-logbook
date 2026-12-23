@@ -86,6 +86,8 @@ struct DayEditor: View {
     @State private var widePlan = false
     @State private var editingSet: EditorSet?
     @State private var rangeEdit: RangeEdit?
+    @State private var exerciseMenu: ExerciseMenu?
+    @State private var menuSources = MenuSources()
     @State private var removing = false
     @State private var removeFailed = false
     @State private var saveFailed = false
@@ -172,8 +174,13 @@ struct DayEditor: View {
     /// the rep range swaps the card in place.
     private struct RangeEdit: Identifiable {
         let name: String
-        var menu: UUID? = nil
-        var id: String { (menu == nil ? "range-" : "menu-") + name }
+        var id: String { "range-" + name }
+    }
+
+    /// The exercise whose options are open.
+    private struct ExerciseMenu: Identifiable {
+        let id: UUID
+        let name: String
     }
 
     private struct EditorSet: Identifiable {
@@ -350,10 +357,10 @@ struct DayEditor: View {
                                 }
                                 picking = false
                             }
-                            .transition(Theme.transition(.move(edge: .trailing).combined(with: .opacity)))
+                            .transition(Theme.slide(.trailing))
                         } else {
                             ExercisePicker(onPick: add, dismissesOnPick: false)
-                                .transition(Theme.transition(.move(edge: .leading).combined(with: .opacity)))
+                                .transition(Theme.slide(.leading))
                         }
                     }
                     .animation(reduceMotion ? nil : Theme.snappy, value: cardioPick)
@@ -371,18 +378,15 @@ struct DayEditor: View {
             }
             .sensoryFeedback(.selection, trigger: exercises.count)
             .cardCover(item: $rangeEdit, pageStays: true) { edit in
-                if let row = edit.menu {
-                    ClosesCard { exerciseOptions(row, name: edit.name, dismiss: $0) }
-                } else {
-                    RepRangeSheet(name: edit.name, range: range(for: edit.name)) { range in
-                        if planning {
-                            repRanges[model.key(edit.name)] = range
-                        } else {
-                            model.setRepRange(edit.name, range)
-                        }
+                RepRangeSheet(name: edit.name, range: range(for: edit.name)) { range in
+                    if planning {
+                        repRanges[model.key(edit.name)] = range
+                    } else {
+                        model.setRepRange(edit.name, range)
                     }
                 }
             }
+            .optionsMenu(item: $exerciseMenu, sources: menuSources) { exerciseOptions($0.id, name: $0.name) }
             .cardCover(isPresented: $removing) {
                 ConfirmCard(title: removeFailed ? "Couldn’t remove this plan" : "Remove this plan?",
                             confirmTitle: removeFailed ? "Try again" : "Remove plan", confirm: {
@@ -404,6 +408,7 @@ struct DayEditor: View {
                 if !addsToWorkout { dayField }
                 if resting && (!exercises.isEmpty || !bouts.isEmpty) {
                     Text("Remove the entries below to save a rest day.")
+                        .transition(Theme.unfold)
                 }
                 ForEach(numbered(bouts, by: { "\($0)" })) { item in
                     let index = item.index
@@ -421,7 +426,7 @@ struct DayEditor: View {
                     }
                     .padding(16)
                     .background(Theme.tile, in: Theme.squircle)
-                    .transition(Theme.transition(.opacity.combined(with: .scale(scale: 0.97))))
+                    .transition(Theme.unfold)
                 }
                 // A class day logs the class (type, time, level) on the same card as cardio.
                 if let activity = classActivity(dayName), !resting, bouts.isEmpty {
@@ -430,9 +435,11 @@ struct DayEditor: View {
                         picking = true
                     }
                     .buttonStyle(.glassSquircle)
+                    .transition(Theme.unfold)
                 }
                 ForEach(Array(exercises.enumerated()), id: \.element.id) { index, exercise in
                     exerciseCard(index, exercise)
+                        .transition(Theme.unfold)
                 }
                 Button("Add exercise", systemImage: "plus") { picking = true }
                     .buttonStyle(.glassSquircle)
@@ -500,6 +507,7 @@ struct DayEditor: View {
                                     rowFrames[exercise.id] = $0
                                 }
                                 .id(exercise.id)
+                                .transition(Theme.unfold)
                                 // Outermost, or the row goes under the ones it passes.
                                 .zIndex(lifted == exercise.id ? 1 : 0)
                             }
@@ -659,6 +667,7 @@ struct DayEditor: View {
                 .accessibilityLabel("Search exercises")
                 .padding(.top, 4)
                 .frame(maxWidth: widePlan ? 320 : .infinity)
+                .transition(Theme.unfold)
             }
         }
     }
@@ -675,7 +684,7 @@ struct DayEditor: View {
                     HStack(spacing: 8) {
                         Text(resting ? "Rest day" : dayName.isEmpty ? "Workout" : dayName)
                             .font(.largeTitle.bold()).fontDesign(.rounded)
-                            .contentTransition(.opacity)
+                            .rolls(resting ? "Rest day" : dayName)
                         Image(systemName: "chevron.down").font(.headline)
                     }
                     .frame(minHeight: Theme.tap)
@@ -688,15 +697,20 @@ struct DayEditor: View {
             if resting {
                 if let previousDay {
                     Text("Your \(previousDay) edits are kept until you save.")
+                        .transition(Theme.unfold)
                     Button("Restore \(previousDay)", systemImage: "arrow.uturn.backward") {
                         pickDay(previousDay)
                     }
                     .buttonStyle(.glassCapsule)
+                    .transition(Theme.grow(.leading))
                 }
             } else {
                 if isActivityDay(dayName), exercises.isEmpty {
                     Text(isClassDay(dayName) ? "Log it when class ends: which one, when, how long." : "Choose the activity and duration when you train.").font(.subheadline)
-                } else if let basis = basisText { Text(basis).font(.subheadline) }
+                        .transition(Theme.sweep)
+                } else if let basis = basisText {
+                    Text(basis).rolls(basis).font(.subheadline).transition(Theme.sweep)
+                }
             }
         }
     }
@@ -713,23 +727,28 @@ struct DayEditor: View {
                         .frame(minHeight: Theme.tap)
                 }
                 .accessibilityElement(children: .contain)
+                .transition(Theme.uncover(.bottom))
             }
             if saveFailed {
                 Text("Couldn’t save the plan. Your edits are still here.")
                     .font(.subheadline.weight(.semibold))
                     .padding(.vertical, 8)
+                    .transition(Theme.uncover(.bottom))
             }
             // Typing a weight or reps: Done keeps the number and stays here. Save plan comes back after. One button for
             // both; on a phone the keypad covers this one, and Done rides on it (`KeypadDone`).
             let done = typing && !movesForPad
             if done || canSave {
                 Button { if done { finishTyping() } else { save() } } label: {
-                    Label(done ? "Done" : saveButton, systemImage: "checkmark")
-                        .contentTransition(.opacity)
+                    Label {
+                        Text(done ? "Done" : saveButton).rolls(done ? "Done" : saveButton)
+                    } icon: {
+                        Image(systemName: "checkmark")
+                    }
                 }
                 .buttonStyle(.primary)
                 .padding(.bottom, 8)
-                .transition(.opacity)
+                .transition(Theme.rise)
             }
         }
         .padding(.horizontal, Theme.margin)
@@ -737,7 +756,7 @@ struct DayEditor: View {
         // With nothing pinned there is nothing to end at.
         .fadesListAbove(canSave || saveFailed || typing || (removed != nil && !resting))
         // It keeps its place under the keypad: taken out as the keypad came up, the page jumped.
-        .opacity(typing && lowPage ? 0 : 1)
+        .offset(y: typing && lowPage ? 240 : 0)
         .allowsHitTesting(!(typing && movesForPad))
         .accessibilityHidden(typing && movesForPad)
         .animation(reduceMotion ? nil : Theme.quick, value: focused == nil)
@@ -789,11 +808,10 @@ struct DayEditor: View {
                                     Text(name)
                                         .font(.subheadline.weight(.semibold))
                                         .fontDesign(.rounded)
-                                        .foregroundStyle(on ? Theme.onText : Theme.text)
                                         .padding(.horizontal, 16)
                                         .frame(minHeight: Theme.tap)
                                         .contentShape(Capsule())
-                                        .glassEffect(.choice(selected: on), in: Capsule())
+                                        .picked(on, in: Capsule())
                                 }
                                 .buttonStyle(.glassPress)
                             }
@@ -1045,7 +1063,7 @@ struct DayEditor: View {
                         }
                         .buttonStyle(.press)
                         .accessibilityLabel("Set \(index + 1) done")
-                        .transition(Theme.transition(.scale(scale: 0.6).combined(with: .opacity)))
+                        .transition(Theme.grow())
                     } else {
                         Button {
                             focused = nil
@@ -1060,7 +1078,7 @@ struct DayEditor: View {
                         }
                         .buttonStyle(.press)
                         .accessibilityLabel(row.sets.count == 1 ? "Remove exercise" : "Remove set \(index + 1)")
-                        .transition(Theme.transition(.scale(scale: 0.6).combined(with: .opacity)))
+                        .transition(Theme.grow())
                     }
                 }
                 .animation(reduceMotion ? nil : Theme.quick, value: focused)
@@ -1094,27 +1112,21 @@ struct DayEditor: View {
     }
 
     /// An exercise's options (what the system menu held): rep range, move up or down, remove.
-    private func exerciseOptions(_ row: UUID, name: String, dismiss: CloseCard.Action) -> some View {
+    private func exerciseOptions(_ row: UUID, name: String) -> OptionsMenu {
         let i = exercises.firstIndex { $0.id == row }
         let range = model.repRange(name)
-        var options = [OptionsCard.Option(title: "Rep range \(range.lowerBound)\u{2013}\(range.upperBound)",
-                                          systemImage: "arrow.up.and.down") {
+        var options = [MenuOption(title: "Rep range \(range.lowerBound)\u{2013}\(range.upperBound)",
+                                  systemImage: "arrow.up.and.down") {
             rangeEdit = RangeEdit(name: name)
         }]
         if let i, i > 0 {
-            options.append(.init(title: "Move up", systemImage: "arrow.up") {
-                dismiss { move(i, by: -1) }
-            })
+            options.append(.init(title: "Move up", systemImage: "arrow.up") { move(i, by: -1) })
         }
         if let i, i < exercises.count - 1 {
-            options.append(.init(title: "Move down", systemImage: "arrow.down") {
-                dismiss { move(i, by: 1) }
-            })
+            options.append(.init(title: "Move down", systemImage: "arrow.down") { move(i, by: 1) })
         }
-        options.append(.init(title: "Remove", systemImage: "trash", destructive: true) {
-            dismiss { remove(row) }
-        })
-        return OptionsCard(title: properName(name), options: options, cancel: { dismiss() })
+        options.append(.init(title: "Remove", systemImage: "trash", destructive: true) { remove(row) })
+        return OptionsMenu(title: properName(name), options: options)
     }
 
     private func exerciseCard(_ i: Int, _ ex: DraftExercise) -> some View {
@@ -1123,7 +1135,7 @@ struct DayEditor: View {
                 Text(properName(ex.name)).font(.headline)
                 Spacer(minLength: 8)
                 Button {
-                    rangeEdit = RangeEdit(name: ex.name, menu: ex.id)
+                    exerciseMenu = ExerciseMenu(id: ex.id, name: ex.name)
                 } label: {
                     Image(systemName: "ellipsis")
                         .font(.body.weight(.semibold))
@@ -1131,6 +1143,7 @@ struct DayEditor: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.press)
+                .menuSource(ex.id, in: menuSources)
                 .accessibilityLabel("Options for \(properName(ex.name))")
             }
             if let hint = model.progressionHint(ex.name) {
@@ -1328,8 +1341,11 @@ private final class KeypadRider: UIView {
 
         var body: some View {
             Button { face.done() } label: {
-                Label(face.typing ? "Done" : face.atRest, systemImage: "checkmark")
-                    .contentTransition(.opacity)
+                Label {
+                    Text(face.typing ? "Done" : face.atRest).rolls(face.typing ? "Done" : face.atRest)
+                } icon: {
+                    Image(systemName: "checkmark")
+                }
             }
             .buttonStyle(.primary)
             .animation(Theme.quick, value: face.typing)

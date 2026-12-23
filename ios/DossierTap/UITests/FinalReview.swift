@@ -17,6 +17,7 @@ extension LaunchTour {
         if part == "plan" { finalPlan() }
         if part.isEmpty || part == "typing" { finalPageFields() }
         if part == "turns" { finalTurns(); finalSchedule() }
+        if part == "menus" { menuReview() }
         if part == "digits" { finalDigits() }
     }
 
@@ -324,7 +325,9 @@ extension LaunchTour {
             step("morph warm-up logged", ["Log warm-up", "Log set"])
             step("morph warm-up logged 2", ["Log warm-up", "Log set"])
             shot("warm-ups logged")
-            step("morph warm-up off", ["Done warming up"], scroll: true)
+            // Clear of the top bar first: a tap on it there opened the chart instead.
+            reveal("Done warming up", app.buttons["Done warming up"].firstMatch)
+            step("morph warm-up off", ["Done warming up"])
             let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Warm-up, '")).firstMatch
             if row.exists, row.isHittable {
                 sideways("warm-up row", row, by: -150)

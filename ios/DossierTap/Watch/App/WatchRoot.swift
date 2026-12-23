@@ -50,7 +50,18 @@ private struct WatchPress: ButtonStyle {
     }
 }
 
-/// Watch motion: the curve, or none under Reduce Motion (the screens are crossfades already).
+private extension View {
+    /// Words that change in place: the old ones roll up and out as the new ones come up from under them. The phone's
+    /// `rolls` (Sources/Moves.swift): nothing fades on the watch either.
+    func rolls<Words: Hashable>(_ words: Words, alignment: Alignment = .leading) -> some View {
+        ZStack(alignment: alignment) {
+            id(words).transition(.asymmetric(insertion: .move(edge: .bottom), removal: .move(edge: .top)))
+        }
+        .clipped()
+    }
+}
+
+/// Watch motion: the curve, or none under Reduce Motion.
 private func watchMotion(_ animation: Animation) -> Animation? {
     WKAccessibilityIsReduceMotionEnabled() ? nil : animation
 }
@@ -69,13 +80,13 @@ struct WatchRoot: View {
         ZStack {
             if !state.active {
                 IdleScreen(reachable: link.reachable, waiting: link.waiting)
-                    .transition(.opacity)
+                    .transition(.move(edge: .bottom))
             } else if state.cardio {
                 MessageScreen(title: state.exercise, message: "Log cardio on your iPhone.")
-                    .transition(.opacity)
+                    .transition(.move(edge: .bottom))
             } else if state.resting, let end = state.restEnd {
                 RestScreen(state: state, end: end, reachable: link.reachable, waiting: link.waiting, send: link.send)
-                    .transition(.opacity)
+                    .transition(.move(edge: .trailing))
             } else if state.held {
                 MessageScreen(title: link.waiting == 1 ? "Set saved here" : "\(link.waiting) sets saved here",
                               message: "What's next shows up when your iPhone answers.")
@@ -84,10 +95,10 @@ struct WatchRoot: View {
                 Group {
                     if state.layout == WatchLayout.both {
                         BothScreen(state: state, logging: link.logging, send: link.send)
-                            .transition(.opacity)
+                            .transition(.move(edge: .top))
                     } else {
                         OneScreen(state: state, logging: link.logging, send: link.send)
-                            .transition(.opacity)
+                            .transition(.move(edge: .bottom))
                     }
                 }
                 // Use the whole screen: the navigation container's top band is taller than the set count beside the
@@ -101,7 +112,8 @@ struct WatchRoot: View {
                         SetTitle(state: state, reachable: link.reachable, waiting: link.waiting)
                     }
                 }
-                .transition(.opacity)
+                // The rest lies to the right of the set: each comes in from its side as the other leaves by its own.
+                .transition(.move(edge: .leading))
             }
         }
         }
@@ -148,7 +160,7 @@ private struct RestScreen: View {
     var body: some View {
         VStack(spacing: 6) {
             Text(title)
-                .contentTransition(.opacity)
+                .contentTransition(.numericText())
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(reachable && waiting == 0 ? midInk : timerOrange)
                 .lineLimit(1)
@@ -264,7 +276,7 @@ private struct BothScreen: View {
                     .animation(watchMotion(.snappy(duration: 0.2)), value: value)
                 if let unit {
                     Text(unit)
-                        .contentTransition(.opacity)
+                        .contentTransition(.numericText())
                         .animation(watchMotion(.snappy(duration: 0.2)), value: unit)
                         .font(.footnote.weight(.medium))
                         .foregroundStyle(midInk)
@@ -365,7 +377,7 @@ private struct OneScreen: View {
                     .animation(watchMotion(.snappy(duration: 0.2)), value: value)
                 if let unit {
                     Text(unit)
-                        .contentTransition(.opacity)
+                        .contentTransition(.numericText())
                         .animation(watchMotion(.snappy(duration: 0.2)), value: unit)
                         .font(.footnote.weight(.bold))
                         .lineLimit(1)
@@ -404,9 +416,8 @@ private struct ExerciseName: View {
                     .fixedSize()
             }
         }
-        // The next exercise's name fades in over the last one.
-        .id(name)
-        .transition(.opacity)
+        // The next exercise's name rolls in from under the last one.
+        .rolls(name)
         .animation(watchMotion(.snappy(duration: 0.25)), value: name)
         .foregroundStyle(.white)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -494,7 +505,7 @@ private struct LogButton: View {
                 .frame(height: height)
                 .background(state.needsWeight ? buttonGray : .white, in: Capsule())
                 .contentShape(Capsule())
-                .contentTransition(.opacity)
+                .contentTransition(.numericText())
                 .animation(watchMotion(.snappy(duration: 0.25)), value: state.needsWeight)
                 .animation(watchMotion(.snappy(duration: 0.25)), value: state.warmup == nil)
                 .opacity(logging ? 0.6 : 1)
@@ -600,7 +611,7 @@ private struct MessageScreen: View {
                 .lineLimit(2)
                 .multilineTextAlignment(.center)
             Text(message)
-                .contentTransition(.opacity)
+                .rolls(message, alignment: .center)
                 .animation(watchMotion(.snappy(duration: 0.25)), value: message)
                 .font(.body)
                 .multilineTextAlignment(.center)

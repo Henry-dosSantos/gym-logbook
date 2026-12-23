@@ -130,10 +130,9 @@ struct GoalSheet: View {
             Text(title)
                 .font(.headline)
                 .fontDesign(.rounded)
-                .foregroundStyle(selected ? Theme.onText : Theme.text)
                 .frame(maxWidth: .infinity, minHeight: Theme.tap)
                 .contentShape(Capsule())
-                .glassEffect(.choice(selected: selected), in: Capsule())
+                .picked(selected, in: Capsule())
         }
         .buttonStyle(.press)
         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -235,7 +234,7 @@ struct GoalSheet: View {
         VStack(alignment: .leading, spacing: Theme.group) {
             Text("By \(date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day().year()))")
                 .font(.title3.bold())
-                .contentTransition(.numericText())
+                .rolls(date)
                 .animation(Theme.quick, value: date)
             ScrollView(.horizontal) {
                 GlassEffectContainer(spacing: 8) {
@@ -248,11 +247,10 @@ struct GoalSheet: View {
                                 Text(quick.0)
                                     .font(.subheadline.weight(.semibold))
                                     .fontDesign(.rounded)
-                                    .foregroundStyle(selected ? Theme.onText : Theme.text)
                                     .padding(.horizontal, 14)
                                     .frame(minHeight: Theme.tap)
                                     .contentShape(Capsule())
-                                    .glassEffect(.choice(selected: selected), in: Capsule())
+                                    .picked(selected, in: Capsule())
                             }
                             .buttonStyle(.glassPress)
                         }
@@ -337,6 +335,7 @@ struct MonthGrid: View {
     let onPick: (Date) -> Void
 
     @State private var way = PageWay()
+    @Namespace private var marks
 
     private var calendar: Calendar { .current }
 
@@ -365,7 +364,7 @@ struct MonthGrid: View {
             HStack {
                 Text(monthStart.formatted(.dateTime.month(.wide).year()))
                     .font(.headline)
-                    .contentTransition(.numericText())
+                    .rolls(monthStart)
                 Spacer()
                 Button { shift(-1) } label: { Image(systemName: "chevron.left") }
                     .buttonStyle(GlassCircleStyle())
@@ -420,7 +419,13 @@ struct MonthGrid: View {
                 .monospacedDigit()
                 .foregroundStyle(isSelected ? Theme.onText : Theme.text)
                 .frame(maxWidth: .infinity, minHeight: Theme.tap)
-                .background { if isSelected { Circle().fill(Theme.text) } }
+                .background {
+                    if isSelected {
+                        Circle().fill(Theme.text)
+                            .matchedGeometryEffect(id: "day", in: marks)
+                            .transition(Theme.transition(.identity))
+                    }
+                }
                 .contentShape(Rectangle())
         }
         .buttonStyle(.press)

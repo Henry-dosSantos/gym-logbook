@@ -18,16 +18,12 @@ struct HomeView: View {
     @State private var showCardio = false
     @State private var showCooldown = false
     /// A class workout being logged from Home ("Solid Core", "Pilates"): its type, time and level card.
-    /// The Today control whose choices are popped out (the workout name, the place or the effort). One at a time.
-    @State private var openControl: HomeControl?
+    /// The Today control whose choices are out (the workout name, the place or the effort), one at a time. Read only
+    /// by the menus themselves (see `MenuState`).
+    @State private var menus = MenuState<HomeControl>()
     @State private var remembered = PreparationMemory()
-    /// The workout name list: the row under a held finger, the row whose actions are showing, the name being merged
-    /// or renamed, the last change (for Undo), and whether merged and hidden names are listed.
-    @State private var nameHighlight: Int?
-    /// The name list's frame on screen and how far it is scrolled, so a finger sliding down from the name can tell
-    /// which row it is over.
-    @State private var nameMenuFrame: CGRect = .zero
-    @State private var nameMenuScroll: CGFloat = 0
+    /// The workout name list: the row whose actions are showing, the name being merged or renamed, the last change
+    /// (for Undo), and whether merged and hidden names are listed.
     /// The current touch on the name pulled the list open by sliding down.
     @State private var nameDragOpened = false
     @State private var nameSwipeOpen: String?
@@ -67,7 +63,7 @@ struct HomeView: View {
                 Group {
                     if pad { completedPad(stacked: stacked) } else { completedColumns }
                 }
-                .transition(.opacity)
+                .transition(Theme.onward)
             } else if model.workoutFinished {
                 // A new workout started from here must not bring back this morning's Start screen.
                 let _ = remembered.plan = nil
@@ -82,14 +78,14 @@ struct HomeView: View {
                 .frame(maxWidth: 640)
                 .padding(.horizontal, screen.margin)
                 .frame(maxWidth: .infinity)
-                .transition(.opacity)
+                .transition(Theme.onward)
             } else if showsActiveWorkout {
                 Group {
                     if pad { activePad(stacked: stacked) }
                     else if screen.columns && !regular { activeColumns }
                     else { activeWorkout(tight: tight) }
                 }
-                .transition(.opacity)
+                .transition(Theme.onward)
             } else {
                 Group {
                     if pad { preparationPad(stacked: stacked) }
@@ -97,10 +93,10 @@ struct HomeView: View {
                     else if screen.columns && !regular { preparationColumns }
                     else { preparation(tight: tight) }
                 }
-                .transition(.opacity)
+                .transition(Theme.onward)
             }
         }
-        // Finishing (with the summary off), starting and discarding a workout fade Today from one state to the next.
+        // Finishing (with the summary off), starting and discarding a workout move Today from one state to the next.
         .animation(Theme.spring, value: model.workoutFinished)
         .animation(Theme.spring, value: showsActiveWorkout)
         // A new day coming up with the app open: its plan and the week strip change over, never in one frame.
@@ -132,7 +128,7 @@ struct HomeView: View {
             model.selectDay(nil)
         }
         .onChange(of: plans.plans[model.todayDate]) { _, _ in model.restOverride = nil }
-        .onChange(of: route.tab) { _, _ in openControl = nil }
+        .onChange(of: route.tab) { _, _ in menus.open = nil }
         .animation(Theme.spring, value: model.place)
         .cardCover(isPresented: Binding(get: { naming && !trainAnyway }, set: { naming = $0 })) { namePrompt }
         .cardCover(isPresented: Binding(get: { renaming != nil && !trainAnyway }, set: { if !$0 { renaming = nil } })) {
@@ -179,18 +175,27 @@ struct HomeView: View {
 
     private func toggle(_ control: HomeControl) {
         guard !PageGesture.ownsRecentTouch else { return }
-        withAnimation(Theme.spring) { openControl = openControl == control ? nil : control }
+        menus.open = menus.open == control ? nil : control
     }
 
     private func closeControls() {
-        guard openControl != nil else { return }
-        withAnimation(Theme.snappy) {
-            openControl = nil
-            merging = nil
-            nameSwipeOpen = nil
-            showSetAside = false
-        }
+        if menus.open != nil { menus.open = nil }
+    }
+
+    /// The name list is back in the name: the next time it opens, it opens fresh. Done as it closed, its rows changed
+    /// under it on the way.
+    private func nameMenuClosed() {
+        merging = nil
+        nameSwipeOpen = nil
+        showSetAside = false
         undo = nil
+    }
+
+    /// A choice picked in a menu: the page takes it on, then the menu goes back into its button. Both begun in one
+    /// step, the menu's first frames went into laying out the new plan.
+    private func pick(_ change: () -> Void) {
+        change()
+        CalmFrame.run { closeControls() }
     }
 
     /// Gym, Apartment or Home: an icon, whose choices pop out beneath it.
@@ -199,13 +204,10 @@ struct HomeView: View {
             PopOutOption(value: Place.gym, title: "Gym", symbol: Place.gym.symbol),
             PopOutOption(value: Place.apartment, title: "Apartment", symbol: Place.apartment.symbol),
             PopOutOption(value: Place.home, title: "Home", symbol: Place.home.symbol)
-        ], selection: model.place, isOpen: openControl == .place, toggle: { toggle(.place) },
+        ], selection: model.place, menus: menus, control: .place, toggle: { toggle(.place) },
            face: { place in AnyView(SymbolWheel(symbols: Place.allCases.map(\.symbol),
                                                 index: Place.allCases.firstIndex(of: place) ?? 0)) }) { place in
-            withAnimation(Theme.spring) {
-                openControl = nil
-                if place != model.place { model.setPlace(place) }
-            }
+            pick { if place != model.place { withAnimation(Theme.spring) { model.setPlace(place) } } }
         }
     }
 
@@ -213,12 +215,9 @@ struct HomeView: View {
     private var effortControl: some View {
         PopOutControl(name: "Effort", options: Effort.allCases.map {
             PopOutOption(value: $0, title: $0.title, symbol: $0.symbol)
-        }, selection: model.effort, isOpen: openControl == .effort, toggle: { toggle(.effort) },
+        }, selection: model.effort, menus: menus, control: .effort, toggle: { toggle(.effort) },
            face: { AnyView(EffortDial(effort: $0)) }, optionFace: { AnyView(EffortDial(effort: $0, size: 18, line: 1.6)) }) { effort in
-            withAnimation(Theme.spring) {
-                openControl = nil
-                if effort != model.effort { model.chooseEffort(effort) }
-            }
+            pick { if effort != model.effort { withAnimation(Theme.spring) { model.chooseEffort(effort) } } }
         }
     }
 
@@ -228,7 +227,7 @@ struct HomeView: View {
         HStack(alignment: .center, spacing: 8) {
             workoutPicker(choice, tight: tight, title: resting ? "Rest day" : nil)
             if model.prefs.beginnerTips {
-                BeginnerTipsButton().transition(Theme.transition(.scale.combined(with: .opacity)))
+                BeginnerTipsButton().transition(Theme.grow())
             }
             // A rest day has no place or effort.
             if !resting {
@@ -236,15 +235,7 @@ struct HomeView: View {
                 effortControl
             }
         }
-        .background {
-            if openControl != nil {
-                Color.clear
-                    .frame(width: 4000, height: 4000)
-                    .contentShape(Rectangle())
-                    .onTapGesture { closeControls() }
-                    .accessibilityHidden(true)
-            }
-        }
+        .background { MenuBackdrop(state: menus, close: closeControls) }
         .zIndex(1)
     }
 
@@ -397,6 +388,7 @@ struct HomeView: View {
             .font(.system(size: regular && !tight ? 62 : tight ? 48 : 57, weight: .bold, design: .rounded))
             .lineLimit(1)
             .minimumScaleFactor(0.5)
+            .rolls(title)
             .accessibilityAddTraits(.isHeader)
     }
 
@@ -411,16 +403,17 @@ struct HomeView: View {
         .accessibilityAction { toggle(.name) }
         // Reserve the visible name only, then fill the row: a swipe beside it pages tabs.
         .reservesHorizontalDrag()
-        .overlay(alignment: .bottomLeading) {
-            ZStack(alignment: .topLeading) {
-                if openControl == .name {
-                    nameMenu(choice)
-                        .transition(Theme.transition(.scale(scale: 0.5, anchor: .topLeading).combined(with: .opacity)))
+        // Behind the name: the list comes out from behind the words, as wide as they are, and its top edge comes to
+        // rest just under them.
+        .background(alignment: .topLeading) {
+            GeometryReader { name in
+                let drop = name.size.height + 4
+                StateMenu(state: menus, key: .name, onClosed: nameMenuClosed) {
+                    nameMenu(choice, from: CGRect(x: 0, y: name.size.height / 2 - drop, width: name.size.width, height: 0))
                 }
+                .fixedSize()
+                .offset(y: drop)
             }
-            .fixedSize()
-            // The list's top edge sits just under the name.
-            .alignmentGuide(.bottom) { $0[.top] - 4 }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityLabel("Change workout, \(title ?? choice?.name ?? "New workout")")
@@ -436,8 +429,8 @@ struct HomeView: View {
 
     /// The list row under a point on screen, if the list is open and the point is on it.
     private func nameRow(atGlobal point: CGPoint) -> Int? {
-        guard openControl == .name, nameMenuFrame.contains(point) else { return nil }
-        return rowIndex(at: point.y - nameMenuFrame.minY + nameMenuScroll, merging: merging != nil, count: nameRows.count)
+        guard menus.open == .name, menus.frame.contains(point) else { return nil }
+        return rowIndex(at: point.y - menus.frame.minY + menus.scrolled, merging: merging != nil, count: nameRows.count)
     }
 
     /// One gesture for the name: tap opens or closes the list, a slide down opens it and picks on release, a
@@ -448,18 +441,18 @@ struct HomeView: View {
                 let d = value.translation
                 if !nameDragOpened, d.height > 12, d.height > abs(d.width) {
                     nameDragOpened = true
-                    if openControl != .name { toggle(.name) }
+                    if menus.open != .name { toggle(.name) }
                 }
-                if nameDragOpened || openControl == .name {
+                if nameDragOpened || menus.open == .name {
                     let row = nameRow(atGlobal: value.location)
-                    if row != nameHighlight { nameHighlight = row }
+                    if row != menus.highlighted { menus.highlighted = row }
                 }
             }
             .onEnded { value in
                 let opened = nameDragOpened
                 nameDragOpened = false
-                let picked = nameHighlight
-                nameHighlight = nil
+                let picked = menus.highlighted
+                if picked != nil { menus.highlighted = nil }
                 let rows = nameRows
                 if let picked, rows.indices.contains(picked) {
                     act(rows[picked], choice: choice)
@@ -478,7 +471,8 @@ struct HomeView: View {
             }
     }
 
-    private func nameMenu(_ choice: DayChoice?) -> some View {
+    /// `start`: the name, in the list's own coordinates.
+    private func nameMenu(_ choice: DayChoice?, from start: CGRect) -> some View {
         // Every row, in order, for the hold-and-slide: index -> its action.
         let rows = nameRows
         let extras = (undo != nil ? 1 : 0) + (merging != nil ? 1 : 0)
@@ -498,9 +492,12 @@ struct HomeView: View {
                     }
                     .padding(.horizontal, 18)
                     .frame(height: 48)
+                    .transition(Theme.transition(.menuLine))
                 }
                 ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                    nameMenuRow(row, choice: choice, highlighted: nameHighlight == index)
+                    nameMenuRow(row, choice: choice, highlighted: menus.highlighted == index)
+                        .menuRow(index)
+                        .transition(Theme.transition(.menuLine))
                 }
                 if let undo {
                     // One short line and a glass Undo, so it reads at a glance in the narrow list.
@@ -516,13 +513,16 @@ struct HomeView: View {
                     .padding(.leading, 18)
                     .padding(.trailing, 4)
                     .frame(height: 48)
-                    .transition(.opacity)
+                    .menuRow(rows.count)
+                    .transition(Theme.transition(.menuLine))
                 }
                 if merging == nil && hasSetAside {
                     nameRow(showSetAside ? "Hide merged and hidden" : "Merged and hidden",
                             symbol: showSetAside ? "chevron.up" : "arrow.uturn.backward", closes: false) {
                         withAnimation(Theme.snappy) { showSetAside.toggle() }
                     }
+                    .menuRow(rows.count + 1)
+                    .transition(Theme.transition(.menuLine))
                     if showSetAside { setAsideRows }
                 }
             }
@@ -531,11 +531,14 @@ struct HomeView: View {
             // Hold, then slide over the names: each one lights up with a tick, and letting go picks it. A drag that
             // starts moving at once still scrolls the list.
             .gesture(HoldToDrag(coordinateSpace: .named("nameMenu"),
-                                began: { nameHighlight = rowIndex(at: $0.y, merging: merging != nil, count: rows.count) },
-                                changed: { nameHighlight = rowIndex(at: $0.y, merging: merging != nil, count: rows.count) },
+                                began: { menus.highlighted = rowIndex(at: $0.y, merging: merging != nil, count: rows.count) },
+                                changed: {
+                                    let row = rowIndex(at: $0.y, merging: merging != nil, count: rows.count)
+                                    if row != menus.highlighted { menus.highlighted = row }
+                                },
                                 ended: { cancelled in
-                                    let picked = nameHighlight
-                                    nameHighlight = nil
+                                    let picked = menus.highlighted
+                                    menus.highlighted = nil
                                     guard !cancelled, let picked, rows.indices.contains(picked) else { return }
                                     act(rows[picked], choice: choice)
                                 }))
@@ -543,16 +546,14 @@ struct HomeView: View {
         .scrollIndicators(.hidden)
         .scrollBounceBehavior(.basedOnSize)
         .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, y in
-            nameMenuScroll = y
+            menus.scrolled = y
         }
         // Rows of one height (the slide over them counts on it), so the text stops growing where it fits them.
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .frame(width: 260, height: min(CGFloat(rows.count + extras + (showSetAside ? setAsideCount : 0)) * 48 + 12, 396))
-        .background(raisedFill, in: Theme.squircle)
-        .overlay(Theme.squircle.strokeBorder(Theme.text.opacity(0.14), lineWidth: 1))
-        .clipShape(Theme.squircle)
-        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { nameMenuFrame = $0 }
-        .sensoryFeedback(.selection, trigger: nameHighlight) { _, new in new != nil }
+        .menuPanel(from: start)
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { menus.frame = $0 }
+        .sensoryFeedback(.selection, trigger: menus.highlighted) { _, new in new != nil }
         .animation(Theme.snappy, value: undo?.title)
     }
 
@@ -565,23 +566,18 @@ struct HomeView: View {
     private func act(_ row: NameMenuRow, choice: DayChoice?) {
         switch row {
         case let .day(day):
-            if let merging {
-                closeControls()
-                let from = merging
-                self.merging = nil
-                if let merge = model.mergeDayName(from.name, into: day.name) {
-                    withAnimation(Theme.snappy) { undo = .merge(merge) }
-                    // Keep the list up, so Undo is right there.
-                    withAnimation(Theme.spring) { openControl = .name }
+            if let from = merging {
+                // The list stays up, so Undo is right there.
+                withAnimation(Theme.snappy) {
+                    merging = nil
+                    if let merge = model.mergeDayName(from.name, into: day.name) { undo = .merge(merge) }
                 }
                 return
             }
-            closeControls()
             // Through chooseName so a rest day switches back to training.
-            chooseName(day.key)
+            pick { chooseName(day.key) }
         case .rest:
-            closeControls()
-            chooseName(nil)
+            pick { chooseName(nil) }
         case .new:
             closeControls()
             naming = true
@@ -591,14 +587,14 @@ struct HomeView: View {
     @ViewBuilder
     private func nameMenuRow(_ row: NameMenuRow, choice: DayChoice?, highlighted: Bool) -> some View {
         switch row {
-        case let .day(day) where merging == nil:
-            NameSwipeRow(id: day.key, open: $nameSwipeOpen, actions: nameActions(day)) {
-                nameRow(day.name, symbol: day.key == choice?.key ? "checkmark" : nil, highlighted: highlighted) {
+        case let .day(day):
+            // The same row while a name is being merged, so the names stand still as the question comes over them.
+            NameSwipeRow(id: day.key, open: $nameSwipeOpen, actions: merging == nil ? nameActions(day) : []) {
+                nameRow(day.name, symbol: merging == nil && day.key == choice?.key ? "checkmark" : nil,
+                        highlighted: highlighted) {
                     act(row, choice: choice)
                 }
             }
-        case let .day(day):
-            nameRow(day.name, symbol: nil, highlighted: highlighted, closes: false) { act(row, choice: choice) }
         case .rest:
             nameRow("Rest", symbol: "bed.double", highlighted: highlighted) { act(row, choice: choice) }
         case .new:
@@ -678,7 +674,7 @@ struct HomeView: View {
         .padding(.leading, 18)
         .padding(.trailing, 4)
         .frame(height: 48)
-        .transition(.opacity)
+        .transition(Theme.transition(.menuLine))
     }
 
     private func undoNameChange(_ change: NameUndo) {
@@ -701,7 +697,9 @@ struct HomeView: View {
             HStack(spacing: 12) {
                 Text(title).font(.body.weight(.semibold)).lineLimit(2).minimumScaleFactor(0.6)
                 Spacer(minLength: 8)
-                if let symbol { Image(systemName: symbol).font(.body.weight(.semibold)) }
+                if let symbol {
+                    Image(systemName: symbol).font(.body.weight(.semibold)).transition(Theme.transition(.menuMark))
+                }
             }
             .foregroundStyle(Theme.text)
             .padding(.horizontal, 18)
@@ -741,17 +739,22 @@ struct HomeView: View {
             if upcoming {
                 Text(upcomingLabel(plan.date)).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.mid)
                     .padding(.bottom, 4)
+                    .transition(Theme.unfold)
             }
             Button { if editable { editPlan(plan) } } label: {
                 layout {
-                    Text(upcoming ? (plan.isRest ? "Rest day" : plan.dayName.isEmpty ? "No plan yet" : plan.dayName) : "Plan")
+                    let title = upcoming ? (plan.isRest ? "Rest day" : plan.dayName.isEmpty ? "No plan yet" : plan.dayName) : "Plan"
+                    Text(title)
                         .font(upcoming || big ? .title2.bold() : .headline)
                         .fontDesign(.rounded)
+                        .rolls(title)
                         .accessibilityAddTraits(.isHeader)
                     if !exercises.isEmpty {
                         Spacer(minLength: 0)
                         Text("\(countText(exercises.count))")
                             .font(.subheadline.weight(.medium)).foregroundStyle(Theme.mid)
+                            .rolls(exercises.count, alignment: .trailing)
+                            .transition(Theme.uncover(.trailing))
                     }
                 }
                 .foregroundStyle(Theme.text)
@@ -764,46 +767,62 @@ struct HomeView: View {
                 Text(isClassDay(plan.dayName) ? "Log it when class ends: which one, when, how long."
                      : isCardioDay(plan.dayName) ? "Choose the activity and duration when you train." : "Add exercises in Edit plan.")
                     .font(.subheadline).padding(.bottom, 10)
+                    .transition(Theme.unfold)
             }
-            ForEach(numbered(exercises, by: { $0.name })) { row in
-                let exercise = row.value
-                Divider()
-                // Tap an exercise to edit it directly: the plan editor opens with it expanded.
-                Button { if editable { editPlan(plan, focus: exercise.name) } } label: {
+            // Another workout's exercises take over from the last one's, under a line that runs across.
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(numbered(exercises, by: { $0.name })) { row in
+                    let exercise = row.value
                     VStack(alignment: .leading, spacing: 0) {
-                        nameLayout {
-                            Text(properName(exercise.name)).font(big ? .title3.weight(.semibold) : .body.weight(.medium))
-                                .multilineTextAlignment(.leading)
-                                // Its own height: the page's spare room is shared out, and a long name lost its end to it.
-                                .fixedSize(horizontal: false, vertical: true)
-                            Spacer(minLength: 8)
-                            Text(verbatim: planCount(exercise.name, exercise.sets, byRow: byRow))
-                                .font(.subheadline).foregroundStyle(Theme.mid)
-                                .fixedSize()
+                        Divider()
+                        // Tap an exercise to edit it directly: the plan editor opens with it expanded.
+                        Button { if editable { editPlan(plan, focus: exercise.name) } } label: {
+                            // Other sets for the same exercise (another effort): the whole row takes over from the old one,
+                            // or both rows' numbers showed through each other and a name that wraps elsewhere flew apart.
+                            ZStack(alignment: .topLeading) {
+                                VStack(alignment: .leading, spacing: 0) {
+                                    nameLayout {
+                                        Text(properName(exercise.name)).font(big ? .title3.weight(.semibold) : .body.weight(.medium))
+                                            .multilineTextAlignment(.leading)
+                                            // Its own height: the page's spare room is shared out, and a long name lost its
+                                            // end to it.
+                                            .fixedSize(horizontal: false, vertical: true)
+                                        Spacer(minLength: 8)
+                                        Text(verbatim: planCount(exercise.name, exercise.sets, byRow: byRow))
+                                            .font(.subheadline).foregroundStyle(Theme.mid)
+                                            .fixedSize()
+                                    }
+                                    if let last = latest[model.key(exercise.name)] {
+                                        Text("Last best \(last)")
+                                            .font((narrow ? Font.footnote : Font.callout).weight(.medium).monospacedDigit())
+                                            .foregroundStyle(Theme.mid)
+                                            .multilineTextAlignment(.leading)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                            .padding(.top, 3)
+                                    }
+                                    if !exercise.sets.isEmpty {
+                                        PlanSets(name: exercise.name, sets: exercise.sets, byRow: byRow, roomy: big)
+                                            .padding(.top, big ? 13 : 9)
+                                    }
+                                }
+                                .id([AnyHashable(exercise.sets), AnyHashable(byRow), AnyHashable(model.unit(exercise.name))])
+                                .transition(Theme.sweep)
+                            }
+                            .foregroundStyle(Theme.text)
+                            // The Completed card's spacing: a numbered line ends in 6 pt of its own.
+                            .padding(.top, big ? 16 : 13).padding(.bottom, (big ? 18 : 14) - (byRow && !exercise.sets.isEmpty ? 6 : 0))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
                         }
-                        if let last = latest[model.key(exercise.name)] {
-                            Text("Last best \(last)")
-                                .font((narrow ? Font.footnote : Font.callout).weight(.medium).monospacedDigit())
-                                .foregroundStyle(Theme.mid)
-                                .multilineTextAlignment(.leading)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .padding(.top, 3)
-                        }
-                        if !exercise.sets.isEmpty {
-                            PlanSets(name: exercise.name, sets: exercise.sets, byRow: byRow, roomy: big)
-                                .padding(.top, big ? 13 : 9)
-                        }
+                        .buttonStyle(.fluid)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityHint(editable ? "Edit \(properName(exercise.name)) in the plan" : "")
                     }
-                    .foregroundStyle(Theme.text)
-                    // The Completed card's spacing: a numbered line ends in 6 pt of its own.
-                    .padding(.top, big ? 16 : 13).padding(.bottom, (big ? 18 : 14) - (byRow && !exercise.sets.isEmpty ? 6 : 0))
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
+                    .transition(Theme.unfold)
                 }
-                .buttonStyle(.fluid)
-                    .accessibilityElement(children: .combine)
-                .accessibilityHint(editable ? "Edit \(properName(exercise.name)) in the plan" : "")
             }
+            .id(plan.dayName)
+            .transition(Theme.sweep)
         }
         .padding(.horizontal, 18).padding(.top, 16).padding(.bottom, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -855,7 +874,11 @@ struct HomeView: View {
                 Image(systemName: symbol).font(.title3.weight(.medium))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(name).font(.callout.weight(.semibold))
-                    if let detail { Text(detail).font(.footnote).foregroundStyle(Theme.mid) }
+                    if let detail {
+                        Text(detail).font(.footnote).foregroundStyle(Theme.mid)
+                            .rolls(detail)
+                            .transition(Theme.unfold)
+                    }
                 }
             }
             .padding(8)
@@ -868,8 +891,8 @@ struct HomeView: View {
     private func startButton(_ choice: DayChoice?) -> some View {
         // A class is logged once it is over, so its button logs rather than starts.
         let logsClass = choice.map { classActivity($0.name) != nil && model.plan(for: $0).isEmpty } ?? false
-        return Button(choice.map { logsClass ? "Log \($0.name)" : "Start \($0.name)" } ?? "New workout",
-                      systemImage: logsClass ? "checkmark" : "play.fill") {
+        let words = choice.map { logsClass ? "Log \($0.name)" : "Start \($0.name)" } ?? "New workout"
+        return Button {
             closeControls()
             guard let choice else { naming = true; return }
             trainAnyway = false
@@ -880,6 +903,9 @@ struct HomeView: View {
             } else {
                 withAnimation(Theme.spring) { model.start(choice.name) }
             }
+        } label: {
+            Label(words, systemImage: logsClass ? "checkmark" : "play.fill")
+                .rolls(words, alignment: .center)
         }
         .buttonStyle(PrimaryButtonStyle(height: 74, radius: 30))
         .coachMark(.start, radius: 30)
@@ -1375,6 +1401,7 @@ struct HomeView: View {
                 Text("0").font(small).hidden()
                 Text(detail).font(small).foregroundStyle(Theme.mid)
                     .lineLimit(1).minimumScaleFactor(0.7)
+                    .rolls(detail)
             }
         }
         .padding(.horizontal, 18).padding(.vertical, 15)
@@ -1402,35 +1429,42 @@ struct HomeView: View {
                     .font(.body)
                     .foregroundStyle(Theme.mid)
                     .frame(minHeight: 46)
+                    .transition(Theme.unfold)
             }
             ForEach(left) { step in
-                Divider()
-                Button {
-                    if model.current.map(model.key) != model.key(step.name) { model.select(step.name) }
-                    model.atHome = false
-                } label: {
-                    HStack(spacing: 8) {
-                        if current == model.key(step.name) {
-                            Circle().fill(Theme.accent).frame(width: 8, height: 8)
-                                .accessibilityLabel("Now")
+                VStack(alignment: .leading, spacing: 0) {
+                    Divider()
+                    Button {
+                        if model.current.map(model.key) != model.key(step.name) { model.select(step.name) }
+                        model.atHome = false
+                    } label: {
+                        HStack(spacing: 8) {
+                            if current == model.key(step.name) {
+                                Circle().fill(Theme.accent).frame(width: 8, height: 8)
+                                    .accessibilityLabel("Now")
+                            }
+                            Text(properName(step.name)).font(.body.weight(.medium))
+                                .lineLimit(4).minimumScaleFactor(0.8)
+                                .multilineTextAlignment(.leading)
+                            Spacer(minLength: 8)
+                            if step.logged > 0 {
+                                Text(step.left == 1 ? "1 set left" : "\(step.left) sets left")
+                                    .font(.subheadline).foregroundStyle(Theme.mid)
+                                    .rolls(step.left, alignment: .trailing)
+                                    .transition(Theme.uncover(.trailing))
+                            } else {
+                                targetPill(step)
+                                    .transition(Theme.uncover(.trailing))
+                            }
                         }
-                        Text(properName(step.name)).font(.body.weight(.medium))
-                            .lineLimit(4).minimumScaleFactor(0.8)
-                            .multilineTextAlignment(.leading)
-                        Spacer(minLength: 8)
-                        if step.logged > 0 {
-                            Text(step.left == 1 ? "1 set left" : "\(step.left) sets left")
-                                .font(.subheadline).foregroundStyle(Theme.mid)
-                        } else {
-                            targetPill(step)
-                        }
+                        .foregroundStyle(Theme.text)
+                        .frame(minHeight: tightRows ? 40 : 46)
+                        .contentShape(Rectangle())
                     }
-                    .foregroundStyle(Theme.text)
-                    .frame(minHeight: tightRows ? 40 : 46)
-                    .contentShape(Rectangle())
+                    .buttonStyle(.fluid)
+                    .accessibilityHint("Go to \(properName(step.name))")
                 }
-                .buttonStyle(.fluid)
-                .accessibilityHint("Go to \(properName(step.name))")
+                .transition(Theme.unfold)
             }
         }
         .padding(.horizontal, 18).padding(.top, 4).padding(.bottom, 6)
@@ -1706,7 +1740,7 @@ struct HomeView: View {
                     }
                     .buttonStyle(GlassCircleStyle(size: 46))
                     .accessibilityLabel("Cooldown")
-                    .transition(Theme.transition(.scale.combined(with: .opacity)))
+                    .transition(Theme.grow(.trailing))
                 }
             }
             .buttonStyle(GlassSquircleStyle(height: 46, radius: 18))
@@ -1760,6 +1794,7 @@ struct WorkoutList: View {
     @State private var drawnGroups: [[String]]?
     /// The rows' heights once the card let go has landed: a superset made or split opens or closes its title meanwhile.
     @State private var landedHeights: [String: CGFloat]?
+    @Namespace private var marks
     /// The time a drop puts on the card let go, shown as it glides instead of popping in once it is saved.
     @State private var stamp: (key: String, at: Date)?
     @State private var consumedPress = false
@@ -1799,7 +1834,7 @@ struct WorkoutList: View {
                                 if joinTarget == key {
                                     Theme.squircleSmall
                                         .strokeBorder(Theme.text, style: StrokeStyle(lineWidth: 2, dash: [7, 5]))
-                                        .transition(.opacity)
+                                        .transition(Theme.sweep)
                                 }
                             }
                     }
@@ -1844,9 +1879,10 @@ struct WorkoutList: View {
                             Capsule()
                                 .fill(Theme.text)
                                 .frame(width: 4)
-                                .padding(.bottom, last ? 0 : -10)
-                                .opacity(pulled ? 0 : 1)
-                                .transition(.opacity)
+                                // Past the gap and under the next one's round end, or the two ends left a notch.
+                                .padding(.bottom, last ? 0 : -14)
+                                .grown(!pulled, .top)
+                                .transition(Theme.uncover(.top))
                                 .accessibilityHidden(true)
                         }
                     }
@@ -1858,8 +1894,8 @@ struct WorkoutList: View {
                                 .tracking(0.6)
                                 .foregroundStyle(Theme.text)
                                 .frame(height: 20)
-                                .opacity(pulled ? 0 : 1)
-                                .transition(.opacity)
+                                .grown(!pulled, .leading)
+                                .transition(Theme.uncover(.leading))
                                 .accessibilityHidden(true)
                         }
                     }
@@ -1880,6 +1916,7 @@ struct WorkoutList: View {
                         frames[key] = $0
                     }
                     .id(key)
+                    .transition(Theme.unfold)
                     // Outermost, so nothing after it can drop the card back under its neighbors.
                     .zIndex(lifted == key ? 2 : 0)
                 }
@@ -2100,7 +2137,7 @@ struct WorkoutList: View {
         return HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 5) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    title.font(.headline).contentTransition(.opacity)
+                    title.font(.headline).contentTransition(.numericText())
                         .frame(maxWidth: .infinity, alignment: .leading)
                         // The words change inside the card. Without a group of their own they came from where they last
                         // stood on the page, before the drag or a scroll: a dropped card's name flew in over the others.
@@ -2110,30 +2147,36 @@ struct WorkoutList: View {
                         .padding(.trailing, joined ? 8 : 22)
                     if selected {
                         Text("Now").font(.subheadline.bold())
+                            .transition(Theme.grow(.trailing))
                     } else if done {
                         Image(systemName: "checkmark").font(.subheadline.bold()).accessibilityLabel("Done")
+                            .transition(Theme.grow(.trailing))
                     }
                 }
                 if let entry = model.currentEntry {
                     WarmupLines(name: name, sets: model.warmups(entry: entry, name))
                 }
                 if !cardio.isEmpty {
-                    ForEach(Array(cardio.enumerated()), id: \.offset) { _, bout in Text(bout.summary) }
+                    ForEach(Array(cardio.enumerated()), id: \.offset) { _, bout in Text(bout.summary).transition(Theme.unfold) }
                 } else if !sets.isEmpty {
                     let prefix = logged.isEmpty ? "Planned" : count > 0 ? "\(logged.count) of \(count) sets" : Format.setCount(logged.count)
                     if logged.isEmpty && sets.allSatisfy({ $0 == sets.first }) {
                         Text("\(Format.setCount(count)) of \(sets[0].countText) reps" +
                              (Format.weight(model.scale(for: name).set(sets[0]), units: model.unit(name)).map { " at \($0)" } ?? ""))
+                            .transition(Theme.sweep)
                     } else {
-                        Text(prefix).contentTransition(.numericText())
+                        Text(prefix).contentTransition(.numericText()).rolls(logged.isEmpty)
+                            .transition(Theme.sweep)
                         ForEach(sets.indices, id: \.self) { i in
                             // Indented under the count, so the sets read as belonging to it.
                             Text(Format.set(model.scale(for: name).set(sets[i]), units: model.unit(name)))
                                 .padding(.leading, 16)
+                                .transition(Theme.unfold)
                         }
                     }
                 } else if cardioSpec(name) == nil {
                     Text("No sets logged")
+                        .transition(Theme.sweep)
                 }
             }
             .font(.subheadline)
@@ -2145,7 +2188,12 @@ struct WorkoutList: View {
         .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
         .background(selected ? Theme.text.opacity(0.17) : Theme.tile, in: Theme.squircleSmall)
         .overlay {
-            if selected { Theme.squircleSmall.strokeBorder(Theme.text, lineWidth: 1.5) }
+            // One outline that moves to the exercise picked.
+            if selected {
+                Theme.squircleSmall.strokeBorder(Theme.text, lineWidth: 1.5)
+                    .matchedGeometryEffect(id: "selected", in: marks)
+                    .transition(Theme.transition(.identity))
+            }
         }
         .contentShape(Theme.squircleSmall)
     }
@@ -2201,9 +2249,6 @@ private enum NameUndo {
     }
 }
 
-/// The fill of something drawn over a tile (the name list, a popped-out choice): one step lighter than the tile.
-private let raisedFill = Color(uiColor: .tertiarySystemBackground)
-
 /// What Home showed before Start (see `HomeView.showsActiveWorkout`). A reference, so writing it while the
 /// screen is drawn never redraws anything.
 private final class PreparationMemory {
@@ -2220,13 +2265,23 @@ private struct PopOutOption<Value: Hashable> {
     let symbol: String
 }
 
-/// An icon-only control. A tap pops its choices out of it as mini buttons, one under the other; tapping one picks
-/// it and they go back in. No menu and no sheet.
+/// A choice waits on the icon itself, `back` points above its own place.
+private struct PopOutDrop: ViewModifier {
+    let back: CGFloat
+    @Environment(\.menuGrown) private var grown
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View { content.offset(y: grown || reduceMotion ? 0 : -back) }
+}
+
+/// An icon-only control. A tap brings its choices out from behind it: each one starts as the button's own circle, drops to
+/// its place under it and draws out into a capsule. Tapping one picks it and they go back in. No menu and no sheet.
 private struct PopOutControl<Value: Hashable>: View {
     let name: String
     let options: [PopOutOption<Value>]
     let selection: Value
-    let isOpen: Bool
+    let menus: MenuState<HomeControl>
+    let control: HomeControl
     let toggle: () -> Void
     /// Draws the current choice on the icon so a change moves (the place rolls, the effort needle turns). Without
     /// it the symbol is swapped.
@@ -2234,11 +2289,11 @@ private struct PopOutControl<Value: Hashable>: View {
     /// Draws a choice in the popped-out list, so it matches `face`.
     var optionFace: ((Value) -> AnyView)? = nil
     let choose: (Value) -> Void
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private let step: CGFloat = 50
 
     var body: some View {
+        let isOpen = menus.open == control
         let current = options.first { $0.value == selection } ?? options[0]
         Button(action: toggle) {
             Group {
@@ -2246,34 +2301,27 @@ private struct PopOutControl<Value: Hashable>: View {
                 else { Image(systemName: current.symbol).contentTransition(.symbolEffect(.replace)) }
             }
                 .font(.body.weight(.semibold))
-                .foregroundStyle(isOpen ? Theme.onText : Theme.text)
                 .frame(width: Theme.tap, height: Theme.tap)
-                .background(isOpen ? Theme.text : Theme.tile, in: Circle())
+                .spreads(isOpen, off: Theme.tile)
+                .animation(Theme.snappy, value: isOpen)
         }
         .buttonStyle(.fluid)
         .accessibilityLabel("\(name), \(current.title)")
         .accessibilityHint("Shows the choices")
-        .overlay(alignment: .bottomTrailing) {
-            VStack(alignment: .trailing, spacing: step - Theme.tap) {
-                if isOpen {
+        // Behind the icon, so they come out from under it.
+        .background(alignment: .topTrailing) {
+            StateMenu(state: menus, key: control) {
+                VStack(alignment: .trailing, spacing: step - Theme.tap) {
                     ForEach(Array(options.enumerated()), id: \.offset) { index, option in
-                        mini(option).transition(pop(index))
+                        mini(option)
+                            .modifier(PopOutDrop(back: CGFloat(index + 1) * step))
+                            .zIndex(Double(-index))
                     }
                 }
+                .padding(.top, step)
             }
             .fixedSize()
-            // The first choice sits just under the icon.
-            .alignmentGuide(.bottom) { $0[.top] - (step - Theme.tap) }
         }
-    }
-
-    /// Each choice grows out of the icon and travels down to its place, the nearest one first.
-    private func pop(_ index: Int) -> AnyTransition {
-        guard !reduceMotion else { return .opacity }
-        return AnyTransition.scale(scale: 0.2, anchor: .topTrailing)
-            .combined(with: .offset(y: -CGFloat(index + 1) * step))
-            .combined(with: .opacity)
-            .animation(Theme.spring.delay(Double(index) * 0.03))
     }
 
     private func mini(_ option: PopOutOption<Value>) -> some View {
@@ -2288,15 +2336,10 @@ private struct PopOutControl<Value: Hashable>: View {
                 .font(.subheadline.weight(.semibold)).frame(width: 24)
             }
             .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-            .foregroundStyle(selected ? Theme.onText : Theme.text)
             .padding(.leading, 16)
             .padding(.trailing, 10)
             .frame(height: Theme.tap)
-            .background(selected ? Theme.text : raisedFill, in: Capsule())
-            .overlay {
-                if !selected { Capsule().strokeBorder(Theme.text.opacity(0.14), lineWidth: 1) }
-            }
-            .contentShape(Capsule())
+            .menuCapsule(selected: selected, from: .trailingCircle)
         }
         .buttonStyle(.fluid)
         .accessibilityAddTraits(selected ? .isSelected : [])
