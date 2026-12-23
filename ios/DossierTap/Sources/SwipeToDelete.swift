@@ -378,7 +378,11 @@ struct NameSwipeRow<ID: Hashable, Content: View>: View {
                 .transition(.asymmetric(insertion: .identity, removal: .opacity))
             }
             content()
-                .background(offset < 0 ? Color(uiColor: .tertiarySystemBackground) : Color.clear)
+                .background {
+                    // There at once: coming in with the row's glide, it let the buttons show through and then hid them.
+                    Color(uiColor: .tertiarySystemBackground).opacity(offset < 0 ? 1 : 0)
+                        .animation(offset < 0 ? nil : settle, value: offset < 0)
+                }
                 .offset(x: offset)
         }
         .clipped()
