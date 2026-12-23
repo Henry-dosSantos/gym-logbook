@@ -211,6 +211,8 @@ struct PlanEditor: View {
     @EnvironmentObject private var model: AppModel
     @CloseCard private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.horizontalSizeClass) private var hSize
+    @Environment(\.verticalSizeClass) private var vSize
 
     @State private var draft: PlanDraft
     /// As it opened.
@@ -234,7 +236,10 @@ struct PlanEditor: View {
     @State private var sliding: PlanNumber?
 
     /// The home indicator's strip, the boxes' height, and the room kept for them at the end of the list.
-    private let strip: CGFloat
+    private let homeStrip: CGFloat
+    private var strip: CGFloat { floats ? 0 : homeStrip }
+    /// Open, an iPhone Duo shows the card in the middle, clear of the screen's edges (`CardStage`).
+    private var floats: Bool { hSize == .regular && vSize == .regular }
     @State private var dockHeight: CGFloat = 0
     @State private var room: CGFloat = 0
     /// A short phone (iPhone SE): lower boxes, so a few sets stay in view above them.
@@ -273,7 +278,7 @@ struct PlanEditor: View {
     init(start: PlanStart) {
         self.start = start
         // Asked of the window: the page's own changes in every frame of the card's way up, and drew the page again each time.
-        strip = min(40, ShakeCapture.keyWindow()?.safeAreaInsets.bottom ?? 0)
+        homeStrip = min(40, ShakeCapture.keyWindow()?.safeAreaInsets.bottom ?? 0)
         let draft = PlanDraft(start.plan, start.groups)
         _draft = State(initialValue: draft)
         _base = State(initialValue: draft)
@@ -297,7 +302,15 @@ struct PlanEditor: View {
             header.readableColumn()
             list
         }
-        .overlay(alignment: .bottom) { dock }
+        .overlay(alignment: .bottom) {
+            if floats {
+                // Up from behind the card's own lower edge, not from the screen's: they ran on below the card.
+                dock.frame(maxHeight: .infinity, alignment: .bottom)
+                    .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+            } else {
+                dock
+            }
+        }
         // The page and the boxes run on under the home indicator, and a number pad on a card over them moves nothing.
         .ignoresSafeArea(.all, edges: .bottom)
         .onGeometryChange(for: Bool.self) { $0.size.height < 620 } action: { lowPage = $0 }

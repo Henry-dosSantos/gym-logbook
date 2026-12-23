@@ -479,6 +479,8 @@ private struct DayPeekLayer: View {
 
     var body: some View {
         GeometryReader { page in
+            // An iPhone Duo's strip with the clock and the tabs: a box slides on under it, or it was cut off beside it.
+            let beside = page.safeAreaInsets.trailing
             if let week = peek.week {
                 ZStack(alignment: .topLeading) {
                     Color.clear
@@ -491,7 +493,7 @@ private struct DayPeekLayer: View {
                         .allowsHitTesting(peek.open != nil)
                         .accessibilityHidden(true)
                     ForEach(peek.boxes) { box in
-                        PeekBox(peek: peek, box: box, week: week, page: page.size) {
+                        PeekBox(peek: peek, box: box, week: week, page: page.size.width + beside) {
                             route.openDay(box.day.date)
                         }
                         .zIndex(box.order)
@@ -504,7 +506,7 @@ private struct DayPeekLayer: View {
                     .zIndex(.greatestFiniteMagnitude)
                 }
                 .frame(width: page.size.width, height: page.size.height, alignment: .topLeading)
-                .mask { PeekFloor(floor: week.floor, week: week.frame.maxY) }
+                .mask { PeekFloor(floor: week.floor, week: week.frame.maxY).padding(.trailing, -beside) }
                 .accessibilityElement(children: .contain)
                 .accessibilityAddTraits(.isModal)
                 .accessibilityAction(.escape) { peek.close() }
@@ -551,12 +553,13 @@ private struct PeekBox: View {
     let peek: DayPeek
     let box: DayPeek.Box
     let week: DayPeek.Week
-    let page: CGSize
+    /// How wide the screen is, from the page's left edge.
+    let page: CGFloat
     let openHistory: () -> Void
     @EnvironmentObject private var model: AppModel
 
     var body: some View {
-        let fit = PeekFit(week: week, index: box.index, height: box.height ?? 100, page: page.width)
+        let fit = PeekFit(week: week, index: box.index, height: box.height ?? 100, page: page)
         PeekPage(day: box.day, box: box, byRow: model.prefs.finishedLayout == FinishedLayout.rows,
                  tint: box.day.status == nil ? nil : model.dayColorsShown?.color(box.day.title),
                  under: fit.room(under: week.roof), room: fit.room()) { peek.measured(box, $0) } open: { openHistory() }
