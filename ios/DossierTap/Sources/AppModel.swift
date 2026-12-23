@@ -1,5 +1,6 @@
 import Combine
 import DossierCore
+import DossierLink
 import DossierStore
 import Foundation
 import SwiftUI
@@ -472,7 +473,7 @@ final class AppModel: ObservableObject {
         self.logFile = logFile
         // Opened by the watch or a widget before the iPhone's first unlock, nothing can be read yet. Those files are
         // read again on waking (`readLockedFiles`), and nothing is saved over them until then.
-        let locked = Set(["settings", "prefs"].filter { store?.isLocked($0) == true })
+        let locked = Set(["settings", "prefs", "watch-sets"].filter { store?.isLocked($0) == true })
         lockedFiles = locked
         var settings = defaultSettings
         // A file that is there but does not decode is set aside before defaults can be saved over it.
@@ -489,6 +490,9 @@ final class AppModel: ObservableObject {
         if !text.isEmpty {
             prefs.onboarded = true
             prefs.setupDone = true
+        }
+        if !locked.contains("watch-sets"), let saved = store?.loadJSON("watch-sets", as: WatchLedger.self).value {
+            watchLedger = saved
         }
         self.text = text
         self.settings = settings
@@ -1672,10 +1676,16 @@ final class AppModel: ObservableObject {
         return DossierCore.warmups(doc.entries[entry], name, settings)
     }
 
-    /// Puts the log back as it was (History's Edit workout closed with X): every change made there is undone.
-    func revertLog(to snapshot: String) {
+    /// Puts the log back as it was at `since` (History's Edit workout closed with X): every change made there is
+    /// undone. Sets logged on the watch meanwhile were not made there, so they stay.
+    func revertLog(to snapshot: String, since: Date) {
         guard snapshot != text else { return }
         apply(snapshot)
+        for arrival in arrivals where arrival.at >= since {
+            if case let .logged(kept) = logFromWatch(text, arrival.ticket, number: arrival.number, settings, now) {
+                apply(kept)
+            }
+        }
         refresh()
         refill()
     }
@@ -2172,6 +2182,161 @@ final class AppModel: ObservableObject {
         if currentSets.isEmpty { lastSetAt = nil }
     }
 
+    // MARK: Sets logged on the Apple Watch
+
+    /// The watch sets already dealt with, so one sent again is never logged again.
+    private(set) var watchLedger = WatchLedger()
+    /// Logged, but the log's file could not be written yet: sent again, they only need saving.
+    private var unsavedTaps: Set<String> = []
+    /// The watch sets logged since the app opened, for `revertLog`.
+    private var arrivals: [(at: Date, ticket: WatchTicket, number: Int)] = []
+
+    /// The workout and numbers a Log set tap on the watch is for, handed to the watch with the state.
+    var watchTicket: WatchTicket? {
+        guard let current, today.started, cardioSpec(current) == nil else { return nil }
+        return WatchTicket(date: sessionDate, session: todayEntry(doc, now)?.session ?? 1, day: today.day,
+                           effort: todayEffort, place: place, exercise: current, warmup: warmupMode,
+                           replaces: warmupMode && warmupEditing != nil, set: draft,
+                           rpe: prefs.rpeOn && !warmupMode ? draftRPE : nil)
+    }
+
+    /// The number of the set (or warm-up) being built.
+    private var buildingNumber: Int { warmupMode ? (warmupEditing ?? currentWarmups.count) + 1 : currentSets.count + 1 }
+
+    /// The rest Log set would start now, in seconds.
+    var restAfterSet: Double? {
+        if warmupMode, warmupEditing != nil { return nil }
+        let source: RestSource = warmupMode ? .warmup(current.map(key) ?? "", currentWarmups.count) : .working
+        return source.duration(enabled: prefs.restTimer, working: prefs.restSeconds,
+                               warmup: warmupMode ? prefs.warmupSeconds : 0).map(Double.init)
+    }
+
+    enum WatchReceipt {
+        /// The set is in the log file, from this tap or an earlier try of it.
+        case saved
+        /// Not written: the workout already had a set with this number.
+        case skipped
+        /// Can't be saved now (the iPhone has not been unlocked since it restarted, or the file could not be
+        /// written). The watch keeps the set and sends it again.
+        case later
+    }
+
+    /// A Log set tap from the watch, sent again until this answers `saved` or `skipped`. The set being built is logged
+    /// as the phone's own button would. One that comes late goes into the workout it was done in: started again if iOS
+    /// closed the app before anything was in the log, finished, or from another day.
+    func receive(_ tap: WatchSet) -> WatchReceipt {
+        guard !hasUnreadFiles else { return .later }
+        // Known already. The log was saved before the id was, so there is nothing left to do.
+        if watchLedger.has(tap.id) { return .saved }
+        guard let data = tap.ticket, let ticket = try? JSONDecoder().decode(WatchTicket.self, from: data) else {
+            StorageProblem.report("A set from your Apple Watch couldn’t be read, so it isn’t in your log.")
+            remember(tap)
+            return .skipped
+        }
+        var receipt = WatchReceipt.saved
+        if !unsavedTaps.contains(tap.id) { reopen(for: ticket) }
+        if !unsavedTaps.contains(tap.id), !logLive(tap, ticket) {
+            let group = isUnderway(ticket) ? superset(of: ticket.exercise) : []
+            switch logFromWatch(text, ticket, number: tap.number, superset: group, settings, now) {
+            case let .logged(revised):
+                applyLate(revised, tap, ticket)
+            case .already:
+                receipt = .skipped
+                // A fresh tap sees at once, on the wrist, that the phone was further along.
+                if now.timeIntervalSince(tap.at) > 30 {
+                    let what = "\(ticket.warmup ? "Warm-up" : "Set") \(tap.number) of \(ticket.exercise)"
+                    StorageProblem.report("\(what) from your Apple Watch was already in your log, so it wasn’t added again.")
+                }
+            case .unusable:
+                receipt = .skipped
+                StorageProblem.report("A set of \(ticket.exercise) from your Apple Watch couldn’t be written to your log.")
+            }
+        }
+        saveTask?.cancel()
+        guard saveNow() else {
+            unsavedTaps.insert(tap.id)
+            return .later
+        }
+        unsavedTaps.remove(tap.id)
+        remember(tap)
+        if receipt == .saved { arrivals = (arrivals + [(now, ticket, tap.number)]).suffix(100) }
+        return receipt
+    }
+
+    private func remember(_ tap: WatchSet) {
+        watchLedger.add(tap.id)
+        persist("watch-sets", watchLedger)
+    }
+
+    /// Starts the ticket's workout again when it was today's and is gone: nothing had been logged yet, so it was only
+    /// in memory when iOS closed the app.
+    private func reopen(for ticket: WatchTicket) {
+        guard opening == nil, ticket.date == todayDate, let day = ticket.day,
+              watchEntry(doc, ticket, now) == nil else { return }
+        let last = todayEntry(doc, now)
+        guard ticket.session == (last?.session ?? 0) + 1, last == nil || workoutFinished else { return }
+        effort = ticket.effort
+        if last == nil { start(day) } else { startSession(day) }
+        guard today.started else { return }
+        select(ticket.exercise)
+        setWarmupMode(ticket.warmup)
+    }
+
+    /// The ticket's workout is the one Today shows.
+    private func isUnderway(_ ticket: WatchTicket) -> Bool {
+        guard let entry = todayEntry(doc, now) else { return false }
+        return ticket.date == sessionDate && ticket.session == entry.session
+    }
+
+    /// Logs `tap` as Log set on the phone would, when it is for the set being built. False when it is for another one.
+    private func logLive(_ tap: WatchSet, _ ticket: WatchTicket) -> Bool {
+        guard sessionActive, isUnderway(ticket), let current, key(current) == key(ticket.exercise),
+              ticket.warmup == warmupMode, ticket.replaces == (warmupMode && warmupEditing != nil), tap.number == buildingNumber else { return false }
+        // What was on the wrist is what was lifted.
+        if tap.settled {
+            if draft != ticket.set { draft = ticket.set }
+            if draftRPE == nil, prefs.rpeOn { draftRPE = ticket.rpe }
+        }
+        guard logRemotely(advancing: true) else { return false }
+        let late = now.timeIntervalSince(tap.at)
+        if late > 3 { touch(current, at: tap.at) }
+        // The rest began with the tap, whenever the phone got it.
+        if let end = restEnds, late > 3 || tap.restEnd != nil {
+            let real = tap.restEnd ?? end.addingTimeInterval(-max(0, late))
+            if real <= now {
+                skipRest()
+            } else {
+                restTotal = max(restTotal, real.timeIntervalSince(tap.at))
+                restEnds = real
+                restRemaining = Int(real.timeIntervalSince(now).rounded(.up))
+            }
+        }
+        return true
+    }
+
+    /// Publishes a log with a late watch set in it. What is on screen stays, apart from the next set's numbers when
+    /// the set was for the same exercise. No rest starts.
+    private func applyLate(_ revised: String, _ tap: WatchSet, _ ticket: WatchTicket) {
+        let underway = isUnderway(ticket)
+        if let original = opening, original.newSession, !underway {
+            // A workout just started, with nothing logged yet, stays that way: the set goes into the log under it too.
+            guard case let .logged(under) = logFromWatch(original.text, ticket, number: tap.number, settings, now) else {
+                return
+            }
+            opening = Opening(text: under, doc: parseDoc(under), selected: original.selected, current: original.current,
+                              newSession: true)
+            text = revised
+            doc = parseDoc(revised)
+            refreshAll()
+            return
+        }
+        apply(revised, save: false)
+        if today.started, current == nil { pickCurrent() }
+        guard underway else { return }
+        touch(ticket.exercise, at: tap.at)
+        if let current, key(current) == key(ticket.exercise), !ticket.warmup { refill() }
+    }
+
     /// Fixes set `index` of the exercise on screen (nil deletes it). The next set's prefill is worked out again.
     func editSet(at index: Int, to set: SetInput?) {
         guard let current else { return }
@@ -2299,11 +2464,11 @@ final class AppModel: ObservableObject {
         return Date(timeIntervalSince1970: t)
     }
 
-    private func touch(_ name: String) {
+    private func touch(_ name: String, at time: Date? = nil) {
         guard today.started else { return }
         let date = sessionID
         let k = key(name)
-        let t = now.timeIntervalSince1970
+        let t = (time ?? now).timeIntervalSince1970
         setPrefs {
             if $0.activityDate != date { $0.lastActivity = [:]; $0.activityDate = date }
             $0.lastActivity[k] = t
@@ -2584,6 +2749,7 @@ final class AppModel: ObservableObject {
                 prefs = saved
                 syncFinished()
             }
+            if name == "watch-sets", let saved = store.loadJSON(name, as: WatchLedger.self).value { watchLedger = saved }
         }
     }
 
@@ -3060,16 +3226,20 @@ final class AppModel: ObservableObject {
         if !loaded.isEmpty { setPrefs { $0.onboarded = true } }
     }
 
-    func saveNow() {
+    /// True when the log is in its file.
+    @discardableResult
+    func saveNow() -> Bool {
         // Never write over a log that did not load.
-        guard logProblem == nil, let logFile else { return }
+        guard logProblem == nil, let logFile else { return false }
         do {
             let persisted = opening?.text ?? text
             try logFile.save(persisted)
             saveError = nil
             onSaved?(persisted)
+            return true
         } catch {
             saveError = "Could not save: \(error.localizedDescription)"
+            return false
         }
     }
 }

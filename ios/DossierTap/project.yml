@@ -24,10 +24,11 @@ targets:
     sources:
       - path: Sources
       - path: Resources
-      - path: Watch/Shared # the messages the Apple Watch app sends and reads (WatchLink)
     dependencies:
       - package: DossierCore
         product: DossierCore
+      - package: DossierCore
+        product: DossierLink # the messages the Apple Watch app sends and reads (WatchLink)
       - package: DossierCore
         product: DossierStore
       - sdk: Charts.framework
@@ -138,8 +139,10 @@ targets:
     deploymentTarget: "10.0"
     sources:
       - path: Watch/App
-      - path: Watch/Shared
       - path: Watch/Resources
+    dependencies:
+      - package: DossierCore
+        product: DossierLink
     info:
       path: Watch/Info.plist
       properties:

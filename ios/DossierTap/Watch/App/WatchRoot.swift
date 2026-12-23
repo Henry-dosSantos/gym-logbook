@@ -1,3 +1,4 @@
+import DossierLink
 import SwiftUI
 import WatchKit
 
@@ -67,14 +68,18 @@ struct WatchRoot: View {
         NavigationStack {
         ZStack {
             if !state.active {
-                IdleScreen(reachable: link.reachable)
+                IdleScreen(reachable: link.reachable, waiting: link.waiting)
                     .transition(.opacity)
             } else if state.cardio {
                 MessageScreen(title: state.exercise, message: "Log cardio on your iPhone.")
                     .transition(.opacity)
             } else if state.resting, let end = state.restEnd {
-                RestScreen(state: state, end: end, reachable: link.reachable, send: link.send)
+                RestScreen(state: state, end: end, reachable: link.reachable, waiting: link.waiting, send: link.send)
                     .transition(.opacity)
+            } else if state.held {
+                MessageScreen(title: link.waiting == 1 ? "Set saved here" : "\(link.waiting) sets saved here",
+                              message: "What's next shows up when your iPhone answers.")
+                    .transition(.move(edge: .bottom))
             } else {
                 Group {
                     if state.layout == WatchLayout.both {
@@ -93,7 +98,7 @@ struct WatchRoot: View {
                 // (Henry, build 23: the watch is too small to give a line to it).
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
-                        SetTitle(state: state, reachable: link.reachable)
+                        SetTitle(state: state, reachable: link.reachable, waiting: link.waiting)
                     }
                 }
                 .transition(.opacity)
@@ -104,6 +109,7 @@ struct WatchRoot: View {
         .animation(watchMotion(.snappy(duration: 0.25)), value: state.cardio)
         .animation(watchMotion(.snappy(duration: 0.25)), value: state.layout)
         .animation(watchMotion(.snappy(duration: 0.25)), value: state.resting)
+        .animation(watchMotion(.snappy(duration: 0.25)), value: state.held)
         .animation(watchMotion(.snappy(duration: 0.25)), value: restOver)
         // Labels follow the wearer's text size; the fixed-height rows still fit up to this size.
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
@@ -129,11 +135,14 @@ private struct RestScreen: View {
     let state: WatchState
     let end: Date
     let reachable: Bool
+    let waiting: Int
     let send: (WatchCommand) -> Void
 
-    /// Out of reach, +30 and Skip can't get to the phone: say so, as the logging screens do.
+    /// Out of reach, +30 and Skip can't get to the phone: say so, as the logging screens do. After a set the phone has
+    /// not confirmed they work here.
     private var title: String {
-        reachable ? "Rest · then \(state.warmup.map { "warm-up \($0)" } ?? "set \(state.setNumber)")" : "No iPhone"
+        if waiting > 0 { return waitingText(waiting) }
+        return reachable ? "Rest · then \(state.warmup.map { "warm-up \($0)" } ?? "set \(state.setNumber)")" : "No iPhone"
     }
 
     var body: some View {
@@ -141,7 +150,7 @@ private struct RestScreen: View {
             Text(title)
                 .contentTransition(.opacity)
                 .font(.footnote.weight(.semibold))
-                .foregroundStyle(reachable ? midInk : timerOrange)
+                .foregroundStyle(reachable && waiting == 0 ? midInk : timerOrange)
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
                 .animation(watchMotion(.snappy(duration: 0.25)), value: title)
@@ -406,6 +415,9 @@ private struct ExerciseName: View {
     }
 }
 
+/// Sets kept on the watch until the iPhone has them.
+private func waitingText(_ count: Int) -> String { count == 1 ? "1 set to send" : "\(count) sets to send" }
+
 private extension WatchState {
     var repsUnit: String { failure ? "failure" : (reps == "1" ? "rep" : "reps") }
 }
@@ -414,12 +426,15 @@ private extension WatchState {
 private struct SetTitle: View {
     let state: WatchState
     let reachable: Bool
+    let waiting: Int
 
     var body: some View {
         // Beside the clock: just the set count, so the time keeps its place. The exercise name runs full width
         // under the bar (`ExerciseName`).
         Group {
-            if reachable {
+            if waiting > 0 {
+                Text(waitingText(waiting)).contentTransition(.numericText())
+            } else if reachable {
                 Text(set).contentTransition(.numericText())
             } else {
                 Text("No iPhone")
@@ -427,7 +442,7 @@ private struct SetTitle: View {
         }
         .font(.headline.weight(.bold))
         .fontDesign(.rounded)
-        .foregroundStyle(reachable ? .white : timerOrange)
+        .foregroundStyle(reachable && waiting == 0 ? .white : timerOrange)
         .lineLimit(1)
         .minimumScaleFactor(0.6)
         // Up to the clock: any wider and watchOS hides the time (about 110 pt on 46 mm).
@@ -436,6 +451,7 @@ private struct SetTitle: View {
         .offset(y: -9)
         .animation(watchMotion(.snappy(duration: 0.25)), value: set)
         .animation(watchMotion(.snappy(duration: 0.25)), value: reachable)
+        .animation(watchMotion(.snappy(duration: 0.25)), value: waiting)
         .accessibilityElement(children: .combine)
     }
 
@@ -562,10 +578,12 @@ private struct BigButton: View {
 
 private struct IdleScreen: View {
     let reachable: Bool
+    let waiting: Int
 
     var body: some View {
-        MessageScreen(title: "Dossier",
-                      message: reachable ? "Start a workout on your iPhone. The rest timer and your sets show up here."
+        MessageScreen(title: waiting == 0 ? "Dossier" : waitingText(waiting),
+                      message: waiting > 0 ? "Saved on your Watch until your iPhone has \(waiting == 1 ? "it" : "them")."
+                          : reachable ? "Start a workout on your iPhone. The rest timer and your sets show up here."
                                          : "Open Dossier on your iPhone to connect.")
     }
 }
