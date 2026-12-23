@@ -263,10 +263,9 @@ struct CardioForm: View {
             .lineLimit(2)
             .minimumScaleFactor(0.85)
             .multilineTextAlignment(.leading)
-            .foregroundStyle(on ? Theme.onText : Theme.text)
             .padding(.horizontal, 12)
             .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
-            .background(on ? Theme.accent : Theme.tile, in: Theme.squircleSmall)
+            .picked(on, in: Theme.squircleSmall, off: Theme.tile, fill: Theme.accent)
             .contentShape(Theme.squircleSmall)
         }
         .buttonStyle(.fluid)
@@ -551,7 +550,7 @@ private struct CardioSlider: View {
                 }
                 guard let start else { return }
                 value = start + Double((across - grip) / width) * span
-            } ended: {
+            } ended: { _ in
                 withAnimation(reduceMotion ? nil : Theme.quick) { start = nil }
                 sliding = false
             })
@@ -584,7 +583,7 @@ private struct TypeValueCard: View {
                 .contentShape(Theme.squircleSmall)
                 .onTapGesture { focused = true }
         }
-        .onAppear { focused = true }
+        .opensKeypad($focused)
         .ridesKeyboard()
     }
 }

@@ -15,8 +15,9 @@ found = []
 RULES = [
     ("interactive glass in scrolling content bulges when a scroll starts on it, then snaps back: use plain glass with "
      ".glassPress (Theme.swift, GlassPress). Only the top bars' buttons keep it",
-     r"\.interactive\(\)", {"WorkoutView.swift": 5, "PageBar.swift": 1, "SettingsScreen.swift": 1}),
-    ("system sheets, alerts and menus are not used: cardCover, ConfirmCard and OptionsCard (CardCover.swift)",
+     r"\.interactive\(\)", {"WorkoutView.swift": 5, "SettingsScreen.swift": 1}),
+    ("system sheets, alerts and menus are not used: cardCover and ConfirmCard (CardCover.swift), "
+     "optionsMenu and GrowingMenu (MenuMotion.swift)",
      r"\.(sheet|alert|contextMenu|confirmationDialog|popover|actionSheet)\s*[({]|(?<![\w.])Menu\s*[({]",
      {"ShakeReport.swift": 1}),  # the mail composer
     ("nothing is cut off with \"...\": let text wrap, or shrink it with minimumScaleFactor",
@@ -29,9 +30,7 @@ RULES = [
      "is only for Reduce Motion, which Theme.transition sees to",
      r"\.transition\(.*\.opacity|\.combined\(with: \.opacity\)|[?:] \.opacity\b|\.contentTransition\(\.(opacity|interpolate)\)"
      r"|\.blurReplace|: AnyTransition = \.opacity",
-     # Theme.transition itself; the others are changed by the search and mini menu work and come down to none with it.
-     {"Theme.swift": 1, "CardCover.swift": 1, "ExercisePicker.swift": 1, "HomeView.swift": 4, "PageBar.swift": 1,
-      "ProgressScreen.swift": 5, "SettingsScreen.swift": 2, "WorkoutView.swift": 2}),
+     {"Theme.swift": 1}),  # Theme.transition itself
 ]
 
 for path in sorted(root.rglob("*.swift")):
@@ -53,6 +52,13 @@ for path in sorted(root.rglob("*.swift")):
                     found.append(f"{path.name}:{i + 1}: this frame is read inside the scaleEffect below it and grows "
                                  "with it: read it after")
                     break
+    # A page that fills the screen shares out its height, and a name with no height of its own is cut to one line.
+    for i, l in enumerate(lines):
+        if re.match(r"\s*nameLayout \{", l):
+            name = "\n".join(lines[i + 1:i + 6]).split("Spacer(")[0]
+            if "fixedSize(horizontal: false, vertical: true)" not in name:
+                found.append(f"{path.name}:{i + 1}: a long exercise name here can be cut off with \"...\": give it "
+                             ".fixedSize(horizontal: false, vertical: true)")
     # Small pictures of a layout in Settings: their text is drawn at 8 pt on purpose and never holds a real name.
     if path.name == "FinishedLayoutPreview.swift":
         continue

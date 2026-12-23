@@ -232,16 +232,16 @@ private struct PressHaptic: ViewModifier {
     let feedback: SensoryFeedback?
     let isPressed: Bool
 
-    @ViewBuilder
+    /// One view either way: with an `if`, a button whose haptic comes and goes with its action (Log set, Log warm-up)
+    /// was replaced by another one, and its glass shrank and blurred from the one to the other.
     func body(content: Content) -> some View {
-        if let feedback {
-            content.sensoryFeedback(feedback, trigger: isPressed) { old, new in !old && new }
-        } else {
-            content
-        }
+        content.sensoryFeedback(trigger: isPressed) { old, new in !old && new ? feedback : nil }
     }
 }
 
+/// Glass that comes or goes blurs and fades by itself; `.glassEffectTransition(.identity)` leaves that to the button's
+/// own `.transition` (Moves.swift).
+///
 /// The main action: Liquid Glass tinted solid in the text colour (white in Dark Mode) with a black label. Plain glass
 /// with a press, like every other button: Log set stands where a thumb starts a scroll (see `GlassPress`).
 struct PrimaryButtonStyle: ButtonStyle {
@@ -268,6 +268,7 @@ struct PrimaryButtonStyle: ButtonStyle {
             .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: height)
             .contentShape(shape)
             .glassEffect(.regular.tint(tint), in: shape)
+            .glassEffectTransition(.identity)
             .modifier(GlassPress(isPressed: configuration.isPressed))
             .modifier(PressHaptic(feedback: haptic, isPressed: configuration.isPressed))
     }
@@ -291,6 +292,7 @@ struct GlassSquircleStyle: ButtonStyle {
             .frame(maxWidth: .infinity, minHeight: height)
             .contentShape(shape)
             .glassEffect(.regular, in: shape)
+            .glassEffectTransition(.identity)
             .modifier(ContrastEdge(shape: shape))
             .modifier(GlassPress(isPressed: configuration.isPressed))
             .modifier(PressHaptic(feedback: haptic, isPressed: configuration.isPressed))
@@ -314,6 +316,7 @@ struct GlassCapsuleStyle: ButtonStyle {
             .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: height)
             .contentShape(Capsule())
             .glassEffect(.regular, in: Capsule())
+            .glassEffectTransition(.identity)
             .modifier(ContrastEdge(shape: Capsule()))
             .modifier(GlassPress(isPressed: configuration.isPressed))
             .modifier(PressHaptic(feedback: haptic, isPressed: configuration.isPressed))
@@ -328,10 +331,13 @@ struct GlassCircleStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.body.weight(.semibold))
+            // The circle keeps its size, so its icon stops growing where it still fits.
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             .foregroundStyle(Theme.text)
             .frame(width: size, height: size)
             .contentShape(Circle())
             .glassEffect(.regular, in: Circle())
+            .glassEffectTransition(.identity)
             .modifier(ContrastEdge(shape: Circle()))
             .modifier(GlassPress(isPressed: configuration.isPressed))
             .modifier(PressHaptic(feedback: haptic, isPressed: configuration.isPressed))

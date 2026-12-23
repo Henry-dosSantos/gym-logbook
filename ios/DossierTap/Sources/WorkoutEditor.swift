@@ -128,7 +128,7 @@ struct WorkoutEditor: View {
                 .animation(animation, value: model.text)
                 .animation(reduceMotion ? nil : Theme.snappy, value: armed)
                 // A tap anywhere else puts a held card's trash away.
-                .simultaneousGesture(TapGesture().onEnded { hideTrash() }, isEnabled: trashShown != nil)
+                .simultaneousGesture(TapGesture().onEnded { if !HoldGate.justHeld { hideTrash() } }, isEnabled: trashShown != nil)
             }
             .onScrollPhaseChange { _, phase in if phase != .idle { hideTrash() } }
             .scrollIndicators(.hidden)
@@ -418,9 +418,9 @@ struct WorkoutEditor: View {
         } label: {
             Label(on ? "Tap again to delete this workout" : "Delete workout", systemImage: "trash")
                 .font(.body.weight(.semibold))
-                .foregroundStyle(on ? Color.white : Color.red)
+                .rolls(on, alignment: .center)
                 .frame(maxWidth: .infinity, minHeight: 52)
-                .background(on ? Color.red : Color.red.opacity(0.12), in: Theme.squircleSmall)
+                .picked(on, in: Theme.squircleSmall, off: Color.red.opacity(0.12), offInk: .red, fill: .red, ink: .white)
                 .contentShape(Theme.squircleSmall)
         }
         .buttonStyle(.fluid)

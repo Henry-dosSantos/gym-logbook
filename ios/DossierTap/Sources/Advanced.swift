@@ -12,7 +12,6 @@ struct RPEStrip: View {
     @ScaledMetric(relativeTo: .subheadline) private var height: CGFloat = 44
     /// What was picked when the finger came down, so a plain tap on it clears it while a slide never does.
     @State private var startValue: Double??
-    @State private var slid = false
 
     private let scale = RPE.scale
 
@@ -32,28 +31,25 @@ struct RPEStrip: View {
                             .monospacedDigit()
                             .lineLimit(1)
                             .minimumScaleFactor(0.7)
-                            .foregroundStyle(on ? Theme.onText : Theme.text)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .background(on ? Theme.text : Theme.tile, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .picked(on, in: RoundedRectangle(cornerRadius: 10, style: .continuous), off: Theme.tile)
                             .scaleEffect(on && startValue != nil ? 1.08 : 1)
                     }
                 }
                 .contentShape(Rectangle())
-                .gesture(
-                    DragGesture(minimumDistance: 0)
-                        .onChanged { drag in
-                            if startValue == nil { startValue = .some(selection); slid = false }
-                            let value = value(at: drag.location.x, width: geo.size.width)
-                            if abs(drag.translation.width) > 8 { slid = true }
-                            if selection != value { pick(value) }
-                        }
-                        .onEnded { drag in
-                            let value = value(at: drag.location.x, width: geo.size.width)
-                            // A plain tap on the RPE that was already picked clears it.
-                            if !slid, startValue == .some(value) { pick(nil) }
-                            withAnimation(reduceMotion ? nil : Theme.quick) { startValue = nil }
-                        }
-                )
+                // A tap picks, and a tap on the RPE that was already picked clears it. A drag up or down that starts
+                // here scrolls the page.
+                .onTapGesture { point in
+                    let value = value(at: point.x, width: geo.size.width)
+                    pick(selection == value ? nil : value)
+                }
+                .gesture(SidewaysScrub { point, _ in
+                    if startValue == nil { startValue = .some(selection) }
+                    let value = value(at: point.x, width: geo.size.width)
+                    if selection != value { pick(value) }
+                } ended: { _ in
+                    withAnimation(reduceMotion ? nil : Theme.quick) { startValue = nil }
+                })
             }
             .frame(height: height)
         }
@@ -137,6 +133,10 @@ struct RepRangeList: View {
             HStack {
                 Image(systemName: "magnifyingglass")
                 TextField("Search exercises", text: $search).autocorrectionDisabled()
+                if !search.isEmpty {
+                    Button("Clear search", systemImage: "xmark.circle.fill") { search = "" }.labelStyle(.iconOnly)
+                        .transition(Theme.transition(.scale))
+                }
             }
             .padding(.horizontal, 16).frame(minHeight: 48).background(Theme.tile, in: Capsule())
             LazyVStack(spacing: 8) {
@@ -171,10 +171,13 @@ struct RepRangeList: View {
                     .padding(.horizontal, 16)
                     .background(Theme.tile, in: Theme.squircleSmall)
                     .unfolds(in: Theme.squircleSmall)
+                    .slidesOver(gap: 8)
                 }
             }
+            .clipped()
             if names.isEmpty {
                 Text(search.isEmpty ? "Log an exercise and it shows up here." : "No matching exercises")
+                    .slidesOver(gap: Theme.group)
             }
         }
         .animation(reduceMotion ? nil : Theme.snappy, value: search)
