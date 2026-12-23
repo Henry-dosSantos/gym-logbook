@@ -64,7 +64,7 @@ struct SettingsScreen: View {
     /// In the page's bar, under the title; scrolled down it folds into the magnifying glass.
     private var searchField: some View {
         HStack {
-            Image(systemName: "magnifyingglass")
+            Image(systemName: "magnifyingglass").fontWeight(.semibold)
             TextField("Search settings", text: $search)
                 .autocorrectionDisabled()
                 .focused($searchFocused)
@@ -72,14 +72,24 @@ struct SettingsScreen: View {
                 .onSubmit { searchFocused = false }
             if !search.isEmpty {
                 Button("Clear", systemImage: "xmark.circle.fill") { search = "" }.labelStyle(.iconOnly)
-                    .transition(Theme.transition(.scale.combined(with: .opacity)))
+                    .transition(Theme.transition(.scale))
             }
         }
-        .animation(Theme.quick, value: search.isEmpty)
-        .padding(.horizontal, 16).frame(minHeight: 48).background(Theme.tile, in: Capsule())
+        .animation(Theme.snappy, value: search.isEmpty)
+        .padding(.horizontal, 14).frame(minHeight: 48)
+        .foldingSearch()
     }
 
-    @ViewBuilder private var settingsIndex: some View {
+    private var settingsIndex: some View {
+        VStack(alignment: .leading, spacing: Theme.section) {
+            Group { matchingCards }.slidesOver(gap: Theme.section)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .clipped()
+        .risesOver()
+    }
+
+    @ViewBuilder private var matchingCards: some View {
         let schedule = matches("training schedule other training sport BJJ split days repeat rotation weekly beginner brand new lifter preset")
         let progression = matches("training progression weight reps")
         let live = matches("live activity activities lock screen lockscreen dynamic island timer workout")
@@ -168,8 +178,8 @@ struct SettingsScreen: View {
                 if searching {
                     settingsIndex
                 } else {
-                    AnyView(quickSection)
-                    settingsGroups
+                    AnyView(quickSection).staysUnderResults()
+                    Group { settingsGroups }.staysUnderResults()
                 }
             }
             .animation(Theme.snappy, value: search)
@@ -179,7 +189,8 @@ struct SettingsScreen: View {
             .frame(maxWidth: .infinity)
         }
         .returnToTop(on: .settings)
-        .scrollDismissesKeyboard(.interactively)
+        // At once, not with the finger: the field folds away as the page scrolls.
+        .scrollDismissesKeyboard(.immediately)
         // The app's own bar: the title gets a glass border and the search folds into a magnifying glass on
         // scroll, everything gliding left. The title keeps its size.
         .pageBar { compact in
@@ -209,7 +220,7 @@ struct SettingsScreen: View {
                             searchField.frame(minHeight: 52)
                             ScrollView {
                                 VStack(alignment: .leading, spacing: Theme.section) {
-                                    if searching { settingsIndex } else { settingsGroups }
+                                    if searching { settingsIndex } else { Group { settingsGroups }.staysUnderResults() }
                                 }
                                 .animation(Theme.snappy, value: search)
                                 .padding(.bottom, Theme.group)

@@ -108,6 +108,7 @@ struct ExercisePicker: View {
                 row(name, icon: "plus")
             }
         }
+        .clipped()
         .animation(Theme.snappy, value: query)
     }
 
@@ -131,18 +132,32 @@ struct ExercisePicker: View {
                 LazyVStack(alignment: .leading, spacing: Theme.section) {
                     if onPick == nil, let current = now, query.isEmpty {
                         currentCard(current)
+                            .padding(.horizontal, Theme.margin)
+                            .slidesOver(gap: Theme.section)
                     }
                     if let didYouMean {
                         row(didYouMean, icon: "sparkles", prefix: "Did you mean ")
+                            .padding(.horizontal, Theme.margin)
+                            .slidesOver(gap: Theme.section)
                     }
-                    switch tab {
-                    case .yours: yours
-                    case .catalog: catalogList
+                    // The two lists stand side by side: picking one slides it in as the other leaves.
+                    ZStack(alignment: .top) {
+                        switch tab {
+                        case .yours:
+                            VStack(alignment: .leading, spacing: Theme.section) { yours }
+                                .padding(.horizontal, Theme.margin)
+                                .transition(Theme.transition(.move(edge: .leading)))
+                        case .catalog:
+                            catalogList
+                                .padding(.horizontal, Theme.margin)
+                                .transition(Theme.transition(.move(edge: .trailing)))
+                        }
                     }
+                    .background { Theme.background.padding(.top, -Theme.section) }
                 }
-                .padding(.horizontal, Theme.margin)
                 .padding(.top, Theme.group)
                 .padding(.bottom, Theme.section)
+                .clipped()
                 .animation(Theme.snappy, value: query)
             }
             .scrollDismissesKeyboard(.interactively)
@@ -245,6 +260,7 @@ struct ExercisePicker: View {
                     }
                     .buttonStyle(.press)
                     .accessibilityLabel("Clear")
+                    .transition(Theme.transition(.scale))
                 }
             }
             .font(.title3.weight(.semibold))
@@ -258,7 +274,7 @@ struct ExercisePicker: View {
                 Button("Add", action: add)
                     .buttonStyle(PrimaryButtonStyle(fullWidth: false))
                     .accessibilityLabel(newName.map { "Add \($0)" } ?? "Add exercise")
-                    .transition(Theme.transition(.scale.combined(with: .opacity)))
+                    .transition(Theme.transition(.scale(scale: 0, anchor: .trailing)))
             }
         }
         .animation(Theme.snappy, value: canAddTypedName)
@@ -347,6 +363,7 @@ struct ExercisePicker: View {
                                    : "None of yours match. Tap Add to make it.")
                     .font(.body)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .slidesOver(gap: Theme.section)
             }
         } else {
             section("Up next", suggested)
@@ -396,6 +413,8 @@ struct ExercisePicker: View {
                     }
                 }
             }
+            .clipped()
+            .slidesOver(gap: Theme.section)
         }
     }
 
@@ -447,6 +466,7 @@ struct ExercisePicker: View {
         // Hold still for Rename, Hide and Not available here, in the app's own card (no system menu).
         .modifier(HoldOptions(enabled: owned) { optionsFor = name })
         .accessibilityAction(named: "Options") { if owned { optionsFor = name } }
+        .slidesOver(gap: 8)
     }
 
     private func options(_ name: String) -> some View {

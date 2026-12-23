@@ -127,6 +127,7 @@ struct GroupSheet: View {
                 Button { query = "" } label: { Image(systemName: "xmark.circle.fill") }
                     .buttonStyle(.press)
                     .accessibilityLabel("Clear search")
+                    .transition(Theme.transition(.scale))
             }
         }
         .padding(.horizontal, 16)
@@ -137,15 +138,16 @@ struct GroupSheet: View {
     @ViewBuilder
     private var candidateTile: some View {
         let list = candidates
-        if list.isEmpty {
-            Text("No other exercises match")
-                .font(.body.weight(.semibold))
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(20)
-                .background(Theme.tile, in: Theme.squircle)
-        } else {
-            VStack(spacing: 0) {
-                ForEach(Array(list.enumerated()), id: \.element.key) { i, ex in
+        VStack(spacing: 0) {
+            if list.isEmpty {
+                Text("No other exercises match")
+                    .font(.body.weight(.semibold))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(20)
+                    .slidesOver(fill: Theme.tile)
+            }
+            ForEach(Array(list.enumerated()), id: \.element.key) { i, ex in
+                VStack(spacing: 0) {
                     if i > 0 { Divider().padding(.leading, 18) }
                     let on = picked.contains(ex.name)
                     Button {
@@ -172,9 +174,11 @@ struct GroupSheet: View {
                     .buttonStyle(.fluid)
                     .accessibilityAddTraits(on ? .isSelected : [])
                 }
+                .slidesOver(fill: Theme.tile)
             }
-            .background(Theme.tile, in: Theme.squircle)
-            .sensoryFeedback(.selection, trigger: picked)
         }
+        .background(Theme.tile)
+        .clipShape(Theme.squircle)
+        .sensoryFeedback(.selection, trigger: picked)
     }
 }
