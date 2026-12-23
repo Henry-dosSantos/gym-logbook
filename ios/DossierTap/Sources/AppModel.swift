@@ -133,6 +133,10 @@ struct Prefs: Codable, Equatable {
     /// to the session in `removedDate`.
     var removedKeys: [String] = []
     var removedDate: String = ""
+    /// The exercises (names) on the list as this session was renamed, for a name with no earlier workout to take them
+    /// from. Belongs to the session in `keptDate`.
+    var keptList: [String] = []
+    var keptDate: String = ""
     /// When each exercise of this session was last logged or changed (key: seconds since 1970), for the time beside
     /// its name. Belongs to the session in `activityDate`.
     var lastActivity: [String: Double] = [:]
@@ -236,6 +240,8 @@ struct Prefs: Codable, Equatable {
         supersetDate = try c.decodeIfPresent(String.self, forKey: .supersetDate) ?? ""
         removedKeys = try c.decodeIfPresent([String].self, forKey: .removedKeys) ?? []
         removedDate = try c.decodeIfPresent(String.self, forKey: .removedDate) ?? ""
+        keptList = try c.decodeIfPresent([String].self, forKey: .keptList) ?? []
+        keptDate = try c.decodeIfPresent(String.self, forKey: .keptDate) ?? ""
         lastActivity = try c.decodeIfPresent([String: Double].self, forKey: .lastActivity) ?? [:]
         activityDate = try c.decodeIfPresent(String.self, forKey: .activityDate) ?? ""
         sessionStart = try c.decodeIfPresent(Double.self, forKey: .sessionStart)
@@ -265,7 +271,7 @@ struct Prefs: Codable, Equatable {
         // A new key: files from when it was on by default hold `true` without anyone having picked it.
         case cooldownButton = "cooldownChosen"
         case placeChoice, homeUnavailable, showRPE, showOneRM, dayMerges, hiddenDays
-        case pinnedKeys, lastActivity, activityDate, sessionStart, sessionStartDate, supersets, supersetDate, removedKeys, removedDate
+        case pinnedKeys, lastActivity, activityDate, sessionStart, sessionStartDate, supersets, supersetDate, removedKeys, removedDate, keptList, keptDate
         case beginnerTips, beginnerTipsSeen
     }
 
@@ -966,7 +972,12 @@ final class AppModel: ObservableObject {
             opening = Opening(text: text, doc: doc, selected: selectedDayKey, current: current,
                               newSession: newSession)
         }
-        if newSession, !prefs.removedKeys.isEmpty { setPrefs { $0.removedKeys = [] } }
+        if newSession, !prefs.removedKeys.isEmpty || !prefs.keptList.isEmpty {
+            setPrefs {
+                $0.removedKeys = []
+                $0.keptList = []
+            }
+        }
         if staged != text {
             selectedDayKey = nil
             text = staged
@@ -2181,7 +2192,7 @@ final class AppModel: ObservableObject {
         } else if let starter = starterNames(today.day, during: true) {
             template = starter
         } else {
-            template = []
+            template = prefs.keptDate == sessionID ? prefs.keptList : []
         }
         // Only the day's own exercises (plan or last session), what was logged today, and the one on screen.
         // Adding the suggestions (next) pulled in exercises from other days and made the list shift as you swiped.
@@ -2321,7 +2332,15 @@ final class AppModel: ObservableObject {
         select(result.order[result.index].name)
     }
 
-    func rename(_ day: String) { changeHeader(setDay(text, dayName(day), now)) }
+    /// Renames today's workout. A name you have used brings that day's exercises; under a new one the list stays as it is.
+    func rename(_ day: String) {
+        let list = workoutSteps.map(\.name), session = sessionID
+        setPrefs {
+            $0.keptList = list
+            $0.keptDate = session
+        }
+        changeHeader(setDay(text, dayName(day), now))
+    }
 
     private func changeHeader(_ new: String) {
         guard opening?.newSession == true else { apply(new); return }
