@@ -231,3 +231,31 @@ public struct PeriodScale: Sendable {
         return now.addingTimeInterval(-part * min(sinceLast, max(0, now.timeIntervalSince(start(at: position)))))
     }
 }
+
+/// The closest the chart zooms in: 10 days across.
+public let closestZoom: TimeInterval = 10 * 86400
+
+/// The stretch of time a zoom shows: `base` made `span` long around the day at `fraction` of it (0 left, 1 right), which
+/// stays where it is on the chart. Never closer than `closestZoom`: there `base` comes back untouched, so more zooming
+/// moves nothing. Kept inside `bounds`.
+public func zoomedWindow(_ base: ClosedRange<Date>, to span: TimeInterval, at fraction: Double,
+                         within bounds: ClosedRange<Date>) -> ClosedRange<Date> {
+    let shown = base.upperBound.timeIntervalSince(base.lowerBound)
+    let total = bounds.upperBound.timeIntervalSince(bounds.lowerBound)
+    let span = min(total, max(closestZoom, span))
+    if shown <= closestZoom + 1, span <= shown + 1 { return base }
+    let start = base.lowerBound.addingTimeInterval(fraction * (shown - span))
+    return placed(start, span, within: bounds)
+}
+
+/// `base` slid sideways by `shift` of its own length (right: earlier days), inside `bounds`.
+public func slidWindow(_ base: ClosedRange<Date>, by shift: Double, within bounds: ClosedRange<Date>) -> ClosedRange<Date> {
+    let shown = base.upperBound.timeIntervalSince(base.lowerBound)
+    let span = min(shown, bounds.upperBound.timeIntervalSince(bounds.lowerBound))
+    return placed(base.lowerBound.addingTimeInterval(-shift * shown), span, within: bounds)
+}
+
+private func placed(_ start: Date, _ span: TimeInterval, within bounds: ClosedRange<Date>) -> ClosedRange<Date> {
+    let start = max(bounds.lowerBound, min(start, bounds.upperBound.addingTimeInterval(-span)))
+    return start...max(start, min(bounds.upperBound, start.addingTimeInterval(span)))
+}
