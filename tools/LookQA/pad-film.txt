@@ -1,7 +1,11 @@
-# 2: turning, the calculator, the summary and Progress again, on an 11-inch and a mini
+# 3: the last fixes: Progress opened the first time, the set card on a sideways mini, the summary on a 13-inch
 LOOK_SKIP_OPENING=1
 LOOK_PIXELS=1100
 LOOK_STRIP=170
 LOOK_SMALL="iPad mini (A17 Pro)"
 LOOK_LARGE="iPad Pro 11-inch (M5)"
-LOOK_RUNS="max:air-turn:dark:large:testTurn:short+film max:air-up:light:large:testWorkout,testPages:short+long+film se:mini-side:dark:large:testWorkout,testPages:short+side+film se:mini-turn:light:large:testTurn:short+film"
+LOOK_RUNS="max:air-up:light:large:testWorkout,testPages:short+long+film se:mini-side:dark:large:testWorkout,testPages:short+long+side+film"
+# Then the same code on a 13-inch.
+LOOK_BEFORE=HEAD
+LOOK_BEFORE_LARGE="iPad Pro 13-inch (M5)"
+LOOK_BEFORE_RUNS="max:pro-up:light:large:testWorkout:short+long+film"
