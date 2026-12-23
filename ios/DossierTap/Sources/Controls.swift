@@ -174,13 +174,16 @@ struct RollingDigits: ViewModifier {
     var selected = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    /// Emptied, a centred field would draw its cursor through the middle of the dimmed number: the dimming says it.
+    private var hidesCursor: Bool { selected || (text.isEmpty && !placeholder.isEmpty && alignment == .center) }
+
     /// Quick enough to keep up with typing, long enough to be seen.
     static let roll = Animation.snappy(duration: 0.2)
 
     func body(content: Content) -> some View {
         content
             .foregroundStyle(.clear)
-            .tint(selected ? Color.clear : Theme.text)
+            .tint(hidesCursor ? Color.clear : Theme.text)
             .overlay {
                 Text(text.isEmpty ? placeholder : text)
                     .font(font)
@@ -240,6 +243,8 @@ struct StepButtonStyle: ButtonStyle {
 /// A label, its value, and big − / + glass buttons: the app's stepper.
 struct StepperRow: View {
     let title: String
+    /// What the setting does, under its title.
+    var blurb: String? = nil
     let value: String
     let canDecrease: Bool
     let canIncrease: Bool
@@ -258,6 +263,7 @@ struct StepperRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                     .font(.body.weight(.semibold))
+                if let blurb { SettingBlurb(blurb) }
                 Text(value)
                     .font(.title3.bold())
                     .fontDesign(.rounded)
@@ -298,6 +304,9 @@ struct StepperRow: View {
 // MARK: - Settings card
 
 /// One settings group: a title, its controls on a tile, and a plain-words line under it saying what it does.
+///
+/// `explain`: what the whole card is about, right under its title. It says the same whatever is picked in the card: a
+/// line that changed its length with a tap would move the control under the finger.
 struct SettingsCard<Content: View>: View {
     let title: String
     var explain: String?
@@ -305,9 +314,11 @@ struct SettingsCard<Content: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(title)
-                .font(.headline)
-                .padding(.horizontal, 4)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.headline)
+                if let explain { SettingBlurb(explain) }
+            }
+            .padding(.horizontal, 4)
             VStack(alignment: .leading, spacing: Theme.group) {
                 content
             }
@@ -316,20 +327,51 @@ struct SettingsCard<Content: View>: View {
             // Rows on their way out are cut off at the closing card's edge: they faded over the text below it.
             .clipped()
             .background(Theme.tile, in: Theme.squircle)
-            if let explain {
-                Text(explain)
-                    .font(.footnote)
-                    .foregroundStyle(Theme.text)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 4)
-                    // Some lines follow the choice above them.
-                    .contentTransition(.opacity)
-            }
         }
     }
 }
 
-/// A tappable row inside a settings card: icon, title and an optional one-line detail. No chevron: rows are
+/// The short line under a setting's title that says what it does (Henry, 2026-12-23: every setting has one).
+struct SettingBlurb: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        Text(text)
+            .font(.footnote)
+            .foregroundStyle(Theme.mid)
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// A switch with its blurb.
+struct SettingToggle: View {
+    let title: String
+    let blurb: String
+    @Binding var isOn: Bool
+
+    init(_ title: String, _ blurb: String, isOn: Binding<Bool>) {
+        self.title = title
+        self.blurb = blurb
+        _isOn = isOn
+    }
+
+    var body: some View {
+        Toggle(isOn: $isOn) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).fixedSize(horizontal: false, vertical: true)
+                SettingBlurb(blurb)
+            }
+            .padding(.vertical, 6)
+        }
+        .toggleStyle(.dossier)
+        .accessibilityLabel(title)
+        .accessibilityHint(blurb)
+    }
+}
+
+/// A tappable row inside a settings card: icon, title and its blurb. No chevron: rows are
 /// taken to be tappable.
 struct SettingsRowLabel: View {
     let title: String
@@ -344,12 +386,7 @@ struct SettingsRowLabel: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                     .font(.body.weight(.semibold))
-                if let detail {
-                    Text(detail)
-                        .font(.footnote)
-                        .foregroundStyle(Theme.text)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+                if let detail { SettingBlurb(detail) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -359,11 +396,12 @@ struct SettingsRowLabel: View {
     }
 }
 
-/// A row of the Settings list: an icon on a small tile, the name, its current value. No chevron: rows are taken to be tappable.
+/// A row of the Settings list: an icon, the name, its current value, and what the page is for. No chevron: rows are taken to be tappable.
 struct SettingsListRow: View {
     let title: String
     let systemImage: String
     var value: String?
+    var blurb: String?
 
     private var name: some View {
         Text(title).font(.body.weight(.semibold))
@@ -381,26 +419,29 @@ struct SettingsListRow: View {
     var body: some View {
         HStack(spacing: 12) {
             Image(systemName: systemImage)
-                .font(.subheadline.weight(.semibold))
+                .font(.body.weight(.semibold))
                 .dynamicTypeSize(...DynamicTypeSize.xxLarge)
                 .frame(width: 32, height: 32)
-                .background(Color.primary.opacity(0.1), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             // Side by side when both fit on one line; otherwise the value goes under the name and both wrap, so
             // neither is ever cut short at large text sizes.
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 12) {
-                    name.lineLimit(1).fixedSize()
-                    Spacer(minLength: 0)
-                    detail.lineLimit(1).fixedSize()
+            VStack(alignment: .leading, spacing: 2) {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) {
+                        name.lineLimit(1).fixedSize()
+                        Spacer(minLength: 0)
+                        detail.lineLimit(1).fixedSize()
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        name.fixedSize(horizontal: false, vertical: true)
+                        detail.fixedSize(horizontal: false, vertical: true)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                VStack(alignment: .leading, spacing: 2) {
-                    name.fixedSize(horizontal: false, vertical: true)
-                    detail.fixedSize(horizontal: false, vertical: true)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                if let blurb { SettingBlurb(blurb) }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.vertical, 6)
+        .padding(.vertical, 10)
         .foregroundStyle(Theme.text)
         .frame(minHeight: 56)
         .contentShape(Rectangle())
