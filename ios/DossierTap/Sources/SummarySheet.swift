@@ -262,12 +262,16 @@ private struct SummaryContent: View {
             let left = crease.map { floor($0.minX) } ?? floor(size.width * 0.38)
             let gap = crease.map { ceil($0.width) } ?? 20
             HStack(alignment: .top, spacing: gap) {
-                ScrollView {
+                // Many bests: closer together, all in sight, before they have to scroll.
+                ViewThatFits(in: .vertical) {
                     overview(.standard, stacked: true)
-                        .frame(minHeight: size.height)
+                    overview(.standard, stacked: false)
+                    overview(.compact, stacked: false)
+                    ScrollView { overview(.compact, stacked: false) }
+                        .softEdges()
+                        .scrollBounceBehavior(.basedOnSize)
                 }
-                .frame(width: left)
-                .scrollBounceBehavior(.basedOnSize)
+                .frame(width: left, height: size.height)
                 fitted(width: size.width - left - gap)
             }
         } else {
@@ -423,6 +427,7 @@ private struct SummaryContent: View {
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         Text(award.value).font(density.name.monospacedDigit())
+                            .multilineTextAlignment(largeText || split ? .leading : .trailing)
                     }
                     .fixedSize(horizontal: false, vertical: true)
                 }
