@@ -3,7 +3,9 @@ name: Thumb scrolls (temporary)
 on:
   push:
     branches: [claude/project-thread-xk6e8d]
-concurrency: { group: thumbs-${{ github.ref }}, cancel-in-progress: true }
+concurrency:
+  group: thumbs-${{ github.ref }}
+  cancel-in-progress: true
 permissions: { contents: read }
 jobs:
   core:
