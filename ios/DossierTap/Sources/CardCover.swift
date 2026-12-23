@@ -356,6 +356,57 @@ private final class CalmFrame: NSObject {
     }
 }
 
+/// The keypad on screen, whoever brought it up.
+enum Keypad {
+    /// Puts the keypad away and runs `then` once it is gone: for a card that opens over a field being typed in. Left to
+    /// the system, the field gets the keypad back as that card closes, and when both close (Delete set, Discard changes)
+    /// it flashed over the page behind. Opened while the keypad was still leaving, the card stood too high and dropped.
+    static func away(then: @escaping () -> Void) { KeypadWatch.shared.away(then) }
+
+    /// Before the first keypad.
+    static func watch() { _ = KeypadWatch.shared }
+}
+
+private final class KeypadWatch: NSObject {
+    static let shared = KeypadWatch()
+    /// On screen, on its way down included.
+    private var up = false
+    private var waiting: (() -> Void)?
+
+    override private init() {
+        super.init()
+        let center = NotificationCenter.default
+        center.addObserver(self, selector: #selector(shows(_:)), name: UIResponder.keyboardWillShowNotification, object: nil)
+        center.addObserver(self, selector: #selector(gone), name: UIResponder.keyboardDidHideNotification, object: nil)
+    }
+
+    func away(_ then: @escaping () -> Void) {
+        guard waiting == nil else { waiting = then; return }
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        guard up else { return then() }
+        waiting = then
+        // Whatever becomes of the keypad, the card opens.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { self.run() }
+    }
+
+    @objc private func shows(_ note: Notification) {
+        // On a fold or a turn iOS says so with no height: only a height is a keypad.
+        let end = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect ?? .zero
+        if end.height > 0 { up = true }
+    }
+
+    @objc private func gone() {
+        up = false
+        run()
+    }
+
+    private func run() {
+        let now = waiting
+        waiting = nil
+        now?()
+    }
+}
+
 /// How far a drag has pulled the card down.
 ///
 /// The card follows only once the drag goes more down than sideways (a sideways one is a text cursor), and from

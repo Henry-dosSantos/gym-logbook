@@ -2369,7 +2369,7 @@ struct SetEditSheet: View {
             }
             Spacer(minLength: 0)
             Button(role: .destructive) {
-                confirmingDelete = true
+                Keypad.away { confirmingDelete = true }
             } label: {
                 if deleteWord {
                     Label("Delete \(kind.lowercased())", systemImage: "trash")
