@@ -667,14 +667,14 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
     }
 
     /// An iPad is held further away and has the room: its text is one step larger than the size chosen in the iPad's
-    /// Settings, two on the 13-inch. Set on the window, so the cards over the pages follow. Accessibility sizes, small
+    /// Settings, two on the 13-inch. An iPad mini, held like a book, keeps it. Set on the window, so the cards over the pages follow. Accessibility sizes, small
     /// Split View windows and every iPhone (an open Duo is under 670 pt on its short side) keep the chosen size.
     private func scaleText(in window: UIWindow) {
         guard let scene = window.windowScene else { return }
         let sizes: [UIContentSizeCategory] = [.extraSmall, .small, .medium, .large, .extraLarge, .extraExtraLarge,
                                               .extraExtraExtraLarge]
         let side = min(window.bounds.width, window.bounds.height)
-        let steps = side >= 1000 ? 2 : side >= 740 ? 1 : 0
+        let steps = side >= 1000 ? 2 : side >= 800 ? 1 : 0
         let chosen = scene.traitCollection.preferredContentSizeCategory
         guard steps > 0, let at = sizes.firstIndex(of: chosen) else {
             if window.traitOverrides.contains(UITraitPreferredContentSizeCategory.self) {

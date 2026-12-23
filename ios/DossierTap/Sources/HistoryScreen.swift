@@ -128,7 +128,7 @@ struct HistoryScreen: View {
                             // On a table the month has only the half above the crease: slightly shorter weeks fit it.
                             let above = Fold.of(page).above
                             monthCard(days, byDate: byDate, today: today, available: above ?? page.size.height,
-                                      leastRow: above == nil ? Theme.tap : 40, dayRoom: screen.roomy(in: page) ? 104 : 74)
+                                      leastRow: above == nil ? Theme.tap : 40, dayRoom: screen.roomy(in: page) ? 120 : 74)
                         }
                     }
                     .softEdges()
@@ -564,8 +564,8 @@ struct HistoryScreen: View {
                     })
                     if let selected, let i = cells.firstIndex(of: selected) {
                         Circle().strokeBorder(Theme.text, lineWidth: 2.5)
-                            .frame(width: min(stride - 1, min(cellSize, 36) + 7),
-                                   height: min(rowHeight, min(cellSize, 36) + 7))
+                            .frame(width: min(stride - 1, circle(rowHeight) + 7),
+                                   height: min(rowHeight, circle(rowHeight) + 7))
                             .position(x: (CGFloat(i % 7) + 0.5) * stride - 2,
                                       y: (CGFloat(i / 7) + 0.5) * rowHeight)
                             .animation(reduceMotion ? nil : Self.ring, value: i)
@@ -613,6 +613,9 @@ struct HistoryScreen: View {
             .buttonStyle(GlassCapsuleStyle(height: Theme.tap))
     }
 
+    /// The circle around a day; larger in an iPad's tall rows.
+    private func circle(_ dayHeight: CGFloat) -> CGFloat { min(cellSize, 36) * (dayHeight > 90 ? 1.3 : 1) }
+
     private func cellView(_ d: DayDate, mark: Mark, isToday: Bool, isSelected: Bool,
                           workouts: [WorkoutDay], dayHeight: CGFloat) -> some View {
         let selectedInk = Theme.onText
@@ -621,13 +624,13 @@ struct HistoryScreen: View {
             withAnimation(Theme.snappy) { selected = d }
         } label: {
             Text("\(d.day)")
-                .font((screen.wide ? Font.title3 : Font.body).weight((mark == .empty || mark == .suggested || mark == .rest) && !isToday ? .regular : .bold))
+                .font((dayHeight > 90 ? Font.title2 : screen.wide ? Font.title3 : Font.body).weight((mark == .empty || mark == .suggested || mark == .rest) && !isToday ? .regular : .bold))
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
                 .foregroundStyle(isToday ? selectedInk : cellInk)
-                .frame(maxWidth: min(cellSize, 36))
-                .frame(height: min(cellSize, 36))
+                .frame(maxWidth: circle(dayHeight))
+                .frame(height: circle(dayHeight))
                 .background {
                     if isToday {
                         Circle().fill(Theme.text)

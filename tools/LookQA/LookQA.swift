@@ -128,7 +128,7 @@ final class LookQA: XCTestCase {
     }
 
     private func start() {
-        if env["LOOK_SIDE"] == "1" { XCUIDevice.shared.orientation = .landscapeLeft }
+        XCUIDevice.shared.orientation = env["LOOK_SIDE"] == "1" ? .landscapeLeft : .portrait
         app.launch()
         _ = app.buttons["tab.today"].waitForExistence(timeout: 120)
         sleep(3)
@@ -209,6 +209,22 @@ final class LookQA: XCTestCase {
         }
         tab("today"); shot("today-after"); scrolled("today-after", pages: 1)
         tab("history"); shot("history-after")
+    }
+
+    /// An iPad turned over on every page and with a card open: for the film.
+    func testTurn() {
+        start()
+        func turn(_ name: String) {
+            XCUIDevice.shared.orientation = .landscapeLeft; sleep(3); shot("\(name)-side")
+            XCUIDevice.shared.orientation = .portrait; sleep(3); shot("\(name)-up")
+        }
+        turn("today")
+        for page in ["history", "progress", "settings"] { tab(page); turn(page) }
+        tab("today")
+        guard tap(["Start ", "Continue workout", "Back to workout", "Train anyway"]) else { return }
+        turn("workout")
+        if tap(["Plates"]) { turn("weight-card"); close() }
+        if tap(["Log set"]) { turn("logged") }
     }
 
     /// A brand new phone: setup page by page, then the tutorial.

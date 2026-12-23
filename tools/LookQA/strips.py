@@ -1,10 +1,13 @@
 """Every movement in a film of a test, as a row of frames: python strips.py VIDEO OUT-PREFIX"""
+import os
 import sys
 import av
 import numpy as np
 from PIL import Image, ImageDraw
 
-WIDTH, PER_ROW, ROWS = 116, 14, 10
+# LOOK_STRIP: a frame's width, for an iPad's larger pages.
+WIDTH = int(os.environ.get("LOOK_STRIP") or 116)
+PER_ROW, ROWS = (14, 10) if WIDTH < 150 else (10, 6)
 bursts, burst, last, still = [], [], None, None
 with av.open(sys.argv[1]) as video:
     stream = video.streams.video[0]

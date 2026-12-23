@@ -462,6 +462,8 @@ struct WorkoutView: View {
                 .frame(width: Theme.tap, height: Theme.tap)
                 .contentShape(Circle())
         }
+        // Larger, the icon was cut by its circle.
+        .dynamicTypeSize(...DynamicTypeSize.large)
         .buttonStyle(.press)
         .accessibilityLabel("Place, \(model.place.title)")
         .accessibilityHint("Shows Gym, Apartment and Home for this whole workout")
@@ -1893,6 +1895,20 @@ enum WheelTarget: String, Identifiable {
     var id: String { rawValue }
 }
 
+extension View {
+    /// An iPad's keyboard carries a bar of undo, paste and suggestions; a number has no use for it, and it took the
+    /// room of the card above.
+    func hidesShortcutBar() -> some View {
+        onReceive(NotificationCenter.default.publisher(for: UITextField.textDidBeginEditingNotification)) { note in
+            guard UIDevice.current.userInterfaceIdiom == .pad, let field = note.object as? UITextField,
+                  [.decimalPad, .numberPad].contains(field.keyboardType) else { return }
+            field.inputAssistantItem.leadingBarButtonGroups = []
+            field.inputAssistantItem.trailingBarButtonGroups = []
+            field.reloadInputViews()
+        }
+    }
+}
+
 /// A big number field for the number pad. It opens showing `start`, highlighted; the first key replaces it, as if
 /// it were selected, and Delete clears it, so a new number is typed straight in. Coming back to the field highlights
 /// the number again. The digits roll in and out as they are typed (`RollingDigits`) and scale with Dynamic Type.
@@ -1928,6 +1944,7 @@ struct NumberField: View {
             .onSubmit(onSubmit)
             .modifier(RollingDigits(text: drawn ?? start, font: font, placeholder: start.isEmpty ? "0" : start,
                                     selected: fresh && focused))
+            .hidesShortcutBar()
             .onAppear { if text.isEmpty { text = start } }
             .onChange(of: focused) { _, now in
                 if now, touched { fresh = !text.isEmpty }

@@ -62,12 +62,14 @@ struct HomeView: View {
             let tight = height < 660
             let roomy = screen.roomy(in: geo)
             let pad = (roomy || screen.pairs(in: geo)) && !typeSize.isAccessibilitySize
-            let shape = WideShape(stacked: Fold.of(geo).above != nil, roomy: roomy, upright: roomy && !screen.pairs(in: geo))
+            let shape = WideShape(stacked: Fold.of(geo).above != nil, roomy: roomy, upright: roomy && !screen.pairs(in: geo),
+                                  narrow: geo.size.width < 900)
             if model.workoutFinished && (pad || (screen.columns && !regular)) {
                 let _ = remembered.plan = nil
                 Group {
                     if pad { completedPad(shape) } else { completedColumns }
                 }
+                .environment(\.workoutNameScale, pad && roomy ? 1.3 : 1)
                 .transition(.opacity)
             } else if model.workoutFinished {
                 // A new workout started from here must not bring back this morning's Start screen.
@@ -90,6 +92,7 @@ struct HomeView: View {
                     else if screen.columns && !regular { activeColumns }
                     else { activeWorkout(tight: tight) }
                 }
+                .environment(\.workoutNameScale, pad && roomy ? 1.3 : 1)
                 .transition(.opacity)
             } else {
                 Group {
@@ -98,6 +101,7 @@ struct HomeView: View {
                     else if screen.columns && !regular { preparationColumns }
                     else { preparation(tight: tight) }
                 }
+                .environment(\.workoutNameScale, pad && roomy ? 1.3 : 1)
                 .transition(.opacity)
             }
         }
@@ -413,7 +417,7 @@ struct HomeView: View {
 
     private func workoutName(_ title: String, tight: Bool) -> some View {
         Text(title)
-            .font(.system(size: regular && !tight ? 62 : tight ? 48 : 57, weight: .bold, design: .rounded))
+            .modifier(WorkoutNameFont(size: regular && !tight ? 62 : tight ? 48 : 57))
             .lineLimit(1)
             .minimumScaleFactor(0.5)
             .accessibilityAddTraits(.isHeader)
@@ -1081,6 +1085,8 @@ struct HomeView: View {
         var roomy = false
         /// An iPad held upright: the two halves side by side, the week and the buttons across the whole page under them.
         var upright = false
+        /// Upright and under 900 pt wide: each half is a phone's width.
+        var narrow = false
     }
 
     /// The wide page: the workout and its list on the left; what the list is about, the week and the buttons on the
@@ -1101,7 +1107,8 @@ struct HomeView: View {
         let stacked = shape.stacked
         return Group {
             if shape.upright {
-                uprightPage(week: week, today: today, goal: goal, trend: trend, head: head, list: list, actions: actions)
+                uprightPage(week: week, today: today, goal: goal, trend: trend, head: head, list: list, actions: actions,
+                            narrow: shape.narrow)
             } else {
                 widePanes(week: week, today: today, goal: goal, trend: trend, stacked: stacked, roomy: shape.roomy,
                           head: head, main: main, list: list, actions: actions)
@@ -1113,7 +1120,7 @@ struct HomeView: View {
     /// An iPad held upright.
     private func uprightPage<Head: View, Main: View, Actions: View>(
         week: [WeekDay], today: String?, goal: (item: ExerciseProgress, goal: Goal)?, trend: [ExerciseProgress],
-        head: Head, list: Main, actions: Actions
+        head: Head, list: Main, actions: Actions, narrow: Bool
     ) -> some View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 0) { head }
@@ -1123,7 +1130,7 @@ struct HomeView: View {
                 .zIndex(1)
             HStack(alignment: .top, spacing: 20) {
                 stretchingScroll { list }
-                stretchingScroll { aboutCards(goal, trend, fill: false, roomy: true) }
+                stretchingScroll { aboutCards(goal, trend, fill: false, roomy: true, narrow: narrow) }
             }
             weekStrip(week, tight: false, today: today, big: true)
                 .padding(.vertical, 14)
@@ -1199,10 +1206,10 @@ struct HomeView: View {
     }
 
     private func aboutCards(_ goal: (item: ExerciseProgress, goal: Goal)?, _ trend: [ExerciseProgress],
-                            fill: Bool, roomy: Bool = false) -> some View {
+                            fill: Bool, roomy: Bool = false, narrow: Bool = false) -> some View {
         VStack(spacing: 16) {
             if let goal { goalCard(goal) }
-            trendCard(trend, fill: fill, roomy: roomy)
+            trendCard(trend, fill: fill, roomy: roomy, narrow: narrow)
         }
     }
 
@@ -1295,7 +1302,8 @@ struct HomeView: View {
         }
     }
 
-    private func trendCard(_ items: [ExerciseProgress], fill: Bool, roomy: Bool) -> some View {
+    private func trendCard(_ items: [ExerciseProgress], fill: Bool, roomy: Bool,
+                           narrow: Bool) -> some View {
         padCard("Trend", note: items.isEmpty ? nil : "Best set by session", fill: fill, stretch: roomy) {
             // Nothing logged twice yet: what will be here, instead of an empty half of the screen.
             if items.isEmpty {
@@ -1324,7 +1332,7 @@ struct HomeView: View {
                         .fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 8)
                         Sparkline(values: item.spark.map { Double?($0) })
-                            .frame(width: roomy ? 132 : 96, height: roomy ? 56 : 40)
+                            .frame(width: roomy && !narrow ? 132 : 96, height: roomy && !narrow ? 56 : roomy ? 44 : 40)
                             // At least a 64 pt row, and never less than its text.
                             .padding(.vertical, 4)
                     }
@@ -1514,7 +1522,7 @@ struct HomeView: View {
                 }
                 .buttonStyle(.fluid)
                 .accessibilityHint("Go to \(properName(step.name))")
-                .stretches(to: stretch ? 110 : nil)
+                .stretches(to: stretch ? 150 : nil)
             }
         }
         .padding(.horizontal, 18).padding(.top, 4).padding(.bottom, 6)
@@ -2648,6 +2656,20 @@ private struct WeekCell: View {
         .accessibilityAddTraits(day.isToday ? [.isButton, .isSelected] : .isButton)
         .accessibilityHint("Opens this day in History")
     }
+}
+
+/// The workout's name on Today, larger on an iPad (`workoutNameScale`).
+private struct WorkoutNameFont: ViewModifier {
+    let size: CGFloat
+    @Environment(\.workoutNameScale) private var scale
+
+    func body(content: Content) -> some View {
+        content.font(.system(size: size * scale, weight: .bold, design: .rounded))
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var workoutNameScale: CGFloat = 1
 }
 
 struct FinishedExercise: Identifiable {

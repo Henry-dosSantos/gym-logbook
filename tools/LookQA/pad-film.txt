@@ -1,0 +1,7 @@
+# 1: every movement on an 11-inch iPad, both ways up
+LOOK_SKIP_OPENING=1
+LOOK_PIXELS=1100
+LOOK_STRIP=170
+LOOK_SMALL="iPad Air 11-inch (M4)"
+LOOK_LARGE="iPad Pro 11-inch (M5)"
+LOOK_RUNS="max:air-turn:dark:large:testTurn:short+film max:air-up:dark:large:testWorkout,testPages:short+film max:air-side:light:large:testWorkout,testPages:short+side+film"

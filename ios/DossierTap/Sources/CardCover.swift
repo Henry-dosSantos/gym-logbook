@@ -111,6 +111,10 @@ struct CardStage<Card: View>: View {
         return insets
     }
 
+    /// The tallest a floating card gets. On a smaller iPad held upright it ends above the page's last button, which
+    /// otherwise showed as a line under it.
+    private func floatLimit(_ height: CGFloat) -> CGFloat { height > 1000 && height < 1200 ? 840 : 900 }
+
     var body: some View {
         GeometryReader { geo in
             let insets = cardInsets(geo)
@@ -153,9 +157,10 @@ struct CardStage<Card: View>: View {
                         .environment(\.cardClose, CardCloseAction(run: onDismiss))
                         .environment(\.cardCloseGuard, closeGuard)
                         .environment(\.cardTall, tall)
+                        // An iPad on its side keeps under half its height above its keyboard.
                         // On a table only the half above the crease is the card's, and the keypad is under it.
                         .environment(\.cardShort,
-                                     screen < 720 || (!spans && Fold.of(geo).above != nil))
+                                     screen < (geo.size.width > screen ? 840 : 720) || (!spans && Fold.of(geo).above != nil))
                 }
                 // Floating on an iPad, the card needs the hairline the short cards have and a shadow, or its edge is
                 // lost against the page behind.
@@ -175,7 +180,7 @@ struct CardStage<Card: View>: View {
                 }
                 // On an open iPhone Duo down to just under the page's own buttons, or their lower edge shows as a line.
                 .frame(maxWidth: floats ? min(780, max(0, width - 24)) : 640,
-                       maxHeight: tall ? max(0, floats ? min(height - (short ? 16 : 64), 900) : height - topGap) : nil,
+                       maxHeight: tall ? max(0, floats ? min(height - (short ? 16 : 64), floatLimit(height)) : height - topGap) : nil,
                        alignment: .bottom)
                 // A short card carries the grabber on itself, in its top padding.
                 .overlay(alignment: .top) {

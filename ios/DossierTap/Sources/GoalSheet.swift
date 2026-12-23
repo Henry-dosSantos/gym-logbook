@@ -131,6 +131,7 @@ struct GoalSheet: View {
             VStack(spacing: 8) {
                 TextField("Weight", text: $weightText, selection: $weightSelection, prompt: Text(verbatim: " "))
                     .keyboardType(.decimalPad)
+                    .hidesShortcutBar()
                     .focused($typing)
                     .font(Theme.number(44))
                     .monospacedDigit()

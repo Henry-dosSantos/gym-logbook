@@ -1,0 +1,126 @@
+# TEMPORARY, never merged: films of every movement on an 11-inch iPad (tools/LookQA). Runs only when
+# tools/LookQA/pad-film.txt changes.
+name: iPad films (temporary)
+
+on:
+  push:
+    branches: [claude/project-thread-5cggdz]
+    paths: [tools/LookQA/pad-film.txt]
+
+concurrency:
+  group: padfilm-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+# GitHub gives up on a job after 15 minutes without a free Mac: each try waits again, unless one before it got a Mac.
+jobs:
+  try1:
+    runs-on: xcode-27
+    timeout-minutes: 170
+    outputs: { ran: '${{ steps.mark.outputs.ran }}' }
+    steps:
+      - id: mark
+        run: echo ran=yes >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - run: brew install xcodegen
+      - run: |
+          set -a; . tools/LookQA/pad-film.txt; set +a
+          bash tools/LookQA/run-ci.sh
+      # The same screens as they were: the app without this branch's layout, only allowed on an iPad.
+      - if: ${{ !cancelled() }}
+        run: |
+          set -a; . tools/LookQA/pad-film.txt; set +a
+          [ -n "${LOOK_BEFORE:-}" ] || exit 0
+          git checkout "$LOOK_BEFORE" -- ios/DossierTap/Sources
+          QA_DIR=/tmp/lookqa-before LOOK_RUNS="$LOOK_BEFORE_RUNS" bash tools/LookQA/run-ci.sh
+  try2:
+    runs-on: xcode-27
+    needs: [try1]
+    if: ${{ !cancelled() && needs.try1.outputs.ran != 'yes' }}
+    timeout-minutes: 170
+    outputs: { ran: '${{ steps.mark.outputs.ran }}' }
+    steps:
+      - id: mark
+        run: echo ran=yes >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - run: brew install xcodegen
+      - run: |
+          set -a; . tools/LookQA/pad-film.txt; set +a
+          bash tools/LookQA/run-ci.sh
+      # The same screens as they were: the app without this branch's layout, only allowed on an iPad.
+      - if: ${{ !cancelled() }}
+        run: |
+          set -a; . tools/LookQA/pad-film.txt; set +a
+          [ -n "${LOOK_BEFORE:-}" ] || exit 0
+          git checkout "$LOOK_BEFORE" -- ios/DossierTap/Sources
+          QA_DIR=/tmp/lookqa-before LOOK_RUNS="$LOOK_BEFORE_RUNS" bash tools/LookQA/run-ci.sh
+  try3:
+    runs-on: xcode-27
+    needs: [try1, try2]
+    if: ${{ !cancelled() && needs.try1.outputs.ran != 'yes' && needs.try2.outputs.ran != 'yes' }}
+    timeout-minutes: 170
+    outputs: { ran: '${{ steps.mark.outputs.ran }}' }
+    steps:
+      - id: mark
+        run: echo ran=yes >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - run: brew install xcodegen
+      - run: |
+          set -a; . tools/LookQA/pad-film.txt; set +a
+          bash tools/LookQA/run-ci.sh
+      # The same screens as they were: the app without this branch's layout, only allowed on an iPad.
+      - if: ${{ !cancelled() }}
+        run: |
+          set -a; . tools/LookQA/pad-film.txt; set +a
+          [ -n "${LOOK_BEFORE:-}" ] || exit 0
+          git checkout "$LOOK_BEFORE" -- ios/DossierTap/Sources
+          QA_DIR=/tmp/lookqa-before LOOK_RUNS="$LOOK_BEFORE_RUNS" bash tools/LookQA/run-ci.sh
+  try4:
+    runs-on: xcode-27
+    needs: [try1, try2, try3]
+    if: ${{ !cancelled() && needs.try1.outputs.ran != 'yes' && needs.try2.outputs.ran != 'yes' && needs.try3.outputs.ran != 'yes' }}
+    timeout-minutes: 170
+    outputs: { ran: '${{ steps.mark.outputs.ran }}' }
+    steps:
+      - id: mark
+        run: echo ran=yes >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - run: brew install xcodegen
+      - run: |
+          set -a; . tools/LookQA/pad-film.txt; set +a
+          bash tools/LookQA/run-ci.sh
+      # The same screens as they were: the app without this branch's layout, only allowed on an iPad.
+      - if: ${{ !cancelled() }}
+        run: |
+          set -a; . tools/LookQA/pad-film.txt; set +a
+          [ -n "${LOOK_BEFORE:-}" ] || exit 0
+          git checkout "$LOOK_BEFORE" -- ios/DossierTap/Sources
+          QA_DIR=/tmp/lookqa-before LOOK_RUNS="$LOOK_BEFORE_RUNS" bash tools/LookQA/run-ci.sh
+  try5:
+    runs-on: xcode-27
+    needs: [try1, try2, try3, try4]
+    if: ${{ !cancelled() && needs.try1.outputs.ran != 'yes' && needs.try2.outputs.ran != 'yes' && needs.try3.outputs.ran != 'yes' && needs.try4.outputs.ran != 'yes' }}
+    timeout-minutes: 170
+    outputs: { ran: '${{ steps.mark.outputs.ran }}' }
+    steps:
+      - id: mark
+        run: echo ran=yes >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - run: brew install xcodegen
+      - run: |
+          set -a; . tools/LookQA/pad-film.txt; set +a
+          bash tools/LookQA/run-ci.sh
+      # The same screens as they were: the app without this branch's layout, only allowed on an iPad.
+      - if: ${{ !cancelled() }}
+        run: |
+          set -a; . tools/LookQA/pad-film.txt; set +a
+          [ -n "${LOOK_BEFORE:-}" ] || exit 0
+          git checkout "$LOOK_BEFORE" -- ios/DossierTap/Sources
+          QA_DIR=/tmp/lookqa-before LOOK_RUNS="$LOOK_BEFORE_RUNS" bash tools/LookQA/run-ci.sh

@@ -155,6 +155,7 @@ struct ProgressScreen: View {
     @State private var roomForSidebar = false
     /// Taller than wide: an iPad held upright.
     @State private var tall = false
+    @State private var pageWidth: CGFloat = 0
     /// Where a book fold's crease runs down the page.
     @State private var crease: CGFloat?
     /// Beside the chart: the list's end is on screen.
@@ -187,19 +188,25 @@ struct ProgressScreen: View {
         let all = model.progressExercises
         let items = filtered(all)
         Group {
-            if splits {
-                // Held upright, an iPad would hide the list behind a button.
-                NavigationSplitView(columnVisibility: .constant(tall ? .all : .automatic)) {
+            if splits, tall {
+                // Held upright, a split view lays the list over the chart and dims it: here each has its own part.
+                HStack(spacing: 0) {
+                    NavigationStack { library(all, items: items) }
+                        .frame(width: max(300, pageWidth * 0.37))
+                    Divider().ignoresSafeArea()
+                    NavigationStack { chosenChart(all, items) }
+                }
+                .padding(.bottom, 10)
+                .background(Theme.background)
+            } else if splits {
+                NavigationSplitView {
                     library(all, items: items)
                         // Half open as a book, the list ends and the chart starts at the crease.
-                        .navigationSplitViewColumnWidth(min: crease ?? 326, ideal: crease ?? 354, max: crease ?? 430)
+                        .navigationSplitViewColumnWidth(min: crease ?? (pageWidth >= 1300 ? 400 : 326),
+                                                        ideal: crease ?? (pageWidth >= 1300 ? 400 : 354),
+                                                        max: crease ?? 430)
                 } detail: {
-                    let key = selection ?? firstShown(all, items)
-                    // One chart fades into the next in place of a cut.
-                    ZStack {
-                        if let key { detail(key, all).transition(.opacity) }
-                    }
-                    .animation(motion, value: key)
+                    chosenChart(all, items)
                 }
                 .navigationSplitViewStyle(.balanced)
                 // Ends where the other wide pages do. Touching the bottom safe area, it ran on under it and the list
@@ -217,8 +224,18 @@ struct ProgressScreen: View {
             geo.size.width >= 740 && !typeSize.isAccessibilitySize
         } action: { roomForSidebar = $0 }
         .onGeometryChange(for: Bool.self) { $0.size.height > $0.size.width } action: { tall = $0 }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { pageWidth = $0 }
         .onGeometryChange(for: CGFloat?.self) { Fold.of($0).crease?.midX } action: { crease = $0 }
         .onChange(of: splits ? firstShown(all, items) : nil, initial: true) { _, key in firstKey = key }
+    }
+
+    /// The chart beside the list. One chart fades into the next in place of a cut.
+    private func chosenChart(_ all: [ExerciseProgress], _ items: [ExerciseProgress]) -> some View {
+        let key = selection ?? firstShown(all, items)
+        return ZStack {
+            if let key { detail(key, all).transition(.opacity) }
+        }
+        .animation(motion, value: key)
     }
 
     /// The chart to open with: the first exercise the list shows (a pin, or the top of the group that starts open).
