@@ -138,7 +138,7 @@ extension AppModel {
     func scheduledPlan(on day: DayDate) -> PlannedWorkout? {
         var planned = plans.plans.mapValues(\.dayName)
         planned[day] = nil
-        guard let name = scheduleSuggestions(schedule, doc, settings, now, split: splitDays, planned: planned, through: day)[day]
+        guard let name = scheduleSuggestions(schedule, doc, settings, now, split: rotationDays, planned: planned, through: day)[day]
         else { return nil }
         return isRestDay(name) ? PlannedWorkout(date: day, dayName: restDayName, exercises: []) : suggestedPlan(name, on: day)
     }

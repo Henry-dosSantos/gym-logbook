@@ -132,9 +132,11 @@ final class DayListTests: XCTestCase {
         XCTAssertFalse(isClassDay("Lake loop"))
         XCTAssertFalse(isCardioDay("Mat hour"))
         // A lifting day has no kind to keep, and a name that says its muscles or its class goes by that.
-        for (old, new) in [("Push", "Chest"), ("Pilates", "Leg day"), ("Cardio", "Pilates"), ("Pilates", "Rest")] {
+        for (old, new) in [("Push", "Chest"), ("Pilates", "Leg day"), ("Cardio", "Pilates"), ("Pilates", "Rest"), ("Cardio", "Arms")] {
             XCTAssertNil(renamedActivity(old, to: new).map(\.key))
         }
+        forgetRenamedActivity(normalizeDay("Lake loop").key!)
+        XCTAssertFalse(isCardioDay("Lake loop"))
         // Pilates can be on the list beside the class that used to be called that.
         var list = DayList(names: ["Push", "Pilates", "Pull"])
         list.rename("Pilates", to: "Mat hour")
