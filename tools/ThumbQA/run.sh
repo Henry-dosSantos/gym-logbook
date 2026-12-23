@@ -26,6 +26,8 @@ one() {
   bash tools/LaunchTour/run-ci.sh motion || status=1
   xcrun simctl shutdown "$udid"; xcrun simctl delete "$udid"
 }
-one "iPhone SE (3rd generation)" dark yes "plan_card_opens$|days_flick_left_up|plan_slant_right_up|warm-ups_flick_right_up|one_week|whole_month|across_days"
-one "iPhone 18 Pro Max" light "" "plan_card_opens|years_and_months"
+case "${2:-both}" in se|both)
+one "iPhone SE (3rd generation)" dark yes "plan_card_opens$|days_flick_left_up|plan_slant_right_up|warm-ups_flick_right_up|one_week|whole_month|across_days" ;; esac
+case "${2:-both}" in max|both)
+one "iPhone 18 Pro Max" light "" "plan_card_opens|years_and_months" ;; esac
 exit $status
