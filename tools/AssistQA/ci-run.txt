@@ -1,1 +1,1 @@
-# shared run 1: assisted lifts + Watch sets + imports + backup
+# run 2: assisted lifts alone, past the rest day card

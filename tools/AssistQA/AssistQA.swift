@@ -21,7 +21,8 @@ final class AssistQA: XCTestCase {
         let all = app.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] %@ OR identifier == %@", label, label))
         guard all.firstMatch.waitForExistence(timeout: wait),
               let b = all.allElementsBoundByIndex.first(where: { $0.isHittable && $0.frame.height < app.frame.height * 0.8 }) else {
-            print("QA none of \(label)"); return false
+            print("QA none of \(label); buttons: \(app.buttons.allElementsBoundByIndex.prefix(24).map(\.label).joined(separator: " | ").prefix(400))")
+            return false
         }
         b.tap(); usleep(1_500_000); return true
     }
@@ -51,8 +52,10 @@ final class AssistQA: XCTestCase {
         _ = app.buttons["tab.today"].waitForExistence(timeout: 120)
         sleep(3)
         shot("today")
-        guard tap("Start ") || tap("Train anyway") else { return }
-        shot("workout")
+        // A rest day asks first ("Train anyway"), then shows the plan with its own Start.
+        if tap("Train anyway", wait: 2) { shot("train-anyway") }
+        guard tap("Start "), app.buttons["Log set"].firstMatch.waitForExistence(timeout: 8) else { return XCTFail("no workout") }
+        sleep(1); shot("workout")
         if tap("Fill warm-up ramp") { shot("ramp"); _ = tap("Undo") }
         if tap("Rep range") { shot("range"); _ = tap("Rep range") }
         _ = tap("Log set"); shot("logged")
@@ -66,6 +69,8 @@ final class AssistQA: XCTestCase {
         _ = tap("Log set"); shot("long-name-logged")
         scroll(); shot("scrolled")
         app.buttons["tab.progress"].tap(); sleep(2); shot("progress")
+        for b in app.buttons.matching(NSPredicate(format: "value ENDSWITH 'collapsed'")).allElementsBoundByIndex.reversed()
+        where b.isHittable { b.tap(); usleep(900_000) }
         guard reach("Assisted Pull Ups") else { return }
         shot("chart")
         let mid = app.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.45))

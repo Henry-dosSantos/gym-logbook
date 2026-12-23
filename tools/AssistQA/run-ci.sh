@@ -11,14 +11,15 @@ se=$(make_sim q-se "iPhone SE (3rd generation)") || exit 1
 max=$(make_sim q-max "iPhone 18 Pro Max" "iPhone 17 Pro Max") || exit 1
 python3 -m venv "$qa/venv" && "$qa/venv/bin/pip" install -q numpy av pillow
 python3 "$here/make-log.py" "$qa/log.txt"
-for v in after before; do
-  src=$root; [ $v = before ] && src="$qa/before"
+build() {
+  local v=$1 src=$root; [ $v = before ] && src="$qa/before"
   cp "$here/AssistQA.swift" "$src/ios/DossierTap/UITests/"
   (cd "$src/ios/DossierTap" && xcodegen generate > /dev/null && xcodebuild -scheme DossierTap -configuration Release \
     -destination "platform=iOS Simulator,id=$max" -derivedDataPath "$qa/dd-$v" build-for-testing > "$qa/build-$v.log" 2>&1) || {
-      echo "QA build $v failed"; grep -E "error:" "$qa/build-$v.log" | sort -u | head -60; exit 1; }
+      echo "QA build $v failed"; grep -E "error:" "$qa/build-$v.log" | sort -u | head -60; return 1; }
   echo "QA built $v $(date +%T)"
-done
+}
+build after || exit 1; build before || exit 1
 for u in $se $max; do xcrun simctl boot "$u"; xcrun simctl bootstatus "$u" -b > /dev/null 2>&1; done
 run() {  # <udid> <version> <name> <look> <size> <1RM> [film]
   local u=$1 v=$2 name="$2-$3" app data film=
@@ -37,7 +38,7 @@ run() {  # <udid> <version> <name> <look> <size> <1RM> [film]
     -xctestrun "$(find "$qa/dd-$v/Build/Products" -maxdepth 1 -name '*.xctestrun' | head -1)" -destination "platform=iOS Simulator,id=$u" \
     -derivedDataPath "$qa/run-$u-$v" -parallel-testing-enabled NO test-without-building \
     -only-testing:LaunchTour/AssistQA/testAssisted > "$qa/$name.log" 2>&1
-  { echo "QA == $name $(date +%T)"; grep -E "^QA |error:|crashed|Executed" "$qa/$name.log" | cut -c1-240 | awk '!s[$0]++'; } > "$qa/$name.out"
+  { echo "QA == $name $(date +%T)"; grep -E "^QA |error:|crashed|Executed" "$qa/$name.log" | cut -c1-600 | awk '!s[$0]++'; } > "$qa/$name.out"
   if [ -n "$film" ]; then
     kill -INT $film; wait $film 2>/dev/null
     sed 's/WIDTH, PER_ROW, ROWS = 116, 14, 10/WIDTH, PER_ROW, ROWS = 170, 12, 5/' "$root/tools/LookQA/strips.py" > "$qa/strips.py"
