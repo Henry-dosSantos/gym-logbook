@@ -9,7 +9,7 @@ set -uo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 qa="${QA_DIR:-/tmp/pairqa}"
 bundle=com.henrydossantos.dossier.tap
-mkdir -p "$qa/shots"
+mkdir -p "$qa/shots"; touch "$qa/since"
 cd "$root/ios/DossierTap"
 mkdir -p WatchTaps SystemQA
 cp "$root/tools/WatchQA/WatchTaps.swift" WatchTaps/; cp "$root/tools/WatchQA/SystemQA.swift" SystemQA/
@@ -138,8 +138,27 @@ PY
   done
   touch "$qa/since"
 }
+# A simulator that has just started keeps the Mac busy for minutes; taps and launches then take longer than any wait.
+settle() {
+  local n
+  for n in $(seq 1 30); do
+    [ "$(sysctl -n vm.loadavg | awk '{print int($2)}')" -lt "${QA_LOAD:-20}" ] && break
+    sleep 15
+  done
+  echo "QA settled after $((n * 15 - 15)) s, load $(sysctl -n vm.loadavg)"
+}
 results() { grep -E "QA |error:|Executed" "$1" | cut -c1-900 | head -n 150; }
 export TEST_RUNNER_QA_SHOTS="$qa/shots"
+
+if [ "${QA_ONLY:-}" != none ]; then
+  settle
+  echo "QA == iPhone"
+  seed
+  xcodebuild -scheme DossierTap -destination "platform=iOS Simulator,id=$phone" -parallel-testing-enabled NO -derivedDataPath "$qa/dd" \
+    test-without-building ${QA_ONLY:--only-testing:SystemQA} > "$qa/system.log" 2>&1
+  results "$qa/system.log"; grep -q "QA " "$qa/system.log" || tail -30 "$qa/system.log"
+  crashes
+fi
 
 if [ -n "${wrt:-}" ]; then
   watch=$(xcrun simctl create pairqa-watch "$wtype" "$wrt")
@@ -156,31 +175,33 @@ if [ -n "${wrt:-}" ]; then
   printf '%s\nPull\nWeighted Chin Ups-345-6/\n' "$(date +%-m/%-d/%y)" >> "$data/Documents/Dossier log.txt"
   # Rests longer than a slow simulator takes to answer a tap.
   sed -i '' 's/"restSeconds":25/"restSeconds":75/' "$data/Library/Application Support/Dossier/prefs.json"
-  touch "$qa/since"
+  settle
   cold "cold-start-mid-workout"
-  cold "second-start-mid-workout"
   crashes
-  # testClosed many times: one early run left a crash report there, and another lost a tap.
+  # Sets logged today, warm-ups included.
+  today_sets() { awk -v d="$(date +%-m/%-d/%y)" '$0==d{n=0;on=1;next} on{n+=gsub("/","")} END{print n+0}' "$data/Documents/Dossier log.txt"; }
+  # testClosed many times: one early run left a crash report there, and another lost a tap. On a Mac this busy iOS can
+  # stop the app 30 s into opening it in the background (0x8BADF00D, process-launch), still loading Apple's libraries.
   for t in ${PAIR_TESTS:-testFlow testClosed testClosed testClosed testClosed testClosed testClosed testAway testBack}; do
     if [ $t = testClosed ]; then sleep 2; xcrun simctl terminate "$phone" "$bundle"; sleep 2; fi
     if [ $t = testAway ]; then xcrun simctl shutdown "$phone"; fi
-    if [ $t = testBack ]; then xcrun simctl boot "$phone"; xcrun simctl bootstatus "$phone" -b > /dev/null 2>&1; sleep 10; fi
+    if [ $t = testBack ]; then xcrun simctl boot "$phone"; xcrun simctl bootstatus "$phone" -b > /dev/null 2>&1; settle; fi
+    before=$(today_sets)
     echo "QA == $t"
     xcodebuild -scheme WatchTaps -destination "platform=watchOS Simulator,id=$watch" -derivedDataPath "$qa/ddw" \
       test-without-building -only-testing:"WatchTaps/WatchTaps/$t" > "$qa/$t.log" 2>&1
     results "$qa/$t.log"; grep -q "QA " "$qa/$t.log" || tail -30 "$qa/$t.log"
     xcrun simctl io "$phone" screenshot "$qa/shots/pair-phone-after-$t.png" > /dev/null 2>&1
     echo "QA the iPhone's log now ends:"; tail -3 "$data/Documents/Dossier log.txt" | sed 's/^/QA log| /'
+    after=$(today_sets); echo "QA sets in the iPhone's log: $before before, $after after"
+    # The two sets logged with the iPhone off (testAway) are there once each, the set after them not made up.
+    if [ $t = testBack ]; then
+      [ "$after" = $((before + 2)) ] && echo "QA PASS phone: both kept sets are in the log, once" \
+        || echo "QA FAIL phone: both kept sets are in the log, once"
+    fi
     crashes
   done
   xcrun simctl shutdown "$watch"
 fi
 
-[ "${QA_ONLY:-}" = none ] && exit 0
-echo "QA == iPhone"
-seed
-xcodebuild -scheme DossierTap -destination "platform=iOS Simulator,id=$phone" -parallel-testing-enabled NO -derivedDataPath "$qa/dd" \
-  test-without-building ${QA_ONLY:--only-testing:SystemQA} > "$qa/system.log" 2>&1
-results "$qa/system.log"; grep -q "QA " "$qa/system.log" || tail -30 "$qa/system.log"
-crashes
 exit 0

@@ -84,9 +84,11 @@ final class WatchTaps: XCTestCase {
         }
     }
 
-    private func waiting(_ wait: Double) -> Bool {
-        app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "to send")).firstMatch.waitForExistence(timeout: wait)
+    /// "1 set to send": a line of text on the rest screen, but a button to a test when it sits beside the clock.
+    private var toSend: XCUIElementQuery {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "to send"))
     }
+    private func waiting(_ wait: Double) -> Bool { toSend.firstMatch.waitForExistence(timeout: wait) }
 
     /// The iPhone is switched off: two sets are logged and kept, with their rests. pair.sh switches it on again.
     func testAway() {
@@ -105,10 +107,11 @@ final class WatchTaps: XCTestCase {
     /// The iPhone is back, its app still closed, and the watch app was closed in between.
     func testBack() {
         app.launch()
-        shot("back")
-        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "count == 0"),
-                                             object: app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "to send")))
-        check(XCTWaiter.wait(for: [gone], timeout: 150) == .completed, "iPhone back: nothing waits any more")
+        print("QA watch, just opened: \(waiting(8) ? "still waiting" : "nothing waits")")
+        shot("back"); dump()
+        let began = Date()
+        while toSend.count > 0, Date().timeIntervalSince(began) < 300 { sleep(2) }
+        check(toSend.count == 0, "iPhone back: nothing waits any more (\(Int(Date().timeIntervalSince(began))) s)")
         shot("sent"); dump()
     }
 
