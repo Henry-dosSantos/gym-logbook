@@ -70,6 +70,8 @@ extension AppModel {
     // MARK: Plans
 
     func savePlan(_ plan: PlannedWorkout) throws {
+        var plan = plan
+        plan.chosen = true  // cleared by `followSchedule` when it is what the schedule has that day anyway
         try plans.set(plan)
         if plan.date == todayDate { selectDay(nil) }
         refreshAll()
@@ -90,6 +92,35 @@ extension AppModel {
                                  beforeEffort: efforts[plan.date], place: dayPlace(on: plan.date), units: prefs.logUnit)
         }
         do { try plans.set(changed) } catch { StorageProblem.saveFailed("plans", error) }
+    }
+
+    /// Brings the coming plans back in the rotation's order after a workout was skipped, moved or logged out of turn
+    /// (`plansFollowingSchedule`). Not during a workout, so the plan being worked through never changes, and not
+    /// before the log has loaded, which would read as nothing ever done.
+    func followSchedule() {
+        guard !sessionActive, logProblem == nil, !doc.entries.isEmpty else { return }
+        let old = plans.plans
+        var next = plansFollowingSchedule(old, schedule, doc, now, split: splitDays)
+        guard next != old else { return }
+        // A plan's untouched sets follow the effort and the place of the day it moved to.
+        for (day, plan) in next where old[day]?.exercises != plan.exercises {
+            guard let from = old.values.first(where: { $0.dayName == plan.dayName && $0.exercises == plan.exercises
+                && next[$0.date]?.exercises != $0.exercises })?.date else { continue }
+            next[day] = refreshedPlan(plan, before: doc, after: doc, settings, now, effort: dayEffort(on: day),
+                                      beforeEffort: dayEffort(on: from), place: dayPlace(on: day),
+                                      units: prefs.logUnit) ?? plan
+        }
+        do { try plans.replace(next) } catch { StorageProblem.saveFailed("plans", error) }
+    }
+
+    /// What a day and the one after it hold if nothing more is logged before it: for the widgets, which cross
+    /// midnight while the app is closed.
+    func daysIfNothingLogged(by day: DayDate) -> [String?] {
+        let then = day.date()
+        let coming = plansFollowingSchedule(plans.plans, schedule, doc, then, split: splitDays).mapValues(\.dayName)
+        let next = day.adding(days: 1)
+        let suggested = scheduleSuggestions(schedule, doc, settings, then, split: splitDays, planned: coming, through: next)
+        return [day, next].map { coming[$0] ?? suggested[$0] }
     }
 
     /// Each coming plan's day effort now, to hand to `refreshPlans` after a Settings change.
