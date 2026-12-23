@@ -776,7 +776,6 @@ struct ProgressScreen: View {
                             }
                         Button {
                             searching = false
-                            TapLog.note("row tap")
                             withAnimation(motion) { menuKey = menuKey == item.key ? nil : item.key }
                         } label: {
                             Image(systemName: "ellipsis")
