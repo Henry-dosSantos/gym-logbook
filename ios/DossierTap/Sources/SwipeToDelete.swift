@@ -19,6 +19,11 @@ final class SidewaysDrag: UIGestureRecognizer {
     /// Going back a page waits too, not only the scroll.
     var beforeAnyPan = false
     var allowsRightward = true
+    /// The button under the finger claims it the moment it lands, which used to end the drag before it had moved: every
+    /// swipe on a row was a tap. With this the drag stays in, and takes the finger from the button once it is sideways.
+    var overTaps = false
+    /// What claimed the finger while the drag was still deciding.
+    private let claimed = NSHashTable<UIGestureRecognizer>.weakObjects()
     /// The finger's way so far, in the window: the view may move under it.
     private(set) var travel = CGVector.zero
     private var finger: UITouch?
@@ -62,8 +67,25 @@ final class SidewaysDrag: UIGestureRecognizer {
         switch dragWay(dx: travel.dx, dy: travel.dy, reach: reach, slack: slack, ratio: ratio) {
         case .undecided: break
         case .upright: state = .failed
-        case .sideways: state = travel.dx < 0 || allowsRightward ? .began : .failed
+        case .sideways:
+            guard travel.dx < 0 || allowsRightward else { state = .failed; return }
+            state = .began
+            // Switched off and on: the way to cancel another recognizer's touch.
+            for other in claimed.allObjects where other.isEnabled {
+                other.isEnabled = false
+                other.isEnabled = true
+            }
+            claimed.removeAllObjects()
         }
+    }
+
+    /// Scrolls, holds, pinches and other sideways drags still end this one.
+    override func canBePrevented(by other: UIGestureRecognizer) -> Bool {
+        let answer = super.canBePrevented(by: other)
+        guard overTaps, answer, state == .possible, !(other is UIPanGestureRecognizer), !(other is UILongPressGestureRecognizer),
+              !(other is UIPinchGestureRecognizer), !(other is SidewaysDrag) else { return answer }
+        claimed.add(other)
+        return false
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
@@ -80,6 +102,7 @@ final class SidewaysDrag: UIGestureRecognizer {
 
     override func reset() {
         super.reset()
+        claimed.removeAllObjects()
         NSObject.cancelPreviousPerformRequests(withTarget: self)
         finger = nil
     }
@@ -153,6 +176,7 @@ struct RowSwipe: UIGestureRecognizerRepresentable {
     /// too: held to a straighter line than this it did nothing, and the row took it as a tap.
     func makeUIGestureRecognizer(context: Context) -> SidewaysDrag {
         let drag = SidewaysDrag()
+        drag.overTaps = true
         drag.isEnabled = enabled
         drag.allowsRightward = allowsRightward
         drag.delegate = context.coordinator
@@ -245,7 +269,7 @@ struct SwipeToDelete<ID: Hashable, Content: View>: View {
         .gesture(RowSwipe(allowsRightward: isOpen || offset < 0, changed: track, ended: release))
         .reservesHorizontalDrag()
         .onChange(of: open) { _, now in
-            if now != id, offset != 0, !removing { withAnimation(settle) { offset = 0 } }
+            if now != id, offset != 0, dragBase == nil, !removing { withAnimation(settle) { offset = 0 } }
         }
         .sensoryFeedback(.impact(weight: .medium), trigger: removing) { _, new in new }
         .accessibilityAction(named: deleteLabel) { delete() }
@@ -253,7 +277,9 @@ struct SwipeToDelete<ID: Hashable, Content: View>: View {
 
     private func track(_ dx: CGFloat) {
         guard !removing else { return }
-        if open != id { open = id }
+        // Another open row closes. This one is named at release: naming it here drew the whole list again just as the
+        // row started to follow the finger, and it jumped.
+        if open != nil, open != id { open = nil }
         let base = dragBase ?? (offset <= -reveal + 1 ? -reveal : 0)
         dragBase = base
         // Follows the finger to the button, then resists; rubber-bands to the right of closed.
@@ -348,7 +374,7 @@ struct NameSwipeRow<ID: Hashable, Content: View>: View {
         .gesture(RowSwipe(allowsRightward: open == id || offset < 0, changed: track, ended: release))
         .reservesHorizontalDrag()
         .onChange(of: open) { _, now in
-            if now != id, offset != 0 { withAnimation(settle) { offset = 0 } }
+            if now != id, offset != 0, dragBase == nil { withAnimation(settle) { offset = 0 } }
         }
         .sensoryFeedback(.impact(weight: .light), trigger: open == id) { _, new in new }
         .accessibilityActions {
@@ -359,7 +385,7 @@ struct NameSwipeRow<ID: Hashable, Content: View>: View {
     }
 
     private func track(_ dx: CGFloat) {
-        if open != id { open = id }
+        if open != nil, open != id { open = nil }
         let base = dragBase ?? (offset <= -reveal + 1 ? -reveal : 0)
         dragBase = base
         let raw = base + dx

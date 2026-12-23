@@ -15,11 +15,13 @@ sub(S+'DayEditor.swift','        editor.cardCloseGuard {','        let _ = Probe
 sub(S+'DayEditor.swift','        let open = expanded == exercise.id\n','        let _ = Probe.hit("row")\n        let open = expanded == exercise.id\n')
 if 'class SidewaysDrag' in open(S+'SwipeToDelete.swift').read():
     f=S+'SwipeToDelete.swift'
+    sub(S+'DayEditor.swift','                    withAnimation(reduceMotion ? nil : Theme.snappy) { expanded = open ? nil : exercise.id }\n','                    Probe.note("plan row tapped")\n                    withAnimation(reduceMotion ? nil : Theme.snappy) { expanded = open ? nil : exercise.id }\n')
     sub(f,'            finger = touch\n','            Probe.note("land \\(ObjectIdentifier(self).hashValue % 9973) state \\(state.rawValue) held \\(finger != nil) y \\(Int(touch.location(in: nil).y))")\n            finger = touch\n')
     sub(f,'        case .undecided: break\n','        case .undecided: Probe.note("wait \\(Int(travel.dx)),\\(Int(travel.dy))")\n')
     sub(f,'        case .upright: state = .failed\n','        case .upright: state = .failed; Probe.note("scroll \\(Int(travel.dx)),\\(Int(travel.dy))")\n')
     sub(f,'        guard state == .possible else {\n','        Probe.note("move \\(Int(travel.dx)),\\(Int(travel.dy)) state \\(state.rawValue)")\n        guard state == .possible else {\n')
-    sub(f,'    override func reset() {\n','    override func canBePrevented(by other: UIGestureRecognizer) -> Bool {\n        let answer = super.canBePrevented(by: other)\n        Probe.note("prevented by \\(type(of: other)) of \\(type(of: other.view)) state \\(other.state.rawValue): \\(answer), mine \\(state.rawValue)")\n        return answer\n    }\n    override func reset() {\n')
+    sub(f,'        claimed.add(other)\n        return false\n','        claimed.add(other)\n        Probe.note("kept from \\(type(of: other))")\n        return false\n')
+    sub(f,'!(other is SidewaysDrag) else { return answer }\n','!(other is SidewaysDrag) else {\n            if answer { Probe.note("prevented by \\(type(of: other)) state \\(other.state.rawValue), mine \\(state.rawValue)") }\n            return answer\n        }\n')
     sub(f,'        // A finger that rested before it lifted is not flicking.\n','        Probe.note("lift \\(Int(travel.dx)) state \\(state.rawValue)")\n        // A finger that rested before it lifted is not flicking.\n')
     sub(f,'        let dx = drag.travel.dx\n','        let dx = drag.travel.dx\n        Probe.note("row told state \\(drag.state.rawValue) \\(Int(dx))")\n')
     sub(f,'        super.reset()\n','        super.reset(); Probe.note("reset")\n')
