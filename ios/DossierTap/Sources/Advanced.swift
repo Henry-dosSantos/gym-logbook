@@ -137,6 +137,10 @@ struct RepRangeList: View {
             HStack {
                 Image(systemName: "magnifyingglass")
                 TextField("Search exercises", text: $search).autocorrectionDisabled()
+                if !search.isEmpty {
+                    Button("Clear search", systemImage: "xmark.circle.fill") { search = "" }.labelStyle(.iconOnly)
+                        .transition(Theme.transition(.scale))
+                }
             }
             .padding(.horizontal, 16).frame(minHeight: 48).background(Theme.tile, in: Capsule())
             LazyVStack(spacing: 8) {
@@ -171,10 +175,13 @@ struct RepRangeList: View {
                     .padding(.horizontal, 16)
                     .background(Theme.tile, in: Theme.squircleSmall)
                     .unfolds(in: Theme.squircleSmall)
+                    .slidesOver(gap: 8)
                 }
             }
+            .clipped()
             if names.isEmpty {
                 Text(search.isEmpty ? "Log an exercise and it shows up here." : "No matching exercises")
+                    .slidesOver(gap: Theme.group)
             }
         }
         .animation(reduceMotion ? nil : Theme.snappy, value: search)
