@@ -535,6 +535,12 @@ struct PlanEditor: View {
             }
             .buttonStyle(.press)
             .accessibilityHint("Choose workout or name this day")
+            // A sideways swipe anywhere on the name's line steps through the workouts, as on Today.
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+            .gesture(RowSwipe(allowsRightward: true, changed: { _ in }, ended: { dx, _ in
+                if abs(dx) > 38 { stepDay(dx < 0 ? 1 : -1) }
+            }))
             if let line = underTitle {
                 Text(line)
                     .rolls(line)
@@ -1440,12 +1446,34 @@ struct PlanEditor: View {
         }
     }
 
-    private func pickDay(_ name: String) {
+    /// What a swipe on the name goes through: Today's names in Today's order, then rest. A name of this day's own (typed,
+    /// or since taken off the list) stands before rest, so a swipe away from it can come back.
+    private var swipeNames: [String] {
+        var names = model.workoutNames
+        for name in ([base.dayName, draft.dayName] + others.values.map(\.dayName)).sorted()
+        where !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !isRestDay(name)
+            && !names.contains(where: { key(ofDay: $0) == key(ofDay: name) }) {
+            names.append(name)
+        }
+        return names + [restDayName]
+    }
+
+    /// The next workout (1) or the one before (-1), round and round. Several quick swipes are one step of Undo.
+    private func stepDay(_ way: Int) {
+        guard lifted == nil, sliding == nil else { return }
+        let names = swipeNames
+        let now = resting ? names.count - 1 : names.firstIndex { key(ofDay: $0) == key(ofDay: draft.dayName) }
+        // A day with no name yet starts at either end.
+        let next = now.map { ($0 + way + names.count) % names.count } ?? (way > 0 ? 0 : names.count - 1)
+        pickDay(names[next], "day")
+    }
+
+    private func pickDay(_ name: String, _ tag: String? = nil) {
         let old = draft.dayName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard key(ofDay: old) != key(ofDay: name) else { return }
         others[key(ofDay: old)] = draft
         show(others[key(ofDay: name)] ?? fresh(isRestDay(name) ? PlannedWorkout(date: date, dayName: restDayName, exercises: [])
-                                                               : model.suggestedPlan(name, on: date)))
+                                                               : model.suggestedPlan(name, on: date)), tag)
     }
 
     private func followSchedule() {
@@ -1458,8 +1486,8 @@ struct PlanEditor: View {
     private func fresh(_ plan: PlannedWorkout) -> PlanDraft { PlanDraft(plan, model.supersets(in: plan)) }
 
     /// Another workout takes the page over. Units and rep ranges belong to the exercises, whatever the workout.
-    private func show(_ other: PlanDraft) {
-        change(nil, glide) { draft in
+    private func show(_ other: PlanDraft, _ tag: String? = nil) {
+        change(tag, glide) { draft in
             let ranges = draft.ranges, units = draft.units
             draft = other
             draft.ranges.merge(ranges) { _, new in new }
