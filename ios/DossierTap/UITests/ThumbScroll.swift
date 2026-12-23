@@ -120,10 +120,42 @@ extension LaunchTour {
     }
 
     func thumbs() {
-        thumbsOnHistory()
-        thumbsOnPlan()
-        thumbsOnCardio()
-        thumbsOnWarmups()
+        // TOUR_PART runs only some of them: "warm-ups cardio".
+        let part = ProcessInfo.processInfo.environment["TOUR_PART"] ?? ""
+        func runs(_ name: String) -> Bool { part.isEmpty || part.contains(name) }
+        if runs("history") { thumbsOnHistory() }
+        if runs("plan") { thumbsOnPlan() }
+        if runs("cardio") { thumbsOnCardio() }
+        if runs("chart") { thumbsOnChart() }
+        if runs("warm-ups") { thumbsOnWarmups() }
+    }
+
+    /// An exercise's chart and the period slider under it: both follow a finger, and a scroll can start on either.
+    private func thumbsOnChart() {
+        tab("progress")
+        guard open("exercise chart", ["Bench", "Squats", "RDLs"], scroll: true) else { return }
+        let chart = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS ' sessions, '")).firstMatch
+        let period = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Period'")).firstMatch
+        guard chart.waitForExistence(timeout: 5), period.waitForExistence(timeout: 3) else {
+            dump("exercise chart")
+            return broken("no chart", "thumb chart")
+        }
+        shot("chart")
+        for (name, thing) in [("chart", chart), ("period slider", period)] {
+            let chosen = period.value as? String ?? ""
+            scrolls(name, tab: nil, spot: { down in
+                let height = self.app.frame.height
+                func on() -> Bool { thing.exists && thing.frame.midY > 120 && thing.frame.midY < height - 60 }
+                // A scroll up starts on it. On the way back it may be off the screen: the middle does.
+                if !down, !on() { self.app.swipeDown(velocity: .fast); pause(1) }
+                if on() { return CGPoint(x: thing.frame.midX, y: thing.frame.midY) }
+                return down ? CGPoint(x: self.app.frame.midX, y: height * 0.4) : nil
+            }, place: { thing.frame.minY }, opened: { 0 })
+            let now = period.value as? String ?? ""
+            if now != chosen { broken("scrolling from the \(name) changed the period \(chosen) to \(now)", "thumb \(name)") }
+        }
+        closeCard("exercise chart")
+        recover("chart")
     }
 
     /// The sliders of the cardio card: they follow a finger across, jump to a tap, and leave one going up or down alone.
