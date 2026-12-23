@@ -194,9 +194,9 @@ struct ProgressScreen: View {
                         .navigationSplitViewColumnWidth(min: crease ?? 326, ideal: crease ?? 354, max: crease ?? 430)
                 } detail: {
                     let key = selection ?? firstShown(all, items)
-                    // One chart fades into the next in place of a cut.
+                    // One chart takes over from the last in place of a cut.
                     ZStack {
-                        if let key { detail(key, all).transition(.opacity) }
+                        if let key { detail(key, all).transition(Theme.sweep) }
                     }
                     .animation(motion, value: key)
                 }
@@ -507,8 +507,10 @@ struct ProgressScreen: View {
                 .frame(minWidth: 46, minHeight: 46)
                 .modifier(ChipStyle(active: overButton))
                 .overlay {
-                    Capsule().strokeBorder(Theme.text, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
-                        .opacity(dragged != nil && !overButton ? 1 : 0)
+                    if dragged != nil && !overButton {
+                        Capsule().strokeBorder(Theme.text, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
+                            .transition(Theme.uncover(.leading))
+                    }
                 }
         }
         .buttonStyle(.fluid)
@@ -528,7 +530,7 @@ struct ProgressScreen: View {
                 Image(systemName: unpin ? "pin.slash.fill" : "pin.fill")
                     .contentTransition(.symbolEffect(.replace))
                 Text(overBox ? (unpin ? "Release to unpin" : "Release to pin") : (unpin ? "Drop to unpin" : "Drop to pin"))
-                    .contentTransition(.opacity)
+                    .contentTransition(.numericText())
             }
             .font(.headline)
             .foregroundStyle(Theme.text)
@@ -545,31 +547,35 @@ struct ProgressScreen: View {
             .onDisappear { dropFrame = .zero }
             .allowsHitTesting(false)
             .accessibilityHidden(true)
-            .transition(reduceMotion ? .opacity
-                        : .scale(scale: 0.6, anchor: .top).combined(with: .opacity).combined(with: .offset(y: -12)))
+            .transition(Theme.grow(.top))
         }
     }
 
     /// The held exercise's name, riding just above the finger.
     @ViewBuilder
     private var dragChip: some View {
-        if let hold, hold.dragging {
-            Text(hold.item.name)
-                .font(.subheadline.bold()).lineLimit(3).minimumScaleFactor(0.8)
-                .multilineTextAlignment(.center)
-                .foregroundStyle(Theme.onText)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 6)
-                .frame(minHeight: Theme.tap)
-                .background(Theme.ink, in: RoundedRectangle(cornerRadius: Theme.tap / 2, style: .continuous))
-                .frame(maxWidth: 260)
-                .shadow(color: .black.opacity(0.35), radius: 12, y: 6)
-                .scaleEffect(overPin && !reduceMotion ? 0.86 : 1)
-                .position(x: hold.point.x, y: hold.point.y - 48)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-                .transition(.opacity)
+        GeometryReader { page in
+            if let hold, hold.dragging {
+                Text(hold.item.name)
+                    .font(.subheadline.bold()).lineLimit(3).minimumScaleFactor(0.8)
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(Theme.onText)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 6)
+                    .frame(minHeight: Theme.tap)
+                    .background(Theme.ink, in: RoundedRectangle(cornerRadius: Theme.tap / 2, style: .continuous))
+                    .frame(maxWidth: 260)
+                    .shadow(color: .black.opacity(0.35), radius: 12, y: 6)
+                    .scaleEffect(overPin && !reduceMotion ? 0.86 : 1)
+                    .position(x: hold.point.x, y: hold.point.y - 48)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                    // Out of the finger's place, and back into it.
+                    .transition(Theme.grow(UnitPoint(x: hold.point.x / max(1, page.size.width),
+                                                     y: hold.point.y / max(1, page.size.height))))
+            }
         }
+        .allowsHitTesting(false)
     }
 
     private func beginHold(_ item: ExerciseProgress, at point: CGPoint) {
@@ -624,7 +630,7 @@ struct ProgressScreen: View {
                 Text("Hold an exercise and drag it up to pin it.")
                     .font(.subheadline)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .transition(.opacity)
+                    .transition(Theme.unfold)
             } else {
                 // One pin a row at accessibility text sizes: in half the width a short name broke inside the word.
                 LazyVGrid(columns: [typeSize.isAccessibilitySize ? GridItem(.flexible())
@@ -970,7 +976,7 @@ private struct ProgressOrganizer: View {
                 .buttonStyle(.primary)
                 .padding(.horizontal, Theme.margin)
                 .padding(.bottom, 8)
-                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .transition(Theme.rise)
             }
         case .edit(let item):
             Button("Done", systemImage: "checkmark") {
@@ -1171,7 +1177,7 @@ private struct FilterChips: View {
                                 .modifier(ChipStyle(active: false))
                         }
                         .buttonStyle(.fluid)
-                        .transition(Theme.transition(.scale(scale: 0.6).combined(with: .opacity)))
+                        .transition(Theme.grow())
                     }
                     ForEach(options, id: \.self) { option in
                         let active = selection.contains(option)
@@ -1183,7 +1189,7 @@ private struct FilterChips: View {
                             HStack(spacing: 5) {
                                 if active {
                                     Image(systemName: "checkmark").font(.caption.bold())
-                                        .transition(Theme.transition(.scale.combined(with: .opacity)))
+                                        .transition(Theme.grow())
                                 }
                                 Text(option.title)
                             }
@@ -1421,9 +1427,8 @@ struct ExerciseDetail: View {
                         ForEach(Array(places.enumerated()), id: \.element) { index, place in
                             placeChip(place)
                                 .transition(reduceMotion ? .opacity
-                                    : .scale(scale: 0.2, anchor: .topTrailing)
+                                    : Theme.grow(.topTrailing)
                                         .combined(with: .offset(y: -CGFloat(index + 1) * 50))
-                                        .combined(with: .opacity)
                                         .animation(Theme.spring.delay(Double(index) * 0.03)))
                         }
                     }
@@ -1440,7 +1445,7 @@ struct ExerciseDetail: View {
         let on = shownPlaces.contains(place)
         return Button { togglePlace(place) } label: {
             HStack(spacing: 8) {
-                Image(systemName: "checkmark").frame(width: 20).opacity(on ? 1 : 0)
+                Image(systemName: "checkmark").frame(width: 20).grown(on)
                 Text(place.title).lineLimit(1).minimumScaleFactor(0.8)
                 Image(systemName: place.symbol).frame(width: 24)
             }
@@ -1662,8 +1667,7 @@ struct ExerciseDetail: View {
                                     .padding(.trailing, screen.margin)
                                     .padding(.bottom, 12)
                                     .accessibilityLabel("Back to top")
-                                    .transition(reduceMotion ? .opacity
-                                                : .scale(scale: 0.5, anchor: .bottomTrailing).combined(with: .opacity))
+                                    .transition(Theme.grow(.bottomTrailing))
                                 }
                             }
                             .onChange(of: reveal) { _, request in
@@ -1805,10 +1809,12 @@ struct ExerciseDetail: View {
         if let goal {
             Button { showGoal = true } label: { goalCard(goal) }
                 .buttonStyle(.fluid)
+                .transition(Theme.unfold)
                 .accessibilityHint("Edit the goal")
         } else {
             Button { showGoal = true } label: { Label("Set a goal", systemImage: "target") }
                 .buttonStyle(.glassSquircle)
+                .transition(Theme.grow())
                 .coachMark(.goal, radius: Theme.radiusButton)
         }
     }
@@ -1924,7 +1930,7 @@ struct ExerciseDetail: View {
             Text(value).font(.title2.bold()).fontDesign(.rounded).monospacedDigit()
                 .contentTransition(.numericText())
             Text(date).font(.footnote)
-                .contentTransition(.opacity)
+                .rolls(date)
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -1977,8 +1983,10 @@ struct ExerciseDetail: View {
                 .background(Theme.tile, in: Theme.squircle)
                 // The session the chart is stopped on: outlined where it is, nothing moves.
                 .overlay {
-                    Theme.squircle.strokeBorder(Theme.accent, lineWidth: 2.5)
-                        .opacity(focused == session.entryIndex ? 1 : 0)
+                    if focused == session.entryIndex {
+                        Theme.squircle.strokeBorder(Theme.accent, lineWidth: 2.5)
+                            .transition(Theme.sweep)
+                    }
                 }
                 .animation(reduceMotion ? nil : Theme.snappy, value: focused == session.entryIndex)
                 .contentShape(Theme.squircle)
@@ -2067,8 +2075,7 @@ private struct ReachedBadge: View {
         ZStack {
             Circle()
                 .fill(Theme.success)
-                .scaleEffect(phase >= 2 || reduceMotion ? 1 : 0.85)
-                .opacity(phase >= 2 ? 1 : 0)
+                .grown(phase >= 2)
                 .animation(motion(.spring(duration: 0.55, bounce: 0.45)), value: phase)
             Circle()
                 .trim(from: 0, to: phase >= 1 ? 1 : 0)
@@ -2102,7 +2109,7 @@ private struct GoalCheckmark: Shape {
 private struct TrendExplorer: View {
     let name: String
     let units: String
-    /// Which line this is (unit and places): a change fades the old line into the new one.
+    /// Which line this is (unit and places): with a change the new line takes over from the old one.
     let line: String
     let series: [ProgressPoint]
     let goal: Goal?
@@ -2214,7 +2221,7 @@ private struct TrendExplorer: View {
                             Text("0").font(regular ? .headline : .subheadline.weight(.semibold)).hidden()
                             Text(readoutSubtitle)
                                 .font(regular ? .headline : .subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.5)
-                                .contentTransition(.opacity)
+                                .rolls(readoutSubtitle)
                                 .foregroundStyle(Theme.text)
                         }
                     }
@@ -2246,7 +2253,7 @@ private struct TrendExplorer: View {
                     if held != nil, zoom == nil {
                         Button("Today") { withAnimation(Theme.snappy) { pinned = nil } }
                             .buttonStyle(GlassCapsuleStyle(height: Theme.tap))
-                            .transition(Theme.transition(.opacity.combined(with: .scale(scale: 0.8))))
+                            .transition(Theme.grow(.trailing))
                     }
                     if zoom != nil {
                         Button { stepOut() } label: {
@@ -2254,7 +2261,7 @@ private struct TrendExplorer: View {
                         }
                         .buttonStyle(GlassCapsuleStyle(height: Theme.tap))
                         .accessibilityLabel("Zoom out")
-                        .transition(Theme.transition(.opacity.combined(with: .scale(scale: 0.8))))
+                        .transition(Theme.grow(.trailing))
                     }
                 }
             }
@@ -2262,23 +2269,28 @@ private struct TrendExplorer: View {
             .animation(Theme.snappy, value: zoom == nil)
             .coachMark(.readout, radius: 24)
             VStack(spacing: 8) {
-                // Another unit or place is another line: it fades in over the old one (a canvas can't bend between them).
+                // Another unit or place is another line: it takes over from the old one from left to right (a canvas
+                // can't bend between them).
                 ZStack {
                     TrendPlot(series: series, endTime: end.timeIntervalSinceReferenceDate, logDuration: log(duration),
                               goal: target == nil || zoom != nil ? nil : goal, inspecting: inspection != nil || held != nil,
                               selected: shown?.date, goalSelected: onGoal)
                         .id(line)
-                        .transition(.opacity)
+                        .transition(Theme.sweep)
                 }
                     .frame(minHeight: regular ? height - 28 : 120, maxHeight: regular ? height - 28 : .infinity)
                     .overlay {
                         // The hold-to-zoom countdown, above the finger (which hides the point under it).
-                        if let ring = holdRing {
-                            HoldRing(duration: Self.holdDelay - Self.ringDelay, reduceMotion: reduceMotion)
-                                .position(x: ring.x, y: max(18, ring.y - 64))
-                                .allowsHitTesting(false)
-                                .transition(Theme.transition(.opacity.combined(with: .scale(scale: 0.6))))
+                        GeometryReader { plot in
+                            if let ring = holdRing {
+                                HoldRing(duration: Self.holdDelay - Self.ringDelay, reduceMotion: reduceMotion)
+                                    .position(x: ring.x, y: max(18, ring.y - 64))
+                                    .allowsHitTesting(false)
+                                    .transition(Theme.grow(UnitPoint(x: ring.x / max(1, plot.size.width),
+                                                                     y: max(18, ring.y - 64) / max(1, plot.size.height))))
+                            }
                         }
+                        .allowsHitTesting(false)
                     }
                     .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: holdRing == nil)
                     .overlay {
@@ -2301,7 +2313,7 @@ private struct TrendExplorer: View {
                         if wholeLog, let span {
                             Label(span, systemImage: "calendar")
                                 .fixedSize()
-                                .transition(Theme.transition(.scale(scale: 0.85).combined(with: .opacity)))
+                                .transition(Theme.grow())
                                 .accessibilityLabel("All is \(span)")
                             Spacer(minLength: 4)
                         }
@@ -2316,7 +2328,7 @@ private struct TrendExplorer: View {
                         if wholeLog, let span {
                             Label(span, systemImage: "calendar")
                                 .fixedSize(horizontal: false, vertical: true)
-                                .transition(Theme.transition(.opacity))
+                                .transition(Theme.unfold)
                                 .accessibilityLabel("All is \(span)")
                         }
                     }
@@ -2329,7 +2341,7 @@ private struct TrendExplorer: View {
                 case .regular:
                     PeriodSlider(stops: stops, selected: current, dragPosition: $position) { period = $0 }
                         .coachMark(.period)
-                        .transition(.opacity)
+                        .transition(Theme.unfold)
                 case .side:
                     PeriodPills(stops: stops, selected: current) { period = $0 }
                         .frame(maxWidth: .infinity)

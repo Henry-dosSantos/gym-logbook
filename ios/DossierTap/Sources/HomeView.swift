@@ -67,7 +67,7 @@ struct HomeView: View {
                 Group {
                     if pad { completedPad(stacked: stacked) } else { completedColumns }
                 }
-                .transition(.opacity)
+                .transition(Theme.onward)
             } else if model.workoutFinished {
                 // A new workout started from here must not bring back this morning's Start screen.
                 let _ = remembered.plan = nil
@@ -82,14 +82,14 @@ struct HomeView: View {
                 .frame(maxWidth: 640)
                 .padding(.horizontal, screen.margin)
                 .frame(maxWidth: .infinity)
-                .transition(.opacity)
+                .transition(Theme.onward)
             } else if showsActiveWorkout {
                 Group {
                     if pad { activePad(stacked: stacked) }
                     else if screen.columns && !regular { activeColumns }
                     else { activeWorkout(tight: tight) }
                 }
-                .transition(.opacity)
+                .transition(Theme.onward)
             } else {
                 Group {
                     if pad { preparationPad(stacked: stacked) }
@@ -97,10 +97,10 @@ struct HomeView: View {
                     else if screen.columns && !regular { preparationColumns }
                     else { preparation(tight: tight) }
                 }
-                .transition(.opacity)
+                .transition(Theme.onward)
             }
         }
-        // Finishing (with the summary off), starting and discarding a workout fade Today from one state to the next.
+        // Finishing (with the summary off), starting and discarding a workout move Today from one state to the next.
         .animation(Theme.spring, value: model.workoutFinished)
         .animation(Theme.spring, value: showsActiveWorkout)
         // A new day coming up with the app open: its plan and the week strip change over, never in one frame.
@@ -228,7 +228,7 @@ struct HomeView: View {
         HStack(alignment: .center, spacing: 8) {
             workoutPicker(choice, tight: tight, title: resting ? "Rest day" : nil)
             if model.prefs.beginnerTips {
-                BeginnerTipsButton().transition(Theme.transition(.scale.combined(with: .opacity)))
+                BeginnerTipsButton().transition(Theme.grow())
             }
             // A rest day has no place or effort.
             if !resting {
@@ -751,6 +751,7 @@ struct HomeView: View {
             if upcoming {
                 Text(upcomingLabel(plan.date)).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.mid)
                     .padding(.bottom, 4)
+                    .transition(Theme.unfold)
             }
             Button { if editable { editPlan(plan) } } label: {
                 layout {
@@ -774,40 +775,49 @@ struct HomeView: View {
                 Text(isClassDay(plan.dayName) ? "Log it when class ends: which one, when, how long."
                      : isCardioDay(plan.dayName) ? "Choose the activity and duration when you train." : "Add exercises in Edit plan.")
                     .font(.subheadline).padding(.bottom, 10)
+                    .transition(Theme.unfold)
             }
-            ForEach(numbered(exercises, by: { $0.name })) { row in
-                let exercise = row.value
-                Divider()
-                // Tap an exercise to edit it directly: the plan editor opens with it expanded.
-                Button { if editable { editPlan(plan, focus: exercise.name) } } label: {
-                    layout {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(properName(exercise.name)).font(big ? .title3.weight(.semibold) : .body.weight(.medium))
-                                .lineLimit(typeSize.isAccessibilitySize ? nil : 4).minimumScaleFactor(0.8)
-                                .multilineTextAlignment(.leading)
-                            if let last = latest[model.key(exercise.name)] {
-                                // Wraps beside wide targets in a narrow column; never cut with "…".
-                                Text("Last best \(last)")
-                                    .font((narrow ? Font.footnote : Font.callout).weight(.medium).monospacedDigit())
-                                    .foregroundStyle(Theme.mid)
-                                    .lineLimit(3).minimumScaleFactor(0.8)
-                                    .multilineTextAlignment(.leading)
-                                    .fixedSize(horizontal: false, vertical: true)
+            // Another workout's exercises take over from the last one's, under a line that runs across.
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(numbered(exercises, by: { $0.name })) { row in
+                    let exercise = row.value
+                    VStack(alignment: .leading, spacing: 0) {
+                        Divider()
+                        // Tap an exercise to edit it directly: the plan editor opens with it expanded.
+                        Button { if editable { editPlan(plan, focus: exercise.name) } } label: {
+                            layout {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(properName(exercise.name)).font(big ? .title3.weight(.semibold) : .body.weight(.medium))
+                                        .lineLimit(typeSize.isAccessibilitySize ? nil : 4).minimumScaleFactor(0.8)
+                                        .multilineTextAlignment(.leading)
+                                    if let last = latest[model.key(exercise.name)] {
+                                        // Wraps beside wide targets in a narrow column; never cut with "…".
+                                        Text("Last best \(last)")
+                                            .font((narrow ? Font.footnote : Font.callout).weight(.medium).monospacedDigit())
+                                            .foregroundStyle(Theme.mid)
+                                            .lineLimit(3).minimumScaleFactor(0.8)
+                                            .multilineTextAlignment(.leading)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                    }
+                                }
+                                Spacer(minLength: 8)
+                                PlanTargets(name: exercise.name, sets: exercise.sets)
+                                    .layoutPriority(1)
                             }
+                            .foregroundStyle(Theme.text)
+                            .padding(.vertical, narrow && exercises.count <= 4 ? 15 : 6)
+                            .frame(minHeight: big ? 64 : tight ? Theme.tap : 46)
+                            .contentShape(Rectangle())
                         }
-                        Spacer(minLength: 8)
-                        PlanTargets(name: exercise.name, sets: exercise.sets)
-                            .layoutPriority(1)
+                        .buttonStyle(.fluid)
+                            .accessibilityElement(children: .combine)
+                        .accessibilityHint(editable ? "Edit \(properName(exercise.name)) in the plan" : "")
                     }
-                    .foregroundStyle(Theme.text)
-                    .padding(.vertical, narrow && exercises.count <= 4 ? 15 : 6)
-                    .frame(minHeight: big ? 64 : tight ? Theme.tap : 46)
-                    .contentShape(Rectangle())
+                    .transition(Theme.unfold)
                 }
-                .buttonStyle(.fluid)
-                    .accessibilityElement(children: .combine)
-                .accessibilityHint(editable ? "Edit \(properName(exercise.name)) in the plan" : "")
             }
+            .id(plan.dayName)
+            .transition(Theme.sweep)
         }
         .padding(.horizontal, 18).padding(.top, 16).padding(.bottom, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -1399,35 +1409,39 @@ struct HomeView: View {
                     .font(.body)
                     .foregroundStyle(Theme.mid)
                     .frame(minHeight: 46)
+                    .transition(Theme.unfold)
             }
             ForEach(left) { step in
-                Divider()
-                Button {
-                    if model.current.map(model.key) != model.key(step.name) { model.select(step.name) }
-                    model.atHome = false
-                } label: {
-                    HStack(spacing: 8) {
-                        if current == model.key(step.name) {
-                            Circle().fill(Theme.accent).frame(width: 8, height: 8)
-                                .accessibilityLabel("Now")
+                VStack(alignment: .leading, spacing: 0) {
+                    Divider()
+                    Button {
+                        if model.current.map(model.key) != model.key(step.name) { model.select(step.name) }
+                        model.atHome = false
+                    } label: {
+                        HStack(spacing: 8) {
+                            if current == model.key(step.name) {
+                                Circle().fill(Theme.accent).frame(width: 8, height: 8)
+                                    .accessibilityLabel("Now")
+                            }
+                            Text(properName(step.name)).font(.body.weight(.medium))
+                                .lineLimit(4).minimumScaleFactor(0.8)
+                                .multilineTextAlignment(.leading)
+                            Spacer(minLength: 8)
+                            if step.logged > 0 {
+                                Text(step.left == 1 ? "1 set left" : "\(step.left) sets left")
+                                    .font(.subheadline).foregroundStyle(Theme.mid)
+                            } else {
+                                targetPill(step)
+                            }
                         }
-                        Text(properName(step.name)).font(.body.weight(.medium))
-                            .lineLimit(4).minimumScaleFactor(0.8)
-                            .multilineTextAlignment(.leading)
-                        Spacer(minLength: 8)
-                        if step.logged > 0 {
-                            Text(step.left == 1 ? "1 set left" : "\(step.left) sets left")
-                                .font(.subheadline).foregroundStyle(Theme.mid)
-                        } else {
-                            targetPill(step)
-                        }
+                        .foregroundStyle(Theme.text)
+                        .frame(minHeight: tightRows ? 40 : 46)
+                        .contentShape(Rectangle())
                     }
-                    .foregroundStyle(Theme.text)
-                    .frame(minHeight: tightRows ? 40 : 46)
-                    .contentShape(Rectangle())
+                    .buttonStyle(.fluid)
+                    .accessibilityHint("Go to \(properName(step.name))")
                 }
-                .buttonStyle(.fluid)
-                .accessibilityHint("Go to \(properName(step.name))")
+                .transition(Theme.unfold)
             }
         }
         .padding(.horizontal, 18).padding(.top, 4).padding(.bottom, 6)
@@ -1712,7 +1726,7 @@ struct HomeView: View {
                     }
                     .buttonStyle(GlassCircleStyle(size: 46))
                     .accessibilityLabel("Cooldown")
-                    .transition(Theme.transition(.scale.combined(with: .opacity)))
+                    .transition(Theme.grow(.trailing))
                 }
             }
             .buttonStyle(GlassSquircleStyle(height: 46, radius: 18))
@@ -1762,6 +1776,7 @@ struct WorkoutList: View {
     @State private var drawnGroups: [[String]]?
     /// The rows' heights once the card let go has landed: a superset made or split opens or closes its title meanwhile.
     @State private var landedHeights: [String: CGFloat]?
+    @Namespace private var marks
     /// The time a drop puts on the card let go, shown as it glides instead of popping in once it is saved.
     @State private var stamp: (key: String, at: Date)?
     @State private var consumedPress = false
@@ -1801,7 +1816,7 @@ struct WorkoutList: View {
                                 if joinTarget == key {
                                     Theme.squircleSmall
                                         .strokeBorder(Theme.text, style: StrokeStyle(lineWidth: 2, dash: [7, 5]))
-                                        .transition(.opacity)
+                                        .transition(Theme.sweep)
                                 }
                             }
                     }
@@ -1847,8 +1862,8 @@ struct WorkoutList: View {
                                 .fill(Theme.text)
                                 .frame(width: 4)
                                 .padding(.bottom, last ? 0 : -10)
-                                .opacity(pulled ? 0 : 1)
-                                .transition(.opacity)
+                                .grown(!pulled, .top)
+                                .transition(Theme.uncover(.top))
                                 .accessibilityHidden(true)
                         }
                     }
@@ -1860,8 +1875,8 @@ struct WorkoutList: View {
                                 .tracking(0.6)
                                 .foregroundStyle(Theme.text)
                                 .frame(height: 20)
-                                .opacity(pulled ? 0 : 1)
-                                .transition(.opacity)
+                                .grown(!pulled, .leading)
+                                .transition(Theme.uncover(.leading))
                                 .accessibilityHidden(true)
                         }
                     }
@@ -1882,6 +1897,7 @@ struct WorkoutList: View {
                         frames[key] = $0
                     }
                     .id(key)
+                    .transition(Theme.unfold)
                     // Outermost, so nothing after it can drop the card back under its neighbors.
                     .zIndex(lifted == key ? 2 : 0)
                 }
@@ -2102,7 +2118,7 @@ struct WorkoutList: View {
         return HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 5) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    title.font(.headline).contentTransition(.opacity)
+                    title.font(.headline).contentTransition(.numericText())
                         .frame(maxWidth: .infinity, alignment: .leading)
                         // The words change inside the card. Without a group of their own they came from where they last
                         // stood on the page, before the drag or a scroll: a dropped card's name flew in over the others.
@@ -2112,30 +2128,36 @@ struct WorkoutList: View {
                         .padding(.trailing, joined ? 8 : 22)
                     if selected {
                         Text("Now").font(.subheadline.bold())
+                            .transition(Theme.grow(.trailing))
                     } else if done {
                         Image(systemName: "checkmark").font(.subheadline.bold()).accessibilityLabel("Done")
+                            .transition(Theme.grow(.trailing))
                     }
                 }
                 if let entry = model.currentEntry {
                     WarmupLines(name: name, sets: model.warmups(entry: entry, name))
                 }
                 if !cardio.isEmpty {
-                    ForEach(Array(cardio.enumerated()), id: \.offset) { _, bout in Text(bout.summary) }
+                    ForEach(Array(cardio.enumerated()), id: \.offset) { _, bout in Text(bout.summary).transition(Theme.unfold) }
                 } else if !sets.isEmpty {
                     let prefix = logged.isEmpty ? "Planned" : count > 0 ? "\(logged.count) of \(count) sets" : Format.setCount(logged.count)
                     if logged.isEmpty && sets.allSatisfy({ $0 == sets.first }) {
                         Text("\(Format.setCount(count)) of \(sets[0].countText) reps" +
                              (Format.weight(model.scale(for: name).set(sets[0]), units: model.unit(name)).map { " at \($0)" } ?? ""))
+                            .transition(Theme.sweep)
                     } else {
                         Text(prefix).contentTransition(.numericText())
+                            .transition(Theme.sweep)
                         ForEach(sets.indices, id: \.self) { i in
                             // Indented under the count, so the sets read as belonging to it.
                             Text(Format.set(model.scale(for: name).set(sets[i]), units: model.unit(name)))
                                 .padding(.leading, 16)
+                                .transition(Theme.unfold)
                         }
                     }
                 } else if cardioSpec(name) == nil {
                     Text("No sets logged")
+                        .transition(Theme.sweep)
                 }
             }
             .font(.subheadline)
@@ -2147,7 +2169,12 @@ struct WorkoutList: View {
         .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
         .background(selected ? Theme.text.opacity(0.17) : Theme.tile, in: Theme.squircleSmall)
         .overlay {
-            if selected { Theme.squircleSmall.strokeBorder(Theme.text, lineWidth: 1.5) }
+            // One outline that moves to the exercise picked.
+            if selected {
+                Theme.squircleSmall.strokeBorder(Theme.text, lineWidth: 1.5)
+                    .matchedGeometryEffect(id: "selected", in: marks)
+                    .transition(Theme.transition(.identity))
+            }
         }
         .contentShape(Theme.squircleSmall)
     }

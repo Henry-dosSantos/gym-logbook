@@ -638,7 +638,7 @@ private struct CardCoverModifier<Item, Card: View>: ViewModifier {
                               onDismissThen: close(then:), onOpened: onOpened, onLeaving: { fallback(after: 0.8) }, onClosed: finishClosing) {
                         card(value)
                             .id(shownID)
-                            .transition(.opacity)
+                            .transition(Theme.rise)
                     }
                 }
             }
@@ -975,7 +975,7 @@ struct PromptCard: View {
                                     if let onPick { onPick(name) } else { text = name }
                                 }
                                 .buttonStyle(.glassCapsule)
-                                .transition(.opacity.combined(with: .scale(scale: 0.9)))
+                                .transition(Theme.grow(.leading))
                             }
                         }
                         .padding(.vertical, 2)
@@ -983,7 +983,7 @@ struct PromptCard: View {
                 }
                 .scrollIndicators(.hidden)
                 .scrollClipDisabled()
-                .transition(.opacity)
+                .transition(Theme.unfold)
             }
             Button(actionTitle, action: action)
                 .buttonStyle(.primary)

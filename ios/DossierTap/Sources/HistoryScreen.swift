@@ -15,6 +15,9 @@ struct HistoryScreen: View {
     /// from the left.
     @State private var page = 0
     @State private var way = PageWay()
+    @Namespace private var marks
+    /// The same for the day under the calendar.
+    @State private var dayWay = PageWay()
     /// The month title was tapped: years and months show in place of the days, to jump far back fast.
     @State private var jumping = false
     @State private var jumpYear = 0
@@ -175,12 +178,16 @@ struct HistoryScreen: View {
             ZStack(alignment: .top) {
                 if jumping {
                     jumpPanel(days)
-                        .transition(Theme.transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .top))))
+                        .transition(Theme.slide(.top))
                 } else {
                     grid(byDate, today: today, available: available, leastRow: leastRow)
-                        .transition(.opacity)
+                        .transition(Theme.slide(.bottom))
                 }
             }
+            // The months come down over the days from under the title as the days go down. Out to the tile's edge.
+            .padding(.horizontal, 10)
+            .clipped()
+            .padding(.horizontal, -10)
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
@@ -209,16 +216,17 @@ struct HistoryScreen: View {
     }
 
     private func selectedDay(_ byDate: [DayDate: [WorkoutDay]], today: DayDate) -> some View {
-        // Stacked, so the old day fades out over the new one instead of pushing it down.
+        // Stacked, so the old day leaves beside the new one instead of pushing it down. A later day comes in from the
+        // right, an earlier one from the left.
         ZStack(alignment: .top) {
             if let selected {
+                let _ = dayWay.turned(to: (selected.year * 12 + selected.month) * 31 + selected.day)
                 dayList(selected, workouts: byDate[selected] ?? [], today: today)
                     .id(selected)
-                    .transition(reduceMotion ? .opacity : .asymmetric(
-                        insertion: .opacity.combined(with: .offset(y: 6)),
-                        removal: .opacity))
+                    .transition(Theme.transition(.turn(dayWay)))
             }
         }
+        .holdsPages(dayWay, margin: screen.margin)
     }
 
     /// Opens on this month with today selected.
@@ -403,7 +411,13 @@ struct HistoryScreen: View {
                                     .foregroundStyle(chosen ? Theme.onText : loggedYears.contains(y) ? Theme.text : Theme.mid)
                                     .padding(.horizontal, 14)
                                     .frame(minHeight: Theme.tap)
-                                    .background { if chosen { Capsule().fill(Theme.text) } }
+                                    .background {
+                                        if chosen {
+                                            Capsule().fill(Theme.text)
+                                                .matchedGeometryEffect(id: "year", in: marks)
+                                                .transition(Theme.transition(.identity))
+                                        }
+                                    }
                                     .frame(minHeight: Theme.tap)
                                     .contentShape(Rectangle())
                             }
@@ -435,11 +449,13 @@ struct HistoryScreen: View {
                             .overlay(alignment: .bottom) {
                                 if logged.contains(index) {
                                     Circle().fill(Theme.text).frame(width: 4, height: 4).padding(.bottom, 5)
+                                        .transition(Theme.grow())
                                 }
                             }
                             .background {
                                 if shown {
                                     Capsule().strokeBorder(Theme.text, lineWidth: 2.5).padding(.horizontal, 6)
+                                        .transition(Theme.grow())
                                 }
                             }
                             .contentShape(Rectangle())
@@ -527,7 +543,7 @@ struct HistoryScreen: View {
                 // The ring goes with its month. It glides only from day to day within one.
                 ZStack(alignment: .topLeading) {
                     LazyVGrid(columns: columns, spacing: 0) {
-                        // By day, not by place: going to one week, its days move up as the others fade. By place, every
+                        // By day, not by place: going to one week, its days move up as the others shrink away. By place, every
                         // number changed where it stood in one frame.
                         ForEach(cells.indices.map { GridDay(index: $0, day: cells[$0]) }) { cell in
                             Group {
@@ -538,7 +554,7 @@ struct HistoryScreen: View {
                                     Color.clear.frame(height: dayHeight)
                                 }
                             }
-                            .transition(.opacity)
+                            .transition(Theme.grow())
                         }
                     }
                     .contentShape(Rectangle())
@@ -551,7 +567,7 @@ struct HistoryScreen: View {
                         let y = max(0, Int(value.location.y / rowHeight))
                         let i = 7 * y + x
                         guard cells.indices.contains(i), let date = cells[i], selected != date else { return }
-                        // The details crossfade while the ring glides, instead of snapping on every day crossed.
+                        // The details turn while the ring glides, instead of snapping on every day crossed.
                         withAnimation(reduceMotion ? nil : Self.scrub) { selected = date }
                     }.onEnded { value in
                         let origin = scrubOrigin?.start == value.startLocation ? scrubOrigin?.day : nil
@@ -588,7 +604,7 @@ struct HistoryScreen: View {
                     todayButton
                 }
                 .padding(.horizontal, 2)
-                .transition(.opacity)
+                .transition(Theme.grow(.trailing))
             }
         }
         .coachMark(.days)
@@ -606,7 +622,7 @@ struct HistoryScreen: View {
             todayButton
                 .frame(height: dayHeight)
                 .padding(.horizontal, 2)
-                .transition(Theme.transition(.opacity.combined(with: .scale(scale: 0.8))))
+                .transition(Theme.grow())
         }
     }
 
@@ -651,6 +667,7 @@ struct HistoryScreen: View {
                         Circle().fill(tint ?? (isToday ? selectedInk : cellInk))
                             .frame(width: colored ? 6 : 4, height: colored ? 6 : 4)
                             .padding(.bottom, colored ? 1 : 2)
+                            .transition(Theme.grow(.bottom))
                     }
                 }
                 .frame(maxWidth: .infinity, minHeight: dayHeight)
@@ -733,7 +750,7 @@ struct HistoryScreen: View {
                         withAnimation(Theme.spring) { switchingName = switchingName == day ? nil : day }
                     } label: {
                         Text(rest ? "Rest day" : name).font(.title2.bold()).fontDesign(.rounded)
-                            .contentTransition(.opacity)
+                            .rolls(rest ? "Rest day" : name)
                             .accessibilityAddTraits(.isHeader)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .contentShape(Rectangle())
@@ -745,7 +762,7 @@ struct HistoryScreen: View {
                             planShortcut(day)
                         }
                         Text(saved == nil ? "Suggested" : "Planned")
-                            .contentTransition(.opacity)
+                            .rolls(saved == nil, alignment: .trailing)
                             .font(.subheadline.weight(.medium)).foregroundStyle(Theme.mid)
                     }
                     .fixedSize()
@@ -754,19 +771,25 @@ struct HistoryScreen: View {
                 .padding(.bottom, 6)
                 if switchingName == day {
                     nameSwitcher(day, current: rest ? restDayName : name)
-                        .transition(Theme.transition(.scale(scale: 0.9, anchor: .top).combined(with: .opacity)))
+                        .transition(Theme.unfold)
                 }
                 if let workout, !rest {
-                    ForEach(numbered(workout.exercises, by: { $0.name })) { row in
-                        let exercise = row.value
-                        // Tap an exercise to edit it directly: the editor opens with it expanded.
-                        Button { planTarget = PlanTarget(date: day, focus: exercise.name) } label: {
-                            compactRow(properName(exercise.name), detail: setDescription(exercise.sets, exercise.name))
-                                .contentShape(Rectangle())
+                    // Another workout's exercises take over from the last one's.
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(numbered(workout.exercises, by: { $0.name })) { row in
+                            let exercise = row.value
+                            // Tap an exercise to edit it directly: the editor opens with it expanded.
+                            Button { planTarget = PlanTarget(date: day, focus: exercise.name) } label: {
+                                compactRow(properName(exercise.name), detail: setDescription(exercise.sets, exercise.name))
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.fluid)
+                            .transition(Theme.unfold)
+                            .accessibilityHint("Edit \(properName(exercise.name)) in the plan")
                         }
-                        .buttonStyle(.fluid)
-                        .accessibilityHint("Edit \(properName(exercise.name)) in the plan")
                     }
+                    .id(name)
+                    .transition(Theme.sweep)
                 }
             } else {
                 Text("No workout planned").font(.headline)

@@ -318,6 +318,7 @@ struct MonthGrid: View {
     let onPick: (Date) -> Void
 
     @State private var way = PageWay()
+    @Namespace private var marks
 
     private var calendar: Calendar { .current }
 
@@ -401,7 +402,13 @@ struct MonthGrid: View {
                 .monospacedDigit()
                 .foregroundStyle(isSelected ? Theme.onText : Theme.text)
                 .frame(maxWidth: .infinity, minHeight: Theme.tap)
-                .background { if isSelected { Circle().fill(Theme.text) } }
+                .background {
+                    if isSelected {
+                        Circle().fill(Theme.text)
+                            .matchedGeometryEffect(id: "day", in: marks)
+                            .transition(Theme.transition(.identity))
+                    }
+                }
                 .contentShape(Rectangle())
         }
         .buttonStyle(.press)

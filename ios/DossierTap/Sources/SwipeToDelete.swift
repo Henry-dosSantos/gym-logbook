@@ -139,7 +139,7 @@ struct SwipeToDelete<ID: Hashable, Content: View>: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(deleteLabel)
-                .transition(.opacity)
+                .transition(Theme.uncover(.trailing))
             }
             Group {
                 if let onTap {
@@ -255,7 +255,7 @@ struct NameSwipeRow<ID: Hashable, Content: View>: View {
                     }
                 }
                 .frame(width: max(reveal, -offset))
-                .transition(.opacity)
+                .transition(Theme.uncover(.trailing))
             }
             content()
                 .background(offset < 0 ? Color(uiColor: .tertiarySystemBackground) : Color.clear)
@@ -334,7 +334,7 @@ private struct HoldForTrash<ID: Hashable>: ViewModifier {
                     }
                     .buttonStyle(.press)
                     .offset(x: 8, y: -16)
-                    .transition(Theme.transition(.scale(scale: 0.2, anchor: .bottomLeading).combined(with: .opacity)))
+                    .transition(Theme.grow(.bottomLeading))
                     .accessibilityLabel(label)
                 }
             }

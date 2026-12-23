@@ -378,6 +378,7 @@ extension SettingsScreen {
             ChoiceBar(options: [("Dark", "dark"), ("Light", "light"), ("Auto", "system")],
                       selection: Binding(get: { model.prefs.appearance },
                                          set: { value in AppearanceFade.run { model.setAppearance(value) } }))
+                .appearanceOrigin()
         }
         let orderTile = QuickTile(title: "Exercise order") {
             ChoiceBar(options: [("Auto", "auto"), ("Mine", "manual")],
@@ -612,6 +613,7 @@ extension SettingsScreen {
             ChoiceBar(options: [("Dark", "dark"), ("Light", "light"), ("System", "system")],
                       selection: Binding(get: { model.prefs.appearance },
                                          set: { value in AppearanceFade.run { model.setAppearance(value) } }))
+                .appearanceOrigin()
         }
         colorsCard
         finishedCard
@@ -624,12 +626,15 @@ extension SettingsScreen {
                       selection: Binding(get: { model.prefs.weekColors ? "color" : "plain" },
                                          set: { value in withAnimation(Theme.snappy) { model.setWeekColors(value == "color") } }))
             if model.prefs.weekColors {
-                Divider()
-                Text("Pick a palette, then tap a workout to change its color. Picking a color another workout has swaps the two.")
-                    .font(.footnote)
-                    .foregroundStyle(Theme.text)
-                    .fixedSize(horizontal: false, vertical: true)
-                WorkoutColorPicker()
+                Group {
+                    Divider()
+                    Text("Pick a palette, then tap a workout to change its color. Picking a color another workout has swaps the two.")
+                        .font(.footnote)
+                        .foregroundStyle(Theme.text)
+                        .fixedSize(horizontal: false, vertical: true)
+                    WorkoutColorPicker()
+                }
+                .transition(Theme.unfold)
             }
         }
     }
@@ -759,7 +764,7 @@ extension SettingsScreen {
                            canDecrease: every > 1, canIncrease: every < 7,
                            decrease: { setRestEvery(model.schedule.restEvery - 1) },
                            increase: { setRestEvery(model.schedule.restEvery + 1) })
-                    .transition(Theme.swap)
+                    .transition(Theme.swap(.leading))
             } else {
                 let weekdays = Calendar.current.weekdaySymbols
                 ForEach(0..<7, id: \.self) { i in
@@ -773,7 +778,7 @@ extension SettingsScreen {
                             withAnimation(Theme.snappy) { model.setSchedule(next) }
                         }
                     }
-                    .transition(Theme.swap)
+                    .transition(Theme.swap(.trailing))
                 }
             }
         }
@@ -845,7 +850,7 @@ extension SettingsScreen {
                                 }
                             }
                             Spacer()
-                            if on { Image(systemName: "checkmark").font(.body.weight(.bold)) }
+                            if on { Image(systemName: "checkmark").font(.body.weight(.bold)).transition(Theme.grow()) }
                         }
                         .foregroundStyle(Theme.text)
                         .frame(minHeight: Theme.tap)
@@ -858,8 +863,11 @@ extension SettingsScreen {
             .sensoryFeedback(.selection, trigger: model.prefs.split)
 
             if model.prefs.split == .custom {
-                Divider()
-                customDays
+                Group {
+                    Divider()
+                    customDays
+                }
+                .transition(Theme.unfold)
             }
         }
     }
@@ -991,71 +999,77 @@ extension SettingsScreen {
             ))
             .toggleStyle(.dossier)
             if model.prefs.restTimer {
-                Toggle("Notify when rest ends", isOn: Binding(
-                    get: { model.prefs.restNotify },
-                    set: { on in
-                        if on { RestNotifications.requestPermission() }
-                        model.setRestNotify(on)
-                    }
-                ))
-                .toggleStyle(.dossier)
-                Toggle("Speak when rest ends", isOn: Binding(
-                    get: { speakWhenRestEnds },
-                    set: { on in
-                        withAnimation(Theme.spring) { speakWhenRestEnds = on }
-                        if on, model.restEnds != nil {
-                            RestSpeaker.shared.beginRest()
-                        } else if !on {
-                            RestSpeaker.shared.cancel()
+                Group {
+                    Toggle("Notify when rest ends", isOn: Binding(
+                        get: { model.prefs.restNotify },
+                        set: { on in
+                            if on { RestNotifications.requestPermission() }
+                            model.setRestNotify(on)
                         }
-                    }
-                ))
-                .toggleStyle(.dossier)
-                if speakWhenRestEnds {
-                    // A labeled, outlined field with a pencil, so it reads as something to type in.
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("What it says · tap to edit").font(.subheadline.weight(.semibold))
-                        HStack(spacing: 10) {
-                            TextField(RestSpeech.defaultPhrase, text: $restPhrase)
-                                .font(.body.weight(.semibold))
-                                .textInputAutocapitalization(.sentences)
-                                .submitLabel(.done)
-                                .focused($phraseFocused)
-                                .onSubmit(commitPhrase)
-                                .onChange(of: phraseFocused) { _, focused in
-                                    if !focused { commitPhrase() }
+                    ))
+                    .toggleStyle(.dossier)
+                    Toggle("Speak when rest ends", isOn: Binding(
+                        get: { speakWhenRestEnds },
+                        set: { on in
+                            withAnimation(Theme.spring) { speakWhenRestEnds = on }
+                            if on, model.restEnds != nil {
+                                RestSpeaker.shared.beginRest()
+                            } else if !on {
+                                RestSpeaker.shared.cancel()
+                            }
+                        }
+                    ))
+                    .toggleStyle(.dossier)
+                    if speakWhenRestEnds {
+                        Group {
+                            // A labeled, outlined field with a pencil, so it reads as something to type in.
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text("What it says · tap to edit").font(.subheadline.weight(.semibold))
+                                HStack(spacing: 10) {
+                                    TextField(RestSpeech.defaultPhrase, text: $restPhrase)
+                                        .font(.body.weight(.semibold))
+                                        .textInputAutocapitalization(.sentences)
+                                        .submitLabel(.done)
+                                        .focused($phraseFocused)
+                                        .onSubmit(commitPhrase)
+                                        .onChange(of: phraseFocused) { _, focused in
+                                            if !focused { commitPhrase() }
+                                        }
+                                    Image(systemName: phraseFocused ? "checkmark" : "pencil")
+                                        .font(.body.weight(.semibold))
+                                        .contentTransition(.symbolEffect(.replace))
+                                        .accessibilityHidden(true)
                                 }
-                            Image(systemName: phraseFocused ? "checkmark" : "pencil")
-                                .font(.body.weight(.semibold))
-                                .contentTransition(.symbolEffect(.replace))
-                                .accessibilityHidden(true)
+                                // A one-line field: at the largest text sizes the phrase was cut with dots.
+                                .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+                                .padding(.horizontal, 14)
+                                .frame(minHeight: Theme.tap)
+                                .background(Theme.text.opacity(0.06), in: RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous))
+                                .overlay {
+                                    RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous)
+                                        .strokeBorder(phraseFocused ? Theme.accent : Theme.text.opacity(0.35), lineWidth: phraseFocused ? 2 : 1)
+                                }
+                                .contentShape(Rectangle())
+                                .onTapGesture { phraseFocused = true }
+                                .animation(Theme.snappy, value: phraseFocused)
+                            }
+                            RestVoicePicker(commit: commitPhrase)
+                            Button("Test") {
+                                commitPhrase()
+                                RestSpeaker.shared.test()
+                            }
+                            .buttonStyle(GlassCapsuleStyle())
+                            .accessibilityHint("Speaks the phrase")
                         }
-                        // A one-line field: at the largest text sizes the phrase was cut with dots.
-                        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-                        .padding(.horizontal, 14)
-                        .frame(minHeight: Theme.tap)
-                        .background(Theme.text.opacity(0.06), in: RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous))
-                        .overlay {
-                            RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous)
-                                .strokeBorder(phraseFocused ? Theme.accent : Theme.text.opacity(0.35), lineWidth: phraseFocused ? 2 : 1)
-                        }
-                        .contentShape(Rectangle())
-                        .onTapGesture { phraseFocused = true }
-                        .animation(Theme.snappy, value: phraseFocused)
+                        .transition(Theme.unfold)
                     }
-                    RestVoicePicker(commit: commitPhrase)
-                    Button("Test") {
-                        commitPhrase()
-                        RestSpeaker.shared.test()
-                    }
-                    .buttonStyle(GlassCapsuleStyle())
-                    .accessibilityHint("Speaks the phrase")
+                    Divider()
+                    StepperRow(title: "Rest between sets", value: RestFormat.clock(seconds),
+                               canDecrease: index > 0, canIncrease: index < choices.count - 1,
+                               decrease: { model.setRestSeconds(choices[max(0, index - 1)]) },
+                               increase: { model.setRestSeconds(choices[min(choices.count - 1, index + 1)]) })
                 }
-                Divider()
-                StepperRow(title: "Rest between sets", value: RestFormat.clock(seconds),
-                           canDecrease: index > 0, canIncrease: index < choices.count - 1,
-                           decrease: { model.setRestSeconds(choices[max(0, index - 1)]) },
-                           increase: { model.setRestSeconds(choices[min(choices.count - 1, index + 1)]) })
+                .transition(Theme.unfold)
             }
         }
     }
@@ -1121,12 +1135,15 @@ extension SettingsScreen {
             }
             .buttonStyle(.press)
             if let exportURL {
-                Divider()
-                ShareLink(item: exportURL) {
-                    SettingsRowLabel(title: "Export for AI", systemImage: "sparkles",
-                                     detail: "Share a readable training summary.")
+                Group {
+                    Divider()
+                    ShareLink(item: exportURL) {
+                        SettingsRowLabel(title: "Export for AI", systemImage: "sparkles",
+                                         detail: "Share a readable training summary.")
+                    }
+                    .buttonStyle(.press)
                 }
-                .buttonStyle(.press)
+                .transition(Theme.unfold)
             }
             Divider()
             NavigationLink {
@@ -1148,29 +1165,35 @@ extension SettingsScreen {
                 if cloud.status != .notInBuild {
                     Divider()
                     Label("iCloud", systemImage: "icloud").font(.headline)
-                    switch cloud.status {
-                    case .starting: Text("Checking iCloud…")
-                    case .on:
-                        Text("On. Your log is copied to iCloud Drive after every change, with a copy for each of the last \(CloudSync.keepDays) days. A new device gets it back on first launch.")
-                        if let last = cloud.lastBackup {
-                            Text("Last backup \(last.formatted(date: .omitted, time: .shortened)).")
+                    Group {
+                        switch cloud.status {
+                        case .starting: Text("Checking iCloud…")
+                        case .on:
+                            Text("On. Your log is copied to iCloud Drive after every change, with a copy for each of the last \(CloudSync.keepDays) days. A new device gets it back on first launch.")
+                            if let last = cloud.lastBackup {
+                                Text("Last backup \(last.formatted(date: .omitted, time: .shortened)).")
+                            }
+                        case .signedOut: Text("Off. Sign in to iCloud and turn on iCloud Drive in the Settings app.")
+                        case .notInBuild: EmptyView()
                         }
-                    case .signedOut: Text("Off. Sign in to iCloud and turn on iCloud Drive in the Settings app.")
-                    case .notInBuild: EmptyView()
                     }
+                    .transition(Theme.unfold)
                 }
             }
             .font(.subheadline)
             .animation(Theme.snappy, value: cloud.status)
             if cloud.status == .on {
-                Divider()
-                NavigationLink {
-                    CloudCopyList()
-                } label: {
-                    SettingsRowLabel(title: "iCloud copies", systemImage: "icloud.and.arrow.down",
-                                     detail: "Put back the log from an earlier day's iCloud copy.")
+                Group {
+                    Divider()
+                    NavigationLink {
+                        CloudCopyList()
+                    } label: {
+                        SettingsRowLabel(title: "iCloud copies", systemImage: "icloud.and.arrow.down",
+                                         detail: "Put back the log from an earlier day's iCloud copy.")
+                    }
+                    .buttonStyle(.press)
                 }
-                .buttonStyle(.press)
+                .transition(Theme.unfold)
             }
             Divider()
             NavigationLink {
@@ -1196,13 +1219,14 @@ extension SettingsScreen {
             .toggleStyle(.dossier)
             .disabled(health.status == .unavailable)
             switch health.status {
-            case .unavailable: Text("Health isn’t available on this device.").font(.subheadline)
-            case .denied: Text("Health access is off. Turn it on in the Health app: Profile, Apps, Dossier.").font(.subheadline)
+            case .unavailable: Text("Health isn’t available on this device.").font(.subheadline).transition(Theme.unfold)
+            case .denied: Text("Health access is off. Turn it on in the Health app: Profile, Apps, Dossier.").font(.subheadline).transition(Theme.unfold)
             case .on, .off:
                 if let error = health.lastError {
-                    Text(error).font(.subheadline)
+                    Text(error).rolls(error).font(.subheadline).transition(Theme.unfold)
                 } else if healthOn, let saved = health.lastSaved {
                     Text("Last saved \(saved.formatted(date: .omitted, time: .shortened)).").font(.subheadline)
+                        .transition(Theme.unfold)
                 }
             }
         }
@@ -1420,7 +1444,7 @@ struct WarmupDuration: View {
                 VStack { label; controls }
             }
             if let editing, WarmupRest.parse(editing) == nil {
-                Text("Enter seconds, 1:15, or 0 for Off.").font(.subheadline)
+                Text("Enter seconds, 1:15, or 0 for Off.").font(.subheadline).transition(Theme.unfold)
             }
         }
         .animation(Theme.quick, value: editing.map { WarmupRest.parse($0) == nil } ?? false)

@@ -202,18 +202,22 @@ struct RollingDigits: ViewModifier {
     }
 }
 
-/// The outline of the number box being typed in; it fades from one box to the other as Next moves on.
+/// The outline of the number box being typed in: drawn across the box, and off its far side as Next moves on.
 struct TypingRing: ViewModifier {
     let on: Bool
 
     func body(content: Content) -> some View {
         content.overlay {
-            Theme.squircleSmall
-                .strokeBorder(Theme.text, lineWidth: 1.5)
-                .opacity(on ? 1 : 0)
-                .animation(Theme.snappy, value: on)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
+            ZStack {
+                if on {
+                    Theme.squircleSmall
+                        .strokeBorder(Theme.text, lineWidth: 1.5)
+                        .transition(Theme.sweep)
+                }
+            }
+            .animation(Theme.snappy, value: on)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
         }
     }
 }
@@ -306,7 +310,7 @@ struct SettingsCard<Content: View>: View {
             }
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
-            // Rows on their way out are cut off at the closing card's edge: they faded over the text below it.
+            // Rows on their way out are cut off at the closing card's edge: they ran over the text below it.
             .clipped()
             .background(Theme.tile, in: Theme.squircle)
             if let explain {
@@ -316,7 +320,7 @@ struct SettingsCard<Content: View>: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 4)
                     // Some lines follow the choice above them.
-                    .contentTransition(.opacity)
+                    .rolls(explain)
             }
         }
     }
@@ -367,7 +371,7 @@ struct SettingsListRow: View {
             Text(value)
                 .font(.subheadline)
                 .foregroundStyle(Theme.mid)
-                .contentTransition(.opacity)
+                .rolls(value)
         }
     }
 

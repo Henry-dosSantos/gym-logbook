@@ -25,6 +25,13 @@ RULES = [
      r"SheetCard\(title: (properName\(|[\w.]*[nN]ame\b)", {}),
     ("no disclosure arrows on things that open", r'"chevron\.(right|forward)"',
      {"HistoryScreen.swift": 1, "GoalSheet.swift": 1}),  # next month
+    ("nothing fades in or out: use one of the moves in Moves.swift (Theme.grow, .unfold, .sweep, .slide, .rolls). A fade "
+     "is only for Reduce Motion, which Theme.transition sees to",
+     r"\.transition\(.*\.opacity|\.combined\(with: \.opacity\)|[?:] \.opacity\b|\.contentTransition\(\.(opacity|interpolate)\)"
+     r"|\.blurReplace|: AnyTransition = \.opacity",
+     # Theme.transition itself; the others are changed by the search and mini menu work and come down to none with it.
+     {"Theme.swift": 1, "CardCover.swift": 1, "ExercisePicker.swift": 1, "HomeView.swift": 4, "PageBar.swift": 1,
+      "ProgressScreen.swift": 5, "SettingsScreen.swift": 2, "WorkoutView.swift": 2}),
 ]
 
 for path in sorted(root.rglob("*.swift")):

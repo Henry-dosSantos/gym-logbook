@@ -46,7 +46,7 @@ enum Theme {
     static var move: Animation { reduceMotion ? fade : .spring(duration: 0.42, bounce: 0.22) }
     /// `pop`: small state changes (a chip, a toggle, a label swap).
     static var pop: Animation { reduceMotion ? fade : .snappy(duration: 0.28) }
-    /// `fade`: appear and disappear. Also what `move` and `pop` become under Reduce Motion.
+    /// `fade`: what `move` and `pop` become under Reduce Motion. Nothing else fades (Moves.swift).
     static let fade = Animation.easeInOut(duration: 0.2)
     /// Older names for `move` and `pop`, kept so existing call sites read the same.
     static var spring: Animation { move }
@@ -69,22 +69,7 @@ enum Theme {
         reduceMotion ? .opacity : transition
     }
 
-    /// What unfolds under a row's title: it fades in just below it as the row makes room, and is gone before the row
-    /// has closed over it.
-    static var unfold: AnyTransition {
-        reduceMotion ? .opacity
-            : .asymmetric(insertion: .opacity.combined(with: .offset(y: -10)),
-                          removal: .opacity.animation(.easeOut(duration: 0.12)))
-    }
-
-    /// Rows that take each other's place: the old ones are gone before the new ones can be read, or their words stood
-    /// on top of each other.
-    static var swap: AnyTransition {
-        .asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.2).delay(0.08)),
-                    removal: .opacity.animation(.easeOut(duration: 0.08)))
-    }
-
-    /// iOS's spring-like curve, cubic-bezier(0.32, 0.72, 0, 1), for the intro fade.
+    /// iOS's spring-like curve, cubic-bezier(0.32, 0.72, 0, 1).
     static func ease(_ duration: Double) -> Animation { .timingCurve(0.32, 0.72, 0, 1, duration: duration) }
 
     /// Only for the giant numbers (weight and reps, timer, 1RM); callers pass a `@ScaledMetric` size.
@@ -104,7 +89,8 @@ enum Theme {
 /// change of direction.
 @MainActor final class PageWay {
     var forward = true
-    var width: CGFloat = 400
+    /// More than the widest iPhone until it is measured (`holdsPages`).
+    var width: CGFloat = 480
     private var last: Int?
 
     /// The page numbered by its place (a month's index): the direction follows from where the last one was, however
@@ -126,38 +112,42 @@ private struct PageTurn: Transition {
     }
 }
 
-/// A name that gives its place to the next one: it slides off to one side and is gone before the next slides in from the
-/// other. The system's `.push(from:)` kept the side a name came in with, so after a change of direction both were drawn
-/// over each other, and a long name slid its whole width, across the buttons beside it.
+/// A name that gives its place to the next one: it slides off to one side as the next follows it in from the other, both
+/// cut off at the room the name has, so a long one never crosses the buttons beside it. The system's `.push(from:)` kept
+/// the side a name came in with, so after a change of direction both were drawn over each other.
 private struct PagePush: Transition {
     let way: PageWay
 
     func body(content: Content, phase: TransitionPhase) -> some View {
-        content.modifier(PushStep(side: CGFloat(phase.value) * (way.forward ? -1 : 1)))
+        content.modifier(PushStep(side: CGFloat(phase.value) * (way.forward ? -1 : 1), width: way.width))
     }
 }
 
 private struct PushStep: ViewModifier, Animatable {
     /// How far off its place: 0 in it, 1 away to the right, -1 to the left.
     var side: CGFloat
+    let width: CGFloat
     var animatableData: CGFloat {
         get { side }
         set { side = newValue }
     }
 
     func body(content: Content) -> some View {
-        content.offset(x: side * 64).opacity(Double(max(0, 1 - 2 * abs(side))))
+        // The clip is the name's own place, which the offset doesn't move. In its place nothing is cut.
+        content.offset(x: side * width)
+            .clipShape(Rectangle().inset(by: side == 0 ? -400 : 0))
     }
 }
 
 extension AnyTransition {
     @MainActor static func push(_ way: PageWay) -> AnyTransition { AnyTransition(PagePush(way: way)) }
+    @MainActor static func turn(_ way: PageWay) -> AnyTransition { AnyTransition(PageTurn(way: way)) }
 }
 
 extension View {
     /// This view is page number `page`: a new number, set with an animation, turns to it.
     func turnsPage(_ page: Int, _ way: PageWay) -> some View {
-        id(page).transition(Theme.transition(AnyTransition(PageTurn(way: way))))
+        id(page).transition(Theme.transition(.turn(way)))
     }
 
     /// A card in a list that opens and closes: what unfolds is cut off at its edge and travels with it. When one card
@@ -422,12 +412,15 @@ extension Place {
     }
 }
 
-// MARK: - Appearance fade
+// MARK: - Appearance change
 
-/// Dark, Light and System fade into each other instead of cutting: a picture of the screen as it was sits on top
-/// while the new look is applied underneath, then fades out. Touches pass through it.
+/// Dark, Light and System give way to each other instead of cutting: a picture of the screen as it was sits on top while
+/// the new look is applied underneath, then opens up from the choice that was tapped. Touches pass through it.
 enum AppearanceFade {
-    @MainActor static func run(duration: TimeInterval = 0.35, _ change: () -> Void) {
+    /// Where the choice is on the screen (`appearanceOrigin`).
+    @MainActor static var origin: CGPoint?
+
+    @MainActor static func run(duration: TimeInterval = 0.45, _ change: () -> Void) {
         guard let window = ScreenPicture.window, let picture = ScreenPicture.take() else {
             change()
             return
@@ -436,11 +429,19 @@ enum AppearanceFade {
         window.addSubview(picture)
         let old = look(of: window)
         change()
-        afterLook(old, in: window) { fade(picture, duration) }
+        let from = origin ?? CGPoint(x: window.bounds.midX, y: window.bounds.midY)
+        afterLook(old, in: window) {
+            if Theme.reduceMotion {
+                fade(picture, 0.35)
+            } else {
+                GiveWay.open(picture, from: from, duration: duration) { picture.removeFromSuperview() }
+            }
+        }
     }
 
-    /// The same for a new screen: it is built under the picture, standing still, and shows once it is drawn. Faded in by
-    /// SwiftUI, Today came in one step after setup: building it held up the frames of its own fade.
+    /// The same for a new screen: it is built under the picture, standing still, and shows as the picture slides off to
+    /// the left, the way setup's pages turn. Moved by SwiftUI, Today came in one step after setup: building it held up
+    /// the frames of its own slide.
     @MainActor static func toNewScreen(_ change: () -> Void, then: @escaping @MainActor () -> Void) {
         var still = Transaction()
         still.disablesAnimations = true
@@ -452,12 +453,27 @@ enum AppearanceFade {
         picture.isUserInteractionEnabled = false
         window.addSubview(picture)
         withTransaction(still) { change() }
-        CalmFrame.run { fade(picture, 0.35, then: then) }
+        CalmFrame.run {
+            if Theme.reduceMotion { fade(picture, 0.35, then: then) } else { slideOff(picture, then: then) }
+        }
     }
 
-    @MainActor private static func fade(_ picture: UIView, _ duration: TimeInterval,
-                                        then: @escaping @MainActor () -> Void = {}) {
-        UIView.animate(withDuration: duration, delay: 0, options: [.curveEaseInOut, .allowUserInteraction]) {
+    /// `picture` leaves by the left side of the screen.
+    @MainActor static func slideOff(_ picture: UIView, delay: TimeInterval = 0,
+                                    then: @escaping @MainActor () -> Void = {}) {
+        UIView.animate(withDuration: 0.45, delay: delay, usingSpringWithDamping: 1, initialSpringVelocity: 0,
+                       options: [.allowUserInteraction]) {
+            picture.transform = CGAffineTransform(translationX: -picture.bounds.width, y: 0)
+        } completion: { _ in
+            picture.removeFromSuperview()
+            then()
+        }
+    }
+
+    /// Reduce Motion only.
+    @MainActor static func fade(_ picture: UIView, _ duration: TimeInterval, delay: TimeInterval = 0,
+                                then: @escaping @MainActor () -> Void = {}) {
+        UIView.animate(withDuration: duration, delay: delay, options: [.curveEaseInOut, .allowUserInteraction]) {
             picture.alpha = 0
         } completion: { _ in
             picture.removeFromSuperview()
@@ -481,6 +497,16 @@ enum AppearanceFade {
                 DispatchQueue.main.async { fade() }
             }
         }
+    }
+}
+
+extension View {
+    /// On the Dark, Light and System choice: the new look opens up from here.
+    func appearanceOrigin() -> some View {
+        onGeometryChange(for: CGPoint.self) { geo in
+            let frame = geo.frame(in: .global)
+            return CGPoint(x: frame.midX, y: frame.midY)
+        } action: { AppearanceFade.origin = $0 }
     }
 }
 

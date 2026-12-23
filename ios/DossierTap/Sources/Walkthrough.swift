@@ -374,12 +374,19 @@ struct CoachStep: Identifiable, Equatable {
         }
     }
 
-    /// Fades out everything the walkthrough draws. Not by SwiftUI: the app is often busy opening its next screen right
+    /// Clears away everything the walkthrough draws: the highlight opens up until it is past the screen's edges, taking
+    /// the dimming and the bubble with it. Not by SwiftUI: the app is often busy opening its next screen right
     /// then, and the bubble hung over that until it was done.
     private func fade() {
         guard let overlay, !faded else { return }
         faded = true
-        UIView.animate(withDuration: 0.14, delay: 0, options: [.curveEaseOut, .beginFromCurrentState]) { overlay.alpha = 0 }
+        // Touches go past it from now on.
+        overlay.isUserInteractionEnabled = false
+        if Theme.reduceMotion {
+            UIView.animate(withDuration: 0.14, delay: 0, options: [.curveEaseOut, .beginFromCurrentState]) { overlay.alpha = 0 }
+        } else {
+            GiveWay.open(overlay, from: CGPoint(x: hole.midX, y: hole.midY), duration: 0.2)
+        }
     }
 
     /// Faded out: the last step goes, unseen.
@@ -395,6 +402,8 @@ struct CoachStep: Identifiable, Equatable {
         faded = false
         overlay.layer.removeAllAnimations()
         overlay.alpha = 1
+        overlay.isUserInteractionEnabled = true
+        GiveWay.restore(overlay)
     }
 
     /// Next on a step: done for the user where there was something to do.
@@ -469,7 +478,7 @@ struct CoachStep: Identifiable, Equatable {
         return true
     }
 
-    /// Shows `model` (nil: the user's own) under a picture of the screen, which fades once the new one is laid out.
+    /// Shows `model` (nil: the user's own) under a picture of the screen, which slides off once the new one is laid out.
     private func swap(to model: AppModel?) {
         guard let main, let picture = main.snapshotView(afterScreenUpdates: false) else {
             sample = model
@@ -483,10 +492,10 @@ struct CoachStep: Identifiable, Equatable {
         }
         sample = model
         main.bringSubviewToFront(picture)
-        UIView.animate(withDuration: 0.35, delay: 0.2, options: .curveEaseInOut) {
-            picture.alpha = 0
-        } completion: { _ in
-            picture.removeFromSuperview()
+        if Theme.reduceMotion {
+            AppearanceFade.fade(picture, 0.35, delay: 0.2)
+        } else {
+            AppearanceFade.slideOff(picture, delay: 0.2)
         }
     }
 

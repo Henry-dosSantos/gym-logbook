@@ -114,19 +114,20 @@ struct CardioForm: View {
             if shown.contains(.speed) {
                 ChoiceBar(options: [(model.speedUnit, "speed"), (model.paceUnit, "pace")],
                           selection: Binding(get: { rateMode }, set: switchRate))
+                    .transition(Theme.unfold)
             }
             if standalone {
                 ScrollView {
                     VStack(spacing: Theme.group) {
                         if activity.isClass { classPickers }
-                        ForEach(shown) { field in tile(field) }
+                        ForEach(shown) { field in tile(field).transition(Theme.unfold) }
                     }
                 }
                 .scrollBounceBehavior(.basedOnSize)
                 .scrollDisabled(sliding)
             } else {
                 if activity.isClass { classPickers }
-                ForEach(shown) { field in tile(field) }
+                ForEach(shown) { field in tile(field).transition(Theme.unfold) }
             }
             HStack(spacing: 10) {
                 if let onCooldown, model.prefs.cooldownButton {
@@ -622,12 +623,13 @@ struct CardioCard: View {
         ZStack {
             if let pick {
                 CardioForm(name: pick, standalone: true, onLog: onLog)
-                    .transition(Theme.transition(.move(edge: .trailing).combined(with: .opacity)))
+                    .transition(Theme.slide(.trailing))
             } else {
-                list.transition(Theme.transition(.move(edge: .leading).combined(with: .opacity)))
+                list.transition(Theme.slide(.leading))
             }
         }
         .animation(reduceMotion ? nil : Theme.snappy, value: pick)
+        .clipped()
         .background(Theme.background)
     }
 
@@ -759,7 +761,7 @@ struct ClassLogCard: View {
         ZStack {
             if cooling {
                 CooldownCard()
-                    .transition(Theme.transition(.move(edge: .trailing).combined(with: .opacity)))
+                    .transition(Theme.slide(.trailing))
             } else {
                 CardioForm(name: name, title: name, standalone: true, onCooldown: { entry in
                     model.logClass(entry, name: name)
@@ -768,9 +770,10 @@ struct ClassLogCard: View {
                     model.logClass(entry, name: name)
                     dismiss()
                 }
-                .transition(Theme.transition(.move(edge: .leading).combined(with: .opacity)))
+                .transition(Theme.slide(.leading))
             }
         }
+        .clipped()
         .background(Theme.background)
     }
 }

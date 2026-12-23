@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// The screen underneath is live throughout. Let SwiftUI remove the cover when the fade
-/// actually finishes, including when the system shortens or skips the animation.
+/// The screen underneath is live throughout: once the plate is drawn, its bore opens until the app shows through all of
+/// it. Let SwiftUI remove the cover when that actually finishes, including when the system shortens or skips the animation.
 struct IntroView: View {
     let onFinish: () -> Void
 
@@ -12,17 +12,19 @@ struct IntroView: View {
     var body: some View {
         ZStack {
             // Match LaunchBackground while the window switches to the saved app appearance.
-            Color.black.opacity(playing ? 0 : 1)
+            Color.black
 
             DossierPlate(size: 192, drawn: reduceMotion || playing)
                 .foregroundStyle(.white)
                 .scaleEffect(reduceMotion || playing ? 1 : 0.86, anchor: DossierPlate.hub)
                 .animation(.spring(duration: 0.42, bounce: 0.18), value: playing)
-                // Clear the mark just ahead of the backdrop so it never obscures the first screen.
-                .opacity(playing ? 0 : 1)
-                .animation(.easeInOut(duration: 0.14).delay(reduceMotion ? 0.06 : 0.41), value: playing)
         }
         .ignoresSafeArea()
+        // A plain fade only under Reduce Motion.
+        .opacity(reduceMotion && playing ? 0 : 1)
+        .mask {
+            Opened(part: playing && !reduceMotion ? 1 : 0).fill(style: FillStyle(eoFill: true)).ignoresSafeArea()
+        }
         .accessibilityHidden(true)
         .task(id: phase) {
             // Let the initial tab layout finish before starting the sweep on a cold launch.
@@ -31,7 +33,8 @@ struct IntroView: View {
             // screen still comes up behind it instead of staying black until that is answered.
             if phase == .active { await Task.yield() } else { try? await Task.sleep(for: .seconds(1)) }
             guard !Task.isCancelled else { return }
-            let reveal = Animation.easeInOut(duration: 0.18).delay(reduceMotion ? 0.08 : 0.46)
+            let reveal = reduceMotion ? Animation.easeInOut(duration: 0.18).delay(0.08)
+                : .timingCurve(0.5, 0, 0.3, 1, duration: 0.34).delay(0.42)
             withAnimation(reveal, completionCriteria: .removed) {
                 playing = true
             } completion: {
@@ -39,6 +42,25 @@ struct IntroView: View {
                 LaunchGate.open()
             }
         }
+    }
+}
+
+/// Everything but a round hole around the plate's bore. The hole starts at nothing and ends past the furthest corner.
+private struct Opened: Shape {
+    var part: CGFloat
+    var animatableData: CGFloat {
+        get { part }
+        set { part = newValue }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path(rect)
+        guard part > 0 else { return path }
+        // The plate stands in the middle of the screen, its bore a little left of that.
+        let center = CGPoint(x: rect.midX + 192 * (DossierPlate.hub.x - 0.5), y: rect.midY)
+        let radius = part * hypot(rect.width / 2 + abs(center.x - rect.midX), rect.height / 2 + 2)
+        path.addEllipse(in: CGRect(x: center.x - radius, y: center.y - radius, width: 2 * radius, height: 2 * radius))
+        return path
     }
 }
 
@@ -86,12 +108,12 @@ enum LaunchGate {
         if isOpen { work() } else { waiting.append(work) }
     }
 
-    /// Returns once the intro has gone, or setup has faded out to the app.
+    /// Returns once the intro has gone, or setup has given way to the app.
     static func opened() async {
         await withCheckedContinuation { go in afterIntro { go.resume() } }
     }
 
-    /// For work heavy enough to stop a slide. After setup Today fades in and a card comes up: the other pages, built
+    /// For work heavy enough to stop a slide. After setup Today shows and a card comes up: the other pages, built
     /// before that, held up Start's answer by more than a second on a slow Mac, and the widgets' file stopped the card.
     static func whenCalm(_ work: @escaping () -> Void) {
         afterIntro {
@@ -100,7 +122,7 @@ enum LaunchGate {
         }
     }
 
-    /// Setup is about to fade out to the app: closed until `open`.
+    /// Setup is about to give way to the app: closed until `open`.
     static func hold() {
         isOpen = false
         held = true
