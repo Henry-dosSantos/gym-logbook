@@ -489,7 +489,7 @@ struct CardCloseAction {
 }
 
 /// What a card changes on the page behind it, run once: when the card is gone, or before if it can't wait.
-private final class CardChange {
+final class CardChange {
     private var work: (() -> Void)?
     init(_ work: @escaping () -> Void) { self.work = work }
     func run() {
@@ -846,87 +846,6 @@ struct ConfirmCard: View {
         .padding(.top, 4)
         .frame(maxWidth: .infinity, alignment: .leading)
         .cardSurface()
-    }
-}
-
-/// A short list of choices or actions in the app's own card, where a system menu used to be. Each row is a
-/// full-width tile; the current choice carries a checkmark and a destructive action is red. A row's action runs
-/// as it is tapped; the owner closes the card (or swaps in the next one) by clearing or changing its state.
-struct OptionsCard: View {
-    struct Option: Identifiable {
-        let title: String
-        var systemImage: String? = nil
-        var selected = false
-        var destructive = false
-        let action: () -> Void
-        var id: String { title }
-    }
-
-    let title: String
-    var message: String? = nil
-    let options: [Option]
-    let cancel: () -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(title)
-                .font(.title2.bold())
-                .fontDesign(.rounded)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityAddTraits(.isHeader)
-            if let message, !message.isEmpty {
-                Text(message)
-                    .font(.body)
-                    .foregroundStyle(Theme.mid)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            // A long list scrolls inside the card; a short one is just as tall as its rows.
-            ViewThatFits(in: .vertical) {
-                rows
-                ScrollView { rows }
-                    .scrollBounceBehavior(.basedOnSize)
-            }
-            Button("Cancel", action: cancel)
-                .buttonStyle(.press)
-                .font(.body.weight(.semibold))
-                .frame(maxWidth: .infinity, minHeight: Theme.tap)
-        }
-        .padding(20)
-        .padding(.top, 4)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .cardSurface()
-    }
-
-    private var rows: some View {
-        VStack(spacing: 8) {
-            ForEach(options) { option in
-                Button(action: option.action) {
-                    HStack(spacing: 12) {
-                        if let symbol = option.systemImage {
-                            Image(systemName: symbol)
-                                .font(.body.weight(.semibold))
-                                .frame(width: 24)
-                        }
-                        Text(option.title)
-                            .font(.body.weight(.semibold))
-                            .fixedSize(horizontal: false, vertical: true)
-                        Spacer(minLength: 8)
-                        if option.selected {
-                            Image(systemName: "checkmark")
-                                .font(.body.weight(.bold))
-                                .transition(.scale.combined(with: .opacity))
-                        }
-                    }
-                    .foregroundStyle(option.destructive ? Color.red : Theme.text)
-                    .padding(.horizontal, 16)
-                    .frame(maxWidth: .infinity, minHeight: Theme.tap + 8, alignment: .leading)
-                    .background(Theme.tile, in: Theme.squircleSmall)
-                    .contentShape(Theme.squircleSmall)
-                }
-                .buttonStyle(.fluid)
-                .accessibilityAddTraits(option.selected ? .isSelected : [])
-            }
-        }
     }
 }
 

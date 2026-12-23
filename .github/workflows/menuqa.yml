@@ -13,6 +13,7 @@ jobs:
       matrix:
         include:
           - {device: "iPhone SE (3rd generation)", look: dark, long: "yes"}
+          - {device: "iPhone 17 Pro Max", look: light, long: "yes"}
     env:
       TOUR_DEVICE: ${{ matrix.device }}
       TOUR_LOOK: ${{ matrix.look }}

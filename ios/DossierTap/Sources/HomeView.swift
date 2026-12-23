@@ -18,16 +18,12 @@ struct HomeView: View {
     @State private var showCardio = false
     @State private var showCooldown = false
     /// A class workout being logged from Home ("Solid Core", "Pilates"): its type, time and level card.
-    /// The Today control whose choices are popped out (the workout name, the place or the effort). One at a time.
-    @State private var openControl: HomeControl?
+    /// The Today control whose choices are out (the workout name, the place or the effort), one at a time. Read only
+    /// by the menus themselves (see `MenuState`).
+    @State private var menus = MenuState<HomeControl>()
     @State private var remembered = PreparationMemory()
-    /// The workout name list: the row under a held finger, the row whose actions are showing, the name being merged
-    /// or renamed, the last change (for Undo), and whether merged and hidden names are listed.
-    @State private var nameHighlight: Int?
-    /// The name list's frame on screen and how far it is scrolled, so a finger sliding down from the name can tell
-    /// which row it is over.
-    @State private var nameMenuFrame: CGRect = .zero
-    @State private var nameMenuScroll: CGFloat = 0
+    /// The workout name list: the row whose actions are showing, the name being merged or renamed, the last change
+    /// (for Undo), and whether merged and hidden names are listed.
     /// The current touch on the name pulled the list open by sliding down.
     @State private var nameDragOpened = false
     @State private var nameSwipeOpen: String?
@@ -132,7 +128,7 @@ struct HomeView: View {
             model.selectDay(nil)
         }
         .onChange(of: plans.plans[model.todayDate]) { _, _ in model.restOverride = nil }
-        .onChange(of: route.tab) { _, _ in openControl = nil }
+        .onChange(of: route.tab) { _, _ in menus.open = nil }
         .animation(Theme.spring, value: model.place)
         .cardCover(isPresented: Binding(get: { naming && !trainAnyway }, set: { naming = $0 })) { namePrompt }
         .cardCover(isPresented: Binding(get: { renaming != nil && !trainAnyway }, set: { if !$0 { renaming = nil } })) {
@@ -179,18 +175,27 @@ struct HomeView: View {
 
     private func toggle(_ control: HomeControl) {
         guard !PageGesture.ownsRecentTouch else { return }
-        withAnimation(Theme.spring) { openControl = openControl == control ? nil : control }
+        menus.open = menus.open == control ? nil : control
     }
 
     private func closeControls() {
-        guard openControl != nil else { return }
-        withAnimation(Theme.snappy) {
-            openControl = nil
-            merging = nil
-            nameSwipeOpen = nil
-            showSetAside = false
-        }
+        if menus.open != nil { menus.open = nil }
+    }
+
+    /// The name list is back in the name: the next time it opens, it opens fresh. Done as it closed, its rows changed
+    /// under it on the way.
+    private func nameMenuClosed() {
+        merging = nil
+        nameSwipeOpen = nil
+        showSetAside = false
         undo = nil
+    }
+
+    /// A choice picked in a menu: the page takes it on, then the menu goes back into its button. Both begun in one
+    /// step, the menu's first frames went into laying out the new plan.
+    private func pick(_ change: () -> Void) {
+        change()
+        CalmFrame.run { closeControls() }
     }
 
     /// Gym, Apartment or Home: an icon, whose choices pop out beneath it.
@@ -199,13 +204,10 @@ struct HomeView: View {
             PopOutOption(value: Place.gym, title: "Gym", symbol: Place.gym.symbol),
             PopOutOption(value: Place.apartment, title: "Apartment", symbol: Place.apartment.symbol),
             PopOutOption(value: Place.home, title: "Home", symbol: Place.home.symbol)
-        ], selection: model.place, isOpen: openControl == .place, toggle: { toggle(.place) },
+        ], selection: model.place, menus: menus, control: .place, toggle: { toggle(.place) },
            face: { place in AnyView(SymbolWheel(symbols: Place.allCases.map(\.symbol),
                                                 index: Place.allCases.firstIndex(of: place) ?? 0)) }) { place in
-            withAnimation(Theme.spring) {
-                openControl = nil
-                if place != model.place { model.setPlace(place) }
-            }
+            pick { if place != model.place { withAnimation(Theme.spring) { model.setPlace(place) } } }
         }
     }
 
@@ -213,12 +215,9 @@ struct HomeView: View {
     private var effortControl: some View {
         PopOutControl(name: "Effort", options: Effort.allCases.map {
             PopOutOption(value: $0, title: $0.title, symbol: $0.symbol)
-        }, selection: model.effort, isOpen: openControl == .effort, toggle: { toggle(.effort) },
+        }, selection: model.effort, menus: menus, control: .effort, toggle: { toggle(.effort) },
            face: { AnyView(EffortDial(effort: $0)) }, optionFace: { AnyView(EffortDial(effort: $0, size: 18, line: 1.6)) }) { effort in
-            withAnimation(Theme.spring) {
-                openControl = nil
-                if effort != model.effort { model.chooseEffort(effort) }
-            }
+            pick { if effort != model.effort { withAnimation(Theme.spring) { model.chooseEffort(effort) } } }
         }
     }
 
@@ -236,15 +235,7 @@ struct HomeView: View {
                 effortControl
             }
         }
-        .background {
-            if openControl != nil {
-                Color.clear
-                    .frame(width: 4000, height: 4000)
-                    .contentShape(Rectangle())
-                    .onTapGesture { closeControls() }
-                    .accessibilityHidden(true)
-            }
-        }
+        .background { MenuBackdrop(state: menus, close: closeControls) }
         .zIndex(1)
     }
 
@@ -422,16 +413,17 @@ struct HomeView: View {
         .accessibilityAction { toggle(.name) }
         // Reserve the visible name only, then fill the row: a swipe beside it pages tabs.
         .reservesHorizontalDrag()
-        .overlay(alignment: .bottomLeading) {
-            ZStack(alignment: .topLeading) {
-                if openControl == .name {
-                    nameMenu(choice)
-                        .transition(Theme.transition(.scale(scale: 0.5, anchor: .topLeading).combined(with: .opacity)))
+        // Behind the name: the list comes out from behind the words, as wide as they are, and its top edge comes to
+        // rest just under them.
+        .background(alignment: .topLeading) {
+            GeometryReader { name in
+                let drop = name.size.height + 4
+                StateMenu(state: menus, key: .name, onClosed: nameMenuClosed) {
+                    nameMenu(choice, from: CGRect(x: 0, y: name.size.height / 2 - drop, width: name.size.width, height: 0))
                 }
+                .fixedSize()
+                .offset(y: drop)
             }
-            .fixedSize()
-            // The list's top edge sits just under the name.
-            .alignmentGuide(.bottom) { $0[.top] - 4 }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityLabel("Change workout, \(title ?? choice?.name ?? "New workout")")
@@ -447,8 +439,8 @@ struct HomeView: View {
 
     /// The list row under a point on screen, if the list is open and the point is on it.
     private func nameRow(atGlobal point: CGPoint) -> Int? {
-        guard openControl == .name, nameMenuFrame.contains(point) else { return nil }
-        return rowIndex(at: point.y - nameMenuFrame.minY + nameMenuScroll, merging: merging != nil, count: nameRows.count)
+        guard menus.open == .name, menus.frame.contains(point) else { return nil }
+        return rowIndex(at: point.y - menus.frame.minY + menus.scrolled, merging: merging != nil, count: nameRows.count)
     }
 
     /// One gesture for the name: tap opens or closes the list, a slide down opens it and picks on release, a
@@ -459,18 +451,18 @@ struct HomeView: View {
                 let d = value.translation
                 if !nameDragOpened, d.height > 12, d.height > abs(d.width) {
                     nameDragOpened = true
-                    if openControl != .name { toggle(.name) }
+                    if menus.open != .name { toggle(.name) }
                 }
-                if nameDragOpened || openControl == .name {
+                if nameDragOpened || menus.open == .name {
                     let row = nameRow(atGlobal: value.location)
-                    if row != nameHighlight { nameHighlight = row }
+                    if row != menus.highlighted { menus.highlighted = row }
                 }
             }
             .onEnded { value in
                 let opened = nameDragOpened
                 nameDragOpened = false
-                let picked = nameHighlight
-                nameHighlight = nil
+                let picked = menus.highlighted
+                if picked != nil { menus.highlighted = nil }
                 let rows = nameRows
                 if let picked, rows.indices.contains(picked) {
                     act(rows[picked], choice: choice)
@@ -489,7 +481,8 @@ struct HomeView: View {
             }
     }
 
-    private func nameMenu(_ choice: DayChoice?) -> some View {
+    /// `start`: the name, in the list's own coordinates.
+    private func nameMenu(_ choice: DayChoice?, from start: CGRect) -> some View {
         // Every row, in order, for the hold-and-slide: index -> its action.
         let rows = nameRows
         let extras = (undo != nil ? 1 : 0) + (merging != nil ? 1 : 0)
@@ -509,9 +502,12 @@ struct HomeView: View {
                     }
                     .padding(.horizontal, 18)
                     .frame(height: 48)
+                    .transition(Theme.transition(.menuLine))
                 }
                 ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                    nameMenuRow(row, choice: choice, highlighted: nameHighlight == index)
+                    nameMenuRow(row, choice: choice, highlighted: menus.highlighted == index)
+                        .menuRow(index)
+                        .transition(Theme.transition(.menuLine))
                 }
                 if let undo {
                     // One short line and a glass Undo, so it reads at a glance in the narrow list.
@@ -527,13 +523,16 @@ struct HomeView: View {
                     .padding(.leading, 18)
                     .padding(.trailing, 4)
                     .frame(height: 48)
-                    .transition(.opacity)
+                    .menuRow(rows.count)
+                    .transition(Theme.transition(.menuLine))
                 }
                 if merging == nil && hasSetAside {
                     nameRow(showSetAside ? "Hide merged and hidden" : "Merged and hidden",
                             symbol: showSetAside ? "chevron.up" : "arrow.uturn.backward", closes: false) {
                         withAnimation(Theme.snappy) { showSetAside.toggle() }
                     }
+                    .menuRow(rows.count + 1)
+                    .transition(Theme.transition(.menuLine))
                     if showSetAside { setAsideRows }
                 }
             }
@@ -542,11 +541,14 @@ struct HomeView: View {
             // Hold, then slide over the names: each one lights up with a tick, and letting go picks it. A drag that
             // starts moving at once still scrolls the list.
             .gesture(HoldToDrag(coordinateSpace: .named("nameMenu"),
-                                began: { nameHighlight = rowIndex(at: $0.y, merging: merging != nil, count: rows.count) },
-                                changed: { nameHighlight = rowIndex(at: $0.y, merging: merging != nil, count: rows.count) },
+                                began: { menus.highlighted = rowIndex(at: $0.y, merging: merging != nil, count: rows.count) },
+                                changed: {
+                                    let row = rowIndex(at: $0.y, merging: merging != nil, count: rows.count)
+                                    if row != menus.highlighted { menus.highlighted = row }
+                                },
                                 ended: { cancelled in
-                                    let picked = nameHighlight
-                                    nameHighlight = nil
+                                    let picked = menus.highlighted
+                                    menus.highlighted = nil
                                     guard !cancelled, let picked, rows.indices.contains(picked) else { return }
                                     act(rows[picked], choice: choice)
                                 }))
@@ -554,16 +556,14 @@ struct HomeView: View {
         .scrollIndicators(.hidden)
         .scrollBounceBehavior(.basedOnSize)
         .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, y in
-            nameMenuScroll = y
+            menus.scrolled = y
         }
         // Rows of one height (the slide over them counts on it), so the text stops growing where it fits them.
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .frame(width: 260, height: min(CGFloat(rows.count + extras + (showSetAside ? setAsideCount : 0)) * 48 + 12, 396))
-        .background(raisedFill, in: Theme.squircle)
-        .overlay(Theme.squircle.strokeBorder(Theme.text.opacity(0.14), lineWidth: 1))
-        .clipShape(Theme.squircle)
-        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { nameMenuFrame = $0 }
-        .sensoryFeedback(.selection, trigger: nameHighlight) { _, new in new != nil }
+        .menuPanel(from: start)
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { menus.frame = $0 }
+        .sensoryFeedback(.selection, trigger: menus.highlighted) { _, new in new != nil }
         .animation(Theme.snappy, value: undo?.title)
     }
 
@@ -576,23 +576,18 @@ struct HomeView: View {
     private func act(_ row: NameMenuRow, choice: DayChoice?) {
         switch row {
         case let .day(day):
-            if let merging {
-                closeControls()
-                let from = merging
-                self.merging = nil
-                if let merge = model.mergeDayName(from.name, into: day.name) {
-                    withAnimation(Theme.snappy) { undo = .merge(merge) }
-                    // Keep the list up, so Undo is right there.
-                    withAnimation(Theme.spring) { openControl = .name }
+            if let from = merging {
+                // The list stays up, so Undo is right there.
+                withAnimation(Theme.snappy) {
+                    merging = nil
+                    if let merge = model.mergeDayName(from.name, into: day.name) { undo = .merge(merge) }
                 }
                 return
             }
-            closeControls()
             // Through chooseName so a rest day switches back to training.
-            chooseName(day.key)
+            pick { chooseName(day.key) }
         case .rest:
-            closeControls()
-            chooseName(nil)
+            pick { chooseName(nil) }
         case .new:
             closeControls()
             naming = true
@@ -602,14 +597,14 @@ struct HomeView: View {
     @ViewBuilder
     private func nameMenuRow(_ row: NameMenuRow, choice: DayChoice?, highlighted: Bool) -> some View {
         switch row {
-        case let .day(day) where merging == nil:
-            NameSwipeRow(id: day.key, open: $nameSwipeOpen, actions: nameActions(day)) {
-                nameRow(day.name, symbol: day.key == choice?.key ? "checkmark" : nil, highlighted: highlighted) {
+        case let .day(day):
+            // The same row while a name is being merged, so the names stand still as the question comes over them.
+            NameSwipeRow(id: day.key, open: $nameSwipeOpen, actions: merging == nil ? nameActions(day) : []) {
+                nameRow(day.name, symbol: merging == nil && day.key == choice?.key ? "checkmark" : nil,
+                        highlighted: highlighted) {
                     act(row, choice: choice)
                 }
             }
-        case let .day(day):
-            nameRow(day.name, symbol: nil, highlighted: highlighted, closes: false) { act(row, choice: choice) }
         case .rest:
             nameRow("Rest", symbol: "bed.double", highlighted: highlighted) { act(row, choice: choice) }
         case .new:
@@ -689,7 +684,7 @@ struct HomeView: View {
         .padding(.leading, 18)
         .padding(.trailing, 4)
         .frame(height: 48)
-        .transition(.opacity)
+        .transition(Theme.transition(.menuLine))
     }
 
     private func undoNameChange(_ change: NameUndo) {
@@ -711,7 +706,9 @@ struct HomeView: View {
             HStack(spacing: 12) {
                 Text(title).font(.body.weight(.semibold)).lineLimit(2).minimumScaleFactor(0.6)
                 Spacer(minLength: 8)
-                if let symbol { Image(systemName: symbol).font(.body.weight(.semibold)) }
+                if let symbol {
+                    Image(systemName: symbol).font(.body.weight(.semibold)).transition(Theme.transition(.menuMark))
+                }
             }
             .foregroundStyle(Theme.text)
             .padding(.horizontal, 18)
@@ -2203,9 +2200,6 @@ private enum NameUndo {
     }
 }
 
-/// The fill of something drawn over a tile (the name list, a popped-out choice): one step lighter than the tile.
-private let raisedFill = Color(uiColor: .tertiarySystemBackground)
-
 /// What Home showed before Start (see `HomeView.showsActiveWorkout`). A reference, so writing it while the
 /// screen is drawn never redraws anything.
 private final class PreparationMemory {
@@ -2222,13 +2216,23 @@ private struct PopOutOption<Value: Hashable> {
     let symbol: String
 }
 
-/// An icon-only control. A tap pops its choices out of it as mini buttons, one under the other; tapping one picks
-/// it and they go back in. No menu and no sheet.
+/// A choice waits on the icon itself, `back` points above its own place.
+private struct PopOutDrop: ViewModifier {
+    let back: CGFloat
+    @Environment(\.menuGrown) private var grown
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View { content.offset(y: grown || reduceMotion ? 0 : -back) }
+}
+
+/// An icon-only control. A tap brings its choices out from behind it: each one starts as the button's own circle, drops to
+/// its place under it and draws out into a capsule. Tapping one picks it and they go back in. No menu and no sheet.
 private struct PopOutControl<Value: Hashable>: View {
     let name: String
     let options: [PopOutOption<Value>]
     let selection: Value
-    let isOpen: Bool
+    let menus: MenuState<HomeControl>
+    let control: HomeControl
     let toggle: () -> Void
     /// Draws the current choice on the icon so a change moves (the place rolls, the effort needle turns). Without
     /// it the symbol is swapped.
@@ -2236,11 +2240,11 @@ private struct PopOutControl<Value: Hashable>: View {
     /// Draws a choice in the popped-out list, so it matches `face`.
     var optionFace: ((Value) -> AnyView)? = nil
     let choose: (Value) -> Void
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private let step: CGFloat = 50
 
     var body: some View {
+        let isOpen = menus.open == control
         let current = options.first { $0.value == selection } ?? options[0]
         Button(action: toggle) {
             Group {
@@ -2251,31 +2255,25 @@ private struct PopOutControl<Value: Hashable>: View {
                 .foregroundStyle(isOpen ? Theme.onText : Theme.text)
                 .frame(width: Theme.tap, height: Theme.tap)
                 .background(isOpen ? Theme.text : Theme.tile, in: Circle())
+                .animation(Theme.snappy, value: isOpen)
         }
         .buttonStyle(.fluid)
         .accessibilityLabel("\(name), \(current.title)")
         .accessibilityHint("Shows the choices")
-        .overlay(alignment: .bottomTrailing) {
-            VStack(alignment: .trailing, spacing: step - Theme.tap) {
-                if isOpen {
+        // Behind the icon, so they come out from under it.
+        .background(alignment: .topTrailing) {
+            StateMenu(state: menus, key: control) {
+                VStack(alignment: .trailing, spacing: step - Theme.tap) {
                     ForEach(Array(options.enumerated()), id: \.offset) { index, option in
-                        mini(option).transition(pop(index))
+                        mini(option)
+                            .modifier(PopOutDrop(back: CGFloat(index + 1) * step))
+                            .zIndex(Double(-index))
                     }
                 }
+                .padding(.top, step)
             }
             .fixedSize()
-            // The first choice sits just under the icon.
-            .alignmentGuide(.bottom) { $0[.top] - (step - Theme.tap) }
         }
-    }
-
-    /// Each choice grows out of the icon and travels down to its place, the nearest one first.
-    private func pop(_ index: Int) -> AnyTransition {
-        guard !reduceMotion else { return .opacity }
-        return AnyTransition.scale(scale: 0.2, anchor: .topTrailing)
-            .combined(with: .offset(y: -CGFloat(index + 1) * step))
-            .combined(with: .opacity)
-            .animation(Theme.spring.delay(Double(index) * 0.03))
     }
 
     private func mini(_ option: PopOutOption<Value>) -> some View {
@@ -2289,15 +2287,10 @@ private struct PopOutControl<Value: Hashable>: View {
                 }
                 .font(.subheadline.weight(.semibold)).frame(width: 24)
             }
-            .foregroundStyle(selected ? Theme.onText : Theme.text)
             .padding(.leading, 16)
             .padding(.trailing, 10)
             .frame(height: Theme.tap)
-            .background(selected ? Theme.text : raisedFill, in: Capsule())
-            .overlay {
-                if !selected { Capsule().strokeBorder(Theme.text.opacity(0.14), lineWidth: 1) }
-            }
-            .contentShape(Capsule())
+            .menuCapsule(selected: selected, from: .trailingCircle)
         }
         .buttonStyle(.fluid)
         .accessibilityAddTraits(selected ? .isSelected : [])
