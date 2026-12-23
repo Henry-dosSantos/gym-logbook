@@ -50,8 +50,6 @@ extension AppModel {
             lead = planned.exercises.map(\.name)
         } else if let starter = starterNames(today.started ? today.day : selectedChoice?.name, during: today.started) {
             lead = starter
-        } else if !keptToday.isEmpty {
-            lead = dayTemplate(doc, settings, day: today.day, now, starter: nil, kept: keptToday)
         } else {
             return names
         }
