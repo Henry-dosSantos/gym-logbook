@@ -65,9 +65,13 @@ public struct ProgressPoint: Equatable, Sendable {
     public let sets: [SetInput]
     /// Where the session was (the day line's place tag).
     public let place: Place
+    /// An assisted exercise (`isAssisted`): `best` is the set with the least help and `oneRm` is that help below
+    /// zero, so higher still means better and a trend up is still progress.
+    public let assisted: Bool
 
     public init(date: Date, oneRm: Double, best: SetInput, setsText: String, dayLabel: String,
-                sets: [SetInput] = [], place: Place = .gym) {
+                sets: [SetInput] = [], place: Place = .gym, assisted: Bool = false) {
+        self.assisted = assisted
         self.sets = sets
         self.place = place
         self.date = date
@@ -113,6 +117,17 @@ private func bestEstimate(_ sets: [SetEntry]) -> (set: SetInput, oneRm: Double)?
     return (SetInput(weight: .number(w), pair: set.pair, count: halfRounded(set.reps ?? 1)), oneRm)
 }
 
+/// The set of an assisted exercise with the least help (ties: more reps), with that help below zero.
+private func leastAssisted(_ sets: [SetEntry]) -> (set: SetInput, oneRm: Double)? {
+    var best: (set: SetInput, score: Double)?
+    for s in setInputs(sets) {
+        guard let score = assistedScore(s.weight, s.count) else { continue }
+        if let b = best, score <= b.score { continue }
+        best = (s, score)
+    }
+    return best.map { ($0.set, 0 - (assistance($0.set.weight) ?? 0)) }
+}
+
 /// One point per session of the exercise that has an estimate, oldest first. Full-effort sessions at the gym when
 /// there are any (so a light day never looks like a step back), else every session. With `place`, the same rule
 /// within that place's sessions only: full-effort ones there if any, else all of them.
@@ -122,7 +137,7 @@ public func progressPoints(_ doc: Doc, _ settings: Settings, _ key: String, _ no
     if let place { sessions = sessions.filter { tagsOf($0.entry).place == place } }
     guard !sessions.isEmpty else { return [] }
     return progressPoints(sessions, entryDates(doc, now, calendar: calendar), dayFormatter(calendar),
-                          plainPlace: place ?? .gym)
+                          plainPlace: place ?? .gym, assisted: isAssisted(key))
 }
 
 /// The places an exercise has been logged at, in Place order (Gym, Apartment, Home).
@@ -133,14 +148,15 @@ public func progressPlaces(_ doc: Doc, _ settings: Settings, _ key: String) -> [
 
 /// The same from sessions, dates and a formatter worked out once (`progressList` does it for every exercise).
 private func progressPoints(_ sessions: [Session], _ dates: [Date], _ label: DateFormatter,
-                            plainPlace: Place = .gym) -> [ProgressPoint] {
+                            plainPlace: Place = .gym, assisted: Bool) -> [ProgressPoint] {
     var all: [(point: ProgressPoint, plain: Bool)] = []
     for s in sessions {
-        guard let best = bestEstimate(s.sets), dates.indices.contains(s.entry.index) else { continue }
+        guard let best = assisted ? leastAssisted(s.sets) : bestEstimate(s.sets), dates.indices.contains(s.entry.index) else { continue }
         let date = dates[s.entry.index]
         let tags = tagsOf(s.entry)
         all.append((ProgressPoint(date: date, oneRm: best.oneRm, best: best.set, setsText: s.setsText,
-                                  dayLabel: label.string(from: date), sets: setInputs(s.sets), place: tags.place),
+                                  dayLabel: label.string(from: date), sets: setInputs(s.sets), place: tags.place,
+                                  assisted: assisted),
                     tags.effort == .full && tags.place == plainPlace))
     }
     let plain = all.filter(\.plain)
@@ -221,9 +237,27 @@ public enum GoalStatus: Equatable, Sendable {
     case noTrend
 }
 
+/// The value `goal` asks for on the points' own measure. An assisted goal asks for at most that much help, whatever
+/// its mode: nothing is estimated from help.
+private func target(_ goal: Goal, _ points: [ProgressPoint]) -> (value: Double, estimated: Bool) {
+    if points.last?.assisted == true { return (-goal.weight, false) }
+    return (goal.target, goal.mode == .estimated)
+}
+
 /// The points measured the way `goal` is: as they are for an estimated goal; for a real-set goal, each session's
-/// heaviest weight lifted for at least the goal's reps (sessions without such a set are left out).
+/// heaviest weight lifted for at least the goal's reps (sessions without such a set are left out). For an assisted
+/// exercise, each session's least help for at least the goal's reps.
 public func goalPoints(_ points: [ProgressPoint], _ goal: Goal) -> [ProgressPoint] {
+    if points.last?.assisted == true {
+        return points.compactMap { p in
+            let qualifying = p.sets.filter { $0.reps >= goal.reps }
+            guard let set = qualifying.max(by: {
+                (assistedScore($0.weight, $0.count) ?? -.infinity) < (assistedScore($1.weight, $1.count) ?? -.infinity)
+            }), let help = assistance(set.weight) else { return nil }
+            return ProgressPoint(date: p.date, oneRm: 0 - help, best: set, setsText: p.setsText, dayLabel: p.dayLabel,
+                                 sets: p.sets, place: p.place, assisted: true)
+        }
+    }
     guard goal.mode == .actual else { return points }
     return points.compactMap { p in
         let qualifying = p.sets.filter { $0.reps >= goal.reps }
@@ -239,15 +273,13 @@ public func goalPoints(_ points: [ProgressPoint], _ goal: Goal) -> [ProgressPoin
 public func goalStatus(_ goal: Goal, _ points: [ProgressPoint], _ now: Date) -> GoalStatus {
     if goal.reachedOn != nil { return .reached }
     guard let latest = points.last else { return .noTrend }
-    switch goal.mode {
-    case .estimated: if latest.oneRm >= goal.target { return .reached }
-    case .actual: if points.contains(where: { $0.oneRm >= goal.target }) { return .reached }
-    }
+    let (target, estimated) = target(goal, points)
+    if estimated ? latest.oneRm >= target : points.contains(where: { $0.oneRm >= target }) { return .reached }
     guard trendPerWeek(points) != nil else { return .noTrend }
-    let gap = goal.target - latest.oneRm
+    let gap = target - latest.oneRm
     let weeksLeft = goal.date.timeIntervalSince(now) / week
     if weeksLeft <= 0 { return .behind(perWeekNeeded: gap) }
-    if let projected = projectedOneRm(points, on: goal.date), projected >= goal.target { return .onPace }
+    if let projected = projectedOneRm(points, on: goal.date), projected >= target { return .onPace }
     return .behind(perWeekNeeded: gap / weeksLeft)
 }
 
@@ -256,20 +288,18 @@ public func goalStatus(_ goal: Goal, _ points: [ProgressPoint], _ now: Date) -> 
 /// first seen reached; a real-set goal on the first session with the set.
 public func firstReached(_ goal: Goal, _ points: [ProgressPoint]) -> Date? {
     guard goal.reachedOn == nil else { return goal.reachedOn }
-    switch goal.mode {
-    case .estimated:
-        guard let latest = points.last, latest.oneRm >= goal.target else { return nil }
-        return latest.date
-    case .actual:
-        return points.first { $0.oneRm >= goal.target }?.date
-    }
+    let (target, estimated) = target(goal, points)
+    guard estimated else { return points.first { $0.oneRm >= target }?.date }
+    guard let latest = points.last, latest.oneRm >= target else { return nil }
+    return latest.date
 }
 
 /// Whether the session that reached a stamped goal still reaches it: a session on `goal.reachedOn`'s day at or
 /// past the target. False once that workout is edited below the goal (or removed).
 public func stillReached(_ goal: Goal, _ points: [ProgressPoint], calendar: Calendar = .log) -> Bool {
     guard let day = goal.reachedOn else { return false }
-    return points.contains { calendar.isDate($0.date, inSameDayAs: day) && $0.oneRm >= goal.target }
+    let target = target(goal, points).value
+    return points.contains { calendar.isDate($0.date, inSameDayAs: day) && $0.oneRm >= target }
 }
 
 /// What changes in the goals' reached days after a change to the log: a goal the log now reaches gets the day it
@@ -331,7 +361,7 @@ public func progressList(_ doc: Doc, _ settings: Settings, _ now: Date,
     let label = dayFormatter(calendar)
     return exerciseList(doc, settings.aliases).map { ex in
         let sessions = sessionsOf(doc, ex.key, doc.entries.count, settings.aliases, true)
-        let points = progressPoints(sessions, dates, label)
+        let points = progressPoints(sessions, dates, label, assisted: isAssisted(ex.key))
         let last = sessions.last
         let lastDate = last.flatMap { dates.indices.contains($0.entry.index) ? dates[$0.entry.index] : nil }
         return ExerciseProgress(key: ex.key, name: ex.name, latest: points.last,

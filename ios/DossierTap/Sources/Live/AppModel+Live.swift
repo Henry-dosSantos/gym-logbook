@@ -34,6 +34,9 @@ extension AppModel {
         }?.name
     }
 
+    /// Another exercise has sets left.
+    var othersLeft: Bool { liveUnfinished != nil }
+
     /// Log set from outside the app (the Apple Watch, Shortcuts): what the button on the workout screen would do, or
     /// nothing. In warm-up mode the numbers are a warm-up's, so a warm-up is logged, never a working set.
     /// `advancing`: once the planned sets are done the next exercise comes up by itself, for the watch, which has no

@@ -114,12 +114,17 @@ public struct PlannedWorkout: Codable, Equatable, Hashable, Sendable {
     /// the plan follows the order when a workout is skipped or swapped (`plansFollowingSchedule`). Nil in plans
     /// saved by earlier versions.
     public var chosen: Bool?
+    /// The exercises done together (names, each group in workout order). Nil when that was never touched in the plan:
+    /// the day then pairs what its last session paired. Empty when the user took every pair apart.
+    public var supersets: [[String]]?
 
-    public init(date: DayDate, dayName: String, exercises: [PlannedExercise], chosen: Bool? = nil) {
+    public init(date: DayDate, dayName: String, exercises: [PlannedExercise], chosen: Bool? = nil,
+                supersets: [[String]]? = nil) {
         self.date = date
         self.dayName = dayName
         self.exercises = exercises
         self.chosen = chosen
+        self.supersets = supersets
     }
 
     /// The planned exercise with the same key as `name`.

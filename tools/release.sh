@@ -19,6 +19,7 @@ ok() { if [ "$1" = "$2" ]; then echo "ok    $3: $1"; else echo "WRONG $3: \"$1\"
 
 [ "$team" = --check ] || [[ "$team" =~ ^[A-Z0-9]{10}$ ]] || fail "give the 10-character Team ID (developer.apple.com > Membership details), or --check"
 [ "$team" != R723VG82L9 ] || fail "R723VG82L9 is the free Personal Team; it cannot upload. Use the paid team's ID"
+[ "$team" = --check ] || grep -q "DEVELOPMENT_TEAM: $team" "$root/ios/DossierTap/project.yml" || fail "run python3 tools/paid-identity.py $team first"
 [ -z "$upload" ] || [ "$upload" = --upload ] || fail "unknown option $upload"
 command -v xcodegen >/dev/null || fail "xcodegen is not installed. Run: brew install xcodegen"
 

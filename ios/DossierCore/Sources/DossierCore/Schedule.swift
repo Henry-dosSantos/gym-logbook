@@ -13,7 +13,7 @@ public func isRestDay(_ name: String?) -> Bool {
 
 public func isCardioDay(_ name: String?) -> Bool {
     guard let name, let key = normalizeDay(name).key else { return false }
-    return key == "cardio" || key == "cardio day"
+    return key == "cardio" || key == "cardio day" || RenamedActivities.shared[key] == RenamedActivities.cardio
 }
 
 extension PlannedWorkout {
@@ -553,7 +553,9 @@ public func progressionHint(_ doc: Doc, _ settings: Settings, _ name: String, _ 
                             place: Place = .gym, calendar: Calendar = .log) -> ProgressionHint? {
     let history = recentReferenceSets(doc, settings, name, now, place: place, calendar: calendar)
     guard let sets = history.last, !sets.isEmpty else { return nil }
+    let assisted = isAssisted(exerciseKey(name, settings.aliases))
     func load(_ s: SetInput) -> Double {
+        if assisted { return -(assistance(s.weight) ?? .infinity) }
         if case let .number(w)? = s.weight { return w }
         return -.infinity
     }
@@ -569,14 +571,16 @@ public func progressionHint(_ doc: Doc, _ settings: Settings, _ name: String, _ 
     let prior = history.count >= 2 ? history[history.count - 2] : []
     let previous = topIndex < prior.count ? prior[topIndex] : nil
     let range = repRange(settings, name)
-    let next = nextSetTarget(top, previous: previous, range: range, units: units)
+    let next = nextSetTarget(top, previous: previous, range: range, units: units, assisted: assisted)
     return ProgressionHint(last: top, next: next, range: range)
 }
 
 /// The next step for one set. The weight stays and the aim is one more rep, never past the top of the range.
 /// The weight goes up one step (5 lb, 2.5 kg) only when this set and the same set last time both reached that top;
 /// the new aim is one rep under the top. Bodyweight has no weight to add, so it is one more rep. Max stays Max.
-public func nextSetTarget(_ set: SetInput, previous: SetInput? = nil, range: ClosedRange<Int>, units: String = "lb") -> SetInput {
+/// `assisted`: the weight is help, so it goes down one step instead, and from the last step to none (bodyweight).
+public func nextSetTarget(_ set: SetInput, previous: SetInput? = nil, range: ClosedRange<Int>, units: String = "lb",
+                          assisted: Bool = false) -> SetInput {
     if case .max? = set.weight { return set }
     var next = set
     let top = range.upperBound
@@ -587,7 +591,8 @@ public func nextSetTarget(_ set: SetInput, previous: SetInput? = nil, range: Clo
             return previous.reps >= top
         }()
         if atTop && previousAtTop {
-            next.weight = .number(w + (units == "kg" ? 2.5 : 5.0))
+            let step = units == "kg" ? 2.5 : 5.0
+            next.weight = !assisted ? .number(w + step) : w > step ? .number(w - step) : nil
             next.reps = max(1, top - 1)
         } else {
             next.reps = min(top, set.reps + 1)
@@ -600,7 +605,7 @@ public func nextSetTarget(_ set: SetInput, previous: SetInput? = nil, range: Clo
 
 /// Each set of the last session of an exercise, moved on by nextSetTarget, using the same set from the session
 /// before that. Nil without history. `place` uses that place's own sessions. A light day eases every
-/// weight to about 85% and drops the last set, so the prediction matches a lighter workout.
+/// weight to about 85% (more help for an assisted exercise) and drops the last set, so the prediction matches a lighter workout.
 public func predictedSets(_ doc: Doc, _ settings: Settings, _ name: String, _ now: Date,
                           effort: Effort = .full, place: Place = .gym, units: String = "lb",
                           calendar: Calendar = .log) -> [SetInput]? {
@@ -608,12 +613,14 @@ public func predictedSets(_ doc: Doc, _ settings: Settings, _ name: String, _ no
     guard let sets = history.last, !sets.isEmpty else { return nil }
     let prior = history.count >= 2 ? history[history.count - 2] : []
     let range = repRange(settings, name)
+    let assisted = isAssisted(exerciseKey(name, settings.aliases))
     var out = sets.enumerated().map { i, set in
-        nextSetTarget(set, previous: i < prior.count ? prior[i] : nil, range: range, units: units)
+        nextSetTarget(set, previous: i < prior.count ? prior[i] : nil, range: range, units: units,
+                      assisted: assisted)
     }
     if effort == .light {
         let step = weightStep(doc, settings, name, units: units)
-        out = out.map { lightened($0, step: step) }
+        out = out.map { lightened($0, step: step, assisted: assisted) }
         if out.count > 1 { out.removeLast() }
     }
     return out
