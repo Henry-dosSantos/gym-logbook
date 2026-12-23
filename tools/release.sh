@@ -1,13 +1,13 @@
 #!/bin/bash
-# The App Store build, once there is a paid Apple Developer team:
+# The App Store build. Henry's team is R723VG82L9:
 #
 #   bash tools/release.sh TEAMID            archive, check it, and leave an .ipa in build/release
 #   bash tools/release.sh TEAMID --upload   the same, then send it to App Store Connect (TestFlight shows it in minutes)
 #   bash tools/release.sh --check           no account needed: an unsigned archive and the same checks (CI, or a dry run)
 #
 # Before the first --upload: Xcode > Settings > Accounts is signed in to the paid account, and the app record exists in
-# App Store Connect. The team and the entitlements only a paid team gets go into a copy of project.yml, so the file itself is unchanged
-# and tools/install-build.sh keeps working with the free team. Every upload needs a new CURRENT_PROJECT_VERSION.
+# App Store Connect. The paid entitlements (iCloud, age check) go into a copy of project.yml, so the file itself and
+# tools/install-build.sh stay as they are. Every upload needs a new CURRENT_PROJECT_VERSION.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 team="${1:-}"; upload="${2:-}"
@@ -18,8 +18,6 @@ bad=0
 ok() { if [ "$1" = "$2" ]; then echo "ok    $3: $1"; else echo "WRONG $3: \"$1\", expected \"$2\""; bad=1; fi; }
 
 [ "$team" = --check ] || [[ "$team" =~ ^[A-Z0-9]{10}$ ]] || fail "give the 10-character Team ID (developer.apple.com > Membership details), or --check"
-[ "$team" != R723VG82L9 ] || fail "R723VG82L9 is the free Personal Team; it cannot upload. Use the paid team's ID"
-[ "$team" = --check ] || grep -q "DEVELOPMENT_TEAM: $team" "$root/ios/DossierTap/project.yml" || fail "run python3 tools/paid-identity.py $team first"
 [ -z "$upload" ] || [ "$upload" = --upload ] || fail "unknown option $upload"
 command -v xcodegen >/dev/null || fail "xcodegen is not installed. Run: brew install xcodegen"
 
