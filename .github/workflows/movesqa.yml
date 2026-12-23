@@ -1,0 +1,16 @@
+name: Films of the moves (temporary)
+on:
+  push:
+    branches: [claude/project-thread-x5mf8w]
+concurrency: {group: movesqa, cancel-in-progress: true}
+permissions: {contents: read}
+jobs:
+  film:
+    runs-on: macos-26-intel
+    timeout-minutes: 200
+    steps:
+      - uses: actions/checkout@v4
+      - run: which xcodegen || brew install xcodegen
+      - run: MOVES_ONLY="se-dark" bash tools/MovesQA/run-mac.sh /tmp/moves-films
+      - if: ${{ !cancelled() }}
+        run: for f in /tmp/moves-films/*.log.gz; do gunzip -c "$f"; done

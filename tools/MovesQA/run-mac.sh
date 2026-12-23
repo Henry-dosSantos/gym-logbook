@@ -22,6 +22,8 @@ trap 'drop_sim; git -C "$root" worktree remove --force "$tree"; rm -rf "$work"' 
 trap 'exit 130' INT TERM
 export TOUR_LONG=yes TOUR_ONLY=final TOUR_FILM=.
 cd "$tree"
+# Xcode 26 does not know a few iOS 27 lines (Duo crease, a widget size): taken out of this copy.
+[[ "$(xcodebuild -version)" == "Xcode 26"* ]] && { python3 tools/MovesQA/sdk26.py || exit 1; }
 say() { echo "$(date +%H:%M) $*" | tee -a "$out/summary.txt"; }
 
 say "building $(git rev-parse --short HEAD)"
@@ -30,9 +32,12 @@ bash tools/LaunchTour/run-ci.sh build > "$out/build.log" 2>&1 || {
 
 films() { # label, look, device, parts
   local label=$1 device=$3 runtime; export TOUR_LOOK=$2; shift 3
+  # MOVES_ONLY="se-dark": one of the phones only.
+  [ -z "${MOVES_ONLY:-}" ] || [[ " $MOVES_ONLY " == *" $label "* ]] || return 0
   drop_sim
   runtime=$(xcrun simctl list runtimes available | grep -oE 'com.apple.CoreSimulator.SimRuntime.iOS-[0-9]+(-[0-9]+)*' | tail -1)
-  xcrun simctl create moves "$device" "$runtime" > "$QA_DIR/udid" || { say "$label: no simulator for $device"; rm -f "$QA_DIR/udid"; return 1; }
+  xcrun simctl create moves "$device" "$runtime" > "$QA_DIR/udid" 2>/dev/null ||
+    xcrun simctl create moves "${device/18/17}" "$runtime" > "$QA_DIR/udid" || { say "$label: no simulator for $device"; rm -f "$QA_DIR/udid"; return 1; }
   echo "$device" > "$QA_DIR/device"
   for part in "$@"; do
     say "$label $part: filming"
