@@ -834,7 +834,7 @@ final class AppModel: ObservableObject {
     func key(_ name: String) -> String { exerciseKey(name, settings.aliases) }
 
     /// The days of the chosen split; nil to learn the rotation from the log.
-    private var splitDays: [String]? {
+    var splitDays: [String]? {
         switch prefs.split {
         case .auto: return nil
         case .custom: return prefs.customSplit.isEmpty ? nil : prefs.customSplit
@@ -1011,7 +1011,8 @@ final class AppModel: ObservableObject {
     func leftWorkoutTab() {
         guard let original = opening, original.newSession, today.started, !workoutFinished else { return }
         rememberDraft()
-        let plan = provisionalPlan()
+        var plan = provisionalPlan()
+        plan?.chosen = true
         editedDrafts.removeAll()
         leaveWorkout()
         if let plan {
@@ -2834,6 +2835,7 @@ final class AppModel: ObservableObject {
         note = workoutNote(doc, now)
         choices = dayChoices(doc, split: splitDays).filter { !prefs.hiddenDays.contains($0.key) }
         inferredSchedule = inferSchedule(doc, settings, now)
+        followSchedule()
         let scheduled = today.started ? nil : suggestedDayTypes(through: todayDate)[todayDate]
         if today.started {
             todayRest = false
