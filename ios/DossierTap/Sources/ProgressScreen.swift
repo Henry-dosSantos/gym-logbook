@@ -515,6 +515,7 @@ struct ProgressScreen: View {
                 .font(.subheadline.weight(.semibold))
                 .frame(minWidth: 46, minHeight: 46)
                 .modifier(ChipStyle(active: overButton))
+                .animation(Theme.quick, value: overButton)
                 .overlay {
                     Capsule().strokeBorder(Theme.text, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
                         .opacity(dragged != nil && !overButton ? 1 : 0)
@@ -1129,6 +1130,8 @@ private struct ProgressOrganizer: View {
 
 /// A picked filter chip: white with black text, in Dark and Light Mode (in Light Mode it gets a black edge so it
 /// still stands out from the white screen). Unpicked: the tile colour.
+/// Turned on and off in an animated change. With an animation of its own a chip grew to its new width faster than the
+/// ones beside it made room, and lay over them on the way.
 struct ChipStyle: ViewModifier {
     let active: Bool
     @Environment(\.colorScheme) private var scheme
@@ -1136,7 +1139,6 @@ struct ChipStyle: ViewModifier {
     func body(content: Content) -> some View {
         content
             .spreads(active, off: Theme.tile, fill: .white, ink: .black, edge: scheme == .light ? .black : nil)
-            .animation(Theme.quick, value: active)
     }
 }
 

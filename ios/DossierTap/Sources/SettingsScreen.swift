@@ -798,7 +798,10 @@ extension SettingsScreen {
         var body: some View {
             Button { choosing = Choosing(id: weekday) } label: {
                 HStack(spacing: 4) {
-                    Text(current).contentTransition(.opacity)
+                    ZStack(alignment: .trailing) {
+                        Text(current).id(current).transition(Theme.transition(.menuWords))
+                    }
+                    .clipped()
                     Image(systemName: "chevron.up.chevron.down").font(.caption.weight(.bold))
                 }
                 .font(.body.weight(.semibold))

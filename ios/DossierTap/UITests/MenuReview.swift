@@ -18,14 +18,46 @@ extension LaunchTour {
         shot("\(name) open")
         mark("morph \(name) closes"); open.tap(); pause(1.4)
         shot("\(name) closed")
-        // Two `tap()`s come almost a second apart, after the menu is open: only a double tap turns it round on its way.
-        mark("drag \(name) turned round"); open.doubleTap(); pause(1.6)
+        mark("drag \(name) turned round"); quickTaps([open, open]); pause(1.6)
         shot("\(name) turned round")
         mark("morph \(name) opens again"); open.tap(); pause(1.4)
-        mark("drag \(name) turned round open"); open.doubleTap(); pause(1.6)
+        mark("drag \(name) turned round open"); quickTaps([open, open]); pause(1.6)
         shot("\(name) turned round open")
         mark("morph \(name) closes at last"); open.tap(); pause(1.4)
         alive(name)
+    }
+
+    /// Taps `gap` seconds apart, for a menu that is still on its way: two `tap()`s come almost a second apart, and
+    /// `doubleTap()` within a few hundredths. XCTest has no public way to say when a touch comes.
+    private func quickTaps(_ places: [XCUICoordinate], gap: TimeInterval = 0.17) {
+        typealias Make = @convention(c) (AnyObject, Selector) -> Unmanaged<AnyObject>
+        typealias Named = @convention(c) (AnyObject, Selector, NSString, Int) -> Unmanaged<AnyObject>
+        typealias Down = @convention(c) (AnyObject, Selector, CGPoint, TimeInterval) -> Unmanaged<AnyObject>
+        typealias Up = @convention(c) (AnyObject, Selector, TimeInterval) -> Void
+        typealias Add = @convention(c) (AnyObject, Selector, AnyObject) -> Void
+        typealias Send = @convention(c) (AnyObject, Selector, UnsafeMutableRawPointer?) -> Bool
+        let alloc = NSSelectorFromString("alloc"), named = NSSelectorFromString("initWithName:interfaceOrientation:")
+        let down = NSSelectorFromString("initForTouchAtPoint:offset:"), up = NSSelectorFromString("liftUpAtOffset:")
+        let add = NSSelectorFromString("addPointerEventPath:"), send = NSSelectorFromString("synthesizeWithError:")
+        guard let records = NSClassFromString("XCSynthesizedEventRecord"), let paths = NSClassFromString("XCPointerEventPath"),
+              let makeRecord = class_getClassMethod(records, alloc), let makePath = class_getClassMethod(paths, alloc),
+              let nameIt = class_getInstanceMethod(records, named), let press = class_getInstanceMethod(paths, down),
+              let lift = class_getInstanceMethod(paths, up), let addIt = class_getInstanceMethod(records, add),
+              let sendIt = class_getInstanceMethod(records, send) else {
+            log("NOT FOUND timed taps: tapped one after the other")
+            for place in places { place.tap() }
+            return
+        }
+        func code<F>(_ method: Method, _ type: F.Type) -> F { unsafeBitCast(method_getImplementation(method), to: type) }
+        let blank = code(makeRecord, Make.self)(records as AnyObject, alloc).takeUnretainedValue()
+        let record = code(nameIt, Named.self)(blank, named, "taps", 1).takeUnretainedValue()
+        for (i, place) in places.enumerated() {
+            let empty = code(makePath, Make.self)(paths as AnyObject, alloc).takeUnretainedValue()
+            let path = code(press, Down.self)(empty, down, place.screenPoint, Double(i) * gap).takeUnretainedValue()
+            code(lift, Up.self)(path, up, Double(i) * gap + 0.05)
+            code(addIt, Add.self)(record, add, path)
+        }
+        if !code(sendIt, Send.self)(record, send, nil) { log("NOT SENT timed taps") }
     }
 
     private func middle(_ e: XCUIElement) -> XCUICoordinate {
@@ -55,7 +87,7 @@ extension LaunchTour {
             let a = middle(pull), b = middle(legs)
             mark("morph name picked"); a.tap(); pause(1.8)
             shot("name picked")
-            mark("drag name picked while opening"); title.tap(); b.tap(); pause(2)
+            mark("drag name picked while opening"); quickTaps([title, b]); pause(2)
             shot("name picked while opening")
         } else { log("NOT FOUND Pull and Legs"); dump("name rows") }
         if exact("New workout", wait: 0.5) != nil { title.tap(); pause(1.2) }
@@ -107,7 +139,7 @@ extension LaunchTour {
                 if let first = exact(control == "Place" ? "Gym" : "Normal") {
                     let f = middle(first)
                     f.tap(); pause(1.4)
-                    mark("drag \(control.lowercased()) picked while opening"); at.tap(); f.tap(); pause(1.8)
+                    mark("drag \(control.lowercased()) picked while opening"); quickTaps([at, f]); pause(1.8)
                     shot("\(control.lowercased()) picked while opening")
                 }
             } else { log("NOT FOUND \(other)"); dump(other) }
@@ -167,6 +199,8 @@ extension LaunchTour {
         } else { log("NOT FOUND a row's actions"); dump("row actions") }
         let groups = app.buttons.matching(NSPredicate(format: "value ENDSWITH 'collapsed' AND NOT (label BEGINSWITH 'Actions for ')"))
         if let group = reachable(groups).first {
+            // Up from the tab bar, or what opens under it is not on film.
+            raise("the group", group)
             let at = middle(group)
             mark("drag group held"); at.press(forDuration: 0.8); pause(1.8)
             shot("group actions")
@@ -182,7 +216,7 @@ extension LaunchTour {
         guard step("Settings Schedule", ["Schedule"], scroll: true) else { return }
         marginDrag("scroll down the schedule", up: 260)
         step("morph weekly", ["Weekly"])
-        for (name, day) in [("weekday near the top", "Monday"), ("weekday near the bottom", "Sunday")] {
+        for (name, day) in [("weekday near the top", "Monday"), ("weekday near the bottom", "Saturday")] {
             let e = beginning("\(day): ")
             guard e.waitForExistence(timeout: 2) else { log("NOT FOUND \(day)"); dump(day); continue }
             reveal(day, e)
@@ -203,6 +237,12 @@ extension LaunchTour {
 
     private func menusWorkout() {
         tab("today")
+        // The menus left a class chosen, which is logged and never started.
+        if workoutName.waitForExistence(timeout: 3) {
+            point(workoutName.frame.minX + 40, workoutName.frame.midY).tap(); pause(1.4)
+            step("morph pull picked", ["Pull"])
+            pause(0.8)
+        }
         guard step("start workout", ["Start ", "Continue workout"], scroll: true) else { return }
         workoutTop()
         let place = beginning("Place, ")

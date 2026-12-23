@@ -223,6 +223,23 @@ private struct MenuRowMove: ViewModifier {
     }
 }
 
+/// The words of a menu that grows out of something at its far end come along with its near edge. Standing still, they
+/// lay outside the panel while it was small, and it opened and closed as an empty box.
+private struct MenuSlide: ViewModifier {
+    /// On screen.
+    let source: CGRect
+    @Environment(\.menuGrown) private var grown
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        let there = grown || reduceMotion, source = source
+        content.visualEffect { view, panel in
+            let place = panel.frame(in: .global)
+            return view.offset(x: there ? 0 : max(0, source.midX - place.minX), y: there ? 0 : max(0, source.midY - place.minY))
+        }
+    }
+}
+
 /// One choice on a capsule of its own.
 private struct MenuCapsule: ViewModifier {
     let selected: Bool
@@ -390,7 +407,9 @@ struct ActionsRow<Head: View, Actions: View>: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            // In front, so the actions come out from under the button and never take a second tap meant for it.
             head().onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
+                .zIndex(1)
             GrowingMenu(isOpen: isOpen, makesRoom: true) {
                 actions(CGPoint(x: button.map { size.width - $0 } ?? size.width / 2, y: size.height / 2))
             }
@@ -561,6 +580,7 @@ private struct OptionsStage: View {
                 GrowingMenu(isOpen: isOpen, onClosed: onClosed) {
                     MenuBeside(source: source.offsetBy(dx: -page.minX, dy: -page.minY)) {
                         OptionsList(menu: menu, pick: pick)
+                            .modifier(MenuSlide(source: source))
                             .modifier(MenuPanel { panel in
                                 let frame = panel.frame(in: .global)
                                 return CGRect(x: source.midX - frame.minX, y: source.midY - frame.minY, width: 0, height: 0)
