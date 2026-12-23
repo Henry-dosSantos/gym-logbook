@@ -34,6 +34,18 @@ for path in sorted(root.rglob("*.swift")):
         if len(hits) > allowed.get(path.name, 0):
             found.append(f"{path.name}:{','.join(map(str, hits))}: {len(hits)} found, "
                          f"{allowed.get(path.name, 0)} allowed: {why}")
+    # A lifted row's frame read inside its own scaleEffect comes out scaled: the rows made 3% too much room for it and
+    # moved again once the drop was saved.
+    for i, l in enumerate(lines):
+        if re.match(r"\s*\.onGeometryChange\(for: CGRect\.self\).*\.frame\(in: \.named", l):
+            indent = len(l) - len(l.lstrip())
+            for after in lines[i + 1:]:
+                if after.strip() and len(after) - len(after.lstrip()) < indent:
+                    break
+                if re.match(r"\s{%d}\.scaleEffect" % indent, after):
+                    found.append(f"{path.name}:{i + 1}: this frame is read inside the scaleEffect below it and grows "
+                                 "with it: read it after")
+                    break
     # Small pictures of a layout in Settings: their text is drawn at 8 pt on purpose and never holds a real name.
     if path.name == "FinishedLayoutPreview.swift":
         continue

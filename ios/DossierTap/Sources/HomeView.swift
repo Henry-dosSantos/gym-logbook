@@ -1747,6 +1747,8 @@ struct WorkoutList: View {
     @EnvironmentObject private var model: AppModel
     var onNote: ((String, String?) -> Void)? = nil
     var onDelete: ((String, Int) -> Void)? = nil
+    /// The supersets as a drop leaves them, told as the card starts to glide; nil once the drop is saved.
+    var onRegroup: (([[String]]?) -> Void)? = nil
     let choose: (String) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var frames: [String: CGRect] = [:]
@@ -1870,15 +1872,15 @@ struct WorkoutList: View {
                                         changed: { moveReorder(key, keys, to: $0.y) },
                                         ended: { endReorder(key, steps, groups, cancelled: $0) }))
                     .offset(y: offset(key, keys))
+                    // Lifted, the card rises a little with a shadow, so it reads as on top of the others.
+                    .scaleEffect(raised ? 1.03 : 1)
+                    .shadow(color: .black.opacity(raised ? 0.35 : 0), radius: 14, y: 6)
                     // Read after the offset: the reorder maths were tuned on these frames (read before it, drops
-                    // overshot by a card).
+                    // overshot by a card). And after the scale: a frame read inside it is 3% too tall, so the others
+                    // made too much room and moved 4 or 5 pt once more when the drop was saved.
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("workoutRows")) } action: {
                         frames[key] = $0
                     }
-                    // Lifted, the card rises a little with a shadow, so it reads as on top of the others (after the
-                    // frame is read, so the lift never changes where the others make room).
-                    .scaleEffect(raised ? 1.03 : 1)
-                    .shadow(color: .black.opacity(raised ? 0.35 : 0), radius: 14, y: 6)
                     .id(key)
                     // Outermost, so nothing after it can drop the card back under its neighbors.
                     .zIndex(lifted == key ? 2 : 0)
@@ -2027,6 +2029,7 @@ struct WorkoutList: View {
                     drawnGroups = nil
                     landedHeights = nil
                     stamp = nil
+                    onRegroup?(nil)
                 }
             }
         }
@@ -2036,6 +2039,9 @@ struct WorkoutList: View {
             destination = place
             drawnGroups = after
             landedHeights = heights
+            if after != groups {
+                onRegroup?(after.map { group in group.compactMap { k in steps.first { model.key($0.name) == k }?.name } })
+            }
             if model.today.started, !cancelled, onto != nil || leaving || place != from { stamp = (key, model.now) }
             translation = ReorderDrop.pull(from: from, to: place, heights: keys.map { heights[$0] ?? 0 }, spacing: 10)
         } completion: {
