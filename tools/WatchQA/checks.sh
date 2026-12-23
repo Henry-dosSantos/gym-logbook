@@ -31,4 +31,4 @@ for _ in $(seq 60); do [ -f "$out" ] && break; sleep 2; done
 if [ -f "$out" ]; then cat "$out"; else echo "QA FAIL checks: the app never finished them"; fi
 echo
 xcrun simctl shutdown "$sim"; xcrun simctl delete "$sim"
-! grep -q "QA FAIL" "$out"
+grep -q "QA checks done" "$out" && ! grep -q "QA FAIL" "$out"
