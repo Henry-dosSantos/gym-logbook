@@ -2208,7 +2208,7 @@ private struct TrendExplorer: View {
                         ZStack(alignment: .leading) {
                             Text("0").font(regular ? .headline : .subheadline.weight(.semibold)).hidden()
                             Text(readoutSubtitle)
-                                .font(regular ? .headline : .subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
+                                .font(regular ? .headline : .subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.5)
                                 .contentTransition(.opacity)
                                 .foregroundStyle(Theme.text)
                         }

@@ -72,6 +72,11 @@ final class WalkthroughTour: XCTestCase {
         for kind in ["Core class", "Pilates"] {
             let chip = button(kind)
             guard chip.exists else { fail("no \(kind) on the first card"); continue }
+            // At the largest text sizes the card's words scroll above its buttons, and the choices are at their end.
+            for _ in 0..<6 where chip.frame.midY > app.buttons["coach.start"].frame.minY - 20 {
+                app.swipeUp(velocity: .slow)
+                pause(0.4)
+            }
             if !chip.isSelected { mark("class \(kind)"); tap(chip); pause(0.8) }
             XCTAssertTrue(chip.isSelected, "\(kind) is not picked")
         }
