@@ -1,2 +1,1 @@
-# run 1
-QA_BASE=21f642b
+# shared run 1: assisted lifts + Watch sets + imports + backup
