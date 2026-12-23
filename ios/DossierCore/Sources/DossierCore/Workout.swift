@@ -351,8 +351,12 @@ public func dayTemplate(_ doc: Doc, _ settings: Settings, day: String?, _ now: D
 /// Whether every set of the exercise's last session was a time or a distance ("60s", "40m"). A suggestion is a number
 /// of reps, so these are never suggested: a plank was planned as "8 reps". Done for reps again, it is suggested again.
 func measuredLastTime(_ doc: Doc, _ key: String, _ before: Int, _ aliases: [[String]]) -> Bool {
-    guard let sets = sessionsOf(doc, key, before, aliases, true).last?.sets, !sets.isEmpty else { return false }
-    return sets.allSatisfy { $0.measure != nil }
+    // From the newest back: asked of every exercise a list offers, after each logged set.
+    for group in (doc.cache.groups(doc, aliases)[key] ?? []).reversed() where group.entry.index < before {
+        let sets = group.lines.filter(isUsable).flatMap { $0.sets ?? [] }
+        if !sets.isEmpty { return sets.allSatisfy { $0.measure != nil } }
+    }
+    return false
 }
 
 /// The exercises, in order, of the last session of a day type that has any to suggest: a Pull of planks alone doesn't
