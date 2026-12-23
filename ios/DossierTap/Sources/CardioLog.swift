@@ -584,7 +584,7 @@ private struct TypeValueCard: View {
                 .contentShape(Theme.squircleSmall)
                 .onTapGesture { focused = true }
         }
-        .onAppear { focused = true }
+        .opensKeypad($focused)
         .ridesKeyboard()
     }
 }

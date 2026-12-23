@@ -157,7 +157,7 @@ extension LaunchTour {
         if let boxes = exact("Close the boxes") { tapMarked("morph boxes away before adding", boxes) }
         if step("add exercise card", ["Add exercise"], scroll: true) {
             shot("add exercise card")
-            let choice = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Calf' OR label BEGINSWITH 'Leg' OR label BEGINSWITH 'Lat' OR label BEGINSWITH 'Face'")).allElementsBoundByIndex
+            let choice = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Weighted Chin' OR label BEGINSWITH 'Hammer' OR label BEGINSWITH 'Single Arm'")).allElementsBoundByIndex
                 .first { $0.isHittable && !$0.identifier.hasPrefix("planRow.") }
             if let choice { tapMarked("close exercise picked", choice); shot("exercise added"); step("morph undo added", ["Undo"]) }
             else { log("NOT FOUND an exercise to add"); dump("add exercise card"); closeCard("add exercise card") }
@@ -175,7 +175,7 @@ extension LaunchTour {
             let now = name.label
             tapMarked("workout names card", name)
             shot("workout names card")
-            if let rest = exact("Rest day") { tapMarked("close picked rest day", rest); shot("rest day") } else { closeCard("workout names card") }
+            if let rest = exact("Rest") { tapMarked("close picked rest day", rest); shot("rest day") } else { closeCard("workout names card") }
             if let undo = exact("Undo") { tapMarked("morph undo rest day", undo) }
             if day()?.label != now { broken("Undo did not bring \(now) back", "rest day undone") }
         } else { log("NOT FOUND the workout's name"); dump("workout name") }

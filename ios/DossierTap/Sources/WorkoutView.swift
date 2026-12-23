@@ -2122,7 +2122,7 @@ struct WeightEntrySheet: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-        .onAppear { focused = true }
+        .opensKeypad($focused)
         .ridesKeyboard()
     }
 
@@ -2175,7 +2175,7 @@ struct RepsEntrySheet: View {
                 Spacer(minLength: 0)
             }
         }
-        .onAppear { focused = true }
+        .opensKeypad($focused)
         .ridesKeyboard()
     }
 
@@ -2488,10 +2488,8 @@ struct NoteSheet: View {
                 .padding(16)
                 .background(Theme.tile, in: Theme.squircle)
         }
-        .onAppear {
-            text = model.note ?? ""
-            focused = true
-        }
+        .onAppear { text = model.note ?? "" }
+        .opensKeypad($focused)
         .ridesKeyboard()
     }
 }
@@ -2522,10 +2520,8 @@ struct TextNoteSheet: View {
                 .padding(16)
                 .background(Theme.tile, in: Theme.squircle)
         }
-        .onAppear {
-            text = initial
-            focused = true
-        }
+        .onAppear { text = initial }
+        .opensKeypad($focused)
         .ridesKeyboard()
     }
 }

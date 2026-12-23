@@ -23,8 +23,23 @@ private struct PlanEditorPresentation: ViewModifier {
     func body(content: Content) -> some View {
         // A very large card: the page shows dimmed above it. A drag down on its top edge (or a tap above it) closes it.
         content.cardCover(item: $target, tall: true, topGap: 14) { target in
-            PlanEditor(start: start(target)).environmentObject(model)
+            PlanPage(target: target).environmentObject(model)
         }
+    }
+}
+
+/// Works out what the editor opens with once. Asked for by the card itself it was worked out again, and the whole page
+/// drawn again, in every frame of a pull on the card.
+private struct PlanPage: View {
+    private final class Once { var start: PlanStart? }
+
+    let target: PlanTarget
+    @EnvironmentObject private var model: AppModel
+    @State private var once = Once()
+
+    var body: some View {
+        if once.start == nil { once.start = start(target) }
+        return PlanEditor(start: once.start ?? start(target))
     }
 
     private func start(_ target: PlanTarget) -> PlanStart {
@@ -543,9 +558,9 @@ struct PlanEditor: View {
             card(row, ids)
         }
         .overlay {
-            if joinTarget == row.id {
-                Theme.squircle.strokeBorder(Theme.text, lineWidth: 2.5).transition(Theme.sweep)
-            }
+            // Always there, a line that gains and loses its width: taken away as the exercise is let go, it stayed behind
+            // where the card had been.
+            Theme.squircle.strokeBorder(Theme.text, lineWidth: joinTarget == row.id ? 2.5 : 0).allowsHitTesting(false)
         }
         .offset(x: pulled ? -Self.indent : 0)
         .padding(.leading, joined ? Self.indent : 0)
@@ -586,6 +601,23 @@ struct PlanEditor: View {
                             began: { beginHold(row, ids, at: $0) },
                             changed: { moveHold(row.id, ids, to: $0) },
                             ended: { endHold(row.id, ids, cancelled: $0) }))
+        // Over the finger: the exercise underneath, outline and all, can be hidden by the lifted one.
+        .overlay(alignment: .topLeading) {
+            if raised, let onto = joinTarget, let other = draft.rows.first(where: { $0.id == onto }) {
+                Text("Superset with \(properName(other.name))")
+                    .font(.subheadline.weight(.semibold))
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .foregroundStyle(Theme.onText)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(Theme.text, in: Theme.squircleSmall)
+                    .alignmentGuide(.top) { $0[.bottom] + 8 }
+                    .transition(Theme.grow(.bottomLeading))
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
         // A superset's title and bar come in where the exercise is on its way, not where it will land.
         .geometryGroup()
         .offset(y: offset(row.id, ids))
@@ -618,6 +650,8 @@ struct PlanEditor: View {
                         .accessibilityHidden(true)
                 }
                 .padding(.horizontal, 6)
+                // Only felt by a name on two or three lines, which stood against the card's edge.
+                .padding(.vertical, 6)
                 .frame(maxWidth: .infinity, minHeight: Theme.tap)
                 .contentShape(Rectangle())
             }
@@ -1561,7 +1595,7 @@ private struct PlanNumberCard: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-        .onAppear { focused = true }
+        .opensKeypad($focused)
         .ridesKeyboard()
     }
 

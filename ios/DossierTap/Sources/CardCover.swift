@@ -600,6 +600,27 @@ extension View {
     func ridesKeyboard() -> some View { preference(key: CardRidesKeyboard.self, value: true) }
 }
 
+extension View {
+    /// The keypad comes up with the card. An ask made while iOS was not ready for it is dropped without a word, and the
+    /// card stood there with no keypad (seen once on an iPhone SE): then it is asked for once more.
+    func opensKeypad(_ focused: FocusState<Bool>.Binding) -> some View { modifier(OpensKeypad(focused: focused)) }
+}
+
+private struct OpensKeypad: ViewModifier {
+    let focused: FocusState<Bool>.Binding
+    @State private var came = false
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear { focused.wrappedValue = true }
+            .onChange(of: focused.wrappedValue) { _, now in if now { came = true } }
+            .task {
+                try? await Task.sleep(for: .milliseconds(600))
+                if !Task.isCancelled, !came { focused.wrappedValue = true }
+            }
+    }
+}
+
 enum CardMotion {
     static let open = Animation.spring(duration: 0.38, bounce: 0.08)
     /// A tall card has the whole screen to cross: at the short cards' pace it came up in a few big steps, and it has no

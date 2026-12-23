@@ -1804,11 +1804,10 @@ struct WorkoutList: View {
                     } label: {
                         row(step.name, selected: selected, joined: joined, logged: logged, planned: planned, cardio: cardio)
                             .overlay {
-                                if joinTarget == key {
-                                    Theme.squircleSmall
-                                        .strokeBorder(Theme.text, style: StrokeStyle(lineWidth: 2, dash: [7, 5]))
-                                        .transition(Theme.sweep)
-                                }
+                                // Gains and loses its width in place, as in the plan (`PlanEditor`).
+                                Theme.squircleSmall
+                                    .strokeBorder(Theme.text, style: StrokeStyle(lineWidth: joinTarget == key ? 2 : 0, dash: [7, 5]))
+                                    .allowsHitTesting(false)
                             }
                     }
                         // No press darkening: a hold (to reorder) must not look like a change.
