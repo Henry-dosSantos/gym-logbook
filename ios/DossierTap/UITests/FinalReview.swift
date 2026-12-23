@@ -758,7 +758,7 @@ extension LaunchTour {
         recover("rep ranges page")
         if step("Settings Workout colors", ["Workout colors"], scroll: true) {
             step("morph colors", ["Color"])
-            step("morph palette", ["Neon", "Soft"])
+            step("morph palette", ["Jewel"])
             step("morph color row", ["Push", "Legs"])
             shot("color row")
             step("morph color row swapped", ["Pull", "Legs", "Cardio"])

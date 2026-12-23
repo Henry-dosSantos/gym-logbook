@@ -11,35 +11,83 @@ enum RestSpeech {
     static let defaultPhrase = "Time's up. Next set."
     static let voiceKey = "restSpeechVoice"
 
-    /// The picked voice, or nil for the phone's own default. A voice that was deleted from the phone falls back to
-    /// the default too.
-    static var voice: AVSpeechSynthesisVoice? {
+    /// How many voices Settings offers (Henry, 2026-12-23: three, no more).
+    static let offered = 3
+
+    /// The first of the offered voices, once they have been looked up: what speaks until one is picked, and when the
+    /// picked one was deleted from the phone.
+    @MainActor private(set) static var firstChoice: String?
+
+    /// The voice to speak with: the picked one, else the first offered. Nil (the phone's own default) only when the
+    /// phone has no voice for its language.
+    @MainActor static var voice: AVSpeechSynthesisVoice? {
+        picked ?? firstChoice.flatMap(AVSpeechSynthesisVoice.init(identifier:))
+    }
+
+    private static var picked: AVSpeechSynthesisVoice? {
         guard let id = UserDefaults.standard.string(forKey: voiceKey), !id.isEmpty else { return nil }
         return AVSpeechSynthesisVoice(identifier: id)
     }
 
-    /// The voices installed for the phone's language, best quality first. Novelty voices (Bells, Bubbles and the
-    /// like) and the robotic Eloquence ones are left out. More natural ones are downloaded in iPhone Settings.
-    static func voices() -> [AVSpeechSynthesisVoice] {
+    /// Looks the first voice up ahead of the cue, off the main thread: listing the phone's voices takes a moment.
+    @MainActor static func prepare() {
+        guard firstChoice == nil, picked == nil else { return }
+        Task.detached(priority: .utility) {
+            let id = voices().first?.identifier
+            await MainActor.run { firstChoice = id }
+        }
+    }
+
+    /// The voices Settings offers. Fills in `firstChoice` too.
+    @MainActor static func choices() -> [AVSpeechSynthesisVoice] {
+        let found = voices()
+        firstChoice = found.first?.identifier
+        return found
+    }
+
+    /// The three most natural voices installed for the phone's language, or as many as it has. One that was picked
+    /// before stays among them, so the voice someone is used to never changes by itself.
+    private static func voices() -> [AVSpeechSynthesisVoice] {
+        let all = installed()
+        var out = Array(all.prefix(offered))
+        if let picked, all.contains(where: { $0.identifier == picked.identifier }),
+           !out.contains(where: { $0.identifier == picked.identifier }) {
+            out[out.count - 1] = picked
+        }
+        return out
+    }
+
+    /// Every voice installed for the phone's language, most natural first, each name once. Novelty voices (Bells,
+    /// Bubbles and the like) and the robotic Eloquence ones are left out. Better ones are downloaded in iPhone Settings.
+    private static func installed() -> [AVSpeechSynthesisVoice] {
         let language = Locale.current.language.languageCode?.identifier ?? "en"
         let region = Locale.current.region?.identifier
+        var names = Set<String>()
         return AVSpeechSynthesisVoice.speechVoices()
             .filter { $0.language.hasPrefix(language) }
             .filter { !$0.identifier.contains("speech.synthesis.voice") && !$0.identifier.contains("eloquence") }
             .filter { !$0.voiceTraits.contains(.isNoveltyVoice) }
             .sorted { a, b in
-                // The phone's own region first (US English before British for a US phone), then quality, then name.
+                // Quality first (Premium, Enhanced, standard), then the phone's own region (US English before British
+                // for a US phone), then name.
+                if a.quality != b.quality { return a.quality.rawValue > b.quality.rawValue }
                 let ar = region.map { a.language.hasSuffix($0) } ?? false
                 let br = region.map { b.language.hasSuffix($0) } ?? false
                 if ar != br { return ar }
-                if a.quality != b.quality { return a.quality.rawValue > b.quality.rawValue }
                 return a.name < b.name
             }
+            // "Ava (Premium)" and "Ava" are one voice: the better one, which comes first.
+            .filter { names.insert(shortName($0)).inserted }
+    }
+
+    /// The voice's name without the quality some have in it: "Ava (Premium)" is "Ava".
+    private static func shortName(_ voice: AVSpeechSynthesisVoice) -> String {
+        voice.name.components(separatedBy: " (").first ?? voice.name
     }
 
     /// "Ava", "Ava · Premium", "Daniel · UK": what the voice list shows.
     static func label(_ voice: AVSpeechSynthesisVoice) -> String {
-        var parts = [voice.name]
+        var parts = [shortName(voice)]
         switch voice.quality {
         case .premium: parts.append("Premium")
         case .enhanced: parts.append("Enhanced")
@@ -96,6 +144,7 @@ final class RestSpeaker: NSObject, AVSpeechSynthesizerDelegate {
             return
         }
         armed = true
+        RestSpeech.prepare()
     }
 
     /// The rest was skipped or turned off. No phrase.
@@ -166,8 +215,8 @@ final class RestSpeaker: NSObject, AVSpeechSynthesizerDelegate {
     }
 }
 
-/// Settings → Rest timer → Voice. A row with the current voice; tap to open the list of the phone's voices as
-/// pills. Picking one says the phrase in it right away.
+/// Settings → Rest timer → Voice. A row with the current voice; tap to open the three offered as pills. Picking one
+/// says the phrase in it right away.
 struct RestVoicePicker: View {
     /// Saves the phrase field first, so the sample says what is typed.
     var commit: () -> Void = {}
@@ -175,15 +224,18 @@ struct RestVoicePicker: View {
     @State private var open = false
     @State private var voices: [AVSpeechSynthesisVoice] = []
 
-    private var current: String {
-        voices.first { $0.identifier == voiceID }.map(RestSpeech.label) ?? "\(Device.name) default"
+    /// The one that speaks: the picked voice, or the first when none was picked or it is gone from the phone.
+    private var speaking: AVSpeechSynthesisVoice? {
+        voices.first { $0.identifier == voiceID } ?? voices.first
     }
+
+    private var current: String { speaking.map(RestSpeech.label) ?? "\(Device.name) default" }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Button {
                 Haptics.lightTap()
-                if voices.isEmpty { voices = RestSpeech.voices() }
+                if voices.isEmpty { voices = RestSpeech.choices() }
                 withAnimation(Theme.snappy) { open.toggle() }
             } label: {
                 HStack(spacing: 12) {
@@ -202,23 +254,22 @@ struct RestVoicePicker: View {
             if open {
                 VStack(alignment: .leading, spacing: 10) {
                     PillFlow(spacing: 8) {
-                        pill("\(Device.name) default", id: "")
                         ForEach(voices, id: \.identifier) { voice in
                             pill(RestSpeech.label(voice), id: voice.identifier)
                         }
                     }
-                    Text("More natural voices: \(Device.name) Settings > Accessibility > Spoken Content > Voices. Download one, then come back here.")
+                    Text("The most natural voices on your \(Device.name). Better ones are free: \(Device.name) Settings > Accessibility > Read & Speak > Voices. Download one and it shows up here.")
                         .font(.footnote)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .transition(Theme.transition(.opacity.combined(with: .move(edge: .top))))
             }
         }
-        .onAppear { voices = RestSpeech.voices() }
+        .onAppear { voices = RestSpeech.choices() }
     }
 
     private func pill(_ title: String, id: String) -> some View {
-        let on = voiceID == id
+        let on = speaking?.identifier == id
         return Button {
             Haptics.lightTap()
             commit()

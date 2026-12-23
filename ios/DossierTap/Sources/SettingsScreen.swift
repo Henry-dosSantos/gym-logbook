@@ -380,9 +380,12 @@ extension SettingsScreen {
                                          set: { value in AppearanceFade.run { model.setAppearance(value) } }))
         }
         let orderTile = QuickTile(title: "Exercise order") {
-            ChoiceBar(options: [("Auto", "auto"), ("Mine", "manual")],
-                      selection: Binding(get: { model.prefs.automaticOrder ? "auto" : "manual" },
-                                         set: { model.setAutomaticOrder($0 == "auto") }))
+            orderChoice
+            Text(orderExplain)
+                .font(.footnote)
+                .foregroundStyle(Theme.text)
+                .fixedSize(horizontal: false, vertical: true)
+                .contentTransition(.opacity)
         }
         return VStack(alignment: .leading, spacing: 10) {
             if typeSize.isAccessibilitySize {
@@ -416,11 +419,11 @@ extension SettingsScreen {
                     }))
                     .toggleStyle(.dossier)
                 Divider()
-                Toggle("RPE", isOn: Binding(get: { model.prefs.showRPE },
+                Toggle("Show RPE in logging screen", isOn: Binding(get: { model.prefs.showRPE },
                                             set: { on in withAnimation(Theme.snappy) { model.setShowRPE(on) } }))
                     .toggleStyle(.dossier)
                 Divider()
-                Toggle("1RM", isOn: Binding(get: { model.prefs.showOneRM },
+                Toggle("Show 1RM in logging screen", isOn: Binding(get: { model.prefs.showOneRM },
                                             set: { on in withAnimation(Theme.snappy) { model.setShowOneRM(on) } }))
                     .toggleStyle(.dossier)
             }
@@ -566,11 +569,11 @@ extension SettingsScreen {
     fileprivate var advancedCard: some View {
         SettingsCard(title: "RPE and 1RM",
                      explain: "RPE adds a 6 to 10 row under the weight and reps, and shows on logged sets. 1RM shows the estimate for the set you're on and for every logged set.") {
-            Toggle("RPE", isOn: Binding(get: { model.prefs.showRPE },
+            Toggle("Show RPE in logging screen", isOn: Binding(get: { model.prefs.showRPE },
                                         set: { on in withAnimation(Theme.snappy) { model.setShowRPE(on) } }))
                 .toggleStyle(.dossier)
             Divider()
-            Toggle("1RM", isOn: Binding(get: { model.prefs.showOneRM },
+            Toggle("Show 1RM in logging screen", isOn: Binding(get: { model.prefs.showOneRM },
                                         set: { on in withAnimation(Theme.snappy) { model.setShowOneRM(on) } }))
                 .toggleStyle(.dossier)
         }
@@ -595,14 +598,20 @@ extension SettingsScreen {
     }
 
     private var orderCard: some View {
-        SettingsCard(title: "Workout order",
-                     explain: model.prefs.automaticOrder
-                        ? "Finished exercises move up. One you drag into place stays there once it has a set logged."
-                        : "Exercises stay in the order you set. Hold and drag one to move it.") {
-            ChoiceBar(options: [("Finished first", "auto"), ("Keep my order", "manual")],
-                      selection: Binding(get: { model.prefs.automaticOrder ? "auto" : "manual" },
-                                         set: { model.setAutomaticOrder($0 == "auto") }))
-        }
+        SettingsCard(title: "Exercise order", explain: orderExplain) { orderChoice }
+    }
+
+    private var orderChoice: some View {
+        ChoiceBar(options: [("Finished first", "auto"), ("Keep my order", "manual")],
+                  selection: Binding(get: { model.prefs.automaticOrder ? "auto" : "manual" },
+                                     set: { model.setAutomaticOrder($0 == "auto") }))
+    }
+
+    /// What the choice does to the workout's list, for whichever one is on.
+    private var orderExplain: String {
+        model.prefs.automaticOrder
+            ? "When you finish an exercise, it moves above the ones you have left. One you drag stays put once it has a set logged."
+            : "Exercises never move by themselves. Hold and drag one to move it."
     }
 
     @ViewBuilder
@@ -1188,7 +1197,7 @@ extension SettingsScreen {
     /// Write-only link to Apple Health: each finished workout is saved there.
     fileprivate var healthCard: some View {
         SettingsCard(title: "Apple Health",
-                     explain: "Each workout you finish is saved to Health with its start and end time. Your log is never changed.") {
+                     explain: "Dossier uses Apple Health for one thing: saving a copy of each workout you finish, so it is listed with your other workouts there. The copy has the kind of workout, its name, the start and end time and the number of sets. Your exercises, weights and reps stay in Dossier. It reads nothing from Health.") {
             Toggle("Save workouts to Health", isOn: Binding(
                 get: { healthOn && health.status != .unavailable },
                 set: { on in Task { await health.setEnabled(on) } }

@@ -232,6 +232,13 @@ struct RootView: View {
         .modifier(AgeCheck(ready: !showIntro && !model.isSample))
         .qaCooldownHook()
         #if DEBUG
+        // Simulator QA: a simulator has no motion sensor, so this opens the report sheet a shake would.
+        .task {
+            guard ProcessInfo.processInfo.arguments.contains("-qaShake") else { return }
+            try? await Task.sleep(for: .seconds(2))
+            guard let window = ShakeCapture.keyWindow() else { return }
+            NotificationCenter.default.post(name: .dossierShake, object: ShakeCapture.image(of: window))
+        }
         // Simulator QA (tools/SummaryQA): opens the finish summary for today's logged workout, already settled.
         .task {
             guard ProcessInfo.processInfo.arguments.contains("-qaSummary") else { return }
