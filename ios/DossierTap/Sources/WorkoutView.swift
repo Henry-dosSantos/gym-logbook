@@ -95,6 +95,9 @@ struct WorkoutView: View {
     @State private var trashShown = false
     /// The exercise just deleted, for Undo.
     @State private var deletedExercise: DeletedExercise?
+    /// The supersets a dropped card is gliding into. "Superset with" at the top comes and goes with the glide: changed
+    /// once the drop was saved, it moved the whole list a second time.
+    @State private var droppedSupersets: [[String]]?
     @Environment(\.horizontalSizeClass) private var hSize
     @Environment(\.verticalSizeClass) private var vSize
     @Environment(\.barsOnSide) private var barsOnSide
@@ -853,7 +856,7 @@ struct WorkoutView: View {
                     .accessibilityHidden(true)
             }
             if let name = model.current {
-                let partners = model.superset(of: name).filter { model.key($0) != model.key(name) }
+                let partners = superset(of: name).filter { model.key($0) != model.key(name) }
                 if !partners.isEmpty {
                     // Which exercise Log set moves on to, so the round is never a surprise.
                     Label {
@@ -869,6 +872,12 @@ struct WorkoutView: View {
                 }
             }
         }
+    }
+
+    /// The superset `name` is in, or will be in once the drop under way is saved.
+    private func superset(of name: String) -> [String] {
+        guard let droppedSupersets else { return model.superset(of: name) }
+        return droppedSupersets.first { $0.contains { model.key($0) == model.key(name) } } ?? []
     }
 
     /// Runs beside the scroll view, so a vertical drag still scrolls. Only a sideways drag on the name turns the page.
@@ -1079,7 +1088,8 @@ struct WorkoutView: View {
                 }
             }
         }
-        .animation(reduceMotion ? nil : Theme.spring, value: model.supersetUndo?.id)
+        // No bounce: it comes in under a list that has just come to rest.
+        .animation(reduceMotion ? nil : .smooth(duration: 0.35), value: model.supersetUndo?.id)
     }
 
     private func undoRow(_ text: String, icon: String, label: String, undo: @escaping () -> Void) -> some View {
@@ -1623,7 +1633,8 @@ struct WorkoutView: View {
         if model.workoutSteps.count > 1 {
             Text("Workout").font(.title3.bold()).padding(.top, 8)
             WorkoutList(onNote: { cover = .writeNote(.exercise($0, $1)) },
-                        onDelete: { cover = .deleteExercise(ExerciseRef(name: $0, sets: $1)) }) { name in
+                        onDelete: { cover = .deleteExercise(ExerciseRef(name: $0, sets: $1)) },
+                        onRegroup: { droppedSupersets = $0 }) { name in
                 withAnimation(reduceMotion ? nil : Theme.snappy) {
                     if model.current.map(model.key) != model.key(name) { model.select(name) }
                     scrollPosition.scrollTo(edge: .top)
