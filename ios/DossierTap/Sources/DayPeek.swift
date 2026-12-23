@@ -91,7 +91,7 @@ import SwiftUI
         var aside: CGFloat = 0
         if let front, settled(front), !Theme.reduceMotion { aside = index > front.index ? 1 : -1 }
         let box = Box(index: index, day: PeekDay(tapped.days[index], today: tapped.today, plan: tapped.plan,
-                                                 week: tapped.days, model: model), aside: aside)
+                                                 model: model), aside: aside)
         if Theme.reduceMotion {
             box.grown = 1
             box.trail = 1
@@ -246,7 +246,7 @@ struct PeekDay: Equatable {
     /// Said instead of exercises.
     var text: String?
 
-    @MainActor init(_ day: WeekDay, today: String?, plan: PlannedWorkout?, week: [WeekDay], model: AppModel) {
+    @MainActor init(_ day: WeekDay, today: String?, plan: PlannedWorkout?, model: AppModel) {
         date = day.date
         let logged = model.historyByDate[day.date] ?? []
         if !logged.isEmpty {
@@ -254,7 +254,7 @@ struct PeekDay: Equatable {
         } else if day.isToday, let today {
             // What Today shows, also when another workout was picked there.
             if isRestDay(today) {
-                rest(today, week, model)
+                title = "Rest day"
             } else {
                 read(plan ?? model.suggestedPlan(today, on: date), model)
             }
@@ -262,11 +262,11 @@ struct PeekDay: Equatable {
             switch model.dayContents(date) {
             case let .logged(workouts): read(workouts, model)
             case let .workout(workout, planned: _): read(workout, model)
-            case .rest: rest(today, week, model)
+            case .rest: title = "Rest day"
             case .missed:
                 // A day without a workout between two others was a rest day.
                 if model.history.contains(where: { $0.date < day.date }) || model.plans.plan(on: date)?.isRest == true {
-                    rest(today, week, model)
+                    title = "Rest day"
                 } else {
                     title = "No workout logged"
                 }
@@ -325,28 +325,6 @@ struct PeekDay: Equatable {
         if rows.isEmpty {
             text = isClassDay(workout.dayName) ? "Log it when class ends: which one, when, how long."
                 : isCardioDay(workout.dayName) ? "Choose the activity and duration when you train." : "No exercises yet."
-        }
-    }
-
-    /// A rest day says what comes after it.
-    @MainActor private mutating func rest(_ today: String?, _ week: [WeekDay], _ model: AppModel) {
-        title = "Rest day"
-        let now = model.todayDate
-        let suggested = model.suggestedDayTypes(through: max(now, date).adding(days: 14))
-        for offset in 1...14 {
-            let day = date.adding(days: offset)
-            let weekday = day.date().formatted(.dateTime.weekday(.wide))
-            if let name = model.historyByDate[day]?.first?.dayName {
-                text = "\(name) was next, on \(weekday)."
-                return
-            }
-            guard day >= now else { continue }
-            let name = day == now ? today ?? model.plans.plan(on: day)?.dayName ?? suggested[day]
-                : model.plans.plan(on: day)?.dayName ?? suggested[day]
-            guard let name, !name.isEmpty, !isRestDay(name) else { continue }
-            text = day == now ? "\(name) is next, today."
-                : day == now.adding(days: 1) ? "\(name) is next, tomorrow." : "\(name) is next, on \(weekday)."
-            return
         }
     }
 

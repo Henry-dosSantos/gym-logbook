@@ -110,20 +110,35 @@ public struct PlannedWorkout: Codable, Equatable, Hashable, Sendable {
     public var dayName: String
     /// Empty when only the workout was picked: its exercises are then the suggested ones, worked out when shown.
     public var exercises: [PlannedExercise]
-    /// The user picked this workout over the one the schedule had for the day, so it stays on its date. Otherwise
-    /// the plan follows the order when a workout is skipped or swapped (`plansFollowingSchedule`). Nil in plans
-    /// saved by earlier versions.
+    /// The user picked this workout (or Rest) over the one the schedule had for the day. False: the workout whose
+    /// turn it was, planned on a rest day. Nil: what the schedule had anyway; it follows the order when a workout is
+    /// skipped or swapped (`plansFollowingSchedule`).
     public var chosen: Bool?
+    /// The place in the order of a workout the user picked, so days off push it back like the others. Kept by
+    /// `plansFollowingSchedule`.
+    public var turn: Turn?
     /// The exercises done together (names, each group in workout order). Nil when that was never touched in the plan:
     /// the day then pairs what its last session paired. Empty when the user took every pair apart.
     public var supersets: [[String]]?
 
+    /// `before` workouts come first, counted from the day `since`.
+    public struct Turn: Codable, Equatable, Hashable, Sendable {
+        public var since: DayDate
+        public var before: Int
+
+        public init(since: DayDate, before: Int) {
+            self.since = since
+            self.before = before
+        }
+    }
+
     public init(date: DayDate, dayName: String, exercises: [PlannedExercise], chosen: Bool? = nil,
-                supersets: [[String]]? = nil) {
+                turn: Turn? = nil, supersets: [[String]]? = nil) {
         self.date = date
         self.dayName = dayName
         self.exercises = exercises
         self.chosen = chosen
+        self.turn = turn
         self.supersets = supersets
     }
 
