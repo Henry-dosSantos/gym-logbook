@@ -379,7 +379,7 @@ struct ProgressScreen: View {
                 .under { if !all.isEmpty { filterArea } }
             }
             .returnToTop(on: .progress)
-            .scrollDismissesKeyboard(.immediately)
+            .scrollingEndsSearch($searching)
             .scrollIndicators(.hidden)
             .softBottom(splits, ended: listEnds)
             .overlay(alignment: .top) { dropBox }
@@ -418,6 +418,7 @@ struct ProgressScreen: View {
         .animation(reduceMotion ? nil : Theme.spring, value: hold?.rising ?? false)
         .sensoryFeedback(.selection, trigger: filters)
         .sensoryFeedback(.impact(weight: .medium), trigger: overPin)
+        .staysPutBehindCards()
         .onDisappear { hold = nil }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .navigationBar)
