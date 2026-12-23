@@ -17,6 +17,7 @@ extension LaunchTour {
             ThumbPath(name: "arc", height: 190, seconds: 0.35) { 46 * sin($0 * .pi * 0.6) },
             ThumbPath(name: "hook", height: 190, seconds: 0.3) { $0 < 0.05 ? 180 * $0 : 9 + 40 * $0 },
             ThumbPath(name: "slant", height: 180, seconds: 0.22) { 100 * $0 },
+            ThumbPath(name: "slow", height: 170, seconds: 0.8) { 24 * $0 },
             ThumbPath(name: "flick", height: 190, seconds: 0.075) { 85 * $0 }
         ]
     }
@@ -145,7 +146,9 @@ extension LaunchTour {
 
     private func thumbsOnHistory() {
         tab("history")
-        let arrow = app.buttons["Previous month"]
+        // Until build 26 a scroll could fold the month to a week, where the arrow has another name.
+        let arrow = app.buttons.matching(NSPredicate(format: "label IN {'Previous month', 'Previous week'}")).firstMatch
+        let folded = app.buttons["Previous week"]
         guard arrow.waitForExistence(timeout: 5) else { return broken("no calendar", "thumb history") }
         let top = arrow.frame.maxY, mid = app.frame.midX
         shot("history")
@@ -158,12 +161,17 @@ extension LaunchTour {
             thumb(path, from: land, down: false, mirrored: false)
             pause(1.6)
             let moved = arrow.frame.minY - from
+            if folded.exists {
+                broken("\(name): a scroll from the calendar folds the month away", "thumb \(name)")
+                trace((0...12).map { CGPoint(x: mid, y: top + 40 + CGFloat($0) * 12) }, seconds: 0.1)
+                pause(1.2)
+                log("THUMB month back: \(!folded.exists)")
+            }
             log("THUMB \(name) \(path.name) moved \(Int(moved)) day \(day == picked ? "same" : "changed to " + picked)")
             if moved > -40 { broken("\(name): a scroll from the calendar does nothing", "thumb \(name)") }
             app.buttons["tab.history"].tap(); pause(1.2)
         }
-        // First on a page nobody has touched, then Henry's own steps, several times in a row.
-        for path in ThumbPath.all { scrollsNow("untouched", path) }
+        // Henry's own steps on a fresh start, several times in a row, then the same scrolls with no bounce before them.
         for round in 1...2 {
             for path in ThumbPath.all {
                 mark("scroll history bounce")
@@ -172,6 +180,8 @@ extension LaunchTour {
                 scrollsNow("after bounce \(round)", path)
             }
         }
+        tab("progress"); tab("history")
+        for path in ThumbPath.all { scrollsNow("no bounce", path) }
         scrolls("days", tab: "history", settle: 2.2, spot: { down in CGPoint(x: mid + 10, y: down ? top - 20 : top + 205) },
                 place: { arrow.frame.minY }, opened: { 0 })
         // Straight away across them: nothing is picked. Held first, the finger slides over the days.
