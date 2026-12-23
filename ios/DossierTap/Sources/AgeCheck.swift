@@ -6,7 +6,7 @@ import SwiftUI
 /// Dossier is the same at every age, so the answer changes nothing and is never kept or sent.
 ///
 /// Needs the Declared Age Range capability, which Apple gives to paid developer teams only (see the entitlements in
-/// project.yml; tools/release.sh turns it on). Without it iOS refuses the question and the app carries on.
+/// project.yml). Without it iOS refuses the question and the app carries on.
 struct AgeCheck: ViewModifier {
     /// The app is on screen, past the opening animation.
     let ready: Bool

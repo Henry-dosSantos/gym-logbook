@@ -15,8 +15,8 @@ settings:
   base:
     SWIFT_VERSION: "5.0"
     MARKETING_VERSION: "1.0.0"
-    CURRENT_PROJECT_VERSION: "28" # build 27 (last device install: build 26)
-    DEVELOPMENT_TEAM: R723VG82L9 # Henry's team; the paid membership (2026-12-23) kept the free team's ID
+    CURRENT_PROJECT_VERSION: "29" # last device install: build 28
+    DEVELOPMENT_TEAM: R723VG82L9 # paid since 2026-12-23; the free Personal Team had the same id
 targets:
   DossierTap:
     type: application
@@ -49,7 +49,7 @@ targets:
         # default appearance, so a phone in Light Mode does not flash white before the app draws.
         UILaunchScreen:
           UIColorName: LaunchBackground
-        # The backup folder shows in Files as iCloud Drive > Dossier (once iCloud is on; see the entitlements).
+        # The backup folder shows in Files as iCloud Drive > Dossier (see the entitlements).
         NSUbiquitousContainers:
           iCloud.com.henrydossantos.dossier.tap:
             NSUbiquitousContainerIsDocumentScopePublic: true
@@ -75,15 +75,11 @@ targets:
         com.apple.security.application-groups: [group.com.henrydossantos.dossier.tap]
         com.apple.developer.healthkit: true
         com.apple.developer.healthkit.access: []
-        # iCloud backup (CloudSync). Apple gives iCloud to paid developer teams only: the free Personal Team refuses
-        # to sign an app that asks for it, so these stay commented out until the paid team is set as
-        # DEVELOPMENT_TEAM above. Then uncomment the three lines and run xcodegen generate; Xcode creates the
-        # container on the first build. Until then Settings > Backups says iCloud is not in this build.
-        # com.apple.developer.icloud-services: [CloudDocuments]
-        # com.apple.developer.icloud-container-identifiers: [iCloud.com.henrydossantos.dossier.tap]
-        # com.apple.developer.ubiquity-container-identifiers: [iCloud.com.henrydossantos.dossier.tap]
-        # The age range question (AgeCheck), for paid teams only as well: tools/release.sh turns all four lines on.
-        # com.apple.developer.declared-age-range: true
+        # iCloud backup (CloudSync) and the age range question (AgeCheck): paid developer teams only.
+        com.apple.developer.icloud-services: [CloudDocuments]
+        com.apple.developer.icloud-container-identifiers: [iCloud.com.henrydossantos.dossier.tap]
+        com.apple.developer.ubiquity-container-identifiers: [iCloud.com.henrydossantos.dossier.tap]
+        com.apple.developer.declared-age-range: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.henrydossantos.dossier.tap # placeholder; differs from ios/Dossier so both install side by side

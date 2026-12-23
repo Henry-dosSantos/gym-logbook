@@ -14,7 +14,7 @@ Screen name "Dossier", and 4.99 USD once with no subscription, not sold in the E
 | --- | --- | --- |
 | Name | Dossier: Gym Log (Henry, 2026-12-22). The Home Screen says Dossier. Apple accepts or refuses it when the record is created | 30 (16 used) |
 | Subtitle | One tap per set, nothing extra (the name already says Gym Log) | 30 (30 used) |
-| Bundle ID | `com.henrydossantos.dossier.tap`. It cannot change after the first upload | |
+| Bundle ID | `com.henrydossantos.dossier.tap` (the paid team kept the free team's ID, so updates install over the app). It cannot change after the first upload | |
 | SKU | dossier-tap-1 | any, private |
 | Primary category | Health & Fitness | |
 | Content rights | Contains no third-party content | |
@@ -147,8 +147,7 @@ chatbot; the app does not send anything to one.
 
 ## Before submitting
 
-- [ ] Paid team (R723VG82L9, the same ID the free team had, so the app id stays and updates install over the app on
-      Henry's iPhone): `bash tools/release.sh R723VG82L9 --upload` turns iCloud backup and the age check on, checks the build and sends it.
+- [ ] `bash tools/release.sh R723VG82L9 --upload` checks the build and sends it.
       The bundle id cannot change after the first upload. Test one iCloud restore in TestFlight. If iCloud is left out of 1.0, take the iCloud lines out of the description and `privacy.html`.
 - [ ] Both URLs above open and show the current pages.
 - [ ] App Privacy: "Data Not Collected". Age rating and regulated medical device answered as in the table above.
