@@ -61,25 +61,23 @@ extension View {
     }
 }
 
-/// A stack lays words out again in exactly the room they took, and a hair less than they need cuts them short: "Set 1 ·
-/// to be…" on a folded iPhone Duo. In here they get half a point more; what is around them doesn't see it.
+/// A stack lays words out a second time in the room they took, rounded to the screen's pixels. A hair less than they
+/// need cut them short: "Set 1 · to be…" on an iPhone 16 Pro and a folded iPhone Duo. In here they get a point more, and
+/// what is around them doesn't see it.
 private struct RoomForWords: Layout {
-    private func more(_ room: ProposedViewSize) -> ProposedViewSize {
-        ProposedViewSize(width: room.width.map { $0 + 0.5 }, height: room.height.map { $0 + 0.5 })
-    }
-
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         subviews.first?.sizeThatFits(proposal) ?? .zero
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        subviews.first?.place(at: bounds.origin, proposal: more(proposal))
+        let room = ProposedViewSize(width: proposal.width.map { $0 + 1 }, height: proposal.height.map { $0 + 1 })
+        subviews.first?.place(at: bounds.origin, proposal: room)
     }
 
     // The words' own lines, for a row that sets its texts on one line.
     func explicitAlignment(of guide: VerticalAlignment, in bounds: CGRect, proposal: ProposedViewSize,
                            subviews: Subviews, cache: inout ()) -> CGFloat? {
-        subviews.first?.dimensions(in: proposal)[explicit: guide].map { bounds.minY + $0 }
+        subviews.first?.dimensions(in: proposal)[explicit: guide]
     }
 }
 

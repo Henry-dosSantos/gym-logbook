@@ -55,9 +55,22 @@ private extension View {
     /// `rolls` (Sources/Moves.swift): nothing fades on the watch either.
     func rolls<Words: Hashable>(_ words: Words, alignment: Alignment = .leading) -> some View {
         ZStack(alignment: alignment) {
-            id(words).transition(.asymmetric(insertion: .move(edge: .bottom), removal: .move(edge: .top)))
+            RoomForWords { self }.id(words)
+                .transition(.asymmetric(insertion: .move(edge: .bottom), removal: .move(edge: .top)))
         }
         .clipped()
+    }
+}
+
+/// The phone's (Sources/Moves.swift): a point more room than the words asked for, or rounding cuts them short.
+private struct RoomForWords: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        subviews.first?.sizeThatFits(proposal) ?? .zero
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let room = ProposedViewSize(width: proposal.width.map { $0 + 1 }, height: proposal.height.map { $0 + 1 })
+        subviews.first?.place(at: bounds.origin, proposal: room)
     }
 }
 
