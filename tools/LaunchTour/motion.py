@@ -26,6 +26,7 @@ a slide of that many points. The open has landed at its first stillness of 120 m
 - FAIL "dimmed again" (steps starting `close_drag`): the page behind that card went lighter, then darker again.
 - FAIL "cut ... brightness": the page went dark (behind a card) or light in a single frame instead of fading. Judged
   where the page shows the same things before and after, so a card or a scroll passing over it doesn't count.
+- FAIL "moved on after the drop had landed" (names starting `drop`): some cards glided on while others stood still.
 - Steps named `drag...` follow a finger that may go both ways, so the backward rule is skipped for them.
 
 Changes that are not slides (a number rolling, a fade, a cursor) are listed but never fail.
@@ -547,6 +548,33 @@ def drop_check(name, frames):
     return None
 
 
+def rest_check(landed, last):
+    """A dropped card has landed: everything stays where it is. Cards that glide on a few points while the others stand
+    still are no slide of the page, so each strip of text is looked for on its own in the last picture, up and down.
+    Strips that are found nowhere are covered (the Undo bar) or changed (a time), which is no movement."""
+    a, b = (img[:, 16:img.shape[1] - 70].astype(np.int16) for img in (landed, last))
+    high, reach, moved = 24, 60, []
+    for top in range(0, a.shape[0] - high, 12):
+        strip = a[top:top + high]
+        if strip.std() < 8:
+            continue
+        here = float(np.abs(b[top:top + high] - strip).mean())
+        if here < 1.5:
+            continue
+        rows = range(max(0, top - reach), min(b.shape[0] - high, top + reach) + 1)
+        errs = [float(np.abs(b[r:r + high] - strip).mean()) for r in rows]
+        k = int(np.argmin(errs))
+        # A strip with little ink on it is nearly as close to an empty place: it has to be clearly closer than that.
+        plain = float(np.abs(strip - np.median(strip)).mean())
+        if errs[k] < 0.35 * min(here, plain) and abs(rows[k] - top) >= LATE_PT:
+            moved.append((top + BAR, rows[k] - top))
+    # Two strips close to each other going the same way: part of one card.
+    moved = [(y, d) for y, d in moved if any(0 < abs(y - z) <= 48 and abs(d - e) <= 1 for z, e in moved)]
+    if not moved:
+        return None
+    return "cards moved on after the drop had landed: " + ", ".join(f"{d:+d} pt at y {y}" for y, d in moved[:8])
+
+
 def part_gone(w):
     """How much of its way a card has gone, `w` being the time since it left in units of the spring of
     CardMotion.close (smooth, 0.26 s)."""
@@ -787,6 +815,8 @@ for name, start, end, mark, frames, _ in windows:
         bad.append(went_back)
     if name.startswith("close") and (lost := drop_check(name, frames) or gone_check(name, frames)):
         bad.append(lost)
+    if name.startswith("drop") and (went_on := rest_check([img for t, img in frames if t <= landed][-1], frames[-1][1])):
+        bad.append(went_on)
     # From the last picture before it moved to the one it landed on. Not for coming back into the app.
     if name.startswith("morph") and "back_into" not in name:
         shown = [f for f in frames if f[0] <= landed]
