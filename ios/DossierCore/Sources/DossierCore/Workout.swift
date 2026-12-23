@@ -328,6 +328,22 @@ public func dayTemplate(_ doc: Doc, _ settings: Settings, day: String?, _ now: D
     return isActivityDay(day) ? [] : kept
 }
 
+/// What a workout called `day` lists at `place`, both on Today before it starts and on the workout screen through all of
+/// it: today's own sets don't change it. At the gym that is `dayTemplate`. Away from it a workout done before lists what
+/// usually fits there (`usualExercises`).
+public func workoutList(_ doc: Doc, _ settings: Settings, day: String?, _ now: Date, place: Place,
+                        unavailable: Set<String>, starter: [String]?, kept: [String],
+                        calendar: Calendar = .log) -> [String] {
+    let known = day.flatMap { normalizeDay($0).key }
+        .flatMap { lastSessionSummary(doc, settings, dayKey: $0, now, calendar: calendar) == nil ? nil : $0 }
+    if place == .gym || known == nil {
+        let list = dayTemplate(doc, settings, day: day, now, starter: starter, kept: kept, calendar: calendar)
+        if !list.isEmpty { return list }
+    }
+    guard let known else { return [] }
+    return usualExercises(doc, settings, now, dayKey: known, place: place, unavailable: unavailable, calendar: calendar)
+}
+
 // MARK: - Day types
 
 public struct DayChoice: Equatable, Hashable, Sendable {
@@ -462,29 +478,30 @@ public func fitsWorkoutDay(_ name: String, dayKey: String?, allowUnsorted: Bool 
 
 /// Exercises to do next, likeliest first: the rest of the last session of today's day type in its order, then
 /// whatever else is usually done on this day type, then recent exercises that work the same muscles.
-/// A push day does not pick up leg extensions from other days. Nothing already done today, nor
+/// A push day does not pick up leg extensions from other days, but what this day has regularly stays on it whatever
+/// muscle it is filed under (rear delt rows on Pull). Nothing already done today, nor
 /// `current`, nor anything related to them (Chin ups and Weighted chin ups).
 ///
 /// Away from the gym (apartment, home) that place's own history comes first: its last session of this day type in
 /// its order, then what its sessions usually hold (this day type first, then any), then the gym logic above.
 /// Exercises in `unavailable` (exercise keys) are never offered there, since the place lacks the equipment; at the
-/// gym `unavailable` is ignored.
+/// gym `unavailable` is ignored. `skipDone` off: what was done today is offered too.
 public func upNext(_ doc: Doc, _ settings: Settings, _ now: Date, current: String? = nil, dayKey: String? = nil,
                    place: Place = .gym, unavailable: Set<String> = [], limit: Int = 8,
-                   calendar: Calendar = .log) -> [String] {
+                   skipDone: Bool = true, calendar: Calendar = .log) -> [String] {
     let today = todayEntry(doc, now, calendar: calendar)
     let before = today?.index ?? doc.entries.count
     let aliases = settings.aliases
     let dayKey = dayKey ?? today?.dayKey
     var done: [String] = []
-    for l in today.map(countingLines) ?? [] { done += [l.name!, exerciseKey(l.name!, aliases)] }
+    for l in skipDone ? today.map(countingLines) ?? [] : [] { done += [l.name!, exerciseKey(l.name!, aliases)] }
     if let current { done += [current, exerciseKey(current, aliases)] }
     let latest = spellingIndex(doc, before, aliases).latest
 
     var out: [String] = []
     var seen = Set<String>()
-    func offer(_ name: String, fromThisDay: Bool) {
-        guard fitsWorkoutDay(name, dayKey: dayKey, allowUnsorted: fromThisDay) else { return }
+    func offer(_ name: String, fromThisDay: Bool, regular: Bool = false) {
+        guard regular || fitsWorkoutDay(name, dayKey: dayKey, allowUnsorted: fromThisDay) else { return }
         let key = exerciseKey(name, aliases)
         let spelling = latest[key] ?? name
         if seen.contains(key) || (place != .gym && unavailable.contains(key)) || done.contains(where: { related($0, key) || related($0, spelling) }) { return }
@@ -493,20 +510,29 @@ public func upNext(_ doc: Doc, _ settings: Settings, _ now: Date, current: Strin
     }
 
     /// Offers the exercises of `entries`' most recent one in order, then all of them by how often they appear in
-    /// the last 12.
+    /// the last 12. One done in two of those 12 sessions, or in the only one there is, belongs to this day.
     func offerFrom(_ entries: [Entry], reference: Bool, fromThisDay: Bool) {
-        if reference, let ref = entries.last { for l in countingLines(ref) { offer(l.name!, fromThisDay: fromThisDay) } }
         var count: [String: Int] = [:]
+        var sessions: [String: Int] = [:]
         var name: [String: String] = [:]
-        for e in entries.suffix(12) {
+        let recent = entries.suffix(12)
+        for e in recent {
+            var here = Set<String>()
             for l in countingLines(e) {
                 let k = exerciseKey(l.name!, aliases)
                 count[k, default: 0] += 1
+                if here.insert(k).inserted { sessions[k, default: 0] += 1 }
                 name[k] = l.name!
             }
         }
+        func regular(_ k: String) -> Bool { fromThisDay && sessions[k, default: 0] >= min(2, recent.count) }
+        if reference, let ref = entries.last {
+            for l in countingLines(ref) {
+                offer(l.name!, fromThisDay: fromThisDay, regular: regular(exerciseKey(l.name!, aliases)))
+            }
+        }
         for k in count.keys.sorted(by: { count[$0]! != count[$1]! ? count[$0]! > count[$1]! : $0 < $1 }) {
-            offer(name[k]!, fromThisDay: fromThisDay)
+            offer(name[k]!, fromThisDay: fromThisDay, regular: regular(k))
         }
     }
     let past = doc.entries.prefix(before).filter { !countingLines($0).isEmpty }
@@ -543,12 +569,13 @@ public func typicalSessionSize(_ doc: Doc, _ now: Date, dayKey: String, calendar
 /// The exercises Home plans for a day type: as many as a session of it usually has (`typicalSessionSize`), the ones
 /// done most often in its last 12 sessions (ties: the order of `upNext`, so the last session's own order wins),
 /// shown in `upNext`'s order. Everything else `upNext` would offer (rarely done variants, exercises borrowed from
-/// other day names) stays available as Up next during the workout and in the exercise picker.
+/// other day names) stays available as Up next during the workout and in the exercise picker. Today's own sets don't
+/// change it.
 public func usualExercises(_ doc: Doc, _ settings: Settings, _ now: Date, dayKey: String, place: Place = .gym,
                            unavailable: Set<String> = [], calendar: Calendar = .log) -> [String] {
     let size = typicalSessionSize(doc, now, dayKey: dayKey, calendar: calendar)
     let ordered = upNext(doc, settings, now, dayKey: dayKey, place: place, unavailable: unavailable,
-                         limit: 50, calendar: calendar)
+                         limit: 50, skipDone: false, calendar: calendar)
     let aliases = settings.aliases
     var count: [String: Int] = [:]
     for e in doc.entries.prefix(beforeIndex(doc, now, calendar)).filter({ $0.dayKey == dayKey }).suffix(12) {
