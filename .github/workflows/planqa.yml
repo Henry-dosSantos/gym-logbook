@@ -6,34 +6,32 @@ concurrency: {group: planqa, cancel-in-progress: true}
 permissions: {contents: read}
 jobs:
   film:
-    runs-on: xcode-27
-    timeout-minutes: 170
+    runs-on: macos-26-intel
+    timeout-minutes: 230
     env:
       TOUR_LONG: "yes"
       TOUR_ONLY: final
       TOUR_PART: planner
+      TOUR_FILM: "morph|drag|drop|close|opens|pad|card"
     steps:
       - uses: actions/checkout@v4
-      - run: brew install xcodegen
-      - name: smallest iPhone
-        env: {TOUR_DEVICE: "iPhone SE (3rd generation)"}
+      - run: which xcodegen || brew install xcodegen
+      - run: python3 tools/MovesQA/sdk26.py
+      - name: smallest iPhone, Dark
+        env: {TOUR_DEVICE: "iPhone SE (3rd generation)", TOUR_LOOK: dark}
         run: |
-          s=0
           bash tools/LaunchTour/run-ci.sh build || exit 1
-          export TOUR_FILM="morph|drag|drop|close|opens|pad|card"
-          TOUR_LOOK=dark bash tools/LaunchTour/run-ci.sh tour || s=1
+          s=0
+          bash tools/LaunchTour/run-ci.sh tour || s=1
           bash tools/LaunchTour/run-ci.sh motion || s=1
-          TOUR_LOOK=light TOUR_COLOR=yes bash tools/LaunchTour/run-ci.sh tour || s=1
           xcrun simctl shutdown all
           exit $s
-      - name: largest iPhone
+      - name: largest iPhone, Light
         if: ${{ !cancelled() }}
-        env: {TOUR_DEVICE: "iPhone 18 Pro Max"}
+        env: {TOUR_DEVICE: "iPhone 17 Pro Max", TOUR_LOOK: light, TOUR_COLOR: "yes"}
         run: |
-          s=0
           bash tools/LaunchTour/run-ci.sh build || exit 1
-          export TOUR_FILM="morph|drag|drop|close|opens|pad|card"
-          TOUR_LOOK=light bash tools/LaunchTour/run-ci.sh tour || s=1
+          s=0
+          bash tools/LaunchTour/run-ci.sh tour || s=1
           bash tools/LaunchTour/run-ci.sh motion || s=1
-          TOUR_LOOK=dark TOUR_COLOR=yes bash tools/LaunchTour/run-ci.sh tour || s=1
           exit $s

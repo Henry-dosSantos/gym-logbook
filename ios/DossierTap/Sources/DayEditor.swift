@@ -27,6 +27,8 @@ struct DayEditor: View {
     @State private var picking = false
     @State private var editingSet: EditorSet?
     @State private var rangeEdit: RangeEdit?
+    @State private var exerciseMenu: ExerciseMenu?
+    @State private var menuSources = MenuSources()
     @State private var saveFailed = false
     @State private var bouts: [CardioEntry] = []
     /// A past day's exercises as they were filled in for it, before any change.
@@ -46,12 +48,15 @@ struct DayEditor: View {
         }
     }
 
-    /// The exercise's options card (`menu` set) or its rep range card. Different ids, so going from the options to
-    /// the rep range swaps the card in place.
     private struct RangeEdit: Identifiable {
         let name: String
-        var menu: UUID? = nil
-        var id: String { (menu == nil ? "range-" : "menu-") + name }
+        var id: String { "range-" + name }
+    }
+
+    /// The exercise whose options are open.
+    private struct ExerciseMenu: Identifiable {
+        let id: UUID
+        let name: String
     }
 
     private struct EditorSet: Identifiable {
@@ -122,14 +127,11 @@ struct DayEditor: View {
                 }
                 .sensoryFeedback(.selection, trigger: exercises.count)
                 .cardCover(item: $rangeEdit, pageStays: true) { edit in
-                    if let row = edit.menu {
-                        ClosesCard { exerciseOptions(row, name: edit.name, dismiss: $0) }
-                    } else {
-                        RepRangeSheet(name: edit.name, range: model.repRange(edit.name)) { range in
-                            model.setRepRange(edit.name, range)
-                        }
+                    RepRangeSheet(name: edit.name, range: model.repRange(edit.name)) { range in
+                        model.setRepRange(edit.name, range)
                     }
                 }
+                .optionsMenu(item: $exerciseMenu, sources: menuSources) { exerciseOptions($0.id, name: $0.name) }
         }
         .cardCloseGuard {
             guard losesWork else { return true }
@@ -303,27 +305,21 @@ struct DayEditor: View {
     // MARK: Exercises
 
     /// An exercise's options (what the system menu held): rep range, move up or down, remove.
-    private func exerciseOptions(_ row: UUID, name: String, dismiss: CloseCard.Action) -> some View {
+    private func exerciseOptions(_ row: UUID, name: String) -> OptionsMenu {
         let i = exercises.firstIndex { $0.id == row }
         let range = model.repRange(name)
-        var options = [OptionsCard.Option(title: "Rep range \(range.lowerBound)\u{2013}\(range.upperBound)",
-                                          systemImage: "arrow.up.and.down") {
+        var options = [MenuOption(title: "Rep range \(range.lowerBound)\u{2013}\(range.upperBound)",
+                                  systemImage: "arrow.up.and.down") {
             rangeEdit = RangeEdit(name: name)
         }]
         if let i, i > 0 {
-            options.append(.init(title: "Move up", systemImage: "arrow.up") {
-                dismiss { move(i, by: -1) }
-            })
+            options.append(.init(title: "Move up", systemImage: "arrow.up") { move(i, by: -1) })
         }
         if let i, i < exercises.count - 1 {
-            options.append(.init(title: "Move down", systemImage: "arrow.down") {
-                dismiss { move(i, by: 1) }
-            })
+            options.append(.init(title: "Move down", systemImage: "arrow.down") { move(i, by: 1) })
         }
-        options.append(.init(title: "Remove", systemImage: "trash", destructive: true) {
-            dismiss { remove(row) }
-        })
-        return OptionsCard(title: properName(name), options: options, cancel: { dismiss() })
+        options.append(.init(title: "Remove", systemImage: "trash", destructive: true) { remove(row) })
+        return OptionsMenu(title: properName(name), options: options)
     }
 
     private func exerciseCard(_ i: Int, _ ex: DraftExercise) -> some View {
@@ -332,7 +328,7 @@ struct DayEditor: View {
                 Text(properName(ex.name)).font(.headline)
                 Spacer(minLength: 8)
                 Button {
-                    rangeEdit = RangeEdit(name: ex.name, menu: ex.id)
+                    exerciseMenu = ExerciseMenu(id: ex.id, name: ex.name)
                 } label: {
                     Image(systemName: "ellipsis")
                         .font(.body.weight(.semibold))
@@ -340,6 +336,7 @@ struct DayEditor: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.press)
+                .menuSource(ex.id, in: menuSources)
                 .accessibilityLabel("Options for \(properName(ex.name))")
             }
             if let hint = model.progressionHint(ex.name) {

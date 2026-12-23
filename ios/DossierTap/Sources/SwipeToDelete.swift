@@ -257,6 +257,7 @@ struct SwipeToDelete<ID: Hashable, Content: View>: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(deleteLabel)
+                // The drag uncovers it; the row coming back covers it again.
                 .transition(.asymmetric(insertion: .identity, removal: Theme.uncover(.trailing)))
             }
             Group {
@@ -402,6 +403,7 @@ struct NameSwipeRow<ID: Hashable, Content: View>: View {
     }
 
     private func track(_ dx: CGFloat) {
+        guard !actions.isEmpty else { return }
         if open != nil, open != id { open = nil }
         if !swiped { swiped = true }
         let base = dragBase ?? (offset <= -reveal + 1 ? -reveal : 0)
@@ -412,6 +414,7 @@ struct NameSwipeRow<ID: Hashable, Content: View>: View {
 
     private func release(_ dx: CGFloat, _ velocity: CGFloat) {
         dragBase = nil
+        guard !actions.isEmpty else { return }
         if offset < -reveal * 0.4 || velocity < -400 {
             withAnimation(settle) { offset = -reveal }
             open = id

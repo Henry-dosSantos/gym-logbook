@@ -62,7 +62,7 @@ struct SettingsScreen: View {
     /// In the page's bar, under the title; scrolled down it folds into the magnifying glass.
     private var searchField: some View {
         HStack {
-            Image(systemName: "magnifyingglass")
+            Image(systemName: "magnifyingglass").fontWeight(.semibold)
             TextField("Search settings", text: $search)
                 .autocorrectionDisabled()
                 .focused($searchFocused)
@@ -70,14 +70,24 @@ struct SettingsScreen: View {
                 .onSubmit { searchFocused = false }
             if !search.isEmpty {
                 Button("Clear", systemImage: "xmark.circle.fill") { search = "" }.labelStyle(.iconOnly)
-                    .transition(Theme.transition(.scale.combined(with: .opacity)))
+                    .transition(Theme.transition(.scale))
             }
         }
-        .animation(Theme.quick, value: search.isEmpty)
-        .padding(.horizontal, 16).frame(minHeight: 48).background(Theme.tile, in: Capsule())
+        .animation(Theme.snappy, value: search.isEmpty)
+        .padding(.horizontal, 14).frame(minHeight: 48)
+        .foldingSearch()
     }
 
-    @ViewBuilder private var settingsIndex: some View {
+    private var settingsIndex: some View {
+        VStack(alignment: .leading, spacing: Theme.section) {
+            Group { matchingCards }.slidesOver(gap: Theme.section)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .clipped()
+        .risesOver()
+    }
+
+    @ViewBuilder private var matchingCards: some View {
         let schedule = matches("training schedule other training sport BJJ split days repeat rotation weekly beginner brand new lifter preset")
         let progression = matches("training progression weight reps")
         let live = matches("live activity activities lock screen lockscreen dynamic island timer workout")
@@ -166,8 +176,8 @@ struct SettingsScreen: View {
                 if searching {
                     settingsIndex
                 } else {
-                    AnyView(quickSection)
-                    settingsGroups
+                    AnyView(quickSection).staysUnderResults()
+                    Group { settingsGroups }.staysUnderResults()
                 }
             }
             .animation(Theme.snappy, value: search)
@@ -177,7 +187,8 @@ struct SettingsScreen: View {
             .frame(maxWidth: .infinity)
         }
         .returnToTop(on: .settings)
-        .scrollDismissesKeyboard(.interactively)
+        // At once, not with the finger: the field folds away as the page scrolls.
+        .scrollDismissesKeyboard(.immediately)
         // The app's own bar: the title gets a glass border and the search folds into a magnifying glass on
         // scroll, everything gliding left. The title keeps its size.
         .pageBar { compact in
@@ -207,7 +218,7 @@ struct SettingsScreen: View {
                             searchField.frame(minHeight: 52)
                             ScrollView {
                                 VStack(alignment: .leading, spacing: Theme.section) {
-                                    if searching { settingsIndex } else { settingsGroups }
+                                    if searching { settingsIndex } else { Group { settingsGroups }.staysUnderResults() }
                                 }
                                 .animation(Theme.snappy, value: search)
                                 .padding(.bottom, Theme.group)
@@ -272,8 +283,11 @@ private struct SettingsPage: View {
                 .animation(Theme.spring, value: speaks)
                 .frame(maxWidth: columnWidth)
                 .padding(.horizontal, margin)
-                .padding(.vertical, Theme.group)
+                .padding(.top, Theme.group)
         }
+        // iOS lifts a typed field just clear of the keyboard: this much more, so that the taller buttons beside it
+        // (Warm-up rest) are clear of it too.
+        .safeAreaPadding(.bottom, 24)
         .scrollIndicators(scrollBar ? .visible : .hidden, axes: .vertical)
         .returnToTop(on: .settings)
         .pageTitle(name)
@@ -635,7 +649,7 @@ extension SettingsScreen {
                       selection: Binding(get: { model.prefs.weekColors ? "color" : "plain" },
                                          set: { value in withAnimation(Theme.snappy) { model.setWeekColors(value == "color") } }))
             if model.prefs.weekColors {
-                Group {
+                VStack(alignment: .leading, spacing: Theme.group) {
                     Divider()
                     Text("Pick a palette, then tap a workout to change its color. Picking a color another workout has swaps the two.")
                         .font(.footnote)
@@ -799,18 +813,20 @@ extension SettingsScreen {
         withAnimation(Theme.quick) { model.setSchedule(next) }
     }
 
-    /// A weekday's day type in Schedule: tapping it opens the app's own options card (was a system menu).
+    /// A weekday's day type in Schedule: tapping it opens the choices beside it (`optionsMenu`).
     fileprivate struct WeekdayDayPicker: View {
         let weekday: String
         let current: String
         let options: [String]
         let pick: (String) -> Void
-        @State private var open = false
+        private struct Choosing: Identifiable { let id: String }
+        @State private var choosing: Choosing?
+        @State private var sources = MenuSources()
 
         var body: some View {
-            Button { open = true } label: {
+            Button { choosing = Choosing(id: weekday) } label: {
                 HStack(spacing: 4) {
-                    Text(current).contentTransition(.opacity)
+                    Text(current).rolls(current)
                     Image(systemName: "chevron.up.chevron.down").font(.caption.weight(.bold))
                 }
                 .font(.body.weight(.semibold))
@@ -820,13 +836,11 @@ extension SettingsScreen {
             }
             .buttonStyle(.press)
             .accessibilityLabel("\(weekday): \(current)")
-            .cardCover(isPresented: $open) {
-                OptionsCard(title: weekday, options: options.map { name in
-                    OptionsCard.Option(title: name, selected: name == current) {
-                        pick(name)
-                        open = false
-                    }
-                }, cancel: { open = false })
+            .menuSource(weekday, in: sources)
+            .optionsMenu(item: $choosing, sources: sources) { _ in
+                OptionsMenu(title: weekday, options: options.map { name in
+                    MenuOption(title: name, selected: name == current) { pick(name) }
+                })
             }
         }
     }
@@ -872,7 +886,7 @@ extension SettingsScreen {
             .sensoryFeedback(.selection, trigger: model.prefs.split)
 
             if model.prefs.split == .custom {
-                Group {
+                VStack(alignment: .leading, spacing: 0) {
                     Divider()
                     customDays
                 }
@@ -1008,7 +1022,7 @@ extension SettingsScreen {
             ))
             .toggleStyle(.dossier)
             if model.prefs.restTimer {
-                Group {
+                VStack(alignment: .leading, spacing: Theme.group) {
                     Toggle("Notify when rest ends", isOn: Binding(
                         get: { model.prefs.restNotify },
                         set: { on in
@@ -1030,7 +1044,7 @@ extension SettingsScreen {
                     ))
                     .toggleStyle(.dossier)
                     if speakWhenRestEnds {
-                        Group {
+                        VStack(alignment: .leading, spacing: Theme.group) {
                             // A labeled, outlined field with a pencil, so it reads as something to type in.
                             VStack(alignment: .leading, spacing: 6) {
                                 Text("What it says · tap to edit").font(.subheadline.weight(.semibold))
@@ -1144,7 +1158,7 @@ extension SettingsScreen {
             }
             .buttonStyle(.press)
             if let exportURL {
-                Group {
+                VStack(alignment: .leading, spacing: Theme.group) {
                     Divider()
                     ShareLink(item: exportURL) {
                         SettingsRowLabel(title: "Export for AI", systemImage: "sparkles",
@@ -1174,7 +1188,7 @@ extension SettingsScreen {
                 if cloud.status != .notInBuild {
                     Divider()
                     Label("iCloud", systemImage: "icloud").font(.headline)
-                    Group {
+                    VStack(alignment: .leading, spacing: 8) {
                         switch cloud.status {
                         case .starting: Text("Checking iCloud…")
                         case .on:
@@ -1192,7 +1206,7 @@ extension SettingsScreen {
             .font(.subheadline)
             .animation(Theme.snappy, value: cloud.status)
             if cloud.status == .on {
-                Group {
+                VStack(alignment: .leading, spacing: Theme.group) {
                     Divider()
                     NavigationLink {
                         CloudCopyList()
@@ -1329,11 +1343,10 @@ private struct DayToggleStyle: ButtonStyle {
         configuration.label
             .font(.subheadline.bold())
             .fontDesign(.rounded)
-            .foregroundStyle(selected ? Theme.onText : Theme.text)
             // 44 pt tall to tap; as wide as seven fit across the row (up to 44), the glass a circle inside.
             .frame(minWidth: 32, maxWidth: Theme.tap, minHeight: Theme.tap)
             .contentShape(Rectangle())
-            .glassEffect(.choice(selected: selected), in: Circle())
+            .picked(selected, in: Circle())
             .modifier(GlassPress(isPressed: configuration.isPressed))
     }
 }
@@ -1440,6 +1453,8 @@ struct WarmupDuration: View {
     var invalid: Binding<Bool> = .constant(false)
     @State private var editing: String?
     @State private var selection: TextSelection?
+    /// The rest the field was opened with: deleting everything goes back to it, not to the last digit left.
+    @State private var opened: Int?
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -1471,9 +1486,11 @@ struct WarmupDuration: View {
             }, set: {
                 editing = $0
                 invalid.wrappedValue = WarmupRest.parse($0) == nil
-                if let value = WarmupRest.parse($0) { seconds = value }
+                if let value = WarmupRest.parse($0) ?? ($0.isEmpty ? opened : nil) { seconds = value }
             }), selection: $selection)
+            // Not the number pad: "1:15" needs the colon. No suggestions: their bar covered the buttons beside the field.
             .keyboardType(.numbersAndPunctuation)
+            .autocorrectionDisabled()
             .multilineTextAlignment(.center)
             .font(.headline.monospacedDigit()).fontDesign(.rounded)
             .modifier(RollingDigits(text: editing ?? (seconds == 0 ? "Off" : RestFormat.clock(seconds)),
@@ -1484,6 +1501,7 @@ struct WarmupDuration: View {
             .onSubmit { focused = false }
             .onChange(of: focused) { _, active in
                 if active {
+                    opened = seconds
                     let text = editing ?? (seconds == 0 ? "Off" : RestFormat.clock(seconds))
                     selection = TextSelection(range: text.startIndex..<text.endIndex)
                 } else if !invalid.wrappedValue {

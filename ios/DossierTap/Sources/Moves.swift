@@ -11,6 +11,7 @@ import UIKit
 //   rows that replace other rows         .transition(Theme.swap(.leading)) and (.trailing), in something clipped
 //   one drawing over another             .transition(Theme.sweep)
 //   words that change                    Text(words).rolls(words)
+//   a choice that is on or off           label.picked(on, in: Capsule()); a row of them, one on: ChoiceBar
 //
 // Each needs an animated change (`withAnimation`, `.animation(_, value:)`), like any transition.
 
@@ -28,6 +29,9 @@ extension Theme {
     /// One drawing takes over from another in the same place: a line runs across, the new one behind it and the old one
     /// ahead of it. They are never on top of each other.
     static var sweep: AnyTransition { transition(AnyTransition(Uncover(arrives: .leading, leaves: .trailing))) }
+
+    /// Rolls up and out as what replaces it comes up from under it. In something clipped to its own line.
+    static var roll: AnyTransition { transition(AnyTransition(Roll())) }
 
     /// Comes in from a side of what holds it, and leaves by the same side.
     static func slide(_ edge: Edge) -> AnyTransition { transition(.move(edge: edge)) }
@@ -51,7 +55,7 @@ extension View {
     /// their own line. Set in an animated change, or with an `.animation(_, value:)` after it.
     func rolls<Words: Hashable>(_ words: Words, alignment: Alignment = .leading) -> some View {
         ZStack(alignment: alignment) {
-            id(words).transition(Theme.transition(AnyTransition(Roll())))
+            id(words).transition(Theme.roll)
         }
         .clipped()
     }
@@ -69,6 +73,84 @@ extension View {
         modifier(GrowStep(size: on || Theme.reduceMotion ? 1 : 0, anchor: anchor))
             .opacity(on || !Theme.reduceMotion ? 1 : 0)
     }
+}
+
+extension View {
+    /// A choice that is on or off: the fill spreads over it from `start` and draws back into it, and what it covers is
+    /// drawn again in `ink`. Changed as colors, a pill and its words were the same gray half way. The view itself sets
+    /// no color of its own. `off`: what it stands on when off, plain glass when nil.
+    func picked<S: Shape>(_ on: Bool, in shape: S, off: Color? = nil, offInk: Color = Theme.text,
+                          fill: Color = Theme.text, ink: Color = Theme.onText,
+                          from start: UnitPoint = .center) -> some View {
+        modifier(Picked(on: on, shape: shape, off: off, offInk: offInk, fill: fill, ink: ink, start: start))
+    }
+}
+
+private struct Picked<S: Shape>: ViewModifier {
+    let on: Bool
+    let shape: S
+    let off: Color?
+    let offInk: Color
+    let fill: Color
+    let ink: Color
+    let start: UnitPoint
+
+    func body(content: Content) -> some View {
+        content
+            .foregroundStyle(offInk)
+            .modifier(PickedBase(shape: shape, color: off))
+            .overlay {
+                content
+                    .foregroundStyle(ink)
+                    .background(fill, in: shape)
+                    .clipShape(Spread(part: on || Theme.reduceMotion ? 1 : 0, start: start))
+                    .opacity(on || !Theme.reduceMotion ? 1 : 0)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+    }
+}
+
+private struct PickedBase<S: Shape>: ViewModifier {
+    let shape: S
+    let color: Color?
+
+    func body(content: Content) -> some View {
+        if let color {
+            content.background(color, in: shape)
+        } else {
+            content.glassEffect(.regular, in: shape).glassEffectTransition(.identity)
+        }
+    }
+}
+
+/// A circle around a point of its room that covers all of it at 1.
+private struct Spread: Shape {
+    var part: CGFloat
+    let start: UnitPoint
+    var animatableData: CGFloat {
+        get { part }
+        set { part = newValue }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        guard part > 0 else { return Path() }
+        let x = rect.width * start.x, y = rect.height * start.y
+        let radius = hypot(max(x, rect.width - x), max(y, rect.height - y)) * part
+        return Path(ellipseIn: CGRect(x: rect.minX + x - radius, y: rect.minY + y - radius,
+                                      width: 2 * radius, height: 2 * radius))
+    }
+}
+
+/// The part of a row of choices that the one picked takes up, as it travels to the next one.
+struct PickedWindow: Shape {
+    var place: CGRect
+    var animatableData: CGRect.AnimatableData {
+        get { place.animatableData }
+        set { place.animatableData = newValue }
+    }
+
+    func path(in rect: CGRect) -> Path { Capsule().path(in: place) }
 }
 
 // MARK: - The moves

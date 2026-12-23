@@ -17,6 +17,8 @@ struct GoalSheet: View {
     @State private var weight: Double = 0
     @State private var weightText = ""
     @State private var weightSelection: TextSelection?
+    /// The weight the field was opened with: deleting everything goes back to it, not to the last digit left.
+    @State private var openedWeight: Double?
     @State private var reps = 5
     @State private var date = Date()
     @State private var mode: GoalMode = .estimated
@@ -115,10 +117,9 @@ struct GoalSheet: View {
             Text(title)
                 .font(.headline)
                 .fontDesign(.rounded)
-                .foregroundStyle(selected ? Theme.onText : Theme.text)
                 .frame(maxWidth: .infinity, minHeight: Theme.tap)
                 .contentShape(Capsule())
-                .glassEffect(.choice(selected: selected), in: Capsule())
+                .picked(selected, in: Capsule())
         }
         .buttonStyle(.press)
         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -138,10 +139,12 @@ struct GoalSheet: View {
                     .modifier(RollingDigits(text: weightText, font: Theme.number(44), alignment: .center,
                                             placeholder: jsNumber(weight)))
                     .onChange(of: typing) { _, now in
+                        if now { openedWeight = weight } else if weightText.isEmpty { weightText = jsNumber(weight) }
                         // The whole number is selected, so the first key replaces it.
                         weightSelection = now ? TextSelection(range: weightText.startIndex..<weightText.endIndex) : nil
                     }
                     .onChange(of: weightText) { _, new in
+                        if new.isEmpty, let openedWeight { weight = openedWeight }
                         let typed = new.replacingOccurrences(of: ",", with: ".")
                         if let w = Double(typed), w.isFinite, w >= 0 { weight = min(w, 2000) }
                     }
@@ -218,7 +221,7 @@ struct GoalSheet: View {
         VStack(alignment: .leading, spacing: Theme.group) {
             Text("By \(date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day().year()))")
                 .font(.title3.bold())
-                .contentTransition(.numericText())
+                .rolls(date)
                 .animation(Theme.quick, value: date)
             ScrollView(.horizontal) {
                 GlassEffectContainer(spacing: 8) {
@@ -231,11 +234,10 @@ struct GoalSheet: View {
                                 Text(quick.0)
                                     .font(.subheadline.weight(.semibold))
                                     .fontDesign(.rounded)
-                                    .foregroundStyle(selected ? Theme.onText : Theme.text)
                                     .padding(.horizontal, 14)
                                     .frame(minHeight: Theme.tap)
                                     .contentShape(Capsule())
-                                    .glassEffect(.choice(selected: selected), in: Capsule())
+                                    .picked(selected, in: Capsule())
                             }
                             .buttonStyle(.glassPress)
                         }
@@ -347,7 +349,7 @@ struct MonthGrid: View {
             HStack {
                 Text(monthStart.formatted(.dateTime.month(.wide).year()))
                     .font(.headline)
-                    .contentTransition(.numericText())
+                    .rolls(monthStart)
                 Spacer()
                 Button { shift(-1) } label: { Image(systemName: "chevron.left") }
                     .buttonStyle(GlassCircleStyle())

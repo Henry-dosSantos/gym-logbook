@@ -95,8 +95,8 @@ struct BarLoader: View {
                 .contentTransition(.numericText())
             Text(status)
                 .font(.body.weight(.medium))
-                .contentTransition(.numericText())
                 .fixedSize(horizontal: false, vertical: true)
+                .rolls(status)
         }
         .fontDesign(.rounded)
         .animation(Theme.quick, value: sum)
@@ -320,9 +320,8 @@ private struct UnitSwitch: View {
             Text(value)
                 .font(.body.weight(.bold))
                 .fontDesign(.rounded)
-                .foregroundStyle(on ? Theme.onText : Theme.text)
                 .frame(minWidth: 48, minHeight: Theme.tap)
-                .background { if on { Capsule().fill(Theme.text) } }
+                .picked(on, in: Capsule(), off: .clear)
                 .contentShape(Capsule())
         }
         .buttonStyle(.press)

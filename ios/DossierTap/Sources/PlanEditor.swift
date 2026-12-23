@@ -464,8 +464,14 @@ struct PlanEditor: View {
         let height = page.containerSize.height, highest: CGFloat = 32
         let lowest = max(highest, height - dockHeight - (end - frame.minY) - 14)
         let top = frame.minY - page.contentOffset.y
-        let place = min(max(highest, top), lowest)
+        var place = min(max(highest, top), lowest)
         guard height > frame.height, abs(place - top) > 1 else { return }
+        // A short phone has to move for most sets: then the exercise comes up whole under the bar, not the day's name cut
+        // in half by it.
+        if lowPage, let card = frames[pick.row] {
+            let whole = frame.minY - card.minY + 14
+            if (highest...lowest).contains(whole) { place = whole }
+        }
         withAnimation(justOpened ? nil : glide) {
             proxy.scrollTo(sets[first].id, anchor: UnitPoint(x: 0.5, y: place / (height - frame.height)))
         }

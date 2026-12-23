@@ -263,10 +263,9 @@ struct CardioForm: View {
             .lineLimit(2)
             .minimumScaleFactor(0.85)
             .multilineTextAlignment(.leading)
-            .foregroundStyle(on ? Theme.onText : Theme.text)
             .padding(.horizontal, 12)
             .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
-            .background(on ? Theme.accent : Theme.tile, in: Theme.squircleSmall)
+            .picked(on, in: Theme.squircleSmall, off: Theme.tile, fill: Theme.accent)
             .contentShape(Theme.squircleSmall)
         }
         .buttonStyle(.fluid)
