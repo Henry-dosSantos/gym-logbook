@@ -82,6 +82,11 @@ enum AppTab: String, Hashable {
         tab = .today
         guard model.prefs.setupDone, model.logProblem == nil else { return }
         if !model.today.started, let day = model.selectedChoice {
+            // A class is logged once it is over, and cardio from its card on Today: neither starts a workout.
+            if isActivityDay(day.name), model.plan(for: day).isEmpty {
+                if classActivity(day.name) != nil { model.classToLog = ClassToLog(name: day.name) }
+                return
+            }
             withAnimation(Theme.spring) { model.begin(day.name) }
         }
     }

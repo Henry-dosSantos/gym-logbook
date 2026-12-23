@@ -958,8 +958,9 @@ struct CoachStep: Identifiable, Equatable {
                       tab: .workout,
                       done: { $0.draft.weight != $1.weight },
                       perform: { $0.weightUp() }),
-            CoachStep(id: "log", target: .marks([.logSet]), title: "Log it in one tap",
-                      text: "Do your set, then tap Log set.",
+            CoachStep(id: "log", target: .marks([.logSet]), title: "Log it when you finish",
+                      text: "Tap Log set as soon as you finish a set, never before it."
+                          + (sample.prefs.restTimer ? " Your rest starts the moment you tap." : ""),
                       tab: .workout, glides: true,
                       done: { $0.today.setCount > $1.sets },
                       perform: { $0.logDraft() }),

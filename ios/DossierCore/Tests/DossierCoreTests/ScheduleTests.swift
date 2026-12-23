@@ -341,3 +341,139 @@ final class ExerciseSummaryLineTests: XCTestCase {
                        "Romanian Deadlift With A Very Long Name Indeed +1")
     }
 }
+
+/// Saved plans follow the order when a workout is skipped (`plansFollowingSchedule`).
+final class PlansFollowingScheduleTests: XCTestCase {
+    private let ppl = ["Push", "Pull", "Legs"]
+    private let rotation = Schedule(mode: .rotation, restEvery: 3)
+    /// Henry's days: Dec 17 Legs, 18 Pull, 19 Push, 20 rest, 21 Legs, 22 rest.
+    private let log: [(DayDate, String)] = [
+        (day(2026, 12, 13), "Legs"), (day(2026, 12, 14), "Pull"), (day(2026, 12, 15), "Push"),
+        (day(2026, 12, 17), "Legs"), (day(2026, 12, 18), "Pull"), (day(2026, 12, 19), "Push (home)"),
+        (day(2026, 12, 21), "Legs (home)")]
+
+    private func plans(_ days: [(Int, String)], chosen: Set<Int> = []) -> [DayDate: PlannedWorkout] {
+        Dictionary(uniqueKeysWithValues: days.map { d, name in
+            let date = day(2026, 12, d)
+            // The bench reps carry the date, to see where each plan's sets end up.
+            let sets = [SetInput(weight: .number(100), reps: d)]
+            return (date, PlannedWorkout(date: date, dayName: name,
+                                         exercises: isRestDay(name) ? [] : [PlannedExercise(name: "Bench", sets: sets)],
+                                         chosen: chosen.contains(d) ? true : nil))
+        })
+    }
+
+    private func follow(_ plans: [DayDate: PlannedWorkout], on d: Int = 23, _ log: [(DayDate, String)]? = nil,
+                        _ schedule: Schedule? = nil) -> [DayDate: PlannedWorkout] {
+        plansFollowingSchedule(plans, schedule ?? rotation, parseDoc(logText(log ?? self.log)), local(2026, 12, d, 2),
+                               split: ppl)
+    }
+
+    /// What each day shows: its plan, else the suggestion.
+    private func shown(_ plans: [DayDate: PlannedWorkout], _ days: ClosedRange<Int>, on d: Int = 23,
+                       _ log: [(DayDate, String)]? = nil) -> [String?] {
+        let suggested = scheduleSuggestions(rotation, parseDoc(logText(log ?? self.log)), s, local(2026, 12, d, 2),
+                                            split: ppl, planned: plans.mapValues(\.dayName), through: day(2026, 12, 31))
+        return days.map { plans[day(2026, 12, $0)]?.dayName ?? suggested[day(2026, 12, $0)] }
+    }
+
+    private func moved(_ plans: [DayDate: PlannedWorkout]) -> [Int: Int] {
+        Dictionary(uniqueKeysWithValues: plans.values.filter { !$0.isRest }.map { ($0.date.day, $0.exercises[0].sets[0].reps) })
+    }
+
+    func testPullComesAfterLegsAndARestDay() {
+        // As saved on Henry's phone: Pull on the 22nd was switched to Rest, and Push stayed on the 23rd.
+        let saved = plans([(16, "Rest"), (20, "Rest"), (22, "Rest"), (23, "Push"), (24, "Rest"), (25, "Legs"),
+                           (26, "Pull"), (27, "Push"), (28, "Rest")])
+        let r = follow(saved)
+        XCTAssertEqual(shown(r, 23...29), ["Pull", "Rest", "Push", "Legs", "Pull", "Rest", "Push"])
+        // Every saved plan is kept, with its own sets, on the day its workout moved to.
+        XCTAssertEqual(moved(r), [25: 23, 26: 25, 27: 26, 29: 27])
+        XCTAssertTrue(r.allSatisfy { $0.key == $0.value.date })
+        XCTAssertEqual(follow(r), r)
+        // Nothing saved gives the same day.
+        XCTAssertEqual(shown([:], 23...23), ["Pull"])
+    }
+
+    func testAMissedPlanWithoutARestDayIsNotSkipped() {
+        XCTAssertEqual(shown(follow(plans([(22, "Pull"), (23, "Push")])), 23...24), ["Pull", "Push"])
+    }
+
+    func testPlansInOrderStayAndLoseTheirMark() {
+        let saved = plans([(23, "Pull"), (24, "Push"), (25, "Legs")], chosen: [24])
+        XCTAssertEqual(follow(saved), plans([(23, "Pull"), (24, "Push"), (25, "Legs")]))
+    }
+
+    func testAWorkoutPickedOverTheScheduleStays() {
+        let r = follow(plans([(23, "Push"), (24, "Push")], chosen: [23]))
+        XCTAssertEqual(shown(r, 23...26), ["Push", "Pull", "Legs", "Rest"])
+        XCTAssertEqual(r[day(2026, 12, 23)]?.chosen, true)
+        XCTAssertEqual(moved(r), [23: 23, 27: 24])
+    }
+
+    func testAPlanMovesEarlierWhenAWorkoutWasDoneEarly() {
+        let early = log + [(day(2026, 12, 22), "Pull")]
+        let r = follow(plans([(24, "Push"), (25, "Legs")]), early)
+        // Three days in a row by the 23rd, so the 24th is a rest day now.
+        XCTAssertEqual(shown(r, 23...25, early), ["Push", "Rest", "Legs"])
+        XCTAssertEqual(moved(r), [23: 24, 25: 25])
+    }
+
+    func testAWorkoutPlannedOnADueRestDayStaysUntilTheOrderChanges() {
+        let row = log + [(day(2026, 12, 22), "Pull"), (day(2026, 12, 23), "Push")]
+        let saved = plans([(24, "Legs")], chosen: [24])
+        let r = follow(saved, on: 24, row)
+        XCTAssertEqual(r, plans([(24, "Legs")]))
+        XCTAssertEqual(shown(r, 24...26, on: 24, row), ["Legs", "Rest", "Pull"])
+        // Push skipped on the 23rd: Legs waits.
+        XCTAssertEqual(shown(follow(r, on: 24, Array(row.dropLast())), 24...25, on: 24, Array(row.dropLast())), ["Push", "Legs"])
+    }
+
+    func testTodayStaysOnceTrainedAndPastPlansAreLeftAlone() {
+        let done = log + [(day(2026, 12, 23), "Legs")]
+        let r = follow(plans([(20, "Rest"), (22, "Pull"), (23, "Pull"), (24, "Push")]), done)
+        XCTAssertEqual(r[day(2026, 12, 22)]?.dayName, "Pull")
+        XCTAssertEqual(r[day(2026, 12, 23)]?.dayName, "Pull")
+        XCTAssertEqual(shown(r, 24...25, done), ["Pull", "Push"])
+        XCTAssertEqual(moved(r), [22: 22, 23: 23, 25: 24])
+    }
+
+    private func pick(_ name: String, on d: Int = 23, _ plans: [DayDate: PlannedWorkout]) -> [DayDate: PlannedWorkout] {
+        pickingWorkout(name, on: day(2026, 12, d), plans, rotation, parseDoc(logText(log)), s, local(2026, 12, 23, 2),
+                       split: ppl)
+    }
+
+    func testAClassOrCardioTodayKeepsTheLiftingDayForTomorrow() {
+        for name in ["Solid Core", "Cardio", "Rest"] {
+            let r = pick(name, plans([(23, "Pull"), (24, "Push")]))
+            XCTAssertEqual(shown(r, 23...25), [name, "Pull", "Push"].map { $0 })
+            // The exercises edited into today's Pull go with it.
+            XCTAssertEqual(r[day(2026, 12, 24)]?.exercises[0].sets[0].reps, 23)
+            XCTAssertEqual(r[day(2026, 12, 25)]?.exercises[0].sets[0].reps, 24)
+            // And come back when Pull is picked again, also after the app was closed in between.
+            XCTAssertEqual(pick("Pull", r), plans([(23, "Pull"), (24, "Push")]))
+        }
+    }
+
+    func testPickingWithNothingSavedLeavesOnlyThePick() {
+        let r = pick("Legs", [:])
+        XCTAssertEqual(r, [day(2026, 12, 23): PlannedWorkout(date: day(2026, 12, 23), dayName: "Legs", exercises: [], chosen: true)])
+        XCTAssertEqual(shown(r, 23...26), ["Legs", "Pull", "Push", "Rest"])
+        XCTAssertEqual(follow(r), r)
+        XCTAssertEqual(pick("Pull", r), [:])
+    }
+
+    func testClassesAndWeeklySchedulesStayOnTheirDates() {
+        let saved = plans([(23, "Solid Core"), (24, "Cardio")])
+        XCTAssertEqual(follow(saved), saved)
+        let push = plans([(23, "Push")])
+        let weekly = Schedule(mode: .weekly, weekly: ["Rest", "Push", "Pull", "Legs", "Rest", "Push", "Rest"])
+        XCTAssertEqual(follow(push, nil, weekly), push)
+    }
+
+    func testPlansSavedByEarlierVersionsStillRead() throws {
+        let old = #"[{"date":{"year":2026,"month":12,"day":23},"dayName":"Push","exercises":[]}]"#
+        let read = try JSONDecoder().decode([PlannedWorkout].self, from: Data(old.utf8))
+        XCTAssertEqual(read, [PlannedWorkout(date: day(2026, 12, 23), dayName: "Push", exercises: [])])
+    }
+}
