@@ -270,7 +270,6 @@ struct WorkoutView: View {
                 }
                 if model.current != nil { todaysSets }
                 doneToday
-                noteCard
                 if !emptyWorkout { addExercise }
             }
             .padding(.horizontal, screen.margin)
@@ -386,7 +385,6 @@ struct WorkoutView: View {
                 VStack(alignment: .leading, spacing: Theme.group) {
                     todaysSets
                     doneToday
-                    noteCard
                     if !emptyWorkout { addExercise }
                     if !model.upNextPlan.isEmpty { upNextCard }
                 }
@@ -1624,11 +1622,17 @@ struct WorkoutView: View {
         }
     }
 
+    /// "Workout", the workout's note right under it, then today's exercises. The note keeps its place under the title
+    /// with one exercise or none, when there is no list yet.
     @ViewBuilder
     private var doneToday: some View {
-        if model.workoutSteps.count > 1 {
+        let listed = model.workoutSteps.count > 1
+        if listed || model.note != nil {
             Text("Workout").font(.title3.bold()).padding(.top, 8)
                 .transition(Theme.unfold)
+        }
+        noteCard
+        if listed {
             WorkoutList(onNote: { cover = .writeNote(.exercise($0, $1)) },
                         onDelete: { cover = .deleteExercise(ExerciseRef(name: $0, sets: $1)) },
                         onRegroup: { droppedSupersets = $0 }) { name in
@@ -1638,7 +1642,7 @@ struct WorkoutView: View {
                 }
             }
             .transition(Theme.unfold)
-            // Over the note and Add exercise below it, so a card dragged past the end stays on top of them.
+            // Over the note above it and Add exercise below it, so a card dragged past either end stays on top.
             .zIndex(1)
         }
     }
