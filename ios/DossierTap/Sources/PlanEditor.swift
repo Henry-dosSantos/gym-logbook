@@ -1336,9 +1336,10 @@ struct PlanEditor: View {
 
     // MARK: Which workout
 
+    /// The user's own list, with Push, Pull, Legs unless taken off it.
     private var dayTypes: [String] {
-        var names = ["Push", "Pull", "Legs", "Cardio", restDayName]
-        for usual in model.choices.map(\.name) where !names.contains(where: { normalizeDay($0).key == normalizeDay(usual).key }) {
+        var names = [restDayName]
+        for usual in model.workoutNames + ["Push", "Pull", "Legs"].filter({ !model.isDayRemoved($0) }) where !names.contains(where: { normalizeDay($0).key == normalizeDay(usual).key }) {
             names.append(usual)
         }
         return names
@@ -1408,6 +1409,7 @@ struct PlanEditor: View {
         guard !name.isEmpty else { return }
         choosingDay = false
         let known = dayTypes.contains { key(ofDay: $0) == key(ofDay: name) } || others[key(ofDay: name)] != nil
+            || model.isDayName(name)
         if known || resting || draft.rows.isEmpty { pickDay(name) } else { change(nil, glide) { $0.dayName = name } }
     }
 

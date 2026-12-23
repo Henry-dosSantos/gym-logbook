@@ -1318,11 +1318,16 @@ final class AppModel: ObservableObject {
     func renameDayName(_ old: String, to new: String) {
         let name = cleanDayName(new)
         guard !name.isEmpty, normalizeDay(old).key != normalizeDay(name).key else { return }
-        if isDayName(name) {
+        if isNameTaken(name) {
             _ = mergeDayName(old, into: name)
             return
         }
         keepActivity(old, as: name)
+        // Nothing goes by the old name now: a workout called that later is what its own name says.
+        if let key = normalizeDay(old).key, prefs.renamedActivities[key] != nil {
+            forgetRenamedActivity(key)
+            setPrefs { $0.renamedActivities[key] = nil }
+        }
         moveDayName(old, to: name)
         apply(renameDay(text, from: old, to: name).text)
         refresh()
@@ -1335,10 +1340,16 @@ final class AppModel: ObservableObject {
         setPrefs { $0.renamedActivities[kept.key] = kept.kind }
     }
 
-    /// Whether a workout goes by `name` already: in the log, or one of the days offered.
+    /// Whether `name` is a workout in the log or in the split.
     func isDayName(_ name: String) -> Bool {
         guard let key = normalizeDay(cleanDayName(name)).key else { return false }
         return choices.contains { $0.key == key } || doc.entries.contains { $0.dayKey == key }
+    }
+
+    /// Whether a rename to `name` joins two workouts: also with one that is only on the list (Cardio, never logged).
+    func isNameTaken(_ name: String) -> Bool {
+        let key = normalizeDay(cleanDayName(name)).key
+        return isDayName(name) || offeredDays.contains { $0.key == key }
     }
 
     /// Renames one logged workout (History's Edit workout); other workouts with that name keep it.
@@ -1347,7 +1358,7 @@ final class AppModel: ObservableObject {
         guard !name.isEmpty else { return }
         let next = DossierCore.renameWorkout(text, entry: entry, to: name)
         guard next != text else { return }
-        if !isDayName(name), let old = doc.entries.first(where: { $0.index == entry })?.dayRaw { keepActivity(old, as: name) }
+        if !isNameTaken(name), let old = doc.entries.first(where: { $0.index == entry })?.dayRaw { keepActivity(old, as: name) }
         if entry == currentEntry { keepList() }
         apply(next)
         refresh()
@@ -1457,7 +1468,7 @@ final class AppModel: ObservableObject {
     @discardableResult
     func renameListedDay(_ old: String, to new: String) -> DayMerge? {
         setDayList(dayList)
-        if isDayName(new) { return mergeDayName(old, into: cleanDayName(new)) }
+        if isNameTaken(new) { return mergeDayName(old, into: cleanDayName(new)) }
         renameDayName(old, to: new)
         return nil
     }

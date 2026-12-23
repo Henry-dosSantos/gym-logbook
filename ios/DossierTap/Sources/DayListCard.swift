@@ -213,7 +213,7 @@ struct DayListCard: View {
 
     private func rename(_ row: Row, to new: String) {
         // A new name keeps its row; one already in use takes this workout in, and the row leaves.
-        if let key = normalizeDay(cleanDayName(new)).key, !model.isDayName(new), !model.dayList.contains(new) {
+        if let key = normalizeDay(cleanDayName(new)).key, !model.isNameTaken(new) {
             rowIDs[key] = row.id
         }
         withAnimation(Theme.spring) { _ = model.renameListedDay(row.name, to: new) }
