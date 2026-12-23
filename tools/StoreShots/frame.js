@@ -1,10 +1,11 @@
 // Puts a headline over each App Store picture (needs Playwright and the Inter Display font):
 //
-//   node tools/StoreShots/frame.js SHOTS_DIR OUT_DIR large|medium
+//   node tools/StoreShots/frame.js SHOTS_DIR OUT_DIR large|medium [WIDTHxHEIGHT]
 //
-// Reads SHOTS_DIR/<large|medium>-<name>.png, writes OUT_DIR/<n>-<name>.png at the same size, with no transparency.
+// Reads SHOTS_DIR/<large|medium>-<name>.png, writes OUT_DIR/<n>-<name>.png at the same size (or the one given, so the
+// large pictures can fill the medium set: 1206x2622), with no transparency.
 const { chromium } = require('playwright'), fs = require('fs'), path = require('path');
-const [shots, out, size] = process.argv.slice(2);
+const [shots, out, size, canvas] = process.argv.slice(2);
 const pages = [
   ['workout', 'Log a set<br>in one tap'],
   ['today', 'Today’s workout,<br>already planned'],
@@ -21,7 +22,8 @@ const pages = [
   for (const [name, title] of pages) {
     const file = path.join(shots, `${size}-${name}.png`);
     if (!fs.existsSync(file)) { console.log('missing', file); continue; }
-    const png = fs.readFileSync(file), w = png.readUInt32BE(16), h = png.readUInt32BE(20), u = w / 1320;
+    const png = fs.readFileSync(file);
+    const [w, h] = canvas ? canvas.split('x').map(Number) : [png.readUInt32BE(16), png.readUInt32BE(20)], u = w / 1320;
     const page = await browser.newPage({ viewport: { width: w, height: h }, deviceScaleFactor: 1 });
     await page.setContent(`<style>
       * { margin: 0; box-sizing: border-box }
