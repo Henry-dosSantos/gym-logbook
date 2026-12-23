@@ -28,7 +28,7 @@ private struct PlanEditorPresentation: ViewModifier {
     private func start(_ target: PlanTarget) -> PlannedWorkout {
         if let preview = target.preview, preview.date == target.date { return preview }
         if let name = target.dayName, !name.isEmpty {
-            if let saved = PlanStore.shared.plan(on: target.date),
+            if let saved = model.plans.plan(on: target.date),
                normalizeDay(name).key == normalizeDay(saved.dayName).key {
                 return saved
             }
@@ -174,7 +174,7 @@ struct DayEditor: View {
         if resting { return planning || (exercises.isEmpty && bouts.isEmpty) }
         return (planning && isActivityDay(dayName)) || !bouts.isEmpty || exercises.contains { !$0.sets.isEmpty }
     }
-    private var hasPlan: Bool { planning && PlanStore.shared.plan(on: target.date) != nil }
+    private var hasPlan: Bool { planning && model.plans.plan(on: target.date) != nil }
 
     private var title: String {
         let date = target.date.date().formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())

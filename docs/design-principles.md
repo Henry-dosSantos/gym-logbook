@@ -2,7 +2,7 @@
 
 How Dossier Tap should look and behave. This is the button app: Home, Log set, Finish. The plain-text editor is the older app and is not what these rules are for.
 
-Sources: Apple’s Human Interface Guidelines (Live Activities, updated October 2026; Accessibility; materials, typography, SF Symbols, motion, haptics), ActivityKit (`activityBackgroundTint`, `Text(timerInterval:)`, `ProgressView(timerInterval:)`), and the glance pattern in Fitness, Clock, and Weather. The existing tutorial and the in-app rest ring were the starting point.
+Sources: Apple’s Human Interface Guidelines (Live Activities, updated October 2026; Accessibility; materials, typography, SF Symbols, motion, haptics), ActivityKit (`activityBackgroundTint`, `Text(timerInterval:)`, `ProgressView(timerInterval:)`), and the glance pattern in Fitness, Clock, and Weather. The first tutorial and the in-app rest ring were the starting point.
 
 ## 1. A set is one tap
 
@@ -32,7 +32,7 @@ In the app, frost is `glassEffect` inside a `GlassEffectContainer`, after layout
 
 Live Activity text is semibold or heavier. The countdown is rounded, with monospaced digits. Symbols: `timer` while resting, `dumbbell.fill` before a rest, `bell.fill` when it is time to lift.
 
-Page changes in the tutorial use the app’s spring, and Reduce Motion shows the end state. The tap ring on a tutorial control pulses only when Reduce Motion is off. The logging page draws a rising line; Reduce Motion shows it finished. Skip is a glass capsule on every page, including the last.
+The walkthrough runs in the real app. Its highlight glides from control to control on a spring with no bounce, and follows a control that moves; Reduce Motion puts it straight in place. The dot that shows the gesture moves only when Reduce Motion is off. Skip is a glass capsule on every step.
 
 Haptics confirm: a selection tick when a page changes, the success tick when a rest ends in the app, the finish reward. They do not decorate scrolling.
 

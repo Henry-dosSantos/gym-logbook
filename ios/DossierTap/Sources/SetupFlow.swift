@@ -243,7 +243,7 @@ struct SetupFlow: View {
             SetupPage(paired: paired, title: "You're set", line: "One more choice, then straight to your first workout.") {
                 SetupChoices(options: [
                     SetupOption(true, "Show me around", symbol: "hand.tap",
-                                detail: "A quick tour: logging, the rest timer, Progress charts, History and Apple Watch."),
+                                detail: "Try a workout, your history and a chart on a sample log. About two minutes."),
                     SetupOption(false, "Skip the tour", symbol: "forward",
                                 detail: "It's in Settings any time, under How Dossier works."),
                 ], suggested: true, selection: $tour)

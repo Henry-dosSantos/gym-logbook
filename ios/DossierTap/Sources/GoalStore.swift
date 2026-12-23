@@ -12,16 +12,25 @@ final class GoalStore: ObservableObject {
     @Published private(set) var celebrated: [String: Bool] = [:]
 
     private let store: TextStore?
+    /// The walkthrough's sample history: goals live only as long as this object, never on disk.
+    private let inMemory: Bool
 
     private struct Saved: Codable {
         var goals: [String: Goal] = [:]
         var celebrated: [String: Bool] = [:]
     }
 
+    /// Empty, and never saved.
+    init(inMemory: Void) {
+        store = nil
+        self.inMemory = true
+    }
+
     /// The file was there but locked when the app opened (before the first unlock): read later, never saved over.
     private var locked = false
 
     init() {
+        inMemory = false
         store = try? TextStore.applicationSupport()
         read()
     }
@@ -90,7 +99,7 @@ final class GoalStore: ObservableObject {
     }
 
     private func save() {
-        guard !locked else { return }
+        guard !inMemory, !locked else { return }
         let saved = Saved(goals: goals, celebrated: celebrated)
         do {
             guard let store else { throw CocoaError(.fileWriteUnknown) }

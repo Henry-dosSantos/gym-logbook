@@ -27,10 +27,9 @@ struct DossierApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView()
+            AppRoot()
                 .scrollIndicators(.hidden, axes: .vertical)
                 .environmentObject(model)
-                .environment(route)
                 .tint(Theme.text)
                 // Dark by default, like Apple's Fitness app; Light or the system setting in Settings > Appearance.
                 .preferredColorScheme(scheme)
@@ -60,10 +59,25 @@ struct DossierApp: App {
     }
 }
 
+/// The whole app on the user's own log, or on the walkthrough's sample while that runs. A new identity for each, so no
+/// screen ever carries anything over from one to the other.
+private struct AppRoot: View {
+    @EnvironmentObject private var own: AppModel
+
+    var body: some View {
+        let tour = Walkthrough.shared
+        let model = tour.sample ?? own
+        RootView(intro: !tour.hasRun)
+            .id(model.isSample)
+            .environmentObject(model)
+            .environment(model.route)
+    }
+}
+
 struct RootView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(AppRoute.self) private var route
-    @State private var showIntro = true
+    @State private var showIntro: Bool
     @Environment(\.colorScheme) private var colorScheme
     @State private var showSummary = false
     @State private var celebrateSummary = true
@@ -72,6 +86,8 @@ struct RootView: View {
     @State private var shakeDraft: ShakeDraft?
     /// A closed iPhone Duo: the tabs stand beside the page, so nothing floats over its bottom edge.
     @State private var tabsBeside = false
+
+    init(intro: Bool) { _showIntro = State(initialValue: intro) }
 
     var body: some View {
         ZStack {
@@ -124,15 +140,16 @@ struct RootView: View {
             WorkoutProgressCard(name: target.name)
                 .environmentObject(model)
         }
-        .cardCover(isPresented: Binding(
-            get: { model.showTutorial && !showIntro && model.logProblem == nil },
-            set: { if !$0 { model.finishTutorial() } }
-        ), tall: true) {
-            TutorialView(onDone: { model.finishTutorial() })
+        // The guided walkthrough, once, over the app it is about.
+        .task(id: tourIsDue) {
+            guard tourIsDue else { return }
+            // Setup fades out to the app first.
+            try? await Task.sleep(for: .milliseconds(450))
+            if !Task.isCancelled { Walkthrough.shared.begin(model) }
         }
-        // Brand new lifters: the lifting basics once, right after the tutorial.
+        // Brand new lifters: the lifting basics once, right after the walkthrough.
         .cardCover(isPresented: Binding(
-            get: { model.showBeginnerIntro && !model.showTutorial && !showIntro && model.logProblem == nil },
+            get: { model.showBeginnerIntro && !Walkthrough.shared.isRunning && !showIntro && model.logProblem == nil },
             set: { if !$0 { model.finishBeginnerIntro() } }
         ), tall: true) {
             BeginnerTipsView(doneTitle: "Start lifting", onDone: { model.finishBeginnerIntro() })
@@ -176,17 +193,19 @@ struct RootView: View {
             if let note { AccessibilityNotification.Announcement(note).post() }
         }
         .onReceive(NotificationCenter.default.publisher(for: .dossierStorageProblem)) { _ in
-            model.showStorageProblems()
+            // The sample has no files: a message is about the user's own, and waits for their screens.
+            if !model.isSample { model.showStorageProblems() }
         }
+        .onChange(of: showSummary) { _, up in if !up { Walkthrough.shared.note(.closedSummary) } }
         // The date can change with the app open (midnight, a new time zone): pick up the new day straight away.
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
             withAnimation(Theme.spring) { model.wake() }
         }
-        // Setup and the tutorial are laid out for portrait only: the phone holds portrait while one is up.
+        // Setup and the walkthrough are laid out for portrait only: the phone holds portrait while one is up.
         .onChange(of: holdsPortrait, initial: true) { _, hold in OrientationLock.set(portraitOnly: hold) }
         .onAppear {
             // Anything reported while the stores loaded, before this view could listen.
-            model.showStorageProblems()
+            if !model.isSample { model.showStorageProblems() }
             WindowControls.clear()
             ShakeCapture.install()
             ShakeCapture.enabled = model.prefs.shakeToReport
@@ -199,7 +218,7 @@ struct RootView: View {
             ShakeReportSheet(draft: draft)
                 .environmentObject(model)
         }
-        .modifier(AgeCheck(ready: !showIntro))
+        .modifier(AgeCheck(ready: !showIntro && !model.isSample))
         .qaCooldownHook()
         #if DEBUG
         // Simulator QA (tools/SummaryQA): opens the finish summary for today's logged workout, already settled.
@@ -222,8 +241,10 @@ struct RootView: View {
     }
 
     private var holdsPortrait: Bool {
-        model.showWelcome || model.showTutorial || model.showBeginnerIntro
+        model.showWelcome || model.showTutorial || model.showBeginnerIntro || Walkthrough.shared.isRunning
     }
+
+    private var tourIsDue: Bool { model.showTutorial && !model.isSample && !showIntro && !model.hasUnreadFiles }
 
     private func finishWorkout() {
         // Settings > Finished workout > Summary after Finish. Off: Finish lands straight on Today.
@@ -950,6 +971,8 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
 
     func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
         guard let pan = gestureRecognizer as? PageDrag else { return true }
+        // The walkthrough goes from tab to tab itself.
+        guard !Walkthrough.shared.isRunning else { return false }
         guard PageGesture.holds == 0 else { return false }
         let dx = pan.location(in: nil).x - pan.origin.x
         guard abs(dx) > abs(pan.location(in: nil).y - pan.origin.y) * PageDrag.slant else { return false }

@@ -144,6 +144,7 @@ struct CardioForm: View {
                 }
                 .buttonStyle(.primary)
                 .disabled(minutes < 1)
+                .coachMark(.logClass, radius: Theme.radiusButton)
             }
             if standalone {
                 Button("Close") { dismiss() }
@@ -173,7 +174,7 @@ struct CardioForm: View {
     // MARK: Classes
 
     private func rememberClass() {
-        guard activity.isClass else { return }
+        guard activity.isClass, !model.isSample else { return }
         lastClassType = classType
         if activity == .pilates { lastLevel = level }
     }
@@ -732,6 +733,12 @@ enum ClassTypes {
         }
         return (item.name, length)
     }
+}
+
+/// One opening of the class card. Each is its own, so a card opened right after another never shows the one before it.
+struct ClassToLog: Identifiable {
+    let id = UUID()
+    let name: String
 }
 
 /// Start on a class (Today): the class already happened, so this card logs it in one go (which class, when it

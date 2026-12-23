@@ -6,8 +6,8 @@ import SwiftUI
 struct HomeView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dynamicTypeSize) private var typeSize
-    @ObservedObject private var plans = PlanStore.shared
-    @ObservedObject private var goals = GoalStore.shared
+    private var plans: PlanStore { model.plans }
+    private var goals: GoalStore { model.goals }
     @State private var trainAnyway = false
     @State private var overrideKey: String?
     @State private var naming = false
@@ -123,10 +123,7 @@ struct HomeView: View {
         .cardCover(isPresented: $showCooldown, tall: true) {
             CooldownCard().environmentObject(model)
         }
-        .cardCover(isPresented: Binding(get: { model.classToLog != nil }, set: { if !$0 { model.classToLog = nil } }),
-                   tall: true) {
-            ClassLogCard(name: model.classToLog ?? CardioActivity.pilates.title).environmentObject(model)
-        }
+        .cardCover(item: $model.classToLog, tall: true) { ClassLogCard(name: $0.name).environmentObject(model) }
         .planEditor($planTarget)
         .toolbar(model.inWorkout ? .hidden : .visible, for: .tabBar)
         .onChange(of: model.todayDate) { _, _ in
@@ -878,7 +875,7 @@ struct HomeView: View {
             guard let choice else { naming = true; return }
             trainAnyway = false
             if classActivity(choice.name) != nil, model.plan(for: choice).isEmpty {
-                model.classToLog = choice.name
+                model.classToLog = ClassToLog(name: choice.name)
             } else if isCardioDay(choice.name), model.plan(for: choice).isEmpty {
                 showCardio = true
             } else {
@@ -886,6 +883,7 @@ struct HomeView: View {
             }
         }
         .buttonStyle(PrimaryButtonStyle(height: 74, radius: 30))
+        .coachMark(.start, radius: 30)
     }
 
     /// Choosing an extra workout doesn't edit tomorrow or turn the rest day into a saved plan.
@@ -1637,9 +1635,9 @@ struct HomeView: View {
             } label: {
                 VStack(alignment: .leading, spacing: 0) {
                     Divider()
-                    HStack(alignment: .firstTextBaseline) {
+                    nameLayout {
                         Text(exercise.name).font(roomy ? .title3.weight(.medium) : .body.weight(.medium))
-                        Spacer()
+                        Spacer(minLength: 0)
                         Text(verbatim: exercise.sets.isEmpty ? "Warm-up" : Format.setCount(exercise.sets.count) + (weighed ? " · \(unit)" : ""))
                             .foregroundStyle(Theme.mid)
                     }
@@ -1727,12 +1725,19 @@ struct HomeView: View {
         }
     }
 
+    /// A finished exercise's name and its set count: side by side, or at accessibility text sizes the count under the
+    /// name, which would otherwise break inside a short word ("Benc" / "h").
+    private var nameLayout: AnyLayout {
+        typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+                                     : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
+    }
+
     @ViewBuilder
     private func recapRow(_ name: String, _ value: String, minHeight: CGFloat = 45) -> some View {
         Divider()
-        HStack(alignment: .firstTextBaseline) {
+        nameLayout {
             Text(name).font(.body.weight(.medium))
-            Spacer()
+            Spacer(minLength: 0)
             Text(value).foregroundStyle(Theme.mid).multilineTextAlignment(.trailing)
         }
         .font(.subheadline)
