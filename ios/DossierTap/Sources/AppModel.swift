@@ -376,7 +376,16 @@ struct PlanItem: Identifiable {
 @MainActor
 final class AppModel: ObservableObject {
     @Published private(set) var text: String
-    @Published private(set) var settings: Settings { didSet { progressCache = nil; historyCache = nil; chartCache.removeAll(); classCache = nil; entryCache = nil } }
+    @Published private(set) var settings: Settings {
+        didSet {
+            // History, Progress and the charts show what was logged, whatever the rep ranges are. Worked out again from
+            // the whole log at every step of a held range button, behind the workout, they stopped its rolling numbers.
+            guard !onlyRangeChanges else { return }
+            progressCache = nil; historyCache = nil; chartCache.removeAll(); classCache = nil; entryCache = nil
+        }
+    }
+    /// `settings` is taking a new rep range and nothing else (`setRepRange`).
+    private var onlyRangeChanges = false
     @Published private(set) var prefs: Prefs
     @Published private(set) var saveError: String?
     /// The class whose card is open on Today (Start on "Solid Core", "Pilates"). Set by `begin`.
@@ -3054,7 +3063,9 @@ final class AppModel: ObservableObject {
         }
         var before = settings
         before.exercises[k] = start.rule
+        onlyRangeChanges = true
         settings = settingRepRange(settings, name, range, on: todayDate)
+        onlyRangeChanges = false
         persist("settings", settings)
 
         let assisted = isAssisted(k), units = prefs.logUnit
