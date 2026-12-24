@@ -2948,7 +2948,7 @@ private struct WorkoutOptionsSheet: View {
                           selection: Binding(get: { model.place },
                                              set: { new in withAnimation(reduceMotion ? nil : Theme.snappy) { model.setPlace(new) } }),
                           symbol: { $0.symbol }, wraps: true)
-                Text("Barbell and dumbbell sets count at every place when the weight is close. Everything else keeps its own numbers at each place.")
+                Text("Barbell and dumbbell sets near the same weight count everywhere. Everything else keeps to each place.")
                     .font(.footnote)
                     .fixedSize(horizontal: false, vertical: true)
             }
