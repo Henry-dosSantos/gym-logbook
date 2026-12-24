@@ -1723,7 +1723,7 @@ struct HomeView: View {
         if let exercise = step.lift {
             let scale = model.scale(for: exercise.name)
             let unit = model.unit(exercise.name)
-            let warmups = warmups(exercise.name)
+            let warmups = self.warmups(exercise.name)
             let saysUnit = !shared && weighed(warmups + exercise.sets)
             Button {
                 openCompleted(exercise.key)

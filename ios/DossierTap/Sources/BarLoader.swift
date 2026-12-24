@@ -31,6 +31,8 @@ struct BarLoader: View {
     @State private var unit: String?
     @State private var shown: [ShownPlate] = []
     @State private var loading: Task<Void, Never>?
+    /// The width the plates are centered in.
+    @State private var room: CGFloat = 0
 
     private var plateUnit: String { unit ?? weightUnit }
 
