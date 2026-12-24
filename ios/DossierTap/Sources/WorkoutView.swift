@@ -735,7 +735,7 @@ struct WorkoutView: View {
 
     /// A workout name that needs more room in the top bar than "Push" or "Full body" does. The closed iPhone Duo has
     /// that room: its buttons stand at the side.
-    private var longTitle: Bool { titleText.count > (barWidth < 380 ? 9 : 18) && !screen.wide && !buttonsOnSide }
+    private var longTitle: Bool { titleText.count > (barWidth < 380 || typeSize > .large ? 9 : 18) && !screen.wide && !buttonsOnSide }
 
     /// "20th": the day, its st/nd/rd/th raised small beside it.
     private func ordinalDay(_ day: Int) -> Text {
@@ -2571,6 +2571,7 @@ struct TextNoteSheet: View {
             Text(title)
                 .font(.title3.bold())
                 .fontDesign(.rounded)
+                .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
             TextField("Note", text: $text, axis: .vertical)
                 .font(.body)
