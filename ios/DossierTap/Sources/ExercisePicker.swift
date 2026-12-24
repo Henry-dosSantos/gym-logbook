@@ -85,7 +85,7 @@ struct ExercisePicker: View {
         guard !name.isEmpty else { return nil }
         let k = model.key(name)
         let known = yourNames + exerciseCatalog + cardioCatalog
-        return known.contains(where: { model.key($0) == k }) ? nil : name
+        return known.contains(where: { model.key($0) == k }) ? nil : properName(name)
     }
 
     /// A close name for a new one, yours before the catalog's. Offered, never forced.
@@ -194,7 +194,7 @@ struct ExercisePicker: View {
 
     /// Renames, or asks first when the new name is another exercise you have (the two would become one).
     private func rename(_ from: String, to raw: String) {
-        let name = cleanExerciseName(raw)
+        let name = properName(cleanExerciseName(raw))
         guard !name.isEmpty else { return }
         let k = model.key(name)
         if k != model.key(from), let other = yourNames.first(where: { model.key($0) == k }) {
@@ -248,7 +248,7 @@ struct ExercisePicker: View {
                     .accessibilityHidden(true)
                 TextField(inline ? "Search exercises" : "Search or add", text: $search)
                     .focused($searching)
-                    .textInputAutocapitalization(.sentences)
+                    .textInputAutocapitalization(.words)
                     .autocorrectionDisabled()
                     .submitLabel(.go)
                     .onSubmit(submit)

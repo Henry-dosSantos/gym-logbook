@@ -79,10 +79,16 @@ func editDistance(_ a: [Character], _ b: [Character], cap: Int) -> Int {
 
 // MARK: - Names
 
-private let smallWords: Set<String> = ["a", "an", "and", "at", "in", "of", "on", "or", "per", "the", "to", "vs", "with"]
+/// Joining words and prepositions, lower case inside a name. Left out are the ones that are part of a movement: "Bent
+/// Over Row", "Step Up", "Pull Through".
+private let smallWords: Set<String> = [
+    "a", "an", "and", "the", "or", "nor", "but", "as", "at", "by", "for", "from", "in", "into", "of", "on", "onto",
+    "per", "to", "toward", "towards", "vs", "via", "with", "within", "without", "against", "behind", "between",
+    "beneath", "under",
+]
 private let abbreviations: Set<String> = ["db", "bb", "kb", "ez", "rdl", "ohp", "sldl", "ghr", "jm", "bw", "rfe", "ss"]
 
-/// An exercise name as it should read: each word capitalized ("Bench Press"), short joining words lower case after
+/// A name as it should read: each word capitalized ("Bench Press"), joining words and prepositions lower case after
 /// the first ("Row with Pause"), gym abbreviations in capitals ("DB Row", "RDL"). A word already written with
 /// capitals inside it ("McGill") or with a digit is left as it is. Spacing is tidied; nothing else changes, so the
 /// exercise key stays the same.
@@ -92,9 +98,24 @@ public func properName(_ name: String) -> String {
         if word.dropFirst().contains(where: \.isUppercase) || word.contains(where: \.isNumber) { return word }
         let lower = word.lowercased()
         if abbreviations.contains(lower) { return lower.uppercased() }
-        if i > 0, smallWords.contains(lower) { return lower }
-        return lower.prefix(1).uppercased() + lower.dropFirst()
+        // The letter of "Upper A" is a name, not an article.
+        let letter = lower == "a" && (i == words.count - 1 || (word == "A" && !smallWords.contains(words[i - 1].lowercased())))
+        if i > 0, smallWords.contains(lower), !letter { return lower }
+        // The first letter, also behind a bracket: "(Heavy)".
+        guard let first = lower.firstIndex(where: \.isLetter) else { return word }
+        return lower[..<first] + lower[first].uppercased() + lower[lower.index(after: first)...]
     }.joined(separator: " ")
+}
+
+/// A workout name typed by hand, ready for the log. One you already have keeps its spelling, so typing it again never
+/// makes a second one; a new one is capitalized (`properName`). `old` is the name being changed: left as it was it
+/// stays, and changing only its capitals works too.
+public func typedDayName(_ typed: String, known: [String], renaming old: String? = nil) -> String {
+    let name = cleanDayName(typed)
+    guard !name.isEmpty, name != old, !known.contains(name) else { return name }
+    let key = normalizeDay(name).key
+    if let old, normalizeDay(old).key == key { return properName(name) }
+    return known.first { normalizeDay($0).key == key } ?? properName(name)
 }
 
 // MARK: - Bodyweight
