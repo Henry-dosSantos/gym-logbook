@@ -232,6 +232,8 @@ private struct RestScreen: View {
                                         .contentTransition(.numericText())
                                         .lineLimit(1)
                                         .minimumScaleFactor(0.6)
+                                        // Grows in and shrinks away: nothing fades on the watch either.
+                                        .transition(.scale(scale: 0.01))
                                 }
                                 if roomy || next.set == nil {
                                     Text(next.place)
@@ -241,6 +243,7 @@ private struct RestScreen: View {
                                         .lineLimit(1)
                                         .minimumScaleFactor(0.7)
                                         .frame(width: diameter * 0.62)
+                                        .transition(.scale(scale: 0.01))
                                 }
                             }
                         }

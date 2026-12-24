@@ -70,7 +70,7 @@ struct GoalClimb: View {
 
     @ViewBuilder private var marks: some View {
         if let now {
-            Text("Now \(now)").foregroundStyle(Theme.mid).fixedSize()
+            Text("Now \(now)").foregroundStyle(Theme.mid).fixedSize().transition(Theme.grow(.leading))
             Spacer(minLength: 0)
         }
         Text("\(goal) by \(day)")
