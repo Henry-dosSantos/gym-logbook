@@ -1,0 +1,21 @@
+name: Cleaner look pictures (temporary)
+on:
+  push:
+    branches: [claude/project-thread-43rq0z]
+concurrency: {group: premiumqa, cancel-in-progress: true}
+permissions: {contents: read}
+jobs:
+  look:
+    runs-on: xcode-27
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen
+      - run: bash tools/LookQA/run-ci.sh
+        env:
+          LOOK_SKIP_OPENING: 1
+          LOOK_RUNS: >-
+            se:se-light:light:large:testPremium:film
+            max:max-dark:dark:large:testPremium:film
+            se:se-long:dark:large:testPremium:longadv
+            max:max-xxl:light:extra-extra-large:testPremium:long
