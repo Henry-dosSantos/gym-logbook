@@ -12,3 +12,6 @@ jobs:
       - uses: actions/checkout@v4
       - run: brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
       - run: bash tools/LookQA/launch-films.sh
+        env:
+          SLOW: 10
+          FILMS: max:dark max:light duo:dark se:dark se:light

@@ -5,6 +5,8 @@
 #
 # For each: open-<name>.mp4 (60 frames a second, cut to the opening) and open-<name>.jpg (its frames side by side) in
 # $QA_DIR/shots, and both in base64 in the output.
+# SLOW=10 plays the opening ten times slower and speeds the film up again: every frame of it even on a Mac too slow to
+# draw them in time. That shows how it looks, never whether it keeps up.
 set -uo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 qa="${QA_DIR:-/tmp/lookqa}"
@@ -12,6 +14,11 @@ bundle=com.henrydossantos.dossier.tap
 films="${FILMS:-max:dark max:light se:dark se:light se:reduced duo:dark}"
 mkdir -p "$qa/shots"
 cd "$root/ios/DossierTap"
+slow="${SLOW:-1}"
+if [ "$slow" != 1 ]; then  # only in this checkout
+  grep -q "linear(duration: OpeningLines.end)" Sources/IntroView.swift || { echo "QA cannot slow the opening down"; exit 1; }
+  sed -i '' "s/linear(duration: OpeningLines.end)/linear(duration: OpeningLines.end * $slow)/" Sources/IntroView.swift
+fi
 echo "QA cores $(sysctl -n hw.ncpu) $(xcodebuild -version | tr '\n' ' ')"
 xcodegen generate > /dev/null || exit 1
 xcodebuild -scheme DossierTap -configuration Release -destination "generic/platform=iOS Simulator" \
@@ -58,15 +65,15 @@ for film in $films; do
   echo "{\"onboarded\":true,\"setupDone\":true,\"tutorialSeen\":true,\"beginnerTipsSeen\":true,\"appearance\":\"$look\"}" \
     > "$data/Library/Application Support/Dossier/prefs.json"
   # Twice to fill the caches a first install fills, then the one that counts.
-  for _ in 1 2; do xcrun simctl launch "$u" "$bundle" > /dev/null; sleep 12; xcrun simctl terminate "$u" "$bundle"; sleep 3; done
+  for _ in $([ "$slow" = 1 ] && echo 1 2 || echo 1); do xcrun simctl launch "$u" "$bundle" > /dev/null; sleep 12; xcrun simctl terminate "$u" "$bundle"; sleep 3; done
   mp4="$qa/raw-$dev-$mode.mp4"; rm -f "$mp4" "$qa/rec.err"
   xcrun simctl io "$u" recordVideo $([ "$dev" = duo ] && echo --display=1) --codec h264 --force "$mp4" 2> "$qa/rec.err" & rec=$!
   for _ in $(seq 1 300); do grep -q "Recording started" "$qa/rec.err" && break; sleep 0.05; done
   sleep 1
   # Three launches in one film: the smoothest is kept, as a shared Mac stalls now and then.
-  for _ in 1 2 3; do xcrun simctl launch "$u" "$bundle" > /dev/null; sleep 6; xcrun simctl terminate "$u" "$bundle"; sleep 2; done
+  for _ in $([ "$slow" = 1 ] && echo 1 2 3 || echo 1); do xcrun simctl launch "$u" "$bundle" > /dev/null; sleep $((6 + 2 * slow)); xcrun simctl terminate "$u" "$bundle"; sleep 2; done
   kill -INT $rec; wait $rec 2> /dev/null
-  "$qa/venv/bin/python" "$root/tools/LookQA/launch-films.py" "$mp4" "$qa/shots/open-$dev-$mode"
+  "$qa/venv/bin/python" "$root/tools/LookQA/launch-films.py" "$mp4" "$qa/shots/open-$dev-$mode" "$slow"
   for f in "$qa/shots/open-$dev-$mode".{jpg,mp4}; do
     [ -f "$f" ] && { echo "QA IMG $(basename "$f") BEGIN"; base64 -i "$f" | tr -d '\n'; echo; echo "QA IMG $(basename "$f") END"; }
   done
