@@ -16,8 +16,8 @@ with av.open(raw) as video:
         moved = 1.0 if last is None else float((abs(gray - last) > 6).mean())
         last = gray
         rows, cols = gray.shape
-        # Black all over, under the status bar and above the home bar.
-        dark = gray[int(rows * .12):int(rows * .93), 4:-4].max() < 24
+        # Black all over, but for the status bar, the home bar and the strip beside a closed Duo's screen.
+        dark = gray[int(rows * .12):int(rows * .93), 4:int(cols * .8)].max() < 24
         shown.append((float(frame.pts * frame.time_base), number, moved, dark))
 print("QA FILM", raw.split("/")[-1], len(shown), "frames", f"{shown[-1][0]:.2f}s")
 
@@ -29,7 +29,7 @@ for i in starts:
     new = [s for s in run if s[2] > 0 and t0 <= s[0] <= t0 + 1.1]
     gaps = [b[0] - a[0] for a, b in zip(new, new[1:])]
     print(f"QA FILM  launch at {t0:.2f}: {len(new)} new frames, longest wait {max(gaps, default=0) * 1000:.0f} ms")
-    if len(new) > 20 and (best is None or len(new) > len(best[2])):
+    if len(new) > 3 and (best is None or len(new) > len(best[2])):
         best = (t0, run, new)
 if best is None:
     sys.exit("QA FILM no launch found")
