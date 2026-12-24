@@ -179,16 +179,7 @@ struct RootView: View {
         // Closed straight away: Today shows behind it, never the workout again.
         .onChange(of: showSummary) { _, up in if !up { finishedScreen = nil } }
         .overlay(alignment: .top) {
-            if let why = model.saveBlocked {
-                // The Workout tab says it under the sets, clear of Finish.
-                if !model.inWorkout {
-                    Button(SaveProblemCard.title(why)) { showSaveProblem = true }
-                        .buttonStyle(.glassCapsule)
-                        .padding(.top, 8)
-                        .accessibilityHint("Shows what you can do")
-                        .transition(Theme.transition(.move(edge: .top).combined(with: .offset(y: -80))))
-                }
-            } else if let error = model.saveError ?? model.storageNote {
+            if model.saveBlocked == nil, let error = model.saveError ?? model.storageNote {
                 Text(error)
                     .font(.footnote.weight(.semibold))
                     .padding(.horizontal, 16)
@@ -201,8 +192,20 @@ struct RootView: View {
             }
         }
         .animation(Theme.spring, value: model.saveError)
-        .animation(Theme.spring, value: model.saveBlocked)
-        .animation(Theme.spring, value: model.inWorkout)
+        // Today and the Workout tab hold the whole card. On the others a message over the tabs opens it.
+        .overlay(alignment: .bottom) {
+            let shown = model.saveBlocked != nil && route.tab != .today && !model.inWorkout
+            ZStack(alignment: .bottom) {
+                if shown, let why = model.saveBlocked {
+                    Button(SaveProblemCard.title(why)) { showSaveProblem = true }
+                        .buttonStyle(.glassCapsule)
+                        .padding(.bottom, tabsBeside ? 12 : 66)
+                        .accessibilityHint("Shows what you can do")
+                        .transition(Theme.rise)
+                }
+            }
+            .animation(Theme.spring, value: shown)
+        }
         .onChange(of: model.saveBlocked) { _, why in
             if let why { AccessibilityNotification.Announcement(SaveProblemCard.title(why)).post() }
         }

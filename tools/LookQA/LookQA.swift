@@ -326,7 +326,8 @@ final class LookQA: XCTestCase {
         if tap(["Share a copy"]) { sleep(2); shot("full-share"); if !tap(["Close"]) { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.05)).tap(); sleep(1) } }
         for _ in 0..<2 { scroll(up: false, fast: true) }
         tab("today"); shot("full-today")
-        if tap(["Not saved"]) { shot("full-card"); _ = tap(["Try again"]); shot("full-card-tried"); flag("full", false); _ = tap(["Try again"]); sleep(2); shot("full-saved") }
+        tab("settings"); shot("full-settings"); tab("history"); shot("full-history")
+        if tap(["Not saved"]) { shot("full-card"); flag("full", false); sleep(17); shot("full-saved") }
         flag("full", false)
         tab("workout"); sleep(1); shot("saved-workout")
         flag("late", true)

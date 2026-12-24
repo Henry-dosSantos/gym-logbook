@@ -51,7 +51,21 @@ struct HomeView: View {
     private var screen: ScreenSize { ScreenSize(horizontal: hSize, vertical: vSize) }
 
     var body: some View {
-        content.task {
+        // The page starts under the card, so nothing on it is covered.
+        VStack(spacing: 0) {
+            if model.saveBlocked != nil {
+                SaveProblemCard()
+                    .padding(.horizontal, 18).padding(.vertical, 16)
+                    .background(Theme.tile, in: Theme.squircle)
+                    .frame(maxWidth: 640)
+                    .padding(.horizontal, screen.margin)
+                    .padding(.vertical, 8)
+                    .transition(Theme.unfold)
+            }
+            content
+        }
+        .animation(Theme.spring, value: model.saveBlocked)
+        .task {
             HealthSync.shared.attach(model)
             await CloudSync.shared.attach(model)
         }
