@@ -2575,6 +2575,12 @@ enum Format {
         }
     }
 
+    /// "205 lb × 5 reps", "60 lb each × 10 reps", "95 lb to failure": a set where the exercise's name stands above it.
+    static func times(_ s: SetInput, units: String = "lb") -> String {
+        guard !s.failure, let load = weight(s, units: units) else { return set(s, units: units) }
+        return "\(load) \u{00D7} \(s.repsPhrase)"
+    }
+
     /// Only the weight a set starts at, for Home: "185 lb", "35 lb each" for a pair, "Max"; nil for bodyweight.
     static func weight(_ s: SetInput, units: String = "lb") -> String? {
         switch s.weight {
@@ -2616,11 +2622,13 @@ enum Format {
 /// Pills in rows that wrap to the width they are given.
 struct PillFlow: Layout {
     var spacing: CGFloat = 6
+    /// Between rows; as much as between pills when nil.
+    var rowSpacing: CGFloat?
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let rows = arrange(width: proposal.width ?? .infinity, subviews)
         let width = rows.map { $0.width }.max() ?? 0
-        let height = rows.reduce(0) { $0 + $1.height } + spacing * CGFloat(max(0, rows.count - 1))
+        let height = rows.reduce(0) { $0 + $1.height } + (rowSpacing ?? spacing) * CGFloat(max(0, rows.count - 1))
         return CGSize(width: proposal.width ?? width, height: height)
     }
 
@@ -2634,7 +2642,7 @@ struct PillFlow: Layout {
                 subviews[index].place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(width: width, height: size.height))
                 x += width + spacing
             }
-            y += row.height + spacing
+            y += row.height + (rowSpacing ?? spacing)
         }
     }
 

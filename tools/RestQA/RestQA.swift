@@ -35,7 +35,7 @@ final class RestQA: XCTestCase {
     }
 
     private var banner: XCUIElement {
-        springboard.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Rest done'")).firstMatch
+        springboard.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS '× ' AND label CONTAINS 'Set '")).firstMatch
     }
 
     /// In the background until `end`: when the banner came, counted from `due` (nil: it never came), and how often.

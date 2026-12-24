@@ -263,6 +263,13 @@ final class CloudSync: ObservableObject {
 
     // MARK: Files (off the main thread)
 
+    /// False for a file that is only in iCloud: opening it would download it first.
+    nonisolated static func isOnThisPhone(_ url: URL) -> Bool {
+        guard FileManager.default.fileExists(atPath: url.path) else { return false }
+        let status = try? url.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey]).ubiquitousItemDownloadingStatus
+        return status != .notDownloaded
+    }
+
     private nonisolated static let day: DateFormatter = {
         let f = DateFormatter()
         f.calendar = Calendar(identifier: .gregorian)

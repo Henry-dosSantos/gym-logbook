@@ -33,6 +33,30 @@ final class ImportTests: XCTestCase {
         XCTAssertEqual(Set(s.top.prefix(2)), ["Bench", "Incline db"])
     }
 
+    func testWorkoutsByMonth() {
+        let text = "3/4/2024\nPush\nBench-200-5/\n\n3/20/2024\nPull\nRows-100-8/\n\n1/2/2026\nPull\nRows-100-8/\n"
+        let years = summarize(text, now, calendar: cal).years
+        // The empty year between keeps its row.
+        XCTAssertEqual(years.map(\.year), [2024, 2025, 2026])
+        XCTAssertEqual(years.map(\.total), [2, 0, 1])
+        XCTAssertEqual(years[0].months, [0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+        XCTAssertEqual(years[2].months.first, 1)
+        XCTAssertEqual(summarize("", now, calendar: cal).years, [])
+    }
+
+    func testAMistypedYearAddsOneRowNotHundreds() {
+        let years = workoutYears([local(1026, 3, 1), local(2025, 3, 1), local(2026, 3, 1)], calendar: cal)
+        XCTAssertEqual(years.map(\.year), [1026, 2025, 2026])
+    }
+
+    func testWhatACopyHolds() {
+        // Saved on the morning of January 2: the last workout is last year's.
+        let copy = summarizeCopy("12/28\nPush\nBench-200-5/\n\n12/30\nPull - tired\nRows-100-8/\n",
+                                 made: local(2026, 1, 2), calendar: cal)
+        XCTAssertEqual(copy, CopySummary(workouts: 2, lastName: "Pull", lastDate: local(2025, 12, 30)))
+        XCTAssertEqual(summarizeCopy("", made: now, calendar: cal), CopySummary(workouts: 0, lastName: nil, lastDate: nil))
+    }
+
     func testSummarizeEmptyAndNoWorkouts() {
         let empty = LogSummary(workouts: 0, first: nil, last: nil, exercises: 0, top: [])
         XCTAssertEqual(summarize("", now, calendar: cal), empty)

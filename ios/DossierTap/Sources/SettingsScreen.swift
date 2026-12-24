@@ -1309,10 +1309,125 @@ private func restoreMessage(withSetup: Bool) -> String {
         + " What you have now is saved in Earlier versions first, so you can undo this."
 }
 
+/// What a saved copy holds, once it has been read.
+private enum CopyFacts: Equatable {
+    case read(CopySummary)
+    /// Only in iCloud: reading it would download it, so it is downloaded when it is picked.
+    case away
+    case unreadable
+}
+
+/// Reads the copies of a list a few at a time, off the main thread, the newest first: each is a whole log.
+@MainActor
+private func readCopies(_ copies: [(url: URL, date: Date)], into facts: Binding<[URL: CopyFacts]>) async {
+    var left = copies.filter { facts.wrappedValue[$0.url] == nil }
+    while !left.isEmpty, !Task.isCancelled {
+        let some = Array(left.prefix(12))
+        left.removeFirst(some.count)
+        let found = await Task.detached(priority: .userInitiated) {
+            some.map { copy -> (URL, CopyFacts) in
+                guard CloudSync.isOnThisPhone(copy.url) else { return (copy.url, .away) }
+                guard let data = try? Data(contentsOf: copy.url) else { return (copy.url, .unreadable) }
+                // Saved some time that day: the day's own workout counts as past.
+                let made = Calendar.current.startOfDay(for: copy.date).addingTimeInterval(24 * 3600 - 1)
+                return (copy.url, .read(summarizeCopy(String(decoding: data, as: UTF8.self), made: made)))
+            }
+        }.value
+        guard !Task.isCancelled else { return }
+        withAnimation(Theme.reduceMotion ? nil : Theme.snappy) {
+            for (url, fact) in found { facts.wrappedValue[url] = fact }
+        }
+    }
+}
+
+/// A copy in a list: its day, what it was made for when that is special, how many workouts it holds and the last one.
+private struct CopyRow: View {
+    let date: Date
+    var reason: String?
+    let facts: CopyFacts?
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: 12))
+        layout {
+            VStack(alignment: .leading, spacing: 2) {
+                // On the smallest iPhone the date and a long reason don't fit beside each other.
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) { dateText.fixedSize(); why?.fixedSize() }
+                    VStack(alignment: .leading, spacing: 2) { dateText; why }
+                }
+                // Holds its line until the copy has been read, so no row moves then.
+                Text(last)
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.mid)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .rolls(last)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            VStack(alignment: .trailing, spacing: 0) {
+                Text(verbatim: count.map { "\($0)" } ?? " ")
+                    .font(.body.weight(.semibold).monospacedDigit())
+                    .rolls(count, alignment: .trailing)
+                Text(count == nil ? " " : count == 1 ? "workout" : "workouts")
+                    .font(.footnote)
+                    .foregroundStyle(Theme.mid)
+                    .rolls(count == nil, alignment: .trailing)
+            }
+            .fixedSize()
+        }
+        .foregroundStyle(Theme.text)
+        .padding(.vertical, 10)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(spoken)
+        .accessibilityAddTraits(.isButton)
+    }
+
+    private var spoken: String {
+        var parts = [day(date, year: true)]
+        if let reason { parts.append(reason) }
+        if let count { parts.append(count == 1 ? "1 workout" : "\(count) workouts") }
+        if facts != nil { parts.append(last) }
+        return parts.joined(separator: ", ")
+    }
+
+    private var dateText: Text { Text(day(date, year: false)).font(.body.weight(.semibold)) }
+    private var why: Text? { reason.map { Text($0).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.finished) } }
+
+    private var count: Int? {
+        guard case let .read(copy)? = facts else { return nil }
+        return copy.workouts
+    }
+
+    private var last: String {
+        switch facts {
+        case nil: return " "
+        case .away: return "In iCloud. Downloads when you put it back."
+        case .unreadable: return "This copy can't be read."
+        case .read(let copy):
+            guard let date = copy.lastDate else { return "No workouts" }
+            let format = Date.FormatStyle.dateTime.month(.abbreviated).day()
+            let when = date.formatted(sameYear(date) ? format : format.year())
+            return "Last workout: " + (copy.lastName.map { "\($0), " } ?? "") + when
+        }
+    }
+
+    private func sameYear(_ date: Date) -> Bool { Calendar.current.isDate(date, equalTo: .now, toGranularity: .year) }
+
+    /// "Thu, Dec 24", with the year when it is another one.
+    private func day(_ date: Date, year: Bool) -> String {
+        let format = Date.FormatStyle.dateTime.weekday(.abbreviated).month(.abbreviated).day()
+        return date.formatted(year || !sameYear(date) ? format.year() : format)
+    }
+}
+
 /// The daily iCloud copies, newest first; tapping one offers to put it back.
 private struct CloudCopyList: View {
     @EnvironmentObject private var model: AppModel
     @State private var copies: [CloudSync.DailyCopy]?
+    @State private var facts: [URL: CopyFacts] = [:]
     @State private var picked: CloudSync.DailyCopy?
     /// Set as the card opens, so its words don't change while it closes.
     @State private var pickedSetup = false
@@ -1333,11 +1448,7 @@ private struct CloudCopyList: View {
                             pickedSetup = copy.setup != nil
                             picked = copy
                         } label: {
-                            Text(copy.date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day().year()))
-                                .font(.body.weight(.semibold))
-                                .foregroundStyle(Theme.text)
-                                .frame(maxWidth: .infinity, minHeight: Theme.tap, alignment: .leading)
-                                .contentShape(Rectangle())
+                            CopyRow(date: copy.date, facts: facts[copy.id])
                         }
                         .buttonStyle(.press)
                     }
@@ -1356,6 +1467,7 @@ private struct CloudCopyList: View {
         .task {
             let found = await CloudSync.shared.dailyCopies()
             withAnimation(Theme.quick) { copies = found }
+            await readCopies(found.map { ($0.url, $0.date) }, into: $facts)
         }
         .cardCover(isPresented: Binding(get: { picked != nil }, set: { if !$0 { picked = nil } })) {
             ConfirmCard(title: restoreFailed ? "Restore paused" : "Put this copy back?",
@@ -1427,6 +1539,7 @@ private struct SnapshotList: View {
     @State private var pickedSetup = false
     @State private var restored = false
     @State private var restoreFailed = false
+    @State private var facts: [URL: CopyFacts] = [:]
 
     var body: some View {
         let snapshots = model.snapshots
@@ -1442,23 +1555,7 @@ private struct SnapshotList: View {
                         pickedSetup = snapshot.setup != nil
                         picked = snapshot
                     } label: {
-                        // On the smallest iPhone the date and a long reason don't fit beside each other.
-                        ViewThatFits(in: .horizontal) {
-                            HStack {
-                                Text(title(snapshot)).font(.body.weight(.semibold)).fixedSize()
-                                Spacer()
-                                Text(detail(snapshot)).font(.body).fixedSize()
-                            }
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(title(snapshot)).font(.body.weight(.semibold))
-                                Text(detail(snapshot)).font(.body)
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.vertical, 8)
-                        }
-                        .foregroundStyle(Theme.text)
-                        .frame(minHeight: Theme.tap)
-                        .contentShape(Rectangle())
+                        CopyRow(date: snapshot.date, reason: reason(snapshot), facts: facts[snapshot.url])
                     }
                     .buttonStyle(.press)
                 }
@@ -1470,6 +1567,9 @@ private struct SnapshotList: View {
         }
         .background(Theme.background)
         .pageTitle("Earlier versions")
+        .task(id: snapshots.map(\.url)) {
+            await readCopies(snapshots.map { ($0.url, $0.date) }, into: $facts)
+        }
         .cardCover(isPresented: Binding(get: { picked != nil }, set: { if !$0 { picked = nil } })) {
             ConfirmCard(title: restoreFailed ? "Restore paused" : "Put this version back?",
                         message: restoreFailed
@@ -1491,13 +1591,10 @@ private struct SnapshotList: View {
         .sensoryFeedback(.success, trigger: restored)
     }
 
-    private func title(_ s: Snapshot) -> String {
-        s.date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day().year())
-    }
-
-    private func detail(_ s: Snapshot) -> String {
+    /// What a copy was made for. Nil for the usual one, of how each day started.
+    private func reason(_ s: Snapshot) -> String? {
         switch s.kind {
-        case .daily: return "Start of day"
+        case .daily: return nil
         case .before:
             switch s.reason {
             case "import": return "Before import"

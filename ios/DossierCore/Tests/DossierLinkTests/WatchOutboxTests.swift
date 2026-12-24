@@ -181,4 +181,24 @@ final class WatchOutboxTests: XCTestCase {
         _ = phone.receive(box.sets, dies: false)
         XCTAssertEqual(phone.text, after)
     }
+
+    /// The watch and the phone are not always the same version: a state without a plan still reads.
+    func testIdleStateCarriesTheDay() throws {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "America/New_York")!
+        let evening = cal.date(from: DateComponents(year: 2026, month: 12, day: 24, hour: 23, minute: 30))!
+        let plan = WatchPlan(kind: .workout, date: WatchPlan.dayKey(evening, calendar: cal), name: "Push", exercises: 5,
+                             first: "Bench Press", firstSet: "205 \u{00D7} 5")
+        XCTAssertEqual(plan.ticket, "2026-12-24|Push")
+        XCTAssertTrue(plan.isFor(evening, calendar: cal))
+        XCTAssertFalse(plan.isFor(evening.addingTimeInterval(3600), calendar: cal))
+        let sent = WatchState.idle(plan)
+        let read = try JSONDecoder().decode(WatchState.self, from: JSONEncoder().encode(sent))
+        XCTAssertEqual(read, sent)
+        XCTAssertFalse(read.active)
+        var old = try JSONSerialization.jsonObject(with: JSONEncoder().encode(sent)) as! [String: Any]
+        old["plan"] = nil
+        let before = try JSONDecoder().decode(WatchState.self, from: JSONSerialization.data(withJSONObject: old))
+        XCTAssertEqual(before, .idle)
+    }
 }

@@ -725,7 +725,7 @@ final class LaunchTour: XCTestCase {
         }
         if open("plates card", ["Plates"], required: false) { shot("plates card"); closeCard("plates card") }
         // One-tap warm-up ramp (only before the first set, with a weight to warm up for).
-        if open("fill ramp", ["Fill warm-up ramp"], required: false) {
+        if open("fill ramp", ["Fill all", "Fill the rest", "Fill it in"], required: false) {
             // No Undo tap: its row leaves on its own after 6 s, and XCTest's idle waits outlast that (a query on the
             // row as it faded failed the tour). The filled warm-ups stay; Log set below still logs set 1.
             pause(1.2); alive("fill ramp"); shot("after fill ramp")
@@ -742,17 +742,7 @@ final class LaunchTour: XCTestCase {
         if open("workout options card", ["Workout options"]) { closeCard("workout options card") }
         if open("1RM calculator card", ["1RM calculator"], required: false) {
             shot("1RM calculator")
-            // The rep table scrolls up from under the guide, inside the card.
-            let title = app.staticTexts["Weight for each rep count"]
-            if title.exists {
-                let from = title.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-                from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -260)))
-                pause(0.8)
-                alive("1RM rep table")
-                shot("1RM rep table")
-            } else {
-                log("no 1RM rep table title")
-            }
+            if open("1RM formula", ["Formula, "], required: false) { shot("1RM formula") }
             closeCard("1RM calculator card")
         }
         if open("note card", ["Add note", "Edit note"], required: false) { closeCard("note card") }

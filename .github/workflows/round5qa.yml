@@ -1,0 +1,40 @@
+name: Fifth round pictures (temporary)
+on:
+  push:
+    branches: [claude/project-thread-vqtxfi]
+concurrency: {group: round5qa, cancel-in-progress: true}
+permissions: {contents: read}
+jobs:
+  look:
+    runs-on: macos-26
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        runs:
+          - max:max-long:dark:large:testRound5:longfilm
+          - se:se-light:light:large:testRound5:longfilm
+          - se:se-big:dark:extra-extra-large:testRound5:rows
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
+      - run: python3 tools/LookQA/strip27.py && python3 tools/LookQA/round5.py
+      - run: bash tools/LookQA/run-ci.sh
+        env:
+          LOOK_SKIP_OPENING: 1
+          LOOK_COPIES: 1
+          LOOK_RUNS: ${{ matrix.runs }}
+  watch:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
+      - run: xcrun simctl list runtimes available | grep -q watchOS || xcodebuild -downloadPlatform watchOS | tail -2
+      - run: STATES="push push,long push,nophone push,starting off off,long done done,long activity idle one" MOVES=1 SIZES="40mm 42mm 46mm 49mm" bash tools/WatchQA/run.sh
+      - if: always()
+        run: |
+          python3 -m venv /tmp/v && /tmp/v/bin/pip install -q numpy av pillow
+          for f in /tmp/watchqa/shots/*.mp4; do /tmp/v/bin/python tools/LookQA/strips.py $f /tmp/film-$(basename $f .mp4); done
+          for f in /tmp/film-*.jpg; do b=$(basename $f); echo "QA IMG $b BEGIN"; base64 -i $f | tr -d '\n'; echo; echo "QA IMG $b END"; done
+          for f in /tmp/watchqa/shots/*.png; do b=$(basename $f .png); sips -s format jpeg -s formatOptions 60 $f --out /tmp/$b.jpg >/dev/null; echo "QA IMG $b.jpg BEGIN"; base64 -i /tmp/$b.jpg | tr -d '\n'; echo; echo "QA IMG $b.jpg END"; done

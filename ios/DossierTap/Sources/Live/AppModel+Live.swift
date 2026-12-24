@@ -75,12 +75,7 @@ extension AppModel {
             weight = todayCardio.last(where: { key($0.name) == key(current) })?.summary ?? "Cardio"
         } else {
             // The weight and the reps to aim for, nothing else: "185 lb × 8 reps", "185 lb to failure".
-            let text: String
-            if !shown.failure, let load = Format.weight(shown, units: liftUnit) {
-                text = "\(load) \u{00D7} \(shown.repsPhrase)"
-            } else {
-                text = Format.set(shown, units: liftUnit)
-            }
+            let text = Format.times(shown, units: liftUnit)
             weight = warmupMode ? "Warm-up: \(text)" : text
         }
         return WorkoutActivityAttributes.ContentState(

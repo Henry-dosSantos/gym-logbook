@@ -197,9 +197,9 @@ final class LookQA: XCTestCase {
         shot("workout-nudged")
         scrolled("workout")
         tab("workout")
-        if tap(["Warm-up"]) { shot("warmup-mode"); reach(["Done warming up"], swipes: 2); tab("workout") }
+        if tap(["Do my own", "Warm-up"]) { shot("warmup-mode"); reach(["Done warming up"], swipes: 2); tab("workout") }
         if tap(["Plates"]) { shot("weight-card"); close() }
-        if tap(["Fill warm-up ramp"]) { shot("ramp") }
+        if tap(["Fill all", "Fill the rest"]) { shot("ramp") }
         if tap(["Log set"]) { shot("logged"); logSetClear("logged") }
         let set = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Set 1,'")).firstMatch
         if set.exists, set.isHittable { set.tap(); sleep(2); shot("set-card"); close() } else if reach(["Set 1,"], swipes: 2) { shot("set-card"); close() }
@@ -471,6 +471,71 @@ final class LookQA: XCTestCase {
         add.tap(); sleep(2)
         if home.buttons["Done"].exists { home.buttons["Done"].tap() } else { XCUIDevice.shared.press(.home) }
         sleep(4); shot("widget-on-home")
+    }
+
+    func testRound5() {
+        let home = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        app.launchEnvironment["QA_IMPORT"] = "/tmp/dossier-import.txt"
+        start()
+        tab("settings")
+        if reach(["Backups"], swipes: 4) {
+            if reach(["Earlier versions"], swipes: 3) {
+                sleep(2); shot("versions"); scroll(up: true); shot("versions-down")
+                for _ in 0..<2 { scroll(up: false, fast: true) }
+                _ = tap(["Thu", "Wed", "Fri", "Sat", "Sun", "Mon", "Tue"]); shot("version-card"); close(); back()
+            }
+            back()
+        }
+        for _ in 0..<3 { scroll(up: false, fast: true) }
+        if reach(["Your log", "Workout data"], swipes: 4), reach(["Import"], swipes: 2) {
+            shot("import-choice"); _ = tap(["Import a file"]); _ = tap(["Continue", "Choose a file", "Choose file", "Next"])
+            sleep(3); shot("import"); scroll(up: true); shot("import-down")
+            _ = tap(["Back"]); _ = tap(["Back", "Cancel", "Close"]); shot("import-left")
+        }
+        app.terminate(); app.launch(); _ = app.buttons["tab.today"].waitForExistence(timeout: 60); sleep(3)
+        guard tap(["Start ", "Continue workout", "Back to workout", "Train anyway"]) else { shot("no-start"); return }
+        shot("ramp"); logSetClear("ramp")
+        for _ in 0..<4 { let plus = app.buttons["Increase weight"].firstMatch; if plus.isHittable { plus.tap(); usleep(400_000) } }
+        shot("ramp-heavier")
+        if tap(["Do my own"]) { shot("own"); _ = tap(["Log warm-up"]); shot("own-logged"); _ = tap(["Done warming up"]); shot("own-done") }
+        if tap(["Fill the rest", "Fill all"]) { shot("filled"); sleep(7); shot("filled-later") }
+        _ = tap(["Switch between"]); shot("kg"); _ = tap(["Switch between"])
+        let pills = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Warm-up, '"))
+        if pills.firstMatch.exists {
+            pills.element(boundBy: 0).tap(); sleep(2); shot("pill-editing")
+            _ = tap(["Cancel edit"]); shot("pill-cancel")
+            pills.element(boundBy: 0).tap(); sleep(2)
+            _ = tap(["Delete warm-up"]); shot("pill-deleted"); _ = tap(["Undo"]); shot("pill-back")
+            pills.element(boundBy: 1).press(forDuration: 0.9); sleep(1); shot("pill-menu")
+            _ = tap(["Make regular set"]); sleep(1); shot("pill-regular")
+            _ = tap(["Undo last set"]); shot("pill-regular-undone")
+        } else { print("QA \(prefix) no pills") }
+        if tap(["1RM calculator"]) {
+            sleep(1); shot("one-rm"); scroll(up: true); shot("one-rm-down"); scroll(up: false)
+            let key = app.keys["8"].firstMatch
+            if key.exists { app.keys["Delete"].firstMatch.tap(); key.tap(); sleep(1); shot("one-rm-8") }
+            for _ in 0..<2 { _ = tap(["Formula"]) }; shot("one-rm-formula")
+            for _ in 0..<3 where app.keys["Delete"].firstMatch.exists { app.keys["Delete"].firstMatch.tap() }
+            sleep(1); shot("one-rm-empty"); close()
+        }
+        tab("workout")
+        _ = tap(["Log set"])
+        let allow = home.alerts.buttons["Allow"]
+        if allow.waitForExistence(timeout: 4) { allow.tap(); sleep(1) }
+        shot("first-set"); _ = tap(["Undo last set"]); shot("first-set-undone"); _ = tap(["Log set"])
+        func over(_ name: String) {
+            guard tap(["Rest timer"]) else { return }
+            let less = app.buttons["15 seconds less"].firstMatch
+            for _ in 0..<5 where less.exists && less.isHittable { less.tap(); usleep(200_000) }
+            XCUIDevice.shared.press(.home)
+            _ = home.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS '\u{00B7}' OR label CONTAINS 'Next exercise'")).firstMatch.waitForExistence(timeout: 40)
+            usleep(700_000); shot(name)
+            app.activate(); sleep(2); if !app.buttons["tab.today"].isHittable { close() }
+        }
+        over("alert")
+        for _ in 0..<6 { if !tap(["Log set"], wait: 1) { break } }
+        over("alert-next")
+        shot("end")
     }
 
     /// A brand new phone: setup page by page, then the tutorial.

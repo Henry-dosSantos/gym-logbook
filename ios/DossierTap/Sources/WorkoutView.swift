@@ -71,7 +71,6 @@ struct WorkoutView: View {
     /// The exercise is about to change behind the picker's card: at once, with the page at its top.
     @State private var pickedBehindCard = false
     /// The warm-up row whose Delete is showing (one at a time).
-    @State private var openWarmup: Int?
     /// The warm-up whose options card is up (opened by holding its row).
     @State private var warmupOptions: Int?
     @State private var menuSources = MenuSources()
@@ -1466,7 +1465,7 @@ struct WorkoutView: View {
                     .accessibilityLabel("Note: \(note)")
                     .accessibilityHint("Edit the note")
                 }
-                if !warmups.isEmpty || undoable { warmupRowsView(warmups).transition(Theme.unfold) }
+                if !warmups.isEmpty || undoable { warmupPills(warmups).transition(Theme.unfold) }
                 SetRows(sets: sets.map(model.displaySet), units: model.liftUnit, notes: exercise?.setNotes ?? [], onTap: { i in
                     cover = .edit(SetEdit(index: i, set: sets[i]))
                 }, highlightCurrent: true, recordIndex: model.recordIndex(entry: model.currentEntry, model.current ?? ""),
@@ -1532,41 +1531,43 @@ struct WorkoutView: View {
         withAnimation(Theme.spring) { _ = model.logWarmupDraft() }
     }
 
-    /// Tap a warm-up to edit it; swipe it left to delete (with Undo). Rows are identified by position in today's
-    /// warm-ups of this exercise, so the right one changes even when several have the same weight and reps.
-    private func warmupRowsView(_ rows: [(index: Int, set: SetInput)]) -> some View {
+    /// The warm-ups as one row of pills. Tap one to change it; hold it for the menu, which can delete it (with Undo).
+    /// Pills are identified by position in today's warm-ups of this exercise, so the right one changes even when several
+    /// have the same weight and reps.
+    private func warmupPills(_ rows: [(index: Int, set: SetInput)]) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            ForEach(numbered(rows, by: { "\($0.set)" })) { item in
-                let row = item.value
-                let text = Format.set(model.displaySet(row.set), units: model.liftUnit)
-                SwipeToDelete(id: row.index, open: $openWarmup, deleteLabel: "Delete warm-up", onTap: {
-                    guard !HoldGate.justHeld else { return }
-                    withAnimation(reduceMotion ? nil : Theme.snappy) {
-                        model.beginEditingWarmup(row.index)
-                        scrollPosition.scrollTo(edge: .top)
+            if !rows.isEmpty {
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack {
+                        Text("Warm-ups").font(.subheadline.bold()).foregroundStyle(Theme.warmup)
+                        Spacer(minLength: 8)
+                        if rows.contains(where: { $0.set.weight?.value != nil }) {
+                            Text(model.liftUnit).font(.subheadline).foregroundStyle(Theme.mid)
+                                .rolls(model.liftUnit, alignment: .trailing)
+                        }
                     }
-                }, onDelete: {
-                    deleteWarmup(row.index, row.set)
-                }) {
-                    HStack(spacing: 8) {
-                        Text("Warm-up").font(.subheadline.bold()).foregroundStyle(Theme.warmup)
-                        Text(text)
-                            .font(.subheadline)
-                            .foregroundStyle(Theme.text)
-                            .monospacedDigit()
-                            .rolls(text)
-                        Spacer(minLength: 0)
+                    .padding(.top, 6)
+                    .accessibilityHidden(true)
+                    // The pills' own 44 points to tap make the space between the rows.
+                    PillFlow(spacing: 6, rowSpacing: 0) {
+                        ForEach(numbered(rows, by: { "\($0.set)" })) { item in warmupPill(item.value) }
+                        // The suggested sets are in: another one starts here.
+                        if model.currentSets.isEmpty, !model.warmupMode, model.rampToFill.isEmpty {
+                            Button(action: enterWarmupMode) {
+                                Image(systemName: "plus")
+                                    .font(.subheadline.weight(.semibold))
+                                    .frame(width: 44, height: 32)
+                                    .background(Theme.text.opacity(0.1), in: Capsule())
+                                    .frame(minHeight: Theme.tap)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.press)
+                            .accessibilityLabel("Add a warm-up")
+                            .accessibilityIdentifier("Warm-up")
+                            .transition(Theme.grow())
+                        }
                     }
-                    .foregroundStyle(Theme.text)
-                    .frame(minHeight: 44)
                 }
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel("Warm-up, \(text)")
-                .accessibilityHint("Edit this warm-up. Swipe left to delete.")
-                // Hold still: Edit, Make regular set and Delete in a menu that grows out of the row.
-                .holdForOptions { warmupOptions = row.index }
-                .menuSource(row.index, in: menuSources)
-                .accessibilityAction(named: "Make regular set") { makeWorking(row.index) }
                 .transition(Theme.unfold)
             }
             if let deleted = deletedWarmup, deleted.name == model.current {
@@ -1597,6 +1598,7 @@ struct WorkoutView: View {
             }
         }
         .animation(reduceMotion ? nil : Theme.snappy, value: rows.map(\.set))
+        .animation(reduceMotion ? nil : Theme.snappy, value: model.warmupMode)
         .animation(reduceMotion ? nil : Theme.snappy, value: deletedWarmup?.id)
         .animation(reduceMotion ? nil : Theme.snappy, value: shownRamp?.id)
         .optionsMenu(item: Binding<WarmupPick?>(get: {
@@ -1616,24 +1618,60 @@ struct WorkoutView: View {
         }
     }
 
+    private func warmupPill(_ row: (index: Int, set: SetInput)) -> some View {
+        let set = model.displaySet(row.set)
+        let short = Format.short(set)
+        let editing = model.warmupEditing == row.index
+        return Button {
+            guard !HoldGate.justHeld else { return }
+            withAnimation(reduceMotion ? nil : Theme.snappy) {
+                model.beginEditingWarmup(row.index)
+                scrollPosition.scrollTo(edge: .top)
+            }
+        } label: {
+            Text(short)
+                .font(.subheadline.weight(.medium).monospacedDigit())
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .rolls(short, alignment: .center)
+                .padding(.horizontal, 12)
+                .frame(minHeight: 32)
+                .background(Theme.text.opacity(0.1), in: Capsule())
+                // The one on the tiles above. Drawn in and out by its width: put in and taken away, the line faded.
+                .overlay { Capsule().strokeBorder(Theme.warmup, lineWidth: editing ? 2 : 0) }
+                .frame(minWidth: Theme.tap, minHeight: Theme.tap)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.press)
+        .accessibilityLabel("Warm-up, \(Format.set(set, units: model.liftUnit))")
+        .accessibilityHint("Edit this warm-up. Hold for more.")
+        .accessibilityAddTraits(editing ? .isSelected : [])
+        // Hold still: Edit, Make regular set and Delete in a menu that grows out of the pill.
+        .holdForOptions { warmupOptions = row.index }
+        .menuSource(row.index, in: menuSources)
+        .accessibilityAction(named: "Make regular set") { makeWorking(row.index) }
+        .accessibilityAction(named: "Delete warm-up") { deleteWarmup(row.index, row.set) }
+        .transition(Theme.grow())
+    }
+
     /// A warm-up that was really a working set: it becomes set 1.
     /// `leaving`: from changing that warm-up on the tiles, so warm-up mode ends with it.
     private func makeWorking(_ index: Int, leaving: Bool = false) {
         guard let name = model.current, let entry = model.currentEntry else { return }
-        openWarmup = nil
         withAnimation(reduceMotion ? nil : Theme.spring) {
             model.makeWorkingSet(entry: entry, name, warmup: index)
             if leaving { model.setWarmupMode(false) }
         }
     }
 
-    private func deleteWarmup(_ index: Int, _ set: SetInput) {
+    /// `leaving`: from changing that warm-up on the tiles, which is over with it.
+    private func deleteWarmup(_ index: Int, _ set: SetInput, leaving: Bool = false) {
         guard let name = model.current else { return }
         // Deleting the warm-up being changed: back to logging a new one.
         // Animated here, not only on the rows, so the tile and everything under it close up with them.
         let deleted = DeletedWarmup(name: name, index: index, set: set)
         withAnimation(Theme.spring) {
-            if model.warmupEditing != nil { model.setWarmupMode(true) }
+            if model.warmupEditing != nil { model.setWarmupMode(!leaving) }
             model.deleteWarmup(index, of: name)
             deletedWarmup = deleted
         }
@@ -1654,34 +1692,91 @@ struct WorkoutView: View {
 
     // MARK: Warm-up ramp
 
-    /// One tap: the rest of the warm-up ramp goes in as warm-ups. Learned from the warm-ups typed before; the first
-    /// time, a suggestion. Each one is then a normal warm-up row: tap to change it, swipe to delete.
+    /// Before the first set: the warm-ups Dossier would do, shown before anything is tapped, with one button that logs
+    /// them all and one for typing your own. Learned from the warm-ups typed before; the first time, a suggestion.
+    private func rampCard(_ sets: [SetInput], learned: Bool) -> some View {
+        let started = !model.currentWarmups.isEmpty
+        let source = (learned ? "Learned" : "Suggested") + " \u{00B7} \(model.liftUnit)"
+        return VStack(alignment: .leading, spacing: 10) {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) { rampTitle(started); Text(source).fixedSize().foregroundStyle(Theme.mid) }
+                VStack(alignment: .leading, spacing: 2) { rampTitle(started); Text(source).foregroundStyle(Theme.mid) }
+            }
+            .font(.subheadline)
+            PillFlow(spacing: 6) {
+                ForEach(Array(sets.enumerated()), id: \.offset) { _, set in
+                    let short = Format.short(set)
+                    Text(short)
+                        .font(.subheadline.weight(.medium).monospacedDigit())
+                        .contentTransition(.numericText())
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .padding(.horizontal, 11)
+                        .frame(minHeight: 30)
+                        .overlay { Capsule().strokeBorder(Theme.mid, lineWidth: 1) }
+                        .transition(Theme.grow())
+                }
+            }
+            .animation(reduceMotion ? nil : Theme.snappy, value: sets)
+            HStack(spacing: Theme.group) {
+                Button { enterWarmupMode() } label: { rampAction("Do my own") }
+                    .buttonStyle(.press)
+                    .accessibilityHint("Type the warm-ups yourself")
+                    .accessibilityIdentifier("Warm-up")
+                Button(action: fillRamp) { rampAction(fillWords(sets.count)) }
+                    .buttonStyle(.press)
+                    .accessibilityValue(sets.map { Format.set($0, units: model.liftUnit) }.joined(separator: ", "))
+                    .accessibilityHint(learned ? "Logs them. Learned from the warm-ups you typed before"
+                                       : "Logs them. The warm-ups you change are what the next suggestion learns from")
+                    .accessibilityIdentifier("Fill warm-up ramp")
+            }
+        }
+        .foregroundStyle(Theme.text)
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.tile, in: Theme.squircle)
+    }
+
+    private func rampTitle(_ started: Bool) -> some View {
+        Text(started ? "Still to warm up" : "Warm up first?").fontWeight(.semibold).fixedSize()
+    }
+
+    private func fillWords(_ count: Int) -> String {
+        !model.currentWarmups.isEmpty ? "Fill the rest" : count == 1 ? "Fill it in" : "Fill all \(count)"
+    }
+
+    /// A button on the tile, a shade lighter than it.
+    private func rampAction(_ title: String) -> some View {
+        Text(title)
+            .font(.subheadline.weight(.semibold))
+            .rolls(title, alignment: .center)
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 8)
+            .frame(maxWidth: .infinity, minHeight: 46)
+            .background(Theme.text.opacity(0.1), in: Theme.squircleSmall)
+            .contentShape(Theme.squircleSmall)
+    }
+
+    /// While typing them one at a time, the rest of the ramp still goes in with one tap.
     @ViewBuilder
     private var rampButton: some View {
         let sets = model.rampToFill
         if !sets.isEmpty, let ramp = model.currentRamp {
-            let list = sets.map { Format.set($0, units: model.liftUnit) }.joined(separator: ", ")
             Button(action: fillRamp) {
-                VStack(spacing: 2) {
-                    Label("Fill ramp", systemImage: "stairs")
-                        .font(.subheadline.weight(.semibold))
-                    Text("\(ramp.learned ? "Learned" : "Suggested") \u{00B7} \(sets.count) \(sets.count == 1 ? "set" : "sets")")
-                        .font(.caption.weight(.semibold))
-                        .contentTransition(.numericText())
-                }
-                .foregroundStyle(Theme.text)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 8).padding(.vertical, 6)
-                .frame(maxWidth: .infinity, minHeight: 54)
-                .background(Theme.tile, in: Theme.squircleSmall)
-                .contentShape(Theme.squircleSmall)
+                Text(fillWords(sets.count))
+                    .font(.subheadline.weight(.semibold))
+                    .rolls(fillWords(sets.count), alignment: .center)
+                    .foregroundStyle(Theme.text)
+                    .padding(.horizontal, 8).padding(.vertical, 6)
+                    .frame(maxWidth: .infinity, minHeight: 54)
+                    .background(Theme.tile, in: Theme.squircleSmall)
+                    .contentShape(Theme.squircleSmall)
             }
             .buttonStyle(.press)
-            .accessibilityLabel("Fill warm-up ramp")
-            .accessibilityValue(list)
+            .accessibilityValue(sets.map { Format.set($0, units: model.liftUnit) }.joined(separator: ", "))
             .accessibilityHint(ramp.learned ? "Learned from the warm-ups you typed before"
                                : "A suggestion. The warm-ups you change are what it learns from")
+            .accessibilityIdentifier("Fill warm-up ramp")
             .transition(Theme.uncover(.trailing))
         }
     }
@@ -1690,7 +1785,6 @@ struct WorkoutView: View {
         guard let name = model.current, let ramp = model.currentRamp else { return }
         let added = withAnimation(reduceMotion ? nil : Theme.spring) { model.fillRamp() }
         guard added > 0 else { return }
-        openWarmup = nil
         let filled = FilledRamp(name: name, count: added, source: ramp.source, warmups: model.currentWarmups)
         withAnimation(reduceMotion ? nil : Theme.spring) {
             deletedWarmup = nil
@@ -1818,7 +1912,19 @@ struct WorkoutView: View {
                 // Warm-up mode: the same two buttons in the same places, in the warm-up colour.
                 HStack(spacing: Theme.group) {
                     // Typing them one at a time can still be finished with one tap.
-                    if model.warmupEditing == nil { rampButton }
+                    if let editing = model.warmupEditing {
+                        Button {
+                            guard model.currentWarmups.indices.contains(editing) else { return }
+                            deleteWarmup(editing, model.currentWarmups[editing], leaving: true)
+                        } label: {
+                            secondaryAction("Delete", symbol: "trash")
+                        }
+                        .buttonStyle(.press)
+                        .accessibilityLabel("Delete warm-up")
+                        .transition(Theme.uncover(.trailing))
+                    } else {
+                        rampButton
+                    }
                     Button {
                         withAnimation(reduceMotion ? nil : Theme.snappy) { model.setWarmupMode(false) }
                     } label: {
@@ -1842,18 +1948,19 @@ struct WorkoutView: View {
                 // taking the exercise back under its target did that), which left a white blob on Log set.
                 .glassEffectTransition(.identity)
                 .transition(Theme.grow())
-            } else if logs, warming {
-                // Warm-up logs them one at a time; Fill ramp puts them all in with one tap.
-                HStack(spacing: Theme.group) {
-                    Button { enterWarmupMode() } label: {
-                        secondaryAction("Warm-up", symbol: "flame")
-                    }
-                    .buttonStyle(.press)
-                    .accessibilityLabel("Warm-up")
-                    rampButton
+            } else if logs, warming, !model.rampToFill.isEmpty, let ramp = model.currentRamp {
+                rampCard(model.rampToFill, learned: ramp.learned)
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                    // Covered from its bottom edge up as Log set or the logged warm-ups take its room.
+                    .transition(Theme.unfold)
+            } else if logs, warming, model.currentWarmups.isEmpty {
+                // Nothing to suggest (no weight yet, or bodyweight).
+                Button { enterWarmupMode() } label: {
+                    secondaryAction("Warm-up", symbol: "flame")
                 }
+                .buttonStyle(.press)
+                .accessibilityLabel("Warm-up")
                 .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                .animation(reduceMotion ? nil : Theme.snappy, value: model.rampToFill.isEmpty)
                 // Covered from its top as Log set grows down over it.
                 .transition(Theme.uncover(.bottom))
             }

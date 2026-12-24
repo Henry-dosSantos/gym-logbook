@@ -95,8 +95,15 @@ struct WatchRoot: View {
         NavigationStack {
         ZStack {
             if !state.active {
-                IdleScreen(reachable: link.reachable, waiting: link.waiting)
-                    .transition(.move(edge: .bottom))
+                if link.waiting == 0, let plan = state.plan, plan.isFor(.now) {
+                    DayScreen(plan: plan, reachable: link.reachable, starting: link.starting, send: link.send)
+                        .ignoresSafeArea(.container, edges: [.top, .bottom])
+                        // The first set comes up from under the day, which leaves over the top.
+                        .transition(.move(edge: .top))
+                } else {
+                    IdleScreen(reachable: link.reachable, waiting: link.waiting)
+                        .transition(.move(edge: .bottom))
+                }
             } else if state.cardio {
                 MessageScreen(title: state.exercise, message: "Log cardio on your iPhone.")
                     .transition(.move(edge: .bottom))
@@ -134,6 +141,7 @@ struct WatchRoot: View {
         }
         }
         .animation(watchMotion(.snappy(duration: 0.25)), value: state.active)
+        .animation(watchMotion(.snappy(duration: 0.25)), value: state.plan)
         .animation(watchMotion(.snappy(duration: 0.25)), value: state.cardio)
         .animation(watchMotion(.snappy(duration: 0.25)), value: state.layout)
         .animation(watchMotion(.snappy(duration: 0.25)), value: state.resting)
@@ -150,7 +158,7 @@ struct WatchRoot: View {
             guard !Task.isCancelled else { return }
             // Only on time. With the wrist down watchOS can suspend the app, and this sleep then returns when the
             // wrist comes back up, long after the rest ended: a tap then would be late and for nothing (the iPhone's
-            // "Rest done" notification is what reaches a lowered wrist, see PhoneLink).
+            // notification is what reaches a lowered wrist, see PhoneLink).
             if Date().timeIntervalSince(end) < 3 { link.tapRestOver() }
             restOver += 1
         }
@@ -645,6 +653,132 @@ private struct BigButton: View {
                 .contentShape(Capsule())
         }
         .buttonStyle(WatchPress())
+    }
+}
+
+/// No workout open: what the day holds, and Start when that is a workout.
+private struct DayScreen: View {
+    let plan: WatchPlan
+    let reachable: Bool
+    let starting: Bool
+    let send: (WatchCommand) -> Void
+
+    var body: some View {
+        GeometryReader { geo in
+            let small = geo.size.width < 175
+            VStack(alignment: .leading, spacing: 0) {
+                Spacer(minLength: 0)
+                Text(title)
+                    .font(.system(size: small ? 30 : 36, weight: .heavy, design: .rounded))
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.6)
+                    .rolls(title)
+                if let under {
+                    HStack(spacing: 4) {
+                        if plan.kind == .done { Image(systemName: "checkmark.circle.fill").foregroundStyle(timerOrange) }
+                        Text(under)
+                    }
+                    .font(small ? .footnote.weight(.medium) : .body.weight(.medium))
+                    .foregroundStyle(plan.kind == .workout && !reachable ? timerOrange : midInk)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .rolls(under)
+                }
+                if let more {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(more.top)
+                            .font(small ? .footnote : .body)
+                            .fontWeight(plan.kind == .workout ? .semibold : .regular)
+                            .foregroundStyle(plan.kind == .workout ? Color.white : midInk)
+                        if let bottom = more.bottom {
+                            Text(bottom)
+                                .font(plan.kind != .workout ? .title3.weight(.bold) : small ? .footnote.monospacedDigit() : .body.monospacedDigit())
+                                .foregroundStyle(plan.kind == .workout ? midInk : Color.white)
+                        }
+                    }
+                    .lineLimit(plan.kind == .workout ? 1 : 2)
+                    .minimumScaleFactor(0.65)
+                    .rolls("\(more.top)|\(more.bottom ?? "")")
+                    .padding(.top, small ? 4 : 8)
+                }
+                Spacer(minLength: 0)
+                if plan.kind == .workout {
+                    StartButton(ready: reachable, starting: starting,
+                                height: min(56, max(44, geo.size.height * 0.24)), width: geo.size.width, send: send)
+                        .padding(.top, 6)
+                        .transition(.move(edge: .bottom))
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            .animation(watchMotion(.snappy(duration: 0.25)), value: reachable)
+            .animation(watchMotion(.snappy(duration: 0.25)), value: plan)
+        }
+        .padding(.horizontal, 6)
+        .padding(.top, watchTopInset)
+        .padding(.bottom, watchBottomGap)
+        .background(.black)
+    }
+
+    private var title: String { plan.kind == .rest ? "Rest day" : plan.name }
+
+    /// Right under the name.
+    private var under: String? {
+        switch plan.kind {
+        case .workout:
+            if !reachable { return "iPhone not in reach" }
+            return plan.exercises == 0 ? nil : plan.exercises == 1 ? "1 exercise" : "\(plan.exercises) exercises"
+        case .done: return "Completed"
+        case .rest, .activity: return nil
+        }
+    }
+
+    /// The first exercise and its first set; tomorrow on a rest day and once today is done.
+    private var more: (top: String, bottom: String?)? {
+        switch plan.kind {
+        case .workout:
+            guard let first = plan.first else { return nil }
+            return (top: first, bottom: plan.firstSet)
+        case .activity: return (top: "Log it on your iPhone.", bottom: nil)
+        case .rest, .done:
+            guard let tomorrow = plan.tomorrow else { return nil }
+            return (top: "Tomorrow", bottom: tomorrow)
+        }
+    }
+}
+
+/// White and full width, as Log set is. Gray while the iPhone is out of reach: it starts the workout.
+private struct StartButton: View {
+    let ready: Bool
+    let starting: Bool
+    let height: CGFloat
+    let width: CGFloat
+    let send: (WatchCommand) -> Void
+
+    private var inset: CGFloat {
+        let edge = (WKInterfaceDevice.current().screenBounds.width - width) / 2
+        return max(0, (cornerClearance(height: height, bottom: watchBottomGap) - edge).rounded(.up))
+    }
+
+    var body: some View {
+        Button {
+            WKInterfaceDevice.current().play(.click)
+            send(.start)
+        } label: {
+            Text("Start")
+                .font(.title2.weight(.heavy))
+                .fontDesign(.rounded)
+                .foregroundStyle(ready ? Color.black : midInk)
+                .frame(maxWidth: .infinity)
+                .frame(height: height)
+                .background(ready ? Color.white : buttonGray, in: Capsule())
+                .contentShape(Capsule())
+                .opacity(starting ? 0.6 : 1)
+                .animation(watchMotion(.snappy(duration: 0.15)), value: starting)
+        }
+        .buttonStyle(WatchPress())
+        .disabled(!ready || starting)
+        .padding(.horizontal, inset)
+        .accessibilityLabel("Start workout")
     }
 }
 
