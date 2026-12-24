@@ -838,19 +838,6 @@ struct ProgressScreen: View {
     }
 
     private func row(_ item: ExerciseProgress) -> some View {
-        // The wide line where the words keep one line each beside it, else a narrower one and the words may wrap.
-        ViewThatFits(in: .horizontal) {
-            rowBody(item, line: CGSize(width: 88, height: 40))
-            rowBody(item, line: CGSize(width: 56, height: 32))
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .frame(maxWidth: .infinity, minHeight: Theme.tap)
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
-    }
-
-    private func rowBody(_ item: ExerciseProgress, line: CGSize) -> some View {
         let hasGoal = goals.goals[item.key] != nil
         return HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 4) {
@@ -867,11 +854,17 @@ struct ProgressScreen: View {
                 // Drawn again only for other numbers: opening a row's actions drew the chart of every row on the page.
                 Sparkline(values: item.spark.map { Double?($0) })
                     .equatable()
-                    .frame(width: line.width, height: line.height)
+                    // The same in every row, so the lines stand in one column; less where large words need the room.
+                    .frame(width: typeSize.isAccessibilitySize ? 48 : 76, height: 40)
             } else {
                 Image(systemName: "chart.line.uptrend.xyaxis").foregroundStyle(Theme.mid).accessibilityHidden(true)
             }
         }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, minHeight: Theme.tap)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
     }
 }
 
