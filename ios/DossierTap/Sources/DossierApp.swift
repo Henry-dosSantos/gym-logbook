@@ -475,6 +475,11 @@ private struct PhonePages<Today: View, Workout: View>: UIViewControllerRepresent
             _ = model?.historyByDate
             _ = model?.progressExercises
         }
+        tabs.endUntouched = { [weak model] in
+            guard let model, model.sessionProvisional else { return false }
+            model.leftWorkoutTab()
+            return !model.sessionActive
+        }
         tabs.makeWorkout = { [workout] in
             host(PageHost(content: workout), .workout, "Workout", "figure.strengthtraining.traditional")
         }
@@ -549,6 +554,8 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
     var prepareContent: (() -> Void)?
     /// Builds the Workout page. Called once per session, so there is never more than one workout view.
     var makeWorkout: (() -> UIViewController)?
+    /// Ends a workout with nothing logged as its tab is left; true when it did.
+    var endUntouched: (() -> Bool)?
     private var fixed: [(AppTab, UIViewController)] = []
     private var workoutPage: UIViewController?
     private var pendingWorkout: Bool?
@@ -994,7 +1001,7 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
 
     /// Shows `target` at once (no UIKit transition, so touches keep working), then slides it in from its side over
     /// a picture of the page it replaces. A tap during the slide lands it and starts the next one.
-    private func slide(to target: UIViewController) {
+    private func slide(to target: UIViewController, tapped: Bool = false) {
         landTapSlide()
         let list = viewControllers ?? []
         guard let current = selectedViewController, current !== target, view.window != nil,
@@ -1005,6 +1012,11 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         }
         let picture = old.snapshotView(afterScreenUpdates: false)
         let oldFrame = old.convert(old.bounds, to: view)
+        // Before the page comes in, so Today slides in without the workout. Its item leaves the bar once all stands.
+        if tapped, current === workoutPage, !workoutLeaving, endUntouched?() == true {
+            workoutLeaving = true
+            removeWhenStill()
+        }
         selectedViewController = target
         view.layoutIfNeeded()
         guard let picture else { return }
@@ -1059,7 +1071,7 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         }
         // Switch here rather than letting UIKit run a transition that would swallow the next taps.
         route.tab = tab
-        slide(to: page)
+        slide(to: page, tapped: true)
         return false
     }
 

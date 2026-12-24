@@ -22,6 +22,7 @@ struct HomeView: View {
     /// by the menus themselves (see `MenuState`).
     @State private var menus = MenuState<HomeControl>()
     @State private var remembered = PreparationMemory()
+    @State private var visit = Visit()
     /// How far down the name list may reach: over nothing that is pinned, so its last row can be tapped.
     @State private var listFloor = ListFloor()
     /// The day of the week that is open over the page.
@@ -47,6 +48,9 @@ struct HomeView: View {
     @Environment(\.verticalSizeClass) private var vSize
     /// A forgotten workout was finished from here: the summary comes up, as after Finish on the Workout tab.
     let onFinish: () -> Void
+    @State private var showSaveProblem = false
+    /// An iPhone SE, or an iPhone Duo closed (as `tight`, without what stands over the page).
+    @State private var shortPage = false
 
     private var screen: ScreenSize { ScreenSize(horizontal: hSize, vertical: vSize) }
 
@@ -54,17 +58,39 @@ struct HomeView: View {
         // The page starts under the card, so nothing on it is covered.
         VStack(spacing: 0) {
             if model.saveBlocked != nil {
-                SaveProblemCard()
-                    .padding(.horizontal, 18).padding(.vertical, 16)
-                    .background(Theme.tile, in: Theme.squircle)
-                    .frame(maxWidth: 640)
-                    .padding(.horizontal, screen.margin)
-                    .padding(.vertical, 8)
-                    .transition(Theme.unfold)
+                Group {
+                    if shortPage, let why = model.saveBlocked {
+                        // A small phone keeps its room for the page: one line, and the card on a tap.
+                        Button { showSaveProblem = true } label: {
+                            Text(SaveProblemCard.title(why))
+                                .font(.headline)
+                                .lineLimit(2).minimumScaleFactor(0.8)
+                                .frame(maxWidth: .infinity, minHeight: Theme.tap)
+                                .padding(.horizontal, 18)
+                                .background(Theme.tile, in: Theme.squircle)
+                                .contentShape(Theme.squircle)
+                        }
+                        .buttonStyle(.fluid)
+                        .accessibilityHint("Shows what you can do")
+                    } else {
+                        SaveProblemCard()
+                            .padding(.horizontal, 18).padding(.vertical, 16)
+                            .background(Theme.tile, in: Theme.squircle)
+                    }
+                }
+                .frame(maxWidth: 640)
+                .padding(.horizontal, screen.margin)
+                .padding(.vertical, 8)
+                .transition(Theme.unfold)
             }
             content
         }
-        .animation(Theme.spring, value: model.saveBlocked)
+        .onGeometryChange(for: Bool.self) { $0.size.height < 660 } action: { shortPage = $0 }
+        .animation(changeOver, value: model.saveBlocked)
+        // Back from another tab, Today slides in as it now is.
+        .onAppear { visit.began = Date() }
+        .onDisappear { visit.began = nil }
+        .cardCover(isPresented: $showSaveProblem) { SaveProblemSheet().environmentObject(model) }
         .task {
             HealthSync.shared.attach(model)
             await CloudSync.shared.attach(model)
@@ -80,27 +106,38 @@ struct HomeView: View {
             let tight = height < 660
             let pad = screen.pairs(in: geo) && !typeSize.isAccessibilitySize
             let stacked = Fold.of(geo).above != nil
-            if model.workoutFinished && (pad || (screen.columns && !regular)) {
-                let _ = remembered.plan = nil
-                Group {
-                    if pad { completedPad(stacked: stacked) } else { completedColumns }
-                }
-                .transition(Theme.onward)
-            } else if model.workoutFinished {
-                // A new workout started from here must not bring back this morning's Start screen.
-                let _ = remembered.plan = nil
-                GeometryReader { room in
-                    ScrollView {
-                        completedWorkout(tight: tight, page: room.size.height)
+            let finished = showsFinished
+            // Kept out of sight while a second workout is underway: it is Today again if all of that is taken back.
+            if finished || keepsFinished {
+                Held(still: !model.workoutFinished) {
+                    if pad {
+                        completedPad(stacked: stacked)
+                    } else if screen.columns && !regular {
+                        completedColumns
+                    } else {
+                        GeometryReader { room in
+                            ScrollView {
+                                completedWorkout(tight: tight, page: room.size.height)
+                            }
+                            .scrollBounceBehavior(.always)
+                            .returnToTop(on: .today)
+                            .clearsClock(margin: screen.margin)
+                        }
+                        .frame(maxWidth: 640)
+                        .padding(.horizontal, screen.margin)
+                        .frame(maxWidth: .infinity)
                     }
-                    .scrollBounceBehavior(.always)
-                    .returnToTop(on: .today)
-                    .clearsClock(margin: screen.margin)
                 }
-                .frame(maxWidth: 640)
-                .padding(.horizontal, screen.margin)
-                .frame(maxWidth: .infinity)
+                .equatable()
+                .opacity(finished ? 1 : 0)
+                .allowsHitTesting(finished)
+                .accessibilityHidden(!finished)
+                // The second workout's own finished page comes in as a new one.
+                .id(remembered.session)
                 .transition(Theme.onward)
+            }
+            if finished {
+                EmptyView()
             } else if showsActiveWorkout {
                 Group {
                     if pad { activePad(stacked: stacked) }
@@ -120,10 +157,10 @@ struct HomeView: View {
         }
         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { listFloor.page = $0 }
         // Finishing (with the summary off), starting and discarding a workout move Today from one state to the next.
-        .animation(Theme.spring, value: model.workoutFinished)
-        .animation(Theme.spring, value: showsActiveWorkout)
+        .animation(changeOver, value: model.workoutFinished)
+        .animation(changeOver, value: showsActiveWorkout)
         // A new day coming up with the app open: its plan and the week strip change over, never in one frame.
-        .animation(Theme.spring, value: model.todayDate)
+        .animation(changeOver, value: model.todayDate)
         .showsDayPeek(peek)
         .background(Theme.background)
         .toolbar(.hidden, for: .navigationBar)
@@ -176,14 +213,37 @@ struct HomeView: View {
         }
     }
 
+    /// How Today goes from one state to the next: in view, a move. What changed behind another tab is only drawn as
+    /// Today slides in, and has no move then: the old Start button rode in over the clock and left half way.
+    /// The short wait is for the new page to be built: that took the move's first frames, and it began with a jump.
+    private var changeOver: Animation? { visit.settled ? Theme.spring.delay(0.06) : nil }
+
     /// A started workout with sets (or one being continued) shows as in progress. A workout that was only started
     /// keeps the screen Start was tapped on: leaving it untouched ends it, and Today must already look that way
     /// when it slides back in, not change in view.
     private var showsActiveWorkout: Bool {
         guard model.today.started else { return false }
-        if model.sessionProvisional, remembered.plan != nil, remembered.date == model.todayDate { return false }
-        remembered.plan = nil
-        return true
+        // Also after a set was logged and taken back: leaving ends such a workout too.
+        return !model.sessionProvisional
+    }
+
+    /// The day's workout is done. A second one started from there, with nothing logged, leaves this page as it was.
+    private var showsFinished: Bool {
+        if model.workoutFinished {
+            // A new workout started from here must not bring back this morning's Start screen.
+            remembered.plan = nil
+            remembered.finished = model.todayDate
+            remembered.session = model.sessionID
+            return true
+        }
+        // Deleted, or the day started over: its page is not coming back.
+        if !model.today.started { remembered.finished = nil }
+        return model.sessionProvisional && keepsFinished
+    }
+
+    /// Another workout is underway on the day of a finished one.
+    private var keepsFinished: Bool {
+        model.sessionActive && remembered.finished == model.todayDate && remembered.session != model.sessionID
     }
 
     private var namePrompt: some View {
@@ -306,7 +366,7 @@ struct HomeView: View {
     /// What Today shows before a workout: rest or not, the workout, its plan and the week.
     private func preparationState() -> (resting: Bool, choice: DayChoice?, plan: PlannedWorkout, week: [WeekDay]) {
         // Started with nothing logged: what Start was tapped on (see `showsActiveWorkout`).
-        let frozen = model.today.started && remembered.plan != nil
+        let frozen = model.today.started && remembered.plan != nil && remembered.date == model.todayDate
         let resting = frozen ? remembered.resting : model.restOverride ?? model.todayRest
         let choice = frozen ? remembered.choice : currentChoice
         let plan = remembered.plan.flatMap { frozen ? $0 : nil }
@@ -1046,7 +1106,7 @@ struct HomeView: View {
                         }
                     }
                     .padding(.top, tight ? 4 : 10)
-                    .padding(.bottom, Self.pinnedGap)
+                    .padding(.bottom, pinned ? 6 : Self.pinnedGap)
                     // A short day fills the page, so the week strip sits just above the button.
                     .frame(minHeight: max(room.size.height, 1), alignment: .top)
                 }
@@ -1054,9 +1114,11 @@ struct HomeView: View {
                 .returnToTop(on: .today)
                 .clearsClock(margin: screen.margin)
             }
-            .fadesOutAtBottom(Self.pinnedGap)
+            .fadesOutAtBottom(pinned ? 6 : Self.pinnedGap)
             if pinned {
                 weekStrip(model.weekStrip(), tight: tight, today: activeDayToday, roof: Self.roof(tight))
+                    // Clear of the list above also while that list runs on behind the page's end.
+                    .padding(.top, 10)
                     .padding(.bottom, Self.pinnedGap)
             }
             backToWorkout(tight: tight)
@@ -2425,6 +2487,27 @@ private final class PreparationMemory {
     var plan: PlannedWorkout?
     var week: [WeekDay] = []
     var date: DayDate?
+    /// The day whose finished workout Today showed last, and which of its workouts that was.
+    var finished: DayDate?
+    var session: String?
+}
+
+/// A page that stays as it was last drawn while `still`.
+private struct Held<Page: View>: View, Equatable {
+    let still: Bool
+    @ViewBuilder let page: () -> Page
+
+    var body: some View { page() }
+
+    nonisolated static func == (_: Self, new: Self) -> Bool { new.still }
+}
+
+/// When Today last came on screen; nil behind another tab. A reference, so noting it never redraws Today.
+private final class Visit {
+    var began: Date?
+
+    /// On screen, and past the first moment, in which a change made meanwhile is drawn (before or after `onAppear`).
+    var settled: Bool { began.map { Date().timeIntervalSince($0) > 0.35 } ?? false }
 }
 
 /// See `HomeView.listFloor`. On screen; a reference, so measuring never redraws Today.
