@@ -3061,12 +3061,17 @@ final class AppModel: ObservableObject {
         let session = today.started ? sessionDate : todayDate
         var next = start.plans
         for (day, plan) in start.plans where !plan.isRest && day != kept && day >= min(session, todayDate) {
+            // Only this exercise: a drag through the range does this at every step.
+            let places = plan.exercises.indices.filter { key(plan.exercises[$0].name) == k }
+            guard !places.isEmpty else { continue }
+            var own = plan
+            own.exercises = places.map { plan.exercises[$0] }
             let now = day == session
-            var fitted = refreshedPlan(plan, before: doc, after: doc, settings, self.now,
+            var fitted = refreshedPlan(own, before: doc, after: doc, settings, self.now,
                                        effort: now && today.started ? todayEffort : dayEffort(on: day),
-                                       beforeSettings: before, place: now ? place : dayPlace(on: day), units: units) ?? plan
+                                       beforeSettings: before, place: now ? place : dayPlace(on: day), units: units) ?? own
             if now {
-                for (i, exercise) in plan.exercises.enumerated() where key(exercise.name) == k {
+                for (i, exercise) in own.exercises.enumerated() {
                     var sets = fitted.exercises[i].sets
                     for j in sets.indices {
                         sets[j] = j < done && j < exercise.sets.count ? exercise.sets[j]
@@ -3075,10 +3080,18 @@ final class AppModel: ObservableObject {
                     fitted.exercises[i].sets = sets
                 }
             }
-            next[day] = fitted
+            for (i, place) in places.enumerated() { next[day]?.exercises[place] = fitted.exercises[i] }
         }
         do { try plans.replace(next) } catch { StorageProblem.saveFailed("plans", error) }
-        refreshAll()
+        if onScreen && sessionActive {
+            // Nothing else on the page hangs on this range, and all of it worked out again made a drag stutter.
+            planCache.removeAll()
+            cachedSteps = nil
+            cachedPreview = nil
+            refreshCurrentValues(self.now)
+        } else {
+            refreshAll()
+        }
 
         let hand = start.byHand ? start.draft.map {
             fittingRange($0, to: range, from: start.draftRange, units: units, assisted: assisted)

@@ -82,6 +82,9 @@ struct WorkoutView: View {
     @State private var way = PageWay()
     /// The rep range steppers are open under "Set N · to beat".
     @State private var rangeOpen = false
+    @State private var rangePlace = RangePlace()
+    /// Room under the page while the range opens or closes and the page glides with it (see `openRange`).
+    @State private var rangeRoom: CGFloat = 0
     @Environment(AppRoute.self) private var route
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Namespace for the primary workout controls.
@@ -278,6 +281,7 @@ struct WorkoutView: View {
                     // From a lift to cardio the page turns with the name above it.
                     Group {
                         AnyView(tiles)
+                            .modifier(RangeSpot { rangePlace.tiles = $0.minY })
                             // The digits at their usual size and the lower steppers, as on a short side-by-side page.
                             .environment(\.loggingHeight, snug ? 470 : nil)
                         rpeRow
@@ -294,7 +298,9 @@ struct WorkoutView: View {
             .padding(.horizontal, screen.margin)
             .padding(.top, 4)
             .padding(.bottom, Theme.group)
+            .modifier(RangePage(place: rangePlace, room: rangeRoom))
         }
+        .modifier(RangeScroll(place: rangePlace))
         // An empty workout (nothing on screen, nothing to start): one full-width Add exercise at the bottom.
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if model.current == nil {
@@ -366,6 +372,7 @@ struct WorkoutView: View {
                             // Grow the digits into the available height. Keep both steppers
                             // and the warm-up actions visible on short pages.
                             AnyView(tiles)
+                                .modifier(RangeSpot { rangePlace.tiles = $0.minY })
                                 .environment(\.loggingHeight, room.size.height)
                             rpeRow
                             lastTime
@@ -379,7 +386,9 @@ struct WorkoutView: View {
                     }
                 }
                 .frame(minHeight: room.size.height, alignment: .top)
+                .modifier(RangePage(place: rangePlace, room: rangeRoom))
             }
+            .modifier(RangeScroll(place: rangePlace))
             .softEdges()
             .scrollBounceBehavior(.basedOnSize)
             .scrollPosition($scrollPosition)
@@ -1280,7 +1289,7 @@ struct WorkoutView: View {
                 // The rep range, changed right here: tap to open its steppers under this row.
                 let range = model.repRange(name)
                 Button {
-                    withAnimation(reduceMotion ? nil : Theme.snappy) { rangeOpen.toggle() }
+                    if rangeOpen { closeRange() } else { openRange() }
                 } label: {
                     VStack(spacing: 3) {
                         Text("Range").font(.subheadline.weight(.medium))
@@ -1317,20 +1326,91 @@ struct WorkoutView: View {
         }
         .foregroundStyle(Theme.text)
         .monospacedDigit()
-        if rangeOpen, !model.warmupMode, let name = model.current {
-            VStack(alignment: .leading, spacing: 4) {
-                // What the range does, in one line, so the steppers below make sense.
-                Text("The reps you aim for on each set. When a set hits the top two workouts in a row, \(model.currentAssisted ? "the help goes down" : "it goes up") \(model.liftUnit == "kg" ? "2.5 kg" : "5 lb") next time.")
-                    .font(.footnote)
-                    .foregroundStyle(Theme.mid)
+        .modifier(RangeSpot { rangePlace.row = $0.maxY })
+        .background(alignment: .top) {
+            // How tall the card will be, for `openRange`: never seen.
+            if !rangeOpen, !model.warmupMode, let name = model.current {
+                rangeCard(name)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 12)
-                RepRangeSteppers(name: name)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { rangePlace.card = $0 }
+                    .hidden()
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
             }
-            .padding(.horizontal, 16)
-            .background(Theme.tile, in: Theme.squircleSmall)
-            .transition(Theme.unfold)
         }
+        if rangeOpen, !model.warmupMode, let name = model.current {
+            rangeCard(name)
+                .transition(Theme.unfold)
+        }
+    }
+
+    /// Opens the rep range under its row. Where the card would stand behind the tab bar (a long name on a small iPhone),
+    /// the page moves up with it until the weight and reps are right under the top bar, so both show.
+    private func openRange() {
+        let place = rangePlace
+        place.turn += 1
+        place.home = nil
+        let bottom = place.row + Theme.group + place.card + 8
+        let end = place.end + Theme.group + place.card
+        let target = min(max(0, place.tiles - 8), max(0, end - place.height))
+        let fits = place.tiles >= place.y - 1 && bottom <= place.y + place.height
+        guard !fits, place.height > 0, abs(target - place.y) > 1 else {
+            withAnimation(reduceMotion ? nil : Theme.snappy) { rangeOpen = true }
+            return
+        }
+        place.home = max(0, place.y)
+        place.on = model.current
+        let turn = place.turn
+        // A page that all fits the screen drops a scroll asked for while it grows, so the room comes two frames ahead
+        // (as in History's `openSwitcher`).
+        rangeRoom = Theme.group + place.card
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(34))
+            guard place.turn == turn else { return }
+            withAnimation(reduceMotion ? nil : Theme.snappy) {
+                rangeOpen = true
+                scrollPosition.scrollTo(y: target)
+            }
+            try? await Task.sleep(for: .milliseconds(700))
+            if place.turn == turn { rangeRoom = 0 }
+        }
+    }
+
+    /// Closes the rep range; a page that moved up for it glides back.
+    private func closeRange() {
+        let place = rangePlace
+        place.turn += 1
+        guard let home = place.home, place.on == model.current, place.y > home + 1 else {
+            place.home = nil
+            rangeRoom = 0
+            withAnimation(reduceMotion ? nil : Theme.snappy) { rangeOpen = false }
+            return
+        }
+        place.home = nil
+        let turn = place.turn
+        rangeRoom = Theme.group + place.card
+        withAnimation(reduceMotion ? nil : Theme.snappy) {
+            rangeOpen = false
+            scrollPosition.scrollTo(y: home)
+        }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(700))
+            if place.turn == turn { rangeRoom = 0 }
+        }
+    }
+
+    private func rangeCard(_ name: String) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            // What the range does, in one line, so the steppers below make sense.
+            Text("The reps you aim for on each set. When a set hits the top two workouts in a row, \(model.currentAssisted ? "the help goes down" : "it goes up") \(model.liftUnit == "kg" ? "2.5 kg" : "5 lb") next time.")
+                .font(.footnote)
+                .foregroundStyle(Theme.mid)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 12)
+            RepRangeSteppers(name: name)
+        }
+        .padding(.horizontal, 16)
+        .background(Theme.tile, in: Theme.squircleSmall)
     }
 
     private func comparison(_ label: String, _ value: String) -> some View {
@@ -2861,6 +2941,58 @@ private struct PlaceButton: View {
     var on: String?
     /// Content is under the bar: `TopGlass` shows behind it.
     var covers = false
+}
+
+/// Where the weight and reps, the row under them and the rep range card stand on the workout page, and how far it is
+/// scrolled. Not observed: it is only read as the range is opened or closed.
+@MainActor private final class RangePlace {
+    static let space = "rangePage"
+    /// The top of the weight and reps, the bottom of the row with the range in it, and the card's height.
+    var tiles: CGFloat = 0
+    var row: CGFloat = 0
+    var card: CGFloat = 0
+    /// The page: what stands right under the top bar, how much shows between the bars, and where it ends.
+    var y: CGFloat = 0
+    var height: CGFloat = 0
+    var end: CGFloat = 0
+    /// Where the page was before it moved up for the card, and the exercise that was on it.
+    var home: CGFloat?
+    var on: String?
+    var turn = 0
+}
+
+/// Tells where a part of the page stands in it.
+private struct RangeSpot: ViewModifier {
+    let found: (CGRect) -> Void
+    func body(content: Content) -> some View {
+        content.onGeometryChange(for: CGRect.self) { spot in
+            spot.frame(in: .named(RangePlace.space))
+        } action: { found($0) }
+    }
+}
+
+private struct RangePage: ViewModifier {
+    let place: RangePlace
+    let room: CGFloat
+    func body(content: Content) -> some View {
+        content
+            .coordinateSpace(.named(RangePlace.space))
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { place.end = $0 }
+            .padding(.bottom, room)
+    }
+}
+
+private struct RangeScroll: ViewModifier {
+    let place: RangePlace
+    func body(content: Content) -> some View {
+        content.onScrollGeometryChange(for: CGRect.self) { page in
+            CGRect(x: 0, y: page.contentOffset.y + page.contentInsets.top, width: 0,
+                   height: page.containerSize.height - page.contentInsets.top - page.contentInsets.bottom)
+        } action: { _, now in
+            place.y = now.minY
+            place.height = now.height
+        }
+    }
 }
 
 /// The calculator and chart in the top bar, from nothing (0) to their full size (1). One number for the icons, their
