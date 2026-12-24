@@ -2603,7 +2603,7 @@ private struct PopOutControl<Value: Hashable>: View {
             .frame(height: Theme.tap)
             .menuCapsule(selected: selected, from: .trailingCircle)
         }
-        .buttonStyle(.fluid)
+        .buttonStyle(.menuChoice)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
