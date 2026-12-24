@@ -464,6 +464,8 @@ private struct OneScreen: View {
                         .minimumScaleFactor(0.7)
                 }
             }
+            // Clear of the outline: "112.5" and "lb each" stood against it.
+            .padding(.horizontal, 7)
             .foregroundStyle(.white)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background {
@@ -736,7 +738,8 @@ private struct DayScreen: View {
                 if plan.kind == .workout {
                     StartButton(ready: reachable, starting: starting,
                                 height: min(56, max(44, geo.size.height * 0.24)), width: geo.size.width, send: send)
-                        .padding(.top, 6)
+                        // A long workout name takes two lines, and the first set under it stood almost on Start.
+                        .padding(.top, 11)
                         // Past the room under it too, or a strip of it was left when it was taken away.
                         .transition(.move(edge: .bottom).combined(with: .offset(y: watchBottomGap + 10)))
                 }
