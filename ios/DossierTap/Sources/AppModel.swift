@@ -382,6 +382,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var warmupMode = false
     /// The warm-up being changed in warm-up mode (its position among today's warm-ups), or nil for a new one.
     @Published private(set) var warmupEditing: Int?
+    /// The warm-up being changed was tapped from outside warm-up mode, so saving it goes back there.
+    private var editsOneWarmup = false
     /// The working set that was ready before warm-up mode, put back when it ends.
     private var workingDraft: SetInput?
     /// In warm-up mode, the working set that comes after the warm-ups.
@@ -1715,6 +1717,7 @@ final class AppModel: ObservableObject {
     /// leaving puts that working set back.
     func setWarmupMode(_ on: Bool) {
         guard on != warmupMode || warmupEditing != nil else { return }
+        editsOneWarmup = false
         if on {
             guard let current, cardioSpec(current) == nil else { return }
             if !warmupMode { workingDraft = draft }
@@ -1731,19 +1734,25 @@ final class AppModel: ObservableObject {
     /// Warm-up mode, changing warm-up `index`: its values go on the tiles and the button saves them.
     func beginEditingWarmup(_ index: Int) {
         guard let current, currentWarmups.indices.contains(index) else { return }
-        if !warmupMode { workingDraft = draft }
+        if !warmupMode {
+            workingDraft = draft
+            editsOneWarmup = true
+        }
         warmupMode = true
         warmupEditing = index
         draft = currentWarmups[index]
     }
 
-    /// Logs (or saves the warm-up being changed) from the tiles. Warm-up mode stays on for the next warm-up.
+    /// Logs (or saves the warm-up being changed) from the tiles. Warm-up mode stays on for the next warm-up, unless it
+    /// was only on to change that one.
     @discardableResult
     func logWarmupDraft() -> Bool {
         guard warmupMode, let current else { return false }
         if let index = warmupEditing {
             let saved = editWarmup(index, of: current, to: draft)
-            if saved { warmupEditing = nil }
+            if saved {
+                if editsOneWarmup { setWarmupMode(false) } else { warmupEditing = nil }
+            }
             return saved
         }
         return logWarmup(draft, for: current, seconds: prefs.warmupSeconds)

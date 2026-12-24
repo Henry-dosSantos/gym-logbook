@@ -710,16 +710,16 @@ struct WorkoutView: View {
         return Button { cover = .rest } label: {
             ZStack {
                 if resting {
-                    barRest.transition(Theme.roll)
+                    barRest.transition(Theme.roll())
                 } else if let over {
                     RestOverText(since: over, words: overWords, small: tinyBar)
                         .padding(.horizontal, tinyBar ? 5 : barCompact ? 10 : 14)
                         .frame(minHeight: 44)
                         // Wider than its words: the pill is still closing in from the ring's width as it rolls up.
                         .background { Theme.restOverFill.padding(.horizontal, -80) }
-                        .transition(Theme.roll)
+                        .transition(Theme.roll())
                 } else {
-                    barDate(date).transition(Theme.roll)
+                    barDate(date).transition(Theme.roll())
                 }
             }
             .foregroundStyle(Theme.text)
@@ -936,7 +936,8 @@ struct WorkoutView: View {
                         .lineLimit(3).minimumScaleFactor(0.6)
                         .fixedSize(horizontal: false, vertical: true)
                         // "WARM UP - " comes and goes: the whole name rolls over, since its lines break elsewhere.
-                        .rolls(namePrefix)
+                        // A line's height further than its own: "EDIT WARM UP" can make it a line longer.
+                        .rolls(namePrefix, past: 48)
                         // The name owns touches (at least 44 pt tall and 88 pt wide) plus a band just past its
                         // last letter, so a swipe that starts a little right of the name still changes exercise.
                         // Further right belongs to the tab pager, so a swipe there changes tabs.
@@ -1162,7 +1163,7 @@ struct WorkoutView: View {
 
     private var namePrefix: String {
         guard model.warmupMode else { return "" }
-        return model.warmupEditing == nil ? "WARM UP - " : "EDIT WARM UP - "
+        return model.warmupEditing == nil ? "WARM UP\u{00A0}- " : "EDIT WARM UP\u{00A0}- "
     }
 
     private var placeInWorkout: String {
@@ -1313,16 +1314,18 @@ struct WorkoutView: View {
         VStack(spacing: 3) {
             Text(label).font(.subheadline.weight(.medium))
                 .minimumScaleFactor(0.9)
-                .rolls(label, alignment: .center)
             Text(value).font(.headline)
-                // Another weight or unit for the same set rolls its digits; another set rolls over whole.
+                // Another weight or unit for the same set rolls its digits.
                 .contentTransition(.numericText())
                 .multilineTextAlignment(.center)
                 .minimumScaleFactor(0.9)
-                .rolls(label, alignment: .center)
         }
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .combine)
+        // Another set takes over whole, by the same line that runs across what stands beside it. Rolled, the old words
+        // could stay under the new ones until the move was over.
+        .id(label)
+        .transition(Theme.sweep)
     }
 
     /// Use the available width to include the unit in the comparison.

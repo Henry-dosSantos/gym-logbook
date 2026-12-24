@@ -2333,6 +2333,8 @@ struct WorkoutList: View {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     title.font(.headline).contentTransition(.numericText())
                         .frame(maxWidth: .infinity, alignment: .leading)
+                        // The time of the first set can take a second line: it shows as the pills make room for it.
+                        .clipped()
                         // The words change inside the card. Without a group of their own they came from where they last
                         // stood on the page, before the drag or a scroll: a dropped card's name flew in over the others.
                         .geometryGroup()
@@ -2414,7 +2416,8 @@ private extension WorkoutList {
             ForEach(warmups.indices, id: \.self) { i in
                 SetPill(text: "W " + Format.short(scale.set(warmups[i])), dim: true, roomy: false)
                     .accessibilityLabel("Warm-up, " + Format.set(scale.set(warmups[i]), units: units))
-                    .transition(Theme.grow())
+                    // Out of its corner, so it only fills the room the sets after it have left.
+                    .transition(Theme.grow(.topLeading))
             }
             ForEach(sets.indices, id: \.self) { i in
                 let planned = i >= logged.count
