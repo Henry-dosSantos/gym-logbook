@@ -391,6 +391,87 @@ final class LookQA: XCTestCase {
         scroll(up: true); shot("list-end")
     }
 
+    /// Fourth round: goal sheet, session pills, cardio, cooldown, summary and its picture, widgets (temporary).
+    func testRound4() {
+        for page in 0..<5 {
+            app.launchEnvironment["QA_WIDGETS"] = "\(page)"
+            app.launch(); sleep(page == 0 ? 8 : 3); shot("widgets-\(page)")
+        }
+        app.launchEnvironment["QA_WIDGETS"] = nil
+        start()
+        if reach(["Log cardio"], swipes: 3) {
+            shot("cardio"); scroll(up: true); shot("cardio-down")
+            if tap(["Outdoor Cycling", "Indoor Cycling"]) { shot("cardio-form") }
+            close()
+        }
+        tab("progress")
+        if reach(["Single Arm", "Bench", "Incline DB", "Overhead"], swipes: 3) {
+            for i in 0..<3 { scroll(up: true); shot("sessions-\(i)") }
+            for _ in 0..<4 { scroll(up: false, fast: true) }
+            if reach(["Set a goal"], swipes: 4) {
+                shot("goal"); sleep(1)
+                _ = tap(["Actual lift"]); shot("goal-actual")
+                _ = tap(["Estimated"]); shot("goal-estimated")
+                for label in ["More weight", "More reps"] {
+                    let more = app.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] %@", label)).firstMatch
+                    for _ in 0..<5 where more.isHittable { more.tap(); usleep(700_000) }
+                    shot("goal-\(label.suffix(6))")
+                }
+                let less = app.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] 'Less weight'")).firstMatch
+                for _ in 0..<12 where less.isHittable { less.tap(); usleep(300_000) }
+                shot("goal-reached")
+                let more = app.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] 'More weight'")).firstMatch
+                for _ in 0..<12 where more.isHittable { more.tap(); usleep(300_000) }
+                scroll(up: true); shot("goal-down")
+                _ = tap(["4 weeks"]); shot("goal-soon")
+                close()
+            }
+            back()
+        }
+        tab("today")
+        guard tap(["Start ", "Continue workout", "Back to workout", "Train anyway"]) else { shot("no-start"); return }
+        for lift in 1...4 {
+            for _ in 0..<6 { let plus = app.buttons["Increase weight"].firstMatch; if plus.isHittable { plus.tap(); usleep(150_000) } }
+            for _ in 1...(lift == 1 ? 4 : 2) { _ = tap(["Log set"]) }
+            let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Allow"]
+            if lift == 1, allow.waitForExistence(timeout: 3) { allow.tap(); sleep(1) }
+            if !tap(["Skip exercise"]) { _ = tap(["Next"]) }
+            sleep(1)
+        }
+        if tap(["Finish workout"]) {
+            sleep(3); shot("summary")
+            if tap(["Share workout"]) {
+                sleep(5); shot("share-sheet")
+                let springs = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+                for root in [app, springs] { let copy = root.cells["Copy"].firstMatch; if copy.exists { copy.tap(); break } }
+                sleep(3); shot("share-after")
+                if app.buttons["Close"].firstMatch.exists, !app.buttons["summary.share"].isHittable {
+                    app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.05)).tap(); sleep(1)
+                }
+            }
+            if tap(["Cooldown"]) { shot("cooldown"); close() }
+            if !app.buttons["tab.today"].isHittable { close() }
+        }
+        shot("end")
+        XCUIDevice.shared.press(.home); sleep(2)
+        let home = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        home.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.72)).press(forDuration: 2.2); sleep(1)
+        let edit = home.buttons["Edit"]
+        if edit.waitForExistence(timeout: 3) { edit.tap() }
+        for name in ["Add Widget", "Add widget"] where home.buttons[name].waitForExistence(timeout: 3) { home.buttons[name].tap(); break }
+        sleep(2)
+        let search = home.searchFields.firstMatch
+        guard search.waitForExistence(timeout: 5) else { shot("widget-none"); return }
+        search.tap(); search.typeText("Dossier"); sleep(2)
+        home.cells.matching(NSPredicate(format: "label CONTAINS 'Dossier'")).firstMatch.tap(); sleep(3)
+        shot("gallery-small"); home.swipeLeft(); sleep(1); shot("gallery-medium")
+        let add = home.buttons.matching(NSPredicate(format: "label CONTAINS 'Add Widget'")).firstMatch
+        guard add.waitForExistence(timeout: 3) else { return }
+        add.tap(); sleep(2)
+        if home.buttons["Done"].exists { home.buttons["Done"].tap() } else { XCUIDevice.shared.press(.home) }
+        sleep(4); shot("widget-on-home")
+    }
+
     /// A brand new phone: setup page by page, then the tutorial.
     func testSetup() {
         app.launch()
