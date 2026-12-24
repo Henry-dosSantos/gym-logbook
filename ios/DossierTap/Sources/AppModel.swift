@@ -405,6 +405,8 @@ final class AppModel: ObservableObject {
     var pickLead: (day: DayDate, name: String)?
     /// The plans before and after the last pick, to go back to (see `pickWorkout`).
     var pickRun: (day: DayDate, before: [DayDate: PlannedWorkout], after: [DayDate: PlannedWorkout])?
+    /// The last change of a rep range, to work out the next tap of its − and + from (see `setRepRange`).
+    var rangeRun: RangeRun?
     /// The rest timer: when it ends (nil when not running), how long it was, the whole seconds left, and a count
     /// that goes up each time it runs out (for the finish haptic). Only the model's own loop changes them.
     @Published private(set) var restEnds: Date?
@@ -2951,6 +2953,76 @@ final class AppModel: ObservableObject {
         settings = new
         persist("settings", new)
         refreshAll()
+    }
+
+    /// The rep range of an exercise, and the sets still to come that go with it. Whatever the new range leaves outside
+    /// gets the reps and weight that fit it (`fittingRange`): the numbers on the tiles, today's plan and the coming
+    /// ones. Logged sets stay. So do numbers typed or changed by hand that are still inside the range, and any typed
+    /// into the plan of another day.
+    ///
+    /// Taps one after the other count from the numbers before the first of them, so going back to the range it began
+    /// with puts everything back. `kept`: the day whose plan was just saved as it should be.
+    func setRepRange(_ name: String, _ range: ClosedRange<Int>, keeping kept: DayDate? = nil) {
+        guard range != repRange(name) else { return }
+        let k = key(name)
+        let onScreen = current.map(key) == k && cardioSpec(name) == nil && filled != nil
+        let done = today.exercises.first { $0.key == k }?.sets.count ?? 0
+        let shown = onScreen ? (warmupMode ? workingDraft ?? draft : draft) : editedDrafts[k]?.draft
+        var start = RangeRun(key: k, day: todayDate, done: done, rule: settings.exercises[k], range: repRange(name),
+                             plans: plans.plans, plansAfter: [:], byHand: !onScreen || !sameNumbers(shown, filled),
+                             draft: shown, draftAfter: nil, draftRange: repRange(name))
+        if let run = rangeRun, run.key == k, run.day == todayDate, run.done == done {
+            if run.plansAfter == plans.plans { (start.rule, start.range, start.plans) = (run.rule, run.range, run.plans) }
+            if run.draftAfter == shown { (start.draftRange, start.draft, start.byHand) = (run.draftRange, run.draft, run.byHand) }
+        }
+        var before = settings
+        before.exercises[k] = start.rule
+        settings = settingRepRange(settings, name, range, on: todayDate)
+        persist("settings", settings)
+
+        let assisted = isAssisted(k), units = prefs.logUnit
+        let session = today.started ? sessionDate : todayDate
+        var next = start.plans
+        for (day, plan) in start.plans where !plan.isRest && day != kept && day >= min(session, todayDate) {
+            let now = day == session
+            var fitted = refreshedPlan(plan, before: doc, after: doc, settings, self.now,
+                                       effort: now && today.started ? todayEffort : dayEffort(on: day),
+                                       beforeSettings: before, place: now ? place : dayPlace(on: day), units: units) ?? plan
+            if now {
+                for (i, exercise) in plan.exercises.enumerated() where key(exercise.name) == k {
+                    var sets = fitted.exercises[i].sets
+                    for j in sets.indices {
+                        sets[j] = j < done && j < exercise.sets.count ? exercise.sets[j]
+                            : fittingRange(sets[j], to: range, from: start.range, units: units, assisted: assisted)
+                    }
+                    fitted.exercises[i].sets = sets
+                }
+            }
+            next[day] = fitted
+        }
+        do { try plans.replace(next) } catch { StorageProblem.saveFailed("plans", error) }
+        refreshAll()
+
+        let hand = start.byHand ? start.draft.map {
+            fittingRange($0, to: range, from: start.draftRange, units: units, assisted: assisted)
+        } : nil
+        if onScreen {
+            let pair = shown?.pair
+            refill()
+            var working = hand ?? (warmupMode ? workingDraft : draft) ?? draft
+            if let pair { working.pair = pair }
+            if warmupMode { workingDraft = working } else { draft = working }
+        } else if let hand, editedDrafts[k]?.index == done {
+            editedDrafts[k]?.draft = hand
+        }
+        start.plansAfter = plans.plans
+        start.draftAfter = onScreen ? (warmupMode ? workingDraft : draft) : editedDrafts[k]?.draft
+        rangeRun = start
+    }
+
+    /// The same weight and reps, whatever each/total says.
+    private func sameNumbers(_ a: SetInput?, _ b: SetInput?) -> Bool {
+        a?.weight == b?.weight && a?.count == b?.count && a?.failure == b?.failure
     }
 
     /// Something could not be read when the app opened and has not been read since.
