@@ -558,8 +558,10 @@ public func keepingOldBenchRange(_ settings: Settings, _ doc: Doc) -> Settings {
     return out
 }
 
-/// `settings` with the rep range of `name` set (the default range clears it).
-public func settingRepRange(_ settings: Settings, _ name: String, _ range: ClosedRange<Int>) -> Settings {
+/// `settings` with the rep range of `name` set (the default range clears it). `day` is when it was changed, so what
+/// was lifted for the old range is moved into the new one (`RangeChange`); back at the range that day began with,
+/// nothing was changed.
+public func settingRepRange(_ settings: Settings, _ name: String, _ range: ClosedRange<Int>, on day: DayDate? = nil) -> Settings {
     var out = settings
     let key = exerciseKey(name, settings.aliases)
     var rule = out.exercises[key] ?? ExerciseSetting()
@@ -569,6 +571,10 @@ public func settingRepRange(_ settings: Settings, _ name: String, _ range: Close
     } else {
         rule.repLow = range.lowerBound
         rule.repHigh = range.upperBound
+    }
+    if let day {
+        let old = rule.rangeChange.flatMap { $0.day == day ? $0.range : nil } ?? repRange(settings, name)
+        rule.rangeChange = old == range ? nil : RangeChange(day: day, from: old)
     }
     out.exercises[key] = rule.isEmpty ? nil : rule
     return out
@@ -608,9 +614,10 @@ public struct ProgressionHint: Equatable, Sendable {
 /// last top set was Max. Same rule as `nextSetTarget`.
 public func progressionHint(_ doc: Doc, _ settings: Settings, _ name: String, _ now: Date, units: String = "lb",
                             place: Place = .gym, calendar: Calendar = .log) -> ProgressionHint? {
-    let history = recentReferenceSets(doc, settings, name, now, place: place, calendar: calendar)
-    guard let sets = history.last, !sets.isEmpty else { return nil }
-    let assisted = isAssisted(exerciseKey(name, settings.aliases))
+    let history = recentReferenceDays(doc, settings, name, now, place: place, calendar: calendar)
+    guard let (sets, day) = history.last else { return nil }
+    let key = exerciseKey(name, settings.aliases)
+    let assisted = isAssisted(key)
     func load(_ s: SetInput) -> Double {
         if assisted { return -(assistance(s.weight) ?? .infinity) }
         if case let .number(w)? = s.weight { return w }
@@ -625,10 +632,10 @@ public func progressionHint(_ doc: Doc, _ settings: Settings, _ name: String, _ 
     }
     let top = sets[topIndex]
     if case .max? = top.weight { return nil }
-    let prior = history.count >= 2 ? history[history.count - 2] : []
-    let previous = topIndex < prior.count ? prior[topIndex] : nil
+    let prior = history.count >= 2 ? history[history.count - 2] : nil
+    let previous = prior.flatMap { topIndex < $0.sets.count ? (set: $0.sets[topIndex], day: $0.day) : nil }
     let range = repRange(settings, name)
-    let next = nextSetTarget(top, previous: previous, range: range, units: units, assisted: assisted)
+    let next = movedOn(top, on: day, previous: previous, settings, key, units: units, assisted: assisted)
     return ProgressionHint(last: top, next: next, range: range)
 }
 
@@ -666,14 +673,14 @@ public func nextSetTarget(_ set: SetInput, previous: SetInput? = nil, range: Clo
 public func predictedSets(_ doc: Doc, _ settings: Settings, _ name: String, _ now: Date,
                           effort: Effort = .full, place: Place = .gym, units: String = "lb",
                           calendar: Calendar = .log) -> [SetInput]? {
-    let history = recentReferenceSets(doc, settings, name, now, place: place, calendar: calendar)
-    guard let sets = history.last, !sets.isEmpty else { return nil }
-    let prior = history.count >= 2 ? history[history.count - 2] : []
-    let range = repRange(settings, name)
-    let assisted = isAssisted(exerciseKey(name, settings.aliases))
+    let history = recentReferenceDays(doc, settings, name, now, place: place, calendar: calendar)
+    guard let (sets, day) = history.last else { return nil }
+    let prior = history.count >= 2 ? history[history.count - 2] : nil
+    let key = exerciseKey(name, settings.aliases)
+    let assisted = isAssisted(key)
     var out = sets.enumerated().map { i, set in
-        nextSetTarget(set, previous: i < prior.count ? prior[i] : nil, range: range, units: units,
-                      assisted: assisted)
+        movedOn(set, on: day, previous: prior.flatMap { i < $0.sets.count ? (set: $0.sets[i], day: $0.day) : nil },
+                settings, key, units: units, assisted: assisted)
     }
     if effort == .light {
         let step = weightStep(doc, settings, name, units: units)

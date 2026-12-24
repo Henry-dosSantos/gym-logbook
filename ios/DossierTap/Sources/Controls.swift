@@ -53,6 +53,8 @@ struct ChoiceBar<Value: Hashable>: View {
     @Binding var selection: Value
     /// An icon before each label, or nil for text only.
     var symbol: ((Value) -> String)? = nil
+    /// Choices the user can add to: two to a line once they are more than three, or one has a long name.
+    var wraps = false
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
@@ -92,7 +94,9 @@ struct ChoiceBar<Value: Hashable>: View {
 
     /// At accessibility text sizes the choices stack, one per line, so no label is ever cut to "D…".
     private func row(@ViewBuilder _ choice: @escaping (Int) -> some View) -> some View {
-        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 6)) : AnyLayout(HStackLayout(spacing: 6))
+        let two = wraps && (options.count > 3 || options.contains { $0.0.count > 10 })
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 6))
+            : two ? AnyLayout(TwoPerLine(spacing: 6)) : AnyLayout(HStackLayout(spacing: 6))
         return layout { ForEach(options.indices, id: \.self) { choice($0) } }
     }
 
@@ -105,9 +109,34 @@ struct ChoiceBar<Value: Hashable>: View {
         .fontDesign(.rounded)
         .lineLimit(1)
         // "Apartment" beside two others on a small iPhone, at the largest standard text size.
-        .minimumScaleFactor(0.6)
-        .padding(.horizontal, 4)
+        .minimumScaleFactor(wraps ? 0.5 : 0.6)
+        .padding(.horizontal, wraps ? 8 : 4)
         .frame(maxWidth: .infinity, minHeight: Theme.tap)
+    }
+}
+
+/// Equal halves of the width, line under line; an odd one at the end has a line of its own.
+private struct TwoPerLine: Layout {
+    let spacing: CGFloat
+
+    private func height(_ subviews: Subviews, _ width: CGFloat) -> CGFloat {
+        subviews.map { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)).height }.max() ?? 0
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? 320
+        let lines = CGFloat((subviews.count + 1) / 2)
+        return CGSize(width: width, height: lines * height(subviews, (width - spacing) / 2) + max(0, lines - 1) * spacing)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let half = (bounds.width - spacing) / 2, line = height(subviews, half)
+        for (i, view) in subviews.enumerated() {
+            let alone = i == subviews.count - 1 && i.isMultiple(of: 2)
+            view.place(at: CGPoint(x: bounds.minX + (i.isMultiple(of: 2) ? 0 : half + spacing),
+                                   y: bounds.minY + CGFloat(i / 2) * (line + spacing)),
+                       proposal: ProposedViewSize(width: alone ? bounds.width : half, height: line))
+        }
     }
 }
 
@@ -122,7 +151,7 @@ private struct ChoicePlaces: PreferenceKey {
 // MARK: - Moving icons
 
 /// An icon that changes by rolling, like a wheel: every choice sits in a column and the column slides to the
-/// current one, so going from the first to the last passes the middle. Used for the place (Gym, Apartment, Home).
+/// current one, so going from the first to the last passes the middle. Used for the place.
 struct SymbolWheel: View {
     let symbols: [String]
     let index: Int
@@ -132,8 +161,9 @@ struct SymbolWheel: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            ForEach(symbols, id: \.self) { symbol in
-                Image(systemName: symbol).frame(width: size, height: size)
+            // By position: the user's own places share one icon.
+            ForEach(symbols.indices, id: \.self) { i in
+                Image(systemName: symbols[i]).frame(width: size, height: size)
             }
         }
         // The window keeps its size: grown with the text, the icons ran into each other in it.
@@ -494,5 +524,30 @@ func numbered<Value>(_ items: [Value], by text: (Value) -> String) -> [Numbered<
         let key = text(item)
         seen[key, default: 0] += 1
         return Numbered(id: "\(key)#\(seen[key] ?? 1)", index: index, value: item)
+    }
+}
+
+/// Names for rows that also change in place. `numbered` tells a row apart by what it says, so changing one took the old
+/// row away and put another in the same spot, one on top of the other. These remember what the list said before: a row
+/// that was changed keeps its name, and one that was deleted takes only its own with it. Kept in a view's `@State`.
+@MainActor
+final class RowNames {
+    private var lists: [String: [(id: Int, says: String)]] = [:]
+    private var next = 0
+
+    func rows<Value>(_ items: [Value], in list: String = "", by text: (Value) -> String) -> [Numbered<Value>] {
+        let new = items.map(text), old = lists[list] ?? []
+        var ids = old.map(\.id)
+        if new.count != old.count {
+            let shorter = min(new.count, old.count)
+            var top = 0
+            while top < shorter, old[top].says == new[top] { top += 1 }
+            var end = 0
+            while end < shorter - top, old[old.count - 1 - end].says == new[new.count - 1 - end] { end += 1 }
+            let added = (0..<(new.count - top - end)).map { _ in next += 1; return next }
+            ids = Array(ids.prefix(top)) + added + Array(ids.suffix(end))
+        }
+        lists[list] = Array(zip(ids, new)).map { (id: $0.0, says: $0.1) }
+        return items.indices.map { Numbered(id: "\(list)#\(ids[$0])", index: $0, value: items[$0]) }
     }
 }

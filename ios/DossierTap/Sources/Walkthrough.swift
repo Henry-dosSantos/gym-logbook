@@ -7,7 +7,7 @@ import UIKit
 
 /// A control the walkthrough highlights. Each is tagged where it is drawn, with `.coachMark`.
 enum CoachMark: Hashable {
-    case start, weight, plus, logSet, rest, exercise, finish, closeSummary, days, lift, readout, plot, period, goal, logClass
+    case start, weight, plus, logSet, rest, exercise, place, finish, closeSummary, days, lift, readout, plot, period, goal, logClass
 }
 
 /// Something the user did that the app's own state doesn't show from outside.
@@ -1002,6 +1002,9 @@ struct CoachStep: Identifiable, Equatable {
                       gesture: .swipe, tab: .workout, glides: true, pause: 0.7,
                       done: { $0.current != $1.exercise },
                       perform: { $0.pageWorkout(forward: true) }),
+            CoachStep(id: "place", target: .marks([.place]), title: "Gym or home?",
+                      text: "Barbell and dumbbell sets near the same weight count everywhere. The rest stay separate.",
+                      gesture: .look, tab: .workout, glides: true),
             CoachStep(id: "finish", target: .marks([.finish]), title: "All done? Finish",
                       text: "The flag is up here the whole workout. Tap it.",
                       tab: .workout,

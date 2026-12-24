@@ -87,6 +87,7 @@ final class WalkthroughTour: XCTestCase {
         doStep("log") { self.tap(self.button("Log set")) }
         look("rest", optional: true)
         doStep("swipe") { self.drag(self.any("workout.exercise"), from: 0.75, by: -170) }
+        look("place")
         doStep("finish") { self.tap(self.button("Finish workout")) }
         doStep("summary") { self.tap(self.small("Close")) }
         doStep("history") { self.tap(self.app.buttons["tab.history"]) }

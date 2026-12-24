@@ -136,6 +136,11 @@ Home then shows why ("Soccer today. Keeping it light."; "Training today..." with
 "Last time" and set counts then come from your apartment sessions first. In the exercise picker: Up next, At the
 apartment, All exercises; long-press a row for "Not available here" to hide equipment the apartment lacks from Up next.
 
+**Places.** Settings > Places adds the user's own places beside Gym, Apartment and Home (`PlaceList`, core Places.swift).
+One is written on the day line by name after a mark, `(light, place: Iron Temple)`, so the log reads the same whatever
+Settings lists. Removing one only takes it off the lists; renaming one rewrites that tag and nothing else. All but the
+gym follow the same rules as the apartment.
+
 **Splits.** Settings > Split: learn from the log (default), Push / Pull / Legs, Upper / Lower (A/B), Full body, or
 your own ordered list. The day after the one you did most recently comes first.
 
@@ -158,9 +163,8 @@ columns with its own weight units and reps. Extra sets and accessibility sizes u
 **Progress** (its own tab): every exercise with a trend line; tap for a chart, the goal card (the only way to set
 or edit a goal) and every session as a lazy list of set tables, newest first.
 
-**Set tables.** `SetTable.swift` is the one view for a list of sets: date left and day plus tags ("Push · Light")
-right, then a row per set (number in a circle, 12 pt, the weight right after it, reps at the trailing edge, a star on the session's best estimated 1RM). Used for
-Recent on the Progress detail and for the workout's sets so far.
+**Sets.** `SetTable.swift`: `SessionPills` is one workout under an exercise's chart (date left, day, tags and unit
+right, then the sets as pills, a personal best in orange); `SetRows` is the workout's sets so far, a row per set.
 
 **Settings**: the app's own cards (`SettingsCard`, `Controls.swift`), not a stock `Form`. Every card has a
 plain-words line under it saying what it does. "How Dossier works" replays the walkthrough; then progression (reps to
@@ -246,7 +250,7 @@ Black and white only, Dark Mode only (like Apple's Fitness app). SF Pro Rounded 
 | ----------------------- | ----------------------------------------------------------------------- |
 | `AppModel.swift`        | The log text, everything derived from it, every action                  |
 | `HomeView.swift`        | Day capsules, plan card, effort picker, finished card, `Format`         |
-| `SetTable.swift`        | The table of sets used everywhere sets are listed                       |
+| `SetTable.swift`        | A workout's sets as pills, and the rows of the workout going on         |
 | `Layout.swift`          | Size classes (`ScreenSize`), `fillingScroll`, `FillOrScroll`            |
 | `WorkoutView.swift`     | The workout screen, number tiles, weight keypad, reps wheel             |
 | `ExercisePicker.swift`  | Choose or add an exercise                                               |
@@ -287,11 +291,12 @@ The remaining cost is the parser; a log tap is about 2.5 frames, the rest of a t
 
 ## Import, dates, units, accessibility
 
-- **Import.** Setup's "Bring your workouts in" and Settings > Your log > Import offer Import with AI (suggested) and Import a file (a Dossier backup, a Strong / Hevy CSV, or Excel). An import adds to the log after a confirm; it never replaces it. Import with AI copies a prompt any chatbot can follow: it reviews the log first and lists every change it wants to make, waits for "Approve all", then answers with Dossier's format only: a date line (`11/21/26`), a day type, then `Name-weight-reps/weight-reps/`. Dumbbell pairs end in `s` (`60s`). Bodyweight omits the weight. The whole stack is `max`. A warm-up is its own line, `Name (warm-up)-95-5/135-3/`. The pasted answer is validated, previewed (sessions, exercises, working sets, new sessions, errors), and added unless that workout is already in the log. On a day already logged, one that looks like the same workout (its name, or at least half of its sets) stays out and any other becomes that day's next one, `11/21/26 #2`. A CSV row with a time or a distance in place of reps is a set that says so (`Plank-60s/`, `Farmers Walk-70-40m/`), or a cardio line for a run, a bike and the like. When a file names no unit the preview asks pounds or kilograms. CSV columns are found by header name; CSV warm-ups keep their warm-up tag; the preview says where it came from and how many rows were skipped, and the units preference follows the CSV. Equipment moves into the name ("Bench Press (Barbell)" becomes "Barbell Bench Press"), so barbell, dumbbell and machine variants stay separate exercises.
-- **Warm-ups.** Tap Warm-up or hold Log set and choose Log as warm-up. Edit the separate draft and rest duration.
+- **Import.** Setup's "Bring your workouts in" and Settings > Your log > Import offer Import with AI (suggested) and Import a file (a Dossier backup, a Strong / Hevy CSV, or Excel). An import adds to the log after a confirm; it never replaces it. Import with AI copies a prompt any chatbot can follow: it reviews the log first and lists every change it wants to make, waits for "Approve all", then answers with Dossier's format only: a date line (`11/21/26`), a day type, then `Name-weight-reps/weight-reps/`. Dumbbell pairs end in `s` (`60s`). Bodyweight omits the weight. The whole stack is `max`. A warm-up is its own line, `Name (warm-up)-95-5/135-3/`. The pasted answer is validated, previewed (workouts by month and year, exercises, new sessions, errors), and added unless that workout is already in the log. On a day already logged, one that looks like the same workout (its name, or at least half of its sets) stays out and any other becomes that day's next one, `11/21/26 #2`. A CSV row with a time or a distance in place of reps is a set that says so (`Plank-60s/`, `Farmers Walk-70-40m/`), or a cardio line for a run, a bike and the like. When a file names no unit the preview asks pounds or kilograms. CSV columns are found by header name; CSV warm-ups keep their warm-up tag; the preview says where it came from and how many rows were skipped, and the units preference follows the CSV. Equipment moves into the name ("Bench Press (Barbell)" becomes "Barbell Bench Press"), so barbell, dumbbell and machine variants stay separate exercises.
+- **Warm-ups.** Before the first set the suggested ones stand under Log set as outlined pills: "Fill all 4" logs them, "Do my own" types them one at a time (with nothing to suggest, a plain Warm-up button).
   Type seconds or minutes and seconds, adjust by 15 seconds, or enter 0 for Off. The initial duration is 1:00.
   Saving remembers the duration in Settings. The master timer switch controls both kinds of rest.
-  Warm-ups stay visible, with tap-to-delete in the logger. They never count as working sets.
+  Logged ones are one row of filled pills: tap one to change or delete it, hold it for the menu, + adds another.
+  They never count as working sets.
 - **Dates.** New entries are written with the year (`12/2/26`). Older year-less entries still work: their year is inferred from the written years around them and from today. A second workout on the same date is a new entry whose date line ends in `#2` (`11/21/26 #2`), then `#3`. The first session that day has no suffix, so an old log is never rewritten. History lists each session. Streaks and the week dots count the day once. Import keeps a session when that date and session number are not already there.
 - **Finish.** A personal best highlights the matching set. When there are no awards and space permits, the summary includes a workout insight.
 - **Units.** Explicit exercise choices in Plan or logging take priority over the optional Powerlifter kg
@@ -304,7 +309,7 @@ The remaining cost is the parser; a log tap is about 2.5 frames, the rest of a t
 Three layers, so a log is never lost:
 
 1. **Files.** The log is `Dossier log.txt` in the app's Documents folder, shown in the Files app under On My iPhone > Dossier (Settings > Backups explains where). Earlier builds kept it in Application Support; it is copied over once at launch, never overwriting.
-2. **Snapshots** in Documents/Backups (`DossierStore/Backups.swift`, tested): the first change of each day saves the log as the day started (last 30 days kept), and an import, a restore or an iCloud copy always saves the current log first (last 10 kept). Settings > Backups > Earlier versions lists them and puts one back. Both folders are in the device's normal iCloud backup.
+2. **Snapshots** in Documents/Backups (`DossierStore/Backups.swift`, tested): the first change of each day saves the log as the day started (last 30 days kept), and an import, a restore or an iCloud copy always saves the current log first (last 10 kept). Settings > Backups > Earlier versions lists them, with how many workouts each holds and the last one, and puts one back. Both folders are in the device's normal iCloud backup.
    A log file that is there but fails to load (`DossierStore/LogFile.swift`, tested) is never treated as empty: the app shows `LogProblemView`, writes nothing to the log, and reads it again on every return to the app. The user can set the file aside; it is moved, untouched, to `Dossier log set aside <date>.txt` beside the log.
 3. **iCloud Drive** (`CloudSync.swift`, decisions in `DossierStore/CloudBackup.swift`, tested): when the app has the iCloud capability, the log is copied to the app's iCloud container after every save, with one copy per day (60 kept). It is a backup, never a sync: a log with workouts in it is never replaced. A phone with an empty log (a new one with the same Apple Account) gets everything back from the welcome screen without doing anything; another phone's newer copy is kept in Earlier versions. Without the capability this stays off and layers 1 and 2 still work.
 
@@ -359,8 +364,8 @@ and shows a countdown after Log set. It ends on Finish.
 ## Widgets and shortcuts
 
 - **Workout** widget (small, medium, large, Lock Screen rectangular and inline): the next day and its plan with
-  starting weights, or today's progress mid-workout, or "Done today"; the week as seven dots. Tapping starts or
-  resumes the workout.
+  the set each starts with, or today's progress mid-workout, or an orange check; the week as numbered days, filled
+  for a workout and outlined for a planned one. Tapping starts or resumes the workout.
 - The app writes `WidgetSnapshot` (`Sources/Live/Shared/`) to the App Group `group.com.henrydossantos.dossier.tap`
   a second after changes (`WidgetPublisher`) and reloads the widgets. Both targets carry the App Group entitlement
   (project.yml). Without it the widgets say "Open Dossier once to fill this in."

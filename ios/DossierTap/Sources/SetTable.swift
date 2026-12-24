@@ -1,52 +1,81 @@
 import DossierCore
 import SwiftUI
 
-/// One session of sets as a table: a header (date left, day and tags right), then a row per set:
-/// number in a circle, the weight, the reps, and a star on the session's best set.
-/// Used wherever a list of sets appears, so they all read the same.
-struct SetTable: View {
-    /// "Dec 2". Nil for no header at all.
-    var title: String?
-    /// "Push · Light", in full colour on the right of the header.
-    var detail: String?
-    /// Under the header, over the working sets.
-    var warmups: WarmupLines?
+/// One workout's sets of an exercise under its chart: the day, then the sets as Today's pills, a personal best in orange.
+struct SessionPills: View {
+    /// "Dec 2, 2026".
+    let title: String
+    /// "Push · Light", at the right of the day.
+    let detail: String?
+    let warmups: [SetInput]
     let sets: [SetInput]
     let units: String
-    var rpes: [Double?] = []
-    var showsOneRM = false
+    /// The set that beat every earlier workout's best (recordStars).
+    let best: Int?
+    /// The RPE on each set, after its reps. Empty with RPE off.
+    let rpes: [Double?]
+    let showsOneRM: Bool
+
+    /// The best estimate of the workout, once, in place of one on every set.
+    private var oneRM: String? {
+        guard showsOneRM else { return nil }
+        return sets.compactMap(shownOneRM).max().map { "Est. 1RM \(jsNumber($0.rounded())) \(units)" }
+    }
+
+    /// The pills don't say the unit. Bodyweight has none.
+    private var side: String? {
+        let weighed = (sets + warmups).contains { if case .number = $0.weight { true } else { false } }
+        let parts = [detail, weighed ? units : nil].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " \u{00B7} ")
+    }
+
+    private func text(_ i: Int) -> String {
+        let rpe = rpes.indices.contains(i) ? rpes[i].map { " " + AdvancedFormat.rpe($0) } : nil
+        return Format.short(sets[i]) + (rpe ?? "")
+    }
+
+    private var spoken: String {
+        ([Format.spokenDate(title), detail?.replacingOccurrences(of: " \u{00B7} ", with: ", ")].compactMap { $0 }
+         + warmups.map { "Warm-up, " + Format.set($0, units: units) }
+         + sets.indices.map { i in
+             Format.set(sets[i], units: units) + (rpes.indices.contains(i) ? rpes[i].map { ", RPE " + RPE.label($0) } ?? "" : "")
+                 + (i == best ? ", personal best" : "")
+         } + [oneRM].compactMap { $0 }).joined(separator: ", ")
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.group) {
-            if title != nil || detail != nil {
-                HStack(alignment: .firstTextBaseline) {
-                    if let title { Text(title).font(.headline) }
-                    Spacer(minLength: 8)
-                    if let detail {
-                        Text(detail)
-                            .font(.subheadline.weight(.semibold))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-                    }
-                }
-                // One element: "December 2, Push, Light".
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(headerLabel)
-                .accessibilityAddTraits(.isHeader)
+        VStack(alignment: .leading, spacing: 10) {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) { header }
+                VStack(alignment: .leading, spacing: 2) { header }
             }
-            if let warmups, !warmups.sets.isEmpty { VStack(alignment: .leading, spacing: 8) { warmups } }
-            SetRows(sets: sets, units: units, rpes: rpes, showsOneRM: showsOneRM)
+            PillFlow(spacing: 6) {
+                ForEach(warmups.indices, id: \.self) { i in
+                    SetPill(text: "W " + Format.short(warmups[i]), dim: true, roomy: false)
+                }
+                ForEach(sets.indices, id: \.self) { i in
+                    SetPill(text: text(i), best: i == best, roomy: false)
+                }
+            }
+            if let oneRM {
+                Text(oneRM).font(.subheadline.weight(.medium)).monospacedDigit().foregroundStyle(Theme.mid)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(spoken)
     }
 
-    private var headerLabel: String {
-        var parts: [String] = []
-        if let title { parts.append(Format.spokenDate(title)) }
-        if let detail { parts.append(detail.replacingOccurrences(of: " \u{00B7} ", with: ", ")) }
-        return parts.joined(separator: ", ")
+    @ViewBuilder private var header: some View {
+        Text(title).font(.headline).fixedSize()
+        if let side {
+            Spacer(minLength: 0)
+            Text(side).font(.subheadline.weight(.medium)).foregroundStyle(Theme.mid).fixedSize()
+        }
     }
+}
 
+enum SetTable {
     /// "Push · Light · Apartment"; nil when there is nothing to say.
     static func detail(day: String?, tags: DayTags) -> String? {
         var parts: [String] = []

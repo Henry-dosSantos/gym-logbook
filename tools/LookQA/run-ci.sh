@@ -57,7 +57,8 @@ seed() {  # <udid> <look> [new]
   # LOOK_LONG: a long workout name and a long exercise name.
   [ -z "${LOOK_LONG:-}" ] || sed -i '' -e 's/^Pull$/Upper Body Pull/' \
     -e 's/^Weighted Chin Ups/Single Arm Incline Dumbbell Rear Delt Rows/' "$data/Documents/Dossier log.txt"
-  echo "{\"onboarded\":true,\"setupDone\":true,\"tutorialSeen\":true,\"beginnerTipsSeen\":true,\"appearance\":\"$2\"${LOOK_ADV:+,\"showRPE\":true,\"showOneRM\":true}${LOOK_ROWS:+,\"finishedLayout\":\"rows\",\"showRPE\":true}}" \
+  [ -z "${LOOK_COPIES:-}" ] || python3 "$root/tools/LookQA/round5-copies.py" "$data/Documents/Dossier log.txt" "$data/Documents/Backups" /tmp/dossier-import.txt
+  echo "{\"onboarded\":true,\"setupDone\":true,\"tutorialSeen\":true,\"beginnerTipsSeen\":true,\"appearance\":\"$2\"${LOOK_ADV:+,\"showRPE\":true,\"showOneRM\":true}${LOOK_ROWS:+,\"finishedLayout\":\"rows\",\"showRPE\":true,\"cooldownChosen\":true}}" \
     > "$data/Library/Application Support/Dossier/prefs.json"
 }
 

@@ -281,21 +281,27 @@ private struct CompactTimeBody: View {
 /// another app's activity, and on a narrow Island. Once the rest is over the ring is full and orange.
 private struct RingTime: View {
     let rest: RestPhase
-    private let font = Font.system(size: 11, weight: .bold, design: .rounded)
+
+    /// Smaller for a rest of ten minutes or more: "10:00" was cut to "10:…".
+    private var font: Font {
+        let long = rest.interval.map { $0.upperBound.timeIntervalSince($0.lowerBound) >= 600 } ?? false
+        return .system(size: long ? 7 : 9, weight: .bold, design: .rounded)
+    }
 
     var body: some View {
         ZStack {
             if let interval = rest.interval {
                 RestRing(interval: interval).accessibilityHidden(true)
-                Countdown(interval: interval, font: font, alignment: .center).frame(width: 23)
+                Countdown(interval: interval, font: font, alignment: .center).frame(width: 21)
             } else if let since = rest.over {
-                Circle().strokeBorder(LivePalette.timer, lineWidth: 2.5).accessibilityHidden(true)
-                // No plus sign: it would make the numbers too small to read.
-                OverTime(since: since, font: font, sign: "", alignment: .center).frame(width: 23)
+                Circle().strokeBorder(LivePalette.timer, lineWidth: 2).accessibilityHidden(true)
+                // No plus sign, and still at 9:59: more characters would be too small to read.
+                OverTime(since: since, font: font, sign: "", alignment: .center, limit: 599).frame(width: 21)
                     .accessibilityLabel("Rest over")
             }
         }
-        .frame(width: 30, height: 30)
+        // At 30 points the Island cut the ring flat at the top and bottom.
+        .frame(width: 26, height: 26)
     }
 }
 
@@ -338,9 +344,10 @@ private struct OverTime: View {
     let font: Font
     var sign = "+"
     var alignment = TextAlignment.trailing
+    var limit: TimeInterval = 600
 
     var body: some View {
-        Text("\(sign)\(Text(timerInterval: since...since.addingTimeInterval(600), countsDown: false))")
+        Text("\(sign)\(Text(timerInterval: since...since.addingTimeInterval(limit), countsDown: false))")
             .font(font)
             .monospacedDigit()
             .multilineTextAlignment(alignment)

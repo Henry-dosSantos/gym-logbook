@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The log is not in its file: what is wrong in plain words, a copy to keep and another try. On the Workout tab it
-/// stands under the sets; everywhere else a short message at the top opens it. The app also tries again by itself.
+/// stands under the sets, on Today at the top; on the other tabs a short message opens it. The app also tries again by itself.
 struct SaveProblemCard: View {
     @EnvironmentObject private var model: AppModel
     /// Tried by hand, and still not saved.

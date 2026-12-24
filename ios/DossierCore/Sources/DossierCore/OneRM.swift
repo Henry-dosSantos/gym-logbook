@@ -81,3 +81,18 @@ public enum OneRMFormula: String, CaseIterable, Codable, Sendable {
         return oneRM / factor
     }
 }
+
+/// The step the calculator rounds to, a pair of the smallest usual plates: 5 lb or 2.5 kg.
+public func loadableStep(_ unit: String) -> Double { unit.lowercased().hasPrefix("kg") ? 2.5 : 5 }
+
+extension OneRMFormula {
+    /// What goes for `reps` after a set of `typed` for `typedReps`, rounded to a weight that can be loaded. The set
+    /// typed comes back as it was, and rounding never puts fewer reps under it or more reps over it. Nil where
+    /// `estimate` is.
+    public func loadable(typed: Double, typedReps: Int, reps: Int, step: Double) -> Double? {
+        if reps == typedReps { return typed > 0 && reps >= 1 ? typed : nil }
+        guard step > 0, let oneRM = estimate(typed, typedReps), let exact = weight(forOneRM: oneRM, reps: reps) else { return nil }
+        let rounded = max(step, (exact / step).rounded() * step)
+        return reps < typedReps ? max(rounded, typed) : min(rounded, typed)
+    }
+}

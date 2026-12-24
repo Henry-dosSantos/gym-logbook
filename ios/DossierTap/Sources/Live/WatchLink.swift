@@ -67,6 +67,7 @@ final class WatchLink: NSObject {
                 }
             case .addRest: model.addRest(15)
             case .skipRest: model.skipRest()
+            case .start: model.startFromWatch(message.plan)
             // Nothing to change, but a new day may have started since the app last ran.
             case .refresh, nil: break
             }
@@ -87,7 +88,7 @@ final class WatchLink: NSObject {
     /// The Live Activity and the widgets, once the watch has its answer.
     private func follow(_ message: WatchMessage) async {
         await LiveWorkoutController.shared.sync()
-        if message.command == .log { LiveWorkoutController.publishWidgets() }
+        if message.command == .log || message.command == .start { LiveWorkoutController.publishWidgets() }
     }
 
     private var done: [String] { model?.watchLedger.recent ?? [] }
@@ -97,10 +98,13 @@ final class WatchLink: NSObject {
 private struct WatchMessage: Sendable {
     let command: WatchCommand?
     let sets: [WatchSet]
+    /// With `start`: `WatchPlan.ticket` of the workout tapped.
+    let plan: String?
 
     init(_ message: [String: Any]) {
         command = (message[WatchKeys.command] as? String).flatMap(WatchCommand.init(rawValue:))
         sets = WatchOutbox.decoded(message[WatchKeys.sets])
+        plan = message[WatchKeys.plan] as? String
     }
 }
 
@@ -162,7 +166,7 @@ extension AppModel {
 
     /// What the watch shows for the model as it is now.
     var watchState: WatchState {
-        guard today.started, !workoutFinished, let current else { return .idle }
+        guard today.started, !workoutFinished, let current else { return .idle(watchPlan) }
         let shown = displaySet(draft)
         let end = restEnds.flatMap { $0.timeIntervalSinceNow > 0 ? $0 : nil }
         let unit: String
@@ -194,6 +198,40 @@ extension AppModel {
             // On to the superset's next exercise: the rest comes when the round is over.
             restAfter: inSuperset && pageAfterLog() == true ? nil : restAfterSet,
             movesOn: inSuperset,
-            othersLeft: othersLeft)
+            othersLeft: othersLeft,
+            upNext: currentDone && !warmupMode ? workoutNextName : nil)
+    }
+
+    /// What the watch shows while no workout is open: today's workout to start, or a rest day and what comes tomorrow.
+    /// Nil before the app is set up, or while the log can't be read.
+    var watchPlan: WatchPlan? {
+        guard prefs.setupDone, logProblem == nil else { return nil }
+        let date = WatchPlan.dayKey(todayDate.date())
+        if today.started {
+            guard workoutFinished else { return nil }
+            return WatchPlan(kind: .done, date: date, name: today.day ?? "Workout", tomorrow: tomorrowName)
+        }
+        if todayRest { return WatchPlan(kind: .rest, date: date, tomorrow: tomorrowName) }
+        guard let day = selectedChoice else { return nil }
+        let items = plan(for: day)
+        // Logged once it is over, on the iPhone: neither starts a workout.
+        if isActivityDay(day.name), items.isEmpty { return WatchPlan(kind: .activity, date: date, name: day.name) }
+        return WatchPlan(kind: .workout, date: date, name: day.name, exercises: items.count, first: items.first?.name,
+                         firstSet: items.first.flatMap { item in
+                             item.set.map { Format.short(scale(for: item.name).set($0)) }
+                         })
+    }
+
+    private var tomorrowName: String? {
+        let day = todayDate.adding(days: 1)
+        return (plans.plan(on: day)?.dayName ?? suggestedDayTypes(through: day)[day]).map { isRestDay($0) ? "Rest day" : $0 }
+    }
+
+    /// Start on the watch, as Start on Today does. Only the workout the watch was showing: the day may have moved on, or
+    /// another one been picked here, since.
+    func startFromWatch(_ ticket: String?) {
+        guard !today.started, let day = selectedChoice, let shown = watchPlan, shown.kind == .workout,
+              shown.ticket == ticket else { return }
+        begin(day.name)
     }
 }

@@ -62,6 +62,9 @@ extension LaunchTour {
         return nil
     }
 
+    /// The way into warm-ups before the first set: the suggestion's own button, or the plain one.
+    func warmupWay(wait: Double = 2) -> XCUIElement? { exact("Do my own", wait: wait) ?? exact("Warm-up", wait: 0.2) }
+
     func label(_ e: XCUIElement) -> String { e.exists ? e.label : "" }
 
     /// A drag up in the page's left margin, off the cards: the way this tour is known to scroll the workout page.
@@ -199,7 +202,7 @@ extension LaunchTour {
         if let e = exact("Log set") { glassDrag("drag log set", e, by: -200) } else { broken("no Log set", "log set") }
         workoutTop()
         // Warm-up mode there and back.
-        if open("morph warm-up mode on", ["Warm-up"]) {
+        if open("morph warm-up mode on", ["Do my own", "Add a warm-up", "Warm-up"]) {
             shot("warm-up mode")
             open("morph warm-up mode off", ["Done warming up"])
         }
@@ -207,12 +210,12 @@ extension LaunchTour {
         if open("morph first set", ["Log set"]) {
             if !tabBarReady { closeCard("weight before log") }
             shot("first set logged")
-            if exact("Warm-up", wait: 0.5) != nil { broken("Warm-up is still there after the first set", "first set") }
+            if warmupWay(wait: 0.5) != nil { broken("Warm-up is still there after the first set", "first set") }
             if let undo = app.buttons["Undo last set"] as XCUIElement?, undo.exists {
                 tapMarked("morph undo first set", undo)
                 shot("first set undone")
                 workoutTop()
-                if exact("Warm-up") == nil { broken("Undo did not bring Warm-up back", "undo first set") }
+                if warmupWay() == nil { broken("Undo did not bring Warm-up back", "undo first set") }
             } else { broken("no Undo after the first set", "undo first set") }
         }
         for i in 1...2 where open("log set \(i)", ["Log set"]) { if !tabBarReady { closeCard("weight before log") } }

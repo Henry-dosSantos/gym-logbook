@@ -219,8 +219,8 @@ struct CalculatorGlyph: View {
     }
 }
 
-/// Weight and reps in, the one-rep max out. The formula button steps through Auto (picked from the reps) and each
-/// formula by name; the guide under it says which suits which rep range, with the reps typed in bold.
+/// Weight and reps in; out come the one-rep max and the weight for 1 to 15 reps, all of them on screen, rounded to what
+/// a bar can hold. The formula button steps through Auto (picked from the reps) and each formula by name.
 struct OneRMCalculator: View {
     @EnvironmentObject private var model: AppModel
     @CloseCard private var dismiss
@@ -247,10 +247,13 @@ struct OneRMCalculator: View {
         return typedReps.flatMap { OneRMFormula.recommended(reps: $0) }
     }
 
-    private var result: Double? {
-        guard let w = typedWeight, w.isFinite, w > 0, let r = typedReps else { return nil }
-        if r == 1 { return w }
-        return formula?.estimate(w, r)
+    /// The formula the weights come from: the one on the button. A single under Auto has none, so Epley, the most used.
+    private var gridFormula: OneRMFormula { formula ?? .epley }
+
+    /// What goes for `reps`, rounded to a weight that can be loaded; the set typed stays as typed.
+    private func load(for reps: Int, _ units: String) -> Double? {
+        guard let w = typedWeight, w.isFinite, let r = typedReps else { return nil }
+        return gridFormula.loadable(typed: w, typedReps: r, reps: reps, step: loadableStep(units))
     }
 
     private var formulaTitle: String {
@@ -283,41 +286,44 @@ struct OneRMCalculator: View {
         .ridesKeyboard()
     }
 
-    /// Everything under the two boxes. The card keeps the height of the 1RM, the guide and the table's title (a
-    /// hidden copy sets it, so nothing is measured and nothing jumps once the card has landed); the rep table and its
-    /// note scroll up from under the title.
+    /// Everything under the two boxes, at its full height. Only where the keypad leaves less than that (a small iPhone,
+    /// large text) does it scroll.
     private func scrollArea(_ units: String) -> some View {
+        // Down into the card's own padding: cut off above it, the weights ended in a straight line in mid card.
+        let past: CGFloat = 16
+        return results(units)
+            .padding(.bottom, past)
+            .hidden()
+            .frame(minHeight: 120 + past, alignment: .top)
+            .overlay(alignment: .top) {
+                ScrollView {
+                    results(units).padding(.bottom, past)
+                }
+                .scrollIndicatorsFlash(onAppear: true)
+                .scrollBounceBehavior(.basedOnSize)
+            }
+            .clipped()
+            .padding(.bottom, -past)
+    }
+
+    private func results(_ units: String) -> some View {
         VStack(spacing: Theme.group) {
             resultRow(units)
-            guide
-            tableTitle
-        }
-        .hidden()
-        .overlay(alignment: .top) {
-            ScrollView {
-                VStack(spacing: Theme.group) {
-                    resultRow(units)
-                    guide
-                    VStack(alignment: .leading, spacing: 8) {
-                        tableTitle
-                        repTable(units)
-                        disclaimer
-                    }
-                }
-                .animation(reduceMotion ? nil : Theme.quick, value: typedReps)
-                .animation(reduceMotion ? nil : Theme.snappy, value: result == nil)
-            }
-            .scrollIndicators(.visible)
-            .scrollIndicatorsFlash(onAppear: true)
-            .scrollBounceBehavior(.basedOnSize)
+            grid(units)
+            Text("Rounded to the nearest \(jsNumber(loadableStep(units))) \(units.hasPrefix("kg") ? "kg" : "lb"). Estimates can be off by 10% or more, most of all at high reps.")
+                .font(.footnote)
+                .foregroundStyle(Theme.mid)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
     private func resultRow(_ units: String) -> some View {
-        HStack(alignment: .center, spacing: Theme.group) {
+        let result = load(for: 1, units)
+        return HStack(alignment: .center, spacing: Theme.group) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("1RM").font(.subheadline.weight(.semibold))
-                Text(result.map { "\(jsNumber(($0 * 10).rounded() / 10)) \(units)" } ?? "\u{2014}")
+                Text(result.map { "\(jsNumber($0)) \(units)" } ?? "\u{2014}")
                     .font(Theme.number(40))
                     .monospacedDigit()
                     .contentTransition(.numericText())
@@ -346,124 +352,43 @@ struct OneRMCalculator: View {
         .animation(reduceMotion ? nil : Theme.quick, value: result)
     }
 
-    /// The formula the rep table runs backwards: the one on the button. A single under Auto has none, so Epley, the
-    /// most used.
-    private var tableFormula: OneRMFormula { formula ?? .epley }
+    /// 1 to 15 reps, the count typed in the last place when it is more than that.
+    private var gridReps: [Int] { Array(1...14) + [max(15, typedReps ?? 15)] }
 
-    /// Reps 1 to 15, plus the reps typed when that is more than 15.
-    private var tableReps: [Int] {
-        var reps = Array(1...15)
-        if let r = typedReps, r > 15 { reps.append(r) }
-        return reps
-    }
-
-    private var tableTitle: some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text("Weight for each rep count").font(.subheadline.weight(.semibold))
-            Spacer(minLength: 8)
-            Text(tableFormula.title).font(.footnote).foregroundStyle(Theme.mid)
-        }
-        .lineLimit(1)
-        .minimumScaleFactor(0.8)
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    /// What the 1RM says goes for each number of reps. The reps typed are the highlighted row, showing the weight
-    /// typed (the formula gives it back anyway, to a rounding).
-    @ViewBuilder
-    private func repTable(_ units: String) -> some View {
-        if let oneRM = result {
-            VStack(spacing: 2) {
-                HStack {
-                    Text("Reps").frame(width: 56, alignment: .leading)
-                    Text("Weight").frame(maxWidth: .infinity, alignment: .trailing)
-                    Text("% 1RM").frame(width: 64, alignment: .trailing)
-                }
-                .font(.footnote.weight(.bold))
-                .textCase(.uppercase)
-                .foregroundStyle(Theme.mid)
-                .padding(.horizontal, 12)
-                .padding(.bottom, 4)
-                .accessibilityHidden(true)
-                ForEach(tableReps, id: \.self) { reps in
-                    let yours = reps == typedReps
-                    let w = yours ? typedWeight : tableFormula.weight(forOneRM: oneRM, reps: reps)
-                    HStack {
-                        Text("\(reps)").frame(width: 56, alignment: .leading)
-                        Text(w.map { "\(jsNumber(($0 * 10).rounded() / 10)) \(units)" } ?? "\u{2014}")
-                            .frame(maxWidth: .infinity, alignment: .trailing)
-                            .contentTransition(.numericText())
-                        Text(w.map { "\(Int((($0 / oneRM) * 100).rounded()))%" } ?? "\u{2014}")
-                            .frame(width: 64, alignment: .trailing)
-                            .contentTransition(.numericText())
+    /// Three columns of five, read down. The set typed is the filled one.
+    private func grid(_ units: String) -> some View {
+        HStack(spacing: 4) {
+            ForEach(0..<3, id: \.self) { column in
+                VStack(spacing: 0) {
+                    ForEach(0..<5, id: \.self) { row in
+                        cell(gridReps[column * 5 + row], units)
                     }
-                    .font(.body.weight(yours ? .bold : .regular))
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                    .foregroundStyle(yours ? Theme.onText : Theme.text)
-                    .padding(.horizontal, 12)
-                    .frame(minHeight: 36)
-                    .background {
-                        if yours { Theme.text.clipShape(Theme.squircleSmall) }
-                    }
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(w.map { "\(reps) reps, \(jsNumber(($0 * 10).rounded() / 10)) \(units)" } ?? "\(reps) reps")
-                    .accessibilityValue(yours ? "Your set" : "")
                 }
+                .accessibilityElement(children: .contain)
             }
-            .padding(.vertical, 10)
-            .background(Theme.tile, in: Theme.squircleSmall)
-            .animation(reduceMotion ? nil : Theme.quick, value: oneRM)
-            .animation(reduceMotion ? nil : Theme.pop, value: typedReps)
-            .transition(Theme.sweep)
-        } else {
-            Text("Type a weight and reps to see the weight for 1 to 15 reps.")
-                .font(.footnote)
-                .foregroundStyle(Theme.mid)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(14)
-                .background(Theme.tile, in: Theme.squircleSmall)
-                .transition(Theme.sweep)
         }
-    }
-
-    private var disclaimer: some View {
-        Text("These are estimates from one set, not a prediction. What you can really lift for a given number of reps depends on the exercise, your training and how tired you are, and can be off by 10% or more, most of all at high reps. Use them as a starting point.")
-            .font(.footnote)
-            .foregroundStyle(Theme.mid)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.top, 4)
-            .padding(.bottom, 8)
-    }
-
-    /// Which formula suits which reps. The line for the reps typed is bold.
-    private var guide: some View {
-        let r = typedReps ?? 0
-        let rows: [(String, String, Bool)] = [
-            ("1 rep", "Actual 1RM, no formula", r == 1),
-            ("2\u{2013}5", "Brzycki", (2...5).contains(r)),
-            ("6\u{2013}10", "Epley", (6...10).contains(r)),
-            ("11+", "Mayhew", r >= 11),
-        ]
-        return VStack(alignment: .leading, spacing: 4) {
-            ForEach(rows, id: \.0) { row in
-                HStack(spacing: 8) {
-                    Text(row.0).frame(width: 56, alignment: .leading)
-                    Text(row.1)
-                }
-                .font(.footnote.weight(row.2 ? .bold : .regular))
-                .accessibilityElement(children: .combine)
-            }
-            Text("Auto uses the formula on the line for your reps. Past about 10 reps every estimate is rough.")
-                .font(.footnote)
-                .padding(.top, 4)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(14)
+        .padding(8)
         .background(Theme.tile, in: Theme.squircleSmall)
+    }
+
+    private func cell(_ reps: Int, _ units: String) -> some View {
+        let w = load(for: reps, units)
+        let yours = w != nil && reps == typedReps
+        let text = "\(w.map { jsNumber($0) } ?? "\u{2013}") \u{00D7} \(reps)"
+        return Text(text)
+            .font(.subheadline.weight(.semibold))
+            .monospacedDigit()
+            .contentTransition(.numericText())
+            .lineLimit(1)
+            .minimumScaleFactor(0.6)
+            .padding(.horizontal, 4)
+            .frame(maxWidth: .infinity, minHeight: 34)
+            .picked(yours, in: Capsule(), off: .clear)
+            .animation(reduceMotion ? nil : Theme.quick, value: text)
+            .animation(reduceMotion ? nil : Theme.snappy, value: yours)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(w.map { "\(reps) \(reps == 1 ? "rep" : "reps"), \(jsNumber($0)) \(units)" } ?? "\(reps) reps")
+            .accessibilityValue(yours ? "Your set" : "")
     }
 
     private func box(_ label: String, _ focus: Field, @ViewBuilder _ content: () -> some View) -> some View {

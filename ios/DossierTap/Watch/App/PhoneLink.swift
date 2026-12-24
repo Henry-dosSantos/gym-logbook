@@ -16,6 +16,8 @@ final class PhoneLink: NSObject, ObservableObject {
     @Published private(set) var reachable = true
     /// A Log set tap is on its way to the phone for the first time. The button waits, so a double tap is one set.
     @Published private(set) var logging = false
+    /// Start was tapped and the phone has not answered yet.
+    @Published private(set) var starting = false
     /// Sets kept on the watch until the phone has them, apart from the one on its way.
     @Published private(set) var waiting = 0
     /// The state as the phone sent it.
@@ -41,6 +43,17 @@ final class PhoneLink: NSObject, ObservableObject {
             state = .sample(name)
             reachable = !name.contains("nophone")
             waiting = name.contains("waiting") ? 1 : 0
+            starting = name.contains("starting")
+            if name.contains("moves") {
+                // Films: what changes on this screen by itself or with a tap.
+                Task {
+                    try? await Task.sleep(for: .seconds(5))
+                    if name.contains("away") { reachable = false } else if name.contains("off") { state = .sample("off") } else { starting = true }
+                    try? await Task.sleep(for: .seconds(1.5))
+                    reachable = true
+                    if name.contains("start") { state = .sample("one"); starting = false } else { state = .sample("push") }
+                }
+            }
             return
         }
         #endif
@@ -57,6 +70,9 @@ final class PhoneLink: NSObject, ObservableObject {
         switch command {
         case .log:
             log()
+            return
+        case .start:
+            startWorkout()
             return
         case .addRest, .skipRest:
             // The rest after a kept set runs here alone: the phone has not heard of it.
@@ -89,6 +105,34 @@ final class PhoneLink: NSObject, ObservableObject {
             Task { @MainActor in
                 if step == self.unanswered { self.unanswered = nil }
                 self.reachable = WCSession.default.isReachable
+            }
+        })
+    }
+
+    /// Starts the workout on screen. The phone keeps the log, so without it there is nothing to start.
+    private func startWorkout() {
+        guard !starting, let plan = state.plan, plan.kind == .workout else { return }
+        let session = WCSession.default
+        guard session.activationState == .activated, session.isReachable else {
+            if session.activationState == .activated { reachable = false }
+            WKInterfaceDevice.current().play(.failure)
+            return
+        }
+        starting = true
+        session.sendMessage([WatchKeys.command: WatchCommand.start.rawValue, WatchKeys.plan: plan.ticket], replyHandler: { reply in
+            let answer = PhoneAnswer(reply)
+            Task { @MainActor in
+                self.reachable = true
+                self.take(answer)
+                // Not started: the screen shows what the day holds now.
+                WKInterfaceDevice.current().play(self.state.active ? .start : .failure)
+                self.starting = false
+            }
+        }, errorHandler: { _ in
+            Task { @MainActor in
+                self.reachable = WCSession.default.isReachable
+                self.starting = false
+                WKInterfaceDevice.current().play(.failure)
             }
         })
     }
@@ -261,7 +305,7 @@ private struct PhoneAnswer: Sendable {
 }
 
 /// With the wrist down, this app stays the frontmost one for two minutes, longer than most rests, and watchOS hands it
-/// the iPhone's "Rest done" instead of showing it. With nobody listening the end of a rest was silent.
+/// the iPhone's rest notification instead of showing it. With nobody listening the end of a rest was silent.
 extension PhoneLink: UNUserNotificationCenterDelegate {
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
                                             withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
@@ -315,11 +359,18 @@ private extension WatchState {
         for part in name.split(separator: ",") {
             switch part {
             case "idle": s = .idle
+            case "push", "activity", "off", "done":
+                let long = name.contains("long"), part = name.contains("moves") ? "push" : part
+                s = .idle(WatchPlan(
+                    kind: part == "push" ? .workout : part == "activity" ? .activity : part == "off" ? .rest : .done,
+                    date: WatchPlan.dayKey(.now), name: part == "activity" ? "Pilates" : long ? "Shoulders and Arms" : "Push",
+                    exercises: 5, first: long ? "Single Arm Cable Lateral Raises" : "Bench Press",
+                    firstSet: long ? "112.5s \u{00D7} 12" : "205 \u{00D7} 5", tomorrow: long ? "Lower Body Strength" : "Pull"))
             case "both": s.layout = WatchLayout.both
             case "rest":
                 s.restEnd = Date().addingTimeInterval(75)
                 s.restTotal = 90
-            case "long":
+            case "long" where s.active:
                 s.exercise = "Single Arm Cable Lateral Raises"
                 s.weight = "112.5"
                 s.unit = "lb each"
@@ -332,6 +383,7 @@ private extension WatchState {
                 s.needsWeight = true
             case "failure": s.failure = true
             case "held": s.held = true
+            case "next": s.upNext = "Incline Dumbbell Press"
             case "half": s.reps = "8.5"
             case "warmup":
                 s.warmup = 2

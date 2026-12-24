@@ -225,35 +225,27 @@ struct ImportFlow: View {
                     .font(.largeTitle.bold())
                     .fontDesign(.rounded)
                     .contentTransition(.numericText())
-                VStack(alignment: .leading, spacing: 8) {
-                    if let first = s.first, let last = s.last {
-                        Text("\(Self.day(first)) \u{2013} \(Self.day(last))")
-                            .font(.headline)
-                    }
-                    Text(s.exercises == 1 ? "1 exercise" : "\(s.exercises) exercises")
-                        .font(.headline)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text((s.exercises == 1 ? "1 exercise" : "\(s.exercises) exercises") + (s.first.map { " since \(Self.day($0))" } ?? ""))
+                        .font(.body)
+                        .foregroundStyle(Theme.mid)
+                        .fixedSize(horizontal: false, vertical: true)
                     if let counts {
                         let known = counts.sessions - counts.newSessions
-                        Text("\(counts.newSessions) new" + (known > 0 ? ", \(known) already in your log" : ""))
+                        Text("\(counts.newSessions.formatted()) new" + (known > 0 ? ", \(known.formatted()) already in your log" : ""))
                             .contentTransition(.numericText())
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(Theme.mid)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    // The exercises done most often in the file, so it is easy to tell it is the right log.
-                    if !s.top.isEmpty {
-                        Text("Most logged: " + s.top.joined(separator: ", "))
                             .font(.subheadline.weight(.semibold))
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                .padding(20)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Theme.tile, in: Theme.squircle)
+                if !s.years.isEmpty { YearsChart(years: s.years) }
 
                 if fixes.isEmpty {
-                    Label((csv?.skipped ?? 0) + (csv?.noReps ?? 0) > 0 ? "Everything else was read." : "Everything was read.", systemImage: "checkmark")
-                        .font(.subheadline.weight(.semibold))
+                    HStack(spacing: 8) {
+                        Image(systemName: "checkmark.circle.fill").font(.title3).foregroundStyle(Theme.finished).accessibilityHidden(true)
+                        Text((csv?.skipped ?? 0) + (csv?.noReps ?? 0) > 0 ? "Everything else was read" : "Everything was read")
+                            .font(.subheadline.weight(.semibold))
+                    }
                 } else {
                     reviewList(fixes)
                 }
@@ -722,7 +714,60 @@ struct ImportFlow: View {
     /// "Mar 3, 2025".
     private static func day(_ date: Date) -> String {
         // Wraps between two dates, never inside one.
-        date.formatted(.dateTime.month(.abbreviated).day().year()).replacingOccurrences(of: " ", with: "\u{A0}")
+        date.formatted(.dateTime.month(.wide).day().year()).replacingOccurrences(of: " ", with: "\u{A0}")
+    }
+}
+
+/// The workouts of a log by month, a row for each year: enough to know the log again, and a wrong date stands out.
+struct YearsChart: View {
+    let years: [WorkoutYear]
+    @ScaledMetric(relativeTo: .subheadline) private var labelWidth: CGFloat = 40
+    @ScaledMetric(relativeTo: .subheadline) private var totalWidth: CGFloat = 34
+    private static let letters = ["J", "F", "M", "A", "M", "J", "J", "A", "S", "O", "N", "D"]
+
+    var body: some View {
+        let most = CGFloat(max(1, years.flatMap(\.months).max() ?? 1))
+        // Many years stay on one screen.
+        let height: CGFloat = years.count > 6 ? 26 : years.count > 4 ? 36 : 44
+        VStack(spacing: 14) {
+            ForEach(years) { year in
+                row {
+                    Text(verbatim: "\(year.year)").font(.subheadline.bold()).fontDesign(.rounded)
+                } bars: { month in
+                    let count = year.months[month]
+                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                        .fill(count == 0 ? Theme.text.opacity(0.22) : Theme.text)
+                        .frame(height: count == 0 ? 3 : max(6, height * CGFloat(count) / most))
+                } total: {
+                    Text("\(year.total)").font(.subheadline.monospacedDigit()).foregroundStyle(Theme.mid)
+                }
+                .frame(height: height, alignment: .bottom)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text(verbatim: "\(year.year), \(year.total == 1 ? "1 workout" : "\(year.total) workouts")"))
+            }
+            row { Color.clear.frame(height: 1) } bars: { month in
+                Text(Self.letters[month]).font(.caption2.weight(.semibold)).foregroundStyle(Theme.mid)
+            } total: { Color.clear.frame(height: 1) }
+            .padding(.top, -8)
+            .accessibilityHidden(true)
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.7)
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+        .padding(18)
+        .frame(maxWidth: .infinity)
+        .background(Theme.tile, in: Theme.squircle)
+    }
+
+    private func row(@ViewBuilder label: () -> some View, @ViewBuilder bars: @escaping (Int) -> some View,
+                     @ViewBuilder total: () -> some View) -> some View {
+        HStack(alignment: .bottom, spacing: 12) {
+            label().frame(width: labelWidth, alignment: .leading)
+            HStack(alignment: .bottom, spacing: 4) {
+                ForEach(0..<12, id: \.self) { month in bars(month).frame(maxWidth: .infinity) }
+            }
+            total().frame(width: totalWidth, alignment: .trailing)
+        }
     }
 }
 

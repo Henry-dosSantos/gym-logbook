@@ -18,11 +18,24 @@ enum RestFormat {
     }
 }
 
+struct RestAlert: Equatable {
+    let title: String
+    let body: String
+}
+
 extension AppModel {
-    /// "Bench · 275 lb for 5 reps": the set the buttons are building, for the timer sheet and the notification.
-    var restNextText: String? {
-        guard let current else { return nil }
-        return "\(current) · \(Format.set(displaySet(draft), units: liftUnit))"
+    /// What the notification at the end of a rest says: the exercise, then "205 lb × 5 reps · Set 3". Once its sets
+    /// are done, the next exercise and its first set.
+    var restAlert: RestAlert {
+        guard let current else { return RestAlert(title: "Rest over", body: "Time for the next set") }
+        if currentDone, !warmupMode, let name = workoutNextName {
+            let set = (plannedSets(name)?.first ?? upNextPlan.first { key($0.name) == key(name) }?.set)
+                .map { Format.times(scale(for: name).set($0), units: unit(name)) }
+            return RestAlert(title: name, body: "Next exercise" + (set.map { " \u{00B7} \($0)" } ?? ""))
+        }
+        if cardioSpec(current) != nil { return RestAlert(title: current, body: "Rest over") }
+        let place = warmupMode ? "Warm-up \(currentWarmups.count + 1)" : "Set \(currentSets.count + 1)"
+        return RestAlert(title: current, body: "\(Format.times(displaySet(draft), units: liftUnit)) \u{00B7} \(place)")
     }
 }
 
@@ -34,6 +47,8 @@ struct RestRing: View {
     let size: CGFloat
     let lineWidth: CGFloat
     var track: Color = Theme.tile
+    /// Stands still at this much left: the card is closing.
+    var held: Double? = nil
     /// How far the ring was from its new place when the rest last changed (\u{2212}15, +15, Skip), and when that was.
     @State private var glide: (gap: Double, start: Date)?
 
@@ -75,7 +90,7 @@ struct RestRing: View {
     }
 
     private func ring(at date: Date) -> some View {
-        let fraction = max(0, min(1, rest.fraction(at: date) + gap(at: date)))
+        let fraction = held ?? max(0, min(1, rest.fraction(at: date) + gap(at: date)))
         return ZStack {
             Circle().stroke(track, lineWidth: lineWidth)
             Circle()
@@ -94,7 +109,7 @@ private struct RestNext: View {
     @EnvironmentObject private var model: AppModel
     @ScaledMetric(relativeTo: .largeTitle) private var size: CGFloat = 38
 
-    private struct Next { let over: String; let big: String; var spoken: String; var plates: Double? }
+    private struct Next { let over: String; var place = ""; let big: String; var spoken: String; var plates: Double? }
 
     private var next: Next? {
         guard let current = model.current else { return nil }
@@ -108,7 +123,7 @@ private struct RestNext: View {
         if case let .number(weight) = set.weight, !set.pair, loadsPlates(current), NextPlates.show(weight, model.liftUnit) {
             plates = weight
         }
-        return Next(over: "\(current) · \(place)", big: Format.short(set),
+        return Next(over: current, place: place, big: Format.short(set),
                     spoken: "\(current), \(place), \(Format.set(set, units: model.liftUnit))", plates: plates)
     }
 
@@ -116,10 +131,16 @@ private struct RestNext: View {
         if let next {
             HStack(spacing: Theme.group) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(next.over)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Theme.mid)
-                        .lineLimit(2).minimumScaleFactor(0.8)
+                    // On one line, or a long name with the set's number under it.
+                    ViewThatFits(in: .horizontal) {
+                        Text(next.place.isEmpty ? next.over : "\(next.over) · \(next.place)").lineLimit(1)
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text(next.over).lineLimit(2).minimumScaleFactor(0.8)
+                            if !next.place.isEmpty { Text(next.place).lineLimit(1) }
+                        }
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Theme.mid)
                     Text(next.big)
                         .font(Theme.number(size))
                         .monospacedDigit()
@@ -142,6 +163,7 @@ private struct RestNext: View {
 struct RestOverText: View {
     let since: Date
     let words: Bool
+    var small = false
 
     var body: some View {
         TimelineView(.periodic(from: since, by: 1)) { context in
@@ -155,8 +177,8 @@ struct RestOverText: View {
                     .animation(Theme.snappy, value: seconds)
             }
         }
-        .font(.subheadline.weight(.semibold))
-        .foregroundStyle(Theme.finished)
+        .font((small ? Font.caption : .subheadline).weight(.semibold))
+        .foregroundStyle(Theme.restOver)
         .lineLimit(1)
         .fixedSize()
     }
@@ -170,6 +192,8 @@ struct RestTimerSheet: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .largeTitle) private var clockSize: CGFloat = 64
+    /// Skip: the ring and the time stay as they were while the card goes down.
+    @State private var held: (fraction: Double, seconds: Int)?
 
     var body: some View {
         GeometryReader { geo in
@@ -199,8 +223,8 @@ struct RestTimerSheet: View {
                                 : AnyLayout(VStackLayout(spacing: Theme.section))
         return layout {
             ZStack {
-                RestRing(size: ring, lineWidth: 14 * ring / 240)
-                Text(RestFormat.clock(model.restRemaining))
+                RestRing(size: ring, lineWidth: 14 * ring / 240, held: held?.fraction)
+                Text(RestFormat.clock(held?.seconds ?? model.restRemaining))
                     .font(Theme.number(clockSize * ring / 240))
                     .monospacedDigit()
                     .contentTransition(.numericText(countsDown: true))
@@ -236,6 +260,9 @@ struct RestTimerSheet: View {
                             .accessibilityLabel("15 seconds more")
                         }
                         Button("Skip rest") {
+                            if let end = model.restEnds, model.restTotal > 0 {
+                                held = (max(0, min(1, end.timeIntervalSinceNow / model.restTotal)), model.restRemaining)
+                            }
                             withAnimation(Theme.spring) { model.skipRest() }
                             dismiss()
                         }

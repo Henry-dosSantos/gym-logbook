@@ -605,6 +605,7 @@ struct CardioCard: View {
     @EnvironmentObject private var model: AppModel
     @CloseCard private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var pick: String?
 
     /// The three cardio bouts you logged most recently, newest first. Classes are logged from their own workout
@@ -617,6 +618,20 @@ struct CardioCard: View {
                 out.append(bout.name)
                 if out.count == 3 { return out }
             }
+        }
+        return out
+    }
+
+    /// Each recent one's last numbers, "3 mph · 10 min". Without the heart rate, which says nothing about what to log.
+    private func lastNumbers(_ names: [String]) -> [String: String] {
+        var out: [String: String] = [:]
+        for day in model.history.reversed().prefix(120) {
+            for var bout in model.cardio(on: day.entry).reversed() where names.contains(bout.name) && out[bout.name] == nil {
+                bout.avgHeartRate = nil
+                bout.maxHeartRate = nil
+                out[bout.name] = bout.summary
+            }
+            if out.count == names.count { break }
         }
         return out
     }
@@ -649,9 +664,9 @@ struct CardioCard: View {
             Text("Cardio").font(.title2.bold()).fontDesign(.rounded).accessibilityAddTraits(.isHeader)
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.section) {
-                    group("Recent", recent, fullName: true)
-                    group("Indoor", others(.indoor, skipping: recent), fullName: false)
-                    group("Outdoor", others(.outdoor, skipping: recent), fullName: false)
+                    recents(recent)
+                    group("Indoor", others(.indoor, skipping: recent))
+                    group("Outdoor", others(.outdoor, skipping: recent))
                 }
             }
             .scrollBounceBehavior(.basedOnSize)
@@ -662,31 +677,102 @@ struct CardioCard: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
-    /// A titled group of rows. Under Indoor or Outdoor a row reads just the activity ("Walk"); under Recent it
-    /// keeps the full name ("Outdoor Walk").
+    /// The last three, a row each, with what they were last time.
     @ViewBuilder
-    private func group(_ title: String, _ names: [String], fullName: Bool) -> some View {
+    private func recents(_ names: [String]) -> some View {
         if !names.isEmpty {
+            let last = lastNumbers(names)
             VStack(alignment: .leading, spacing: 8) {
-                Text(title).font(.headline).accessibilityAddTraits(.isHeader)
+                Text("Recent").font(.headline).accessibilityAddTraits(.isHeader)
                 ForEach(names, id: \.self) { name in
                     Button { pick = name } label: {
-                        HStack {
-                            Text(fullName ? name : (cardioSpec(name)?.activity.title ?? name))
-                                .font(.body.weight(.semibold))
-                            Spacer()
+                        HStack(spacing: 14) {
+                            CardioSymbol(name: name)
+                                .foregroundStyle(Theme.onText)
+                                .frame(width: 42, height: 42)
+                                .background(Theme.text, in: Circle())
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(name).font(.body.weight(.semibold))
+                                if let numbers = last[name] {
+                                    Text(numbers).font(.subheadline.weight(.medium)).monospacedDigit()
+                                        .foregroundStyle(Theme.mid)
+                                }
+                            }
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 0)
                         }
                         .foregroundStyle(Theme.text)
-                        .padding(.horizontal, 16)
-                        .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+                        .padding(.horizontal, 14).padding(.vertical, 11)
+                        .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
                         .background(Theme.tile, in: Theme.squircleSmall)
                         .contentShape(Theme.squircleSmall)
                     }
                     .buttonStyle(.fluid)
-                    .accessibilityLabel(name)
+                    .accessibilityLabel(last[name].map { "\(name), last time \($0)" } ?? name)
                 }
             }
         }
+    }
+
+    /// Indoor or Outdoor, two to a row, each just the activity ("Walk").
+    @ViewBuilder
+    private func group(_ title: String, _ names: [String]) -> some View {
+        if !names.isEmpty {
+            let columns = Array(repeating: GridItem(.flexible(), spacing: 8), count: typeSize.isAccessibilitySize ? 1 : 2)
+            VStack(alignment: .leading, spacing: 8) {
+                Text(title).font(.headline).accessibilityAddTraits(.isHeader)
+                LazyVGrid(columns: columns, spacing: 8) {
+                    ForEach(names, id: \.self) { name in
+                        Button { pick = name } label: {
+                            HStack(spacing: 10) {
+                                CardioSymbol(name: name).frame(width: 28)
+                                Text(cardioSpec(name)?.activity.title ?? name)
+                                    .font(.body.weight(.semibold))
+                                    .lineLimit(2)
+                                    .minimumScaleFactor(0.75)
+                                    .multilineTextAlignment(.leading)
+                                Spacer(minLength: 0)
+                            }
+                            .foregroundStyle(Theme.text)
+                            .padding(.horizontal, 14)
+                            .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+                            .background(Theme.tile, in: Theme.squircleSmall)
+                            .contentShape(Theme.squircleSmall)
+                        }
+                        .buttonStyle(.fluid)
+                        .accessibilityLabel(name)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The activity's own figure: a bike for cycling, a rower for rowing.
+struct CardioSymbol: View {
+    let name: String
+
+    static func symbol(_ name: String) -> String {
+        guard let spec = cardioSpec(name) else { return "figure.mixed.cardio" }
+        switch spec.activity {
+        case .walk: return "figure.walk"
+        case .jog: return "figure.run"
+        case .row: return "figure.rower"
+        case .cycling: return spec.place == .outdoor ? "figure.outdoor.cycle" : "figure.indoor.cycle"
+        case .stairClimber: return "figure.stair.stepper"
+        case .elliptical: return "figure.elliptical"
+        case .other: return "figure.mixed.cardio"
+        case .solidCore: return "figure.core.training"
+        case .pilates: return "figure.pilates"
+        }
+    }
+
+    var body: some View {
+        Image(systemName: Self.symbol(name))
+            .font(.title3.weight(.semibold))
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+            .accessibilityHidden(true)
     }
 }
 
@@ -721,7 +807,7 @@ enum ClassTypes {
         guard let name = clean(name) else { return nil }
         var all = list(activity)
         if let same = all.first(where: { normName($0.name) == normName(name) }) { return same }
-        let new = StudioClass(name, max(minutes, 1))
+        let new = StudioClass(properName(name), max(minutes, 1))
         all.append(new)
         save(all, activity)
         return new
@@ -733,7 +819,7 @@ enum ClassTypes {
         var all = list(activity)
         guard let index = all.firstIndex(of: item),
               !all.contains(where: { $0 != item && normName($0.name) == normName(name) }) else { return nil }
-        all[index] = StudioClass(name, item.minutes)
+        all[index] = StudioClass(name == item.name ? name : properName(name), item.minutes)
         save(all, activity)
         return all[index]
     }
