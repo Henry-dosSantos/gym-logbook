@@ -101,8 +101,11 @@ final class LiveWorkoutController {
             lastRestEnd = end
         } else if let end = lastRestEnd {
             let since = Date.now.timeIntervalSince(end)
-            if since >= -1 && since < 120 {
+            // As long as the app's own bar says "Rest over": not after Skip, Undo or ten minutes. The first moment
+            // is before the app has counted the rest out itself.
+            if since >= -1 && (since < 3 || model.restOverSince != nil) {
                 state.restDone = true
+                state.restOver = end
             } else {
                 lastRestEnd = nil
             }

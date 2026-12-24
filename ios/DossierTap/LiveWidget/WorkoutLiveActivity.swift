@@ -5,7 +5,7 @@ import WidgetKit
 private typealias State = WorkoutActivityAttributes.ContentState
 
 /// The rest between sets. The countdown and the ring are system timers, so they keep ticking after the app
-/// is suspended. At zero the symbol becomes a bell. The Lock Screen uses the system material: a clear tint on
+/// is suspended. At zero they count on, for ten minutes, as the app's own "Rest over" does. The Lock Screen uses the system material: a clear tint on
 /// iOS 26 lets Liquid Glass show the wallpaper; StandBy keeps the system default.
 struct WorkoutLiveActivity: Widget {
     var body: some WidgetConfiguration {
@@ -69,20 +69,21 @@ private extension WorkoutActivityAttributes.ContentState {
 /// Counting, just finished, or not resting.
 private enum RestPhase {
     case running(start: Date, end: Date)
-    case done
+    /// Over since then (nil from an activity started on an older build).
+    case done(since: Date?)
     case idle
 
     init(state: State, stale: Bool) {
         if let end = state.restEnd {
             // `staleDate` is the rest's end, so a refresh at zero can swap in the bell while the app is asleep.
             if stale || end <= .now {
-                self = .done
+                self = .done(since: end)
             } else {
                 let total = max(1, state.restTotal)
                 self = .running(start: end.addingTimeInterval(-total), end: end)
             }
         } else if state.restDone {
-            self = .done
+            self = .done(since: state.restOver)
         } else {
             self = .idle
         }
@@ -105,6 +106,11 @@ private enum RestPhase {
         if case .running(let start, let end) = self, end > start { return start...end }
         return nil
     }
+
+    var over: Date? {
+        if case .done(let since) = self { return since }
+        return nil
+    }
 }
 
 // MARK: - Lock Screen
@@ -113,6 +119,7 @@ private struct LockScreenRest: View {
     let state: State
     let stale: Bool
     @Environment(\.showsWidgetContainerBackground) private var showsBackground
+    @Environment(\.colorScheme) private var scheme
 
     private var rest: RestPhase { RestPhase(state: state, stale: stale) }
 
@@ -122,18 +129,37 @@ private struct LockScreenRest: View {
         showsBackground ? .clear : nil
     }
 
-    var body: some View {
-        HStack(alignment: .center, spacing: 12) {
+    /// Dark enough to read where the Lock Screen is light, as in the app.
+    private var orange: Color {
+        scheme == .light ? Color(red: 199 / 255, green: 84 / 255, blue: 0) : LivePalette.timer
+    }
+
+    /// The rest as a ring that drains, full again and still once it is over.
+    @ViewBuilder private var symbol: some View {
+        if let interval = rest.interval {
+            RestRing(interval: interval, tint: orange)
+        } else if rest.over != nil {
+            Circle().strokeBorder(orange, lineWidth: 4).padding(2)
+        } else {
             Image(systemName: rest.symbol)
                 .font(.system(size: 22, weight: .semibold))
                 .foregroundStyle(.primary)
-                .frame(width: 28)
+        }
+    }
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 12) {
+            symbol
+                .frame(width: 28, height: 28)
                 .accessibilityHidden(true)
             RestCaption(state: state, onIsland: false)
             Spacer(minLength: 8)
             if let interval = rest.interval {
                 Countdown(interval: interval, font: .system(size: 34, weight: .semibold, design: .rounded))
                     .foregroundStyle(.primary)
+            } else if let since = rest.over {
+                OverTime(since: since, font: .system(size: 34, weight: .semibold, design: .rounded))
+                    .foregroundStyle(orange)
             }
         }
         .padding(14)
@@ -173,6 +199,9 @@ private struct IslandTime: View {
         Group {
             if let interval = rest.interval {
                 Countdown(interval: interval, font: .system(.title, design: .rounded, weight: .semibold))
+            } else if let since = rest.over {
+                OverTime(since: since, font: .system(.title, design: .rounded, weight: .semibold))
+                    .foregroundStyle(LivePalette.timer)
             } else if rest.isDone {
                 Image(systemName: "bell.fill")
                     .font(.title2.weight(.semibold))
@@ -219,6 +248,10 @@ private struct CompactTimeBody: View {
                     Countdown(interval: interval, font: .system(.body, design: .rounded, weight: .semibold))
                         .frame(maxWidth: 56)
                 }
+            } else if let since = rest.over, !limited {
+                OverTime(since: since, font: .system(.body, design: .rounded, weight: .semibold))
+                    .foregroundStyle(LivePalette.timer)
+                    .frame(maxWidth: 60)
             } else if rest.isDone {
                 Image(systemName: "bell.fill")
                     .font(.body.weight(.semibold))
@@ -263,18 +296,34 @@ private struct Countdown: View {
     }
 }
 
-/// Fills as the rest elapses. A full ring is the end, even when the app is not running.
-private struct RestRing: View {
-    let interval: ClosedRange<Date>
+/// How long ago the rest ran out: "+0:24". Stands still at ten minutes, when the app stops counting too.
+private struct OverTime: View {
+    let since: Date
+    let font: Font
 
     var body: some View {
-        ProgressView(timerInterval: interval, countsDown: false) {
+        Text("+\(Text(timerInterval: since...since.addingTimeInterval(600), countsDown: false))")
+            .font(font)
+            .monospacedDigit()
+            .multilineTextAlignment(.trailing)
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+    }
+}
+
+/// Drains as the rest runs out, like the app's own ring, even when the app is not running.
+private struct RestRing: View {
+    let interval: ClosedRange<Date>
+    var tint = Color.white
+
+    var body: some View {
+        ProgressView(timerInterval: interval, countsDown: true) {
             EmptyView()
         } currentValueLabel: {
             EmptyView()
         }
         .progressViewStyle(.circular)
         .labelsHidden()
-        .tint(.white)
+        .tint(tint)
     }
 }

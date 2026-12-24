@@ -164,17 +164,27 @@ struct WorkoutView: View {
 
     private var content: some View {
         coveredPage
-            .sensoryFeedback(trigger: model.today.setCount) { (old: Int, new: Int) -> SensoryFeedback? in
-                new > old ? .success : .impact(weight: .light)
+            .sensoryFeedback(.impact(weight: .light), trigger: model.today.setCount) { (old: Int, new: Int) -> Bool in new < old }
+            .onChange(of: model.today.setCount) { old, new in
+                guard new > old else { return }
+                if newestIsBest { Haptics.personalBest() } else { Haptics.setLogged() }
             }
-            // A light tick at 3, 2, 1 and a success when the rest is over.
+            .onAppear { Haptics.prepareWorkout() }
+            // A light tick at 3, 2, 1 and three beats when the rest is over.
             .sensoryFeedback(.impact(weight: .light), trigger: model.restRemaining) { (old: Int, new: Int) -> Bool in
                 new >= 1 && new <= 3 && new < old
             }
-            .sensoryFeedback(.success, trigger: model.restFinished)
+            .onChange(of: model.restFinished) { Haptics.restOver() }
             .sensoryFeedback(.warning, trigger: cover?.id) { (_: String?, new: String?) -> Bool in new == "finish" }
             // A gentle tap when the "Tough day?" banner springs in.
             .sensoryFeedback(.impact(weight: .light), trigger: model.showLightPrompt) { _, new in new }
+    }
+
+    /// The set just logged earned the star. In a superset the screen has already moved on to the next exercise.
+    private var newestIsBest: Bool {
+        guard let name = model.arrivedFrom ?? model.current,
+              let sets = model.today.exercises.first(where: { $0.key == model.key(name) })?.sets, !sets.isEmpty else { return false }
+        return model.recordIndex(entry: model.currentEntry, name) == sets.count - 1
     }
 
     @ToolbarContentBuilder

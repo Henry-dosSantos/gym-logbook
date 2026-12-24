@@ -2229,6 +2229,10 @@ struct WorkoutList: View {
         // When it was last logged or changed, so a pinned (dragged) exercise is easy to tell apart.
         let changed = stamp.flatMap { $0.key == model.key(name) ? $0.at : nil } ?? model.lastActivity(name)
         // It runs on after the name, so its coming never sends the name's words to another line.
+        let sets = logged.isEmpty ? planned : logged
+        let pills = model.prefs.finishedLayout != FinishedLayout.rows && cardio.isEmpty && !sets.isEmpty
+        // The pills are bare numbers, so their unit stands once beside the name.
+        let unit = pills && sets.contains(where: { $0.weight?.value != nil }) ? model.unit(name) : nil
         let title: Text = changed.map { (at: Date) -> Text in
             // Written out: a time saved a moment after the one shown in the glide is the same words, no change to fade.
             let clock = at.formatted(date: .omitted, time: .shortened)
@@ -2236,9 +2240,8 @@ struct WorkoutList: View {
                 .font(.caption.weight(.medium))
                 .foregroundStyle(Theme.mid)
                 .accessibilityLabel("Last changed \(clock)")
-            return Text("\(Text(name))\u{2002}\(time)")
-        } ?? Text(name)
-        let sets = logged.isEmpty ? planned : logged
+            return Text("\(Text(name))\u{2002}\(time)\(small(unit, after: " \u{00B7} "))")
+        } ?? Text("\(Text(name))\(small(unit, after: "\u{2002}"))")
         let done = !cardio.isEmpty || (!logged.isEmpty && logged.count >= count)
         return HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 5) {
@@ -2259,10 +2262,15 @@ struct WorkoutList: View {
                             .transition(Theme.grow(.trailing))
                     }
                 }
-                if let entry = model.currentEntry {
+                if !pills, let entry = model.currentEntry {
                     WarmupLines(name: name, sets: model.warmups(entry: entry, name))
                 }
-                if !cardio.isEmpty {
+                if pills {
+                    // Done sets are filled, the ones left outlined, as on Today.
+                    setPills(name, logged: logged,
+                             left: Array(planned.dropFirst(logged.count).prefix(max(0, count - logged.count))))
+                        .transition(Theme.unfold)
+                } else if !cardio.isEmpty {
                     ForEach(Array(cardio.enumerated()), id: \.offset) { _, bout in Text(bout.summary).transition(Theme.unfold) }
                 } else if !sets.isEmpty {
                     let prefix = logged.isEmpty ? "Planned" : count > 0 ? "\(logged.count) of \(count) sets" : Format.setCount(logged.count)
@@ -2302,6 +2310,33 @@ struct WorkoutList: View {
             }
         }
         .contentShape(Theme.squircleSmall)
+    }
+}
+
+private extension WorkoutList {
+    func small(_ text: String?, after space: String) -> Text {
+        guard let text else { return Text(verbatim: "") }
+        return Text(verbatim: space + text).font(.caption.weight(.medium)).foregroundStyle(Theme.mid)
+    }
+
+    func setPills(_ name: String, logged: [SetInput], left: [SetInput]) -> some View {
+        let scale = model.scale(for: name), units = model.unit(name)
+        let warmups = model.currentEntry.map { model.warmups(entry: $0, name) } ?? []
+        let sets = logged + left
+        return PillFlow(spacing: 7) {
+            ForEach(warmups.indices, id: \.self) { i in
+                SetPill(text: "W " + Format.short(scale.set(warmups[i])), dim: true, roomy: false)
+                    .accessibilityLabel("Warm-up, " + Format.set(scale.set(warmups[i]), units: units))
+                    .transition(Theme.grow())
+            }
+            ForEach(sets.indices, id: \.self) { i in
+                let planned = i >= logged.count
+                SetPill(text: Format.short(scale.set(sets[i])), planned: planned, roomy: false)
+                    .accessibilityLabel((planned ? "To do, " : "") + Format.set(scale.set(sets[i]), units: units))
+                    .transition(Theme.grow())
+            }
+        }
+        .padding(.top, 3)
     }
 }
 

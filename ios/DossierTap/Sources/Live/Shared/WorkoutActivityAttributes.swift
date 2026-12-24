@@ -36,6 +36,8 @@ struct WorkoutActivityAttributes: ActivityAttributes {
         var lockScreen: WorkoutVisibility?
         var island: WorkoutVisibility?
         var cardio: Bool?
+        /// When the rest that is over ran out, to count on from there. Nil when none has.
+        var restOver: Date?
     }
 
     /// The day, e.g. "Push". Fixed when the activity starts.

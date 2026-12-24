@@ -838,6 +838,19 @@ struct ProgressScreen: View {
     }
 
     private func row(_ item: ExerciseProgress) -> some View {
+        // The wide line where the words keep one line each beside it, else a narrower one and the words may wrap.
+        ViewThatFits(in: .horizontal) {
+            rowBody(item, line: CGSize(width: 88, height: 40))
+            rowBody(item, line: CGSize(width: 56, height: 32))
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, minHeight: Theme.tap)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+
+    private func rowBody(_ item: ExerciseProgress, line: CGSize) -> some View {
         let hasGoal = goals.goals[item.key] != nil
         return HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 4) {
@@ -854,16 +867,11 @@ struct ProgressScreen: View {
                 // Drawn again only for other numbers: opening a row's actions drew the chart of every row on the page.
                 Sparkline(values: item.spark.map { Double?($0) })
                     .equatable()
-                    .frame(width: 42, height: 24).accessibilityHidden(true)
+                    .frame(width: line.width, height: line.height)
             } else {
                 Image(systemName: "chart.line.uptrend.xyaxis").foregroundStyle(Theme.mid).accessibilityHidden(true)
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .frame(maxWidth: .infinity, minHeight: Theme.tap)
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
     }
 }
 
@@ -1321,31 +1329,46 @@ private func changeText(_ change: Double?, _ tail: String, units: String, assist
     return "\(change > 0 ? "↑" : "↓") \(jsNumber(shown)) \(units) \(tail)"
 }
 
+/// A lift's recent sessions, small, drawn like its big chart (`TrendPlot`): the soft fill under the line, and the
+/// latest session in orange.
 struct Sparkline: View, Equatable {
     let values: [Double?]
 
     nonisolated static func == (a: Sparkline, b: Sparkline) -> Bool { a.values == b.values }
 
     var body: some View {
-        let points = values.enumerated().compactMap { i, v in v.map { ChartPoint(x: i, y: $0) } }
-        Chart {
-            ForEach(points) { p in
-                LineMark(x: .value("Session", p.x), y: .value("Value", p.y))
-                    // Monotone never overshoots its points (Catmull-Rom dipped below the lowest and was cut off).
-                    .interpolationMethod(.monotone)
-                    .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
-                    .foregroundStyle(Theme.text)
+        Canvas { context, size in
+            let shown = values.compactMap { $0 }
+            guard let low = shown.min(), let high = shown.max() else { return }
+            // Room for the last dot and its ring.
+            let inset = 7.0
+            let step = (size.width - inset * 2) / Double(max(1, shown.count - 1))
+            let points = shown.enumerated().map { i, value in
+                CGPoint(x: shown.count == 1 ? size.width - inset : inset + step * Double(i),
+                        y: high == low ? size.height / 2 : inset + (size.height - inset * 2) * (high - value) / (high - low))
             }
-            if let last = points.last {
-                PointMark(x: .value("Session", last.x), y: .value("Value", last.y))
-                    .symbolSize(28)
-                    .foregroundStyle(Theme.text)
+            guard let first = points.first, let last = points.last else { return }
+            var line = Path()
+            line.move(to: first)
+            for (a, b) in zip(points, points.dropFirst()) {
+                let dx = (b.x - a.x) * 0.25
+                line.addCurve(to: b, control1: CGPoint(x: a.x + dx, y: a.y), control2: CGPoint(x: b.x - dx, y: b.y))
             }
+            var area = line
+            area.addLine(to: CGPoint(x: last.x, y: size.height))
+            area.addLine(to: CGPoint(x: first.x, y: size.height))
+            area.closeSubpath()
+            context.fill(area, with: .linearGradient(
+                Gradient(colors: [Theme.text.opacity(0.22), Theme.text.opacity(0)]),
+                startPoint: .zero, endPoint: CGPoint(x: 0, y: size.height)))
+            context.stroke(line, with: .color(Theme.text), style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+            func dot(_ radius: Double, _ color: Color) {
+                context.fill(Path(ellipseIn: CGRect(x: last.x - radius, y: last.y - radius, width: radius * 2, height: radius * 2)),
+                             with: .color(color))
+            }
+            dot(6, Theme.accent.opacity(0.3))
+            dot(3.5, Theme.accent)
         }
-        .chartXAxis(.hidden)
-        .chartYAxis(.hidden)
-        .chartYScale(domain: .automatic(includesZero: false))
-        .padding(4)
         .accessibilityHidden(true)
     }
 }
