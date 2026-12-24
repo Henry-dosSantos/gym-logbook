@@ -1395,7 +1395,7 @@ private struct PlaceFilter: View {
                 .font(.body.weight(.semibold))
                 .frame(width: Theme.tap, height: Theme.tap)
                 .spreads(on, off: Theme.tile)
-                .animation(Theme.snappy, value: on)
+                .animation(MenuMotion.button(on), value: on)
         }
         .buttonStyle(.fluid)
         .accessibilityLabel("Places shown, \(places.filter(shown.contains).map(\.title).joined(separator: ", "))")

@@ -14,6 +14,12 @@ enum MenuMotion {
     /// It has an end: a spring is still a point or two away when it says it is done.
     static let close = Animation.timingCurve(0.3, 0.15, 0.2, 1, duration: 0.18)
 
+    /// The fill of a menu's own button (`spreads`). It leaves at full speed: slowing down at the end, the last of it
+    /// stood as a dot on the icon.
+    static func button(_ isOpen: Bool) -> Animation? {
+        isOpen ? Theme.snappy : Theme.motion(.timingCurve(0.4, 0, 1, 1, duration: 0.18))
+    }
+
     /// What is drawn over a page or a tile: one step lighter than the tile.
     static let fill = Color(uiColor: .tertiarySystemBackground)
 }

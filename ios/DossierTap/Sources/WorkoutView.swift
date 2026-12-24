@@ -668,12 +668,7 @@ struct WorkoutView: View {
             chartButton(name, inBar: true)
         }
         .fixedSize()
-        .scaleEffect(on ? 1 : 0.001)
-        .frame(width: on ? 84 : 0, height: on ? Theme.tap : 0)
-        .glassEffect(.regular.interactive(), in: Capsule())
-        .frame(height: Theme.tap)
-        // At the top it takes none of the row, its gap included.
-        .padding(.leading, on ? 0 : -8)
+        .modifier(BarToolsSize(share: on ? 1 : 0))
         .allowsHitTesting(on)
         .accessibilityHidden(!on)
     }
@@ -2789,7 +2784,7 @@ private struct PlaceButton: View {
                 .font(.subheadline.weight(.semibold))
                 .frame(width: 32, height: 32)
                 .spreads(isOpen, off: .clear)
-                .animation(Theme.snappy, value: isOpen)
+                .animation(MenuMotion.button(isOpen), value: isOpen)
                 .frame(width: Theme.tap, height: Theme.tap)
                 .contentShape(Circle())
         }
@@ -2810,6 +2805,28 @@ private struct PlaceButton: View {
     var on: String?
     /// Content is under the bar: `TopGlass` shows behind it.
     var covers = false
+}
+
+/// The calculator and chart in the top bar, from nothing (0) to their full size (1). One number for the icons, their
+/// glass and their room in the row: each animated by itself, a flick down and straight back up turned them round at
+/// different speeds, and tiny icons stood in a large pill.
+private struct BarToolsSize: ViewModifier, Animatable {
+    var share: CGFloat
+    var animatableData: CGFloat {
+        get { share }
+        set { share = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        let size = max(0, share)
+        content
+            .scaleEffect(max(0.001, size))
+            .frame(width: 84 * size, height: Theme.tap * size)
+            .glassEffect(.regular.interactive(), in: Capsule())
+            .frame(height: Theme.tap)
+            // At the top it takes none of the row, its gap included.
+            .padding(.leading, -8 * (1 - min(1, size)))
+    }
 }
 
 /// What reads `BarPlace` is drawn in here, so a scroll redraws this and not the page around it.
