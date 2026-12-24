@@ -110,21 +110,6 @@ public enum Effort: String, Codable, CaseIterable, Hashable, Sendable {
     case full, maintain, light
 }
 
-/// Where a workout was done. Each place has its own equipment (a home bar weighs differently, the apartment gym
-/// lacks machines), so its weights say little about another place's and the other way round. The gym is the
-/// usual place and is never written on the day line.
-public enum Place: String, Codable, CaseIterable, Hashable, Sendable {
-    case gym, apartment, home
-
-    public var title: String {
-        switch self {
-        case .gym: return "Gym"
-        case .apartment: return "Apartment"
-        case .home: return "Home"
-        }
-    }
-}
-
 /// The tags on a day: how hard it was meant to be, and where it was done.
 public struct DayTags: Equatable, Sendable {
     public var effort: Effort
@@ -157,29 +142,50 @@ private func tagToken(_ word: String) -> (effort: Effort?, place: Place?)? {
     }
 }
 
-/// The parenthetical groups of `text` made entirely of tag words, with the tags they set. A group with any other
-/// word in it, like "(at 11 pm)" or "(light, felt great)", is the user's own note: it neither sets a tag nor is
-/// ever removed, so a rewrite can always take back exactly what it wrote.
-private func tagGroups(_ text: String) -> (tags: DayTags, ranges: [Range<String.Index>]) {
-    var tags = DayTags()
-    var ranges: [Range<String.Index>] = []
+private struct TagGroup {
+    var effort: Effort?
+    var place: Place?
+    let range: Range<String.Index>
+}
+
+/// The parenthetical groups of `text` made entirely of tag words. A group with any other word in it, like
+/// "(at 11 pm)" or "(light, felt great)", is the user's own note: it neither sets a tag nor is ever removed, so a
+/// rewrite can always take back exactly what it wrote. The user's own place comes last in its group, after its mark:
+/// "(light, place: Iron Temple)".
+private func tagGroups(_ text: String) -> [TagGroup] {
+    var groups: [TagGroup] = []
     var i = text.startIndex
     while let open = text[i...].firstIndex(of: "(") {
         guard let close = text[open...].firstIndex(of: ")") else { break }
-        let words = text[text.index(after: open)..<close].lowercased()
-            .split(whereSeparator: { $0 == "," || $0.isWhitespace }).map(String.init)
-        let known = words.compactMap(tagToken)
-        if !words.isEmpty && known.count == words.count {
-            ranges.append(open..<text.index(after: close))
-            for k in known {
-                if let place = k.place { tags.place = place }
-                // The lightest word wins when a group has both.
-                if let e = k.effort, tags.effort == .full || e == .light { tags.effort = e }
-            }
-        }
         i = text.index(after: close)
+        var inside = text[text.index(after: open)..<close]
+        var group = TagGroup(range: open..<i)
+        if let mark = inside.range(of: Place.mark, options: .caseInsensitive) {
+            guard let place = Place(String(inside[mark.upperBound...])) else { continue }
+            group.place = place
+            inside = inside[..<mark.lowerBound]
+        }
+        let words = inside.lowercased().split(whereSeparator: { $0 == "," || $0.isWhitespace }).map(String.init)
+        let known = words.compactMap(tagToken)
+        guard known.count == words.count, !words.isEmpty || group.place != nil else { continue }
+        for k in known {
+            if let place = k.place, group.place?.isBuiltIn ?? true { group.place = place }
+            // The lightest word wins when a group has both.
+            if let e = k.effort, group.effort == nil || e == .light { group.effort = e }
+        }
+        groups.append(group)
     }
-    return (tags, ranges)
+    return groups
+}
+
+/// The tags all of a day line's groups set together: the last place, the lightest effort.
+private func tagsIn(_ text: String) -> DayTags {
+    var tags = DayTags()
+    for group in tagGroups(text) {
+        if let place = group.place { tags.place = place }
+        if let e = group.effort, tags.effort == .full || e == .light { tags.effort = e }
+    }
+    return tags
 }
 
 /// The tags as written after the day name, in one group: " (light)", " (light, apartment)", nothing when both are
@@ -187,15 +193,25 @@ private func tagGroups(_ text: String) -> (tags: DayTags, ranges: [Range<String.
 func tagText(_ tags: DayTags) -> String {
     var words: [String] = []
     if tags.effort != .full { words.append(tags.effort.rawValue) }
-    if tags.place != .gym { words.append(tags.place.rawValue) }
+    if tags.place != .gym { words.append(tags.place.tag) }
     return words.isEmpty ? "" : " (" + words.joined(separator: ", ") + ")"
+}
+
+/// `text` with `new` in the tag groups that name `old`; everything around them stays.
+func replacingPlace(_ text: String, _ old: Place, _ new: Place) -> String {
+    var out = text
+    for group in tagGroups(text).reversed() where group.place == old {
+        let tag = tagText(DayTags(effort: group.effort ?? .full, place: new))
+        out.replaceSubrange(group.range, with: tag.dropFirst())
+    }
+    return out
 }
 
 /// `text` without its tag groups (and the space before each); other parentheticals stay.
 private func strippingTags(_ text: String) -> String {
     var out = ""
     var cursor = text.startIndex
-    for r in tagGroups(text).ranges {
+    for r in tagGroups(text).map(\.range) {
         var segment = Substring(text[cursor..<r.lowerBound])
         while let last = segment.last, last.isWhitespace { segment = segment.dropLast() }
         out += segment
@@ -209,7 +225,7 @@ private func strippingTags(_ text: String) -> String {
 /// the gym when there are none.
 public func tagsOf(_ entry: Entry) -> DayTags {
     guard let line = entry.dayLine else { return DayTags() }
-    return tagGroups(line === entry.dateLine ? entry.dateLine.rest ?? "" : line.text).tags
+    return tagsIn(line === entry.dateLine ? entry.dateLine.rest ?? "" : line.text)
 }
 
 /// The effort an entry was logged at.

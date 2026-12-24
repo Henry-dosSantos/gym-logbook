@@ -636,7 +636,7 @@ The most important rule: keep names and notes apart. Workout names and exercise 
 
 Sessions
 - A session starts with a date line: month/day/year, such as 11/21/26. Nothing else goes on it, except #2 for a second workout on the same date (11/21/26 #2) and #3 for a third. The first session that day has no mark.
-- The line right after the date is the workout name and nothing else: the training day in one to three words, such as Push, Pull, Legs, Upper, Heavy pull, Power push, Cardio. Words for the kind of training (Heavy, Power) stay in the name. A light or deload day gets the tag (light) after the name: Legs (light). A workout at home gets the tag (home): Push (home). Both together are one group: Push (light, home). Any other place (at the gym, at a friend's), people (with a friend), times (at 11 pm), and words like quick, short, again, continued move to the note.
+- The line right after the date is the workout name and nothing else: the training day in one to three words, such as Push, Pull, Legs, Upper, Heavy pull, Power push, Cardio. Words for the kind of training (Heavy, Power) stay in the name. A light or deload day gets the tag (light) after the name: Legs (light). A workout at home gets the tag (home): Push (home). Both together are one group: Push (light, home). A tag already written as (place: Iron Temple) stays exactly as it is. Any other place (at the gym, at a friend's), people (with a friend), times (at 11 pm), and words like quick, short, again, continued move to the note.
 - Spell each workout name the same way everywhere (always Legs, never legs or Leg day in other sessions).
 - If that line has no training day in it, only a remark such as "Got 4 hours of sleep", name the session from its exercises, using a name the log already uses for that kind of day. The remark goes to the note.
 - The session note is the last line of the session and starts with Note: followed by every remark about that session, joined with periods, in the person's own words. This includes remarks written on their own lines between exercises. Inside a note write commas instead of - / or :. Leave the Note line out when there are no remarks.
@@ -663,7 +663,7 @@ Step 1, read. Read the whole log first. Make two lists: every workout name and e
 Step 2, convert. Write the log in the format above, using one spelling per name. Put sessions in date order, oldest first.
 Step 3, lint. Check every line of your draft against this list and write down each line that fails:
 - Each date line is month/day/year and nothing else (apart from #2 or #3). Dates never go backwards. No two sessions share a date unless the later one has #2.
-- The line after each date is a workout name of one to three words from your list. It holds no feelings, sleep, people, times or places other than the (light) and (home) tags.
+- The line after each date is a workout name of one to three words from your list. It holds no feelings, sleep, people, times or places other than the (light), (home) and (place: ...) tags.
 - Every exercise line is Name-weight-reps/ with a dash after the name and a slash after every set. The name never ends in a number. No set has more than one weight and one reps value. Weights are numbers, Ns, max, or left out for bodyweight; reps are whole numbers, failure, a time (60s) or a distance (40m).
 - No exercise is named after a workout day (Legs, Push, Pull) and no workout is named after an exercise.
 - Every exercise name is spelled the same as in your list.

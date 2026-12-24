@@ -148,7 +148,7 @@ public func readableExport(_ doc: Doc, _ settings: Settings, _ now: Date, units:
             ? "For an assisted exercise the weight is the help the machine gives, so less is better. " : "")
         + "Tags after the day: Light (about 85% of normal weight, one fewer set), Maintain (same weights, one fewer "
         + "set), then where it was: Gym (the main gym, full equipment), Apartment (a small apartment gym with limited equipment), Home (training at home, with its own bar and "
-        + "plates).\n\n"
+        + "plates)" + customPlaces(doc).map { ", " + $0.title }.joined() + ".\n\n"
 
     // Progress.
     var rows: [String] = []
