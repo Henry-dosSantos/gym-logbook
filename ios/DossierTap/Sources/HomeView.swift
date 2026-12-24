@@ -489,11 +489,14 @@ struct HomeView: View {
         }
     }
 
-    private func workoutName(_ title: String, tight: Bool) -> some View {
-        Text(title)
-            .font(.system(size: regular && !tight ? 62 : tight ? 48 : 57, weight: .bold, design: .rounded))
-            .lineLimit(1)
-            .minimumScaleFactor(0.5)
+    /// `beside`: something stands at its right. A name too long for one line even at half the size takes two smaller
+    /// ones, no higher together than the one: it was cut to "Upper Body Strengt…".
+    private func workoutName(_ title: String, tight: Bool, beside: Bool = false) -> some View {
+        let long = title.count > (beside ? 15 : 20) && title.contains(" ")
+        return Text(title)
+            .font(.system(size: (regular && !tight ? 62 : tight ? 48 : 57) * (long ? 0.48 : 1), weight: .bold, design: .rounded))
+            .lineLimit(long ? 2 : 1)
+            .minimumScaleFactor(long ? 0.5 : 0.35)
             .rolls(title)
             .accessibilityAddTraits(.isHeader)
     }
@@ -1132,7 +1135,7 @@ struct HomeView: View {
     private func activeHeader(tight: Bool) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                workoutName(model.today.day ?? "Workout", tight: tight)
+                workoutName(model.today.day ?? "Workout", tight: tight, beside: true)
                 Spacer(minLength: 0)
                 // The workout's date, top right while it is underway.
                 Text(model.sessionDate.date().formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))
