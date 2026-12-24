@@ -255,7 +255,21 @@ private struct Uncovered: Shape {
 
 private struct Roll: Transition {
     func body(content: Content, phase: TransitionPhase) -> some View {
-        content.visualEffect { view, place in view.offset(y: -phase.value * place.size.height) }
+        content.modifier(RollStep(part: phase.value))
+    }
+}
+
+/// Moved by a share of its own height: -1 is a line below its place, 1 a line above. Not `visualEffect`: where the page
+/// changed its height at the same time, that one drew the old and the new words in place, on top of each other.
+struct RollStep: GeometryEffect {
+    var part: CGFloat
+    var animatableData: CGFloat {
+        get { part }
+        set { part = newValue }
+    }
+
+    func effectValue(size: CGSize) -> ProjectionTransform {
+        ProjectionTransform(CGAffineTransform(translationX: 0, y: -part * size.height))
     }
 }
 

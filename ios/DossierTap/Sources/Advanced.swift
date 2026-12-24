@@ -289,17 +289,21 @@ struct OneRMCalculator: View {
     /// Everything under the two boxes, at its full height. Only where the keypad leaves less than that (a small iPhone,
     /// large text) does it scroll.
     private func scrollArea(_ units: String) -> some View {
-        results(units)
+        // Down into the card's own padding: cut off above it, the weights ended in a straight line in mid card.
+        let past: CGFloat = 16
+        return results(units)
+            .padding(.bottom, past)
             .hidden()
-            .frame(minHeight: 120, alignment: .top)
+            .frame(minHeight: 120 + past, alignment: .top)
             .overlay(alignment: .top) {
                 ScrollView {
-                    results(units)
+                    results(units).padding(.bottom, past)
                 }
                 .scrollIndicatorsFlash(onAppear: true)
                 .scrollBounceBehavior(.basedOnSize)
             }
             .clipped()
+            .padding(.bottom, -past)
     }
 
     private func results(_ units: String) -> some View {
