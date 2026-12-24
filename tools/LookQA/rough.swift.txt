@@ -1,0 +1,58 @@
+
+    // Temporary: the three movements Henry reported on 2026-12-24.
+    private func rest(_ s: Double = 1.3) { usleep(UInt32(s * 1_000_000)) }
+    private func button(_ start: String) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", start)).firstMatch
+    }
+    private func flick(_ up: Bool, _ speed: CGFloat = 4500) {
+        let a = app.coordinate(withNormalizedOffset: CGVector(dx: 0.46, dy: up ? 0.72 : 0.32))
+        let b = app.coordinate(withNormalizedOffset: CGVector(dx: 0.54, dy: up ? 0.24 : 0.82))
+        a.press(forDuration: 0.01, thenDragTo: b, withVelocity: XCUIGestureVelocity(speed), thenHoldForDuration: 0); rest(1.8)
+    }
+    func testRoughMenus() {
+        app.launch(); rest(6)
+        for (name, choices) in [("Place, ", ["Apartment", "Home", "Gym"]), ("Effort, ", ["Hard", "Light", "Normal"])] {
+            let b = button(name)
+            guard b.waitForExistence(timeout: 5) else { print("QA none of \(name)"); continue }
+            let c = b.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            c.tap(); rest(); shot("open"); c.tap(); rest()
+            c.tap(); rest(); app.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)).tap(); rest()
+            for choice in choices {
+                c.tap(); rest()
+                let o = app.buttons.matching(NSPredicate(format: "label ==[c] %@", choice)).firstMatch
+                if o.exists { o.tap() } else { print("QA no \(choice)"); c.tap() }
+                rest()
+            }
+        }
+        shot("end")
+    }
+    func testRoughFling() {
+        app.launch(); rest(6)
+        _ = tap(["Start ", "Continue workout"]); rest(2)
+        _ = tap(["Log set"]); rest(2)
+        let home = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        if home.alerts.buttons["Allow"].waitForExistence(timeout: 3) { home.alerts.buttons["Allow"].tap(); rest() }
+        shot("top")
+        flick(true); shot("down"); flick(false); shot("back")
+        flick(true, 9000); flick(false, 9000)
+        flick(true, 700); shot("down-slow"); flick(false, 700); flick(false); shot("back-slow")
+        flick(true)
+        let calc = button("1RM calculator"); print("QA calculator hittable \(calc.isHittable) \(calc.frame)")
+        calc.tap(); rest(2); shot("calculator")
+    }
+    func testRoughPeek() {
+        app.launch(); rest(6)
+        let names = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+        func day(_ n: Int) -> XCUICoordinate? {
+            let d = button(names[n] + ", "); guard d.exists else { print("QA no \(names[n])"); return nil }
+            return d.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        }
+        scroll(up: true)
+        for n in [1, 2, 4, 6] {
+            guard let d = day(n) else { continue }
+            d.tap(); rest(1.5); shot("day\(n)"); d.tap(); rest()
+        }
+        if let a = day(1), let b = day(5) { a.tap(); rest(); b.tap(); rest(); a.tap(); rest(); a.tap(); rest() }
+        shot("end")
+    }
+}

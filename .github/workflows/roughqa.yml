@@ -1,0 +1,18 @@
+name: Rough movements (temporary)
+on:
+  push:
+    branches: [claude/project-thread-gufxwr]
+concurrency: {group: roughqa, cancel-in-progress: true}
+permissions: {contents: read}
+jobs:
+  look:
+    runs-on: xcode-27
+    timeout-minutes: 70
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
+      - run: python3 tools/LookQA/rough.py
+      - run: bash tools/LookQA/run-ci.sh
+        env:
+          LOOK_SKIP_OPENING: 1
+          LOOK_RUNS: max:max:dark:large:testRoughMenus,testRoughFling,testRoughPeek:film se:se:light:large:testRoughMenus,testRoughFling,testRoughPeek:longfilm
