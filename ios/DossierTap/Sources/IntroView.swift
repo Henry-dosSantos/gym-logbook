@@ -49,7 +49,7 @@ private struct Opening: View, Animatable {
     var body: some View {
         ZStack {
             // Matches LaunchBackground while the window switches to the saved app appearance.
-            if time <= OpeningLines.whole { Color.black }
+            if time <= OpeningLines.whole { Color.black.transition(.identity) }
             Canvas { canvas, size in
                 let now = OpeningLines(time: time, light: light, screen: size)
                 canvas.fill(now.cover(CGRect(origin: .zero, size: size)), with: .color(.black),
@@ -82,7 +82,8 @@ private struct OpeningLines {
 
     init(time: Double, light: Bool, screen: CGSize) {
         let mark: CGFloat = 192, unit = mark / 1024
-        let grown = CGFloat(0.86 + 0.14 * Spring(duration: 0.42, bounce: 0.18).value(target: 1, time: time)) * unit
+        let settled: CGFloat = Spring(duration: 0.42, bounce: 0.18).value(target: 1, time: time)
+        let grown = (0.86 + 0.14 * settled) * unit
         let gone = max(0, time - Self.whole) / (Self.end - Self.whole)
         // They leave at speed: slowed to a stop, the last ones hung in the corners.
         let sweep = UnitCurve.bezier(startControlPoint: UnitPoint(x: 0.45, y: 0), endControlPoint: UnitPoint(x: 0.6, y: 0.75))
