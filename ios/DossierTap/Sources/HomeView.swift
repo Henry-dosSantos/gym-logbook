@@ -2637,22 +2637,24 @@ struct PillFlow: Layout {
 }
 
 /// A set in a pill: filled once logged, a solid outline while it is only planned.
-private struct SetPill: View {
+struct SetPill: View {
     let text: String
     var dim = false
     var planned = false
+    /// A personal best: the finish summary's orange.
+    var best = false
     let roomy: Bool
 
     var body: some View {
         Text(text)
             .font((roomy ? Font.body : Font.subheadline).weight(.medium).monospacedDigit())
-            .foregroundStyle(dim ? Theme.mid : Theme.text)
+            .foregroundStyle(best ? Theme.finished : dim ? Theme.mid : Theme.text)
             .lineLimit(1)
             .minimumScaleFactor(0.8)
             .padding(.horizontal, roomy ? 14 : 12).padding(.vertical, roomy ? 8 : 4)
-            .background { if !planned { Capsule().fill(Theme.text.opacity(0.1)) } }
+            .background { if !planned { Capsule().fill(best ? Theme.accent.opacity(0.14) : Theme.text.opacity(0.1)) } }
             .overlay {
-                if planned { Capsule().strokeBorder(Theme.mid, lineWidth: 1) }
+                if planned || best { Capsule().strokeBorder(best ? Theme.finished : Theme.mid, lineWidth: best ? 1.5 : 1) }
             }
     }
 }

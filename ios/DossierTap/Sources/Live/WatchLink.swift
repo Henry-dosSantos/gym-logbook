@@ -194,6 +194,7 @@ extension AppModel {
             // On to the superset's next exercise: the rest comes when the round is over.
             restAfter: inSuperset && pageAfterLog() == true ? nil : restAfterSet,
             movesOn: inSuperset,
-            othersLeft: othersLeft)
+            othersLeft: othersLeft,
+            upNext: currentDone && !warmupMode ? workoutNextName : nil)
     }
 }

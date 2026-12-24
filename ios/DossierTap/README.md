@@ -158,9 +158,8 @@ columns with its own weight units and reps. Extra sets and accessibility sizes u
 **Progress** (its own tab): every exercise with a trend line; tap for a chart, the goal card (the only way to set
 or edit a goal) and every session as a lazy list of set tables, newest first.
 
-**Set tables.** `SetTable.swift` is the one view for a list of sets: date left and day plus tags ("Push · Light")
-right, then a row per set (number in a circle, 12 pt, the weight right after it, reps at the trailing edge, a star on the session's best estimated 1RM). Used for
-Recent on the Progress detail and for the workout's sets so far.
+**Sets.** `SetTable.swift`: `SessionPills` is one workout under an exercise's chart (date left, day, tags and unit
+right, then the sets as pills, a personal best in orange); `SetRows` is the workout's sets so far, a row per set.
 
 **Settings**: the app's own cards (`SettingsCard`, `Controls.swift`), not a stock `Form`. Every card has a
 plain-words line under it saying what it does. "How Dossier works" replays the walkthrough; then progression (reps to
@@ -246,7 +245,7 @@ Black and white only, Dark Mode only (like Apple's Fitness app). SF Pro Rounded 
 | ----------------------- | ----------------------------------------------------------------------- |
 | `AppModel.swift`        | The log text, everything derived from it, every action                  |
 | `HomeView.swift`        | Day capsules, plan card, effort picker, finished card, `Format`         |
-| `SetTable.swift`        | The table of sets used everywhere sets are listed                       |
+| `SetTable.swift`        | A workout's sets as pills, and the rows of the workout going on         |
 | `Layout.swift`          | Size classes (`ScreenSize`), `fillingScroll`, `FillOrScroll`            |
 | `WorkoutView.swift`     | The workout screen, number tiles, weight keypad, reps wheel             |
 | `ExercisePicker.swift`  | Choose or add an exercise                                               |
@@ -359,8 +358,8 @@ and shows a countdown after Log set. It ends on Finish.
 ## Widgets and shortcuts
 
 - **Workout** widget (small, medium, large, Lock Screen rectangular and inline): the next day and its plan with
-  starting weights, or today's progress mid-workout, or "Done today"; the week as seven dots. Tapping starts or
-  resumes the workout.
+  the set each starts with, or today's progress mid-workout, or an orange check; the week as numbered days, filled
+  for a workout and outlined for a planned one. Tapping starts or resumes the workout.
 - The app writes `WidgetSnapshot` (`Sources/Live/Shared/`) to the App Group `group.com.henrydossantos.dossier.tap`
   a second after changes (`WidgetPublisher`) and reloads the widgets. Both targets carry the App Group entitlement
   (project.yml). Without it the widgets say "Open Dossier once to fill this in."

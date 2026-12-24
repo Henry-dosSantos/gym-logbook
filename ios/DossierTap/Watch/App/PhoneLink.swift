@@ -332,6 +332,7 @@ private extension WatchState {
                 s.needsWeight = true
             case "failure": s.failure = true
             case "held": s.held = true
+            case "next": s.upNext = "Incline Dumbbell Press"
             case "half": s.reps = "8.5"
             case "warmup":
                 s.warmup = 2

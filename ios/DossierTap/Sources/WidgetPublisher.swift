@@ -61,9 +61,7 @@ final class WidgetPublisher {
 
     private static func plan(for day: DayChoice, _ model: AppModel) -> [WidgetSnapshot.Item] {
         model.plan(for: day).map { item in
-            .init(name: item.name, detail: item.set.flatMap {
-                Format.weight(model.scale(for: item.name).set($0), units: model.unit(item.name))
-            })
+            .init(name: item.name, detail: item.set.map { Format.short(model.scale(for: item.name).set($0)) })
         }
     }
 

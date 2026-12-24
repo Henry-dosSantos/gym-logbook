@@ -25,7 +25,7 @@ echo "QA built $app"
 runtime=$(xcrun simctl list runtimes available | grep -oE 'com.apple.CoreSimulator.SimRuntime.watchOS-[0-9]+(-[0-9]+)*' | tail -1)
 [ -n "$runtime" ] || { echo "QA no watchOS simulator runtime installed"; exit 1; }
 echo "QA runtime $runtime"
-states="one,waiting one,long,waiting both,waiting rest,waiting held,waiting idle,waiting one one,long one,noweight one,failure one,nophone both both,long both,max rest rest,long idle idle,nophone cardio"
+states="one,waiting one,long,waiting both,waiting rest,waiting held,waiting idle,waiting one one,long one,noweight one,failure one,nophone both both,long both,max rest rest,long rest,max rest,warmup rest,next rest,held rest,nophone idle idle,nophone cardio"
 # One device type per case size, smallest to largest, newest model of each size.
 for size in ${SIZES:-40mm 41mm 42mm 44mm 45mm 46mm 49mm}; do
   # The newest watch of that size the runtime supports (listed newest first; older models do not install).

@@ -50,7 +50,7 @@ struct CooldownCard: View {
                 VStack(alignment: .leading, spacing: 8) {
                     section("Light cardio")
                     ForEach(["Indoor Walk", "Indoor Cycling", "Indoor Elliptical"], id: \.self) { name in
-                        row(name, detail: "10 min, logged", symbol: "figure.walk") { go(.cardio(name)) }
+                        row(name, detail: "10 min, logged", symbol: CardioSymbol.symbol(name)) { go(.cardio(name)) }
                     }
                     section("Guided")
                     ForEach(CooldownKind.allCases) { kind in

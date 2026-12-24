@@ -41,6 +41,8 @@ public struct WatchState: Codable, Equatable, Sendable {
     public var movesOn: Bool
     /// Other exercises have sets left, so one of them comes up once this one's planned sets are done.
     public var othersLeft: Bool
+    /// This exercise's planned sets are done: the one that comes next. Nil while it has sets left.
+    public var upNext: String?
     /// Only on the watch (`WatchOutbox.shown`): this exercise's sets are kept here, and what comes next is not known
     /// until the phone answers.
     public var held: Bool
@@ -48,7 +50,7 @@ public struct WatchState: Codable, Equatable, Sendable {
     public init(active: Bool, exercise: String, setNumber: Int, targetSets: Int, weight: String, unit: String,
                 reps: String, failure: Bool, restEnd: Date?, restTotal: Double, needsWeight: Bool, cardio: Bool,
                 warmup: Int? = nil, layout: String = WatchLayout.one, ticket: Data? = nil, restAfter: Double? = nil,
-                movesOn: Bool = false, othersLeft: Bool = false, held: Bool = false) {
+                movesOn: Bool = false, othersLeft: Bool = false, upNext: String? = nil, held: Bool = false) {
         self.active = active
         self.exercise = exercise
         self.setNumber = setNumber
@@ -67,6 +69,7 @@ public struct WatchState: Codable, Equatable, Sendable {
         self.restAfter = restAfter
         self.movesOn = movesOn
         self.othersLeft = othersLeft
+        self.upNext = upNext
         self.held = held
     }
 

@@ -45,15 +45,13 @@ struct GoalSheet: View {
                 VStack(alignment: .leading, spacing: Theme.section) {
                     if assisted { assistedExplanation } else { modeSwitch }
                     numbers
+                    if weight > 0 || assisted { climb.transition(Theme.unfold) }
                     dates
-                    Text(summary)
-                        .font(.headline)
-                        .contentTransition(.numericText())
-                        .animation(Theme.quick, value: summary)
                     if existing != nil {
                         removeButton
                     }
                 }
+                .animation(reduceMotion ? nil : Theme.snappy, value: weight > 0)
                 .padding(.horizontal, Theme.margin)
                 .padding(.bottom, Theme.margin)
             }
@@ -221,6 +219,16 @@ struct GoalSheet: View {
         weightText = jsNumber(w)
     }
 
+    /// The way from the last sessions to the goal being set.
+    private var climb: some View {
+        let scale = model.scale(for: key)
+        let path = GoalPath(current, points, now: Date())
+        let latest = goalPoints(points, current).last?.best
+        return GoalClimb(path: path, now: latest.map { Format.short(scale.set($0)) },
+                         goal: Format.short(SetInput(weight: assisted && weight <= 0 ? nil : .number(weight), reps: reps)),
+                         scale: scale, units: units, assisted: assisted, reps: reps)
+    }
+
     // MARK: Date
 
     private var quickDates: [(String, Date)] {
@@ -279,18 +287,9 @@ struct GoalSheet: View {
         }
     }
 
-    // MARK: Summary and remove
+    // MARK: Goal and remove
 
     private var current: Goal { Goal(weight: model.scale(for: key).stored(weight, original: existing?.weight), reps: reps, date: date, mode: assisted ? .actual : mode) }
-
-    /// "315 lb for 3 reps by May 1 ≈ 333 lb est. 1RM", or "315 lb for 1 rep on the bar by Dec 31".
-    private var summary: String {
-        let set = goalSet
-        let day = date.formatted(.dateTime.month(.abbreviated).day())
-        if assisted { return weight > 0 ? "\(set) by \(day)" : "\(set) with no help by \(day)" }
-        if mode == .actual { return "\(set) on the bar by \(day)" }
-        return "\(set) by \(day)"
-    }
 
     private var removeButton: some View {
         Button(confirmRemove ? "Tap again to remove" : "Remove goal") {

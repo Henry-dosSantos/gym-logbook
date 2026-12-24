@@ -7,7 +7,7 @@ struct WidgetSnapshot: Codable, Equatable {
     struct Item: Codable, Equatable, Hashable {
         /// "Bench Press".
         var name: String
-        /// The weight it starts at ("185 lb", "35 lb each", "Max"), or the sets done today ("3 sets"); nil for none.
+        /// The set it starts with ("185 × 5", "35s × 10", "12 reps"), or the sets done today ("3 sets"); nil for none.
         var detail: String?
     }
 
@@ -104,6 +104,8 @@ struct WidgetSnapshot: Codable, Equatable {
         var date: Date
         var done: Bool
         var isToday: Bool
+        /// Today or later with a workout on the schedule.
+        var planned = false
     }
 
     /// The seven days of the current week, each with whether it had a workout and whether it is today.
@@ -112,8 +114,9 @@ struct WidgetSnapshot: Codable, Equatable {
         let done = Set(workoutDays.map { calendar.startOfDay(for: $0) })
         return (0..<7).compactMap { i in
             guard let day = calendar.date(byAdding: .day, value: i, to: start) else { return nil }
+            let name = day >= calendar.startOfDay(for: now) ? schedule?[Self.dayKey(day, calendar: calendar)] : nil
             return WeekDay(date: day, done: done.contains(calendar.startOfDay(for: day)),
-                           isToday: calendar.isDate(day, inSameDayAs: now))
+                           isToday: calendar.isDate(day, inSameDayAs: now), planned: name != nil && name != "Rest")
         }
     }
 }

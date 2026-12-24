@@ -168,20 +168,35 @@ private struct RestScreen: View {
 
     /// Out of reach, +15 and Skip can't get to the phone: say so, as the logging screens do. After a set the phone has
     /// not confirmed they work here.
-    private var title: String {
-        if waiting > 0 { return waitingText(waiting) }
-        return reachable ? "Rest · then \(state.warmup.map { "warm-up \($0)" } ?? "set \(state.setNumber)")" : "No iPhone"
+    private var warning: String? {
+        waiting > 0 ? waitingText(waiting) : reachable ? nil : "No iPhone"
+    }
+
+    /// "205 × 5" and "Set 3", what the rest is for. Nil while the phone has not said what comes next.
+    private var next: (set: String?, place: String)? {
+        if state.held { return nil }
+        if state.upNext != nil { return (nil, "Next exercise") }
+        return (state.shortSet, state.warmup.map { "Warm-up \($0)" } ?? "Set \(state.setNumber)")
     }
 
     var body: some View {
         VStack(spacing: 6) {
-            Text(title)
-                .contentTransition(.numericText())
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(reachable && waiting == 0 ? midInk : timerOrange)
-                .lineLimit(1)
-                .minimumScaleFactor(0.75)
-                .animation(watchMotion(.snappy(duration: 0.25)), value: title)
+            Group {
+                if let warning {
+                    Text(warning)
+                        .contentTransition(.numericText())
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(timerOrange)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                        .frame(maxWidth: .infinity)
+                } else {
+                    ExerciseName(name: state.upNext ?? state.exercise, largest: 17, centered: true)
+                }
+            }
+            .frame(height: 20)
+            .rolls(warning == nil)
+            .animation(watchMotion(.snappy(duration: 0.25)), value: warning)
             TimelineView(.periodic(from: .now, by: 0.5)) { context in
                 let left = max(0, end.timeIntervalSince(context.date))
                 let fraction = state.restTotal > 0 ? left / state.restTotal : 0
@@ -197,22 +212,47 @@ private struct RestScreen: View {
                             .stroke(timerOrange, style: StrokeStyle(lineWidth: width, lineCap: .round))
                             .rotationEffect(.degrees(-90))
                             .animation(.linear(duration: 0.5), value: fraction)
-                        Text(clock(left))
-                            .font(.system(size: diameter * 0.32, weight: .heavy, design: .rounded))
-                            .monospacedDigit()
-                            .foregroundStyle(.white)
-                            .contentTransition(.numericText(countsDown: true))
-                            .animation(watchMotion(.snappy(duration: 0.2)), value: clock(left))
-                            .minimumScaleFactor(0.5)
-                            .lineLimit(1)
-                            // The chord of the ring at the digits' height, less the stroke and a little air.
-                            .frame(width: diameter * 0.74)
+                        // The 40 mm watch's ring has room for the time and the set, not for which set it is.
+                        let roomy = diameter >= 96
+                        VStack(spacing: 0) {
+                            Text(clock(left))
+                                .font(.system(size: diameter * (next == nil ? 0.32 : 0.28), weight: .heavy, design: .rounded))
+                                .monospacedDigit()
+                                .foregroundStyle(.white)
+                                .contentTransition(.numericText(countsDown: true))
+                                .animation(watchMotion(.snappy(duration: 0.2)), value: clock(left))
+                                .minimumScaleFactor(0.5)
+                                .lineLimit(1)
+                            if let next {
+                                if let set = next.set {
+                                    Text(set)
+                                        .font(.system(size: diameter * 0.16, weight: .bold, design: .rounded))
+                                        .monospacedDigit()
+                                        .foregroundStyle(.white)
+                                        .contentTransition(.numericText())
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.6)
+                                }
+                                if roomy || next.set == nil {
+                                    Text(next.place)
+                                        .font(.system(size: max(11, diameter * 0.115), weight: .semibold, design: .rounded))
+                                        .foregroundStyle(midInk)
+                                        .contentTransition(.numericText())
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.7)
+                                        .frame(width: diameter * 0.62)
+                                }
+                            }
+                        }
+                        .animation(watchMotion(.snappy(duration: 0.25)), value: "\(next?.set ?? "")\(next?.place ?? "")")
+                        // The chord of the ring at the digits' height, less the stroke and a little air.
+                        .frame(width: diameter * 0.74)
                     }
                     .frame(width: diameter, height: diameter)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
                 .accessibilityElement()
-                .accessibilityLabel("Rest, \(Int(left.rounded(.up))) seconds left")
+                .accessibilityLabel("Rest, \(Int(left.rounded(.up))) seconds left" + (next.map { ". Then \($0.place)\($0.set.map { ", " + $0 } ?? "")" } ?? ""))
             }
             HStack(spacing: 8) {
                 BigButton(label: "+15", height: 48) { send(.addRest) }
@@ -422,6 +462,7 @@ private struct ExerciseName: View {
     let name: String
     /// The size a short name gets; 17 on the smallest watch, where the row is lower.
     var largest: CGFloat = 20
+    var centered = false
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
@@ -436,7 +477,7 @@ private struct ExerciseName: View {
         .rolls(name)
         .animation(watchMotion(.snappy(duration: 0.25)), value: name)
         .foregroundStyle(.white)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: centered ? .center : .leading)
         .padding(.horizontal, 4)
         .accessibilityAddTraits(.isHeader)
     }
@@ -447,6 +488,12 @@ private func waitingText(_ count: Int) -> String { count == 1 ? "1 set to send" 
 
 private extension WatchState {
     var repsUnit: String { failure ? "failure" : (reps == "1" ? "rep" : "reps") }
+
+    /// The set being built as the phone's pills write it: "205 × 5", "60s × 10" for a pair, "12 reps" for bodyweight.
+    var shortSet: String {
+        guard !needsWeight, weight != "BW" else { return failure ? "Failure" : "\(reps) \(repsUnit)" }
+        return "\(weight)\(unit.hasSuffix(" each") ? "s" : "") \u{00D7} \(failure ? "F" : reps)"
+    }
 }
 
 /// "Set 3 of 4" beside the clock, "Warm-up 2" while the phone is on warm-ups, or the warning when the phone can't be reached.

@@ -45,9 +45,21 @@ struct SummarySheet: View {
                     Button("Cooldown", systemImage: "figure.cooldown") { cooldown = true }
                         .buttonStyle(GlassCapsuleStyle(height: 56, fullWidth: true))
                 }
-                Button("Close") { dismiss() }
-                    .buttonStyle(PrimaryButtonStyle(height: 56, radius: 28))
-                    .coachMark(.closeSummary, radius: 28)
+                HStack(spacing: 12) {
+                    Button("Close") { dismiss() }
+                        .buttonStyle(PrimaryButtonStyle(height: 56, radius: 28))
+                        .coachMark(.closeSummary, radius: 28)
+                    // The walkthrough's workout is made up: nothing to send.
+                    if let picture = recap?.picture, !model.isSample {
+                        ShareLink(item: picture, preview: SharePreview("\(picture.title), \(picture.date)", image: picture)) {
+                            Image(systemName: "square.and.arrow.up")
+                        }
+                        .buttonStyle(GlassCircleStyle(size: 56))
+                        .accessibilityLabel("Share workout")
+                        .accessibilityIdentifier("summary.share")
+                        .transition(Theme.grow(.trailing))
+                    }
+                }
             }
         }
         .padding(.horizontal, hSize == .regular ? 28 : 20)
@@ -202,6 +214,28 @@ private struct Recap {
         // The generic "Push logged" line repeats the title and exercise count.
         let line = awards.isEmpty && sets > 0 ? model.insightHeadline : ""
         insight = line.isEmpty || line.hasPrefix("\(title) logged.") ? nil : line
+    }
+}
+
+extension Recap {
+    /// The workout as a picture to send. Nil with nothing logged.
+    var picture: WorkoutPicture? {
+        guard !steps.isEmpty else { return nil }
+        let bests = awards.filter { $0.title != "Goal reached" }.count
+        let reached = awards.count - awards.filter(\.isBest).count
+        let parts = [bests == 0 ? nil : bests == 1 ? "1 personal best" : "\(bests) personal bests",
+                     reached == 0 ? nil : reached == 1 ? "Goal reached" : "\(reached) goals reached"].compactMap { $0 }
+        return WorkoutPicture(title: title, date: date, highlight: parts.isEmpty ? nil : parts.joined(separator: " \u{00B7} "),
+                              rows: steps.map { step in
+            .init(lift: step.lift.map { .init(name: $0.name, unit: $0.unit, warmups: $0.warmups, sets: $0.sets, best: $0.bestIndex) },
+                  bouts: step.bouts.map { bout in
+                // A heart rate is health data: it stays on the phone.
+                var open = bout
+                open.avgHeartRate = nil
+                open.maxHeartRate = nil
+                return [bout.name, open.summary]
+            })
+        })
     }
 }
 

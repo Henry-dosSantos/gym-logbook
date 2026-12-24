@@ -2073,20 +2073,14 @@ struct ExerciseDetail: View {
         ForEach(sessions, id: \.entryIndex) { session in
             // A tap slides to History on that session's day with the whole workout showing.
             Button { openWorkout(entry: session.entryIndex) } label: {
-                VStack(alignment: .leading, spacing: 8) {
-                    let warmups = WarmupLines(name: key, sets: session.warmups, progress: true)
-                    if session.sets.isEmpty {
-                        Text(session.dayLabel).font(.headline)
-                        warmups
-                    } else {
-                        SetTable(title: session.dayLabel,
-                                 detail: SetTable.detail(day: session.day, tags: session.tags), warmups: warmups,
-                                 sets: session.sets.map(model.progressScale(for: key).set), units: units,
-                                 rpes: model.prefs.rpeOn ? model.rpes(entry: session.entryIndex, key) : [],
-                                 showsOneRM: model.showsOneRM(key))
-                    }
-                }
-                .padding(20)
+                SessionPills(title: session.dayLabel, detail: SetTable.detail(day: session.day, tags: session.tags),
+                             warmups: session.warmups.map(model.progressScale(for: key).set),
+                             sets: session.sets.map(model.progressScale(for: key).set), units: units,
+                             best: model.recordIndex(entry: session.entryIndex, key),
+                             rpes: model.prefs.rpeOn ? model.rpes(entry: session.entryIndex, key) : [],
+                             showsOneRM: model.showsOneRM(key))
+                .padding(.horizontal, 18)
+                .padding(.vertical, 16)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Theme.tile, in: Theme.squircle)
                 // The session the chart is stopped on: outlined where it is, nothing moves.
@@ -3177,11 +3171,9 @@ struct WarmupLines: View {
     @EnvironmentObject private var model: AppModel
     let name: String
     let sets: [SetInput]
-    /// On Progress: in the unit of Progress's lb/kg switch.
-    var progress = false
     var body: some View {
-        let scale = progress ? model.progressScale(for: name) : model.scale(for: name)
-        let units = progress ? model.progressUnit(name) : model.unit(name)
+        let scale = model.scale(for: name)
+        let units = model.unit(name)
         ForEach(sets.indices, id: \.self) { index in
             Text("Warm-up · \(Format.set(scale.set(sets[index]), units: units))")
                 .font(.subheadline.monospacedDigit())
