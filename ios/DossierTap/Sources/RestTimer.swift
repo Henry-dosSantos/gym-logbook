@@ -163,6 +163,7 @@ private struct RestNext: View {
 struct RestOverText: View {
     let since: Date
     let words: Bool
+    var small = false
 
     var body: some View {
         TimelineView(.periodic(from: since, by: 1)) { context in
@@ -176,7 +177,7 @@ struct RestOverText: View {
                     .animation(Theme.snappy, value: seconds)
             }
         }
-        .font(.subheadline.weight(.semibold))
+        .font((small ? Font.caption : .subheadline).weight(.semibold))
         .foregroundStyle(Theme.finished)
         .lineLimit(1)
         .fixedSize()

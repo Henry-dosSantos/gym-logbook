@@ -706,8 +706,8 @@ struct WorkoutView: View {
                 if resting {
                     barRest.transition(Theme.roll)
                 } else if let over {
-                    RestOverText(since: over, words: overWords)
-                        .padding(.horizontal, barCompact ? 10 : 14)
+                    RestOverText(since: over, words: overWords, small: tinyBar)
+                        .padding(.horizontal, tinyBar ? 5 : barCompact ? 10 : 14)
                         .frame(minHeight: 44)
                         .transition(Theme.roll)
                 } else {
@@ -785,16 +785,20 @@ struct WorkoutView: View {
         return Text("\(day)\(Text(suffix).font(.caption2.weight(.semibold)).baselineOffset(6))")
     }
 
+    /// The compact bar of a small phone with a longer workout name: beside the time, the tools and the two buttons the
+    /// name has some 50 pt, so its words go under each other in small type and the time takes no more than the ring.
+    private var tinyBar: Bool { barHoldsTools && longTitle && barWidth < 380 }
+
     /// The workout name and its place icon; compact, the two get a glass border of their own.
     private var barTitle: some View {
         HStack(spacing: 6) {
             Button { cover = .options } label: {
                 // A long name wraps, never "...".
                 Text(titleText)
-                    .font(barHoldsTools ? .subheadline.weight(.semibold) : .headline)
+                    .font(tinyBar ? .caption.weight(.semibold) : barHoldsTools ? .subheadline.weight(.semibold) : .headline)
                     .foregroundStyle(Theme.text)
-                    .lineLimit(titleText.count > 18 ? 3 : 2)
-                    .minimumScaleFactor(0.6)
+                    .lineLimit(titleText.count > 18 || tinyBar ? 3 : 2)
+                    .minimumScaleFactor(tinyBar ? 0.5 : 0.6)
                     .frame(maxHeight: 44)
                     .rolls(titleText, alignment: .center)
             }
@@ -806,8 +810,8 @@ struct WorkoutView: View {
                 placeMenu.transition(Theme.grow())
             }
         }
-        .padding(.leading, barCompact ? (longTitle ? 11 : 14) : 0)
-        .padding(.trailing, barHoldsTools ? (longTitle ? 11 : 14) : 0)
+        .padding(.leading, barCompact ? (tinyBar ? 8 : longTitle ? 11 : 14) : 0)
+        .padding(.trailing, barHoldsTools ? (tinyBar ? 8 : longTitle ? 11 : 14) : 0)
         .frame(minHeight: 44)
         .glassEffect(barCompact ? .regular.interactive() : .identity, in: Capsule())
     }

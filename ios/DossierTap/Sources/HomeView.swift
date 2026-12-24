@@ -47,6 +47,9 @@ struct HomeView: View {
     @Environment(\.verticalSizeClass) private var vSize
     /// A forgotten workout was finished from here: the summary comes up, as after Finish on the Workout tab.
     let onFinish: () -> Void
+    @State private var showSaveProblem = false
+    /// An iPhone SE, or an iPhone Duo closed (as `tight`, without what stands over the page).
+    @State private var shortPage = false
 
     private var screen: ScreenSize { ScreenSize(horizontal: hSize, vertical: vSize) }
 
@@ -54,17 +57,36 @@ struct HomeView: View {
         // The page starts under the card, so nothing on it is covered.
         VStack(spacing: 0) {
             if model.saveBlocked != nil {
-                SaveProblemCard()
-                    .padding(.horizontal, 18).padding(.vertical, 16)
-                    .background(Theme.tile, in: Theme.squircle)
-                    .frame(maxWidth: 640)
-                    .padding(.horizontal, screen.margin)
-                    .padding(.vertical, 8)
-                    .transition(Theme.unfold)
+                Group {
+                    if shortPage, let why = model.saveBlocked {
+                        // A small phone keeps its room for the page: one line, and the card on a tap.
+                        Button { showSaveProblem = true } label: {
+                            Text(SaveProblemCard.title(why))
+                                .font(.headline)
+                                .lineLimit(2).minimumScaleFactor(0.8)
+                                .frame(maxWidth: .infinity, minHeight: Theme.tap)
+                                .padding(.horizontal, 18)
+                                .background(Theme.tile, in: Theme.squircle)
+                                .contentShape(Theme.squircle)
+                        }
+                        .buttonStyle(.fluid)
+                        .accessibilityHint("Shows what you can do")
+                    } else {
+                        SaveProblemCard()
+                            .padding(.horizontal, 18).padding(.vertical, 16)
+                            .background(Theme.tile, in: Theme.squircle)
+                    }
+                }
+                .frame(maxWidth: 640)
+                .padding(.horizontal, screen.margin)
+                .padding(.vertical, 8)
+                .transition(Theme.unfold)
             }
             content
         }
+        .onGeometryChange(for: Bool.self) { $0.size.height < 660 } action: { shortPage = $0 }
         .animation(Theme.spring, value: model.saveBlocked)
+        .cardCover(isPresented: $showSaveProblem) { SaveProblemSheet().environmentObject(model) }
         .task {
             HealthSync.shared.attach(model)
             await CloudSync.shared.attach(model)
@@ -1046,7 +1068,7 @@ struct HomeView: View {
                         }
                     }
                     .padding(.top, tight ? 4 : 10)
-                    .padding(.bottom, Self.pinnedGap)
+                    .padding(.bottom, pinned ? 6 : Self.pinnedGap)
                     // A short day fills the page, so the week strip sits just above the button.
                     .frame(minHeight: max(room.size.height, 1), alignment: .top)
                 }
@@ -1054,9 +1076,11 @@ struct HomeView: View {
                 .returnToTop(on: .today)
                 .clearsClock(margin: screen.margin)
             }
-            .fadesOutAtBottom(Self.pinnedGap)
+            .fadesOutAtBottom(pinned ? 6 : Self.pinnedGap)
             if pinned {
                 weekStrip(model.weekStrip(), tight: tight, today: activeDayToday, roof: Self.roof(tight))
+                    // Clear of the list above also while that list runs on behind the page's end.
+                    .padding(.top, 10)
                     .padding(.bottom, Self.pinnedGap)
             }
             backToWorkout(tight: tight)
