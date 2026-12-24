@@ -94,7 +94,7 @@ private struct RestNext: View {
     @EnvironmentObject private var model: AppModel
     @ScaledMetric(relativeTo: .largeTitle) private var size: CGFloat = 38
 
-    private struct Next { let over: String; let big: String; var spoken: String; var plates: Double? }
+    private struct Next { let over: String; var place = ""; let big: String; var spoken: String; var plates: Double? }
 
     private var next: Next? {
         guard let current = model.current else { return nil }
@@ -108,7 +108,7 @@ private struct RestNext: View {
         if case let .number(weight) = set.weight, !set.pair, loadsPlates(current), NextPlates.show(weight, model.liftUnit) {
             plates = weight
         }
-        return Next(over: "\(current) · \(place)", big: Format.short(set),
+        return Next(over: current, place: place, big: Format.short(set),
                     spoken: "\(current), \(place), \(Format.set(set, units: model.liftUnit))", plates: plates)
     }
 
@@ -116,10 +116,16 @@ private struct RestNext: View {
         if let next {
             HStack(spacing: Theme.group) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(next.over)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Theme.mid)
-                        .lineLimit(2).minimumScaleFactor(0.8)
+                    // On one line, or a long name with the set's number under it.
+                    ViewThatFits(in: .horizontal) {
+                        Text(next.place.isEmpty ? next.over : "\(next.over) · \(next.place)").lineLimit(1)
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text(next.over).lineLimit(2).minimumScaleFactor(0.8)
+                            if !next.place.isEmpty { Text(next.place).lineLimit(1) }
+                        }
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Theme.mid)
                     Text(next.big)
                         .font(Theme.number(size))
                         .monospacedDigit()
