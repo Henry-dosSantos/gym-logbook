@@ -56,7 +56,7 @@ struct WidgetGallery: View {
     }
     private func one(_ i: Int, _ family: WidgetFamily, _ w: CGFloat, _ h: CGFloat, _ mode: WidgetRenderingMode) -> some View {
         NextWorkoutView(entry: SnapshotEntry(date: .now, snapshot: states[i].1), family: family)
-            .environment(\\.widgetFamily, family).environment(\\.widgetRenderingMode, mode)
+            .environment(\\.widgetRenderingMode, mode)
             .padding(16).frame(width: w, height: h).background(Color(uiColor: .systemBackground)).clipShape(RoundedRectangle(cornerRadius: 24))
     }
 }
