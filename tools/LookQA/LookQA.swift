@@ -222,6 +222,50 @@ final class LookQA: XCTestCase {
         tab("history"); shot("history-after")
     }
 
+    /// On the keyboard's own keys, so its capitals show.
+    private func keys(_ text: String) {
+        for c in text {
+            let names = c == " " ? ["space"] : [String(c), String(c).uppercased()]
+            if let k = names.map({ app.keys[$0] }).first(where: { $0.exists }) { k.tap() } else { print("QA no key \(c)"); app.typeText(String(c)) }
+        }
+    }
+    private func field(_ name: String) -> XCUIElement { app.textFields[name].firstMatch }
+    private func replace(_ f: XCUIElement, _ text: String) {
+        f.tap(); sleep(1)
+        f.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap()
+        f.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: (f.value as? String ?? "").count) + text)
+    }
+
+    func testNames() {
+        start()
+        // A new workout named by hand.
+        tab("history"); tab("today")
+        guard tap(["Start ", "Continue workout", "Train anyway"]) else { shot("no-start"); return }
+        guard reach(["Add exercise"], swipes: 6) else { shot("no-add"); return }
+        field("Search or add").tap(); sleep(3)
+        for b in ["Continue"] where app.buttons[b].exists { app.buttons[b].tap(); sleep(1) }
+        keys("super incline dumbbell press with pause")
+        print("QA field reads \(field("Search or add").value ?? "")")
+        shot("typed-exercise")
+        tap(["Add Super", "Add"]); shot("exercise")
+        for _ in 0..<2 { _ = tap(["Log set"]) }
+        shot("logged")
+        // Its capitals changed on purpose, then put right by Save alone.
+        for new in ["super incline dumbbell press from floor"] {
+            guard reach(["Add exercise"], swipes: 6) else { return }
+            if tap(["Rename"]) {
+                replace(field("Name"), new); shot("rename"); tap(["Save"]); sleep(2); shot("renamed"); close()
+            }
+        }
+        tab("workout")
+        if tap(["Workout options"]) {
+            if tap(["Rename"]) { replace(field("Name"), "arms and abs"); shot("rename-day"); tap(["Save"]); sleep(1); shot("day-renamed") }
+        }
+        if !app.buttons["tab.today"].isHittable { close() }
+        tab("today"); shot("today")
+        tab("progress"); shot("progress")
+    }
+
     /// The screens of the cleaner look, with their movements (temporary).
     func testPremium() {
         start()
