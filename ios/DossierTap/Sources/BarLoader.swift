@@ -1,9 +1,8 @@
 import SwiftUI
-import UIKit
 import DossierCore
 
-/// One side of a barbell loaded for the weight being typed, in the Weight card and the set card. The plates go on
-/// heaviest first next to the collar and slide on one after another; the bar ends a short way past the last plate.
+/// One side of a barbell loaded for the weight being typed, in the Weight card and the set card. The heaviest
+/// plates sit next to the collar.
 /// A lb / kg switch picks the plates: a weight that kg plates can't hit exactly loads the closest one under it and
 /// says how far off it is. Colored plates in the Colored look, white and gray in Plain.
 struct BarLoader: View {
@@ -15,24 +14,13 @@ struct BarLoader: View {
     /// while it rose, its plates jumped as it landed, and the rest of the card ended up behind the keypad.
     var fit = Fit.full
 
-    enum Fit {
-        /// Title and switch, the drawing, then the sum and the conversion.
-        case full
-        /// The same with shorter plates.
-        case short
-        /// One row: slim plates with their numbers, the switch beside them. No sum or conversion lines.
-        case row
-    }
+    typealias Fit = BarbellView.Fit
 
     @EnvironmentObject private var model: AppModel
     @Environment(\.horizontalSizeClass) private var hSize
     @Environment(\.dynamicTypeSize) private var typeSize
     /// The plates' unit; nil until it starts on the weight's own unit.
     @State private var unit: String?
-    @State private var shown: [ShownPlate] = []
-    @State private var loading: Task<Void, Never>?
-    /// The width the plates are centered in.
-    @State private var room: CGFloat = 0
 
     private var plateUnit: String { unit ?? weightUnit }
 
@@ -49,10 +37,6 @@ struct BarLoader: View {
             if fit == .row { row } else { stack }
         }
         .foregroundStyle(Theme.text)
-        .onAppear { place(animated: false) }
-        .onChange(of: load.plates) { place(animated: true) }
-        .onChange(of: plateUnit) { place(animated: true) }
-        .onDisappear { loading?.cancel() }
     }
 
     private var stack: some View {
@@ -82,16 +66,8 @@ struct BarLoader: View {
     }
 
     private var drawing: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            BarDrawing(plates: shown, colored: model.prefs.weekColors, height: fit == .short ? 0.6 : 1.2,
-                       thickness: fit == .short ? 1 : 1.2)
-                .padding(.vertical, 2)
-                // In the middle; a bar too long for the card starts at its left edge and scrolls.
-                .frame(minWidth: room)
-        }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { room = $0 }
-        .scrollBounceBehavior(.basedOnSize)
-        .accessibilityHidden(true)
+        BarbellView(plates: load.plates, unit: plateUnit, colored: model.prefs.weekColors, fit: fit)
+            .accessibilityHidden(fit != .row)
     }
 
     /// The plates' numbers stand under them, so only an empty bar is named.
@@ -119,13 +95,8 @@ struct BarLoader: View {
     /// The plates' numbers under them say the sum; only a load that comes up light gets a word, under the switch.
     private var row: some View {
         HStack(spacing: 10) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                BarDrawing(plates: shown, colored: model.prefs.weekColors, height: 0.36, thickness: 0.6, gap: 5)
-                    .padding(.vertical, 2)
-            }
-            .scrollBounceBehavior(.basedOnSize)
-            .accessibilityElement()
-            .accessibilityLabel("Each side: \(sum). \(status)")
+            drawing
+                .accessibilityLabel("Each side: \(sum). \(status)")
             VStack(alignment: .trailing, spacing: 2) {
                 UnitSwitch(unit: Binding(get: { plateUnit }, set: { unit = $0 }))
                 if let light {
@@ -165,148 +136,6 @@ struct BarLoader: View {
     }
 
     private static func short(_ n: Double) -> String { jsNumber((n * 100).rounded() / 100) }
-
-    /// Takes off the plates that changed, then puts the new ones on one at a time.
-    private func place(animated: Bool) {
-        loading?.cancel()
-        let want = load.plates.map { PlateSpec(size: $0, unit: plateUnit) }
-        var keep = 0
-        while keep < shown.count, keep < want.count, shown[keep].spec == want[keep] { keep += 1 }
-        // Reduce Motion: the plates change in place, with no slide.
-        guard animated, !UIAccessibility.isReduceMotionEnabled else {
-            if animated, shown.map(\.spec) != want { Haptics.lightTap() }
-            shown = want.map { ShownPlate(spec: $0) }
-            return
-        }
-        let removing = keep < shown.count
-        if removing {
-            withAnimation(Theme.motion(Self.slide)) { shown.removeSubrange(keep...) }
-        }
-        let adding = want[keep...]
-        // One tap for the whole change, not one per plate: typing or holding + would buzz in bursts.
-        if removing || !adding.isEmpty { Haptics.lightTap() }
-        guard !adding.isEmpty else { return }
-        loading = Task { @MainActor in
-            for (i, spec) in adding.enumerated() {
-                if i > 0 || removing { try? await Task.sleep(for: .milliseconds(60)) }
-                if Task.isCancelled { return }
-                withAnimation(Theme.motion(Self.slide)) { shown.append(ShownPlate(spec: spec)) }
-            }
-        }
-    }
-
-    /// Its own curve: a heavier spring reads as a plate sliding on. A fade under Reduce Motion (`Theme.motion`).
-    static let slide = Animation.spring(duration: 0.45, bounce: 0.24)
-}
-
-private struct PlateSpec: Equatable {
-    let size: Double
-    let unit: String
-}
-
-private struct ShownPlate: Identifiable, Equatable {
-    let id = UUID()
-    let spec: PlateSpec
-}
-
-/// The bar, collar and plates. Every plate sits in a column with its number under it, so the numbers are always
-/// on one line, and each column is at least as wide as its number.
-private struct BarDrawing: View {
-    let plates: [ShownPlate]
-    let colored: Bool
-    /// Shares of the full-size drawing, for the smaller fits.
-    var height: CGFloat = 1
-    var thickness: CGFloat = 1
-    var gap: CGFloat = 2
-
-    /// The tallest plate's height at full size; the others are a share of it.
-    @ScaledMetric(relativeTo: .body) private var fullHeight: CGFloat = 116
-    private var tallest: CGFloat { fullHeight * height }
-
-    var body: some View {
-        HStack(alignment: .top, spacing: gap) {
-            // A short stub of bar, then the collar.
-            Color.clear.frame(width: 10, height: tallest)
-            RoundedRectangle(cornerRadius: 3, style: .continuous)
-                .fill(Color(light: 0x8E8E93, dark: 0x8E8E93))
-                .frame(width: 10, height: min(30, tallest * 0.6))
-                .frame(height: tallest)
-            ForEach(plates) { plate in
-                column(plate.spec)
-                    .transition(Theme.transition(.offset(x: 56).combined(with: Theme.grow())))
-            }
-            // The sleeve ends just past the last plate.
-            Color.clear.frame(width: 12, height: tallest)
-        }
-        .background(alignment: .topLeading) {
-            Capsule()
-                .fill(Color(light: 0x8E8E93, dark: 0x636366))
-                .frame(height: bar)
-                .padding(.top, (tallest - bar) / 2)
-        }
-    }
-
-    /// The bar itself, thinner in the small drawings.
-    private var bar: CGFloat { height < 0.5 ? 6 : 10 }
-
-    private func column(_ spec: PlateSpec) -> some View {
-        let look = PlateLook(spec)
-        let height = tallest * look.height
-        let width = look.thickness * thickness
-        let fill = colored ? look.color : look.plain
-        return VStack(spacing: self.height < 0.5 ? 4 : 6) {
-            RoundedRectangle(cornerRadius: min(width, height) * 0.24, style: .continuous)
-                .fill(fill)
-                .overlay {
-                    RoundedRectangle(cornerRadius: min(width, height) * 0.24, style: .continuous)
-                        .strokeBorder(Theme.text.opacity(0.16), lineWidth: 1)
-                }
-                .frame(width: width, height: height)
-                .frame(height: tallest)
-            Text(jsNumber(spec.size))
-                .font(.system(size: 15, weight: .bold, design: .rounded))
-                .monospacedDigit()
-                .foregroundStyle(Theme.text)
-                .fixedSize()
-        }
-        .frame(minWidth: width)
-    }
-}
-
-/// How a plate is drawn: the "easy to read" sizes Henry picked. Real order and proportions for the big plates; the
-/// small ones are kept big enough to see and to fit their number.
-private struct PlateLook {
-    let height: CGFloat
-    let thickness: CGFloat
-    let color: Color
-    let plain: Color
-
-    private static let blue = Color(hex: 0x2F6BFF), yellow = Color(hex: 0xFFCC00), green = Color(hex: 0x30D158),
-                       red = Color(hex: 0xFF453A), white = Color(hex: 0xF2F2F7), silver = Color(hex: 0xAEAEB2)
-    /// Plain: the big plates near white (a light gray in Light mode), the change plates a mid gray.
-    private static let plainBig = Color(light: 0xC7C7CC, dark: 0xE5E5EA)
-    private static let plainSmall = Color(light: 0x8E8E93, dark: 0x8E8E93)
-
-    init(_ spec: PlateSpec) {
-        let lb = spec.unit != "kg"
-        // Competition colors for kg; lb plates have no standard, so the closest lb plate takes the kg color.
-        switch (lb, spec.size) {
-        case (true, 45):   (height, thickness, color) = (1, 44, Self.blue)
-        case (true, 35):   (height, thickness, color) = (0.88, 40, Self.yellow)
-        case (true, 25):   (height, thickness, color) = (0.76, 36, Self.green)
-        case (true, 10):   (height, thickness, color) = (0.62, 30, Self.white)
-        case (true, 5):    (height, thickness, color) = (0.5, 26, Self.red)
-        case (true, _):    (height, thickness, color) = (0.4, 28, Self.silver)
-        case (false, 25):  (height, thickness, color) = (1, 44, Self.red)
-        case (false, 20):  (height, thickness, color) = (0.94, 42, Self.blue)
-        case (false, 15):  (height, thickness, color) = (0.86, 38, Self.yellow)
-        case (false, 10):  (height, thickness, color) = (0.74, 34, Self.green)
-        case (false, 5):   (height, thickness, color) = (0.58, 28, Self.white)
-        case (false, 2.5): (height, thickness, color) = (0.46, 28, Self.red)
-        default:           (height, thickness, color) = (0.4, 36, Self.silver)
-        }
-        plain = spec.size >= 10 ? Self.plainBig : Self.plainSmall
-    }
 }
 
 /// lb | kg, for the plates only: the weight typed keeps its own unit.
