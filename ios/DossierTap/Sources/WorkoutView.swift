@@ -520,13 +520,14 @@ struct WorkoutView: View {
         return parts.joined(separator: " \u{00B7} ")
     }
 
-    /// Where this workout is (Gym, Apartment, Home), as an icon beside its name. Tapping it brings the three choices
+    /// Where this workout is, as an icon beside its name. Tapping it brings the places
     /// out under the top bar; picking one retags the whole workout, never one exercise.
     private var placeMenu: some View { PlaceButton(model: model, state: placeState).coachMark(.place, radius: 22) }
 
-    /// The three choices. Over the left half when half open as a book, clear of the crease.
+    /// The places. Over the left half when half open as a book, clear of the crease.
     private var placeDrop: some View {
-        PlaceChoices(model: model, state: placeState, shift: bookFold.map { $0.crease / 2 - $0.center } ?? 0)
+        PlaceChoices(model: model, state: placeState, shift: bookFold.map { $0.crease / 2 - $0.center } ?? 0,
+                     width: bookFold?.crease)
     }
 
     @ViewBuilder
@@ -2791,7 +2792,7 @@ private struct PlaceButton: View {
         Button {
             state.open = state.open == nil ? true : nil
         } label: {
-            SymbolWheel(symbols: Place.allCases.map(\.symbol), index: Place.allCases.firstIndex(of: model.place) ?? 0,
+            SymbolWheel(symbols: model.places.map(\.symbol), index: model.places.firstIndex(of: model.place) ?? 0,
                         size: 22)
                 .font(.subheadline.weight(.semibold))
                 .frame(width: 32, height: 32)
@@ -2803,7 +2804,7 @@ private struct PlaceButton: View {
         .buttonStyle(.press)
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { state.frame = $0 }
         .accessibilityLabel("Place, \(model.place.title)")
-        .accessibilityHint("Shows Gym, Apartment and Home for this whole workout")
+        .accessibilityHint("Shows the places to pick from for this whole workout")
     }
 }
 
@@ -2853,6 +2854,8 @@ private struct PlaceChoices: View {
     @ObservedObject var model: AppModel
     let state: MenuState<Bool>
     let shift: CGFloat
+    /// The room beside the crease; nil: all of it.
+    let width: CGFloat?
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -2863,8 +2866,8 @@ private struct PlaceChoices: View {
                     .transition(.identity)
             }
             StateMenu(state: state, key: true) {
-                HStack(spacing: 8) {
-                    ForEach(Place.allCases, id: \.self) { place in
+                PillFlow(spacing: 8, centered: true) {
+                    ForEach(model.places, id: \.self) { place in
                         let on = place == model.place
                         Button {
                             if !on { withAnimation(Theme.spring) { model.setPlace(place) } }
@@ -2872,6 +2875,8 @@ private struct PlaceChoices: View {
                         } label: {
                             Label(place.title, systemImage: place.symbol)
                                 .font(.subheadline.weight(.semibold))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.7)
                                 .padding(.horizontal, 14)
                                 .frame(height: Theme.tap)
                                 // Solid, so the workout underneath never shows through.
@@ -2883,6 +2888,8 @@ private struct PlaceChoices: View {
                     }
                 }
                 .padding(.top, 8)
+                .padding(.horizontal, 12)
+                .frame(maxWidth: width ?? .infinity)
                 .offset(x: shift)
             }
         }
@@ -2937,10 +2944,10 @@ private struct WorkoutOptionsSheet: View {
 
             VStack(alignment: .leading, spacing: 8) {
                 Text("Place").font(.subheadline.weight(.semibold))
-                ChoiceBar(options: Place.allCases.map { ($0.title, $0) },
+                ChoiceBar(options: model.places.map { ($0.title, $0) },
                           selection: Binding(get: { model.place },
                                              set: { new in withAnimation(reduceMotion ? nil : Theme.snappy) { model.setPlace(new) } }),
-                          symbol: { $0.symbol })
+                          symbol: { $0.symbol }, wraps: true)
                 Text("Barbell and dumbbell sets count at every place when the weight is close. Everything else keeps its own numbers at each place.")
                     .font(.footnote)
                     .fixedSize(horizontal: false, vertical: true)

@@ -285,15 +285,14 @@ struct HomeView: View {
         CalmFrame.run { closeControls() }
     }
 
-    /// Gym, Apartment or Home: an icon, whose choices pop out beneath it.
+    /// Gym, Apartment, Home or a place of the user's own: an icon, whose choices pop out beneath it.
     private var placeControl: some View {
-        PopOutControl(name: "Place", options: [
-            PopOutOption(value: Place.gym, title: "Gym", symbol: Place.gym.symbol),
-            PopOutOption(value: Place.apartment, title: "Apartment", symbol: Place.apartment.symbol),
-            PopOutOption(value: Place.home, title: "Home", symbol: Place.home.symbol)
-        ], selection: model.place, menus: menus, control: .place, toggle: { toggle(.place) },
-           face: { place in AnyView(SymbolWheel(symbols: Place.allCases.map(\.symbol),
-                                                index: Place.allCases.firstIndex(of: place) ?? 0)) }) { place in
+        let places = model.places
+        return PopOutControl(name: "Place", options: places.map {
+            PopOutOption(value: $0, title: $0.title, symbol: $0.symbol)
+        }, selection: model.place, menus: menus, control: .place, toggle: { toggle(.place) },
+           face: { place in AnyView(SymbolWheel(symbols: places.map(\.symbol),
+                                                index: places.firstIndex(of: place) ?? 0)) }) { place in
             pick { if place != model.place { withAnimation(Theme.spring) { model.setPlace(place) } } }
         }
     }
@@ -2603,7 +2602,8 @@ private struct PopOutControl<Value: Hashable>: View {
                 }
                 .font(.subheadline.weight(.semibold)).frame(width: 24)
             }
-            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+            // A long place name keeps to the width between the button and the screen's other edge.
+            .dynamicTypeSize(...(option.title.count > 14 ? .large : DynamicTypeSize.xxxLarge))
             .padding(.leading, 16)
             .padding(.trailing, 10)
             .frame(height: Theme.tap)
@@ -2715,6 +2715,8 @@ struct PillFlow: Layout {
     var spacing: CGFloat = 6
     /// Between rows; as much as between pills when nil.
     var rowSpacing: CGFloat?
+    /// Each row in the middle of the width instead of at its start.
+    var centered = false
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let rows = arrange(width: proposal.width ?? .infinity, subviews)
@@ -2726,7 +2728,7 @@ struct PillFlow: Layout {
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         var y = bounds.minY
         for row in arrange(width: bounds.width, subviews) {
-            var x = bounds.minX
+            var x = bounds.minX + (centered ? max(0, bounds.width - row.width) / 2 : 0)
             for index in row.items {
                 let size = subviews[index].sizeThatFits(.unspecified)
                 let width = min(size.width, bounds.width)

@@ -426,6 +426,7 @@ extension Place {
         case .gym: return "dumbbell"
         case .apartment: return "building.2"
         case .home: return "house"
+        default: return "mappin"
         }
     }
 }

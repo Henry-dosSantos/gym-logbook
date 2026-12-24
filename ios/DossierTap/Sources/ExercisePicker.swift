@@ -69,6 +69,15 @@ struct ExercisePicker: View {
         return model.placeNames.filter { !shown.contains(model.key($0)) && listed($0) }
     }
 
+    /// "At home", "At the apartment", "At Iron Temple".
+    private var atPlace: String {
+        switch model.place {
+        case .home: return "At home"
+        case .apartment: return "At the apartment"
+        default: return "At \(model.place.title)"
+        }
+    }
+
     private var rest: [String] {
         let shown = Set((suggested + atApartment).map { model.key($0) })
         return model.allNames.filter { !shown.contains(model.key($0)) && listed($0) }
@@ -366,7 +375,7 @@ struct ExercisePicker: View {
             }
         } else {
             section("Up next", suggested)
-            section(model.place == .home ? "At home" : "At the apartment", atApartment)
+            section(atPlace, atApartment)
             section("All exercises", rest)
             if query.isEmpty { section("Cardio", bouts, owned: false) }
         }

@@ -1374,7 +1374,7 @@ struct ChartPoint: Identifiable {
 
 // MARK: - Detail
 
-/// A filter icon; tapping it brings out Gym, Apartment and Home, each turned on or off on its own, so any mix of places
+/// A filter icon; tapping it brings out the places it was done at, each turned on or off on its own, so any mix of places
 /// shows on the chart and in the numbers. They come out from behind the icon and go back in like Place on Today.
 private struct PlaceFilter: View {
     let places: [Place]
@@ -1425,7 +1425,7 @@ private struct PlaceFilter: View {
                 Image(systemName: place.symbol).frame(width: 24)
             }
             .font(.subheadline.weight(.semibold))
-            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+            .dynamicTypeSize(...(place.title.count > 14 ? .large : DynamicTypeSize.xxxLarge))
             .padding(.leading, 12)
             .padding(.trailing, 10)
             .frame(height: Theme.tap)

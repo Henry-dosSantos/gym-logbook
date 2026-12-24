@@ -103,6 +103,7 @@ struct SettingsScreen: View {
 
     @ViewBuilder private var matchingCards: some View {
         let schedule = matches("training schedule other training sport BJJ split days list names remove add rename order repeat rotation weekly beginner brand new lifter preset")
+        let places = matches("training places custom locations where gym home apartment add rename remove")
         let progression = matches("training progression weight reps")
         let live = matches("live activity activities lock screen lockscreen dynamic island timer workout")
         let timer = matches("training rest timer notifications voice speak")
@@ -118,6 +119,11 @@ struct SettingsScreen: View {
         if schedule {
             SettingsCard(title: "Workout setup") {
                 destination("Schedule", "calendar", blurb: "Your workout days, rest days and other training.") { dayListCard; splitCard; scheduleCard; sportCard }
+            }
+        }
+        if places {
+            SettingsCard(title: "Where you train") {
+                destination("Places", "mappin.and.ellipse", blurb: "Where you train: the gym, home, or places you add.") { PlacesList() }
             }
         }
         if units { unitsCard }
@@ -136,7 +142,7 @@ struct SettingsScreen: View {
         if matches("how dossier works tutorial tour walkthrough setup again") { tutorialRow }
         if beginner { beginnerCard }
         if matches("feedback shake reports privacy policy support help contact") { feedbackCard }
-        if !(beginner || matches("apple watch layout buttons wrist") || schedule || progression || advanced || matches("training rep ranges reps progression every exercise") || live || timer || warmups || appearance || units || ordering || log || backups || healthMatch || matches("how dossier works tutorial tour walkthrough setup again") || matches("feedback shake reports privacy policy support help contact")) {
+        if !(beginner || matches("apple watch layout buttons wrist") || schedule || places || progression || advanced || matches("training rep ranges reps progression every exercise") || live || timer || warmups || appearance || units || ordering || log || backups || healthMatch || matches("how dossier works tutorial tour walkthrough setup again") || matches("feedback shake reports privacy policy support help contact")) {
             Text("No matching settings").foregroundStyle(Theme.mid)
         }
     }
@@ -323,6 +329,9 @@ extension SettingsScreen {
     @ViewBuilder private var settingsGroups: some View {
         SettingsGroup(title: "Training") {
             destination("Schedule", "calendar", blurb: "Your workout days, rest days and other training.", value: scheduleValue) { dayListCard; splitCard; scheduleCard; sportCard }
+            rowDivider()
+            destination("Places", "mappin.and.ellipse", blurb: "Where you train: the gym, home, or places you add.",
+                        value: "\(model.places.count)") { PlacesList() }
             rowDivider()
             destination("Progression", "chart.line.uptrend.xyaxis", blurb: "When the suggested reps and weight go up.", value: progressionValue) { progressionCard; advancedCard }
             rowDivider()

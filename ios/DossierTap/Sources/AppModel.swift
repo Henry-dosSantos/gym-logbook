@@ -63,6 +63,10 @@ struct Prefs: Codable, Equatable {
     var apartmentUnavailable: [String] = []
     /// Exercise keys that can't be done at home.
     var homeUnavailable: [String] = []
+    /// The same for the user's own places, by `Place.key`.
+    var placeUnavailable: [String: [String]] = [:]
+    /// The places offered beside the gym.
+    var placeList = PlaceList()
     /// Rate each set's RPE when logging, and show it on logged sets. Off by default.
     var showRPE = false
     /// Workout names merged into another, newest last, so each can be undone later.
@@ -84,14 +88,43 @@ struct Prefs: Codable, Equatable {
         case .gym: return []
         case .apartment: return apartmentUnavailable
         case .home: return homeUnavailable
+        default: return placeUnavailable[place.key] ?? []
         }
+    }
+
+    mutating func setUnavailable(_ keys: [String], at place: Place) {
+        switch place {
+        case .gym: return
+        case .apartment: apartmentUnavailable = keys
+        case .home: homeUnavailable = keys
+        default: placeUnavailable[place.key] = keys.isEmpty ? nil : keys
+        }
+    }
+
+    /// The places with a can't-do list, whether or not they are still offered.
+    private var limitedPlaces: [Place] { [.apartment, .home] + placeUnavailable.keys.compactMap { Place($0) } }
+
+    /// Whether `key` can't be done somewhere.
+    func isUnavailableSomewhere(_ key: String) -> Bool { limitedPlaces.contains { unavailable(at: $0).contains(key) } }
+
+    /// A renamed place keeps its can't-do list, and today's pick when it was that one.
+    mutating func renamePlace(_ old: Place, to new: Place) {
+        placeList.rename(old, to: new)
+        if placeChoice == old { placeChoice = new }
+        guard old != new else { return }
+        let keys = unavailable(at: old)
+        setUnavailable([], at: old)
+        setUnavailable(keys, at: new)
     }
 
     /// Moves `old` (an exercise key) to `new` in every place's can't-do list.
     mutating func moveUnavailable(_ old: String, to new: String) {
-        for path in [\Prefs.apartmentUnavailable, \Prefs.homeUnavailable] where self[keyPath: path].contains(old) {
-            self[keyPath: path].removeAll { $0 == old }
-            if !self[keyPath: path].contains(new) { self[keyPath: path].append(new) }
+        for place in limitedPlaces {
+            var keys = unavailable(at: place)
+            guard keys.contains(old) else { continue }
+            keys.removeAll { $0 == old }
+            if !keys.contains(new) { keys.append(new) }
+            setUnavailable(keys, at: place)
         }
     }
     /// How day types cycle, and the user's own list for `.custom`.
@@ -218,6 +251,8 @@ struct Prefs: Codable, Equatable {
         apartmentUnavailable = try c.decodeIfPresent([String].self, forKey: .apartmentUnavailable) ?? []
         placeChoice = (try? c.decodeIfPresent(Place.self, forKey: .placeChoice)) ?? .apartment
         homeUnavailable = try c.decodeIfPresent([String].self, forKey: .homeUnavailable) ?? []
+        placeUnavailable = (try? c.decodeIfPresent([String: [String]].self, forKey: .placeUnavailable)) ?? [:]
+        placeList = (try? c.decodeIfPresent(PlaceList.self, forKey: .placeList)) ?? PlaceList()
         showRPE = try c.decodeIfPresent(Bool.self, forKey: .showRPE) ?? false
         dayMerges = (try? c.decodeIfPresent([DayMerge].self, forKey: .dayMerges)) ?? []
         hiddenDays = try c.decodeIfPresent([String].self, forKey: .hiddenDays) ?? []
@@ -280,7 +315,7 @@ struct Prefs: Codable, Equatable {
         case speedUnit, weekColors, colorPalette, dayColors, finishedLayout, watchLayout, showSummary, progressUnit
         // A new key: files from when it was on by default hold `true` without anyone having picked it.
         case cooldownButton = "cooldownChosen"
-        case placeChoice, homeUnavailable, showRPE, showOneRM, dayMerges, hiddenDays, dayList, renamedActivities
+        case placeChoice, homeUnavailable, placeUnavailable, placeList, showRPE, showOneRM, dayMerges, hiddenDays, dayList, renamedActivities
         case pinnedKeys, lastActivity, activityDate, sessionStart, sessionStartDate, supersets, supersetDate, removedKeys, removedDate, keptList, keptSupersets, keptDate
         case beginnerTips, beginnerTipsSeen
 
@@ -292,7 +327,7 @@ struct Prefs: Codable, Equatable {
             case .finished, .units, .baseUnits: return true
             case .exerciseUnits, .speedUnit, .progressUnit, .powerlifter: return true
             case .split, .customSplit, .starterSplit, .schedule, .additionalTraining, .sportName, .sportDays, .sportEffort, .effort: return true
-            case .dayMerges, .hiddenDays, .dayList, .renamedActivities, .hiddenExercises, .organization, .homeUnavailable, .apartmentUnavailable: return true
+            case .dayMerges, .hiddenDays, .dayList, .renamedActivities, .hiddenExercises, .organization, .homeUnavailable, .apartmentUnavailable, .placeUnavailable, .placeList: return true
             case .restTimer, .restSeconds, .restNotify, .warmupSeconds, .automaticOrder, .showRPE, .showOneRM: return true
             case .appearance, .weekColors, .colorPalette, .dayColors, .finishedLayout, .watchLayout, .lockScreen, .island: return true
             case .showSummary, .cooldownButton, .shakeToReport, .beginnerTips: return true
@@ -365,6 +400,13 @@ final class AppModel: ObservableObject {
     /// Where today's workout is: the day line's tag once started, Home's pick before that.
     @Published private(set) var place: Place = .gym
     var apartment: Bool { place == .apartment }
+    /// The user's own places found in the log.
+    @Published private(set) var loggedPlaces: [Place] = []
+    /// The places to pick from: the gym, the ones in Settings, and today's own even when it was taken off since.
+    var places: [Place] {
+        let offered = prefs.placeList.offered(logged: loggedPlaces)
+        return offered.contains(place) ? offered : offered + [place]
+    }
     @Published private(set) var note: String?
     /// The schedule worked out from the log; used until the user picks one.
     @Published private(set) var inferredSchedule = Schedule()
@@ -692,7 +734,7 @@ final class AppModel: ObservableObject {
         let reps: [RepsPoint]
         let history: [RecentSession]
         let firstDate: Date?
-        /// The places it was logged at (Gym, Apartment, Home order).
+        /// The places it was logged at (Gym, Apartment, Home, then the user's own by name).
         let places: [Place]
         /// One place's own line, once it has been picked in the filter.
         var byPlace: [Place: [ProgressPoint]] = [:]
@@ -710,7 +752,7 @@ final class AppModel: ObservableObject {
         return data
     }
 
-    /// The places an exercise was logged at (Gym, Apartment, Home order), for Progress's place filter.
+    /// The places an exercise was logged at (Gym, Apartment, Home, then the user's own by name), for Progress's place filter.
     func places(for key: String) -> [Place] { chart(for: key).places }
 
     /// One place's progress line for an exercise: only sessions done there.
@@ -905,7 +947,7 @@ final class AppModel: ObservableObject {
     /// Exercise keys today's place cannot do (none at the gym).
     var unavailable: Set<String> { Set(prefs.unavailable(at: place)) }
 
-    /// Exercises done at today's place (apartment or home), for the picker.
+    /// Exercises done at today's place (any but the gym), for the picker.
     var placeNames: [String] { place == .gym ? [] : placeExercises(doc, settings, place).map(properName) }
 
     func key(_ name: String) -> String { exerciseKey(name, settings.aliases) }
@@ -1253,17 +1295,52 @@ final class AppModel: ObservableObject {
         let k = key(name)
         let place = place
         setPrefs {
-            switch place {
-            case .gym: return
-            case .apartment:
-                $0.apartmentUnavailable.removeAll { $0 == k }
-                if unavailable { $0.apartmentUnavailable.append(k) }
-            case .home:
-                $0.homeUnavailable.removeAll { $0 == k }
-                if unavailable { $0.homeUnavailable.append(k) }
-            }
+            $0.setUnavailable($0.unavailable(at: place).filter { $0 != k } + (unavailable ? [k] : []), at: place)
         }
         refreshAll()
+    }
+
+    // MARK: Places
+
+    /// Adds a place, or puts one back on the list.
+    func addPlace(_ place: Place) { setPrefs { $0.placeList.add(place) } }
+
+    /// Takes a place off the list. The workouts done there keep it, also one under way.
+    func removePlace(_ gone: Place) {
+        setPrefs { $0.placeList.remove(gone) }
+        if !today.started, place == gone { setPlace(.gym) }
+    }
+
+    /// The place `typed` would be called, and whether another one already has that name.
+    func typedPlace(_ typed: String, renaming old: Place? = nil) -> (place: Place, taken: Bool)? {
+        let known = places + prefs.placeList.removable(logged: loggedPlaces)
+        guard let new = DossierCore.typedPlace(typed, known: known, renaming: old) else { return nil }
+        return (new, new != old && known.contains(new))
+    }
+
+    /// Renames a place on the list and on every workout done there. The sets stay as they are.
+    func renamePlace(_ old: Place, to new: Place) {
+        guard old != .gym, new != .gym, old.title != new.title else { return }
+        // Nothing changes while the log couldn't be read, or the list and the log would disagree.
+        guard logProblem == nil else { return }
+        setPrefs { $0.renamePlace(old, to: new) }
+        let renamed = DossierCore.renamePlace(text, from: old, to: new)
+        guard let original = opening else {
+            apply(renamed)
+            refreshAll()
+            return
+        }
+        // A workout just started, with nothing logged yet, stays that way: the log under it is renamed too.
+        let under = DossierCore.renamePlace(original.text, from: old, to: new)
+        if under != original.text {
+            snapshotToday()
+            opening = Opening(text: under, doc: parseDoc(under), selected: original.selected, current: original.current,
+                              newSession: original.newSession)
+        }
+        text = renamed
+        doc = parseDoc(renamed)
+        refreshAll()
+        scheduleSave()
     }
 
     func setShowRPE(_ on: Bool) { setPrefs { $0.showRPE = on } }
@@ -2589,7 +2666,7 @@ final class AppModel: ObservableObject {
             }
             stagedOrder = stagedOrder.map { $0 == oldKey ? newKey : $0 }
             stagedPins = stagedPins.map { $0 == oldKey ? newKey : $0 }
-            if prefs.apartmentUnavailable.contains(oldKey) || prefs.homeUnavailable.contains(oldKey) {
+            if prefs.isUnavailableSomewhere(oldKey) {
                 setPrefs { $0.moveUnavailable(oldKey, to: newKey) }
             }
         }
@@ -3019,7 +3096,7 @@ final class AppModel: ObservableObject {
                 s.exercises[k] = nil
             }
             goals.move(from: k, to: primaryKey)
-            if prefs.apartmentUnavailable.contains(k) || prefs.homeUnavailable.contains(k) {
+            if prefs.isUnavailableSomewhere(k) {
                 setPrefs { $0.moveUnavailable(k, to: primaryKey) }
             }
         }
@@ -3290,19 +3367,22 @@ final class AppModel: ObservableObject {
 
     private func snap(_ w: Double) -> Double { (w * 100).rounded() / 100 }
 
+    /// The first change of each day keeps the log as the day started, so any day can be gone back to.
+    private func snapshotToday() {
+        guard !isSample else { return }
+        do {
+            guard let backups else { throw CocoaError(.fileWriteUnknown) }
+            try backups.snapshotBeforeFirstChangeToday(opening?.text ?? text, setup: setupBackup(), now)
+        } catch {
+            StorageProblem.report("Today’s backup copy of the log couldn’t be written.")
+        }
+    }
+
     func apply(_ new: String, save: Bool = true) {
         // Nothing changes while the log on disk has not loaded: a change here could not be saved.
         guard logProblem == nil else { return }
         guard new != text else { return }
-        // The first change of each day keeps the log as the day started, so any day can be gone back to.
-        if !isSample {
-            do {
-                guard let backups else { throw CocoaError(.fileWriteUnknown) }
-                try backups.snapshotBeforeFirstChangeToday(opening?.text ?? text, setup: setupBackup(), now)
-            } catch {
-                StorageProblem.report("Today’s backup copy of the log couldn’t be written.")
-            }
-        }
+        snapshotToday()
         if let original = opening {
             let manual = stagedOrder
             let pins = stagedPins
@@ -3362,6 +3442,8 @@ final class AppModel: ObservableObject {
         let tags = entry.map(tagsOf)
         todayEffort = tags?.effort ?? .full
         place = tags?.place ?? (prefs.apartmentDate == today.date ? prefs.placeChoice : .gym)
+        let logged = customPlaces(doc)
+        if logged.map(\.title) != loggedPlaces.map(\.title) { loggedPlaces = logged }
         note = workoutNote(doc, now)
         choices = listedChoices(doc, split: splitDays, list: prefs.dayList, hidden: prefs.hiddenDays)
         inferredSchedule = inferSchedule(doc, settings, now)

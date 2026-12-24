@@ -6,9 +6,10 @@ import Foundation
 ///
 /// Gym, Apartment and Home come with the app; any other place is the user's own and goes by its name. Case and extra
 /// spaces don't make another place. In files it is its name (the three as "gym", "apartment", "home").
-public struct Place: Hashable, Codable, Sendable {
+public struct Place: Hashable, Codable, Identifiable, Sendable {
     public let title: String
     public let key: String
+    public var id: String { key }
 
     public static let gym = Place(key: "gym", title: "Gym")
     public static let apartment = Place(key: "apartment", title: "Apartment")
