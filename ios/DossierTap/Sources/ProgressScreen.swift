@@ -1787,7 +1787,7 @@ struct ExerciseDetail: View {
         // page; left automatic, it appeared after the slide and shoved the chart down (the "opens, then jumps").
         .toolbarVisibility(.visible, for: .navigationBar)
         .cardCover(isPresented: $showGoal, tall: true) {
-            GoalSheet(key: key, name: name, points: points)
+            GoalSheet(key: key, name: name, points: points, model: model)
                 .environmentObject(model)
         }
         .cardCover(isPresented: $showGroup, tall: true) {

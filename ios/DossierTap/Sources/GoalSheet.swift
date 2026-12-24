@@ -14,21 +14,51 @@ struct GoalSheet: View {
     @CloseCard private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    @State private var weight: Double = 0
-    @State private var weightText = ""
+    @State private var weight: Double
+    @State private var weightText: String
     @State private var weightSelection: TextSelection?
     /// The weight the field was opened with: deleting everything goes back to it, not to the last digit left.
     @State private var openedWeight: Double?
-    @State private var reps = 5
-    @State private var date = Date()
-    @State private var mode: GoalMode = .estimated
-    @State private var month = Date()
-    @State private var loaded = false
+    @State private var reps: Int
+    @State private var date: Date
+    @State private var mode: GoalMode
+    @State private var month: Date
     @State private var confirmRemove = false
     @FocusState private var typing: Bool
 
+    /// The numbers are there before the card first draws: set as it rose, they rolled up from 0.
+    init(key: String, name: String, points: [ProgressPoint], model: AppModel) {
+        self.key = key
+        self.name = name
+        self.points = points
+        let calendar = Calendar.current
+        let tomorrow = calendar.startOfDay(for: calendar.date(byAdding: .day, value: 1, to: Date()) ?? Date())
+        let scale = model.scale(for: key)
+        let weight: Double, reps: Int, date: Date
+        if let goal = model.goals.goals[key] {
+            weight = scale.shown(goal.weight)
+            reps = goal.reps
+            date = max(goal.date, tomorrow)
+            _mode = State(initialValue: goal.mode)
+        } else {
+            let latest = points.last
+            let shown = scale.shown(latest?.best.weight?.value ?? 0)
+            let step = Self.step(model.unit(key))
+            weight = isAssisted(key) ? Self.down(shown, step) : Self.up(shown, step)
+            reps = latest?.best.reps ?? 5
+            date = calendar.date(byAdding: .weekOfYear, value: 12, to: tomorrow) ?? tomorrow
+            _mode = State(initialValue: .estimated)
+        }
+        _weight = State(initialValue: weight)
+        _weightText = State(initialValue: jsNumber(weight))
+        _reps = State(initialValue: min(30, max(1, reps)))
+        _date = State(initialValue: date)
+        _month = State(initialValue: date)
+    }
+
     /// 5 lb or 2.5 kg, the same step as the workout's − and +.
-    private var step: Double { units == "kg" ? 2.5 : 5 }
+    private static func step(_ units: String) -> Double { units == "kg" ? 2.5 : 5 }
+    private var step: Double { Self.step(units) }
     private var units: String { model.unit(key) }
     /// The weight is help: less is the goal, down to none, and there is nothing to estimate.
     private var assisted: Bool { isAssisted(key) }
@@ -60,7 +90,6 @@ struct GoalSheet: View {
         .background(Theme.background)
         .presentationDetents([.large])
         .presentationSizing(.form)
-        .onAppear(perform: load)
     }
 
     // MARK: Header
@@ -166,7 +195,7 @@ struct GoalSheet: View {
                     }
                     .accessibilityLabel("Weight in \(units)")
                 Text(units).font(.subheadline.weight(.semibold))
-                stepper(minus: { setWeight(roundedDown(weight)) }, plus: { setWeight(roundedUp(weight)) },
+                stepper(minus: { setWeight(Self.down(weight, step)) }, plus: { setWeight(Self.up(weight, step)) },
                         label: "weight")
             }
             .padding(16)
@@ -204,12 +233,12 @@ struct GoalSheet: View {
     }
 
     /// Down to the previous multiple of the step (or one step), like the workout's −.
-    private func roundedDown(_ w: Double) -> Double {
+    private static func down(_ w: Double, _ step: Double) -> Double {
         let r = (w / step).rounded(.down) * step
         return max(0, r < w ? r : w - step)
     }
 
-    private func roundedUp(_ w: Double) -> Double {
+    private static func up(_ w: Double, _ step: Double) -> Double {
         let r = (w / step).rounded(.up) * step
         return min(2000, r > w ? r : w + step)
     }
@@ -302,26 +331,7 @@ struct GoalSheet: View {
         .buttonStyle(.glassSquircle)
     }
 
-    // MARK: Load and save
-
-    private func load() {
-        guard !loaded else { return }
-        loaded = true
-        if let goal = existing {
-            setWeight(model.scale(for: key).shown(goal.weight))
-            reps = min(30, max(1, goal.reps))
-            date = max(goal.date, tomorrow)
-            mode = goal.mode
-        } else {
-            let latest = points.last
-            let w = latest?.best.weight?.value ?? 0
-            let shown = model.scale(for: key).shown(w)
-            setWeight(assisted ? roundedDown(shown) : roundedUp(shown))
-            reps = min(30, max(1, latest?.best.reps ?? 5))
-            date = calendar.date(byAdding: .weekOfYear, value: 12, to: tomorrow) ?? tomorrow
-        }
-        month = date
-    }
+    // MARK: Save
 
     private func save() {
         guard weight > 0 || assisted else { return }
