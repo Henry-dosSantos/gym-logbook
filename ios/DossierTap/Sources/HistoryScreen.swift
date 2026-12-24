@@ -970,13 +970,16 @@ private final class SwitcherSpots {
     /// How far the page has to move up for a list this tall to stand clear of the tab bar.
     @MainActor func shift(for height: CGFloat, on day: DayDate) -> CGFloat {
         guard let top = titles[day] else { return 0 }
-        let over = top + height - min(clear.maxY, Self.barTop ?? clear.maxY)
+        let over = top + height - min(clear.maxY, TabBarEdge.top ?? clear.maxY)
         // Too many workouts for the room under the page's bar: from the first one down.
         return max(0, min(over, top - clear.minY - 64))
     }
+}
 
+/// Where the tab bar stands, for what has to stay clear of it.
+enum TabBarEdge {
     /// The top edge of the tab bar along the bottom of the screen; nil where the tabs stand at the side.
-    @MainActor private static var barTop: CGFloat? {
+    @MainActor static var top: CGFloat? {
         let windows = UIApplication.shared.connectedScenes.flatMap { ($0 as? UIWindowScene)?.windows ?? [] }
         for window in windows {
             guard let root = window.rootViewController, let bar = tabs(in: root)?.tabBar, bar.window != nil else { continue }

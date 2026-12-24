@@ -197,13 +197,17 @@ struct RootView: View {
         // Today and the Workout tab hold the whole card. On the others a message over the tabs opens it.
         .overlay(alignment: .bottom) {
             let shown = model.saveBlocked != nil && route.tab != .today && !model.inWorkout
-            ZStack(alignment: .bottom) {
-                if shown, let why = model.saveBlocked {
-                    Button(SaveProblemCard.title(why)) { showSaveProblem = true }
-                        .buttonStyle(.glassCapsule)
-                        .padding(.bottom, tabsBeside ? 12 : 66)
-                        .accessibilityHint("Shows what you can do")
-                        .transition(Theme.rise)
+            GeometryReader { page in
+                let end = page.frame(in: .global).maxY
+                ZStack(alignment: .bottom) {
+                    Color.clear.allowsHitTesting(false)
+                    if shown, let why = model.saveBlocked {
+                        Button(SaveProblemCard.title(why)) { showSaveProblem = true }
+                            .buttonStyle(.glassCapsule)
+                            .padding(.bottom, end - min(end, TabBarEdge.top ?? end) + 12)
+                            .accessibilityHint("Shows what you can do")
+                            .transition(Theme.rise)
+                    }
                 }
             }
             .animation(Theme.spring, value: shown)
