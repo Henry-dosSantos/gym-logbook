@@ -730,7 +730,8 @@ struct WorkoutView: View {
             }
             .foregroundStyle(Theme.text)
             // As wide with the time after a rest as with the ring, so the name beside it keeps its lines.
-            .frame(minWidth: barCompact ? 44 : min(barLeast, 120), minHeight: 44)
+            // Never past 90: the bar's text stops growing at the usual size, and a wider pill cut "Push" to "P" beside it.
+            .frame(minWidth: barCompact ? 44 : min(barLeast, 90), minHeight: 44)
             // Beside a long workout name the time was cut off at both ends.
             .fixedSize(horizontal: true, vertical: false)
             .clipShape(Capsule())
