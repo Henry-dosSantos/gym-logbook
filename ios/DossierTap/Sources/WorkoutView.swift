@@ -212,8 +212,12 @@ struct WorkoutView: View {
                 ToolbarItem(placement: .topBarLeading) { restCapsule }
             } else if let over = restOver {
                 ToolbarItem(placement: .topBarLeading) {
-                    RestOverText(since: over, words: true).padding(.horizontal, 6)
+                    RestOverText(since: over, words: true)
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: 44)
+                        .background(Theme.restOverFill, in: Capsule())
                 }
+                .sharedBackgroundVisibility(.hidden)
             } else {
                 // Today's date in the corner the rest timer uses, while no rest runs.
                 ToolbarItem(placement: .topBarLeading) {
@@ -708,7 +712,8 @@ struct WorkoutView: View {
                 } else if let over {
                     RestOverText(since: over, words: overWords, small: tinyBar)
                         .padding(.horizontal, tinyBar ? 5 : barCompact ? 10 : 14)
-                        .frame(minHeight: 44)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .background(Theme.restOverFill)
                         .transition(Theme.roll)
                 } else {
                     barDate(date).transition(Theme.roll)

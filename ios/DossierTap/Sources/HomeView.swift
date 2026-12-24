@@ -22,6 +22,7 @@ struct HomeView: View {
     /// by the menus themselves (see `MenuState`).
     @State private var menus = MenuState<HomeControl>()
     @State private var remembered = PreparationMemory()
+    @State private var visit = Visit()
     /// How far down the name list may reach: over nothing that is pinned, so its last row can be tapped.
     @State private var listFloor = ListFloor()
     /// The day of the week that is open over the page.
@@ -85,7 +86,10 @@ struct HomeView: View {
             content
         }
         .onGeometryChange(for: Bool.self) { $0.size.height < 660 } action: { shortPage = $0 }
-        .animation(Theme.spring, value: model.saveBlocked)
+        .animation(changeOver, value: model.saveBlocked)
+        // Back from another tab, Today slides in as it now is.
+        .onAppear { visit.began = Date() }
+        .onDisappear { visit.began = nil }
         .cardCover(isPresented: $showSaveProblem) { SaveProblemSheet().environmentObject(model) }
         .task {
             HealthSync.shared.attach(model)
@@ -142,10 +146,10 @@ struct HomeView: View {
         }
         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { listFloor.page = $0 }
         // Finishing (with the summary off), starting and discarding a workout move Today from one state to the next.
-        .animation(Theme.spring, value: model.workoutFinished)
-        .animation(Theme.spring, value: showsActiveWorkout)
+        .animation(changeOver, value: model.workoutFinished)
+        .animation(changeOver, value: showsActiveWorkout)
         // A new day coming up with the app open: its plan and the week strip change over, never in one frame.
-        .animation(Theme.spring, value: model.todayDate)
+        .animation(changeOver, value: model.todayDate)
         .showsDayPeek(peek)
         .background(Theme.background)
         .toolbar(.hidden, for: .navigationBar)
@@ -197,6 +201,10 @@ struct HomeView: View {
             }, cancel: { namingSession = false })
         }
     }
+
+    /// How Today goes from one state to the next: in view, a move. What changed behind another tab is only drawn as
+    /// Today slides in, and has no move then: the old Start button rode in over the clock and left half way.
+    private var changeOver: Animation? { visit.settled ? Theme.spring : nil }
 
     /// A started workout with sets (or one being continued) shows as in progress. A workout that was only started
     /// keeps the screen Start was tapped on: leaving it untouched ends it, and Today must already look that way
@@ -2449,6 +2457,14 @@ private final class PreparationMemory {
     var plan: PlannedWorkout?
     var week: [WeekDay] = []
     var date: DayDate?
+}
+
+/// When Today last came on screen; nil behind another tab. A reference, so noting it never redraws Today.
+private final class Visit {
+    var began: Date?
+
+    /// On screen, and past the first moment, in which a change made meanwhile is drawn (before or after `onAppear`).
+    var settled: Bool { began.map { Date().timeIntervalSince($0) > 0.35 } ?? false }
 }
 
 /// See `HomeView.listFloor`. On screen; a reference, so measuring never redraws Today.

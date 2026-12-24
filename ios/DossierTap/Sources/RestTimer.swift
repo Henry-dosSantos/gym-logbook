@@ -178,7 +178,7 @@ struct RestOverText: View {
             }
         }
         .font((small ? Font.caption : .subheadline).weight(.semibold))
-        .foregroundStyle(Theme.finished)
+        .foregroundStyle(Theme.restOver)
         .lineLimit(1)
         .fixedSize()
     }

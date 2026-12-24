@@ -22,6 +22,9 @@ enum Theme {
     static let accent = LivePalette.timer
     /// "Completed" on Today: the finish summary's orange, darker in Light Mode so it stays readable on a tile.
     static let finished = Color(light: 0xC75400, dark: 0xFF9F0A)
+    /// The "Rest over" pill: solid, so the time reads over whatever scrolls under it (white Log set too).
+    static let restOver = Color(light: 0xA84600, dark: 0xFF9F0A)
+    static let restOverFill = Color(light: 0xFFF1E0, dark: 0x2B1C05)
     /// Warm-up mode on the workout screen: its title prefix, tiles and button.
     static let warmup = LivePalette.timer
     static let timer = LivePalette.timer
