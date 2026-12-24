@@ -1,0 +1,40 @@
+name: Own places pictures (temporary)
+on:
+  push:
+    branches: [claude/project-thread-72tqcx]
+concurrency: {group: myplacesqa, cancel-in-progress: true}
+permissions: {contents: read}
+jobs:
+  look:
+    runs-on: macos-26
+    timeout-minutes: 90
+    env: {TOUR_ONLY: final, TOUR_PART: places}
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
+      - run: python3 -m venv /tmp/v && /tmp/v/bin/pip install -q av pillow
+      - run: python3 tools/LookQA/strip27.py && TOUR_DEVICE="iPhone SE (3rd generation)" bash tools/LaunchTour/run-ci.sh build
+      - name: both iPhones
+        run: |
+          s=0
+          one() {
+            export TOUR_LOOK=$2; echo "QA PART $1"
+            bash tools/LaunchTour/run-ci.sh tour || s=1
+            u=$(cat /tmp/launchtour/udid); d=$(xcrun simctl get_app_container $u com.henrydossantos.dossier.tap data)
+            python3 tools/LaunchTour/make-log.py /tmp/before.txt; python3 tools/LaunchTour/templog.py /tmp/before.txt "$d/Documents/Dossier log.txt" || s=1
+            clip() { /tmp/v/bin/python tools/LaunchTour/tempclip.py /tmp/launchtour/tour.mp4 /tmp/launchtour/rec-start /tmp/launchtour/test.log /tmp/$1.jpg $2 $3 && { echo "QA IMG $1.jpg BEGIN"; base64 -i /tmp/$1.jpg | tr -d '\n'; echo; echo "QA IMG $1.jpg END"; }; }
+            grep "QA MARK" /tmp/launchtour/test.log
+            clip $1-remove morph_place_removed morph_place_put_back
+            clip $1-putback morph_place_put_back rename_place_card
+            clip $1-today morph_today_place_opens start_workout
+            clip $1-workout morph_workout_place_opens options_card_opens
+            clip $1-options morph_options_place close_options_card
+            clip $1-filter morph_places_filter morph_places_filter_closes
+            xcrun simctl shutdown $u
+          }
+          one se dark
+          export TOUR_DEVICE="iPhone 17 Pro Max"
+          r=$(xcrun simctl list runtimes available | grep -oE 'com.apple.CoreSimulator.SimRuntime.iOS-[0-9]+(-[0-9]+)*' | tail -1)
+          xcrun simctl create launchtour "$TOUR_DEVICE" "$r" > /tmp/launchtour/udid; echo "$TOUR_DEVICE" > /tmp/launchtour/device
+          one max light
+          exit $s
