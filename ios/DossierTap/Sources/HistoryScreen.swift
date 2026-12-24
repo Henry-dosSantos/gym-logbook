@@ -563,10 +563,11 @@ struct HistoryScreen: View {
                     // Over the ring, which goes around today when it is the day picked.
                     if let i = cells.firstIndex(of: today), let done = byDate[today]?.last {
                         let color = model.dayColorsShown?.color(done.dayName ?? "") ?? .plainDay
-                        let reach = min(cellSize, 36) / 2 - 3
+                        // Off the number, and inside the row: the days are cut off at the last one.
+                        let edge = min(cellSize, 36) / 2
                         DayCheck(color: color, ink: color.inkOnTop, behind: Theme.tile, size: 16)
-                            .position(x: (CGFloat(i % 7) + 0.5) * stride - 2 + reach,
-                                      y: (CGFloat(i / 7) + 0.5) * rowHeight + reach)
+                            .position(x: (CGFloat(i % 7) + 0.5) * stride - 2 + edge + 5,
+                                      y: (CGFloat(i / 7) + 0.5) * rowHeight + min(edge - 3, rowHeight / 2 - 9))
                             .allowsHitTesting(false)
                             .transition(Theme.grow())
                     }

@@ -826,6 +826,10 @@ for name, start, end, mark, frames, _ in windows:
     big = [st for st in opening if st[3] >= 2.0]
     # Slides anywhere in the window (the close ran, the clock just put the open on a later burst): not a vanish.
     slid_in_window = any(st[2] and max(abs(st[2][0]), abs(st[2][1])) >= 5 for st in steps)
+    # A card seen partway down slid, also when the page brightening behind it hides that from the whole-screen slides.
+    # One that dropped and then stood there is drop_check's.
+    if name.startswith("close") and (path := card_path(name, frames)):
+        slid_in_window |= any(path[0][1] + 40 <= y <= frames[0][1].shape[0] - 40 for _, y in path)
     if name.startswith(("close", "swipe_tab")) and big and abs(main) < 20 and not slid_in_window:
         span = big[-1][0] - big[0][0] + 1 / 60
         if len(big) <= 2 and span < 0.1:

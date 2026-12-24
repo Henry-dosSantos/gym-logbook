@@ -323,8 +323,9 @@ final class WalkthroughTour: XCTestCase {
     private func stepShown() -> String? {
         let titles = app.staticTexts.matching(NSPredicate(format: "identifier BEGINSWITH 'coach.'"))
         guard titles.count > 0 else { return nil }
-        let first = titles.element(boundBy: 0)
-        return first.exists ? String(first.identifier.dropFirst(6)) : nil
+        // Read in one go: between a look and a second one the title can give way to the next step's, which is no failure.
+        guard let first = try? titles.element(boundBy: 0).snapshot() else { return nil }
+        return String(first.identifier.dropFirst(6))
     }
 
     private func title(_ id: String) -> XCUIElement { app.staticTexts["coach.\(id)"] }

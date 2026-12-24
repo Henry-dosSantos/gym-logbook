@@ -1550,23 +1550,27 @@ struct ExerciseDetail: View {
         withAnimation(reduceMotion ? nil : Theme.snappy) { placeFilter = next }
     }
 
-    /// Above the chart: the lb/kg switch (weighted exercises) on the left, the place filter on the right.
+    /// Above the side panel, or with nothing to chart: the lb/kg switch (weighted exercises) on the left, the place
+    /// filter on the right. Over a chart the page scrolls with, they stand beside its readout.
     @ViewBuilder private var topRow: some View {
-        let filters = places.count > 1 && !basePoints.isEmpty
-        if !basePoints.isEmpty || filters {
+        if !basePoints.isEmpty {
             HStack(alignment: .top, spacing: 8) {
-                if !basePoints.isEmpty {
-                    ProgressUnitSwitch(unit: units) { model.setProgressUnit($0) }
-                }
+                unitSwitch
                 Spacer(minLength: 0)
-                if filters {
-                    PlaceFilter(places: places, shown: shownPlaces, filtered: shownPlaces != [defaultPlace], menu: placeMenu,
-                                toggle: togglePlace)
-                }
+                if places.count > 1 { placeButton }
             }
             .background { MenuBackdrop(state: placeMenu) { placeMenu.open = nil } }
             .zIndex(1)
         }
+    }
+
+    private var unitSwitch: some View {
+        ProgressUnitSwitch(unit: units) { model.setProgressUnit($0) }
+    }
+
+    private var placeButton: some View {
+        PlaceFilter(places: places, shown: shownPlaces, filtered: shownPlaces != [defaultPlace], menu: placeMenu,
+                    toggle: togglePlace)
     }
 
     private var goal: Goal? { goals.goals[key] }
@@ -1784,12 +1788,15 @@ struct ExerciseDetail: View {
                 // Two sessions side by side where both fit (the open Duo upright).
                 let columns = width >= 620 && !typeSize.isAccessibilitySize ? 2 : 1
                 return VStack(alignment: .leading, spacing: screen.wide && available < 610 ? 16 : Theme.section) {
-                    topRow
+                    if points.isEmpty { topRow }
                     if !points.isEmpty {
                         TrendExplorer(name: name, units: units, line: chartLine, series: displayedSeries, goal: displayedGoal, assisted: assisted,
                                       first: chartFirst, now: now,
                                       height: chartHeight(available), period: $period, focus: $focus,
-                                      open: revealWorkout, order: orderText)
+                                      open: revealWorkout, order: orderText, unitSwitch: AnyView(unitSwitch),
+                                      places: places.count > 1 ? AnyView(placeButton) : nil, placeMenu: placeMenu)
+                            // The places drop over what is under the chart.
+                            .zIndex(1)
                         if model.showsOneRM(key) { oneRMSummary }
                         goalSection
                         recentTile(columns: columns)
@@ -2262,6 +2269,13 @@ private struct TrendExplorer: View {
     var layout: ChartLayout = .regular
     /// The full-screen button in the chart's corner (landscape only): opens or closes the full-screen chart.
     var expand: (() -> Void)? = nil
+    /// Beside the readout: lb or kg, and the places shown. Nil where a panel beside the chart has them.
+    var unitSwitch: AnyView? = nil
+    var places: AnyView? = nil
+    var placeMenu: MenuState<Bool>? = nil
+    /// Room at the left of the plot for its weights, so the line never runs through them.
+    @ScaledMetric(relativeTo: .caption2) private var scaledLead: CGFloat = 28
+    private var lead: CGFloat { min(scaledLead, 44) }
     @State private var position: Double?
     @State private var inspection: Double?
     /// The point the finger last let go on. It stays shown (and opens its workout on a tap) until Today, or until
@@ -2401,7 +2415,11 @@ private struct TrendExplorer: View {
                 }
                 // One button at a time, so the row is never taller than the readout and the chart under it stays put.
                 // Zoomed in on days gone by, the way back is out first, then to today.
-                ZStack(alignment: .trailing) {
+                // lb and kg give their place to it, or the readout would shrink.
+                ZStack(alignment: .topTrailing) {
+                    if let unitSwitch, held == nil, zoom == nil {
+                        unitSwitch.transition(Theme.grow(.trailing))
+                    }
                     if held != nil, zoom == nil {
                         Button("Today") { withAnimation(Theme.snappy) { pinned = nil } }
                             .buttonStyle(GlassCapsuleStyle(height: Theme.tap))
@@ -2416,7 +2434,10 @@ private struct TrendExplorer: View {
                         .transition(Theme.grow(.trailing))
                     }
                 }
+                if let places { places }
             }
+            .background { if let placeMenu { MenuBackdrop(state: placeMenu) { placeMenu.open = nil } } }
+            .zIndex(1)
             .animation(Theme.snappy, value: held == nil)
             .animation(Theme.snappy, value: zoom == nil)
             .coachMark(.readout, radius: 24)
@@ -2427,7 +2448,7 @@ private struct TrendExplorer: View {
                     TrendPlot(series: series, endTime: end.timeIntervalSinceReferenceDate, logDuration: log(duration),
                               duration: duration, holdsSpot: zoomGlides,
                               goal: target == nil || zoom != nil ? nil : goal, inspecting: inspection != nil || held != nil,
-                              selected: shown?.date, goalSelected: onGoal)
+                              selected: shown?.date, goalSelected: onGoal, lead: lead)
                         .id(line)
                         .transition(Theme.sweep)
                 }
@@ -2616,8 +2637,10 @@ private struct TrendExplorer: View {
     private func chartGestures(width: CGFloat, window: ClosedRange<Date>, bounds: ClosedRange<Date>,
                                nearest: @escaping (Double) -> ProgressPoint?,
                                isGoal: @escaping (Double) -> Bool) -> some View {
-        let inner = max(1, Double(width) - 20)
-        let fraction: (CGFloat) -> Double = { x in max(0, min(1, (Double(x) - 10) / inner)) }
+        // The same edges as the plot's (`TrendPlot`).
+        let left = 10 + Double(lead)
+        let inner = max(1, Double(width) - 10 - left)
+        let fraction: (CGFloat) -> Double = { x in max(0, min(1, (Double(x) - left) / inner)) }
         // Lifting the finger leaves the point it was on. The latest one is today's reading anyway, so nothing stays
         // pinned there.
         // Let go on the goal: nothing stays pinned (the goal is always there to drag back to).
@@ -2855,6 +2878,8 @@ private struct TrendPlot: View, Animatable {
     let selected: Date?
     /// The finger is on the goal: its dot turns orange, with the cursor through it.
     var goalSelected = false
+    /// Room for the weights at the left, which the line stays out of.
+    var lead: CGFloat = 0
 
     var animatableData: AnimatablePair<Double, AnimatablePair<Double, Double>> {
         get { AnimatablePair(logDuration, AnimatablePair(duration, endTime)) }
@@ -2871,7 +2896,8 @@ private struct TrendPlot: View, Animatable {
             let assisted = series[0].assisted
             let seconds = holdsSpot ? max(1, duration) : exp(logDuration)
             let end = Date(timeIntervalSinceReferenceDate: endTime)
-            let width = max(1, size.width - 20)
+            let left = 10 + Double(lead)
+            let width = max(1, size.width - 10 - left)
             // Room above and below the line, never more than the chart has: while the chart's frame grows (opening,
             // going full screen) a fixed 14 pt each side put the line under the bottom edge, where it was cut off.
             // The line may only leave through the sides (the time period), never the top or bottom.
@@ -2904,7 +2930,7 @@ private struct TrendPlot: View, Animatable {
             var samples: [(x: Double, value: Double, date: Date)] = []
             if first <= last {
                 for i in (first...last).reversed() {
-                    samples.append((10 + width * fractions[i], series[i].load, series[i].date))
+                    samples.append((left + width * fractions[i], series[i].load, series[i].date))
                 }
             }
             let pad = max((high - low) * 0.12, high * 0.02, 1)
@@ -2949,21 +2975,24 @@ private struct TrendPlot: View, Animatable {
                 previous = point
                 if sample.date == selected { highlight = point }
             }
+            // Zoomed in, the line runs on to sessions before this stretch: it ends where the weights begin.
+            var line = context
+            line.clip(to: Path(CGRect(x: left - 6, y: 0, width: size.width - left + 6, height: size.height)))
             if let firstPoint, let previous, previous.x > firstPoint.x {
                 var area = path
                 area.addLine(to: CGPoint(x: previous.x, y: size.height))
                 area.addLine(to: CGPoint(x: firstPoint.x, y: size.height))
                 area.closeSubpath()
-                context.fill(area, with: .linearGradient(
+                line.fill(area, with: .linearGradient(
                     Gradient(colors: [Theme.text.opacity(0.22), Theme.text.opacity(0)]),
                     startPoint: CGPoint(x: 0, y: 14), endPoint: CGPoint(x: 0, y: size.height)))
             } else if let previous {
                 // One session on screen: no line to fill, so it gets its dot.
                 dot(previous, 4, Theme.text)
             }
-            context.stroke(path, with: .color(Theme.text), style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
-            // The weights go over the line, which parts softly around them: a flat stretch at a guide's height ran
-            // straight through its number.
+            line.stroke(path, with: .color(Theme.text), style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
+            // The line starts right of the weights. One too wide for its room (large text, "1,002.5") still goes over
+            // it, and the line parts softly around the number.
             for label in labels {
                 let room = label.text.measure(in: size)
                 let box = CGRect(x: 2, y: label.y - room.height, width: room.width, height: room.height)
@@ -2974,7 +3003,7 @@ private struct TrendPlot: View, Animatable {
                 context.draw(label.text, at: CGPoint(x: 2, y: label.y), anchor: .bottomLeading)
             }
             if let target, let previous {
-                let endPoint = CGPoint(x: width + 10, y: y(target))
+                let endPoint = CGPoint(x: left + width, y: y(target))
                 var rule = Path()
                 rule.move(to: previous)
                 rule.addLine(to: endPoint)
