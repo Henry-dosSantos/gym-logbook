@@ -808,12 +808,12 @@ struct WorkoutView: View {
     private var barTitle: some View {
         HStack(spacing: 6) {
             Button { cover = .options } label: {
-                // A long name wraps, never "...".
+                // A long name wraps, never "...". One word gets smaller instead: at large text "Push" broke in two.
                 Text(titleText)
                     .font(tinyBar ? .caption.weight(.semibold) : barHoldsTools ? .subheadline.weight(.semibold) : .headline)
                     .foregroundStyle(Theme.text)
-                    .lineLimit(titleText.count > 18 || tinyBar ? 3 : 2)
-                    .minimumScaleFactor(tinyBar ? 0.5 : 0.6)
+                    .lineLimit(!titleText.contains(" ") ? 1 : titleText.count > 18 || tinyBar ? 3 : 2)
+                    .minimumScaleFactor(tinyBar || !titleText.contains(" ") ? 0.5 : 0.6)
                     .frame(maxHeight: 44)
                     .rolls(titleText, alignment: .center)
             }
@@ -2796,14 +2796,15 @@ private struct PlaceButton: View {
                         size: 22)
                 .font(.subheadline.weight(.semibold))
                 .frame(width: 32, height: 32)
+                // In here, not on the page: every layer on the page's own type is stack the phone needs to build it.
+                // The icon alone, so the ring stays clear of the name beside it.
+                .coachMark(.place, radius: 16)
                 .spreads(isOpen, off: .clear)
                 .animation(MenuMotion.button(isOpen), value: isOpen)
                 .frame(width: Theme.tap, height: Theme.tap)
                 .contentShape(Circle())
         }
         .buttonStyle(.press)
-        // In here, not on the page: every layer on the page's own type is stack the phone needs to build it.
-        .coachMark(.place, radius: 22)
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { state.frame = $0 }
         .accessibilityLabel("Place, \(model.place.title)")
         .accessibilityHint("Shows the places to pick from for this whole workout")
@@ -2950,7 +2951,7 @@ private struct WorkoutOptionsSheet: View {
                           selection: Binding(get: { model.place },
                                              set: { new in withAnimation(reduceMotion ? nil : Theme.snappy) { model.setPlace(new) } }),
                           symbol: { $0.symbol }, wraps: true)
-                Text("Barbell and dumbbell sets near the same weight count everywhere. Everything else keeps to each place.")
+                Text("Barbell and dumbbell sets near the same weight count everywhere. The rest stay separate.")
                     .font(.footnote)
                     .fixedSize(horizontal: false, vertical: true)
             }

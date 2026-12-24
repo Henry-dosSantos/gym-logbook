@@ -1003,7 +1003,7 @@ struct CoachStep: Identifiable, Equatable {
                       done: { $0.current != $1.exercise },
                       perform: { $0.pageWorkout(forward: true) }),
             CoachStep(id: "place", target: .marks([.place]), title: "Gym or home?",
-                      text: "Barbell and dumbbell sets near the same weight count everywhere. Everything else keeps to each place.",
+                      text: "Barbell and dumbbell sets near the same weight count everywhere. The rest stay separate.",
                       gesture: .look, tab: .workout, glides: true),
             CoachStep(id: "finish", target: .marks([.finish]), title: "All done? Finish",
                       text: "The flag is up here the whole workout. Tap it.",
