@@ -1014,13 +1014,13 @@ struct WorkoutView: View {
         .accessibilityLabel("Progress for \(name)")
     }
 
-    /// Beside the name each icon has a thin ring; in the bar the two share one glass, so they have none.
+    /// Beside the name each icon stands on a disc, like Note above it; in the bar the two share one glass, so they have none.
     private func toolIcon(inBar: Bool, @ViewBuilder _ icon: () -> some View) -> some View {
         icon()
             .foregroundStyle(Theme.text)
             .frame(width: 40, height: 40)
-            .overlay {
-                if !inBar { Circle().strokeBorder(Theme.text.opacity(0.35), lineWidth: 1) }
+            .background {
+                if !inBar { Circle().fill(Theme.tile) }
             }
             .frame(width: inBar ? 40 : Theme.tap, height: Theme.tap)
             .contentShape(Circle())
@@ -1365,8 +1365,11 @@ struct WorkoutView: View {
         let backUndo = model.arrivedFrom != nil
         if !sets.isEmpty || !warmups.isEmpty || undoable || backUndo, let name = model.current {
             let exercise = model.currentExercise
+            // Undo and the note stand on the newest set, unless its row is full (RPE, 1RM, large text). An Undo with
+            // no set to stand on keeps a row of its own.
+            let onRow = !sets.isEmpty && !columns && !model.prefs.rpeOn && !model.showsOneRM(name) && typeSize <= .xLarge
             VStack(alignment: .leading, spacing: 4) {
-                HStack {
+                if !onRow { HStack {
                     // Beside the logging side it needs to say whose sets these are.
                     if columns { Text(name).font(.headline).lineLimit(4).minimumScaleFactor(0.8).rolls(name).padding(.leading, 6) }
                     Spacer(minLength: 0)
@@ -1398,7 +1401,7 @@ struct WorkoutView: View {
                         .transition(Theme.grow(.trailing))
                         .accessibilityLabel("Undo last set")
                     }
-                }
+                } }
                 if let note = exercise?.note {
                     Button {
                         cover = .writeNote(.exercise(name, note))
@@ -1407,6 +1410,7 @@ struct WorkoutView: View {
                             .font(.body)
                             .multilineTextAlignment(.leading)
                             .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.vertical, onRow ? 6 : 0)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.fluid)
@@ -1418,14 +1422,52 @@ struct WorkoutView: View {
                 SetRows(sets: sets.map(model.displaySet), units: model.liftUnit, notes: exercise?.setNotes ?? [], onTap: { i in
                     cover = .edit(SetEdit(index: i, set: sets[i]))
                 }, highlightCurrent: true, recordIndex: model.recordIndex(entry: model.currentEntry, model.current ?? ""),
-                        rpes: model.prefs.rpeOn ? exercise?.rpes ?? [] : [], showsOneRM: model.showsOneRM(name))
+                        rpes: model.prefs.rpeOn ? exercise?.rpes ?? [] : [], showsOneRM: model.showsOneRM(name),
+                        newest: onRow ? AnyView(newestSetButtons(name, hasNote: exercise?.note != nil)) : nil)
             }
-            .padding(12)
+            // The newest row's shape follows the card's corners, 8 pt inside them.
+            .padding(.horizontal, onRow ? 16 : 12)
+            .padding(.vertical, onRow ? 8 : 12)
             .foregroundStyle(Theme.text)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Theme.tile, in: Theme.squircle)
             .transition(Theme.unfold)
         }
+    }
+
+    /// On the newest set's row: a note on the exercise (a set gets its own from tapping it), and Undo.
+    private func newestSetButtons(_ name: String, hasNote: Bool) -> some View {
+        HStack(spacing: 0) {
+            Button {
+                cover = .writeNote(.exercise(name, model.currentExercise?.note))
+            } label: {
+                Image(systemName: hasNote ? "pencil.line" : "square.and.pencil")
+                    .font(.body.weight(.semibold))
+                    .frame(width: 40, height: Theme.tap)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.press)
+            .accessibilityLabel(hasNote ? "Edit the note on \(name)" : "Add a note to \(name)")
+            Button {
+                if let forward = model.undoPageForward() { way.forward = forward }
+                withAnimation(reduceMotion ? nil : Theme.spring) { model.undo() }
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "arrow.uturn.backward")
+                    Text("Undo")
+                }
+                .font(.subheadline.weight(.semibold))
+                .fixedSize()
+                .padding(.horizontal, 11)
+                .frame(minHeight: 34)
+                .background(Theme.text.opacity(0.14), in: Capsule())
+                .frame(minHeight: Theme.tap)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.press)
+            .accessibilityLabel("Undo last set")
+        }
+        .foregroundStyle(Theme.text)
     }
 
     private var warmupRows: [(index: Int, set: SetInput)] {
@@ -1880,7 +1922,7 @@ struct ValueTile: View {
                         }
                         .padding(.horizontal, 9)
                         .frame(minWidth: 48, minHeight: Theme.tap)
-                        .background(Theme.text.opacity(0.1), in: Capsule())
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.press)
                     .accessibilityLabel("Switch between pounds and kilograms")
@@ -1912,8 +1954,7 @@ struct ValueTile: View {
                         BarbellGlyph()
                             .frame(width: 20, height: 20)
                             .frame(minWidth: Theme.tap, minHeight: Theme.tap)
-                            .background(Theme.text.opacity(0.1), in: Circle())
-                            .contentShape(Circle())
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.press)
                     .transition(Theme.grow())
@@ -2576,7 +2617,6 @@ private struct PlaceButton: View {
                 .font(.subheadline.weight(.semibold))
                 .frame(width: 32, height: 32)
                 .spreads(isOpen, off: .clear)
-                .overlay { Circle().strokeBorder(Theme.text.opacity(0.35), lineWidth: 1) }
                 .animation(Theme.snappy, value: isOpen)
                 .frame(width: Theme.tap, height: Theme.tap)
                 .contentShape(Circle())

@@ -67,41 +67,51 @@ struct BarLoader: View {
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 20) {
                         drawing
-                        words.frame(width: 230, alignment: .leading)
+                        words(centered: false).frame(width: 230, alignment: .leading)
                     }
                     .frame(minWidth: 520)
-                    VStack(alignment: .leading, spacing: 10) { drawing; words }
+                    VStack(alignment: .leading, spacing: 10) { drawing; words(centered: true) }
                 }
             } else {
                 drawing
-                words
+                words(centered: true)
             }
         }
     }
 
     private var drawing: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            BarDrawing(plates: shown, colored: model.prefs.weekColors, height: fit == .short ? 0.48 : 1)
+            BarDrawing(plates: shown, colored: model.prefs.weekColors, height: fit == .short ? 0.6 : 1.2,
+                       thickness: fit == .short ? 1 : 1.2)
                 .padding(.vertical, 2)
+                // In the middle; a bar too long for the card starts at its left edge and scrolls.
+                .frame(minWidth: room)
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { room = $0 }
         .scrollBounceBehavior(.basedOnSize)
         .accessibilityHidden(true)
     }
 
-    private var words: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(sum)
-                .font(.title3.weight(.bold))
-                .contentTransition(.numericText())
+    /// The plates' numbers stand under them, so only an empty bar is named.
+    private func words(centered: Bool) -> some View {
+        VStack(alignment: centered ? .center : .leading, spacing: 4) {
+            if load.plates.isEmpty {
+                Text(sum)
+                    .font(.title3.weight(.bold))
+                    .transition(Theme.unfold)
+            }
             Text(status)
                 .font(.body.weight(.medium))
                 .fixedSize(horizontal: false, vertical: true)
                 .rolls(status)
         }
+        .multilineTextAlignment(centered ? .center : .leading)
+        .frame(maxWidth: centered ? .infinity : nil)
         .fontDesign(.rounded)
         .animation(Theme.quick, value: sum)
         .animation(Theme.quick, value: status)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Each side: \(sum). \(status)")
     }
 
     /// The plates' numbers under them say the sum; only a load that comes up light gets a word, under the switch.

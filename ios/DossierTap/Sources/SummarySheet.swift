@@ -118,6 +118,8 @@ private struct Recap {
         let name: String
         let value: String
         let icon: String
+        /// A best that didn't reach a goal too.
+        var isBest: Bool { title == "Personal best" }
     }
 
     let title: String
@@ -293,7 +295,9 @@ private struct SummaryContent: View {
                 page(.tight, width: width)
                 scrolling(.standard, width: width)
             }
-            .frame(maxHeight: .infinity, alignment: .center)
+            // A short workout, its check over the name, stands in the middle. A longer one starts under the grabber, so
+            // the room left over is in one place.
+            .frame(maxHeight: .infinity, alignment: recap.steps.count <= 3 ? .center : .top)
         }
     }
 
@@ -409,9 +413,13 @@ private struct SummaryContent: View {
         }
     }
 
+    /// Two or more plain bests share one heading; a goal keeps its own words.
     private func awards(_ density: Density) -> some View {
-        VStack(alignment: .leading, spacing: density.dense ? 6 : 10) {
-            ForEach(Array(recap.awards.enumerated()), id: \.offset) { _, award in
+        let bests = recap.awards.filter(\.isBest)
+        let grouped = bests.count > 1
+        return VStack(alignment: .leading, spacing: density.dense ? 6 : 10) {
+            if grouped { bestsList(bests, density) }
+            ForEach(Array(recap.awards.filter { !grouped || !$0.isBest }.enumerated()), id: \.offset) { _, award in
                 HStack(spacing: 12) {
                     Image(systemName: award.icon)
                         .font(density.dense ? .body.bold() : .title2.bold())
@@ -439,6 +447,37 @@ private struct SummaryContent: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         .modifier(Arrival(ready: ready, delay: 0.30))
+    }
+
+    /// "5 personal bests", then a line for each.
+    private func bestsList(_ bests: [Recap.Award], _ density: Density) -> some View {
+        let gap: CGFloat = switch density { case .spacious: 9; case .standard: 7; case .compact: 5; case .tight: 3 }
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 10) {
+                Image(systemName: "trophy.fill")
+                    .font(density.dense ? .body.bold() : .title3.bold())
+                    .accessibilityHidden(true)
+                Text("\(bests.count) personal bests").font(density.dense ? .subheadline.bold() : .headline)
+            }
+            .foregroundStyle(reward)
+            .padding(.vertical, gap)
+            .accessibilityAddTraits(.isHeader)
+            ForEach(Array(bests.enumerated()), id: \.offset) { _, best in
+                Divider()
+                let layout = largeText || split
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+                    : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
+                layout {
+                    Text(best.name).font(density.name)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Text(best.value).font(density.name.monospacedDigit())
+                        .multilineTextAlignment(largeText || split ? .leading : .trailing)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.vertical, gap)
+                .accessibilityElement(children: .combine)
+            }
+        }
     }
 
     // MARK: Set table

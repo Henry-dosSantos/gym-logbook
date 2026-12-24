@@ -74,6 +74,9 @@ struct SetRows: View {
     var rpes: [Double?] = []
     /// Show each set's estimated 1RM after its weight (1RM switch on).
     var showsOneRM = false
+    /// Buttons at the end of the last row (Undo while logging). They move down to each new set. Every row keeps their
+    /// room free, so the reps stay in one column.
+    var newest: AnyView? = nil
 
     @ScaledMetric(relativeTo: .footnote) private var scaledCircle: CGFloat = 26
     private var circle: CGFloat { min(scaledCircle, 36) }
@@ -95,6 +98,14 @@ struct SetRows: View {
                 if let onTap {
                     Button { onTap(i) } label: { row(i, set, best: best).contentShape(Rectangle()) }
                         .buttonStyle(.fluid)
+                        // Over the row's button, not in it: a button inside another never gets its taps.
+                        .overlay(alignment: .topTrailing) {
+                            if let newest, i == sets.count - 1 {
+                                newest
+                                    .matchedGeometryEffect(id: "newest", in: marks)
+                                    .transition(Theme.transition(.identity))
+                            }
+                        }
                         .transition(Theme.unfold)
                         .accessibilityHint("Edit this set")
                 } else {
@@ -188,15 +199,20 @@ struct SetRows: View {
                     .monospacedDigit()
                     .frame(width: 46, alignment: .trailing)
             }
-            ZStack {
-                if best == i {
-                    Image(systemName: "star.fill")
-                        .font(.footnote)
-                        .transition(Theme.grow())
+            // Beside the row's buttons there is only room for the star once a set has earned it.
+            if newest == nil || best != nil {
+                ZStack {
+                    if best == i {
+                        Image(systemName: "star.fill")
+                            .font(.footnote)
+                            .transition(Theme.grow())
+                    }
                 }
+                .frame(width: 18, height: 18)
+                .padding(.leading, newest == nil ? 8 : 4)
+                .transition(Theme.grow(.trailing))
             }
-            .frame(width: 18, height: 18)
-            .padding(.leading, 8)
+            if let newest { newest.hidden().accessibilityHidden(true).padding(.leading, 6) }
         }
         .frame(minHeight: Theme.tap)
         // One line per set, weight to star: past this size it was cut or the reps broke over two lines.
