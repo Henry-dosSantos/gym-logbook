@@ -307,16 +307,18 @@ struct StepperRow: View {
     /// What the setting does, under its title.
     var blurb: String? = nil
     let value: String
-    let canDecrease: Bool
-    let canIncrease: Bool
+    /// These four are called over and over by one hold or drag, while the row is not drawn again: each has to read the
+    /// value as it is then. With one read as the row was drawn, holding moved a single step (rules.py looks for it).
+    let canDecrease: () -> Bool
+    let canIncrease: () -> Bool
     let decrease: () -> Void
     let increase: () -> Void
     /// Steps taken by the current hold-and-drag, so the value follows the finger back to where it started.
     @State private var applied = 0
 
     private func follow(_ steps: Int) {
-        while applied < steps, canIncrease { increase(); applied += 1; if !canIncrease { break } }
-        while applied > steps, canDecrease { decrease(); applied -= 1; if !canDecrease { break } }
+        while applied < steps, canIncrease() { increase(); applied += 1; if !canIncrease() { break } }
+        while applied > steps, canDecrease() { decrease(); applied -= 1; if !canDecrease() { break } }
     }
 
     var body: some View {
@@ -339,13 +341,13 @@ struct StepperRow: View {
                 HStack(spacing: 8) {
                     Button(action: decrease) { Image(systemName: "minus") }
                         .buttonStyle(StepButtonStyle())
-                        .disabled(!canDecrease)
-                        .holdToRepeat { if canDecrease { decrease() } }
+                        .disabled(!canDecrease())
+                        .holdToRepeat { if canDecrease() { decrease() } }
                         .accessibilityLabel("Less")
                     Button(action: increase) { Image(systemName: "plus") }
                         .buttonStyle(StepButtonStyle())
-                        .disabled(!canIncrease)
-                        .holdToRepeat { if canIncrease { increase() } }
+                        .disabled(!canIncrease())
+                        .holdToRepeat { if canIncrease() { increase() } }
                         .accessibilityLabel("More")
                 }
             }
@@ -354,8 +356,8 @@ struct StepperRow: View {
         .accessibilityValue(value)
         .accessibilityAdjustableAction { direction in
             switch direction {
-            case .increment: if canIncrease { increase() }
-            case .decrement: if canDecrease { decrease() }
+            case .increment: if canIncrease() { increase() }
+            case .decrement: if canDecrease() { decrease() }
             @unknown default: break
             }
         }

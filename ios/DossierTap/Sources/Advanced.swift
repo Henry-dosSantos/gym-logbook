@@ -98,20 +98,21 @@ struct RepRangeSteppers: View {
     let name: String
 
     var body: some View {
-        let range = model.repRange(name)
-        VStack(spacing: 0) {
-            StepperRow(title: "From", value: "\(range.lowerBound) reps",
-                       canDecrease: range.lowerBound > 1, canIncrease: range.lowerBound < 30,
-                       decrease: { set(range.lowerBound - 1, range.upperBound) },
-                       increase: { set(range.lowerBound + 1, max(range.upperBound, range.lowerBound + 1)) })
+        VStack(spacing: 8) {
+            StepperRow(title: "From", value: "\(low) reps", canDecrease: { low > 1 }, canIncrease: { low < 30 },
+                       decrease: { set(low - 1, high) },
+                       increase: { set(low + 1, max(high, low + 1)) })
             Divider()
-            StepperRow(title: "To", value: "\(range.upperBound) reps",
-                       canDecrease: range.upperBound > 1, canIncrease: range.upperBound < 40,
-                       decrease: { set(min(range.lowerBound, range.upperBound - 1), range.upperBound - 1) },
-                       increase: { set(range.lowerBound, range.upperBound + 1) })
+            StepperRow(title: "To", value: "\(high) reps", canDecrease: { high > 1 }, canIncrease: { high < 40 },
+                       decrease: { set(min(low, high - 1), high - 1) },
+                       increase: { set(low, high + 1) })
         }
+        .padding(.bottom, 12)
         .monospacedDigit()
     }
+
+    private var low: Int { model.repRange(name).lowerBound }
+    private var high: Int { model.repRange(name).upperBound }
 
     private func set(_ low: Int, _ high: Int) {
         withAnimation(Theme.quick) { model.setRepRange(name, max(1, low)...max(1, low, high)) }
@@ -164,7 +165,6 @@ struct RepRangeList: View {
                         .accessibilityHint(isOpen ? "Hide" : "Change the range")
                         if isOpen {
                             RepRangeSteppers(name: name)
-                                .padding(.bottom, 8)
                                 .transition(Theme.unfold)
                         }
                     }

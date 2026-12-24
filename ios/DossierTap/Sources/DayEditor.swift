@@ -465,10 +465,10 @@ struct RepRangeSheet: View {
                         .foregroundStyle(Theme.mid)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                StepperRow(title: "From", value: "\(low) reps", canDecrease: low > 1, canIncrease: low < 30,
+                StepperRow(title: "From", value: "\(low) reps", canDecrease: { low > 1 }, canIncrease: { low < 30 },
                            decrease: { low -= 1 },
                            increase: { low += 1; high = max(low, high) })
-                StepperRow(title: "To", value: "\(high) reps", canDecrease: high > 1, canIncrease: high < 40,
+                StepperRow(title: "To", value: "\(high) reps", canDecrease: { high > 1 }, canIncrease: { high < 40 },
                            decrease: { high -= 1; low = min(low, high) },
                            increase: { high += 1 })
             }

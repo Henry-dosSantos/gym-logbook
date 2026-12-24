@@ -589,17 +589,21 @@ extension SettingsScreen {
         SettingsCard(title: "Progression",
                      explain: "Dossier suggests one more rep each time, up to the top of the range. After two sessions in a row at the top, add \(jsNumber(increment)) \(units) and aim for one rep under it.") {
             StepperRow(title: "Reps to move up", blurb: "The top of the range, unless an exercise has its own.", value: jsNumber(rule.target),
-                       canDecrease: rule.target > 1, canIncrease: rule.target < 30,
-                       decrease: { setRule(.target, rule.target - 1) },
-                       increase: { setRule(.target, rule.target + 1) })
+                       canDecrease: { topReps > 1 }, canIncrease: { topReps < 30 },
+                       decrease: { setRule(.target, topReps - 1) },
+                       increase: { setRule(.target, topReps + 1) })
             Divider()
             // The same step as the workout's − and +: 5 lb or 2.5 kg.
             StepperRow(title: "Weight to add", blurb: "How much heavier the next weight is.", value: "\(jsNumber(increment)) \(units)",
-                       canDecrease: increment > model.step, canIncrease: increment < 50,
-                       decrease: { setRule(.increment, model.scale.stored(max(model.step, increment - model.step))) },
-                       increase: { setRule(.increment, model.scale.stored(min(50, increment + model.step))) })
+                       canDecrease: { addedWeight > model.step }, canIncrease: { addedWeight < 50 },
+                       decrease: { setRule(.increment, model.scale.stored(max(model.step, addedWeight - model.step))) },
+                       increase: { setRule(.increment, model.scale.stored(min(50, addedWeight + model.step))) })
         }
     }
+
+    /// The two progression values as they are now, for the steppers' holds and drags.
+    private var topReps: Double { globalRule(model.settings, units: model.prefs.logUnit).target }
+    private var addedWeight: Double { model.scale.shown(globalRule(model.settings, units: model.prefs.logUnit).increment) }
 
     /// Every exercise's rep range, on its own page.
     fileprivate var repRangesCard: some View {
@@ -810,7 +814,7 @@ extension SettingsScreen {
                 let every = schedule.restEvery
                 StepperRow(title: "Rest after every", blurb: "How many workout days come before a rest day.",
                            value: "\(every) workout \(every == 1 ? "day" : "days")",
-                           canDecrease: every > 1, canIncrease: every < 7,
+                           canDecrease: { model.schedule.restEvery > 1 }, canIncrease: { model.schedule.restEvery < 7 },
                            decrease: { setRestEvery(model.schedule.restEvery - 1) },
                            increase: { setRestEvery(model.schedule.restEvery + 1) })
                     .transition(Theme.swap(.leading))
@@ -1141,7 +1145,8 @@ extension SettingsScreen {
                     }
                     Divider()
                     StepperRow(title: "Rest between sets", blurb: "How long the timer runs.", value: RestFormat.clock(seconds),
-                               canDecrease: seconds > Self.restRange.lowerBound, canIncrease: seconds < Self.restRange.upperBound,
+                               canDecrease: { model.prefs.restSeconds > Self.restRange.lowerBound },
+                               canIncrease: { model.prefs.restSeconds < Self.restRange.upperBound },
                                decrease: { stepRest(-1) }, increase: { stepRest(1) })
                 }
                 .transition(Theme.unfold)
