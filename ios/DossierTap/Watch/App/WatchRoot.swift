@@ -194,7 +194,7 @@ struct WatchRoot: View {
                 ToolbarItem(placement: .topBarLeading) {
                     let set = shown.last { $0.isSet } ?? live
                     SetTitle(state: set.state, reachable: set.reachable, waiting: set.waiting,
-                             shows: shown.last?.isSet == true)
+                             page: set.id, shows: shown.last?.isSet == true)
                 }
             }
         }
@@ -631,6 +631,8 @@ private struct SetTitle: View {
     let state: WatchState
     let reachable: Bool
     let waiting: Int
+    /// The page these words belong to.
+    let page: Int
     /// False beside a page that is no set: the words go down under their line, and come up again with the next set.
     let shows: Bool
 
@@ -648,6 +650,12 @@ private struct SetTitle: View {
         .minimumScaleFactor(0.6)
         // Up to the clock: any wider and watchOS hides the time (about 110 pt on 46 mm).
         .frame(maxWidth: WKInterfaceDevice.current().screenBounds.width - 98, alignment: .leading)
+        .animation(watchMotion(.snappy(duration: 0.25)), value: set)
+        .animation(watchMotion(.snappy(duration: 0.25)), value: reachable)
+        .animation(watchMotion(.snappy(duration: 0.25)), value: waiting)
+        // Another page has its own words, whole from the start: they roll only when the set changes on the same page.
+        .id(page)
+        .transition(.identity)
         .offset(y: shows ? 0 : 40)
         // Cut off above and below only: at the sides it cut into the last letter.
         .mask { Rectangle().padding(.horizontal, -20) }
@@ -655,9 +663,6 @@ private struct SetTitle: View {
         .accessibilityHidden(!shows)
         // Level with the time: the bar centres its items a little below the clock.
         .offset(y: -9)
-        .animation(watchMotion(.snappy(duration: 0.25)), value: set)
-        .animation(watchMotion(.snappy(duration: 0.25)), value: reachable)
-        .animation(watchMotion(.snappy(duration: 0.25)), value: waiting)
         .accessibilityElement(children: .combine)
     }
 
@@ -942,6 +947,12 @@ private struct MessageScreen: View {
     let title: String
     let message: String
 
+    /// The last two words stay on one line: "it." stood on a line of its own.
+    private var together: String {
+        guard let space = message.lastIndex(of: " ") else { return message }
+        return message.replacingCharacters(in: space...space, with: "\u{00A0}")
+    }
+
     var body: some View {
         VStack(spacing: 8) {
             Text(title)
@@ -951,7 +962,7 @@ private struct MessageScreen: View {
                 .fontDesign(.rounded)
                 .lineLimit(2)
                 .multilineTextAlignment(.center)
-            Text(message)
+            Text(together)
                 .rolls(message, alignment: .center)
                 .animation(watchMotion(.snappy(duration: 0.25)), value: message)
                 .font(.body)
