@@ -75,6 +75,7 @@ struct PlacesList: View {
             .frame(width: Theme.tap, height: Theme.tap)
             .contentShape(Rectangle())
             .disabled(listed && stays)
+            .opacity(listed && stays ? 0.3 : 1)
             .accessibilityLabel(listed ? "Remove \(place.title)" : "Put \(place.title) back")
             Button { renaming = place } label: {
                 HStack(spacing: 8) {
