@@ -496,3 +496,28 @@ func numbered<Value>(_ items: [Value], by text: (Value) -> String) -> [Numbered<
         return Numbered(id: "\(key)#\(seen[key] ?? 1)", index: index, value: item)
     }
 }
+
+/// Names for rows that also change in place. `numbered` tells a row apart by what it says, so changing one took the old
+/// row away and put another in the same spot, one on top of the other. These remember what the list said before: a row
+/// that was changed keeps its name, and one that was deleted takes only its own with it. Kept in a view's `@State`.
+@MainActor
+final class RowNames {
+    private var lists: [String: [(id: Int, says: String)]] = [:]
+    private var next = 0
+
+    func rows<Value>(_ items: [Value], in list: String = "", by text: (Value) -> String) -> [Numbered<Value>] {
+        let new = items.map(text), old = lists[list] ?? []
+        var ids = old.map(\.id)
+        if new.count != old.count {
+            let shorter = min(new.count, old.count)
+            var top = 0
+            while top < shorter, old[top].says == new[top] { top += 1 }
+            var end = 0
+            while end < shorter - top, old[old.count - 1 - end].says == new[new.count - 1 - end] { end += 1 }
+            let added = (0..<(new.count - top - end)).map { _ in next += 1; return next }
+            ids = Array(ids.prefix(top)) + added + Array(ids.suffix(end))
+        }
+        lists[list] = Array(zip(ids, new)).map { (id: $0.0, says: $0.1) }
+        return items.indices.map { Numbered(id: "\(list)#\(ids[$0])", index: $0, value: items[$0]) }
+    }
+}

@@ -72,6 +72,7 @@ struct WorkoutView: View {
     @State private var menuSources = MenuSources()
     /// The warm-up just deleted, for Undo.
     @State private var deletedWarmup: DeletedWarmup?
+    @State private var warmupNames = RowNames()
     /// The ramp just filled in, for Undo and to say where it came from.
     @State private var filledRamp: FilledRamp?
     /// Where a hold-and-drag on the weight or reps started.
@@ -105,8 +106,10 @@ struct WorkoutView: View {
                 HealthSync.shared.attach(model)
                 await CloudSync.shared.attach(model)
             }
-            .animation(reduceMotion ? nil : Theme.snappy, value: model.warmupMode)
-            .animation(reduceMotion ? nil : Theme.snappy, value: model.warmupEditing)
+            // The spring the buttons, the card and the list under it ride on: with a quicker one for some of them, the
+            // pills were in place before the card had closed around them.
+            .animation(reduceMotion ? nil : Theme.spring, value: model.warmupMode)
+            .animation(reduceMotion ? nil : Theme.spring, value: model.warmupEditing)
     }
 
     private var page: some View {
@@ -1534,7 +1537,7 @@ struct WorkoutView: View {
 
     /// Warm-up mode: same screen, warm-up colour, the button logs warm-ups. No sheet.
     private func enterWarmupMode() {
-        withAnimation(reduceMotion ? nil : Theme.snappy) { model.setWarmupMode(true) }
+        withAnimation(reduceMotion ? nil : Theme.spring) { model.setWarmupMode(true) }
     }
 
     private func logWarmupFromTiles() {
@@ -1561,7 +1564,7 @@ struct WorkoutView: View {
                     .accessibilityHidden(true)
                     // The pills' own 44 points to tap make the space between the rows.
                     PillFlow(spacing: 6, rowSpacing: 0) {
-                        ForEach(numbered(rows, by: { "\($0.set)" })) { item in warmupPill(item.value) }
+                        ForEach(warmupNames.rows(rows, in: model.current ?? "", by: { "\($0.set)" })) { item in warmupPill(item.value) }
                         // The suggested sets are in: another one starts here.
                         if model.currentSets.isEmpty, !model.warmupMode, model.rampToFill.isEmpty {
                             Button(action: enterWarmupMode) {
@@ -1579,7 +1582,9 @@ struct WorkoutView: View {
                         }
                     }
                 }
-                .transition(Theme.unfold)
+                // Only the last one leaving takes the row with it, and "Warm-up deleted" stands in its place: a line
+                // runs across from one to the other.
+                .transition(Theme.sweep)
             }
             if let deleted = deletedWarmup, deleted.name == model.current {
                 HStack {
@@ -1589,7 +1594,7 @@ struct WorkoutView: View {
                         .font(.subheadline.weight(.semibold))
                         .frame(minWidth: Theme.tap, minHeight: Theme.tap)
                 }
-                .transition(Theme.unfold)
+                .transition(rows.isEmpty ? Theme.sweep : Theme.unfold)
                 .accessibilityElement(children: .contain)
             }
             if let filled = shownRamp {
@@ -1608,17 +1613,17 @@ struct WorkoutView: View {
                 .accessibilityElement(children: .contain)
             }
         }
-        .animation(reduceMotion ? nil : Theme.snappy, value: rows.map(\.set))
-        .animation(reduceMotion ? nil : Theme.snappy, value: model.warmupMode)
-        .animation(reduceMotion ? nil : Theme.snappy, value: deletedWarmup?.id)
-        .animation(reduceMotion ? nil : Theme.snappy, value: shownRamp?.id)
+        .animation(reduceMotion ? nil : Theme.spring, value: rows.map(\.set))
+        .animation(reduceMotion ? nil : Theme.spring, value: model.warmupMode)
+        .animation(reduceMotion ? nil : Theme.spring, value: deletedWarmup?.id)
+        .animation(reduceMotion ? nil : Theme.spring, value: shownRamp?.id)
         .optionsMenu(item: Binding<WarmupPick?>(get: {
             warmupOptions.flatMap { i in rows.first { $0.index == i }.map { WarmupPick(index: i, set: $0.set) } }
         }, set: { if $0 == nil { warmupOptions = nil } }), sources: menuSources) { row in
             let index = row.index
             return OptionsMenu(title: "Warm-up", message: Format.set(model.displaySet(row.set), units: model.liftUnit), options: [
                 MenuOption(title: "Edit warm-up", systemImage: "pencil") {
-                    withAnimation(reduceMotion ? nil : Theme.snappy) {
+                    withAnimation(reduceMotion ? nil : Theme.spring) {
                         model.beginEditingWarmup(index)
                         scrollPosition.scrollTo(edge: .top)
                     }
@@ -1635,7 +1640,7 @@ struct WorkoutView: View {
         let editing = model.warmupEditing == row.index
         return Button {
             guard !HoldGate.justHeld else { return }
-            withAnimation(reduceMotion ? nil : Theme.snappy) {
+            withAnimation(reduceMotion ? nil : Theme.spring) {
                 model.beginEditingWarmup(row.index)
                 scrollPosition.scrollTo(edge: .top)
             }
@@ -1662,7 +1667,8 @@ struct WorkoutView: View {
         .menuSource(row.index, in: menuSources)
         .accessibilityAction(named: "Make regular set") { makeWorking(row.index) }
         .accessibilityAction(named: "Delete warm-up") { deleteWarmup(row.index, row.set) }
-        .transition(Theme.grow())
+        // Into its own left end, so the next pill closes up behind it and never slides over it.
+        .transition(Theme.grow(.leading))
     }
 
     /// A warm-up that was really a working set: it becomes set 1.
@@ -1728,7 +1734,7 @@ struct WorkoutView: View {
                         .transition(Theme.grow())
                 }
             }
-            .animation(reduceMotion ? nil : Theme.snappy, value: sets)
+            .animation(reduceMotion ? nil : Theme.spring, value: sets)
             HStack(spacing: Theme.group) {
                 Button { enterWarmupMode() } label: { rampAction("Do my own") }
                     .buttonStyle(.press)
@@ -1937,7 +1943,7 @@ struct WorkoutView: View {
                         rampButton
                     }
                     Button {
-                        withAnimation(reduceMotion ? nil : Theme.snappy) { model.setWarmupMode(false) }
+                        withAnimation(reduceMotion ? nil : Theme.spring) { model.setWarmupMode(false) }
                     } label: {
                         secondaryAction(model.warmupEditing == nil ? "Done warming up" : "Cancel edit",
                                         symbol: model.warmupEditing == nil ? "checkmark" : "xmark")
@@ -1946,7 +1952,7 @@ struct WorkoutView: View {
                     .accessibilityLabel(model.warmupEditing == nil ? "Done warming up" : "Cancel edit")
                 }
                 .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                .animation(reduceMotion ? nil : Theme.snappy, value: model.rampToFill.isEmpty)
+                .animation(reduceMotion ? nil : Theme.spring, value: model.rampToFill.isEmpty)
                 // Solid and on top: it comes in over the suggestion, which folds up behind it.
                 .background(Theme.background)
                 .zIndex(1)

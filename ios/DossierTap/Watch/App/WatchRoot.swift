@@ -91,16 +91,12 @@ struct WatchRoot: View {
 
     var body: some View {
         let state = link.state
+        let showsDay = !state.active && link.waiting == 0 && state.plan?.isFor(.now) == true
         // For the top bar beside the clock (see the toolbar below).
         NavigationStack {
         ZStack {
             if !state.active {
-                if link.waiting == 0, let plan = state.plan, plan.isFor(.now) {
-                    DayScreen(plan: plan, reachable: link.reachable, starting: link.starting, send: link.send)
-                        .ignoresSafeArea(.container, edges: [.top, .bottom])
-                        // The first set comes up from under the day, which leaves over the top.
-                        .transition(.move(edge: .top))
-                } else {
+                if !showsDay {
                     IdleScreen(reachable: link.reachable, waiting: link.waiting)
                         .transition(.move(edge: .bottom))
                 }
@@ -136,12 +132,24 @@ struct WatchRoot: View {
                     }
                 }
                 // The rest lies to the right of the set: each comes in from its side as the other leaves by its own.
-                .transition(.move(edge: .leading))
+                // The day lies to the left of both, so the first set of a workout comes in from the right.
+                .transition(.asymmetric(insertion: .move(edge: link.fromDay ? .trailing : .leading),
+                                        removal: .move(edge: .leading)))
+            }
+            // Always there, off to the left while a workout is open: taken away by a transition, its words were gone at
+            // once and the rest of it stopped half way behind the clock.
+            if let plan = link.day {
+                DayScreen(plan: plan, returns: link.dayReturns, reachable: link.reachable, starting: link.starting, send: link.send)
+                    .ignoresSafeArea(.container, edges: [.top, .bottom])
+                    .offset(x: showsDay ? 0 : -(WKInterfaceDevice.current().screenBounds.width + 30))
+                    .allowsHitTesting(showsDay)
+                    .accessibilityHidden(!showsDay)
+                    .zIndex(1)
             }
         }
         }
         .animation(watchMotion(.snappy(duration: 0.25)), value: state.active)
-        .animation(watchMotion(.snappy(duration: 0.25)), value: state.plan)
+        .animation(watchMotion(.snappy(duration: 0.25)), value: showsDay)
         .animation(watchMotion(.snappy(duration: 0.25)), value: state.cardio)
         .animation(watchMotion(.snappy(duration: 0.25)), value: state.layout)
         .animation(watchMotion(.snappy(duration: 0.25)), value: state.resting)
@@ -517,6 +525,8 @@ private struct SetTitle: View {
     let state: WatchState
     let reachable: Bool
     let waiting: Int
+    /// Comes up from under its line with the screen it belongs to; it stood there before that screen had arrived.
+    @State private var up = false
 
     var body: some View {
         // Beside the clock: just the set count, so the time keeps its place. The exercise name runs full width
@@ -532,6 +542,9 @@ private struct SetTitle: View {
         .minimumScaleFactor(0.6)
         // Up to the clock: any wider and watchOS hides the time (about 110 pt on 46 mm).
         .frame(maxWidth: WKInterfaceDevice.current().screenBounds.width - 98, alignment: .leading)
+        .offset(y: up ? 0 : 40)
+        .clipped()
+        .onAppear { withAnimation(watchMotion(.snappy(duration: 0.25))) { up = true } }
         // Level with the time: the bar centres its items a little below the clock.
         .offset(y: -9)
         .animation(watchMotion(.snappy(duration: 0.25)), value: set)
@@ -573,7 +586,9 @@ private struct LogButton: View {
                 .font(.title2.weight(.heavy))
                 .fontDesign(.rounded)
                 .lineLimit(1)
-                .minimumScaleFactor(0.7)
+                .minimumScaleFactor(0.6)
+                // Clear of the round ends: "Add weight" touched both on the 40 mm watch.
+                .padding(.horizontal, height * 0.32)
                 .foregroundStyle(state.needsWeight ? midInk : Color.black)
                 .frame(maxWidth: .infinity)
                 .frame(height: height)
@@ -650,7 +665,8 @@ private struct BigButton: View {
                 .font(.title3.bold())
                 .fontDesign(.rounded)
                 .lineLimit(1)
-                .minimumScaleFactor(0.7)
+                .minimumScaleFactor(0.6)
+                .padding(.horizontal, height * 0.25)
                 .foregroundStyle(.white)
                 .frame(maxWidth: .infinity)
                 .frame(height: height)
@@ -664,6 +680,8 @@ private struct BigButton: View {
 /// No workout open: what the day holds, and Start when that is a workout.
 private struct DayScreen: View {
     let plan: WatchPlan
+    /// It is sliding back in after a workout: its new words are there already, they don't roll on the way.
+    let returns: Bool
     let reachable: Bool
     let starting: Bool
     let send: (WatchCommand) -> Void
@@ -678,6 +696,8 @@ private struct DayScreen: View {
                     .lineLimit(2)
                     .minimumScaleFactor(0.6)
                     .rolls(title)
+                    // Each line of words is one piece that moves with the room it has, or what rolls in stands apart.
+                    .geometryGroup()
                 if let under {
                     HStack(spacing: 4) {
                         if plan.kind == .done { Image(systemName: "checkmark.circle.fill").foregroundStyle(timerOrange) }
@@ -688,13 +708,17 @@ private struct DayScreen: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                     .rolls(under)
+                    .geometryGroup()
+                    .transition(.scale(scale: 0.01, anchor: .topLeading))
                 }
                 if let more {
                     VStack(alignment: .leading, spacing: 0) {
-                        Text(more.top)
-                            .font(small ? .footnote : .body)
-                            .fontWeight(plan.kind == .workout ? .semibold : .regular)
-                            .foregroundStyle(plan.kind == .workout ? Color.white : midInk)
+                        if let top = more.top {
+                            Text(top)
+                                .font(small ? .footnote : .body)
+                                .fontWeight(plan.kind == .workout ? .semibold : .regular)
+                                .foregroundStyle(plan.kind == .workout ? Color.white : midInk)
+                        }
                         if let bottom = more.bottom {
                             Text(bottom)
                                 .font(plan.kind != .workout ? .title3.weight(.bold) : small ? .footnote.monospacedDigit() : .body.monospacedDigit())
@@ -703,20 +727,23 @@ private struct DayScreen: View {
                     }
                     .lineLimit(plan.kind == .workout ? 1 : 2)
                     .minimumScaleFactor(0.65)
-                    .rolls("\(more.top)|\(more.bottom ?? "")")
-                    .padding(.top, small ? 4 : 8)
+                    .rolls("\(more.top ?? "")|\(more.bottom ?? "")")
+                    .geometryGroup()
+                    .padding(.top, plan.kind == .rest ? 0 : small ? 4 : 8)
+                    .transition(.scale(scale: 0.01, anchor: .topLeading))
                 }
                 Spacer(minLength: 0)
                 if plan.kind == .workout {
                     StartButton(ready: reachable, starting: starting,
                                 height: min(56, max(44, geo.size.height * 0.24)), width: geo.size.width, send: send)
                         .padding(.top, 6)
-                        .transition(.move(edge: .bottom))
+                        // Past the room under it too, or a strip of it was left when it was taken away.
+                        .transition(.move(edge: .bottom).combined(with: .offset(y: watchBottomGap + 10)))
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             .animation(watchMotion(.snappy(duration: 0.25)), value: reachable)
-            .animation(watchMotion(.snappy(duration: 0.25)), value: plan)
+            .animation(returns ? nil : watchMotion(.snappy(duration: 0.25)), value: plan)
         }
         .padding(.horizontal, 6)
         .padding(.top, watchTopInset)
@@ -733,18 +760,21 @@ private struct DayScreen: View {
             if !reachable { return "iPhone not in reach" }
             return plan.exercises == 0 ? nil : plan.exercises == 1 ? "1 exercise" : "\(plan.exercises) exercises"
         case .done: return "Completed"
-        case .rest, .activity: return nil
+        // In the lines the workout's own words stand in, so one rolls over the other when the day changes.
+        case .rest: return plan.tomorrow == nil ? nil : "Tomorrow"
+        case .activity: return "Log it on your iPhone."
         }
     }
 
     /// The first exercise and its first set; tomorrow on a rest day and once today is done.
-    private var more: (top: String, bottom: String?)? {
+    private var more: (top: String?, bottom: String?)? {
         switch plan.kind {
         case .workout:
             guard let first = plan.first else { return nil }
             return (top: first, bottom: plan.firstSet)
-        case .activity: return (top: "Log it on your iPhone.", bottom: nil)
-        case .rest, .done:
+        case .activity: return nil
+        case .rest: return plan.tomorrow.map { (top: nil, bottom: $0) }
+        case .done:
             guard let tomorrow = plan.tomorrow else { return nil }
             return (top: "Tomorrow", bottom: tomorrow)
         }
@@ -772,6 +802,9 @@ private struct StartButton: View {
             Text("Start")
                 .font(.title2.weight(.heavy))
                 .fontDesign(.rounded)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .padding(.horizontal, height * 0.32)
                 .foregroundStyle(ready ? Color.black : midInk)
                 .frame(maxWidth: .infinity)
                 .frame(height: height)

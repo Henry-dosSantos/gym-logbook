@@ -11,7 +11,24 @@ final class PhoneLink: NSObject, ObservableObject {
     static let shared = PhoneLink()
 
     /// What the screens draw: the phone's last state, moved on by the sets it has not confirmed yet.
-    @Published private(set) var state: WatchState = .idle
+    @Published private(set) var state: WatchState = .idle {
+        didSet {
+            if let plan = state.plan { day = plan }
+            if state.active != oldValue.active {
+                fromDay = state.active
+                dayReturns = !state.active
+            } else {
+                dayReturns = false
+                if state.resting { fromDay = false }
+            }
+        }
+    }
+    /// The last plan the phone sent. It is still drawn while it slides away from a workout that has started.
+    private(set) var day: WatchPlan?
+    /// The set on screen is the first since the workout started, so it takes over from the day.
+    private(set) var fromDay = false
+    /// The workout has just ended: the day comes back with the words it has now.
+    private(set) var dayReturns = false
     /// The phone answered the last tap or push. False shows "Open Dossier on your iPhone".
     @Published private(set) var reachable = true
     /// A Log set tap is on its way to the phone for the first time. The button waits, so a double tap is one set.

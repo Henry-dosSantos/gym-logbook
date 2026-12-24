@@ -1979,6 +1979,7 @@ struct WorkoutList: View {
     /// The rows' heights once the card let go has landed: a superset made or split opens or closes its title meanwhile.
     @State private var landedHeights: [String: CGFloat]?
     @Namespace private var marks
+    @State private var warmupNames = RowNames()
     /// The time a drop puts on the card let go, shown as it glides instead of popping in once it is saved.
     @State private var stamp: (key: String, at: Date)?
     @State private var consumedPress = false
@@ -2413,9 +2414,11 @@ private extension WorkoutList {
         let warmups = model.currentEntry.map { model.warmups(entry: $0, name) } ?? []
         let sets = logged + left
         return PillFlow(spacing: 7) {
-            ForEach(warmups.indices, id: \.self) { i in
-                SetPill(text: "W " + Format.short(scale.set(warmups[i])), dim: true, roomy: false)
-                    .accessibilityLabel("Warm-up, " + Format.set(scale.set(warmups[i]), units: units))
+            // By name, so deleting one closes its own place: by position the others changed their words and the last left.
+            ForEach(warmupNames.rows(warmups, in: model.key(name), by: { "\($0)" })) { row in
+                SetPill(text: "W " + Format.short(scale.set(row.value)), dim: true, roomy: false)
+                    .contentTransition(.numericText())
+                    .accessibilityLabel("Warm-up, " + Format.set(scale.set(row.value), units: units))
                     // Out of its corner, so it only fills the room the sets after it have left.
                     .transition(Theme.grow(.topLeading))
             }

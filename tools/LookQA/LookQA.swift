@@ -512,6 +512,13 @@ final class LookQA: XCTestCase {
             _ = tap(["Increase weight"]); _ = tap(["Save warm-up"]); shot("pill-saved")
             pills.element(boundBy: 0).tap(); sleep(2)
             _ = tap(["Delete warm-up"]); shot("pill-deleted"); _ = tap(["Undo"]); shot("pill-back")
+            // Held and deleted: the first of two, its Undo, then both, so the last one left goes too, and its Undo.
+            func hold(_ i: Int) { pills.element(boundBy: i).press(forDuration: 0.9); sleep(1) }
+            hold(0); _ = tap(["Delete warm-up"]); shot("held-deleted"); _ = tap(["Undo"]); shot("held-back")
+            hold(1); _ = tap(["Delete warm-up"]); shot("second-deleted"); sleep(7); shot("second-gone")
+            hold(0); _ = tap(["Delete warm-up"]); shot("last-deleted"); _ = tap(["Undo"]); shot("last-back")
+            hold(0); _ = tap(["Delete warm-up"]); sleep(7); shot("last-gone")
+            _ = tap(["Fill all"]); sleep(7)
             pills.element(boundBy: 1).press(forDuration: 0.9); sleep(1); shot("pill-menu")
             _ = tap(["Make regular set"]); sleep(1); shot("pill-regular")
             _ = tap(["Undo last set"]); shot("pill-regular-undone")

@@ -3196,9 +3196,10 @@ struct WarmupLines: View {
     var body: some View {
         let scale = model.scale(for: name)
         let units = model.unit(name)
-        ForEach(sets.indices, id: \.self) { index in
-            Text("Warm-up · \(Format.set(scale.set(sets[index]), units: units))")
+        ForEach(numbered(sets, by: { "\($0)" })) { row in
+            Text("Warm-up · \(Format.set(scale.set(row.value), units: units))")
                 .font(.subheadline.monospacedDigit())
+                .transition(Theme.unfold)
         }
     }
 }
