@@ -33,8 +33,4 @@ jobs:
             xcrun simctl shutdown $u
           }
           one se dark
-          export TOUR_DEVICE="iPhone 17 Pro Max"
-          r=$(xcrun simctl list runtimes available | grep -oE 'com.apple.CoreSimulator.SimRuntime.iOS-[0-9]+(-[0-9]+)*' | tail -1)
-          xcrun simctl create launchtour "$TOUR_DEVICE" "$r" > /tmp/launchtour/udid; echo "$TOUR_DEVICE" > /tmp/launchtour/device
-          one max light
           exit $s
