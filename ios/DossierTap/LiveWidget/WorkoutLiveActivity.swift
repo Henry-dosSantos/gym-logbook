@@ -186,7 +186,8 @@ private struct RestCaption: View {
         VStack(alignment: onIsland ? .leading : .leading, spacing: 2) {
             Text(state.exercise)
                 .font(.headline.weight(.semibold))
-                .lineLimit(2)
+                // The Lock Screen's words share the row with the time: two lines cut a long name off there.
+                .lineLimit(onIsland ? 2 : 3)
                 .minimumScaleFactor(0.8)
             Text(state.weight)
                 .font(.subheadline.weight(.medium))
