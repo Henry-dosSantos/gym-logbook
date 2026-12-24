@@ -11,6 +11,10 @@ extension LaunchTour {
         addPlace("iron temple downtown")
         shot("own place added")
         expect("Rename Iron Temple Downtown")
+        // Two letters over the limit: the field stops, says so, and what it shows is what is saved.
+        addPlace("iron temple strength club east x")
+        shot("longest name")
+        expect("Rename Iron Temple Strength Club East")
         addPlace("work")
         step("morph place removed", ["Remove Work"])
         if exact("Put Work back", wait: 1) != nil { broken("a place never used is still offered", "work") }

@@ -115,9 +115,36 @@ struct ChoiceBar<Value: Hashable>: View {
     }
 }
 
-/// Equal halves of the width, line under line; an odd one at the end has a line of its own.
+/// Keeps what is in it to `most` points: longer words shrink into them instead of running off the screen.
+struct NoWider: Layout {
+    let most: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let view = subviews.first else { return .zero }
+        let ideal = view.sizeThatFits(.unspecified)
+        return ideal.width <= most ? ideal : view.sizeThatFits(ProposedViewSize(width: most, height: nil))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+    }
+}
+
+/// Equal halves of the width, line under line. One too long for half, or an odd one, has a line of its own.
 private struct TwoPerLine: Layout {
     let spacing: CGFloat
+
+    /// Which views share a line.
+    private func lines(_ subviews: Subviews, _ width: CGFloat) -> [[Int]] {
+        let half = (width - spacing) / 2
+        var lines: [[Int]] = [], waiting = false
+        for i in subviews.indices {
+            let long = subviews[i].sizeThatFits(.unspecified).width > half
+            if waiting, !long { lines[lines.count - 1].append(i) } else { lines.append([i]) }
+            waiting = !long && lines[lines.count - 1].count == 1
+        }
+        return lines
+    }
 
     private func height(_ subviews: Subviews, _ width: CGFloat) -> CGFloat {
         subviews.map { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)).height }.max() ?? 0
@@ -125,17 +152,18 @@ private struct TwoPerLine: Layout {
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let width = proposal.width ?? 320
-        let lines = CGFloat((subviews.count + 1) / 2)
-        return CGSize(width: width, height: lines * height(subviews, (width - spacing) / 2) + max(0, lines - 1) * spacing)
+        let count = CGFloat(lines(subviews, width).count)
+        return CGSize(width: width, height: count * height(subviews, (width - spacing) / 2) + max(0, count - 1) * spacing)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         let half = (bounds.width - spacing) / 2, line = height(subviews, half)
-        for (i, view) in subviews.enumerated() {
-            let alone = i == subviews.count - 1 && i.isMultiple(of: 2)
-            view.place(at: CGPoint(x: bounds.minX + (i.isMultiple(of: 2) ? 0 : half + spacing),
-                                   y: bounds.minY + CGFloat(i / 2) * (line + spacing)),
-                       proposal: ProposedViewSize(width: alone ? bounds.width : half, height: line))
+        for (row, views) in lines(subviews, bounds.width).enumerated() {
+            for (column, i) in views.enumerated() {
+                subviews[i].place(at: CGPoint(x: bounds.minX + CGFloat(column) * (half + spacing),
+                                              y: bounds.minY + CGFloat(row) * (line + spacing)),
+                                  proposal: ProposedViewSize(width: views.count == 1 ? bounds.width : half, height: line))
+            }
         }
     }
 }

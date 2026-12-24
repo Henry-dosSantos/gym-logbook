@@ -46,7 +46,7 @@ struct PlacesList: View {
         .cardCover(isPresented: $adding) {
             ClosesCard { dismiss in
                 PromptCard(title: "Add a place", placeholder: "Second gym, Work, Hotel\u{2026}", text: $newName,
-                           actionTitle: "Add", action: {
+                           actionTitle: "Add", limit: Place.longestName, action: {
                     let new = model.typedPlace(newName)?.place
                     dismiss { if let new { withAnimation(Theme.spring) { model.addPlace(new) } } }
                 }, cancel: { dismiss() })
@@ -79,7 +79,10 @@ struct PlacesList: View {
             .accessibilityLabel(listed ? "Remove \(place.title)" : "Put \(place.title) back")
             Button { renaming = place } label: {
                 HStack(spacing: 8) {
-                    Image(systemName: place.symbol).font(.body.weight(.semibold)).frame(width: 26)
+                    Image(systemName: place.symbol).font(.body.weight(.semibold))
+                        // Kept to its room: grown with the text, it touched the name and the minus.
+                        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+                        .frame(width: 32)
                     Text(place.title).font(.body.weight(.semibold))
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
@@ -129,7 +132,9 @@ private struct RenamePlaceCard: View {
                    message: taken.map { "You already have \($0). Pick another name." }
                        ?? (count == 0 ? nil : count == 1 ? "The workout you did there gets the new name."
                            : "The \(count) workouts you did there get the new name."),
-                   placeholder: "Name", text: $text, actionTitle: "Rename", action: {
+                   placeholder: "Name", text: $text, actionTitle: "Rename",
+                   // A longer name from a log can be changed without being cut.
+                   limit: max(Place.longestName, place.title.count), action: {
             guard let new = model.typedPlace(text, renaming: place) else { return }
             if new.taken {
                 withAnimation(Theme.snappy) { taken = new.place.title }

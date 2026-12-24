@@ -16,8 +16,8 @@ public struct Place: Hashable, Codable, Identifiable, Sendable {
     public static let home = Place(key: "home", title: "Home")
     /// The places that come with the app.
     public static let builtIn: [Place] = [.gym, .apartment, .home]
-    /// The longest name a place can have, so it fits on its button.
-    public static let longestName = 24
+    /// The longest name that can be typed, so it fits on its button. A longer one in a log is kept whole.
+    public static let longestName = 30
 
     private init(key: String, title: String) {
         self.key = key
@@ -59,8 +59,7 @@ public struct Place: Hashable, Codable, Identifiable, Sendable {
 /// A place's name as it can stand on a day line: without the brackets and commas that end a tag there.
 public func cleanPlaceName(_ typed: String) -> String {
     let kept = typed.map { "()[]{},".contains($0) || $0.isNewline ? " " : $0 }
-    let name = String(kept).split(whereSeparator: \.isWhitespace).joined(separator: " ")
-    return String(name.prefix(Place.longestName)).trimmingCharacters(in: .whitespaces)
+    return String(kept).split(whereSeparator: \.isWhitespace).joined(separator: " ")
 }
 
 /// A place name typed by hand: the place you already have, or a new one with its words capitalized.

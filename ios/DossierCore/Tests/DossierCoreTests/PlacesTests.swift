@@ -94,7 +94,10 @@ final class PlacesTests: XCTestCase {
         XCTAssertEqual(typedPlace("iron temple", known: [])?.title, "Iron Temple")
         XCTAssertEqual(typedPlace("IRON temple", known: [temple])?.title, "Iron Temple")
         XCTAssertEqual(typedPlace("gold's of LA", known: [])?.title, "Gold's of LA")
-        XCTAssertEqual(Place(String(repeating: "a", count: 60))?.title.count, 24)
+        // A long name in a log is never cut, or two places could become one.
+        let long = String(repeating: "a", count: 60)
+        XCTAssertEqual(tags("Push (place: \(long))").place.title, long)
+        XCTAssertNotEqual(tags("Push (place: \(long) East)").place, tags("Push (place: \(long) West)").place)
         // Files from when there were only the three.
         XCTAssertEqual(try JSONDecoder().decode([Place].self, from: Data(#"["gym","apartment","home"]"#.utf8)), Place.builtIn)
         XCTAssertEqual(String(decoding: try JSONEncoder().encode([Place.home, temple]), as: UTF8.self), #"["home","Iron Temple"]"#)

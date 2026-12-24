@@ -935,9 +935,13 @@ struct PromptCard: View {
     var suggestions: [String] = []
     /// Tapping a suggestion does this instead of filling it in (Start: starts that workout in one tap).
     var onPick: ((String) -> Void)? = nil
+    /// The most characters the field takes; it says so once they are used up. Nil: any number.
+    var limit: Int? = nil
     let action: () -> Void
     let cancel: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var full: Bool { limit.map { text.count >= $0 } ?? false }
 
     /// Nothing typed yet: the button waits, dimmed.
     private var empty: Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
@@ -958,6 +962,15 @@ struct PromptCard: View {
                 .textInputAutocapitalization(.words)
                 .padding(16)
                 .background(Theme.tile, in: Theme.squircleSmall)
+                .onChange(of: text) { _, new in
+                    if let limit, new.count > limit { text = String(new.prefix(limit)) }
+                }
+            if full, let limit {
+                Text("That’s the longest a name can be: \(limit) characters.")
+                    .font(.footnote)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .transition(Theme.unfold)
+            }
             // A long list (the exercise catalog) is cut to the closest few; typing more narrows it.
             let matches = Array(PromptCard.matches(suggestions, for: text).prefix(24))
             if !matches.isEmpty {
@@ -993,6 +1006,7 @@ struct PromptCard: View {
         .padding(.top, 4)
         .frame(maxWidth: .infinity, alignment: .leading)
         .animation(reduceMotion ? nil : Theme.snappy, value: PromptCard.matches(suggestions, for: text))
+        .animation(reduceMotion ? nil : Theme.snappy, value: full)
         .cardSurface()
         // Empty for the next time, once the card is gone. Emptied as it closed, the name went, the button dimmed and
         // every suggestion came back while the card slid away.

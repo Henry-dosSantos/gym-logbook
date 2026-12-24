@@ -2595,7 +2595,7 @@ private struct PopOutControl<Value: Hashable>: View {
         let selected = option.value == selection
         return Button { choose(option.value) } label: {
             HStack(spacing: 8) {
-                Text(option.title).font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
+                NoWider(most: 232) { Text(option.title).font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.5) }
                 Group {
                     if let optionFace { optionFace(option.value) }
                     else { Image(systemName: option.symbol) }

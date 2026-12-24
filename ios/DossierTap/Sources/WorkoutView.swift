@@ -3144,7 +3144,7 @@ private struct PlaceChoices: View {
                             Label(place.title, systemImage: place.symbol)
                                 .font(.subheadline.weight(.semibold))
                                 .lineLimit(1)
-                                .minimumScaleFactor(0.7)
+                                .minimumScaleFactor(0.5)
                                 .padding(.horizontal, 14)
                                 .frame(height: Theme.tap)
                                 // Solid, so the workout underneath never shows through.
