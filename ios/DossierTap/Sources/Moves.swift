@@ -43,7 +43,7 @@ extension Theme {
     static var rise: AnyTransition { transition(.move(edge: .bottom).combined(with: .offset(y: 60))) }
 
     /// A whole page whose content gives way to what comes next: it goes up as the next comes up under it.
-    static var onward: AnyTransition { transition(.asymmetric(insertion: .move(edge: .bottom), removal: .move(edge: .top))) }
+    static var onward: AnyTransition { transition(AnyTransition(Onward())) }
 
     /// Rows that take each other's place inside a tile: one set lies to the left, the other to the right. A little
     /// further than their own width, past the tile's padding.
@@ -250,6 +250,20 @@ private struct Uncovered: Shape {
             shown.size.width *= part
         }
         return Path(shown)
+    }
+}
+
+/// Its own height is not far enough: the end of the page stopped behind the clock and was cut away there, and the next
+/// one began behind the tab bar.
+private struct Onward: Transition {
+    func body(content: Content, phase: TransitionPhase) -> some View {
+        content.visualEffect { view, place in
+            switch phase {
+            case .willAppear: view.offset(y: place.size.height + 120)
+            case .identity: view.offset(y: 0)
+            case .didDisappear: view.offset(y: -place.frame(in: .global).maxY - 20)
+            }
+        }
     }
 }
 

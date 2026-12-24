@@ -54,6 +54,8 @@ struct WorkoutView: View {
     /// Counts the ways back to the top. The calculator and chart glide up into the bar; on the way back both pairs crossed,
     /// so there the bar's shrink away where they are and the header's come in with it.
     @State private var toolTrip = 0
+    /// The ring and the time left take this much of the top bar.
+    @ScaledMetric(relativeTo: .subheadline) private var barLeast: CGFloat = 90
     /// The top bar's width: a small iPhone (375 pt) has room for a shorter workout name than the others.
     @State private var barWidth: CGFloat = ScreenPicture.window?.bounds.width ?? 0
     /// The page is regular but too narrow for two columns, and not creased (see `columns`).
@@ -712,15 +714,17 @@ struct WorkoutView: View {
                 } else if let over {
                     RestOverText(since: over, words: overWords, small: tinyBar)
                         .padding(.horizontal, tinyBar ? 5 : barCompact ? 10 : 14)
-                        .frame(minWidth: 44, minHeight: 44)
-                        .background(Theme.restOverFill)
+                        .frame(minHeight: 44)
+                        // Wider than its words: the pill is still closing in from the ring's width as it rolls up.
+                        .background { Theme.restOverFill.padding(.horizontal, -80) }
                         .transition(Theme.roll)
                 } else {
                     barDate(date).transition(Theme.roll)
                 }
             }
             .foregroundStyle(Theme.text)
-            .frame(minWidth: 44, minHeight: 44)
+            // As wide with the time after a rest as with the ring, so the name beside it keeps its lines.
+            .frame(minWidth: barCompact ? 44 : min(barLeast, 120), minHeight: 44)
             // Beside a long workout name the time was cut off at both ends.
             .fixedSize(horizontal: true, vertical: false)
             .clipShape(Capsule())
