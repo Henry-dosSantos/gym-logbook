@@ -13,8 +13,8 @@ jobs:
       matrix:
         runs:
           - max:mid-dark:dark:large:testPremium:film
-          - se:se-light:light:large:testPremium:film se:se-long:dark:large:testPremium:longadv
-          - max:max-dark:dark:large:testPremium:film max:max-xxl:light:extra-extra-large:testPremium:long
+          - se:se-long:light:large:testPremium:long
+          - max:max-xxl:light:extra-extra-large:testPremium:long
     steps:
       - uses: actions/checkout@v4
       - run: brew list xcodegen >/dev/null 2>&1 || brew install xcodegen

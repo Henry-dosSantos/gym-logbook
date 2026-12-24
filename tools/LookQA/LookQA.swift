@@ -226,7 +226,7 @@ final class LookQA: XCTestCase {
     func testPremium() {
         start()
         shot("today")
-        let low = app.coordinate(withNormalizedOffset: CGVector(dx: 0.04, dy: 0.6))
+        let low = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
         for _ in 0..<2 { low.press(forDuration: 0.02, thenDragTo: low.withOffset(CGVector(dx: 0, dy: -250))); usleep(700_000) }
         shot("today-end"); scroll(up: false, fast: true)
         tab("history"); shot("history")
