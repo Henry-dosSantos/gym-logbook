@@ -39,6 +39,8 @@ app=$(find "$qa/dd/Build/Products" -maxdepth 2 -name Dossier.app -path "*Release
 tests=$(find "$qa/dd/Build/Products" -maxdepth 1 -name '*.xctestrun' | head -1)
 
 for u in $se $max; do
+  [ $u = $se ] && [[ "$LOOK_RUNS" != *se:* ]] && continue
+  [ $u = $max ] && [[ "$LOOK_RUNS" != *max:* ]] && continue
   xcrun simctl boot "$u"; xcrun simctl bootstatus "$u" -b > /dev/null 2>&1
   xcrun simctl status_bar "$u" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 || true
 done
