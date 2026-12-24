@@ -611,9 +611,10 @@ extension LaunchTour {
     }
 
     private func thumbsOnWarmups(swipesOnly: Bool = false) {
-        guard toWorkout() else { return }
+        // Pills don't slide: only the scrolling over them is left to try.
+        guard !swipesOnly, toWorkout() else { return }
         let rows = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Warm-up, '"))
-        if rows.count == 0 { guard open("fill ramp", ["Fill warm-up ramp"], scroll: true) else { return } }
+        if rows.count == 0 { guard open("fill ramp", ["Fill all", "Fill the rest", "Fill it in"], scroll: true) else { return } }
         shot("ramp")
         let height = app.frame.height
         func inReach(from top: CGFloat = 130) -> [CGPoint] {
@@ -636,28 +637,10 @@ extension LaunchTour {
             return inReach().first
         }
         let deletes = app.buttons.matching(NSPredicate(format: "label == 'Delete warm-up'"))
-        if swipesOnly { return swipes("warm-ups", row: { seen() }, other: { inReach().first.flatMap { first in inReach(from: 90).first { abs($0.y - first.y) > 10 } } }, opened: { deletes.count }, held: { self.cards > 0 },
-                                         unheld: { self.closeCard("warm-up options") }, tapped: {
-            self.app.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] 'Cancel edit'")).firstMatch.exists
-        }) }
         scrolls("warm-ups", tab: "workout", spot: { down in
             // A row to land on may have scrolled out: any place in the middle does for the way back.
             seen(bring: !down) ?? (down ? CGPoint(x: self.app.frame.midX, y: height * 0.4) : nil)
         }, place: { rows.element(boundBy: 0).frame.minY }, opened: { deletes.count })
         shot("ramp after")
-        if let at = seen() {
-            mark("drag warm-up open")
-            let had = deletes.count
-            across(from: at, by: -130)
-            shot("warm-up swiped")
-            log("THUMB warm-up swiped: \(deletes.count > had)")
-            if deletes.count <= had { return broken("a swipe across a warm-up shows no Delete", "thumb warm-up swipe") }
-            across(from: CGPoint(x: at.x - 90, y: at.y), by: 130)
-            mark("drag warm-up open in an arc")
-            across(from: at, by: -130, arc: 12)
-            log("THUMB warm-up in an arc: \(deletes.count > had)")
-            if deletes.count <= had { broken("a thumb's swipe across a warm-up shows no Delete", "thumb warm-up arc") }
-            across(from: CGPoint(x: at.x - 90, y: at.y), by: 130)
-        }
     }
 }

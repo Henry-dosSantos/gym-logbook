@@ -120,6 +120,6 @@ final class BackupQA: XCTestCase {
         app.navigationBars.buttons.firstMatch.tap()
         sleep(2)
         tap("Earlier versions"); shot("versions")
-        tap("Start of day"); shot("version-card"); confirm("Cancel")
+        tap("Dec "); shot("version-card"); confirm("Cancel")
     }
 }

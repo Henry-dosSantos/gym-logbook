@@ -324,7 +324,7 @@ extension LaunchTour {
             mark("morph hold plus"); plus.press(forDuration: 1.6); pause(settle); alive("hold plus")
         }
         // Warm-up.
-        if step("morph warm-up on", ["Warm-up"]) {
+        if step("morph warm-up on", ["Do my own", "Add a warm-up", "Warm-up"]) {
             step("morph warm-up logged", ["Log warm-up", "Log set"])
             step("morph warm-up logged 2", ["Log warm-up", "Log set"])
             shot("warm-ups logged")
@@ -333,8 +333,8 @@ extension LaunchTour {
             step("morph warm-up off", ["Done warming up"])
             let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Warm-up, '")).firstMatch
             if row.exists, row.isHittable {
-                sideways("warm-up row", row, by: -150)
-                shot("warm-up row swiped")
+                tapMarked("morph warm-up edit", row)
+                shot("warm-up edited")
                 if step("morph warm-up deleted", ["Delete warm-up"]) { step("morph warm-up delete undo", ["Undo"]) }
                 let held = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Warm-up, '")).firstMatch
                 if held.exists, held.isHittable {

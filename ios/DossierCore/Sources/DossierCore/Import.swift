@@ -13,14 +13,74 @@ public struct LogSummary: Equatable, Sendable {
     public let exercises: Int
     /// The names of the three most-done exercises, most first.
     public let top: [String]
+    /// The workouts by month, one for every year from the first to the last, oldest first.
+    public let years: [WorkoutYear]
 
-    public init(workouts: Int, first: Date?, last: Date?, exercises: Int, top: [String]) {
+    public init(workouts: Int, first: Date?, last: Date?, exercises: Int, top: [String], years: [WorkoutYear] = []) {
         self.workouts = workouts
         self.first = first
         self.last = last
         self.exercises = exercises
         self.top = top
+        self.years = years
     }
+}
+
+/// How many workouts a year holds, month by month.
+public struct WorkoutYear: Equatable, Sendable, Identifiable {
+    public let year: Int
+    /// Twelve counts, January first.
+    public let months: [Int]
+    public var id: Int { year }
+    public var total: Int { months.reduce(0, +) }
+
+    public init(year: Int, months: [Int]) {
+        self.year = year
+        self.months = months
+    }
+}
+
+/// `dates` by year and month, oldest year first. A year with none keeps its place between two that have some, up to
+/// ten in a row: one mistyped year must not add a thousand empty ones.
+public func workoutYears(_ dates: [Date], calendar: Calendar = .log) -> [WorkoutYear] {
+    var counts: [Int: [Int]] = [:]
+    for date in dates {
+        let parts = calendar.dateComponents([.year, .month], from: date)
+        guard let year = parts.year, let month = parts.month, (1...12).contains(month) else { continue }
+        counts[year, default: Array(repeating: 0, count: 12)][month - 1] += 1
+    }
+    var out: [WorkoutYear] = []
+    for year in counts.keys.sorted() {
+        if let before = out.last?.year, year - before <= 11 {
+            for empty in (before + 1)..<year {
+                out.append(WorkoutYear(year: empty, months: Array(repeating: 0, count: 12)))
+            }
+        }
+        out.append(WorkoutYear(year: year, months: counts[year] ?? []))
+    }
+    return out
+}
+
+/// What a saved copy of the log holds, for the lists of copies: how many workouts, and the last one.
+public struct CopySummary: Equatable, Sendable {
+    public let workouts: Int
+    /// The last workout's name ("Pull"); nil when it has none, or without workouts.
+    public let lastName: String?
+    public let lastDate: Date?
+
+    public init(workouts: Int, lastName: String?, lastDate: Date?) {
+        self.workouts = workouts
+        self.lastName = lastName
+        self.lastDate = lastDate
+    }
+}
+
+/// `made` is when the copy was saved: the log has no years, so the last workout is placed on or before that day.
+public func summarizeCopy(_ text: String, made: Date, calendar: Calendar = .log) -> CopySummary {
+    let doc = parseDoc(text)
+    let name = doc.entries.last?.dayRaw ?? ""
+    return CopySummary(workouts: doc.entries.count, lastName: name.isEmpty ? nil : name,
+                       lastDate: entryDates(doc, made, calendar: calendar).last)
 }
 
 /// Counts, date range and most-done exercises of `text`. The log has no years, so they are worked out from `now`
@@ -30,7 +90,7 @@ public func summarize(_ text: String, _ now: Date, calendar: Calendar = .log) ->
     let dates = entryDates(doc, now, calendar: calendar)
     let list = exerciseList(doc, defaultSettings.aliases)
     return LogSummary(workouts: doc.entries.count, first: dates.min(), last: dates.max(), exercises: list.count,
-                      top: list.prefix(3).map(\.name))
+                      top: list.prefix(3).map(\.name), years: workoutYears(dates, calendar: calendar))
 }
 
 /// A line of an imported log that could not be fully read. Nothing is dropped: the line stays in the log exactly as
